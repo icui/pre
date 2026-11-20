@@ -11,7 +11,7 @@ Keep this block current; the log below is append-only history.
 - **Decisions** — SwiftUI app with an AppKit text view; deployment target macOS 26 unless an API needs 27; unsandboxed, self-signed for local builds; user-defined tasks only, no bundled toolchains; terminal pane planned (step 13), scope to be discussed.
 - **Design** — Draft in `DESIGN.md`. Decided: native Finder-style source-list sidebar on the left. Everything else there is Proposed or Open.
 - **Open** — The open questions in `DESIGN.md` (sidebar pages versus one list, where the agent lives, default autonomy and built-in profiles, parallel-agent isolation, terminal scope); Claude Code's skill discovery via the `.claude/skills` symlink is unconfirmed.
-- **Next** — Discuss the appended suggestions in `DESIGN.md` with the human and record which proposals they accept. Mark agreed items Decided in `DESIGN.md`. Detailed decisions go in the relevant PLAN.md step when that feature is implemented. Step 1 waits for the human's go-ahead. Once approved, implement step 1 of PLAN.md: create the package with bundle ID `dev.ccui.pre` and Popover-style scripts, and add File › Open Folder with a source-list sidebar. It works when `swift build`, `swift test` and `scripts/build-app.sh` succeed, `codesign -dv build/Pre.app` shows identifier `dev.ccui.pre` and the "Pre Local Signing" authority, and two folders open in separate windows with independent sidebar selection and focus.
+- **Next** — Review the shared Active and Recent tab list in `DESIGN.md` and settle tab placement before updating the implementation plan. Mark agreed items Decided in `DESIGN.md`. Detailed decisions go in the relevant PLAN.md step when that feature is implemented. Step 1 waits for the human's go-ahead. Once approved, implement step 1 of PLAN.md: create the package with bundle ID `dev.ccui.pre` and Popover-style scripts, and add File › Open Folder with a source-list sidebar. It works when `swift build`, `swift test` and `scripts/build-app.sh` succeed, `codesign -dv build/Pre.app` shows identifier `dev.ccui.pre` and the "Pre Local Signing" authority, and two folders open in separate windows with independent sidebar selection and focus.
 
 ## 0 · Planning baseline
 
@@ -157,3 +157,45 @@ Also updated the §1 principle, the §7 notification wording, §13 question 7 an
 **Note** — All suggestions are provisional, including alternatives to previously decided items.
 
 **Next** — Review the suggestions in DESIGN.md with the human and mark only the choices they accept as decided.
+
+## File navigation proposal
+
+**Request** — Explore replacing file tabs with Recents and optional pins while retaining tabs for terminal sessions.
+
+**Changed** — Appended “Try Recents and Pins for files” to DESIGN.md with switching, dirty-buffer handling and a walkthrough.
+
+**Verification** — Checked the new heading with `rg -n 'Try Recents and Pins' DESIGN.md` and formatting with `git diff --check`.
+
+**Needs human check** — Try the file-switching walkthrough once a prototype exists.
+
+**Note** — This is an alternative to the existing file-tab proposal. Step 2 still describes tabs pending a decision.
+
+**Next** — Review the Recents and Pins proposal in DESIGN.md with the human and update step 2 if adopted.
+
+## Shared Threads list proposal
+
+**Request** — Consider grouping chats and terminals into active and recent sessions.
+
+**Changed** — Appended the shared list, state transitions, selection behavior and prototype check to DESIGN.md.
+
+**Verification** — Located the appended heading and ran `git diff --check`.
+
+**Needs human check** — Try switching between two shells and an approval in the proposed list once prototyped.
+
+**Note** — Terminal output retention and the need for terminal tabs remain open.
+
+**Next** — Review the shared Threads list alongside Recents and Pins and record the choices the human accepts.
+
+## Active and Recent workspace tabs proposal
+
+**Request** — Explore tabs covering files, chats and terminals in two sections.
+
+**Changed** — Appended shared tab membership, selection and terminal lifecycle behavior to DESIGN.md.
+
+**Verification** — Located the appended heading and ran `git diff --check`.
+
+**Needs human check** — Try the mixed file, build and approval workflow in a prototype.
+
+**Note** — Vertical tab placement is a suggestion. Horizontal tabs and terminal suspension remain open.
+
+**Next** — Discuss the Active and Recent tab list and settle how tabs should appear before revising the plan.

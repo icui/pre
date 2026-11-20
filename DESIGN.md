@@ -131,3 +131,31 @@ These are proposals for a first prototype. Every choice above, including the sou
 
 - Start with streamed task output, Stop, Rerun and clickable error locations. Decide the embedded terminal’s scope after trying a task that genuinely needs interactive input. A compiler error link and an interactive shell have different focus and keyboard requirements.
 - Try the same short workflow in a wide window and a half-width window. Select a function, ask for an edit, keep typing elsewhere, answer an approval, review two changed files, run a build and jump to its first error. Check whether the user can identify which run needs them, recover their original editing position and explain exactly what they are about to commit. Use the first point of confusion to decide which surface to change.
+
+### Try Recents and Pins for files
+
+Opening a file replaces the file in the editor. Show its name and folder in the editor header and make the header open a keyboard-searchable file switcher. Put Pins first in a stable order, followed by recent files ordered by last use. Offer Pin and Unpin directly in the switcher. Keep the folder tree available for discovery. This gives a file opened for a quick lookup no permanent cost in window space.
+
+- Give “previous file” a single shortcut so someone comparing two files can switch back and forth without opening a list. Restore the selection and scroll position for each file.
+- Keep unsaved buffers when switching files. Mark them in the header and switcher, and keep them reachable even after they age out of Recents. Clearing Recents only clears navigation history. Closing the workspace still offers Save, Discard and Cancel for outstanding edits.
+- Keep terminal tabs as a separate proposal. Each can identify a live shell with its own working directory and command history. Opening another source file leaves the selected shell in place.
+- Try opening twenty files while tracing a call, pinning two that matter, and returning to an unsaved edit from the beginning. Check whether the user can find all three without cleaning up afterward. Also try a side-by-side comparison to see whether a second editor pane is needed.
+
+### Try one Threads list for chats and terminals
+
+Group chats and terminal sessions by activity in the Threads sidebar. Give each row a type icon and a recognizable title, such as “Review parser changes” or “zsh · frontend”. Selecting a row returns to its own surface, with the draft and transcript for a chat or the live terminal and scrollback for a shell.
+
+- **Active** includes running chats, chats waiting for approval or review, and live terminals even when the shell is idle at a prompt. Label the actual state on the row. Bring requests needing a decision to the top without moving keyboard focus.
+- **Recent** includes settled chats and exited terminals. Sending a follow-up moves a chat back to Active. Selecting an exited terminal opens its saved output with an explicit “New Terminal Here” action that starts a fresh shell in the recorded directory.
+- Keep file navigation independent. Selecting a terminal reveals the bottom pane while keeping the current file in view. Start with the sidebar as the session switcher and try two shells side by side in the workflow before deciding whether local terminal tabs earn their space.
+- Test with a long-running build, an idle shell and a chat waiting for approval. Can the user recognize which needs a decision, switch shells quickly, and find the build output after the shell exits? If people overlook terminals under “Threads”, try “Sessions” as the sidebar label.
+
+### Try Active and Recent as a shared tab list
+
+Treat the two sidebar sections as vertical tabs for the workspace. Selecting a file, chat or terminal brings its surface into focus. Keep the Active section visible above the scrollable Recent list.
+
+- **Active** shows the current file, every file with unsaved edits, active threads and live terminals. A quick file lookup takes one slot. When another file opens, the previous clean file moves to Recent. A dirty file stays in Active until it is saved and is no longer current.
+- **Recent** mixes previously viewed files, settled threads and suspended or ended terminal sessions, ordered by last use. Each item appears once. Keep the earlier Pin action available for files the user wants to find again.
+- Keep row order stable while the user is navigating. Use distinct indicators for selection, unsaved edits and an approval request. Selecting a terminal can focus the bottom pane while the current file remains visible.
+- Switching away leaves a live terminal running in Active. If explicit suspension is supported, label that state “Suspended” and offer Resume. Label an ended shell “Exited” and reopen its output.
+- Prototype the sidebar tabs first. Try a horizontal strip for pinned items only if frequent switches still take too much effort. Test by opening ten files while a build runs, leaving two edits unsaved, then switching to an approval and back. Check whether every unfinished item is reachable without closing tabs.
