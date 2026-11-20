@@ -11,7 +11,7 @@ Keep this block current; the log below is append-only history.
 - **Decisions** — SwiftUI app with an AppKit text view; deployment target macOS 26 unless an API needs 27; unsandboxed, self-signed for local builds; user-defined tasks only, no bundled toolchains; terminal pane planned (step 13), scope to be discussed.
 - **Design** — Draft in `DESIGN.md`. Decided: native Finder-style source-list sidebar on the left. Everything else there is Proposed or Open.
 - **Open** — The open questions in `DESIGN.md` (sidebar pages versus one list, where the agent lives, default autonomy and built-in profiles, parallel-agent isolation, terminal scope); Claude Code's skill discovery via the `.claude/skills` symlink is unconfirmed.
-- **Next** — Review `DESIGN.md` with the human and resolve its open questions. Mark agreed items Decided in `DESIGN.md`. Detailed decisions go in the relevant PLAN.md step when that feature is implemented. Step 1 waits for the human's go-ahead. Once approved, implement step 1 of PLAN.md: create the package with bundle ID `dev.ccui.pre` and Popover-style scripts, and add File › Open Folder with a source-list sidebar. It works when `swift build`, `swift test` and `scripts/build-app.sh` succeed, `codesign -dv build/Pre.app` shows identifier `dev.ccui.pre` and the "Pre Local Signing" authority, and two folders open in separate windows with independent sidebar selection and focus.
+- **Next** — Discuss the appended suggestions in `DESIGN.md` with the human and record which proposals they accept. Mark agreed items Decided in `DESIGN.md`. Detailed decisions go in the relevant PLAN.md step when that feature is implemented. Step 1 waits for the human's go-ahead. Once approved, implement step 1 of PLAN.md: create the package with bundle ID `dev.ccui.pre` and Popover-style scripts, and add File › Open Folder with a source-list sidebar. It works when `swift build`, `swift test` and `scripts/build-app.sh` succeed, `codesign -dv build/Pre.app` shows identifier `dev.ccui.pre` and the "Pre Local Signing" authority, and two folders open in separate windows with independent sidebar selection and focus.
 
 ## 0 · Planning baseline
 
@@ -143,3 +143,17 @@ Also updated the §1 principle, the §7 notification wording, §13 question 7 an
 **Note** — Decide the removed details in each feature's PLAN.md step and record them there and in this file, not in DESIGN.md. The earlier draft (shortcuts, gestures, safeguards S1–S5, autonomy levels Ask/Edits OK/Trusted/Full auto) is in this log's previous entries if useful as a starting point.
 
 **Next** — See Current state.
+
+## Design review suggestions
+
+**Request** — Record design suggestions while preserving the original draft.
+
+**Changed** — Appended “Suggestions for discussion” to DESIGN.md. The suggestions cover navigation, delegation, review, parallel runs and terminal scope.
+
+**Verification** — Read the appended section and checked the boundary with the original five open questions.
+
+**Needs human check** — Choose which proposals to adopt. The walkthrough awaits a prototype.
+
+**Note** — All suggestions are provisional, including alternatives to previously decided items.
+
+**Next** — Review the suggestions in DESIGN.md with the human and mark only the choices they accept as decided.

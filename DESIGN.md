@@ -102,3 +102,32 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 3. Default autonomy level, and which profiles ship built in.
 4. Parallel agents: whether to isolate them (for example, Git worktrees) and when.
 5. Terminal scope (PLAN.md step 13).
+
+## Suggestions for discussion
+
+These are proposals for a first prototype. Every choice above, including the source-list sidebar, is open to reconsideration.
+
+### Keep the developer’s place
+
+- Start with a source list that switches between Files, Changes and Threads. Keep each list’s selection, scroll position and expanded folders when switching. Try History inside Changes first. Give it a separate destination if browsing commits becomes frequent.
+- Give “Now” a specific job. If a run needs approval while the developer is editing, show a toolbar item such as “1 approval needed”. Activating it opens the request and identifies the thread. Closing it returns focus to the same insertion point. Try this before reserving permanent sidebar space for activity.
+- Open the agent inspector beside the editor when the user asks about a selection. Keep it closed on first launch. Offer “Open Thread in Tab” for sustained conversation or a narrow window. Both views share one draft and one transcript. An incoming reply should never switch the active tab.
+- Use tabs for things people expect to return to, such as an edited file or a run under review. Previewing six files in Changes should take one review tab with Previous and Next controls. Keep live task output in the bottom pane, with links that open the relevant source line.
+- Give a horizontal swipe one meaning per surface. Start with Back and Forward in the centre and use explicit controls for changing sidebar pages and stepping through a diff. Test horizontal scrolling on a long line of code before assigning any navigation gesture there. Make row actions reachable from keyboard focus as well as hover.
+
+### Make delegation predictable
+
+- Let a first-time user send a selection with an installed provider before asking them to create a profile. Remember their choice per workspace. Show the file and selected lines beside the draft as removable attachments. On a provider switch, preview exactly which transcript excerpt and attachments the next provider will receive.
+- Start with one supervised preset. Before Send, describe its effective permissions in ordinary language, including whether edits can happen immediately and which actions can prompt. Base that description on capabilities verified for the installed provider. If the provider cannot enforce a requested restriction, explain that before launch and let the user choose how to proceed.
+- Show separate answers to “Is it running?” and “Have I reviewed its edits?” A stopped or failed run can still have changes worth reviewing. Keep its transcript, changed files and last reported action reachable together after Stop.
+
+### Design review around overlapping edits
+
+- Distinguish a run’s review from the workspace’s Git changes. For example, if a developer had already edited a file before sending a prompt, the run review should start at the pre-run version. Git Changes should still show everything available to stage. Label a change “observed during this run” when its author is uncertain.
+- Narrow the promise that agent changes can always be reverted. Preserve recoverable file versions and make a clean revert one action. If the developer edits the same lines afterward, show the pre-run, post-run and current versions and let them resolve the overlap without losing later work. Spell out which effects file recovery covers.
+- Begin with one writing run per workspace and queue a second one with a visible reason. Revisit isolated parallel runs when users need two independent changes underway. Any worktree design should explain where the result lives and how the developer brings it back, including what happens to pre-existing uncommitted edits.
+
+### Test the layout before settling it
+
+- Start with streamed task output, Stop, Rerun and clickable error locations. Decide the embedded terminal’s scope after trying a task that genuinely needs interactive input. A compiler error link and an interactive shell have different focus and keyboard requirements.
+- Try the same short workflow in a wide window and a half-width window. Select a function, ask for an edit, keep typing elsewhere, answer an approval, review two changed files, run a build and jump to its first error. Check whether the user can identify which run needs them, recover their original editing position and explain exactly what they are about to commit. Use the first point of confusion to decide which surface to change.
