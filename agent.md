@@ -1,9 +1,25 @@
 # Working on the editor
 
-Read PLAN.md for product intent and HANDOFF.md for the last verified state. The human’s current instruction defines the scope. If asked to continue, pick up the latest Next entry. If priorities change, record the change and carry unfinished work forward.
+Read PLAN.md for product intent and the Current state block at the top of HANDOFF.md for decisions, commands and the next instruction. Read older HANDOFF entries only when you need their history. The human's current instruction defines the scope. If asked to continue, pick up Next in Current state. If priorities change, record the change and carry unfinished work forward.
 
-Use the matching .agents/skills directory when working on the editor, process integrations, source control, or build tasks. Codex and Claude sessions should follow these same project instructions.
+Use the matching .agents/skills directory when working on the editor, the process runner, agent sessions, source control, or tasks. Codex and Claude sessions should follow these same project instructions. When you learn something durable about a tool or API (a flag that works, a parser quirk, an OS limitation), fold it into the relevant skill rather than leaving it only in HANDOFF.md.
 
-Work in small increments that someone can try through the app. Before editing, identify the user action and the observable result. Exercise that path, run relevant automated checks, and distinguish tested behavior from anything that still needs a Mac, an account, or human judgment.
+## Build and test
 
-Append an entry to HANDOFF.md after each completed step and before pausing mid-step. Include the milestone, human request, changes and relevant paths, exact verification command or manual interaction and result, and any outstanding issue. Under **Note**, capture decisions and constraints the next agent could otherwise miss. Under **Next**, write one instruction that can be pasted into a new session, including the starting point and how to tell when it works. For a partial step, make Next resume at the first unverified behavior.
+Do not install Xcode or add an Xcode project. The app is a Swift package built with the Command Line Tools, following `~/Documents/Popover`.
+
+- `swift build` and `swift test` for code and logic checks.
+- `scripts/build-app.sh` to assemble and sign `build/Pre.app`; `scripts/install.sh` to install and launch it.
+- Check UI behavior in the bundled app, never with `swift run`.
+
+Replace this list with the exact commands once step 1 creates them.
+
+## Working style
+
+Work in small increments that someone can try through the app. Before editing, identify the user action and the observable result. Put logic that does not need UI in `EditorCore` with tests and fixture executables. Exercise the path, run relevant automated checks, and distinguish tested behavior from anything that still needs a human at the Mac, an account, or human judgment.
+
+Commit only when the human asks. When asked, make one commit per verified step with the step name in the message.
+
+## Handoff
+
+Append an entry to HANDOFF.md after each completed step and before pausing mid-step, and update the Current state block. Include the milestone, human request, changes and relevant paths, the exact verification command or manual interaction and its observed result, and any outstanding issue. Under **Needs human check**, list behavior only a person at the Mac can confirm. Under **Note**, capture decisions and constraints the next agent could otherwise miss. Under **Next**, write one instruction that can be pasted into a new session, including the starting point and how to tell when it works. For a partial step, make Next resume at the first unverified behavior.
