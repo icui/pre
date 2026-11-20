@@ -7,10 +7,11 @@ Keep this block current; the log below is append-only history.
 - **Last verified step** — None. Planning only; no app code exists.
 - **Toolchain** — macOS 27.2.1, Command Line Tools only (no Xcode, by decision), Swift 6.4.2, macOS SDK 27.2. Installed: git (`/usr/bin`), gh 2.103.3 (`/opt/homebrew/bin`), claude 2.1.329 and codex-cli 0.171.0 (`~/.local/bin`).
 - **Build** — Swift package modeled on `~/Documents/Popover` (`Package.swift`, root `Info.plist`, `scripts/build-app.sh`, `scripts/install.sh`, `scripts/create-signing-cert.sh`). Commands are not created yet.
-- **Identity** — Bundle ID `dev.ccui.pre` and product name pre (both decided), with a `.pre/` workspace folder and a "Pre Local Signing" identity. Display capitalization (`pre.app` or `Pre.app`) is open.
+- **Identity** — Bundle ID `dev.ccui.pre` and display name Pre (`Pre.app`), with a lowercase `.pre/` workspace folder and a "Pre Local Signing" identity. All decided.
 - **Decisions** — SwiftUI app with an AppKit text view; deployment target macOS 26 unless an API needs 27; unsandboxed, self-signed for local builds; user-defined tasks only, no bundled toolchains; terminal pane planned (step 13), scope to be discussed.
-- **Open** — Design discussion (next): window layout, panels, visual and interaction design, display capitalization of the name, terminal pane scope; Claude Code's skill discovery via the `.claude/skills` symlink is unconfirmed.
-- **Next** — Discuss design with the human before any code: window layout (sidebar, editor, agent panel, Git, task output, terminal), panel placement and visibility, toolbar contents, display capitalization of the name, and terminal pane scope. Record the agreed decisions in PLAN.md and here. Step 1 waits for the human's go-ahead. Once approved, implement step 1 of PLAN.md: create the package with bundle ID `dev.ccui.pre` and Popover-style scripts, and add File › Open Folder with a source-list sidebar. It works when `swift build`, `swift test` and `scripts/build-app.sh` succeed, `codesign -dv build/Pre.app` shows identifier `dev.ccui.pre` and the "Pre Local Signing" authority, and two folders open in separate windows with independent sidebar selection and focus.
+- **Design** — Draft in `DESIGN.md`. Decided: native Finder-style source-list sidebar on the left. Everything else there is Proposed or Open.
+- **Open** — The open questions in `DESIGN.md` (sidebar pages versus one list, where the agent lives, default autonomy and built-in profiles, parallel-agent isolation, terminal scope); Claude Code's skill discovery via the `.claude/skills` symlink is unconfirmed.
+- **Next** — Review `DESIGN.md` with the human and resolve its open questions. Mark agreed items Decided in `DESIGN.md`. Detailed decisions go in the relevant PLAN.md step when that feature is implemented. Step 1 waits for the human's go-ahead. Once approved, implement step 1 of PLAN.md: create the package with bundle ID `dev.ccui.pre` and Popover-style scripts, and add File › Open Folder with a source-list sidebar. It works when `swift build`, `swift test` and `scripts/build-app.sh` succeed, `codesign -dv build/Pre.app` shows identifier `dev.ccui.pre` and the "Pre Local Signing" authority, and two folders open in separate windows with independent sidebar selection and focus.
 
 ## 0 · Planning baseline
 
@@ -89,5 +90,56 @@ Keep this block current; the log below is append-only history.
 **Verification** — Documentation only. `git status` after the commit.
 
 **Note** — The human wrote the name in lowercase. Whether it displays as `pre` or `Pre` is undecided, so paths written as `Pre.app` may change.
+
+**Next** — See Current state.
+
+## Planning revision · Display name
+
+**Request** — The display name is "Pre".
+
+**Changed** — Display name set to Pre in `PLAN.md` and Current state, and removed from the open items. The existing `Pre.app` and "Pre Local Signing" references stand.
+
+**Verification** — Documentation only.
+
+**Next** — See Current state (design discussion).
+
+## Design draft
+
+**Request** — Start a design document. The only firm decision is a native macOS Finder-style sidebar on the left. Think from the ground up for agentic work, using VS Code agents, Cursor, Zed and Kiro as references. Goals: minimalist, native macOS look, two-finger trackpad gestures with mouse fallbacks, the most-used items visible without clutter, easy use of different AI tools for different tasks, the human in the loop as a hard line, and flexibility for fast-changing AI.
+
+**Changed** — Added `DESIGN.md`. It covers the window anatomy, a paged sidebar (Files / Changes / History / Threads) with a "Now" strip, a tab model with an item-kind registry, the agent in the right inspector, a hidden-by-default bottom panel, a toolbar activity view in place of a status bar, a gesture table with fallbacks, and the AI model (providers, profiles, threads, runs, change sets, hand-off). It also sets the human-in-the-loop redline, a capability-driven design that adapts to new AI features, a clutter budget, a keyboard map, open questions and the effect on PLAN.md steps. Updated Current state.
+
+**Verification** — Documentation only.
+
+**Note** — Only the left source-list sidebar is Decided. Everything else is a proposal. The product descriptions in §10 come from general knowledge and were not checked against current releases. The ⌘L conflict between Go to Line and "focus composer" is unresolved. Redline rule 3 (human-only commit and push) is enforced only in Pre's UI and by approval-gated profiles, because Pre cannot stop a CLI that has broad permissions from running git itself.
+
+**Next** — See Current state.
+
+## Design revision · Human in the loop is a default
+
+**Request** — Human-in-the-loop is optional for the human, but on by default.
+
+**Changed** — Rewrote `DESIGN.md` §9.4 in three parts:
+- §9.4.1: five safeguards, S1–S5 (approve commands, review edits, human-only Git and remote actions, no auto-answers, no bypass flags). All are on by default, and each can be relaxed per thread, profile, workspace or globally.
+- §9.4.2: autonomy levels Ask, Edits OK (proposed default), Trusted and a new Full auto, plus a Custom level.
+- §9.4.3: a redline the user cannot configure. Only an explicit human action relaxes a safeguard. A repo's `.pre/agents.json` can't raise autonomy without confirmation. The level is always visible, Stop is always available, snapshots are always taken, and going back to a stricter level takes one step.
+
+Also updated the §1 principle, the §7 notification wording, §13 question 7 and the §14 note for steps 8–10.
+
+**Verification** — Documentation only.
+
+**Note** — This supersedes the previous entry's Note: human-only commit and push (now S3) is a default the user can relax, not a fixed rule. `.agents/skills/agent-sessions/SKILL.md` still says "never pass bypass flags by default". That remains correct, but Full auto will need it to allow bypass flags when the user explicitly opts in. Update the skill when step 8 defines the autonomy model.
+
+**Next** — See Current state.
+
+## Design revision · High level only
+
+**Request** — DESIGN.md should be a high-level design. Details wait for the feature implementation.
+
+**Changed** — Rewrote `DESIGN.md` to cover direction and structure only: premise, goals, window layout, interaction principles, AI model, the human-in-the-loop stance (on by default, the human can relax it, with fixed rules for visibility, stopping, reverting and explicit opt-in), how it adapts to change, references, and five open questions. Removed the shortcut map, gesture table, width breakpoints, safeguard and autonomy-level tables, tab-kind list and step mapping. Updated the open items in Current state.
+
+**Verification** — Documentation only.
+
+**Note** — Decide the removed details in each feature's PLAN.md step and record them there and in this file, not in DESIGN.md. The earlier draft (shortcuts, gestures, safeguards S1–S5, autonomy levels Ask/Edits OK/Trusted/Full auto) is in this log's previous entries if useful as a starting point.
 
 **Next** — See Current state.
