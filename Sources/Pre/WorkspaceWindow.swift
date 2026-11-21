@@ -23,6 +23,8 @@ final class WorkspaceWindowModel: ObservableObject {
     func open(main url: URL) {
         guard folders.setMain(url), let main = folders.main else { return }
         folders.setReferences(ReferenceStore.load(main: main))
+        // Follows the setting for an existing `.pre/`; a new one gets it when first written.
+        try? PreFolder.applyGitSetting(main: main, keepOutOfGit: Self.keepsDotPreOutOfGit)
         selection = SmartEntry.folderID(main)
     }
 
@@ -48,6 +50,13 @@ final class WorkspaceWindowModel: ObservableObject {
         selection = SmartEntry.homeID
     }
 
+    /// On unless turned off (`-PreKeepDotPreOutOfGit NO` until the Settings switch, step 16).
+    static var keepsDotPreOutOfGit: Bool {
+        // `bool(forKey:)`, not `as? Bool`: a launch argument arrives as the string "NO".
+        let defaults = UserDefaults.standard
+        return defaults.object(forKey: PreFolder.keepOutOfGitKey) == nil || defaults.bool(forKey: PreFolder.keepOutOfGitKey)
+    }
+
     func explorer(for folder: URL) -> FileExplorerModel {
         let folder = FileNode.canonical(folder)
         if let explorer = explorers[folder] { return explorer }
@@ -59,7 +68,7 @@ final class WorkspaceWindowModel: ObservableObject {
     private func saveReferences() {
         guard let main = folders.main else { return }
         do {
-            try ReferenceStore.save(folders.references, main: main)
+            try ReferenceStore.save(folders.references, main: main, keepOutOfGit: Self.keepsDotPreOutOfGit)
         } catch {
             NSLog("Pre: couldn't save reference folders: \(error)")
         }

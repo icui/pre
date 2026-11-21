@@ -108,6 +108,13 @@ struct SidebarEntryRow: View {
             .onDisappear { swipe.rowFrames[entry.id] = nil }
             .contextMenu {
                 Button("Open as Popup") { swipe.presentPopup(entry) }
+                if entry.kind == .mainFolder, let url = entry.url {
+                    let pre = PreFolder.url(main: url)
+                    Divider()
+                    // `.pre/` is hidden in the explorer; this is the way to it.
+                    Button("Reveal .pre in Finder") { NSWorkspace.shared.activateFileViewerSelecting([pre]) }
+                        .disabled(!FileManager.default.fileExists(atPath: pre.path))
+                }
                 if entry.kind == .referenceFolder, let url = entry.url {
                     Divider()
                     // The left swipe does the same once closing lands (PLAN step 2).

@@ -16,9 +16,10 @@ struct FileTreeTests {
         #expect(names == ["docs", "Sources", "Tests", ".gitignore", "a2.swift", "a10.swift", "b.swift", "README.md"])
     }
 
-    @Test func gitAndFinderMetadataAreHidden() throws {
+    @Test func gitFinderAndPreMetadataAreHidden() throws {
         let root = try TemporaryFolder()
         try FileManager.default.createDirectory(at: root.url.appending(path: ".git"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root.url.appending(path: ".pre"), withIntermediateDirectories: true)
         try Data().write(to: root.url.appending(path: ".DS_Store"))
         try Data().write(to: root.url.appending(path: "main.swift"))
         #expect(try FileTree.children(of: root.url).map(\.name) == ["main.swift"])

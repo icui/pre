@@ -66,7 +66,7 @@ public struct WindowFolders: Equatable, Sendable {
 /// returns with them. Paths are absolute: references are often outside the main folder.
 public enum ReferenceStore {
     public static func fileURL(main: URL) -> URL {
-        main.appending(path: ".pre/references.json", directoryHint: .notDirectory)
+        PreFolder.url(main: main).appending(path: "references.json", directoryHint: .notDirectory)
     }
 
     private struct File: Codable {
@@ -86,10 +86,10 @@ public enum ReferenceStore {
     }
 
     /// Writes nothing, and creates no `.pre/`, while a folder has never had references.
-    public static func save(_ references: [URL], main: URL) throws {
+    public static func save(_ references: [URL], main: URL, keepOutOfGit: Bool = true) throws {
         let url = fileURL(main: main)
         if references.isEmpty, !FileManager.default.fileExists(atPath: url.path) { return }
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try PreFolder.prepare(main: main, keepOutOfGit: keepOutOfGit)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         try encoder.encode(File(references: references.map { $0.path })).write(to: url, options: .atomic)

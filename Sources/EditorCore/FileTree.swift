@@ -25,9 +25,10 @@ public extension FileNode {
 /// Lists one folder level at a time, so the explorer loads children only when a folder is
 /// expanded and a large tree (`.build`, `node_modules`) costs nothing until opened.
 public enum FileTree {
-    /// Names never shown. Other dotfiles (`.gitignore`, `.github`) are shown, since an
-    /// editor needs them.
-    public static let excludedNames: Set<String> = [".git", ".DS_Store"]
+    /// Names never shown: Git's and Finder's metadata, and Pre's own `.pre/` (reached from the
+    /// folder's context menu instead). Other dotfiles (`.gitignore`, `.github`) are shown, since
+    /// an editor needs them.
+    public static let excludedNames: Set<String> = [".git", ".DS_Store", PreFolder.name]
 
     /// Folders first, then files, each in Finder order (case-insensitive, numbers by value).
     public static func children(of folder: URL, fileManager: FileManager = .default) throws -> [FileNode] {
