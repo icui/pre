@@ -605,3 +605,13 @@ Human request: place the popup slightly right of the mouse, like a context menu.
 - Verified in the bundled app with the pointer at (100, 258) on Lexer.swift. The settled popup's left edge measured 104 pt with the header on the row. A 100 pt held swipe shows the half-grown card right of the pointer. The first frame at 8 pt of travel is pixel-identical to the row.
 
 **Note:** twice, a held swipe captured right after `osascript … activate` and an Esc showed no card, though releasing opened the popup. The same sequence without that activation step (an 8 pt swipe released, then a 100 pt hold) works, and the `began` log shows no stale popup. Treat it as a test-harness artifact unless it shows up on a real trackpad.
+
+## Swipe spike · Left swipe outside the popup closes it
+
+Human request: a left swipe in the blank area of an open popup should close it with the fingers, like opening.
+
+- `SwipeTracker.closingFraction` (1 at rest, 0 after `transformDistance` of left travel; right travel keeps it open), `closingRate(speed:)`, and `isPastCloseCommit`. Tests `closingRunsTheTransformBackwards` and `closingRateFollowsLeftwardSpeed` (23 pass).
+- `SwipeController`: a `began` outside the open popup's frame starts a closing swipe (`isClosing`), with the same hold-and-replay. Horizontal travel drives `fraction` down through the same transform, so the card shrinks back into its row (whose frame is refreshed first). There is a haptic tick at the close commit point. On release, closing past 64 pt or with a left flick finishes with the fingers' speed (`dismissPopup(rate:)`); otherwise it springs back open (`reopenPopup`). If no scroll view sits under the gesture, a vertical gesture is replayed through `window.sendEvent`. Swipes that start over the popup are left to its content.
+- Verified in the bundled app: open Lexer.swift with `scripts/swipe.swift 100 258 120 0 8`, then `scripts/swipe.swift 950 400 -100 0 10 --no-end` shows a half-shrunk card. Releasing closes it and the row reappears. A slow −30 pt swipe springs back open. A vertical swipe in the blank area leaves the popup open.
+
+Human checked on a real trackpad: no issues.

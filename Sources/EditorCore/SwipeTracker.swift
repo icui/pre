@@ -101,6 +101,25 @@ public struct SwipeTracker: Sendable, Equatable {
         return speed / configuration.transformDistance
     }
 
+    /// Closing an open popup with a left swipe runs the same transform backwards: 1 while
+    /// the fingers rest, 0 after `transformDistance` of travel to the left. Travel to the right
+    /// keeps it open.
+    public var closingFraction: Double {
+        guard axis == .horizontal, travelX < 0 else { return 1 }
+        return max(1 + travelX / configuration.transformDistance, 0)
+    }
+
+    /// The closing transform's rate of change in fractions per second at `speed`.
+    public func closingRate(speed: Double) -> Double {
+        guard axis == .horizontal, travelX < 0, travelX > -configuration.transformDistance else { return 0 }
+        return speed / configuration.transformDistance
+    }
+
+    /// True once releasing a left swipe would close, ignoring velocity.
+    public var isPastCloseCommit: Bool {
+        axis == .horizontal && travelX <= -configuration.commitDistance
+    }
+
     /// True once releasing would open the popup, ignoring velocity; drives the haptic tick.
     public var isPastCommit: Bool {
         axis == .horizontal && travelX >= configuration.commitDistance

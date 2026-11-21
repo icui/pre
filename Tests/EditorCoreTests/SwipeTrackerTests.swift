@@ -96,4 +96,23 @@ import Testing
         #expect(abs(tracker.transformRate(speed: 1000) - 5) < 0.01)
         #expect(tracker.releaseSpeed(at: 0.2) == 0)
     }
+
+    @Test func closingRunsTheTransformBackwards() {
+        var tracker = SwipeTracker()
+        tracker.move(dx: 10, dy: 0)
+        #expect(tracker.closingFraction == 1)
+        tracker.move(dx: -110, dy: 0)
+        #expect(tracker.closingFraction == 0.5)
+        #expect(tracker.isPastCloseCommit)
+        tracker.move(dx: -500, dy: 0)
+        #expect(tracker.closingFraction == 0)
+    }
+
+    @Test func closingRateFollowsLeftwardSpeed() {
+        var tracker = SwipeTracker()
+        tracker.move(dx: -50, dy: 0)
+        #expect(tracker.closingRate(speed: -400) == -2)
+        tracker.move(dx: -300, dy: 0)
+        #expect(tracker.closingRate(speed: -400) == 0)
+    }
 }
