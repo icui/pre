@@ -552,3 +552,17 @@ Human request: the slide-then-pop felt off; the entry itself should gradually tr
 **Needs human check:** whether the transform feels attached to the fingers on a real trackpad (200 pt of travel for the full size), whether the haptic tick at the commit point is felt, and whether the flick and pull-back thresholds feel natural.
 
 **Next:** have the human try the Force Touch-style swipe on a real trackpad and tune `transformDistance`, `commitDistance` and the velocity thresholds in `SwipeTracker.Configuration`; then continue step 1 as before.
+
+## Swipe spike · No jump at the start of the transform
+
+Human request: commit first (done: `aa4a044`). The card's first frame didn't match the list row, so the swipe began with a sudden jump.
+
+- Cause: the card's copy of the row was laid out by `Label`'s plain style, while the sidebar list styles row labels itself. The icon was smaller and about 6 pt to the left, and the label band was 12 pt tall (scaled header height) instead of the row's 21 pt, which put the copy about 8 pt high.
+- `SmartEntryLabelStyle` in `Sources/Pre/SmartEntrySidebar.swift`: the list keeps its default style; the card's copy (`standalone`) uses measured metrics. `PopupCard` takes `rowHeight` and grows the label band from the row's height to the scaled header's.
+- Verified with `-PreAnimationScale 10` and `scripts/swipe.swift 100 258 8 0 4 --no-end` followed by `end`, capturing near fraction 0 and measuring ink extents in pixels: icon x 44–71, y 492–527 (list: 493–527); text x 94–219, y 500–519, identical to the list. The chat row with a badge matched within 1 pt. Mid-swipe frames at 30 pt and 70 pt still read as one growing card. 16 tests pass.
+
+**Note:** the card's icon is slightly less vivid than the list's (measured 0.26, 0.56, 0.97 against 0.02, 0.63, 1.00). The list draws icons with vibrancy; `.tint`, `controlAccentColor`, `systemBlue`, plus-lighter blending and a material backing all fail to reproduce it. A crossfade from the real row showed a double, because the card moves about 2 pt per point of finger travel.
+
+**Needs human check:** on a real trackpad, whether the start of the swipe now feels seamless, and whether the slight icon color change is noticeable.
+
+**Next:** as above, try the swipe on a real trackpad and tune `SwipeTracker.Configuration`; then continue step 1.

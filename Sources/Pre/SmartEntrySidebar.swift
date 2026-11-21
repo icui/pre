@@ -61,6 +61,11 @@ struct SidebarEntryRow: View {
     private var offset: Double { swipe.swipingID == entry.id ? swipe.offset : 0 }
     private var progress: Double { swipe.swipingID == entry.id ? swipe.progress : 0 }
 
+    private var rowOpacity: Double {
+        guard let popup = swipe.popup, popup.entry.id == entry.id else { return 1 }
+        return popup.isPresented ? 1 : 0
+    }
+
     var body: some View {
         SmartEntryRow(entry: entry)
             .offset(x: offset)
@@ -69,8 +74,8 @@ struct SidebarEntryRow: View {
                     .foregroundStyle(.secondary)
                     .opacity(offset < 0 ? progress : 0)
             }
-            // The popup card stands in for the row while it is growing out of it or shrinking back.
-            .opacity(swipe.popup?.entry.id == entry.id && swipe.popup?.isPresented == false ? 0 : 1)
+            // The popup card stands in for the row while it grows out of it or shrinks back.
+            .opacity(rowOpacity)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 swipe.rowFrames[entry.id] = frame
             }
@@ -83,15 +88,18 @@ struct SidebarEntryRow: View {
 
 struct SmartEntryRow: View {
     let entry: SmartEntry
-    /// Outside a sidebar list the system doesn't tint row icons; the popup card's copy of
-    /// the row asks for the accent color to match.
-    var accentIcon = false
+    /// The popup card draws a copy of the row outside the list, where the list's vibrant
+    /// text and icon tint don't apply; `standalone` supplies them so the copy matches the row
+    /// exactly and the card can start without a jump.
+    var standalone = false
 
     var body: some View {
         HStack(spacing: 6) {
             Label {
                 HStack(spacing: 4) {
                     Text(entry.title)
+                        // A style here would override the list's own, so only the copy sets one.
+                        .foregroundStyle(standalone ? AnyShapeStyle(Color(nsColor: .textColor)) : AnyShapeStyle(.foreground))
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .layoutPriority(1)
@@ -103,12 +111,15 @@ struct SmartEntryRow: View {
                     }
                 }
             } icon: {
-                if accentIcon {
+                if standalone {
+                    // The list draws this tint with vibrancy, which is slightly brighter and
+                    // can't be reproduced outside it; no system color matches it.
                     Image(systemName: entry.kind.symbolName).foregroundStyle(.tint)
                 } else {
                     Image(systemName: entry.kind.symbolName)
                 }
             }
+            .labelStyle(SmartEntryLabelStyle(standalone: standalone))
             Spacer(minLength: 4)
             if let badge = entry.badge {
                 SmartEntryBadge(badge: badge)
@@ -134,6 +145,30 @@ struct SmartEntryRow: View {
         if let badge = entry.badge { parts.append(badge.accessibilityText) }
         return parts.joined(separator: ", ")
     }
+}
+
+/// Inside the sidebar list the system styles labels (icon size, width and tint), and only
+/// for its default label style. Outside the list, the popup card's copy imitates those
+/// metrics so it starts as an exact copy of the row. Measured at the default sidebar size.
+struct SmartEntryLabelStyle: LabelStyle {
+    var standalone: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if standalone {
+            HStack(spacing: Self.spacing) {
+                configuration.icon
+                    .font(.system(size: Self.iconSize))
+                    .frame(width: Self.iconWidth, alignment: .center)
+                configuration.title
+            }
+        } else {
+            Label(configuration)
+        }
+    }
+
+    static let iconSize: CGFloat = 17
+    static let iconWidth: CGFloat = 24
+    static let spacing: CGFloat = 5
 }
 
 struct SmartEntryBadge: View {

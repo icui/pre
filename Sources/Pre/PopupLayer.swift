@@ -22,6 +22,7 @@ struct PopupLayer: View {
                     .allowsHitTesting(popup.isPresented)
                     .onTapGesture(perform: controller.dismissPopup)
                 PopupCard(entry: popup.entry, fraction: reduceMotion ? 1 : e, size: frame.size,
+                          rowHeight: popup.sourceFrame.height,
                           fullSize: target.size, close: controller.dismissPopup)
                     .frame(width: frame.width, height: frame.height)
                     .position(x: frame.midX, y: frame.midY)
@@ -48,6 +49,8 @@ private struct PopupCard: View {
     let fraction: Double
     /// The card's current size.
     let size: CGSize
+    /// The sidebar row's height, where the row label's band starts.
+    let rowHeight: CGFloat
     /// The popup content is laid out once at its final size and scaled with the card, so it
     /// reads as one object growing rather than a window being uncovered, and nothing reflows.
     let fullSize: CGSize
@@ -58,8 +61,8 @@ private struct PopupCard: View {
         let scale = fullSize.width > 0 ? size.width / fullSize.width : 1
         // The card's surface and content arrive early; the row's own label hands off to the
         // header title within the first third of the transform.
-        let surface = ramp(fraction, 0, 0.25)
-        let contentOpacity = ramp(fraction, 0.1, 0.45)
+        let surface = PopupHandoff.ramp(fraction, 0, 0.25)
+        let contentOpacity = PopupHandoff.ramp(fraction, 0.1, 0.45)
         RoundedRectangle(cornerRadius: radius)
             .fill(Color(nsColor: .windowBackgroundColor).opacity(surface))
             .overlay(alignment: .topLeading) {
@@ -71,10 +74,12 @@ private struct PopupCard: View {
             }
             .overlay(alignment: .topLeading) {
                 // The sidebar row's look, so the card starts exactly where the row was.
-                SmartEntryRow(entry: entry, accentIcon: true)
-                    .padding(.horizontal, 12 * fraction)
-                    .frame(width: size.width, height: min(size.height, Self.headerHeight * max(scale, 0.01)))
-                    .opacity(1 - ramp(fraction, 0.05, 0.3))
+                // Its band grows from the row's height to the scaled header's.
+                SmartEntryRow(entry: entry, standalone: true)
+                    .padding(.horizontal, 12 * scale * fraction)
+                    .frame(width: size.width,
+                           height: min(size.height, rowHeight + (Self.headerHeight * scale - rowHeight) * fraction))
+                    .opacity(1 - PopupHandoff.ramp(fraction, 0.05, 0.3))
             }
             .clipShape(.rect(cornerRadius: radius))
             .overlay {
@@ -89,11 +94,6 @@ private struct PopupCard: View {
 
     static let headerHeight: CGFloat = 44
 
-    /// 0 below `start`, 1 above `end`, smooth in between.
-    private func ramp(_ x: Double, _ start: Double, _ end: Double) -> Double {
-        let t = min(max((x - start) / (end - start), 0), 1)
-        return t * t * (3 - 2 * t)
-    }
 
     private var content: some View {
         VStack(spacing: 0) {
@@ -114,5 +114,14 @@ private struct PopupCard: View {
             MainArea(entry: entry)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+/// Fades used by the transform between the sidebar row and the popup card.
+enum PopupHandoff {
+    /// 0 below `start`, 1 above `end`, smooth in between.
+    static func ramp(_ x: Double, _ start: Double, _ end: Double) -> Double {
+        let t = min(max((x - start) / (end - start), 0), 1)
+        return t * t * (3 - 2 * t)
     }
 }
