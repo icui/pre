@@ -88,4 +88,12 @@ import Testing
         #expect(!tracker.isPastCommit)
         #expect(tracker.end() == .openPopup)
     }
+
+    @Test func releaseSpeedFollowsTimestampsAndExpiresAfterAPause() {
+        var tracker = SwipeTracker()
+        for step in 0..<10 { tracker.move(dx: 10, dy: 0, time: Double(step) / 100) }
+        #expect(abs(tracker.releaseSpeed(at: 0.095) - 1000) < 1)
+        #expect(abs(tracker.transformRate(speed: 1000) - 5) < 0.01)
+        #expect(tracker.releaseSpeed(at: 0.2) == 0)
+    }
 }

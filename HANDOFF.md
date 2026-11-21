@@ -566,3 +566,14 @@ Human request: commit first (done: `aa4a044`). The card's first frame didn't mat
 **Needs human check:** on a real trackpad, whether the start of the swipe now feels seamless, and whether the slight icon color change is noticeable.
 
 **Next:** as above, try the swipe on a real trackpad and tune `SwipeTracker.Configuration`; then continue step 1.
+
+## Swipe spike · Quick swipes settle quickly
+
+Human request: the animation after a quick swipe is a bit slow.
+
+- Cause: every release played the same 0.42 s spring from rest, so a fast swipe slowed to a stop and restarted.
+- `SwipeTracker.move(dx:dy:time:)` now tracks finger speed in points per second from event timestamps. `releaseSpeed(at:)` returns 0 if the fingers paused for 50 ms or more before lifting. `transformRate(speed:)` converts the speed to fractions per second. Test: `releaseSpeedFollowsTimestampsAndExpiresAfterAPause` (17 pass).
+- `Motion.release(rate:from:to:)`: a 0.3 s `interpolatingSpring` that starts at the fingers' speed (SwiftUI's initial velocity is per remaining distance, capped at 30). Used when a swipe opens the card, and when a swipe that was moving back cancels. Buttons, Esc and the context menu keep `Motion.spring`.
+- Verified in the bundled app with `scripts/swipe.swift`: a quick 80 pt swipe (5 steps) was already fully open at the first capture after release. A quick 40 pt flick (3 steps) opens; a slow 40 pt swipe (10 steps) springs back; Esc closes.
+
+**Needs human check:** on a real trackpad, whether quick swipes now feel continuous, and whether 0.3 s suits slow releases.

@@ -77,15 +77,19 @@ final class SwipeController: ObservableObject {
         }
     }
 
-    func dismissPopup() {
+    /// Shrinks the popup back into its row. `rate` is the transform's speed in fractions per
+    /// second when a swipe lets go (negative while shrinking), so the spring continues it.
+    func dismissPopup(rate: Double = 0) {
         guard var current = popup else { return }
         if let frame = rowFrames[current.entry.id] { current.sourceFrame = frame }
         current.isTracking = false
         popup = current
-        withAnimation(Motion.spring) { popup?.fraction = 0 }
+        let animation = rate == 0 ? Motion.spring : Motion.release(rate: rate, from: current.fraction, to: 0)
+        withAnimation(animation) { popup?.fraction = 0 }
         // The animation's completion callback didn't fire reliably here; remove the card
         // after the spring's duration instead, unless it was reopened meanwhile.
-        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.duration) { [self] in
+        let delay = rate == 0 ? Motion.duration : Motion.releaseDuration
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [self] in
             if let popup, popup.fraction == 0, !popup.isTracking { self.popup = nil }
         }
     }
@@ -139,7 +143,8 @@ final class SwipeController: ObservableObject {
         if phase.contains(.changed) {
             // Finger travel: with natural scrolling the deltas already follow the fingers.
             let sign: Double = event.isDirectionInvertedFromDevice ? 1 : -1
-            let axis = current.move(dx: sign * event.scrollingDeltaX, dy: sign * event.scrollingDeltaY)
+            let axis = current.move(dx: sign * event.scrollingDeltaX, dy: sign * event.scrollingDeltaY,
+                                    time: event.timestamp)
             tracker = current
             switch axis {
             case .undecided:
@@ -161,7 +166,7 @@ final class SwipeController: ObservableObject {
             if current.axis == .horizontal {
                 let outcome = phase.contains(.cancelled) ? .cancel : current.end()
                 swallowingMomentum = true
-                finish(outcome, id: id)
+                finish(outcome, id: id, rate: current.transformRate(speed: current.releaseSpeed(at: event.timestamp)))
                 return true
             }
             // A touch that never moved far enough: give the list the whole gesture.
@@ -207,14 +212,15 @@ final class SwipeController: ObservableObject {
         }
     }
 
-    private func finish(_ outcome: SwipeTracker.Outcome, id: SmartEntry.ID) {
+    /// `rate`: the transform's speed when the fingers lifted, in fractions per second.
+    private func finish(_ outcome: SwipeTracker.Outcome, id: SmartEntry.ID, rate: Double = 0) {
         wasPastCommit = false
         if popup?.isTracking == true {
             if outcome == .openPopup {
                 popup?.isTracking = false
-                withAnimation(Motion.spring) { popup?.fraction = 1 }
+                withAnimation(Motion.release(rate: rate, from: popup?.fraction ?? 0, to: 1)) { popup?.fraction = 1 }
             } else {
-                dismissPopup()
+                dismissPopup(rate: min(rate, 0))
             }
         }
         // Closing (left swipe) comes with step 2; for now it springs back like a cancel.
@@ -265,6 +271,16 @@ enum Motion {
 
     static var duration: Double { 0.42 * scale }
     static var spring: Animation { .spring(duration: duration, bounce: 0.12) }
+
+    /// Settling after a swipe lets go: shorter, and starting at the fingers' speed so a quick
+    /// swipe carries straight through instead of slowing down and restarting.
+    static var releaseDuration: Double { 0.3 * scale }
+    static func release(rate: Double, from: Double, to: Double) -> Animation {
+        let distance = to - from
+        // SwiftUI's initial velocity is in units of the remaining distance per second.
+        let velocity = abs(distance) > 0.01 ? min(max(rate / distance, 0), 30) : 0
+        return .interpolatingSpring(duration: releaseDuration, bounce: 0.1, initialVelocity: velocity / scale)
+    }
 }
 
 /// Reports the hosting `NSWindow` so the swipe monitor can ignore other windows.

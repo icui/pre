@@ -20,10 +20,10 @@ struct PopupLayer: View {
                 Color.black.opacity(0.12 * e)
                     .contentShape(.rect)
                     .allowsHitTesting(popup.isPresented)
-                    .onTapGesture(perform: controller.dismissPopup)
+                    .onTapGesture { controller.dismissPopup() }
                 PopupCard(entry: popup.entry, fraction: reduceMotion ? 1 : e, size: frame.size,
                           rowHeight: popup.sourceFrame.height,
-                          fullSize: target.size, close: controller.dismissPopup)
+                          fullSize: target.size, close: { controller.dismissPopup() })
                     .frame(width: frame.width, height: frame.height)
                     .position(x: frame.midX, y: frame.midY)
                     .opacity(reduceMotion ? e : 1)

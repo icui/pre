@@ -36,6 +36,9 @@ public struct SwipeTracker: Sendable, Equatable {
     public private(set) var travelY: Double = 0
     /// Smoothed horizontal finger velocity, in points per event.
     public private(set) var velocityX: Double = 0
+    /// Smoothed horizontal finger velocity in points per second, when moves carry timestamps.
+    public private(set) var speedX: Double = 0
+    private var lastTime: Double?
 
     public init(configuration: Configuration = .init()) {
         self.configuration = configuration
@@ -43,10 +46,16 @@ public struct SwipeTracker: Sendable, Equatable {
 
     /// Feeds one finger movement and returns the axis after it.
     @discardableResult
-    public mutating func move(dx: Double, dy: Double) -> Axis {
+    public mutating func move(dx: Double, dy: Double, time: Double? = nil) -> Axis {
         travelX += dx
         travelY += dy
         velocityX = velocityX * 0.5 + dx * 0.5
+        if let time {
+            if let lastTime, time > lastTime {
+                speedX = speedX * 0.4 + dx / (time - lastTime) * 0.6
+            }
+            lastTime = time
+        }
         if axis == .undecided, abs(travelX) + abs(travelY) >= configuration.lockDistance {
             axis = abs(travelX) >= abs(travelY) * configuration.horizontalBias ? .horizontal : .vertical
         }
@@ -77,6 +86,19 @@ public struct SwipeTracker: Sendable, Equatable {
         // Approaches 1 + overshoot asymptotically.
         let excess = raw - 1
         return 1 + configuration.overshoot * excess / (excess + 0.5)
+    }
+
+    /// Finger speed in points per second at release. Fingers that paused before lifting have
+    /// no speed left, whatever the last movement was.
+    public func releaseSpeed(at time: Double) -> Double {
+        guard let lastTime, time - lastTime < 0.05 else { return 0 }
+        return speedX
+    }
+
+    /// The transform's rate of change in fractions per second at `speed`.
+    public func transformRate(speed: Double) -> Double {
+        guard axis == .horizontal, travelX > 0, travelX < configuration.transformDistance else { return 0 }
+        return speed / configuration.transformDistance
     }
 
     /// True once releasing would open the popup, ignoring velocity; drives the haptic tick.
