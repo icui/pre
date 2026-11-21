@@ -8,6 +8,8 @@ struct PreApp: App {
             WorkspaceWindow()
         }
         .defaultSize(width: 1100, height: 720)
+        // A thin title bar, about the height of Zed's.
+        .windowToolbarStyle(.unifiedCompact)
         .commands {
             SidebarCommands()
             PrototypeCommands()
@@ -19,6 +21,7 @@ struct PreApp: App {
 /// Also settable at launch: `open Pre.app --args -PreSidebarFixture overflow`.
 struct PrototypeCommands: Commands {
     @AppStorage(SidebarFixture.defaultsKey) private var fixture = SidebarFixture.midTask.rawValue
+    @AppStorage(SidebarSeparator.defaultsKey) private var separator = SidebarSeparator.line.rawValue
 
     var body: some Commands {
         CommandMenu("Prototype") {
@@ -26,6 +29,12 @@ struct PrototypeCommands: Commands {
                 Text("Mid-task").tag(SidebarFixture.midTask.rawValue)
                 Text("Overflow").tag(SidebarFixture.overflow.rawValue)
                 Text("Minimal").tag(SidebarFixture.minimal.rawValue)
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Picker("Group Separator", selection: $separator) {
+                Text("Gap").tag(SidebarSeparator.gap.rawValue)
+                Text("Line").tag(SidebarSeparator.line.rawValue)
             }
             .pickerStyle(.inline)
         }

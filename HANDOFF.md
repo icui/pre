@@ -12,7 +12,7 @@ Keep this block current; the log below is append-only history.
 - **Design** — `DESIGN.md` version 1 is decided (2026-11-21) and `PLAN.md` (16 steps) is aligned with it. One sidebar plus the main area; status bar and top toolbar deferred. The sidebar holds only rounded-rectangle smart entries (Finder macOS 27 style) and a unified input box at the bottom. Anything that opens in the main area is a smart entry. Click opens as a view at the remembered location; drag into the main area replaces (center) or splits (top/left/right/bottom) and is remembered; swipe right opens a popup (transform animation); swipe left closes (slide), hides persistent entries and skips recently closed. Persistent entries: Projects, Changes, Workspaces, active chats, terminal sessions, running builds, all also in the menu bar and restorable from the input box. Non-persistent entries (recently closed, recently edited/changed files, past chats, commits) are ordered by a curated algorithm with an optional AFM3 boost. The unified input box opens an anchored popover sheet with two layers: instant deterministic matches (search, create, run commands with no model) and Just type (AFM3, 3B or 20B, intent preview in the popover sheet, acting only after user confirmation, and omitted when the model is unavailable). Each entry type has a default first-open location. A left swipe asks for confirmation on live work (unsaved file, running terminal or build) but closes an idle terminal directly; a right swipe straight after (pointer unmoved, or on blank sidebar area) undoes it, as does ⌘Z. Persistent entries sit at the top in a stable order; a divider between them and non-persistent entries is negotiable. A workspace saves only the main-area layout.
 - **Product direction** — AI-assisted planning, project management and review share priority. Carry the agreed goal from plan to run, then use review evidence to update project progress. Exercise the mid-task walkthrough in PLAN.md at the first layout prototype.
 - **Open** — The open questions in `DESIGN.md` (AFM3 size and deployment target, status bar and toolbar, default first-open location per entry type, close confirmation options and undo window, persistent entry order, workspace switching, unified input popover layout and Just type confirmation UI, menu bar placement, popups, narrow windows, terminal archive, autonomy, parallel agents, terminal scope). Claude Code's skill discovery via the `.claude/skills` symlink is unconfirmed.
-- **Next** — Finish step 1 of `PLAN.md` starting from the existing shell (`Sources/Pre/WorkspaceWindow.swift`): add File › Open Folder and Open Recent so each window owns one folder (title = folder name, per-window `WorkspaceWindowModel`), make clicking `Projects` open a file explorer of that folder in the main area, list persistent entries in a menu, and confirm the AFM3 API and deployment target. It works when two folders open in separate windows, each `Projects` browses its own files, and `swift test` plus `scripts/build-app.sh` pass.
+- **Next** — Swipe spike on the system sidebar list: a two-finger horizontal swipe on a row is tracked (scroll events with phases) without disturbing vertical scrolling, the row content follows and springs back on cancel, and release turns a copy of the row into a popup over the main area (a crossfade with Reduce Motion). Then finish step 1 of `PLAN.md`: File › Open Folder and Open Recent with one folder per window, `Projects` opening a file explorer, persistent entries in a menu, and the AFM3 check.
 
 ## 0 · Planning baseline
 
@@ -395,3 +395,111 @@ Also updated the §1 principle, the §7 notification wording, §13 question 7 an
 **Note** — `@State` cannot be used (SwiftUI macro plugin missing from the Command Line Tools); window state is in `WorkspaceWindowModel` (`@StateObject`). The sidebar is still fed by fixtures through `@AppStorage("PreSidebarFixture")`, shared by all windows; replace it with per-window workspace sources when folders open. Badge styles, the row icons and the input box styling are first drafts. No menus beyond the default ones and Prototype yet.
 
 **Next** — See Current state.
+
+## Step 1a · Thinner title bar
+
+**Request** — Make the title bar thinner, about the height of Zed's.
+
+**Changed** — `Sources/Pre/PreApp.swift`: `.windowToolbarStyle(.unifiedCompact)` on the workspace `WindowGroup`.
+
+**Verification** — `scripts/build-app.sh`, launched with `-PreSidebarFixture overflow`, `scripts/capture-window.sh`. The title bar measured about 40 pt (it was about 52 pt). The traffic lights, sidebar toggle and title move up, and the sidebar rows start just below. Zed's bar in the human's screenshot is about 35 pt.
+
+**Needs human check** — Whether 40 pt is thin enough. Going lower means hiding the system title bar and drawing a custom one (`.windowStyle(.hiddenTitleBar)`), which repositions the traffic lights and the sidebar toggle manually.
+
+**Next** — See Current state.
+
+## Step 1a · Flat sidebar toggle
+
+**Request** — The sidebar toggle looks inconsistent with the other elements. Make it larger, with a flatter background that shows only when active.
+
+**Changed** — `Sources/Pre/SidebarToggleButton.swift` (new): an 18 pt `sidebar.left` icon in a 32×28 pt borderless button, `FlatToolbarButtonStyle` (no fill at rest, `.fill.tertiary` rounded rectangle on hover, `.fill.secondary` while pressed), help and VoiceOver text "Show/Hide Sidebar". `WorkspaceWindow.swift`: `.toolbar(removing: .sidebarToggle)` and the button as a `.primaryAction` item on the sidebar column with `.sharedBackgroundVisibility(.hidden)` to drop the Liquid Glass capsule. Added `scripts/pointer.swift` (move or click at a window-relative point).
+
+**Verification** — `scripts/build-app.sh`, then captures with `scripts/capture-window.sh`. At rest the icon sits flat beside the traffic lights. Hovering at (103, 20) shows the flat rounded rectangle. Clicking collapses the sidebar, leaving a single toggle in the same place with the title beside it. Clicking again restores it. The `osascript` keystroke ⌃⌘S (View › Toggle Sidebar) also collapses it.
+
+**Needs human check** — The pressed state, light mode, and whether "active" should also mean a highlighted look while the sidebar is shown (currently it means only hover or press).
+
+**Note** — A toolbar item on the sidebar column stays visible when the sidebar collapses. Adding a second item to the detail column produced two toggles, so there is only one.
+
+**Next** — See Current state.
+
+## Step 1a · Toggle aligned right when expanded
+
+**Request** — While the sidebar is expanded, align the toggle button to the right.
+
+**Changed** — `Sources/Pre/WorkspaceWindow.swift`: while `columnVisibility != .detailOnly`, the sidebar column's toolbar adds `ToolbarSpacer(.flexible, placement: .primaryAction)` before the toggle.
+
+**Verification** — `scripts/build-app.sh`, launch, `scripts/capture-window.sh`. The relaunch restored the collapsed sidebar, with the toggle beside the traffic lights and the title next to it. After `swift scripts/pointer.swift click 103 20`, the sidebar expanded and the toggle sat at the sidebar's trailing edge (about x = 198 pt), with "Pre" at the start of the main area.
+
+**Needs human check** — Whether the toggle moves smoothly while the sidebar animates, and how it behaves while dragging the sidebar width.
+
+**Note** — SwiftUI restores the sidebar's collapsed state across launches (window restoration).
+
+**Next** — See Current state.
+
+## Step 1a · Toggle collapse animation
+
+**Request** — Expanding slides the toggle correctly, but collapsing makes it jump left.
+
+**Changed** — `Sources/Pre/WorkspaceWindow.swift`: the flexible `ToolbarSpacer` is now always present instead of only while expanded. Removing it at the start of the collapse moved the button before the sidebar finished sliding. With the sidebar collapsed, the spacer has no room, so the button still sits beside the traffic lights.
+
+**Verification** — `scripts/build-app.sh`, captures after ⌃⌘S and a pointer click at (217, 20). Expanded: the toggle is at the sidebar's trailing edge. Collapsed: it is beside the traffic lights with the title next to it. Mid-animation frames could not be captured (the capture lands before the click is handled), so the motion itself was not observed.
+
+**Needs human check** — Collapse the sidebar and confirm the toggle slides left with the sidebar edge instead of jumping.
+
+**Next** — See Current state.
+
+## Step 1a · Separator between persistent and non-persistent entries
+
+**Request** — Try a visual separator between persistent and dynamic entries and recommend one.
+
+**Changed** — `Sources/Pre/SmartEntrySidebar.swift`: `SidebarSeparator` (`gap` or `line`, default `line`, `@AppStorage("PreSidebarSeparator")`). `gap` uses two sections and the system section spacing. `line` uses one list with a `SidebarDivider` row (an inset `Divider`, `.selectionDisabled()`, hidden from VoiceOver). `PreApp.swift`: Prototype › Group Separator picker. Launch argument: `-PreSidebarSeparator gap|line`.
+
+**Verification** — `scripts/build-app.sh` and captures of both styles with `midTask` and `overflow`. The line sits centered between swift build and Lexer.swift and scrolls with the list. Arrow keys: clicking zsh, then ↓, selects swift build; ↓ again selects Lexer.swift, so the divider row is skipped.
+
+**Tried and dropped** — `.environment(\.defaultMinListRowHeight, 1)` doesn't shrink the divider row (sidebar rows keep about a full row's height). A hairline drawn as an offset overlay on the first recent row is clipped by the row cell and is invisible.
+
+**Recommendation** — Use `line`. In a scrolled or long list, the section gap alone reads as accidental spacing. The line makes clear where stable entries end and the reordering ones begin, which DESIGN.md relies on ("a mixed list must stay calm"). It costs one row's height. Awaiting the human's choice; DESIGN.md Open question 5 stays open until then.
+
+**Needs human check** — Pick gap or line from Prototype › Group Separator.
+
+**Next** — See Current state.
+
+## Step 1a · Tighter separator
+
+**Request** — The human chose the line, but the space above and below it is too large.
+
+**Changed** — `Sources/Pre/SmartEntrySidebar.swift`: `line` no longer uses a divider row. The last persistent entry shows the list's own bottom row separator (`.listRowSeparator(.visible, edges: .bottom)`, all others hidden), with `.alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }` so the line starts at the icon. `SidebarDivider` was removed. Prototype › Group Separator still offers Gap and Line (default Line).
+
+**Verification** — `scripts/build-app.sh` and captures. The line sits at the boundary between swift build and Lexer.swift, spans from icon to badge, and adds no height (equal space on both sides, about half a row's padding). Selecting zsh leaves the line visible. Selecting swift build (the row above it) hides the line, the system's rule for separators next to a selection.
+
+**Tried and dropped** — Section header holding the line: same full-row height, off-center, and a plain `Divider` turned vertical. Line plus section gap: the gap falls only below the line, so it looks lopsided.
+
+**Needs human check** — Whether the separator hiding while the last persistent row (or the first recent row) is selected is acceptable.
+
+**Next** — See Current state.
+
+## Step 1a · Separator gap in between
+
+**Request** — The tight separator gap is too small. Make it between the tight version and the divider-row version, using the system list.
+
+**Changed** — `Sources/Pre/SmartEntrySidebar.swift`: the `line` style keeps the list's bottom row separator on the last persistent entry, and adds `SidebarSeparator.padding` (6 pt) of bottom padding to that row and top padding to the first recent row.
+
+**Verification** — `scripts/build-app.sh` and cropped captures. Text to line measures about 21 pt on each side (tight was about 15 pt, the divider row about 32 pt), and the line is centered. When swift build or Lexer.swift is selected, its highlight is 6 pt taller than other rows, with the text off-center toward the line side, and the line hides.
+
+**Tried and dropped** — `.environment(\.sidebarRowSize, .small)` on the divider row alone: still a full row. A line overlaid from the last persistent row into the section gap (red probe at +14 pt): clipped, invisible.
+
+**Finding** — With the system sidebar list, the spacing between two groups comes in fixed steps: none (row separator), the section gap (about 13 pt, where nothing can be drawn), or a full row. Any space in between has to come from padding inside the neighboring rows, and that padding is covered by their selection highlight.
+
+**Needs human check** — Whether the taller, off-center highlight on those two rows is acceptable.
+
+**Next** — See Current state.
+
+## Step 1a · Separator option 2
+
+**Request** — Use option 2: split the padding evenly above and below the text.
+
+**Changed** — `SidebarSeparator.padding` is now 3 pt of vertical padding on both the last persistent row and the first recent row.
+
+**Verification** — `scripts/build-app.sh`; with swift build selected, the text is centered in the highlight, which is 6 pt taller than an ordinary row. The line hides while an adjacent row is selected.
+
+**Next** — Run the swipe spike (see Current state).

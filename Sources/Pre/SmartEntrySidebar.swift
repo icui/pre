@@ -7,15 +7,36 @@ struct SmartEntrySidebar: View {
     let list: SidebarList
     @Binding var selection: SmartEntry.ID?
     @Binding var inputText: String
+    @AppStorage(SidebarSeparator.defaultsKey) private var separatorName = SidebarSeparator.line.rawValue
+
+    private var separator: SidebarSeparator { SidebarSeparator(rawValue: separatorName) ?? .line }
+
 
     var body: some View {
         List(selection: $selection) {
-            Section {
-                ForEach(list.visiblePersistent) { SmartEntryRow(entry: $0) }
-            }
-            if !list.recent.isEmpty {
+            switch separator {
+            case .gap:
+                // Two sections: the system's section spacing is the only separation.
                 Section {
-                    ForEach(list.recent) { SmartEntryRow(entry: $0) }
+                    ForEach(list.visiblePersistent) { SmartEntryRow(entry: $0) }
+                }
+                if !list.recent.isEmpty {
+                    Section {
+                        ForEach(list.recent) { SmartEntryRow(entry: $0) }
+                    }
+                }
+            case .line:
+                ForEach(list.visiblePersistent) { entry in
+                    let isLast = entry.id == list.visiblePersistent.last?.id && !list.recent.isEmpty
+                    SmartEntryRow(entry: entry)
+                        .padding(.vertical, isLast ? SidebarSeparator.padding : 0)
+                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+                        .listRowSeparator(isLast ? .visible : .hidden, edges: .bottom)
+                }
+                ForEach(list.recent) { entry in
+                    SmartEntryRow(entry: entry)
+                        .padding(.vertical, entry.id == list.recent.first?.id ? SidebarSeparator.padding : 0)
+                        .listRowSeparator(.hidden)
                 }
             }
         }
@@ -140,3 +161,14 @@ extension SmartEntry.Kind {
         }
     }
 }
+
+/// How persistent entries are set apart from the non-persistent ones below them.
+enum SidebarSeparator: String, CaseIterable {
+    case gap, line
+    static let defaultsKey = "PreSidebarSeparator"
+    /// Extra space added above and below the content of the two rows next to the line, so
+    /// the line gets more room while selected text stays centered in its taller highlight.
+    static let padding: CGFloat = 3
+}
+
+

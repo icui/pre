@@ -24,6 +24,17 @@ struct WorkspaceWindow: View {
         NavigationSplitView(columnVisibility: $model.columnVisibility) {
             SmartEntrySidebar(list: list, selection: $model.selection, inputText: $model.inputText)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 360)
+                .toolbar(removing: .sidebarToggle)
+                // The sidebar's toolbar item stays beside the traffic lights when the sidebar
+                // collapses, so one button serves both states. While the sidebar is shown, a
+                // flexible spacer pushes it to the sidebar's trailing edge.
+                .toolbar {
+                    ToolbarSpacer(.flexible, placement: .primaryAction)
+                    ToolbarItem(placement: .primaryAction) {
+                        SidebarToggleButton(columnVisibility: $model.columnVisibility)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
         } detail: {
             MainArea(entry: model.selection.flatMap { list.entry(id: $0) })
         }
