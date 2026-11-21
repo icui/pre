@@ -16,6 +16,27 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var persistentEntries: [SmartEntry] = []
     /// One explorer per folder, kept so expansion and selection survive switching entries.
     private var explorers: [URL: FileExplorerModel] = [:]
+    /// What the main area shows, and the files opened in this window (listed in the sidebar).
+    @Published var layout = MainAreaLayout()
+    @Published private(set) var recentFiles = RecentFiles()
+    /// One buffer per open file, kept so edits survive switching entries.
+    private var buffers: [URL: FileBuffer] = [:]
+
+    func buffer(for url: URL) -> FileBuffer {
+        let url = FileNode.canonical(url)
+        if let buffer = buffers[url] { return buffer }
+        let buffer = FileBuffer(url: url)
+        buffers[url] = buffer
+        return buffer
+    }
+
+    /// Opens a file from an explorer: lists it in the sidebar and selects it. The window's
+    /// layout follows the selection.
+    func openFile(_ url: URL, relativeTo folder: URL?) {
+        let entry = SmartEntry.file(url, relativeTo: folder)
+        recentFiles.record(entry)
+        selection = entry.id
+    }
 
     var mainFolder: URL? { folders.main }
 
@@ -81,9 +102,9 @@ enum SidebarSource {
     /// Stored value for the real entries; any other value names a `SidebarFixture`.
     static let workspace = "workspace"
 
-    static func entries(for name: String, folders: WindowFolders) -> [SmartEntry] {
+    static func entries(for name: String, folders: WindowFolders, recentFiles: [SmartEntry] = []) -> [SmartEntry] {
         if let fixture = SidebarFixture(rawValue: name) { return fixture.entries }
-        return folders.entries
+        return folders.entries + recentFiles
     }
 }
 
@@ -98,7 +119,8 @@ struct WorkspaceWindow: View {
     @StateObject private var swipe = SwipeController()
 
     private var list: SidebarList {
-        SidebarList(entries: SidebarSource.entries(for: sourceName, folders: model.folders))
+        SidebarList(entries: SidebarSource.entries(for: sourceName, folders: model.folders,
+                              recentFiles: model.recentFiles.entries))
     }
 
     var body: some View {
@@ -120,7 +142,7 @@ struct WorkspaceWindow: View {
                     .sharedBackgroundVisibility(.hidden)
                 }
         } detail: {
-            MainArea(entry: model.selection.flatMap { list.entry(id: $0) }, model: model)
+            MainArea(entry: model.layout.focusedEntry.flatMap { list.entry(id: $0) }, model: model)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                     swipe.mainAreaFrame = frame
@@ -129,7 +151,14 @@ struct WorkspaceWindow: View {
         .navigationTitle(model.mainFolder?.lastPathComponent ?? "Pre")
         .modifier(ProxyIcon(url: model.mainFolder))
         .focusedSceneObject(model)
+        // Selecting an entry opens it at its kind's default location.
+        .onChange(of: model.selection) {
+            if let id = model.selection, let entry = list.entry(id: id) {
+                model.layout.openAtDefault(entry)
+            }
+        }
         .onChange(of: sourceName) {
+            model.layout = MainAreaLayout()
             model.selection = nil
             refreshEntries()
         }

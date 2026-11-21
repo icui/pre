@@ -20,6 +20,7 @@ final class FileExplorerModel: ObservableObject {
 /// Nested `DisclosureGroup`s left stale rows on screen after collapsing and re-expanding.
 struct FileExplorer: View {
     @ObservedObject var model: FileExplorerModel
+    @ObservedObject var window: WorkspaceWindowModel
 
     var body: some View {
         List(selection: $model.selection) {
@@ -29,12 +30,17 @@ struct FileExplorer: View {
                     .listRowSeparator(.hidden)
             }
         }
-        // Double-click or Return on a folder opens or closes it. Files open in step 2.
+        // Double-click or Return: a folder opens or closes, a file opens in the main area.
         .contextMenu(forSelectionType: URL.self) { _ in
             EmptyView()
         } primaryAction: { urls in
-            for url in urls where model.outline.rows.contains(where: { $0.id == url && $0.node.isDirectory }) {
-                model.outline.toggle(url)
+            for url in urls {
+                guard let row = model.outline.rows.first(where: { $0.id == url }) else { continue }
+                if row.node.isDirectory {
+                    model.outline.toggle(url)
+                } else {
+                    window.openFile(url, relativeTo: model.root)
+                }
             }
         }
         .onKeyPress(.rightArrow) { moveSelection { $0.moveRight(from: $1) } }

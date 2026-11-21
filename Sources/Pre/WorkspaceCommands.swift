@@ -1,4 +1,5 @@
 import EditorCore
+import AppKit
 import SwiftUI
 
 /// File › Open Folder…, Add Reference Folder… and Open Recent.
@@ -64,5 +65,31 @@ struct GoCommands: Commands {
                 }
             }
         }
+    }
+}
+
+/// Edit › Find. SwiftUI's default Edit menu has no Find items, so ⌘F did nothing. These send
+/// the standard text-finder action down the responder chain to the focused text view
+/// (`usesFindBar`), and are disabled when none handles it.
+struct FindCommands: Commands {
+    var body: some Commands {
+        CommandGroup(after: .textEditing) {
+            Menu("Find") {
+                finder("Find…", .showFindInterface, "f", [.command])
+                finder("Find Next", .nextMatch, "g", [.command])
+                finder("Find Previous", .previousMatch, "g", [.command, .shift])
+                finder("Use Selection for Find", .setSearchString, "e", [.command])
+            }
+        }
+    }
+
+    private func finder(_ title: String, _ action: NSTextFinder.Action, _ key: KeyEquivalent,
+                        _ modifiers: EventModifiers) -> some View {
+        Button(title) {
+            let item = NSMenuItem()
+            item.tag = action.rawValue
+            NSApp.sendAction(#selector(NSResponder.performTextFinderAction(_:)), to: nil, from: item)
+        }
+        .keyboardShortcut(key, modifiers: modifiers)
     }
 }

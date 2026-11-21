@@ -48,3 +48,9 @@ UI is checked in the app bundle from `scripts/build-app.sh`, not `swift run`, be
 - `#expect` can't contain mutating calls, and a key-path closure such as `allSatisfy(\.isPersistent)` makes the macro report "call can throw". Assign the result to a constant first.
 - An `NSViewRepresentable` that reports its window from `viewDidMoveToWindow` must ignore `nil`. When SwiftUI rebuilds the tree (a title or `navigationDocument` change), the old view detaches after the new one attaches, and a `nil` report then wins. Keep the receiver's window reference weak instead.
 - Boolean user defaults set by launch argument (`-Key NO`) arrive as strings: `object(forKey:) as? Bool` is nil, but `bool(forKey:)` parses them. For on-by-default flags, use `object(forKey:) == nil || bool(forKey:)`.
+
+## Text view (step 2a, 2026-11-21)
+
+- SwiftUI's default Edit menu has no Find items, so `NSTextView.usesFindBar` alone leaves ⌘F dead. Add a `CommandGroup` (`FindCommands`) that sends `performTextFinderAction(_:)` with an `NSMenuItem` tagged with the `NSTextFinder.Action` down the responder chain.
+- A hand-built TextKit 1 `NSTextView` draws black text in dark mode unless `textColor` is set to `NSColor.textColor`.
+- Keep the `NSScrollView`/`NSTextView` per buffer and hand the same one back to the `NSViewRepresentable`: selection, scroll position and undo then survive switching entries.

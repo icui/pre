@@ -12,8 +12,16 @@ struct MainArea: View {
             HomeView(model: model)
         } else if let entry, entry.kind == .mainFolder || entry.kind == .referenceFolder, let url = entry.url {
             let explorer = model.explorer(for: url)
-            FileExplorer(model: explorer)
+            FileExplorer(model: explorer, window: model)
                 .id(explorer.root)
+        } else if let entry, entry.kind == .file, let url = entry.url {
+            let buffer = model.buffer(for: url)
+            if let failure = buffer.failure {
+                FileErrorView(url: url, message: failure)
+            } else {
+                TextEditorView(buffer: buffer)
+                    .id(url)
+            }
         } else if let entry {
             ContentUnavailableView {
                 Label(entry.title, systemImage: entry.kind.symbolName)

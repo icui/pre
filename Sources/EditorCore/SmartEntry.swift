@@ -68,6 +68,22 @@ public extension SmartEntry {
 
     /// Keyed by path, so a folder keeps its entry when it changes role.
     static func folderID(_ url: URL) -> ID { "folder:" + FileNode.canonical(url).path }
+
+    /// A file opened from a folder's explorer. Not persistent; `folder` makes the detail a relative path.
+    static func file(_ url: URL, relativeTo folder: URL?) -> SmartEntry {
+        let file = FileNode.canonical(url)
+        var detail: String?
+        if let folder {
+            let prefix = FileNode.canonical(folder).path + "/"
+            if file.path.hasPrefix(prefix) {
+                let parent = file.deletingLastPathComponent().path
+                detail = parent.count + 1 > prefix.count ? String(parent.dropFirst(prefix.count)) : nil
+            }
+        }
+        return SmartEntry(id: "file:" + file.path, kind: .file, title: file.lastPathComponent,
+                          detail: detail, url: file)
+    }
+
     static let workspaces = SmartEntry(id: "persistent.workspaces", kind: .workspaces, title: "Workspaces", isPersistent: true)
     static func changes(count: Int) -> SmartEntry {
         SmartEntry(id: "persistent.changes", kind: .changes, title: "Changes",
