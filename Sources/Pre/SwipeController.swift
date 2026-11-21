@@ -129,7 +129,7 @@ final class SwipeController: ObservableObject {
     /// Returns true when the event belongs to a claimed horizontal swipe.
     private func handle(_ event: NSEvent) -> Bool {
         if SwipeDebug.enabled {
-            SwipeDebug.log("event window=\(event.window === window) precise=\(event.hasPreciseScrollingDeltas) phase=\(event.phase.rawValue) momentum=\(event.momentumPhase.rawValue) dx=\(event.scrollingDeltaX) dy=\(event.scrollingDeltaY) inverted=\(event.isDirectionInvertedFromDevice) loc=\(event.locationInWindow)")
+            SwipeDebug.log("event window=\(event.window === window) eventWin=\(event.window?.windowNumber ?? -1) mine=\(window?.windowNumber ?? -1) precise=\(event.hasPreciseScrollingDeltas) phase=\(event.phase.rawValue) momentum=\(event.momentumPhase.rawValue) dx=\(event.scrollingDeltaX) dy=\(event.scrollingDeltaY) inverted=\(event.isDirectionInvertedFromDevice) loc=\(event.locationInWindow)")
         }
         guard let window, event.window === window, event.hasPreciseScrollingDeltas else { return false }
 
@@ -376,8 +376,13 @@ enum Motion {
 }
 
 /// Reports the hosting `NSWindow` so the swipe monitor can ignore other windows.
+///
+/// Only non-nil windows are reported. When SwiftUI rebuilds part of the tree (opening a folder
+/// changes the window's title and proxy icon), the old reader view leaves the window after the
+/// new one has joined it, and reporting that nil turned swipes off for good. The receiver
+/// holds the window weakly, so it still clears when the window closes.
 struct WindowReader: NSViewRepresentable {
-    let onWindow: (NSWindow?) -> Void
+    let onWindow: (NSWindow) -> Void
 
     func makeNSView(context: Context) -> ReaderView {
         let view = ReaderView()
@@ -388,10 +393,10 @@ struct WindowReader: NSViewRepresentable {
     func updateNSView(_ nsView: ReaderView, context: Context) {}
 
     final class ReaderView: NSView {
-        var onWindow: ((NSWindow?) -> Void)?
+        var onWindow: ((NSWindow) -> Void)?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            onWindow?(window)
+            if let window { onWindow?(window) }
         }
     }
 }

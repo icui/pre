@@ -704,3 +704,13 @@ Verification (bundled app, `/tmp/prefolders`):
 - Whether Open Recent should offer "add as reference" too; today it always opens as a main folder.
 
 **Note:** a folder can be one window's main folder and another window's reference; nothing prevents it. Agents getting references as extra folders (`--add-dir`) comes with the agent steps. A left swipe to remove a reference waits for closing in step 2. `.pre/` is created inside the user's main folder on first add; decide in step 2 whether `.pre/` should be gitignored by default.
+
+## Fix · Right swipe stopped opening popups after a folder opened
+
+Human request: find out why the right-swipe popup no longer works.
+
+- Cause: with `-PreSwipeDebug YES`, every event logged `mine=-1`, meaning `SwipeController.window` was nil. The event monitor was still installed but ignored every event. Opening a folder changes the window's title and proxy icon, and SwiftUI rebuilds part of the tree. The old `WindowReader` view left the window *after* the new one had joined it, so its `nil` report overwrote the window. This regressed in step 1b. It never showed with fixtures, because there the folder never changes.
+- Fix (`SwipeController.swift`): `WindowReader` reports only non-nil windows. The controller holds the window weakly, so it still clears when the window closes. The debug log now prints the event's and the controller's window numbers.
+- Verified in the bundled app: with Alpha opened from Open Recent in a launch window, `scripts/swipe.swift 100 88 120 0 8` opened the Beta popup, and `scripts/swipe.swift 950 400 -120 0 8` closed it with the row back in place. In a second window (Beta opened from Open Recent), a swipe on its folder row opened the popup. The midTask fixture still opens swift build as a popup. 40 tests pass.
+
+**Note:** a right swipe on the selected row still opens a popup and leaves an empty highlighted slot; DESIGN's "one place at a time" lands with step 2. The explorer lists the main folder's own `.pre/`; decide in step 2 whether to hide it.
