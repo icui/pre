@@ -324,10 +324,16 @@ final class SwipeController: ObservableObject {
         trackedID = nil
     }
 
+    func beginRowDrag() {
+        swallowingMomentum = false
+        resetTracking()
+    }
+
     private func resetTracking() {
         tracker = nil
         trackedID = nil
         heldEvents = []
+        heldScrollView = nil
         wasPastCommit = false
         if popup?.isTracking == true {
             if isClosing { reopenPopup() } else { dismissPopup() }

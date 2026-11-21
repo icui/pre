@@ -63,3 +63,5 @@ UI is checked in the app bundle from `scripts/build-app.sh`, not `swift run`, be
 - Mouse-down inside AppKit content never reaches SwiftUI tap gestures. To focus a view on any click, use a local `leftMouseDown` monitor on a background `NSView` that hit-tests its bounds.
 - As of 2026-11-21 (macOS 27.2.1), the phased scroll events from `scripts/swipe.swift` aren't delivered to the app, while the plain ones from `scroll-sidebar.swift` are. Swipe gestures need a real trackpad until this is solved. Also make sure Pre is frontmost (`tell application "System Events" to set frontmost of process "Pre" to true`) before posting events.
 - `log stream` is shadowed by a zsh builtin; use `/usr/bin/log`.
+
+- A sidebar List may track row selection throughout a drag from an unselected row. Verify the actual split and the entry title after consecutive drags. A row-local AppKit view can claim an ordinary left press, open on release or start an NSDraggingSession after movement, while leaving context clicks and scroll events to the list.

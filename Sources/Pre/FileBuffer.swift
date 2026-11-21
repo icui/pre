@@ -38,7 +38,7 @@ final class FileBuffer {
         container.widthTracksTextView = false // no wrapping: scroll horizontally
         layoutManager.addTextContainer(container)
 
-        let textView = NSTextView(frame: .zero, textContainer: container)
+        let textView = EditorTextView(frame: .zero, textContainer: container)
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.isHorizontallyResizable = true
@@ -65,6 +65,32 @@ final class FileBuffer {
         scroll.hasHorizontalScroller = true
         scroll.documentView = textView
         return scroll
+    }
+}
+
+/// The document can extend far beyond its pane. Limit its cursor to the clipped text.
+private final class EditorTextView: NSTextView {
+    private var exitArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let exitArea { removeTrackingArea(exitArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeInKeyWindow],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        exitArea = area
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        guard event.trackingArea === exitArea else {
+            super.mouseExited(with: event)
+            return
+        }
+        if NSCursor.current == .iBeam { NSCursor.arrow.set() }
+    }
+
+    override func resetCursorRects() {
+        if !visibleRect.isEmpty { addCursorRect(visibleRect, cursor: .iBeam) }
     }
 }
 

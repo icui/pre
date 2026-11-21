@@ -5,6 +5,7 @@
 Keep this block current; the log below is append-only history.
 
 - **Last verified step** — Step 2b (rendered splits, drag and context-menu splits, per-entry location memory and layout in `.pre/main-area.json`), 2026-11-21. Step 1 is complete pending its human checks.
+- **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Toolchain** — macOS 27.2.1, Command Line Tools only (no Xcode, by decision), Swift 6.4.2, macOS SDK 27.2. Installed: git (`/usr/bin`), gh 2.103.3 (`/opt/homebrew/bin`), claude 2.1.329 and codex-cli 0.171.0 (`~/.local/bin`).
 - **Build** — `swift build`, `scripts/test.sh` (not bare `swift test`), `scripts/build-app.sh` (signs `build/Pre.app` with "Pre Local Signing"; `codesign -dvv` shows `Authority=Pre Local Signing`), `scripts/install.sh`. See agent.md for fixture launch, folder opening and screenshot commands. Deployment target stays macOS 26 (`LSMinimumSystemVersion` 26.0); see AFM3.
 - **AFM3** — Checked against the 27.2 SDK and on this Mac. `SystemLanguageModel.default` (macOS 26+) is the only entry point. The size isn't chosen by the app: `variant` (macOS 27+, read-only) reports `.core3` ("AFM 3 Core") or `.coreAdvanced3` ("AFM 3 Core Advanced"), and this Mac reports Core Advanced, available, with an 8192-token `contextSize` and tool calling and guided generation but not `reasoning`. On macOS 26, `contextSize` is 4096. Plan: keep macOS 26 and gate variant-dependent behavior with `#available(macOS 27, *)`. `PrivateCloudComputeLanguageModel` (macOS 27+) also exists, but it is off-device and out of scope.
@@ -790,3 +791,17 @@ Verification (bundled app, `/tmp/prefolders/Alpha`, Tokens.swift given a few lin
 - Restoring a window that holds a fixture (`-PreSidebarFixture`) still shows the restored folder's saved layout in the main area.
 - Several restored windows can stack at the same position, and window-relative scripts pick the first one CGWindowList lists.
 - Split proportions should be saved with Workspaces (step 2f).
+
+## Step 2b follow-up · Sidebar gestures and editor cursor
+
+**Request** — Fix intermittent drags, swipes after dragging, and the I-beam persisting outside the editor.
+
+**Changes** — SmartEntrySidebar uses a native row drag source. A click opens on release and crossing the drag threshold starts one AppKit session. MainAreaTree accepts drops in an empty layout and limits hover updates to zone changes. WorkspaceWindow resolves swipes and drops against the current entries, including newly opened files and prototype rows. SwipeController clears unfinished gesture tracking at drag start. FileBuffer restricts the editor cursor rectangle to visible text view bounds and restores the arrow on exit.
+
+**Verification** — `swift build`, `scripts/test.sh` (69 tests), `scripts/build-app.sh`. In the signed bundle launched with `open -n build/Pre.app --args -PreSidebarFixture midTask -PreSwipeDebug YES`, ran `scripts/pointer.swift` with Swift and drag arguments `50 181 1000 680`, `185 120 625 220`, then `90 213 780 680`. Screenshots showed Fix parser splitting beside Tokens.swift, then Changes and zsh in their drop locations. Clicking Workspaces opened it. After five View › Close View commands, dragging Fix parser into the empty area opened it. Moving from (500,505) in Lexer.swift to (100,505) in the sidebar changed the system cursor hotspot from (12,11) to (5,5), the arrow.
+
+**Needs human check** — On a physical trackpad, swipe right on a recently opened file immediately after a completed or cancelled drag. Confirm the popup opens and vertical scrolling still works.
+
+**Note** — In the scripted reproduction the native list sometimes swept its selection across unrelated rows instead of starting a drag. The phased events from `swift scripts/swipe.swift 80 180 140 0` still did not appear in the swipe debug log.
+
+**Next** — Check the physical trackpad sequence above, then resume step 2c from Current state.

@@ -1,5 +1,6 @@
 import EditorCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The sidebar holds exactly two kinds of element: smart entries, and the unified input box
 /// pinned at the bottom. Entries scroll as one list underneath the box.
@@ -106,7 +107,10 @@ struct SidebarEntryRow: View {
                 swipe.rowFrames[entry.id] = frame
             }
             .onDisappear { swipe.rowFrames[entry.id] = nil }
-            .onDrag { entry.dragItem }
+            .contentShape(Rectangle())
+            .overlay {
+                SidebarRowPointer(entry: entry, open: { window.open(entry) }, beginDrag: swipe.beginRowDrag)
+            }
             .contextMenu {
                 Button("Open") { window.open(entry) }
                 ForEach(ViewCommands.sides, id: \.title) { side in
@@ -127,6 +131,65 @@ struct SidebarEntryRow: View {
                     Button("Remove Reference") { window.removeReference(url) }
                 }
             }
+    }
+}
+
+/// Keep a press pending until AppKit distinguishes a click from a drag. The list
+/// otherwise starts tracking selection and can sweep through rows on the way out.
+private struct SidebarRowPointer: NSViewRepresentable {
+    let entry: SmartEntry
+    let open: () -> Void
+    let beginDrag: () -> Void
+
+    func makeNSView(context: Context) -> PointerView { PointerView() }
+
+    func updateNSView(_ view: PointerView, context: Context) {
+        view.row = self
+    }
+
+    final class PointerView: NSView, NSDraggingSource {
+        var row: SidebarRowPointer?
+        private var pressedAt: CGPoint?
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let event = NSApp.currentEvent, event.type == .leftMouseDown,
+                  event.modifierFlags.intersection([.control, .shift, .command, .option]).isEmpty
+            else { return nil }
+            return super.hitTest(point)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            pressedAt = event.locationInWindow
+            if let list = enclosingScrollView?.documentView { window?.makeFirstResponder(list) }
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            defer { pressedAt = nil }
+            if pressedAt != nil, bounds.contains(convert(event.locationInWindow, from: nil)) { row?.open() }
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let pressedAt, let row,
+                  hypot(event.locationInWindow.x - pressedAt.x, event.locationInWindow.y - pressedAt.y) >= 4
+            else { return }
+            self.pressedAt = nil
+            row.beginDrag()
+            let payload = NSPasteboardItem()
+            payload.setData(Data(row.entry.id.utf8), forType: .init(UTType.preSmartEntry.identifier))
+            let item = NSDraggingItem(pasteboardWriter: payload)
+            let label = NSTextField(labelWithString: row.entry.title)
+            label.sizeToFit()
+            let image = label.bitmapImageRepForCachingDisplay(in: label.bounds)
+            if let image { label.cacheDisplay(in: label.bounds, to: image) }
+            let preview = NSImage(size: label.bounds.size)
+            if let image { preview.addRepresentation(image) }
+            item.setDraggingFrame(CGRect(origin: convert(pressedAt, from: nil), size: preview.size), contents: preview)
+            beginDraggingSession(with: [item], event: event, source: self)
+        }
+
+        func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+            context == .withinApplication ? .copy : []
+        }
     }
 }
 

@@ -14,6 +14,7 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var inputText = ""
     /// For the Go menu, which lists them even when hidden from the sidebar.
     @Published var persistentEntries: [SmartEntry] = []
+    var fixture: SidebarFixture?
     /// One explorer per folder, kept so expansion and selection survive switching entries.
     private var explorers: [URL: FileExplorerModel] = [:]
     /// What the main area shows, and the files opened in this window (listed in the sidebar).
@@ -22,7 +23,7 @@ final class WorkspaceWindowModel: ObservableObject {
     var layout: MainAreaLayout { area.layout }
     @Published private(set) var recentFiles = RecentFiles()
     /// Where a drag hovers: the view and the zone of it that a drop would use.
-    @Published var dropTarget: (view: MainAreaLayout.ViewID, zone: DropZone)?
+    @Published var dropTarget: (view: MainAreaLayout.ViewID?, zone: DropZone)?
     /// Off while the sidebar shows a prototype fixture, so fixtures never overwrite saved layouts.
     var persistsArea = true
     /// One buffer per open file, kept so edits survive switching entries.
@@ -47,6 +48,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Any entry the sidebar can show, for the views and drops that name one by ID.
     func entry(id: SmartEntry.ID) -> SmartEntry? {
+        if let found = fixture?.entries.first(where: { $0.id == id }) { return found }
         if let found = (folders.entries + recentFiles.entries).first(where: { $0.id == id }) { return found }
         return id == SmartEntry.homeID ? .home(pinned: false) : nil
     }
@@ -79,9 +81,13 @@ final class WorkspaceWindowModel: ObservableObject {
         syncSelection()
     }
 
-    func drop(entryID: SmartEntry.ID, on view: MainAreaLayout.ViewID, zone: DropZone) {
+    func drop(entryID: SmartEntry.ID, on view: MainAreaLayout.ViewID?, zone: DropZone) {
         guard let entry = entry(id: entryID) else { return }
-        area.open(entry, at: zone.location(in: view))
+        if let view {
+            area.open(entry, at: zone.location(in: view))
+        } else {
+            area.open(entry)
+        }
         syncSelection()
     }
 
@@ -279,8 +285,9 @@ struct WorkspaceWindow: View {
 
     private func refreshEntries() {
         let list = list
+        model.fixture = SidebarFixture(rawValue: sourceName)
         model.persistentEntries = list.persistent
-        swipe.entryLookup = { list.entry(id: $0) }
+        swipe.entryLookup = { [weak model] in model?.entry(id: $0) }
     }
 }
 

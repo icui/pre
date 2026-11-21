@@ -18,7 +18,17 @@ struct MainAreaTree: View {
         if let root = model.layout.root {
             SplitNodeView(node: root, model: model, isOnlyView: model.layout.leaves.count == 1)
         } else {
-            MainArea(entry: nil, model: model)
+            GeometryReader { proxy in
+                MainArea(entry: nil, model: model)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .overlay {
+                        if model.dropTarget != nil {
+                            Rectangle().fill(Color.accentColor.opacity(0.22)).allowsHitTesting(false)
+                        }
+                    }
+                    .onDrop(of: [.preSmartEntry], delegate: ViewDropDelegate(view: nil, size: proxy.size, model: model))
+            }
         }
     }
 }
@@ -66,6 +76,7 @@ private struct ViewLeaf: View {
                 MainArea(entry: entry, model: model)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .contentShape(Rectangle())
             .overlay { dropHighlight(size: proxy.size) }
             .onDrop(of: [.preSmartEntry], delegate: ViewDropDelegate(view: view, size: proxy.size, model: model))
         }
@@ -116,14 +127,17 @@ private struct ViewLeaf: View {
 }
 
 private struct ViewDropDelegate: DropDelegate {
-    let view: MainAreaLayout.ViewID
+    let view: MainAreaLayout.ViewID?
     let size: CGSize
     let model: WorkspaceWindowModel
 
     func validateDrop(info: DropInfo) -> Bool { return info.hasItemsConforming(to: [.preSmartEntry]) }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        model.dropTarget = (view, DropZone.zone(at: info.location, in: size))
+        let zone = DropZone.zone(at: info.location, in: size)
+        if model.dropTarget?.view != view || model.dropTarget?.zone != zone {
+            model.dropTarget = (view, zone)
+        }
         return DropProposal(operation: .copy)
     }
 
@@ -142,21 +156,6 @@ private struct ViewDropDelegate: DropDelegate {
             DispatchQueue.main.async { model.drop(entryID: id, on: view, zone: zone) }
         }
         return true
-    }
-}
-
-extension SmartEntry {
-    /// The drag payload for a sidebar row.
-    var dragItem: NSItemProvider {
-        let provider = NSItemProvider()
-        let data = Data(id.utf8)
-        provider.registerDataRepresentation(forTypeIdentifier: UTType.preSmartEntry.identifier,
-                                            visibility: .ownProcess) { completion in
-            completion(data, nil)
-            return nil
-        }
-        provider.suggestedName = title
-        return provider
     }
 }
 
