@@ -88,10 +88,13 @@ struct SidebarEntryRow: View {
     private var offset: Double { swipe.swipingID == entry.id ? swipe.offset : 0 }
     private var progress: Double { swipe.swipingID == entry.id ? swipe.progress : 0 }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var rowOpacity: Double {
         // Hidden for as long as its popup exists, open or not: the entry has left the sidebar
         // to become the popup, and its empty slot is where it returns.
-        swipe.popup?.entry.id == entry.id ? 0 : 1
+        guard let popup = swipe.popup, popup.entry.id == entry.id else { return 1 }
+        return reduceMotion ? 1 - PopupHandoff.ramp(popup.fraction, 0, 0.3) : 0
     }
 
     var body: some View {
@@ -103,6 +106,17 @@ struct SidebarEntryRow: View {
                     .opacity(offset < 0 ? progress : 0)
             }
             .opacity(rowOpacity)
+            .background {
+                if let popup = swipe.popup, popup.entry.id == entry.id, window.selection == entry.id {
+                    // The list measures the label inside the native selection pill.
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(popup.sourceSelectionIsEmphasized ? Color.accentColor : Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
+                        .padding(.horizontal, -6)
+                        .padding(.vertical, -6)
+                        .opacity(1 - PopupHandoff.ramp(popup.fraction, 0, 0.3))
+                        .allowsHitTesting(false)
+                }
+            }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 swipe.rowFrames[entry.id] = frame
             }
@@ -194,19 +208,26 @@ struct EntryDragPointer: NSViewRepresentable {
 }
 
 struct SmartEntryRow: View {
+    @EnvironmentObject private var window: WorkspaceWindowModel
     let entry: SmartEntry
     /// The popup card draws a copy of the row outside the list, where the list's vibrant
     /// text and icon tint don't apply; `standalone` supplies them so the copy matches the row
     /// exactly and the card can start without a jump.
     var standalone = false
+    var selectionIsEmphasized = false
+
+    private var usesSelectionForeground: Bool {
+        selectionIsEmphasized && window.selection == entry.id
+    }
 
     var body: some View {
         HStack(spacing: 6) {
             Label {
                 HStack(spacing: 4) {
                     Text(entry.title)
+                        .bold(window.selection == entry.id)
                         // A style here would override the list's own, so only the copy sets one.
-                        .foregroundStyle(standalone ? AnyShapeStyle(Color(nsColor: .textColor)) : AnyShapeStyle(.foreground))
+                        .foregroundStyle(standalone ? AnyShapeStyle(usesSelectionForeground ? Color.white : Color(nsColor: .textColor)) : AnyShapeStyle(.foreground))
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .layoutPriority(1)
@@ -219,9 +240,8 @@ struct SmartEntryRow: View {
                 }
             } icon: {
                 if standalone {
-                    // The list draws this tint with vibrancy, which is slightly brighter and
-                    // can't be reproduced outside it; no system color matches it.
-                    Image(systemName: entry.kind.symbolName).foregroundStyle(.tint)
+                    Image(systemName: entry.kind.symbolName)
+                        .foregroundStyle(usesSelectionForeground ? Color.white : Color.accentColor)
                 } else {
                     Image(systemName: entry.kind.symbolName)
                 }

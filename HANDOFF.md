@@ -8,6 +8,7 @@ Keep this block current; the log below is append-only history.
 - **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Title bar** — Folder and Home windows share the continuous workspace background. The dark card fill uses a 4.5% white blend.
+- **Popup swipe** — The selected sidebar row carries its bold title into the popup transition. The animation uses an accent highlight and white icon for sidebar focus, or the system unemphasized selection fill and accent icon for pane focus. Its highlight fades with swipe progress and returns on cancellation or dismissal. Verified with a scripted swipe on Home.
 - **Pane appearance** — Home, editors and popups use adaptive neutral surfaces on the system under-page background, with subtle pane shadows. Split and close animations use the 200 ms spring.
 - **Split rewrite** — All panes now share the popup card. A flat rendering surface animates stable view IDs into their split-tree rectangles. Nested close focuses its sibling. Verified in the signed app and with 72 tests.
 - **Toolchain** — macOS 27.2.1, Command Line Tools only (no Xcode, by decision), Swift 6.4.2, macOS SDK 27.2. Installed: git (`/usr/bin`), gh 2.103.3 (`/opt/homebrew/bin`), claude 2.1.329 and codex-cli 0.171.0 (`~/.local/bin`).
@@ -893,3 +894,59 @@ Verification (bundled app, `/tmp/prefolders/Alpha`, Tokens.swift given a few lin
 **Note** — This interaction applies to main-area panes. Popup interactions remain scheduled for step 2d.
 
 **Next** — Start Step 2c from FileBuffer.swift and WorkspaceWindowModel, following the save and close acceptance checks in Current state.
+
+## Step 2b follow-up · Selected sidebar row popup animation
+
+**Request** — Remove the blank blue selection bar during right swipe and match the bold title at the animation endpoints.
+
+**Changed** — WorkspaceWindow projects the focused selection into the sidebar List, suppressing its highlight while the selected row is represented by a popup. SmartEntryRow applies the same selected title weight in the List and the overlay.
+
+**Verification** — `swift build`, `scripts/test.sh` (72 passed), and `scripts/build-app.sh` succeeded. Launched with `open -n build/Pre.app --args -PreSidebarFixture minimal`, selected Home with `swift scripts/pointer.swift click 62 58`, opened with `swift scripts/swipe.swift 62 58 140 0`, and dismissed with Escape. Window captures showed an empty unhighlighted slot while open and the selected Home row on return. Held the opening frame with `swift scripts/swipe.swift 62 58 10 0 2 --no-end` and observed the bold Home title.
+
+**Needs human check** — Judge the transition in motion on a physical trackpad.
+
+**Note** — The model keeps the focused pane selected throughout the gesture.
+
+**Next** — Continue step 2c from FileBuffer.swift and WorkspaceWindowModel using the save and close acceptance check in Current state.
+
+## Step 2b follow-up · Fade the sidebar selection during a popup swipe
+
+**Request** — Give the selected row’s highlight a simple transition.
+
+**Changed** — SmartEntrySidebar draws an accent-colored selection behind the departing row and fades it over the first 30% of popup travel. With Reduce Motion, the source label fades in place too.
+
+**Verification** — `scripts/test.sh` passed 72 tests and `scripts/build-app.sh` signed the bundle. With the minimal fixture, selected Home using `swift scripts/pointer.swift click 62 58`. Held the swipe with `swift scripts/swipe.swift 62 58 32 0 8 --no-end` and captured the dimmer selection. Releasing with `swift scripts/swipe.swift 62 58 end` restored the highlight. A 140-point swipe removed the highlight and Escape restored it. Checked held-frame captures against the native selection to align the transition.
+
+**Needs human check** — Judge the fade timing on a physical trackpad and with Reduce Motion enabled.
+
+**Note** — The transition uses the existing popup fraction in both directions.
+
+**Next** — Continue step 2c from FileBuffer.swift and WorkspaceWindowModel using the save and close acceptance check in Current state.
+
+## Step 2b follow-up · Highlighted entry icon
+
+**Request** — Keep the highlighted entry’s icon white during the popup animation.
+
+**Changed** — In SmartEntrySidebar.swift the animated row uses a white symbol when selected and the accent color otherwise.
+
+**Verification** — Rebuilt with `scripts/build-app.sh`. In the minimal fixture, selected Home and held an opening frame with `swift scripts/swipe.swift 62 58 8 0 4 --no-end`. Captured a white Home icon. Ended the gesture and repeated at (62, 90) on unselected Workspaces, which showed a blue icon.
+
+**Needs human check** — Physical trackpad feel remains pending.
+
+**Note** — Opening and dismissal use the same animated row.
+
+**Next** — Continue step 2c from FileBuffer.swift and WorkspaceWindowModel using the save and close acceptance check in Current state.
+
+## Step 2b follow-up · Match the swipe to sidebar focus
+
+**Request** — Match the swipe colors to the grey sidebar selection after focusing a pane.
+
+**Changed** — SwipeController samples whether the source list owns keyboard focus as the popup starts. PopupLayer and SmartEntrySidebar use that state for the animated selection fill, title and symbol.
+
+**Verification** — `scripts/build-app.sh` produced the signed app and `scripts/test.sh` passed 72 tests. With the minimal fixture, `swift scripts/pointer.swift click 62 90` followed by `swift scripts/pointer.swift click 850 620` and a window capture showed the native grey Workspaces row and accent icon. The synthetic scroll events did not reliably reach the intended window during the color check.
+
+**Needs human check** — Compare the initial swipe frame after focusing a pane and after focusing the sidebar.
+
+**Note** — Capture focus before masking the List selection for the popup.
+
+**Next** — Try a right swipe on a selected entry with focus first in its pane and then in the sidebar. Confirm the highlight starts grey or blue respectively, then continue step 2c.

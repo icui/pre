@@ -222,9 +222,19 @@ struct WorkspaceWindow: View {
                               recentFiles: model.recentFiles.entries))
     }
 
+    // A selected entry carries its label into the popup. Hide the List highlight
+    // for that empty slot while keeping the focused pane selected in the model.
+    private var sidebarSelection: Binding<SmartEntry.ID?> {
+        Binding {
+            model.selection == swipe.popup?.entry.id ? nil : model.selection
+        } set: { selection in
+            if selection != nil || swipe.popup == nil { model.selection = selection }
+        }
+    }
+
     var body: some View {
         NavigationSplitView(columnVisibility: $model.columnVisibility) {
-            SmartEntrySidebar(list: list, selection: $model.selection, inputText: $model.inputText)
+            SmartEntrySidebar(list: list, selection: sidebarSelection, inputText: $model.inputText)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 360)
                 // Without this, every window after the first opened with a 144 pt sidebar:
                 // the column width alone wasn't applied to new windows.
