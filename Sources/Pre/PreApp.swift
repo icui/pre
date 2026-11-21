@@ -4,28 +4,34 @@ import SwiftUI
 @main
 struct PreApp: App {
     var body: some Scene {
-        WindowGroup(id: "workspace") {
-            WorkspaceWindow()
+        // One window per folder: the value is the folder, so opening a folder that already has
+        // a window brings that window forward, and restoration reopens each window's folder.
+        WindowGroup(id: WorkspaceWindow.sceneID, for: URL.self) { $folder in
+            WorkspaceWindow(folder: $folder)
         }
         .defaultSize(width: 1100, height: 720)
         // A thin title bar, about the height of Zed's.
         .windowToolbarStyle(.unifiedCompact)
         .commands {
+            FolderCommands(registry: .shared)
             SidebarCommands()
+            GoCommands()
             PrototypeCommands()
         }
     }
 }
 
 /// Lets a person switch sidebar contents while the real entry sources don't exist yet.
-/// Also settable at launch: `open Pre.app --args -PreSidebarFixture overflow`.
+/// Also settable at launch: `open Pre.app --args -PreSidebarFixture overflow`; `workspace`,
+/// the default, shows the window's real entries.
 struct PrototypeCommands: Commands {
-    @AppStorage(SidebarFixture.defaultsKey) private var fixture = SidebarFixture.midTask.rawValue
+    @AppStorage(SidebarSource.defaultsKey) private var fixture = SidebarSource.workspace
     @AppStorage(SidebarSeparator.defaultsKey) private var separator = SidebarSeparator.gapLine.rawValue
 
     var body: some Commands {
         CommandMenu("Prototype") {
             Picker("Sidebar Contents", selection: $fixture) {
+                Text("Workspace").tag(SidebarSource.workspace)
                 Text("Mid-task").tag(SidebarFixture.midTask.rawValue)
                 Text("Overflow").tag(SidebarFixture.overflow.rawValue)
                 Text("Minimal").tag(SidebarFixture.minimal.rawValue)

@@ -60,6 +60,7 @@ struct PopupLayer: View {
 
 private struct PopupCard: View {
     let entry: SmartEntry
+    @EnvironmentObject private var window: WorkspaceWindowModel
     /// 0 looks like the sidebar row, 1 is the open popup.
     let fraction: Double
     /// The card's current size.
@@ -114,7 +115,7 @@ private struct PopupCard: View {
             .padding(.horizontal, PopupMetrics.titleInset)
             .frame(height: PopupMetrics.headerHeight)
             Divider()
-            MainArea(entry: entry)
+            MainArea(entry: entry, model: window)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
