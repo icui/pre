@@ -1,7 +1,7 @@
 import EditorCore
 import SwiftUI
 
-/// Floats a popup over the main area. The card is the entry itself: at fraction 0 it sits
+/// Floats a popup over the window, opening at the pointer. The card is the entry itself: at fraction 0 it sits
 /// exactly on the sidebar row and looks like it, and as the fraction rises (under the
 /// fingers during a right swipe, or animated) it grows into the popup frame. With Reduce
 /// Motion it stays at the popup frame and crossfades instead.
@@ -11,7 +11,7 @@ struct PopupLayer: View {
 
     var body: some View {
         if let popup = controller.popup {
-            let target = controller.popupTargetFrame
+            let target = controller.targetFrame(for: popup)
             let f = popup.fraction
             let e = min(max(f, 0), 1)
             let frame = reduceMotion ? target : Self.interpolate(popup.sourceFrame, target, f)
@@ -76,9 +76,9 @@ private struct PopupCard: View {
                 // The sidebar row's look, so the card starts exactly where the row was.
                 // Its band grows from the row's height to the scaled header's.
                 SmartEntryRow(entry: entry, standalone: true)
-                    .padding(.horizontal, 12 * scale * fraction)
+                    .padding(.horizontal, PopupMetrics.titleInset * scale * fraction)
                     .frame(width: size.width,
-                           height: min(size.height, rowHeight + (Self.headerHeight * scale - rowHeight) * fraction))
+                           height: min(size.height, rowHeight + (PopupMetrics.headerHeight * scale - rowHeight) * fraction))
                     .opacity(1 - PopupHandoff.ramp(fraction, 0.05, 0.3))
             }
             .clipShape(.rect(cornerRadius: radius))
@@ -92,7 +92,6 @@ private struct PopupCard: View {
             .accessibilityLabel("Popup: \(entry.title)")
     }
 
-    static let headerHeight: CGFloat = 44
 
 
     private var content: some View {
@@ -108,8 +107,8 @@ private struct PopupCard: View {
                 .keyboardShortcut(.cancelAction)
                 .help("Close Popup")
             }
-            .padding(.horizontal, 12)
-            .frame(height: Self.headerHeight)
+            .padding(.horizontal, PopupMetrics.titleInset)
+            .frame(height: PopupMetrics.headerHeight)
             Divider()
             MainArea(entry: entry)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -124,4 +123,10 @@ enum PopupHandoff {
         let t = min(max((x - start) / (end - start), 0), 1)
         return t * t * (3 - 2 * t)
     }
+}
+
+enum PopupMetrics {
+    static let headerHeight: CGFloat = 44
+    /// The header title's leading inset; the popup opens so the title lands on the row label.
+    static let titleInset: CGFloat = 12
 }

@@ -577,3 +577,13 @@ Human request: the animation after a quick swipe is a bit slow.
 - Verified in the bundled app with `scripts/swipe.swift`: a quick 80 pt swipe (5 steps) was already fully open at the first capture after release. A quick 40 pt flick (3 steps) opens; a slow 40 pt swipe (10 steps) springs back; Esc closes.
 
 **Needs human check:** on a real trackpad, whether quick swipes now feel continuous, and whether 0.3 s suits slow releases.
+
+## Swipe spike · Popup opens at the pointer
+
+Human request: commit (done: `e3d7223`), then have the popup appear where the cursor is, to minimize movement.
+
+- `Sources/EditorCore/PopupPlacement.swift`: the header is centered on the anchor's height and the title inset lines up with the row label, so the row turns into the header in place and the body unfolds down and to the right. The frame is clamped inside bounds with an 8 pt margin and shrinks to fit. Tests in `PopupPlacementTests` (21 pass).
+- `SwipeController.Popup.anchor`: the pointer's x (`mouseLocationOutsideOfEventStream`) at the row's midY, recorded when a swipe or Open as Popup creates the popup. `targetFrame(for:)` replaces `popupTargetFrame`. The bounds are the window below the toolbar, sidebar included. A popup with no row still opens centered over the main area. `PopupMetrics` holds the header height and title inset.
+- Verified in the bundled app with `scripts/swipe.swift`. On Lexer.swift (100, 258), a 100 pt held swipe shows a half-grown card with its header already on the row, and on release the popup's header sits where the row was, covering the sidebar. On Parser.swift (100, 374), near the bottom, the popup is pushed up to fit, so its header is about 30 pt above the row.
+
+**Note:** the human confirmed that the popup may cover the sidebar, including the row it came from.

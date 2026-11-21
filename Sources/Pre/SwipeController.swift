@@ -20,6 +20,9 @@ final class SwipeController: ObservableObject {
         var fraction: Double
         /// True while the fingers drive the transform.
         var isTracking = false
+        /// Where it opens: the pointer, at the height of the row it grows out of. Without
+        /// one it opens centered over the main area.
+        var anchor: CGPoint?
 
         var isPresented: Bool { fraction >= 1 && !isTracking }
     }
@@ -59,18 +62,36 @@ final class SwipeController: ObservableObject {
 
     // MARK: Popup
 
-    var popupTargetFrame: CGRect {
+    /// The open popup's frame: at the pointer so the entry barely moves, inside the window
+    /// below the toolbar (the sidebar included).
+    func targetFrame(for popup: Popup) -> CGRect {
         let area = mainAreaFrame
         guard area.width > 0 else { return .zero }
-        let width = min(area.width - 80, 760)
-        let height = min(area.height - 80, 560)
-        return CGRect(x: area.midX - width / 2, y: area.midY - height / 2, width: width, height: height)
+        let size = CGSize(width: min(area.width - 80, 760), height: min(area.height - 80, 560))
+        guard let anchor = popup.anchor else {
+            return CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2,
+                          width: size.width, height: size.height)
+        }
+        let bounds = CGRect(x: 0, y: area.minY, width: area.maxX, height: area.height)
+        return PopupPlacement.frame(size: size, pointer: anchor, labelMinX: popup.sourceFrame.minX, bounds: bounds,
+                                    headerHeight: PopupMetrics.headerHeight, titleInset: PopupMetrics.titleInset)
+    }
+
+    /// The pointer's horizontal position at the row's height, in window coordinates.
+    private func anchor(for row: CGRect) -> CGPoint {
+        var x = row.minX + 48
+        if let window, let contentView = window.contentView {
+            x = contentView.convert(window.mouseLocationOutsideOfEventStream, from: nil).x
+        }
+        return CGPoint(x: x, y: row.midY)
     }
 
     /// Opens `entry` as a popup, growing it out of its sidebar row.
     func presentPopup(_ entry: SmartEntry, from frame: CGRect? = nil) {
-        let source = frame ?? rowFrames[entry.id] ?? popupTargetFrame
-        popup = Popup(entry: entry, sourceFrame: source, fraction: 0)
+        let row = frame ?? rowFrames[entry.id]
+        let source = row ?? .zero
+        popup = Popup(entry: entry, sourceFrame: source, fraction: 0, anchor: row.map(anchor(for:)))
+        if row == nil, let current = popup { popup?.sourceFrame = targetFrame(for: current) }
         // Render once at the row's frame, then animate to the popup frame.
         DispatchQueue.main.async { [self] in
             withAnimation(Motion.spring) { popup?.fraction = 1 }
@@ -198,7 +219,7 @@ final class SwipeController: ObservableObject {
     private func track(_ tracker: SwipeTracker, id: SmartEntry.ID) {
         if tracker.travelX > 0 || popup != nil {
             if popup == nil, let entry = entryLookup(id), let frame = rowFrames[id] {
-                popup = Popup(entry: entry, sourceFrame: frame, fraction: 0, isTracking: true)
+                popup = Popup(entry: entry, sourceFrame: frame, fraction: 0, isTracking: true, anchor: anchor(for: frame))
             }
             popup?.fraction = tracker.transformFraction
         }
