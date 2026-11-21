@@ -79,7 +79,7 @@ struct EntryCard: View {
         let surface = PopupHandoff.ramp(fraction, 0, 0.25)
         let contentOpacity = PopupHandoff.ramp(fraction, 0.1, 0.45)
         RoundedRectangle(cornerRadius: radius)
-            .fill(Color(nsColor: .windowBackgroundColor).opacity(surface))
+            .fill(Color(nsColor: .entryCardBackground).opacity(surface))
             .overlay(alignment: .topLeading) {
                 content
                     .frame(width: fullSize.width, height: fullSize.height)
@@ -93,7 +93,8 @@ struct EntryCard: View {
                     .strokeBorder(.separator, lineWidth: 0.5)
                     .opacity(surface)
             }
-            .shadow(color: .black.opacity(0.35 * fraction), radius: 4 + 20 * fraction, y: 10 * fraction)
+            .shadow(color: .black.opacity((isPopup ? 0.22 : 0.10) * fraction),
+                    radius: (isPopup ? 16 : 3) * fraction, y: (isPopup ? 6 : 1) * fraction)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(isPopup ? "Popup" : "View"): \(entry?.title ?? "View")")
     }
@@ -137,4 +138,16 @@ enum PopupMetrics {
     static let headerHeight: CGFloat = 44
     /// The header title's leading inset; the popup opens so the title lands on the row label.
     static let titleInset: CGFloat = 12
+}
+
+extension NSColor {
+    /// Lift dark cards above the system under-page surface. Resolve for the drawing
+    /// appearance so embedded AppKit editors and SwiftUI cards change together.
+    static let entryCardBackground = NSColor(name: nil) { appearance in
+        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+            let base = NSColor.underPageBackgroundColor.usingColorSpace(.sRGB)
+            return base?.blended(withFraction: 0.045, of: .white) ?? .controlBackgroundColor
+        }
+        return .controlBackgroundColor
+    }
 }

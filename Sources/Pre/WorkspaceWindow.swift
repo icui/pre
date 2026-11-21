@@ -249,6 +249,7 @@ struct WorkspaceWindow: View {
         }
         .navigationTitle(model.mainFolder?.lastPathComponent ?? "Pre")
         .modifier(ProxyIcon(url: model.mainFolder))
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .focusedSceneObject(model)
         // Selecting an entry opens it at its kind's default location.
         .onChange(of: model.selection) {
@@ -273,7 +274,12 @@ struct WorkspaceWindow: View {
         // After the overlay, so the popup's content sees them too.
         .environmentObject(swipe)
         .environmentObject(model)
-        .background { WindowReader { swipe.window = $0 } }
+        .background {
+            WindowReader { window in
+                window.titlebarSeparatorStyle = .none
+                swipe.window = window
+            }
+        }
         .onAppear {
             model.persistsArea = sourceName == SidebarSource.workspace
             if let folder { model.open(main: folder) } else { model.selection = SmartEntry.homeID }

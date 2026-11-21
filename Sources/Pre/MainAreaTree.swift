@@ -61,6 +61,7 @@ struct MainAreaTree: View {
             }
         }
         .padding(10)
+        .background(Color(nsColor: .underPageBackgroundColor))
     }
 }
 

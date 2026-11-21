@@ -30,6 +30,7 @@ struct FileExplorer: View {
                     .listRowSeparator(.hidden)
             }
         }
+        .scrollContentBackground(.hidden)
         // Double-click or Return: a folder opens or closes, a file opens in the main area.
         .contextMenu(forSelectionType: URL.self) { _ in
             EmptyView()

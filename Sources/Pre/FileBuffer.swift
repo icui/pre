@@ -45,6 +45,7 @@ final class FileBuffer {
         textView.isVerticallyResizable = true
         textView.autoresizingMask = [.width, .height]
         textView.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        textView.backgroundColor = .entryCardBackground
         textView.isRichText = false
         textView.textColor = .textColor
         textView.insertionPointColor = .textColor
@@ -61,6 +62,7 @@ final class FileBuffer {
         textView.textContainerInset = NSSize(width: 6, height: 6)
 
         let scroll = NSScrollView()
+        scroll.backgroundColor = .entryCardBackground
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.documentView = textView
