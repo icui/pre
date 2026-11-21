@@ -6,6 +6,7 @@ Keep this block current; the log below is append-only history.
 
 - **Last verified step** — Step 2b (rendered splits, drag and context-menu splits, per-entry location memory and layout in `.pre/main-area.json`), 2026-11-21. Step 1 is complete pending its human checks.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
+- **Pane appearance** — Original system colors restored. Split and close animations use a 200 ms zero-bounce spring.
 - **Split rewrite** — All panes now share the popup card. A flat rendering surface animates stable view IDs into their split-tree rectangles. Nested close focuses its sibling. Verified in the signed app and with 72 tests.
 - **Toolchain** — macOS 27.2.1, Command Line Tools only (no Xcode, by decision), Swift 6.4.2, macOS SDK 27.2. Installed: git (`/usr/bin`), gh 2.103.3 (`/opt/homebrew/bin`), claude 2.1.329 and codex-cli 0.171.0 (`~/.local/bin`).
 - **Build** — `swift build`, `scripts/test.sh` (not bare `swift test`), `scripts/build-app.sh` (signs `build/Pre.app` with "Pre Local Signing"; `codesign -dvv` shows `Authority=Pre Local Signing`), `scripts/install.sh`. See agent.md for fixture launch, folder opening and screenshot commands. Deployment target stays macOS 26 (`LSMinimumSystemVersion` 26.0); see AFM3.
@@ -820,3 +821,31 @@ Verification (bundled app, `/tmp/prefolders/Alpha`, Tokens.swift given a few lin
 **Note** — Existing saved split trees and location memory load without migration. Divider sizes apply during the session; saving proportions remains with Workspaces.
 
 **Next** — Resume step 2c from Current state, starting with FileBuffer and WorkspaceWindowModel; verify that typing marks a file dirty and Command-S saves it.
+
+## Step 2b polish · Faster pane motion and stronger card contrast
+
+**Request** — Commit prior work first, then speed up resizing and improve contrast.
+
+**Changes** — Committed the two verified steps as f1296a0 and b0e57ac. MainAreaTree uses a 200 ms zero-bounce spring for split layout changes. PopupLayer shares the slate header, native editing surface and stronger card outline across panes and popups. The workspace canvas is graphite in dark mode and pale slate in light mode.
+
+**Verification** — `swift build`, `scripts/test.sh` (72 passed), `scripts/build-app.sh`. Launched `open -n build/Pre.app --args -PreSidebarFixture midTask -AppleInterfaceStyle Dark` and repeated with `-AppleInterfaceStyle Light -NSRequiresAquaSystemAppearance YES`. Inspected window captures of Tokens.swift and Package.swift in both appearances. Dragging Fix parser with the compiled scripts/pointer.swift helper (`drag 70 180 1045 220`) produced a third pane on the right with the focus outline.
+
+**Needs human check** — Whether the faster timing feels right during repeated splits on the user's display.
+
+**Note** — The new polish remains uncommitted. Direct divider dragging follows the pointer, and Reduce Motion suppresses animated reflow.
+
+**Next** — Resume step 2c from Current state. Start with FileBuffer and WorkspaceWindowModel and verify that editing marks a file dirty and Command-S saves it.
+
+## Step 2b polish revision · Restore original colors
+
+**Request** — Revert the palette while keeping faster resizing.
+
+**Changes** — Restored the workspace background and shared popup/card surface, header and outline from b0e57ac.
+
+**Verification** — `git diff b0e57ac -- Sources` shows only the 200 ms spring in MainAreaTree.swift. `scripts/build-app.sh` built and signed the app.
+
+**Needs human check** — None specific to the revert.
+
+**Note** — The animation change is still uncommitted.
+
+**Next** — Resume step 2c from Current state. Start with FileBuffer and WorkspaceWindowModel and verify that editing marks a file dirty and Command-S saves it.

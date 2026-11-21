@@ -55,7 +55,7 @@ struct MainAreaTree: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             .coordinateSpace(name: "splitArea")
-            .animation(reduceMotion ? nil : Motion.spring, value: model.layout.root)
+            .animation(reduceMotion ? nil : .spring(duration: 0.20 * Motion.scale, bounce: 0), value: model.layout.root)
             .onChange(of: geometry.dividers.map(\.id)) { _, ids in
                 sizes.fractions = sizes.fractions.filter { ids.contains($0.key) }
             }
