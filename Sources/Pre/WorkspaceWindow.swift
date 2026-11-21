@@ -7,19 +7,63 @@ import SwiftUI
 /// It is also the focused scene object that the File and Go menus act on.
 @MainActor
 final class WorkspaceWindowModel: ObservableObject {
-    /// The one folder this window owns, or nil for a window that hasn't opened one yet.
-    @Published var folder: URL? {
-        didSet {
-            guard folder != oldValue else { return }
-            explorer = folder.map(FileExplorerModel.init(root:))
-        }
-    }
-    @Published private(set) var explorer: FileExplorerModel?
+    /// The main folder (the scene's value, restored with the window) and reference folders.
+    @Published private(set) var folders = WindowFolders()
     @Published var selection: SmartEntry.ID?
     @Published var columnVisibility = NavigationSplitViewVisibility.all
     @Published var inputText = ""
     /// For the Go menu, which lists them even when hidden from the sidebar.
     @Published var persistentEntries: [SmartEntry] = []
+    /// One explorer per folder, kept so expansion and selection survive switching entries.
+    private var explorers: [URL: FileExplorerModel] = [:]
+
+    var mainFolder: URL? { folders.main }
+
+    /// Sets the main folder once, loads its references from `.pre/`, and shows its files.
+    func open(main url: URL) {
+        guard folders.setMain(url), let main = folders.main else { return }
+        folders.setReferences(ReferenceStore.load(main: main))
+        selection = SmartEntry.folderID(main)
+    }
+
+    /// Adds a reference folder and shows it; an existing folder is just shown.
+    @discardableResult
+    func addReference(_ url: URL) -> WindowFolders.AddResult {
+        let result = folders.addReference(url)
+        if result == .added { saveReferences() }
+        if result != .noMainFolder { selection = SmartEntry.folderID(url) }
+        return result
+    }
+
+    func removeReference(_ url: URL) {
+        if selection == SmartEntry.folderID(url) { selection = folders.main.map(SmartEntry.folderID) }
+        folders.removeReference(url)
+        explorers[FileNode.canonical(url)] = nil
+        saveReferences()
+    }
+
+    /// Go › Home: pinned without a folder, otherwise shown as an ordinary entry.
+    func showHome() {
+        if folders.main != nil { folders.isHomeShown = true }
+        selection = SmartEntry.homeID
+    }
+
+    func explorer(for folder: URL) -> FileExplorerModel {
+        let folder = FileNode.canonical(folder)
+        if let explorer = explorers[folder] { return explorer }
+        let explorer = FileExplorerModel(root: folder)
+        explorers[folder] = explorer
+        return explorer
+    }
+
+    private func saveReferences() {
+        guard let main = folders.main else { return }
+        do {
+            try ReferenceStore.save(folders.references, main: main)
+        } catch {
+            NSLog("Pre: couldn't save reference folders: \(error)")
+        }
+    }
 }
 
 /// What the sidebar shows: the window's own entries, or a prototype fixture.
@@ -28,11 +72,9 @@ enum SidebarSource {
     /// Stored value for the real entries; any other value names a `SidebarFixture`.
     static let workspace = "workspace"
 
-    static func entries(for name: String, folder: URL?) -> [SmartEntry] {
+    static func entries(for name: String, folders: WindowFolders) -> [SmartEntry] {
         if let fixture = SidebarFixture(rawValue: name) { return fixture.entries }
-        // Changes joins once Git status exists (PLAN step 6), chats, terminals and builds
-        // with their own steps.
-        return [.projects, .workspaces]
+        return folders.entries
     }
 }
 
@@ -47,7 +89,7 @@ struct WorkspaceWindow: View {
     @StateObject private var swipe = SwipeController()
 
     private var list: SidebarList {
-        SidebarList(entries: SidebarSource.entries(for: sourceName, folder: model.folder))
+        SidebarList(entries: SidebarSource.entries(for: sourceName, folders: model.folders))
     }
 
     var body: some View {
@@ -75,19 +117,17 @@ struct WorkspaceWindow: View {
                     swipe.mainAreaFrame = frame
                 }
         }
-        .navigationTitle(model.folder?.lastPathComponent ?? "Pre")
-        .modifier(ProxyIcon(url: model.folder))
+        .navigationTitle(model.mainFolder?.lastPathComponent ?? "Pre")
+        .modifier(ProxyIcon(url: model.mainFolder))
         .focusedSceneObject(model)
         .onChange(of: sourceName) {
             model.selection = nil
             refreshEntries()
         }
-        .onChange(of: folder) { model.folder = folder }
-        .onChange(of: model.folder) {
-            folder = model.folder
-            WorkspaceRegistry.shared.window(model, holds: model.folder)
-            // A newly opened folder shows its files.
-            if model.folder != nil { model.selection = SmartEntry.projects.id }
+        .onChange(of: folder) { if let folder { model.open(main: folder) } }
+        .onChange(of: model.folders) {
+            if folder != model.mainFolder { folder = model.mainFolder }
+            WorkspaceRegistry.shared.window(model, holds: model.mainFolder)
             refreshEntries()
         }
         // Popups float over the whole window so the transform can start at a sidebar row.
@@ -97,8 +137,8 @@ struct WorkspaceWindow: View {
         .environmentObject(model)
         .background { WindowReader { swipe.window = $0 } }
         .onAppear {
-            model.folder = folder
-            WorkspaceRegistry.shared.window(model, holds: model.folder)
+            if let folder { model.open(main: folder) } else { model.selection = SmartEntry.homeID }
+            WorkspaceRegistry.shared.window(model, holds: model.mainFolder)
             refreshEntries()
         }
         .onDisappear { WorkspaceRegistry.shared.window(model, holds: nil) }

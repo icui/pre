@@ -12,7 +12,7 @@ public enum SidebarFixture: String, CaseIterable, Sendable {
     public var entries: [SmartEntry] {
         switch self {
         case .minimal:
-            return [.projects, .workspaces]
+            return [.home(pinned: true), .workspaces]
         case .midTask:
             return Self.midTaskEntries
         case .overflow:
@@ -33,7 +33,8 @@ public enum SidebarFixture: String, CaseIterable, Sendable {
     }
 
     private static let midTaskEntries: [SmartEntry] = [
-        .projects,
+        .mainFolder(URL(fileURLWithPath: "/Users/me/pre")),
+        .referenceFolder(URL(fileURLWithPath: "/Users/me/swift-syntax")),
         .changes(count: 3),
         .workspaces,
         SmartEntry(id: "chat.fix-parser", kind: .chat, title: "Fix parser", badge: .needsYou, isPersistent: true),

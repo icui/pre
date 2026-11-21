@@ -1,0 +1,97 @@
+import Foundation
+
+/// The folders one window holds: at most one main folder, which owns Git, `.pre/` and tasks,
+/// and any number of reference folders, which are browsed and edited only (DESIGN.md §3).
+public struct WindowFolders: Equatable, Sendable {
+    public private(set) var main: URL?
+    public private(set) var references: [URL] = []
+    /// Home was opened from the menu while a folder is open, so it shows as a recent entry.
+    public var isHomeShown = false
+
+    public init(main: URL? = nil, references: [URL] = []) {
+        self.main = main.map(FileNode.canonical)
+        for url in references { _ = addReference(url) }
+    }
+
+    public enum AddResult: Equatable, Sendable {
+        case added, alreadyMain, alreadyReferenced, noMainFolder
+    }
+
+    /// Sets the main folder once; a window never swaps it (Make Main Folder is deferred).
+    @discardableResult
+    public mutating func setMain(_ url: URL) -> Bool {
+        guard main == nil else { return false }
+        let url = FileNode.canonical(url)
+        main = url
+        references.removeAll { $0 == url }
+        return true
+    }
+
+    public mutating func addReference(_ url: URL) -> AddResult {
+        let url = FileNode.canonical(url)
+        guard let main else { return .noMainFolder }
+        if url == main { return .alreadyMain }
+        if references.contains(url) { return .alreadyReferenced }
+        references.append(url)
+        return .added
+    }
+
+    public mutating func removeReference(_ url: URL) {
+        let url = FileNode.canonical(url)
+        references.removeAll { $0 == url }
+    }
+
+    /// Replaces the references, as when loading them from `.pre/`.
+    public mutating func setReferences(_ urls: [URL]) {
+        references = []
+        for url in urls { _ = addReference(url) }
+    }
+
+    /// The window's real sidebar entries: Home or the folders first, then the other persistent
+    /// entries. Changes joins with Git (PLAN step 7); chats, terminals and builds with their steps.
+    public var entries: [SmartEntry] {
+        guard let main else { return [.home(pinned: true), .workspaces] }
+        var entries = [SmartEntry.mainFolder(main)] + references.map(SmartEntry.referenceFolder) + [.workspaces]
+        if isHomeShown { entries.append(.home(pinned: false)) }
+        return entries
+    }
+
+    /// The folder an entry opens, for the main folder and references.
+    public func folder(for id: SmartEntry.ID) -> URL? {
+        ([main].compactMap { $0 } + references).first { SmartEntry.folderID($0) == id }
+    }
+}
+
+/// Reference folders are saved in the main folder's `.pre/references.json`, so the window
+/// returns with them. Paths are absolute: references are often outside the main folder.
+public enum ReferenceStore {
+    public static func fileURL(main: URL) -> URL {
+        main.appending(path: ".pre/references.json", directoryHint: .notDirectory)
+    }
+
+    private struct File: Codable {
+        var version = 1
+        var references: [String]
+    }
+
+    /// Folders that no longer exist are skipped.
+    public static func load(main: URL, fileManager: FileManager = .default) -> [URL] {
+        guard let data = try? Data(contentsOf: fileURL(main: main)),
+              let file = try? JSONDecoder().decode(File.self, from: data) else { return [] }
+        return file.references.compactMap { path in
+            var isDirectory: ObjCBool = false
+            guard fileManager.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else { return nil }
+            return URL(filePath: path, directoryHint: .notDirectory)
+        }
+    }
+
+    /// Writes nothing, and creates no `.pre/`, while a folder has never had references.
+    public static func save(_ references: [URL], main: URL) throws {
+        let url = fileURL(main: main)
+        if references.isEmpty, !FileManager.default.fileExists(atPath: url.path) { return }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try encoder.encode(File(references: references.map { $0.path })).write(to: url, options: .atomic)
+    }
+}

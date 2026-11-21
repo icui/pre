@@ -60,7 +60,7 @@ Everything the user can look at is a smart entry in one sidebar. A curated algor
 ```
 ┌─────────────────────────┬──────────────────────────────────────────┐
 │ ╭─────────────────────╮ │                                          │
-│ │ Projects            │ │  ┌───────────────────┬─────────────────┐ │
+│ │ pre                 │ │  ┌───────────────────┬─────────────────┐ │
 │ ╰─────────────────────╯ │  │ Parser.swift      │ Chat: Fix parser│ │
 │ ╭─────────────────────╮ │  │                   │                 │ │
 │ │ Changes           3 │ │  │                   │                 │ │
@@ -114,7 +114,7 @@ Nothing else lives in the sidebar: no section pages, no toolbars inside it.
 
 **Decided.** Always available by default, and always listed at the top of the sidebar. Including, but not limited to:
 
-- **Projects**: click to open the file explorer.
+- **Folders**: the window's **main folder**, named after the folder, then one entry per **reference folder**. Click one to open its file explorer.
 - **Changes**: the workspace's Git changes.
 - **Workspaces**: saved main-area layouts. A workspace saves only the layout (which views are open and where); opening one restores it.
 - **Active chats**: agent conversations in progress.
@@ -123,6 +123,8 @@ Nothing else lives in the sidebar: no section pages, no toolbars inside it.
 
 Rules:
 
+- **One main folder, any number of references.** A window has one main folder, the first one opened. It owns Git, `.pre/` (layouts, location memory, tasks), and the default folder for terminals, builds and agents. Reference folders are for reading and editing code next to it. They have no Git or tasks of their own, agents can be given them as extra folders, and the list is saved in the main folder's `.pre/`. Open Folder starts a new window; Add Reference Folder adds to this one. A left swipe on a reference removes it from the window, not from disk.
+- **Home.** With no folder open, the folders' place is taken by **Home**: open a folder, or pick a recent one. Once a folder is open, Home is no longer pinned but stays reachable from the menu bar and the unified input box.
 - **Hide with a left swipe.** Any persistent entry can be hidden. A hidden entry is brought back from the unified input box (search for it).
 - **Always in the menu bar.** Every persistent entry is also reachable from the menu bar, hidden or not, so the menu is a stable map of the app.
 - **One list, persistent entries first.** Persistent entries keep a stable order at the top; only the non-persistent entries below reorder with activity. **Negotiable:** whether a divider separates the two.

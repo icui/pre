@@ -30,7 +30,7 @@ import Testing
     @Test func setRecentNeverMovesPersistentRows() {
         var list = SidebarList(entries: SidebarFixture.midTask.entries)
         let persistent = list.persistent
-        list.setRecent([SmartEntry.projects, SmartEntry(id: "x", kind: .file, title: "x")])
+        list.setRecent([SmartEntry.home(pinned: true), SmartEntry(id: "x", kind: .file, title: "x")])
         #expect(list.persistent == persistent)
         #expect(list.recent.map(\.id) == ["x"])
     }

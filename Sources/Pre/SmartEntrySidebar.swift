@@ -82,6 +82,7 @@ struct SmartEntrySidebar: View {
 struct SidebarEntryRow: View {
     let entry: SmartEntry
     @EnvironmentObject private var swipe: SwipeController
+    @EnvironmentObject private var window: WorkspaceWindowModel
 
     private var offset: Double { swipe.swipingID == entry.id ? swipe.offset : 0 }
     private var progress: Double { swipe.swipingID == entry.id ? swipe.progress : 0 }
@@ -107,6 +108,11 @@ struct SidebarEntryRow: View {
             .onDisappear { swipe.rowFrames[entry.id] = nil }
             .contextMenu {
                 Button("Open as Popup") { swipe.presentPopup(entry) }
+                if entry.kind == .referenceFolder, let url = entry.url {
+                    Divider()
+                    // The left swipe does the same once closing lands (PLAN step 2).
+                    Button("Remove Reference") { window.removeReference(url) }
+                }
             }
     }
 }
@@ -245,7 +251,9 @@ extension SmartEntry.Badge {
 extension SmartEntry.Kind {
     var symbolName: String {
         switch self {
-        case .projects: "folder"
+        case .home: "house"
+        case .mainFolder: "folder"
+        case .referenceFolder: "books.vertical"
         case .changes: "plusminus"
         case .workspaces: "rectangle.split.2x1"
         case .chat: "bubble.left.and.bubble.right"

@@ -3,7 +3,7 @@ import Foundation
 /// Anything that can open in the main area. The sidebar lists only smart entries.
 public struct SmartEntry: Identifiable, Hashable, Sendable {
     public enum Kind: String, Sendable, CaseIterable {
-        case projects, changes, workspaces
+        case home, mainFolder, referenceFolder, changes, workspaces
         case chat, terminal, build
         case file, folder, diff, commit, recentlyClosed
     }
@@ -26,6 +26,8 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
     public var badge: Badge?
     /// Persistent entries keep a stable order at the top of the sidebar.
     public var isPersistent: Bool
+    /// The file or folder behind the entry, if any.
+    public var url: URL?
 
     public init(
         id: String,
@@ -33,7 +35,8 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
         title: String,
         detail: String? = nil,
         badge: Badge? = nil,
-        isPersistent: Bool = false
+        isPersistent: Bool = false,
+        url: URL? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -41,11 +44,30 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
         self.detail = detail
         self.badge = badge
         self.isPersistent = isPersistent
+        self.url = url
     }
 }
 
 public extension SmartEntry {
-    static let projects = SmartEntry(id: "persistent.projects", kind: .projects, title: "Projects", isPersistent: true)
+    static let homeID = "home"
+
+    /// Pinned while the window has no folder; afterwards an ordinary entry, shown once opened.
+    static func home(pinned: Bool) -> SmartEntry {
+        SmartEntry(id: homeID, kind: .home, title: "Home", isPersistent: pinned)
+    }
+
+    static func mainFolder(_ url: URL) -> SmartEntry {
+        SmartEntry(id: folderID(url), kind: .mainFolder, title: url.lastPathComponent,
+                   isPersistent: true, url: FileNode.canonical(url))
+    }
+
+    static func referenceFolder(_ url: URL) -> SmartEntry {
+        SmartEntry(id: folderID(url), kind: .referenceFolder, title: url.lastPathComponent,
+                   isPersistent: true, url: FileNode.canonical(url))
+    }
+
+    /// Keyed by path, so a folder keeps its entry when it changes role.
+    static func folderID(_ url: URL) -> ID { "folder:" + FileNode.canonical(url).path }
     static let workspaces = SmartEntry(id: "persistent.workspaces", kind: .workspaces, title: "Workspaces", isPersistent: true)
     static func changes(count: Int) -> SmartEntry {
         SmartEntry(id: "persistent.changes", kind: .changes, title: "Changes",

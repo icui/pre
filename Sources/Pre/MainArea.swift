@@ -1,16 +1,17 @@
 import EditorCore
 import SwiftUI
 
-/// The main area. Views, splits and popups arrive in step 2; for now it shows the opened entry,
-/// and `Projects` shows the folder's files.
+/// The main area. Views, splits and popups arrive in step 2; for now it shows the opened entry:
+/// Home, or a folder's file explorer.
 struct MainArea: View {
     let entry: SmartEntry?
     @ObservedObject var model: WorkspaceWindowModel
 
     var body: some View {
-        if model.folder == nil, entry == nil || entry?.kind == .projects {
-            NoFolderView(model: model)
-        } else if entry?.kind == .projects, let explorer = model.explorer {
+        if entry?.kind == .home || (entry == nil && model.mainFolder == nil) {
+            HomeView(model: model)
+        } else if let entry, entry.kind == .mainFolder || entry.kind == .referenceFolder, let url = entry.url {
+            let explorer = model.explorer(for: url)
             FileExplorer(model: explorer)
                 .id(explorer.root)
         } else if let entry {
@@ -26,25 +27,33 @@ struct MainArea: View {
     }
 }
 
-/// A window without a folder offers to open one here; File › Open Folder… does the same.
-struct NoFolderView: View {
+/// Home: open a folder or pick a recent one. Pinned while the window has no folder; with one,
+/// Go › Home brings it back.
+struct HomeView: View {
     @ObservedObject var model: WorkspaceWindowModel
     @ObservedObject private var registry = WorkspaceRegistry.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         ContentUnavailableView {
-            Label("No Folder Open", systemImage: "folder")
+            Label(model.mainFolder == nil ? "No Folder Open" : "Home", systemImage: "house")
         } description: {
-            Text("Each window works in one folder.")
+            Text(model.mainFolder == nil
+                 ? "Open a main folder for this window. Add reference folders beside it later."
+                 : "Open another folder in a new window, or add one to this window as a reference.")
         } actions: {
             VStack(spacing: 8) {
-                Button("Open Folder…") {
-                    registry.chooseFolder(from: model, openWindow: openWindow)
+                HStack {
+                    Button("Open Folder…") {
+                        registry.chooseFolder(from: model, openWindow: openWindow)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    if model.mainFolder != nil {
+                        Button("Add Reference Folder…") { registry.chooseReferences(for: model) }
+                    }
                 }
-                .buttonStyle(.borderedProminent)
                 .padding(.bottom, 4)
-                ForEach(registry.recents.urls.prefix(5), id: \.self) { url in
+                ForEach(registry.recents.urls, id: \.self) { url in
                     Button(url.lastPathComponent) {
                         registry.open(url, from: model, openWindow: openWindow)
                     }

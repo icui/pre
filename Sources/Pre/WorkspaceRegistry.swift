@@ -35,8 +35,8 @@ final class WorkspaceRegistry: ObservableObject {
         UserDefaults.standard.set(recents.paths, forKey: Self.recentsKey)
     }
 
-    /// Shows the folder in a window: the asking window if it has none yet, the window that
-    /// already holds it, or a new one. One folder per window.
+    /// Shows the folder as a main folder: in the asking window if it has none yet, in the
+    /// window whose main folder it already is, or in a new window.
     func open(_ url: URL, from window: WorkspaceWindowModel?, openWindow: OpenWindowAction) {
         let url = url.standardizedFileURL
         var isDirectory: ObjCBool = false
@@ -46,8 +46,8 @@ final class WorkspaceRegistry: ObservableObject {
             return
         }
         noteRecent(url)
-        if let window, window.folder == nil, !isOpen(url) {
-            window.folder = url
+        if let window, window.mainFolder == nil, !isOpen(url) {
+            window.open(main: url)
         } else {
             // A window presenting this value is brought to the front instead of duplicated.
             openWindow(id: WorkspaceWindow.sceneID, value: url)
@@ -56,13 +56,24 @@ final class WorkspaceRegistry: ObservableObject {
 
     /// File › Open Folder…
     func chooseFolder(from window: WorkspaceWindowModel?, openWindow: OpenWindowAction) {
+        guard let url = Self.runPanel(prompt: "Open", message: "Choose a folder to open as a window's main folder.").first else { return }
+        open(url, from: window, openWindow: openWindow)
+    }
+
+    /// File › Add Reference Folder…: folders to read and edit beside the main folder.
+    func chooseReferences(for window: WorkspaceWindowModel) {
+        let urls = Self.runPanel(prompt: "Add", message: "Choose folders to add as references. Git and tasks stay with the main folder.",
+                                 multiple: true)
+        for url in urls where window.addReference(url) == .alreadyMain { NSSound.beep() }
+    }
+
+    private static func runPanel(prompt: String, message: String, multiple: Bool = false) -> [URL] {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Open"
-        panel.message = "Choose a folder to open in its own window."
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        open(url, from: window, openWindow: openWindow)
+        panel.allowsMultipleSelection = multiple
+        panel.prompt = prompt
+        panel.message = message
+        return panel.runModal() == .OK ? panel.urls : []
     }
 }

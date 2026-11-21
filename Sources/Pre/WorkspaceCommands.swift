@@ -1,7 +1,7 @@
 import EditorCore
 import SwiftUI
 
-/// File › Open Folder… and Open Recent.
+/// File › Open Folder…, Add Reference Folder… and Open Recent.
 struct FolderCommands: Commands {
     @ObservedObject var registry: WorkspaceRegistry
     @FocusedObject private var window: WorkspaceWindowModel?
@@ -13,6 +13,11 @@ struct FolderCommands: Commands {
                 registry.chooseFolder(from: window, openWindow: openWindow)
             }
             .keyboardShortcut("o")
+            Button("Add Reference Folder…") {
+                if let window { registry.chooseReferences(for: window) }
+            }
+            .keyboardShortcut("o", modifiers: [.command, .option])
+            .disabled(window?.mainFolder == nil)
             Menu("Open Recent") {
                 ForEach(registry.recents.urls, id: \.self) { url in
                     Button(url.lastPathComponent) {
@@ -35,7 +40,16 @@ struct GoCommands: Commands {
 
     var body: some Commands {
         CommandMenu("Go") {
-            let entries = window?.persistentEntries ?? [.projects, .workspaces]
+            // Finder's Home shortcut. Home is pinned only while the window has no folder.
+            Button {
+                window?.showHome()
+            } label: {
+                Label("Home", systemImage: SmartEntry.Kind.home.symbolName)
+            }
+            .keyboardShortcut("h", modifiers: [.command, .shift])
+            .disabled(window == nil)
+            Divider()
+            let entries = (window?.persistentEntries ?? []).filter { $0.kind != .home }
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                 let button = Button {
                     window?.selection = entry.id
