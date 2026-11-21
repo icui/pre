@@ -7,39 +7,64 @@ struct SmartEntrySidebar: View {
     let list: SidebarList
     @Binding var selection: SmartEntry.ID?
     @Binding var inputText: String
-    @AppStorage(SidebarSeparator.defaultsKey) private var separatorName = SidebarSeparator.line.rawValue
+    @AppStorage(SidebarSeparator.defaultsKey) private var separatorName = SidebarSeparator.gapLine.rawValue
+    /// Not observed here: the line's position changes every frame while scrolling, and only
+    /// the line overlay should redraw then, not the list.
+    @StateObject private var lineGeometry = SeparatorLineGeometry()
 
-    private var separator: SidebarSeparator { SidebarSeparator(rawValue: separatorName) ?? .line }
+    private var separator: SidebarSeparator { SidebarSeparator(rawValue: separatorName) ?? .gapLine }
 
     var body: some View {
         List(selection: $selection) {
             switch separator {
-            case .gap:
-                // Two sections: the system's section spacing is the only separation.
+            case .gap, .gapLine:
+                // Two sections: the system's section spacing separates them. Rows keep one
+                // height; `.gapLine` draws its line in the gap from an overlay, since the list
+                // clips anything drawn inside its rows.
                 Section {
-                    ForEach(list.visiblePersistent) { SidebarEntryRow(entry: $0) }
+                    ForEach(list.visiblePersistent) { entry in
+                        SidebarEntryRow(entry: entry)
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { y in
+                                if entry.id == list.visiblePersistent.last?.id { lineGeometry.line.upper = y }
+                            }
+                            .onDisappear {
+                                if entry.id == list.visiblePersistent.last?.id { lineGeometry.line.upper = nil }
+                            }
+                    }
                 }
                 if !list.recent.isEmpty {
                     Section {
-                        ForEach(list.recent) { SidebarEntryRow(entry: $0) }
+                        ForEach(list.recent) { entry in
+                            SidebarEntryRow(entry: entry)
+                                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
+                                    if entry.id == list.recent.first?.id { lineGeometry.line.lower = y }
+                                }
+                                .onDisappear {
+                                    if entry.id == list.recent.first?.id { lineGeometry.line.lower = nil }
+                                }
+                        }
                     }
                 }
             case .line:
+                // The native row separator: no extra space, so every row keeps one height.
                 ForEach(list.visiblePersistent) { entry in
                     let isLast = entry.id == list.visiblePersistent.last?.id && !list.recent.isEmpty
                     SidebarEntryRow(entry: entry)
-                        .padding(.vertical, isLast ? SidebarSeparator.padding : 0)
                         .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                         .listRowSeparator(isLast ? .visible : .hidden, edges: .bottom)
                 }
                 ForEach(list.recent) { entry in
                     SidebarEntryRow(entry: entry)
-                        .padding(.vertical, entry.id == list.recent.first?.id ? SidebarSeparator.padding : 0)
                         .listRowSeparator(.hidden)
                 }
             }
         }
         .listStyle(.sidebar)
+        .overlay {
+            if separator == .gapLine, !list.recent.isEmpty {
+                SeparatorLineOverlay(line: lineGeometry.line)
+            }
+        }
         // Overflowing rows must not show through the input box: a hard edge gives the
         // bar an opaque backing with a divider, instead of the default soft fade.
         .scrollEdgeEffectStyle(.hard, for: .bottom)
@@ -237,11 +262,64 @@ extension SmartEntry.Kind {
 
 /// How persistent entries are set apart from the non-persistent ones below them.
 enum SidebarSeparator: String, CaseIterable {
-    case gap, line
+    /// The section gap alone.
+    case gap
+    /// The native row separator, with no extra space.
+    case line
+    /// A line drawn in the middle of the section gap, so it has room while every row keeps
+    /// the same height.
+    case gapLine
     static let defaultsKey = "PreSidebarSeparator"
-    /// Extra space added above and below the content of the two rows next to the line, so
-    /// the line gets more room while selected text stays centered in its taller highlight.
-    static let padding: CGFloat = 3
+}
+
+/// Where the separator line goes, in global coordinates, from the rows on either side.
+@MainActor
+final class SeparatorLineGeometry: ObservableObject {
+    /// Rows scrolled out of the list stop reporting and disappear; the line then follows the
+    /// remaining one at the last known distance, and hides once both are gone.
+    final class Line: ObservableObject {
+        @Published var upper: CGFloat? { didSet { remember() } }
+        @Published var lower: CGFloat? { didSet { remember() } }
+        private var gap: CGFloat = 0
+
+        var y: CGFloat? {
+            switch (upper, lower) {
+            case let (upper?, lower?): (upper + lower) / 2
+            case let (upper?, nil): upper + gap / 2
+            case let (nil, lower?): lower - gap / 2
+            case (nil, nil): nil
+            }
+        }
+
+        private func remember() {
+            if let upper, let lower { gap = lower - upper }
+        }
+    }
+    let line = Line()
+}
+
+/// Draws the separator line over the list, in the middle of the gap between the groups.
+/// The list clips drawing inside rows, so the line lives above it and follows the rows'
+/// reported frames as the list scrolls. It hides under the toolbar and the input box.
+private struct SeparatorLineOverlay: View {
+    @ObservedObject var line: SeparatorLineGeometry.Line
+
+    var body: some View {
+        GeometryReader { proxy in
+            let frame = proxy.frame(in: .global)
+            if let lineY = line.y {
+                let y = lineY - frame.minY
+                let visible = y > proxy.safeAreaInsets.top && y < frame.height - proxy.safeAreaInsets.bottom
+                Rectangle()
+                    .fill(.separator)
+                    .frame(height: 1 / (NSScreen.main?.backingScaleFactor ?? 2))
+                    .padding(.horizontal, 16)
+                    .position(x: frame.width / 2, y: y)
+                    .opacity(visible ? 1 : 0)
+            }
+        }
+        .allowsHitTesting(false)
+    }
 }
 
 

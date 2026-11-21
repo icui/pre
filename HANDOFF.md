@@ -630,3 +630,23 @@ Human request: decide whether a selected (already open) entry should open as a p
 - `DESIGN.md` §2 Smart entry interactions, new bullet **One place at a time**: an entry is a view or a popup, never both. Its row is hidden while it is a popup. A right swipe on an entry already open as a view starts the transform, resists and springs back, and its view flashes.
 
 **Note:** not implemented. The check is "open as a view" (an entry may be open in a split that isn't focused), not "selected", so it belongs to PLAN step 2's layout model. Until then a right swipe on the selected row still opens a popup.
+
+## Step 1a · Separator spacing 3 pt → 5 pt
+
+Human request: slightly more space above and below the separator, or confirm the current spacing is closer to Apple's design.
+
+- `SidebarSeparator.padding` goes from 3 to 5 pt (on both rows next to the line). Reasoning: an `NSMenu` separator leaves about 5–6 pt each side, and Apple's sidebars separate groups with sections (about 13 pt, judged too large earlier), so 3 pt was tighter than either. 5 pt matches the menu rhythm.
+- Verified with a side-by-side capture of the midTask fixture at 3 pt and 5 pt: the line stays evenly spaced between swift build and Lexer.swift, with 2 pt more on each side.
+
+**Needs human check:** whether 5 pt looks right; 4 pt is the in-between if it reads as too loose.
+
+## Step 1a · Separator with margin, uniform row heights
+
+Human request: every row must be the same height (padding 0 pt), but keep a separator with margin if possible.
+
+- The padding approach is gone: it made the two rows next to the line taller, and so their selection highlights.
+- New default `SidebarSeparator.gapLine` ("Gap with Line" in the Prototype menu): two native `Section`s give about 13 pt between the groups with uniform rows, and `SeparatorLineOverlay` draws a hairline (`.separator`, 16 pt side insets) in the middle of the gap. The overlay sits on the `List`, because the list clips drawing inside rows. The last persistent row and the first recent row report their global maxY and minY into `SeparatorLineGeometry.Line`, a nested `ObservableObject` so scrolling redraws only the line. When a row scrolls out (`onDisappear`), the line follows the other at the last known gap. It hides when both are gone, or when it is under the toolbar or input box. `.line` (the native separator, no padding) and `.gap` remain for comparison.
+- `scripts/pointer.swift` now clears modifier flags. A synthetic click had inherited Control, opened the context menu, and that menu's Open as Popup was hit on the Workspaces row.
+- Verified in the bundled app. midTask: the line sits centered in the gap, and selecting Lexer.swift gives a normal-height highlight with the line still visible. overflow: after one −60 px scroll and then another, the line follows the gap. Scrolled 10 lines, the gap is under the toolbar and the line is hidden. Scrolled to the end, there is no stray line (before the fix it stayed over GeneratedFile23). Back at the top, it returns. 23 tests pass.
+
+Human checked: works.

@@ -21,7 +21,7 @@ struct PreApp: App {
 /// Also settable at launch: `open Pre.app --args -PreSidebarFixture overflow`.
 struct PrototypeCommands: Commands {
     @AppStorage(SidebarFixture.defaultsKey) private var fixture = SidebarFixture.midTask.rawValue
-    @AppStorage(SidebarSeparator.defaultsKey) private var separator = SidebarSeparator.line.rawValue
+    @AppStorage(SidebarSeparator.defaultsKey) private var separator = SidebarSeparator.gapLine.rawValue
 
     var body: some Commands {
         CommandMenu("Prototype") {
@@ -35,6 +35,7 @@ struct PrototypeCommands: Commands {
             Picker("Group Separator", selection: $separator) {
                 Text("Gap").tag(SidebarSeparator.gap.rawValue)
                 Text("Line").tag(SidebarSeparator.line.rawValue)
+                Text("Gap with Line").tag(SidebarSeparator.gapLine.rawValue)
             }
             .pickerStyle(.inline)
         }
