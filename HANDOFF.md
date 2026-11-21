@@ -9,9 +9,9 @@ Keep this block current; the log below is append-only history.
 - **Build** — Swift package modeled on `~/Documents/Popover` (`Package.swift`, root `Info.plist`, `scripts/build-app.sh`, `scripts/install.sh`, `scripts/create-signing-cert.sh`). Commands are not created yet.
 - **Identity** — Bundle ID `dev.ccui.pre` and display name Pre (`Pre.app`), with a lowercase `.pre/` workspace folder and a "Pre Local Signing" identity. All decided.
 - **Decisions** — SwiftUI app with an AppKit text view; deployment target macOS 26 unless an API needs 27; unsandboxed, self-signed for local builds; user-defined tasks only, no bundled toolchains; terminal pane planned (step 13), scope to be discussed.
-- **Design** — Draft in `DESIGN.md`. Decided: native Finder-style source-list sidebar on the left. Everything else there is Proposed or Open.
+- **Design** — Draft in `DESIGN.md`. Decided: native Finder-style source list; always-visible unified input. Leading proposal: three base elements, with no tabs anywhere: a left panel with three pages (Files: unsaved, active, recent; Sessions: live, active, recent chats and terminals; Changes: uncommitted, recent commits) that switches page to follow the focused split; splittable main content where each split shows one item with a header; and the unified input. It supersedes tabs, the agent inspector, the bottom terminal pane and a right-hand Sessions panel. PLAN.md steps 2, 6, 8 and 13 still assume the older layout and need revising once it is agreed.
 - **Open** — The open questions in `DESIGN.md` (sidebar pages versus one list, where the agent lives, default autonomy and built-in profiles, parallel-agent isolation, terminal scope); Claude Code's skill discovery via the `.claude/skills` symlink is unconfirmed.
-- **Next** — Review the shared Active and Recent tab list in `DESIGN.md` and settle tab placement before updating the implementation plan. Mark agreed items Decided in `DESIGN.md`. Detailed decisions go in the relevant PLAN.md step when that feature is implemented. Step 1 waits for the human's go-ahead. Once approved, implement step 1 of PLAN.md: create the package with bundle ID `dev.ccui.pre` and Popover-style scripts, and add File › Open Folder with a source-list sidebar. It works when `swift build`, `swift test` and `scripts/build-app.sh` succeed, `codesign -dv build/Pre.app` shows identifier `dev.ccui.pre` and the "Pre Local Signing" authority, and two folders open in separate windows with independent sidebar selection and focus.
+- **Next** — Settle the open details of the three-element layout in `DESIGN.md` (input intent, terminal runs, opening rules, changes, file discovery, page following, narrow windows) and mark agreed items Decided. Then revise PLAN.md steps 2, 6, 8 and 13 to match. Step 1 waits for the human's go-ahead. Once approved, implement step 1 of PLAN.md. It works when `swift build`, `swift test` and `scripts/build-app.sh` succeed, `codesign -dv build/Pre.app` shows identifier `dev.ccui.pre` and the "Pre Local Signing" authority, and two folders open in separate windows with independent sidebar selection and focus.
 
 ## 0 · Planning baseline
 
@@ -199,3 +199,15 @@ Also updated the §1 principle, the §7 notification wording, §13 question 7 an
 **Note** — Vertical tab placement is a suggestion. Horizontal tabs and terminal suspension remain open.
 
 **Next** — Discuss the Active and Recent tab list and settle how tabs should appear before revising the plan.
+
+## Design revision · Three base elements
+
+**Request** — Define three base UI elements: panels (Files, Sessions), splittable main content (editor, diff, chat, terminal), and an always-visible unified input for everything except code editing. No tabs. Files panel lists unsaved, active and recent files. Sessions panel lists chats, terminals and changes: live items on top, recently closed or committed below.
+
+**Changed** — `DESIGN.md` Window layout rewritten around the three elements, with a Supersedes note and an Open details list. Open questions and the Suggestions preamble updated to match.
+
+**Verification** — Documentation only; no app code exists yet.
+
+**Note** — Marked Proposed (leading direction). The unified input is kept separate from existing terminals. Short commands from the input show their result next to it; stateful ones open a new terminal. Existing terminals are typed into directly. How the input knows the intent is deferred. The input stays always visible (Decided); a Cmd-press popup was considered and set aside. Later revisions: Files and Sessions as separate left and right panels was replaced by tabs for chats and terminals in main content, with changes on a second page of the Files panel and no Sessions panel. Then Sessions returned as a third page of the left panel (overview plus recently closed), with badges on the page switcher. Finally tabs were removed entirely: the Sessions page is organized like the Files page (live, active, recent) and the panel follows focus.
+
+**Next** — Settle the open details of the three-element layout in `DESIGN.md`, then revise PLAN.md steps 2, 8 and 13 to match.

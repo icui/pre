@@ -25,30 +25,85 @@ In agentic work, a developer spends less time typing and more time **directing**
 
 ## Window layout
 
+**Proposed (leading direction).** The window is built from three base elements: the **left panel**, **main content** and a **unified input**. There are no tabs anywhere. The left panel lists files, changes and sessions, so it does the job tabs would do.
+
 ```
-┌──────────────┬──────────────────────────────────┬──────────────┐
-│ Sidebar      │ Toolbar · activity                │              │
-│              ├──────────────────────────────────┤  Agent       │
-│ Now          │ Tabs                              │  (inspector) │
-│ ──────────   │                                   │              │
-│ Files        │ Editor / diff / review / thread   │              │
-│ Changes      │                                   │              │
-│ History      ├──────────────────────────────────┤              │
-│ Threads      │ Terminal & output (on demand)     │              │
-└──────────────┴──────────────────────────────────┴──────────────┘
+┌──────────────┬──────────────────────────────────────────────────┐
+│ Left panel   │ Toolbar · activity                                │
+│ [Fil|Chg|Ses]├────────────────────────┬─────────────────────────┤
+│              │ Main content (editor)  │ Main content (chat)     │
+│ Live         │ header: Parser.swift   │ header: Review parser   │
+│ Active       │                        │                         │
+│ Recent       ├────────────────────────┴─────────────────────────┤
+│              │ Main content (terminal) · header: dev server     │
+│              ├──────────────────────────────────────────────────┤
+│              │ Unified input                                    │
+└──────────────┴──────────────────────────────────────────────────┘
 ```
 
-- **Sidebar (left).** **Decided**: a native Finder-style source list.
-  - **Proposed** structure: separate pages for Files, Changes, History and Threads, plus a "Now" area that is visible whenever something is running or needs the user.
-  - Pages keep each list short; a single long list would mean constant scrolling.
-- **Centre (Proposed).** Everything that can be opened is a tab: files, diffs, agent change reviews, threads, commits and output. New content types slot into the same model.
-- **Agent (right, Proposed).** A system inspector showing the current thread and a composer. A thread can also open as a full tab.
-- **Terminal and output (bottom, Proposed).** Hidden until needed. Its scope is set by PLAN.md step 13.
-- **Status (Proposed).** An Xcode-style activity area in the toolbar replaces a dense status bar. When the user is in another app, notifications and a Dock badge say "needs you".
+(The panel here shows the Sessions page, because the focused split is the chat.)
+
+### 1. Left panel
+
+One panel on the left, visible by default. **Decided**: a native Finder-style source list. It can be hidden from the View menu, the toolbar or a shortcut, and the window remembers whether it is shown. It has three pages, switched by a control at its top. The Files and Sessions pages are organized the same way.
+
+- **Files page.**
+  - **Unsaved**: files with unsaved edits. They stay until saved or discarded.
+  - **Active**: files shown in main content.
+  - **Recent**: files viewed earlier, by last use.
+- **Sessions page.** Chats and terminals.
+  - **Live**: running chats and terminals, and anything waiting for approval (first). They stay until they finish or are closed, the way an unsaved file stays until saved.
+  - **Active**: chats and terminals shown in main content.
+  - **Recent**: finished or closed chats and exited terminals, by last use. Selecting one reopens it: a chat resumes its conversation, and a terminal shows its saved output with "New Terminal Here".
+- **Changes page.** Uncommitted changes (staged, unstaged, untracked) on top and recently committed changes below. Selecting one shows its diff in main content.
+- **Each item appears once.** An item that is both unsaved (or live) and shown is listed under Unsaved (or Live) and marked as shown, so rows don't move when focus changes between splits.
+- **The page follows focus.** When focus moves to a split, the panel switches to the page for that content: Files for an editor, Changes for a diff, Sessions for a chat or terminal. The user can still pick a page by hand; it stays until focus moves to content of a different kind. The panel does not switch while the user is working in it.
+- **Page switcher badges.** The switcher shows the count of unsaved files on Files, uncommitted changes on Changes and a "needs you" mark on Sessions, so they are visible from any page.
+
+### 2. Main content
+
+Everything that can be looked at: code editor, file change preview (diff), chat conversation, terminal, and future content types.
+
+- Main content can be split, so several items are visible at once (for example, a file beside the chat that is editing it, with a build terminal below).
+- Each split shows one item at a time, with a small header naming it and showing its state (unsaved, running, waiting for approval, exited). There are no tabs; switching goes through the left panel.
+- Showing a different item in a split does not end the one it replaces. A running terminal or chat keeps going and stays under Live.
+- A new chat, "New Terminal" or a stateful command from the input shows in the focused split of the same kind, or in a new split if none is shown.
+- **Needs you.** An item waiting for approval may not be on screen. It is listed first under Live on the Sessions page, marked on the page switcher and shown in the toolbar activity area.
+- New content types slot into the same model.
+
+### 3. Unified input
+
+Always visible. It takes chat messages, terminal commands, commit messages and app commands.
+
+**Decided**: the input stays always visible. A popup opened by pressing Cmd was considered and set aside: it saves space, but chat follow-ups would need a summon each time, it is hard to discover, and a lone Cmd press triggers by accident.
+
+- One place to say what should happen next, whatever tool does it.
+- The code editor keeps its own text input.
+- **Unified input and existing terminals are separate.** The unified input never types into a terminal that is already open. An open terminal is used by clicking into it and typing directly, including full-screen programs (`vim`, `less`), password prompts, REPLs, Ctrl-C and shell tab completion.
+- **Two kinds of terminal command.** Each command from the input runs once, starting in the workspace folder with the user's login-shell environment. Shell state such as `cd`, `export` or an activated virtualenv does not carry between commands; for that, the user opens a terminal with "New Terminal" and types in it.
+  - **Short commands** (`git log -5`, `ls`, `swift --version`) just need their result shown. The result appears next to the input without opening a terminal or taking a split, and goes away when the user moves on. A short command that takes longer than expected or fails keeps its output reachable.
+  - **Stateful commands** (`python`, `ssh host`, a dev server, a long build) enter a state worth keeping. They open a new terminal in main content, keep their output, exit code and Rerun after exit, and take keyboard focus if they are interactive.
+- **Intent is assumed known.** For now the design assumes the input always knows whether text is a chat message, a short command, a stateful command, a commit message or an app command. How it knows is deferred.
+
+### Supersedes
+
+Where they conflict, this layout replaces the earlier proposals: tabs of any kind, the right-hand agent inspector, the bottom terminal pane and a separate right-hand Sessions panel. Chat and terminal are main content, and the left panel's pages replace tab strips.
+
+### Open details
+
+Recommended defaults for each are in "Review of the three-element layout" under Suggestions for discussion.
+
+- **Input intent (deferred).** How the input tells a chat message from a short command, a stateful command, a commit message or an app command. To be discussed later; until then the design assumes it knows. Also which chat receives a message when several are open.
+- **Terminal runs.** Whether commands use an interactive shell (`zsh -i -c`, so aliases and functions load) or a plain login shell, and whether they start in the workspace folder or the current file's folder. Where a short command's result appears (a strip above the input or a popover), how long it stays, and whether past short commands are kept in a history. What happens when a short command turns out to be long-running or asks for input (for example, promote it to a new terminal). Stateful runs share the process runner and output view with tasks (PLAN.md step 14).
+- **Opening rules.** Which split a selected item replaces, how to open into a new split, and whether each split keeps back/forward history.
+- **Changes.** How the Changes page relates to agent runs: the working tree there, and each run's unreviewed edits reviewed from its chat, or both on the Changes page.
+- **File discovery.** Where the folder tree and a quick file finder live, since the Files page lists only unsaved, active and recent files.
+- **Page following.** Exactly when the panel switches pages (focus change, a new item shown, an approval arriving) and how a manual choice is kept, so the panel never moves under the pointer.
+- **Narrow windows.** How splits and the left panel give way in a half-width window or a tiled layout.
 
 ## Interaction
 
-- Two-finger swipes do navigation: back and forward, and between sidebar pages and changed files. Motion follows the fingers and can be cancelled midway.
+- Two-finger swipes do navigation: back and forward, and between changed files. Motion follows the fingers and can be cancelled midway.
 - Gestures respect the system's settings and Reduce Motion.
 - Every gesture also has a mouse, keyboard and menu equivalent.
 - Shortcuts follow Mac and Xcode conventions.
@@ -80,7 +135,7 @@ On by default; the human can choose to turn it off.
 
 - The UI shows what each provider says it can do, rather than assuming a fixed feature set.
 - Unknown agent output still appears in a generic form, so new features are usable before they get a dedicated design.
-- Profiles, sidebar pages and tab types are extensible lists, not a hard-wired layout.
+- Profiles, panel sections and main content types are extensible lists, not a hard-wired layout.
 - Pre doesn't duplicate configuration the providers own (models, tools, rules). Where a provider already offers a feature, Pre shows it rather than rebuilding it.
 - A shared agent protocol (such as ACP) is a possible route to supporting many agents later.
 
@@ -97,15 +152,27 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 
 ## Open questions
 
-1. Sidebar: separate pages plus a "Now" area, or one Finder-style list of sections?
-2. Agent home: the right-hand inspector, or centre tabs as the default?
-3. Default autonomy level, and which profiles ship built in.
-4. Parallel agents: whether to isolate them (for example, Git worktrees) and when.
-5. Terminal scope (PLAN.md step 13).
+1. The three-element layout: its open details above (input intent, terminal runs, opening rules, changes, file discovery, page following, narrow windows).
+2. Default autonomy level, and which profiles ship built in.
+3. Parallel agents: whether to isolate them (for example, Git worktrees) and when.
+4. Terminal scope (PLAN.md step 13), now shaped by the unified input.
 
 ## Suggestions for discussion
 
-These are proposals for a first prototype. Every choice above, including the source-list sidebar, is open to reconsideration.
+These are proposals for a first prototype, written before the three-element layout. Where they assume tabs, an agent inspector or a bottom terminal pane, the layout above takes precedence. The Threads list suggestion lives on as the Sessions page. Their points about status, focus, review and unsaved buffers still apply.
+
+### Review of the three-element layout
+
+Overall the layout holds up. Every kind of thing has one home: the left panel lists files, changes and sessions, main content shows things, the input is where you type. Nothing needs tabs because the panel already lists everything, organized the same way for files and sessions. The unified input is the most valuable piece and the riskiest. Settle these before building:
+
+- **Input intent (deferred).** Guessing between shell and chat from the text is unreliable (`make test` versus "make the tests pass"). A wrong guess either runs an unintended command or wastes an agent turn. Options for later: a prefix such as `$`, a mode switch, or detection that shows "Run in new terminal" or "Send to chat" before Send with a one-key switch. The current design assumes the intent is known.
+- **Terminal runs.** Keeping the unified input out of existing terminals removes the need to track shell state, and a terminal stays an ordinary terminal. Short commands showing their result next to the input keep quick lookups from filling main content and the Sessions page. Stateful commands behave like tasks: a new terminal under Live, with output, exit code and Rerun kept after exit. Even with intent assumed known, a command's behaviour can change after launch. Promote a short command to a terminal if it keeps running past a few seconds or waits for input, so nothing is lost or stuck.
+- **Editor and input switching.** The user types in both constantly. Give one shortcut that toggles between them, and make Esc return to the exact editor position.
+- **Two meanings of "changes".** Uncommitted Git changes and one agent run's changes overlap but differ. The Changes page shows the Git working tree and recent commits. Review each run's unreviewed edits from its chat, and link from there to the same files on the Changes page.
+- **File discovery.** Unsaved, active and recent files are all files already opened. Keep a folder tree (a section or mode of the Files page) and a quick file finder, which could run through the input as `/open`.
+- **Opening rules for splits.** Clicking a row replaces the focused split, Option-click opens it in a new split, and each split remembers back and forward. That gives the two-finger swipe one clear meaning.
+- **Row states.** A row shows its state (unsaved, running, waiting for approval, idle, exited) without changing order while the user moves through the list. An approval request marks the row, the page switcher and the toolbar activity area without taking focus.
+- **No tabs, a page that follows focus.** One list per kind of content, organized the same way for files and sessions, is simpler than tabs plus a list: nothing is listed twice and there is no tab management. A page that follows focus means the list next to the content is usually the relevant one. Two risks: the panel changing while the user reaches for it (switch only on a focus change, never while the pointer or keyboard is in the panel), and items of the other kind being out of sight (the page switcher badges and the toolbar activity area must reliably answer "does anything need me?"). Switching between two running terminals takes a trip to the panel; give "previous item" a shortcut, as suggested for files.
 
 ### Keep the developer’s place
 
