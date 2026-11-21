@@ -4,14 +4,14 @@
 
 Keep this block current; the log below is append-only history.
 
-- **Last verified step** — None. Planning only; no app code exists.
-- **Toolchain** — macOS 27.2.1, Command Line Tools only (no Xcode, by decision), Swift 6.4.2, macOS SDK 27.2. Installed: git (`/usr/bin`), gh 2.103.3 (`/opt/homebrew/bin`), claude 2.1.329 and codex-cli 0.171.0 (`~/.local/bin`).
+- **Last verified step** — None. Planning only; no app code exists.\n- **Toolchain** — macOS 27.2.1, Command Line Tools only (no Xcode, by decision), Swift 6.4.2, macOS SDK 27.2. Installed: git (`/usr/bin`), gh 2.103.3 (`/opt/homebrew/bin`), claude 2.1.329 and codex-cli 0.171.0 (`~/.local/bin`).
 - **Build** — Swift package modeled on `~/Documents/Popover` (`Package.swift`, root `Info.plist`, `scripts/build-app.sh`, `scripts/install.sh`, `scripts/create-signing-cert.sh`). Commands are not created yet.
 - **Identity** — Bundle ID `dev.ccui.pre` and display name Pre (`Pre.app`), with a lowercase `.pre/` workspace folder and a "Pre Local Signing" identity. All decided.
-- **Decisions** — SwiftUI app with an AppKit text view; deployment target macOS 26 unless an API needs 27; unsandboxed, self-signed for local builds; user-defined tasks only, no bundled toolchains; terminal pane planned (step 13), scope to be discussed.
-- **Design** — `DESIGN.md` version 1 is decided (2026-11-21). One sidebar plus the main area; status bar and top toolbar deferred. The sidebar holds only rounded-rectangle smart entries (Finder macOS 27 style) and a unified input box at the bottom. Anything that opens in the main area is a smart entry. Click opens as a view at the remembered location; drag into the main area replaces (center) or splits (top/left/right/bottom) and is remembered; swipe right opens a popup (transform animation); swipe left closes (slide), hides persistent entries and skips recently closed. Persistent entries: Projects, Changes, Workspaces, Just type, active chats, terminal sessions, running builds, all also in the menu bar and restorable from the input box. Non-persistent entries (recently closed, recently edited/changed files, past chats, commits) are ordered by a curated algorithm with an optional AFM3 boost. The input box searches, creates and runs commands with no model; Just type (AFM3, 3B or 20B, user-confirmed) can be its first result and is hidden when the model is unavailable. Each entry type has a default first-open location. A left swipe asks for confirmation on live work (unsaved file, running terminal or build) but closes an idle terminal directly; a right swipe straight after (pointer unmoved, or on blank sidebar area) undoes it, as does ⌘Z. Persistent entries sit at the top in a stable order; a divider between them and non-persistent entries is negotiable. A workspace saves only the main-area layout. This supersedes the open-mode draft (fixed sections, Suggested, popup/replace/split modes), which was never committed. PLAN.md step 2 still describes open modes, and the deployment target and steps 1, 6, 8 and 13 still assume the old layout.
-- **Open** — The open questions in `DESIGN.md` (AFM3 size and deployment target, status bar and toolbar, default first-open location per entry type, close confirmation options and undo window, persistent entry order, workspace switching, Just type confirmation UI, menu bar placement, popups, narrow windows, terminal archive, autonomy, parallel agents, terminal scope). Claude Code's skill discovery via the `.claude/skills` symlink is unconfirmed.
-- **Next** — Revise PLAN.md to match DESIGN.md version 1. Start by confirming which macOS release, API and Macs ship AFM3 3B and 20B, and record the deployment target in Foundation. Then rewrite step 2 (replace open modes with click-to-remembered-location, drag drop zones and location memory in `EditorCore`), add a step for the interface-intelligence protocol (curated algorithm plus fixture model, covered by `swift test`), and revise steps 1, 6, 8 and 13 for the smart-entry sidebar and unified input box. Done when PLAN.md and DESIGN.md agree and the human approves step 1.
+- **Decisions** — SwiftUI app with an AppKit text view; deployment target macOS 26 unless an API needs 27 (`FoundationModels` `SystemLanguageModel` is available on macOS 26.0+, with newer capabilities on 27.0+); unsandboxed, self-signed for local builds; user-defined tasks only, no bundled toolchains; terminal pane planned (step 14), scope to be discussed.
+- **Design** — `DESIGN.md` version 1 is decided (2026-11-21) and `PLAN.md` (16 steps) is aligned with it. One sidebar plus the main area; status bar and top toolbar deferred. The sidebar holds only rounded-rectangle smart entries (Finder macOS 27 style) and a unified input box at the bottom. Anything that opens in the main area is a smart entry. Click opens as a view at the remembered location; drag into the main area replaces (center) or splits (top/left/right/bottom) and is remembered; swipe right opens a popup (transform animation); swipe left closes (slide), hides persistent entries and skips recently closed. Persistent entries: Projects, Changes, Workspaces, active chats, terminal sessions, running builds, all also in the menu bar and restorable from the input box. Non-persistent entries (recently closed, recently edited/changed files, past chats, commits) are ordered by a curated algorithm with an optional AFM3 boost. The unified input box opens an anchored popover sheet with two layers: instant deterministic matches (search, create, run commands with no model) and Just type (AFM3, 3B or 20B, intent preview in the popover sheet, acting only after user confirmation, and omitted when the model is unavailable). Each entry type has a default first-open location. A left swipe asks for confirmation on live work (unsaved file, running terminal or build) but closes an idle terminal directly; a right swipe straight after (pointer unmoved, or on blank sidebar area) undoes it, as does ⌘Z. Persistent entries sit at the top in a stable order; a divider between them and non-persistent entries is negotiable. A workspace saves only the main-area layout.
+- **Product direction** — AI-assisted planning, project management and review share priority. Carry the agreed goal from plan to run, then use review evidence to update project progress. Exercise the mid-task walkthrough in PLAN.md at the first layout prototype.
+- **Open** — The open questions in `DESIGN.md` (AFM3 size and deployment target, status bar and toolbar, default first-open location per entry type, close confirmation options and undo window, persistent entry order, workspace switching, unified input popover layout and Just type confirmation UI, menu bar placement, popups, narrow windows, terminal archive, autonomy, parallel agents, terminal scope). Claude Code's skill discovery via the `.claude/skills` symlink is unconfirmed.
+- **Next** — Implement step 1 of `PLAN.md` ("Native shell and smart-entry sidebar") once the human approves starting step 1: confirm AFM3 (3B vs. 20B) API and deployment target (macOS 26 or 27), create the Swift package (`dev.ccui.pre`), `Info.plist`, `.gitignore` and build/signing scripts modeled on Popover, and build the two-part window layout with the smart-entry sidebar (`Projects`, `Workspaces`, recent files, and the bottom unified input box) and main area.
 
 ## 0 · Planning baseline
 
@@ -314,8 +314,61 @@ Also updated the §1 principle, the §7 notification wording, §13 question 7 an
 
 **Changed** — `DESIGN.md`: the close, undo and ordering rules are cut to one line each; the divider is marked Negotiable and added to open question 5; review bullets shortened.
 
-**Verification** — Documentation only.
-
+**Verification** — Documentation only.\n
 **Note** — Keep DESIGN.md at the level of direction and principles; push specifics (timings, kind order, placeholder visuals) to the PLAN.md steps.
 
 **Next** — Same as Current state Next.
+
+## Design version 1 · Merge Just type into unified input box popover sheet
+
+**Request** — Merge Just type into the popover sheet from the unified input box.
+
+**Changed** — `DESIGN.md`: removed `Just type` as a persistent sidebar smart entry and main-area view. Updated the unified input box (§5), premise, on-device model, window sketch, persistent entries, intelligence table, AI model, open question 7 and review so that typing in the unified input box opens an anchored popover sheet combining instant deterministic matches with the AFM3-powered `Just type` intent preview and confirmation (omitted when the model is unavailable). Updated Current state in `HANDOFF.md`.
+
+**Verification** — Documentation only. Checked `DESIGN.md` and `HANDOFF.md` for remaining references to `Just type` as a separate sidebar entry.
+
+**Next** — Same as Current state Next.
+
+## Planning revision · Align PLAN.md with DESIGN.md version 1
+
+**Request** — Update `PLAN.md` to reflect the new design.
+
+**Changed** — Rewrote `PLAN.md` to match `DESIGN.md` version 1 (16 steps):
+- **Foundation & Checklist**: Added the `FoundationModels` interface-intelligence architecture (`EditorCore` protocol, curated algorithm, AFM3 and fixture model), smart-entry sidebar, unified input box with anchored popover sheet, main-area split/popup container, and trackpad gestures with menu/keyboard equivalents. Noted from the local macOS 27.2 SDK (`FoundationModels.swiftinterface`) that `SystemLanguageModel` is available on macOS 26.0+ with newer APIs on 27.0+.
+- **Step 1 (Native shell and smart-entry sidebar)**: Builds the two-part window layout (smart-entry sidebar with `Projects`, `Workspaces`, recent files and bottom unified input box, plus the main area and menu bar persistent entries).
+- **Step 2 (Editing, placements and entry gestures)**: Replaces modifier-click open modes with default first-open location per entry kind, drag-to-split/replace drop zones, per-entry location memory in `.pre/`, `Workspaces` layout save/restore, swipe-right popups, and swipe-left close/hide with confirmation on live work and right-swipe/⌘Z undo.
+- **Step 5 (Unified input box and interface intelligence)**: New step in `EditorCore` and UI for the curated ranking algorithm, deterministic input-box search/create/command matching, the anchored popover sheet with AFM3 `Just type` intent preview and confirmation, fixture-model tests, and model-unavailable fallback.
+- **Steps 7–16**: Updated Git (`Changes` and commit smart entries), Agents (active and past chat smart entries, run review with pre-run snapshots and three-way overlap resolution), Terminal (persistent terminal-session entries, exited state and searchable archive), Tasks (running-build smart entries and unified input integration), and End-to-end polish (wide and half-width layout walkthrough with the on-device model on and off).
+
+**Verification** — Documentation and SDK check (`xcrun --sdk macosx --show-sdk-path` confirmed `FoundationModels.framework` in the macOS 27.2 SDK with `@available(macOS 26.0, *)` on `SystemLanguageModel` and `@available(macOS 27.0, *)` on newer capabilities).
+
+**Next** — See Current state.
+
+
+## Review experience direction
+
+**Request** — Adopt the three agreed design priorities and emphasize review.
+
+**Changed** — DESIGN.md makes review central, preserves the editing position across interruptions, and defines the first-use interaction path. PLAN.md adds an early mid-task walkthrough and acceptance checks in steps 5, 12 and 15.
+
+**Verification** — Checked the revised Markdown with `git diff --check` and reviewed the affected plan rows.
+
+**Needs human check** — Try the first walkthrough when a prototype exists. Observe whether someone can explain the change and build result and resume at their original passage unaided.
+
+**Note** — The walkthrough can use a sketch before agent and build integration exists.
+
+**Next** — On approval to start step 1, use the mid-task scenario in PLAN.md for the first layout walkthrough and record where the reviewer loses context, then continue the native shell milestone in Current state.
+
+## Planning and project management direction
+
+**Request** — Give AI planning and project management the same emphasis as review.
+
+**Changed** — DESIGN.md connects the agreed goal, priorities, blockers and review decision. PLAN.md applies this direction to the prototype and the acceptance checks in steps 9 and 16.
+
+**Verification** — Reviewed the revised prototype and milestone rows and ran `git diff --check`.
+
+**Needs human check** — In the prototype, return to a project, identify a blocker, revise the next step and judge its result against the agreed goal.
+
+**Note** — Project management is scoped here to work within a project across sessions. Its presentation remains open.
+
+**Next** — Once step 1 is approved, use the revised prototype walkthrough in PLAN.md to check that someone can find the current priority and connect a review decision back to the plan, then proceed with the shell milestone.
