@@ -22,12 +22,27 @@ struct PopupLayer: View {
                     .allowsHitTesting(popup.isPresented)
                     .onTapGesture { controller.dismissPopup() }
                 PopupCard(entry: popup.entry, fraction: reduceMotion ? 1 : e, size: frame.size,
-                          rowHeight: popup.sourceFrame.height,
                           fullSize: target.size, close: { controller.dismissPopup() })
                     .frame(width: frame.width, height: frame.height)
                     .position(x: frame.midX, y: frame.midY)
                     .opacity(reduceMotion ? e : 1)
                     .allowsHitTesting(popup.isPresented)
+                if !reduceMotion {
+                    // The sidebar row's look, so the transform starts exactly on the row. It
+                    // keeps the row's size and travels on its own path to the scaled header
+                    // title, easing out of the row so the first frames don't move it at all.
+                    let source = popup.sourceFrame
+                    let scale = target.width > 0 ? frame.width / target.width : 1
+                    let titleLeft = frame.minX + PopupMetrics.titleInset * scale
+                    let titleMidY = frame.minY + PopupMetrics.headerHeight * scale / 2
+                    let t = PopupHandoff.ramp(e, 0, 0.3)
+                    SmartEntryRow(entry: popup.entry, standalone: true)
+                        .frame(width: source.width, height: source.height)
+                        .position(x: source.midX + (titleLeft - source.minX) * t,
+                                  y: source.midY + (titleMidY - source.midY) * t)
+                        .opacity(1 - PopupHandoff.ramp(e, 0.05, 0.3))
+                        .allowsHitTesting(false)
+                }
             }
         }
     }
@@ -49,8 +64,6 @@ private struct PopupCard: View {
     let fraction: Double
     /// The card's current size.
     let size: CGSize
-    /// The sidebar row's height, where the row label's band starts.
-    let rowHeight: CGFloat
     /// The popup content is laid out once at its final size and scaled with the card, so it
     /// reads as one object growing rather than a window being uncovered, and nothing reflows.
     let fullSize: CGSize
@@ -59,8 +72,8 @@ private struct PopupCard: View {
     var body: some View {
         let radius = 6 + 8 * fraction
         let scale = fullSize.width > 0 ? size.width / fullSize.width : 1
-        // The card's surface and content arrive early; the row's own label hands off to the
-        // header title within the first third of the transform.
+        // The card's surface and content arrive early, while the row's label (drawn above the
+        // card by `PopupLayer`) hands off to the header title.
         let surface = PopupHandoff.ramp(fraction, 0, 0.25)
         let contentOpacity = PopupHandoff.ramp(fraction, 0.1, 0.45)
         RoundedRectangle(cornerRadius: radius)
@@ -71,15 +84,6 @@ private struct PopupCard: View {
                     .scaleEffect(scale, anchor: .topLeading)
                     .frame(width: size.width, height: size.height, alignment: .topLeading)
                     .opacity(contentOpacity)
-            }
-            .overlay(alignment: .topLeading) {
-                // The sidebar row's look, so the card starts exactly where the row was.
-                // Its band grows from the row's height to the scaled header's.
-                SmartEntryRow(entry: entry, standalone: true)
-                    .padding(.horizontal, PopupMetrics.titleInset * scale * fraction)
-                    .frame(width: size.width,
-                           height: min(size.height, rowHeight + (PopupMetrics.headerHeight * scale - rowHeight) * fraction))
-                    .opacity(1 - PopupHandoff.ramp(fraction, 0.05, 0.3))
             }
             .clipShape(.rect(cornerRadius: radius))
             .overlay {

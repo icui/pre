@@ -161,6 +161,8 @@ struct SmartEntryLabelStyle: LabelStyle {
                     .frame(width: Self.iconWidth, alignment: .center)
                 configuration.title
             }
+            // The list draws its label 1 pt inside the row frame it reports (measured at 8 pt of travel).
+            .offset(Self.offset)
         } else {
             Label(configuration)
         }
@@ -169,6 +171,7 @@ struct SmartEntryLabelStyle: LabelStyle {
     static let iconSize: CGFloat = 17
     static let iconWidth: CGFloat = 24
     static let spacing: CGFloat = 5
+    static let offset = CGSize(width: 1, height: 0)
 }
 
 struct SmartEntryBadge: View {

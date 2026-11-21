@@ -62,7 +62,7 @@ final class SwipeController: ObservableObject {
 
     // MARK: Popup
 
-    /// The open popup's frame: at the pointer so the entry barely moves, inside the window
+    /// The open popup's frame: just right of the pointer like a context menu, inside the window
     /// below the toolbar (the sidebar included).
     func targetFrame(for popup: Popup) -> CGRect {
         let area = mainAreaFrame
@@ -73,8 +73,8 @@ final class SwipeController: ObservableObject {
                           width: size.width, height: size.height)
         }
         let bounds = CGRect(x: 0, y: area.minY, width: area.maxX, height: area.height)
-        return PopupPlacement.frame(size: size, pointer: anchor, labelMinX: popup.sourceFrame.minX, bounds: bounds,
-                                    headerHeight: PopupMetrics.headerHeight, titleInset: PopupMetrics.titleInset)
+        return PopupPlacement.frame(size: size, pointer: anchor, bounds: bounds,
+                                    headerHeight: PopupMetrics.headerHeight)
     }
 
     /// The pointer's horizontal position at the row's height, in window coordinates.
@@ -149,6 +149,7 @@ final class SwipeController: ObservableObject {
             if SwipeDebug.enabled {
                 SwipeDebug.log("began hit=\(String(describing: rowID(at: event.locationInWindow, in: window))) frames=\(rowFrames.sorted { $0.value.minY < $1.value.minY }.map { "\($0.key)@\(Int($0.value.minY))" })")
             }
+            if SwipeDebug.enabled { SwipeDebug.log("began popup=\(popup.map { "\($0.entry.id) f=\($0.fraction) tracking=\($0.isTracking)" } ?? "nil")") }
             if popup == nil, let id = rowID(at: event.locationInWindow, in: window) {
                 tracker = SwipeTracker()
                 trackedID = id

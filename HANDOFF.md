@@ -587,3 +587,21 @@ Human request: commit (done: `e3d7223`), then have the popup appear where the cu
 - Verified in the bundled app with `scripts/swipe.swift`. On Lexer.swift (100, 258), a 100 pt held swipe shows a half-grown card with its header already on the row, and on release the popup's header sits where the row was, covering the sidebar. On Parser.swift (100, 374), near the bottom, the popup is pushed up to fit, so its header is about 30 pt above the row.
 
 **Note:** the human confirmed that the popup may cover the sidebar, including the row it came from.
+
+## Swipe spike · Popup clears the icon column, start frame exact again
+
+Human request: the pointer placement put the first frame slightly off again; move the popup right so it doesn't cover the leftmost icons.
+
+- `PopupMetrics.iconClearance` (26 pt): the popup's left edge sits just right of the sidebar's icon column, and its header title lands there.
+- The row label copy is now drawn by `PopupLayer` above the card, at the row's size. It travels on its own eased path (`ramp(0…0.3)`) from the row to the scaled header title, so it doesn't move in the first frames and isn't clipped by the card. Before, it rode on the card's left edge, which moved left toward the clamped popup frame.
+- The earlier calibration of `SmartEntryLabelStyle` came from a spring-back frame that overshoots, which left the copy 1 pt left at rest. It is now calibrated at 8 pt of held travel: `offset` is (1, 0).
+- Verified by measuring ink extents at 8 pt of held travel on Lexer.swift. Text is at x 94–219, y 500–519, identical to the list; the icon's top edge differs by 1 px of anti-aliasing. The chat row is within 0.5 pt. At 16 pt and 30 pt the label moves smoothly right (1 pt, then 5 pt). After release, the popup sits right of the icon column and the other rows' icons stay visible. 21 tests pass.
+
+## Swipe spike · Popup opens just right of the pointer
+
+Human request: place the popup slightly right of the mouse, like a context menu.
+
+- `PopupPlacement.frame(size:pointer:bounds:headerHeight:pointerGap:margin:)`: the leading edge is at pointer.x + 4 and the header is centered on the row's height, clamped inside the window (shifting left near the trailing edge). `PopupMetrics.iconClearance` is removed. Tests updated (21 pass).
+- Verified in the bundled app with the pointer at (100, 258) on Lexer.swift. The settled popup's left edge measured 104 pt with the header on the row. A 100 pt held swipe shows the half-grown card right of the pointer. The first frame at 8 pt of travel is pixel-identical to the row.
+
+**Note:** twice, a held swipe captured right after `osascript … activate` and an Esc showed no card, though releasing opened the popup. The same sequence without that activation step (an 8 pt swipe released, then a 100 pt hold) works, and the `began` log shows no stale popup. Treat it as a test-harness artifact unless it shows up on a real trackpad.
