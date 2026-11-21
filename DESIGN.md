@@ -105,6 +105,7 @@ Nothing else lives in the sidebar: no section pages, no toolbars inside it.
 - **First open.** Each entry type has a default location for its first open (for example, files next to the sidebar). The defaults per type are set when each type is built, in its PLAN.md step.
 - **Location memory.** After that, each entry remembers where in the main area it was last placed, and a click reopens it there. Memory is per workspace and stored in `.pre/`.
 - **Confirm before closing live work.** A left swipe asks first on anything running or unsaved (an unsaved file, a running terminal or build). An idle terminal closes without asking.
+- **One place at a time.** An entry is either a view in the main area or a popup, never both. While it is a popup, its row is hidden and its slot stays empty. A right swipe on an entry already open as a view shows where it is instead: the transform starts, resists, and springs back, and the existing view flashes.
 - **Undo a left swipe.** A right swipe right after a left swipe (pointer unmoved, or on blank sidebar area) undoes it. ⌘Z does the same. Until then the closed entry's row stays in place, so the undo swipe can't land on a neighbor.
 - **Closed by swipe means "not now".** A view closed by a left swipe is not added to recently closed views. Closing a view any other way is.
 - **Equivalents.** Every gesture has a context-menu, keyboard and menu equivalent (Open, Open as Popup, Close or Hide), per the design goals. Drag has a menu equivalent for "split to the left/right/top/bottom of the focused view".

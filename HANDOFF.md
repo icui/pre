@@ -615,3 +615,18 @@ Human request: a left swipe in the blank area of an open popup should close it w
 - Verified in the bundled app: open Lexer.swift with `scripts/swipe.swift 100 258 120 0 8`, then `scripts/swipe.swift 950 400 -100 0 10 --no-end` shows a half-shrunk card. Releasing closes it and the row reappears. A slow −30 pt swipe springs back open. A vertical swipe in the blank area leaves the popup open.
 
 Human checked on a real trackpad: no issues.
+
+## Swipe spike · Entry stays hidden while its popup is open
+
+Human request: keep the entry hidden from the sidebar while its popup is open, so the animation reads more naturally.
+
+- `SidebarEntryRow.rowOpacity` is 0 whenever the popup is for this entry, open or not. The empty slot keeps its place in the list, and closing shrinks the card back into it.
+- Verified in the bundled app: after `scripts/swipe.swift 100 258 120 0 8`, Lexer.swift's slot is empty while the popup is open. After `scripts/swipe.swift 950 400 -120 0 8` closes it, the row's ink extents match the list at rest (icon x 44–71, text x 94–219).
+
+## Design · One place at a time
+
+Human request: decide whether a selected (already open) entry should open as a popup. Decision: no, it shows where it already is. Record it in the design only.
+
+- `DESIGN.md` §2 Smart entry interactions, new bullet **One place at a time**: an entry is a view or a popup, never both. Its row is hidden while it is a popup. A right swipe on an entry already open as a view starts the transform, resists and springs back, and its view flashes.
+
+**Note:** not implemented. The check is "open as a view" (an entry may be open in a split that isn't focused), not "selected", so it belongs to PLAN step 2's layout model. Until then a right swipe on the selected row still opens a popup.

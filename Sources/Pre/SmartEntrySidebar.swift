@@ -62,8 +62,9 @@ struct SidebarEntryRow: View {
     private var progress: Double { swipe.swipingID == entry.id ? swipe.progress : 0 }
 
     private var rowOpacity: Double {
-        guard let popup = swipe.popup, popup.entry.id == entry.id else { return 1 }
-        return popup.isPresented ? 1 : 0
+        // Hidden for as long as its popup exists, open or not: the entry has left the sidebar
+        // to become the popup, and its empty slot is where it returns.
+        swipe.popup?.entry.id == entry.id ? 0 : 1
     }
 
     var body: some View {
@@ -74,7 +75,6 @@ struct SidebarEntryRow: View {
                     .foregroundStyle(.secondary)
                     .opacity(offset < 0 ? progress : 0)
             }
-            // The popup card stands in for the row while it grows out of it or shrinks back.
             .opacity(rowOpacity)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 swipe.rowFrames[entry.id] = frame
