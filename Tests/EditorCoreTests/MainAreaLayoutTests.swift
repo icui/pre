@@ -3,6 +3,15 @@ import Testing
 @testable import EditorCore
 
 @Suite struct MainAreaLayoutTests {
+    @Test func closingNestedFocusedPaneFocusesItsSibling() {
+        var layout = MainAreaLayout()
+        let first = layout.open("editor")
+        let second = layout.open("changes", at: .split(first, .right))
+        let third = layout.open("terminal", at: .split(second, .bottom))
+        layout.close(third)
+        #expect(layout.focusedView == second)
+    }
+
     private func entry(_ name: String, _ kind: SmartEntry.Kind) -> SmartEntry {
         SmartEntry(id: name, kind: kind, title: name)
     }

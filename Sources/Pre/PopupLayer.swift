@@ -21,7 +21,7 @@ struct PopupLayer: View {
                     .contentShape(.rect)
                     .allowsHitTesting(popup.isPresented)
                     .onTapGesture { controller.dismissPopup() }
-                PopupCard(entry: popup.entry, fraction: reduceMotion ? 1 : e, size: frame.size,
+                EntryCard(entry: popup.entry, isPopup: true, fraction: reduceMotion ? 1 : e, size: frame.size,
                           fullSize: target.size, close: { controller.dismissPopup() })
                     .frame(width: frame.width, height: frame.height)
                     .position(x: frame.midX, y: frame.midY)
@@ -58,8 +58,9 @@ struct PopupLayer: View {
     }
 }
 
-private struct PopupCard: View {
-    let entry: SmartEntry
+struct EntryCard: View {
+    let entry: SmartEntry?
+    let isPopup: Bool
     @EnvironmentObject private var window: WorkspaceWindowModel
     /// 0 looks like the sidebar row, 1 is the open popup.
     let fraction: Double
@@ -94,28 +95,30 @@ private struct PopupCard: View {
             }
             .shadow(color: .black.opacity(0.35 * fraction), radius: 4 + 20 * fraction, y: 10 * fraction)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Popup: \(entry.title)")
+            .accessibilityLabel("\(isPopup ? "Popup" : "View"): \(entry?.title ?? "View")")
     }
-
-
 
     private var content: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Label(entry.title, systemImage: entry.kind.symbolName)
+                Label(entry?.title ?? "View", systemImage: entry?.kind.symbolName ?? "rectangle")
+                    .lineLimit(1)
                     .font(.headline)
                 Spacer()
                 Button(action: close) {
                     Image(systemName: "xmark")
                 }
                 .buttonStyle(FlatToolbarButtonStyle())
-                .keyboardShortcut(.cancelAction)
-                .help("Close Popup")
+                .keyboardShortcut(isPopup ? .cancelAction : nil)
+                .help(isPopup ? "Close Popup" : "Close View")
+                .accessibilityLabel(isPopup ? "Close Popup" : "Close View")
             }
             .padding(.horizontal, PopupMetrics.titleInset)
             .frame(height: PopupMetrics.headerHeight)
             Divider()
             MainArea(entry: entry, model: window)
+                .id(entry?.id)
+                .transition(.opacity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }

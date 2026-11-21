@@ -96,10 +96,10 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     public mutating func close(_ view: ViewID) {
         guard let root, entry(in: view) != nil else { return }
         let wasFocused = focusedView == view
-        let remaining = Self.removing(root, view: view)
-        self.root = remaining
+        var neighbor: ViewID?
+        self.root = Self.removing(root, view: view, neighbor: &neighbor)
         if wasFocused || focusedView == nil {
-            focusedView = remaining?.leaves.first?.view
+            focusedView = neighbor
         }
     }
 
@@ -144,15 +144,21 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         }
     }
 
-    private static func removing(_ node: Node, view: ViewID) -> Node? {
+    private static func removing(_ node: Node, view: ViewID, neighbor: inout ViewID?) -> Node? {
         switch node {
-        case let .leaf(id, _): id == view ? nil : node
+        case let .leaf(id, _): return id == view ? nil : node
         case let .split(axis, first, second):
-            switch (removing(first, view: view), removing(second, view: view)) {
-            case let (a?, b?): .split(axis, first: a, second: b)
-            case let (a?, nil): a
-            case let (nil, b?): b
-            case (nil, nil): nil
+            let a = removing(first, view: view, neighbor: &neighbor)
+            let b = removing(second, view: view, neighbor: &neighbor)
+            switch (a, b) {
+            case let (a?, b?): return .split(axis, first: a, second: b)
+            case let (a?, nil):
+                neighbor = a.leaves.first?.view
+                return a
+            case let (nil, b?):
+                neighbor = b.leaves.first?.view
+                return b
+            case (nil, nil): return nil
             }
         }
     }

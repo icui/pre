@@ -9,100 +9,86 @@ extension UTType {
     static let preSmartEntry = UTType(exportedAs: "com.pre.smart-entry", conformingTo: .data)
 }
 
-/// The main area as its split tree. Splits use `HSplitView`/`VSplitView`, so dividers are
-/// draggable; the proportions are not saved yet (each split starts equal).
+/// Lay out stable sibling cards from the saved split tree. Splitting beside an editor
+/// changes its rectangle without recreating its AppKit host.
 struct MainAreaTree: View {
     @ObservedObject var model: WorkspaceWindowModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StateObject private var sizes = DividerSizes()
 
     var body: some View {
-        if let root = model.layout.root {
-            SplitNodeView(node: root, model: model, isOnlyView: model.layout.leaves.count == 1)
-        } else {
-            GeometryReader { proxy in
-                MainArea(entry: nil, model: model)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .overlay {
-                        if model.dropTarget != nil {
-                            Rectangle().fill(Color.accentColor.opacity(0.22)).allowsHitTesting(false)
+        GeometryReader { proxy in
+            let geometry = SplitGeometry(root: model.layout.root, size: proxy.size, fractions: sizes.fractions)
+            ZStack(alignment: .topLeading) {
+                if geometry.panes.isEmpty {
+                    MainArea(entry: nil, model: model)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .contentShape(Rectangle())
+                        .overlay {
+                            if model.dropTarget != nil {
+                                Rectangle().fill(Color.accentColor.opacity(0.22)).allowsHitTesting(false)
+                            }
                         }
-                    }
-                    .onDrop(of: [.preSmartEntry], delegate: ViewDropDelegate(view: nil, size: proxy.size, model: model))
+                        .onDrop(of: [.preSmartEntry], delegate: ViewDropDelegate(view: nil, size: proxy.size, model: model))
+                }
+                ForEach(geometry.panes) { pane in
+                    ViewLeaf(view: pane.id, entry: model.entry(id: pane.entry), model: model)
+                        .frame(width: pane.frame.width, height: pane.frame.height)
+                        .position(x: pane.frame.midX, y: pane.frame.midY)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity))
+                }
+                ForEach(geometry.dividers) { divider in
+                    Color.clear
+                        .frame(width: divider.frame.width, height: divider.frame.height)
+                        .contentShape(Rectangle())
+                        .pointerStyle(divider.horizontal ? .columnResize : .rowResize)
+                        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("splitArea"))
+                            .onChanged { sizes.fractions[divider.id] = divider.fraction(at: $0.location) })
+                        .accessibilityElement()
+                        .accessibilityLabel(divider.horizontal ? "Horizontal split divider" : "Vertical split divider")
+                        .accessibilityAdjustableAction { direction in
+                            let center = CGPoint(x: divider.frame.midX, y: divider.frame.midY)
+                            sizes.fractions[divider.id] = divider.fraction(at: center) + (direction == .increment ? 0.05 : -0.05)
+                        }
+                        .position(x: divider.frame.midX, y: divider.frame.midY)
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .coordinateSpace(name: "splitArea")
+            .animation(reduceMotion ? nil : Motion.spring, value: model.layout.root)
+            .onChange(of: geometry.dividers.map(\.id)) { _, ids in
+                sizes.fractions = sizes.fractions.filter { ids.contains($0.key) }
             }
         }
+        .padding(10)
     }
 }
 
-private struct SplitNodeView: View {
-    let node: MainAreaLayout.Node
-    @ObservedObject var model: WorkspaceWindowModel
-    let isOnlyView: Bool
-
-    var body: some View {
-        switch node {
-        case let .leaf(view, entry):
-            ViewLeaf(view: view, entry: model.entry(id: entry), model: model, showsHeader: !isOnlyView)
-                .id(view)
-        case let .split(axis, first, second):
-            if axis == .horizontal {
-                HSplitView {
-                    SplitNodeView(node: first, model: model, isOnlyView: false)
-                    SplitNodeView(node: second, model: model, isOnlyView: false)
-                }
-            } else {
-                VSplitView {
-                    SplitNodeView(node: first, model: model, isOnlyView: false)
-                    SplitNodeView(node: second, model: model, isOnlyView: false)
-                }
-            }
-        }
-    }
+private final class DividerSizes: ObservableObject {
+    @Published var fractions: [SplitGeometry.Divider.ID: CGFloat] = [:]
 }
 
-/// One view: a small header naming its entry (emphasized with an accent line while focused),
-/// the entry's content, and the drop-zone highlight while a sidebar entry is dragged over it.
 private struct ViewLeaf: View {
     let view: MainAreaLayout.ViewID
     let entry: SmartEntry?
     @ObservedObject var model: WorkspaceWindowModel
-    let showsHeader: Bool
-
-    private var isFocused: Bool { model.layout.focusedView == view }
 
     var body: some View {
         GeometryReader { proxy in
-            VStack(spacing: 0) {
-                if showsHeader { header }
-                MainArea(entry: entry, model: model)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .contentShape(Rectangle())
-            .overlay { dropHighlight(size: proxy.size) }
-            .onDrop(of: [.preSmartEntry], delegate: ViewDropDelegate(view: view, size: proxy.size, model: model))
+            EntryCard(entry: entry, isPopup: false, fraction: 1, size: proxy.size, fullSize: proxy.size,
+                      close: { model.closeView(view) })
+                .overlay {
+                    if model.layout.focusedView == view, model.layout.leaves.count > 1 {
+                        RoundedRectangle(cornerRadius: 14)
+                            .strokeBorder(Color.accentColor.opacity(0.65), lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .contentShape(Rectangle())
+                .overlay { dropHighlight(size: proxy.size).clipShape(.rect(cornerRadius: 14)) }
+                .onDrop(of: [.preSmartEntry], delegate: ViewDropDelegate(view: view, size: proxy.size, model: model))
         }
-        // Clicks inside AppKit content (the text view) don't reach SwiftUI gestures.
         .background(FocusOnClick { model.focusView(view) })
-    }
-
-    private var header: some View {
-        HStack(spacing: 5) {
-            if let entry {
-                Image(systemName: entry.kind.symbolName)
-                Text(entry.title).lineLimit(1).truncationMode(.middle)
-            }
-            Spacer()
-        }
-        .font(.caption.weight(isFocused ? .semibold : .regular))
-        .foregroundStyle(isFocused ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-        .padding(.horizontal, 8)
-        .frame(height: 22)
-        .background(.bar)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Color.accentColor).frame(height: 2).opacity(isFocused ? 1 : 0)
-        }
-        .overlay(alignment: .bottom) { Divider() }
-        .contentShape(Rectangle())
-        .onTapGesture { model.focusView(view) }
     }
 
     @ViewBuilder

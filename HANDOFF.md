@@ -6,6 +6,7 @@ Keep this block current; the log below is append-only history.
 
 - **Last verified step** — Step 2b (rendered splits, drag and context-menu splits, per-entry location memory and layout in `.pre/main-area.json`), 2026-11-21. Step 1 is complete pending its human checks.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
+- **Split rewrite** — All panes now share the popup card. A flat rendering surface animates stable view IDs into their split-tree rectangles. Nested close focuses its sibling. Verified in the signed app and with 72 tests.
 - **Toolchain** — macOS 27.2.1, Command Line Tools only (no Xcode, by decision), Swift 6.4.2, macOS SDK 27.2. Installed: git (`/usr/bin`), gh 2.103.3 (`/opt/homebrew/bin`), claude 2.1.329 and codex-cli 0.171.0 (`~/.local/bin`).
 - **Build** — `swift build`, `scripts/test.sh` (not bare `swift test`), `scripts/build-app.sh` (signs `build/Pre.app` with "Pre Local Signing"; `codesign -dvv` shows `Authority=Pre Local Signing`), `scripts/install.sh`. See agent.md for fixture launch, folder opening and screenshot commands. Deployment target stays macOS 26 (`LSMinimumSystemVersion` 26.0); see AFM3.
 - **AFM3** — Checked against the 27.2 SDK and on this Mac. `SystemLanguageModel.default` (macOS 26+) is the only entry point. The size isn't chosen by the app: `variant` (macOS 27+, read-only) reports `.core3` ("AFM 3 Core") or `.coreAdvanced3` ("AFM 3 Core Advanced"), and this Mac reports Core Advanced, available, with an 8192-token `contextSize` and tool calling and guided generation but not `reasoning`. On macOS 26, `contextSize` is 4096. Plan: keep macOS 26 and gate variant-dependent behavior with `#available(macOS 27, *)`. `PrivateCloudComputeLanguageModel` (macOS 27+) also exists, but it is off-device and out of scope.
@@ -805,3 +806,17 @@ Verification (bundled app, `/tmp/prefolders/Alpha`, Tokens.swift given a few lin
 **Note** — In the scripted reproduction the native list sometimes swept its selection across unrelated rows instead of starting a drag. The phased events from `swift scripts/swipe.swift 80 180 140 0` still did not appear in the swipe debug log.
 
 **Next** — Check the physical trackpad sequence above, then resume step 2c from Current state.
+
+## Step 2b revision · Popup-style split views
+
+**Request** — Rewrite the splitting system, give each view the popup appearance and animate layout changes while preserving splits.
+
+**Changes** — MainAreaTree places cards by stable view ID using EditorCore/SplitGeometry. Splits support nested horizontal and vertical divisions, direct resizing, edge drops, center replacement and independent close buttons. PopupLayer and pane views use EntryCard for the same header, rounded surface, border and shadow. Tree changes animate with a spring. Reduce Motion disables layout travel. MainAreaLayout now focuses the nearest surviving sibling after a nested close.
+
+**Verification** — `swift build`, `scripts/test.sh` (72 tests passed), `scripts/build-app.sh`. Launched with `open -n build/Pre.app --args -PreSidebarFixture midTask`; the saved Alpha layout restored with three cards. Used `swift scripts/pointer.swift` with `drag 670 220 735 220`, `drag 70 180 1045 220`, and `drag 70 120 850 680`. The divider moved, Fix parser split to the right of Lexer.swift, and Changes replaced Tokens.swift. Clicking the Fix parser close button expanded Lexer.swift. On the final build, repeated the edge split and `click 1060 73`; the focus border returned to Lexer.swift.
+
+**Needs human check** — Animation pacing on the user's display and real-trackpad swiping after drag from the preceding step.
+
+**Note** — Existing saved split trees and location memory load without migration. Divider sizes apply during the session; saving proportions remains with Workspaces.
+
+**Next** — Resume step 2c from Current state, starting with FileBuffer and WorkspaceWindowModel; verify that typing marks a file dirty and Command-S saves it.
