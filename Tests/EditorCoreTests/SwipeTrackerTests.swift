@@ -1,0 +1,91 @@
+import Testing
+@testable import EditorCore
+
+@Suite struct SwipeTrackerTests {
+    @Test func mostlyVerticalMovementIsLeftToTheList() {
+        var tracker = SwipeTracker()
+        tracker.move(dx: 2, dy: 3)
+        #expect(tracker.axis == .undecided)
+        tracker.move(dx: 1, dy: 4)
+        #expect(tracker.axis == .vertical)
+        tracker.move(dx: 200, dy: 0)
+        #expect(tracker.axis == .vertical)
+        #expect(tracker.displayOffset == 0)
+        #expect(tracker.end() == .cancel)
+    }
+
+    @Test func diagonalNeedsAClearHorizontalBias() {
+        var tracker = SwipeTracker()
+        tracker.move(dx: 5, dy: 4)
+        #expect(tracker.axis == .vertical)
+    }
+
+    @Test func rightSwipePastThresholdOpensPopup() {
+        var tracker = SwipeTracker()
+        for _ in 0..<10 { tracker.move(dx: 8, dy: 0.5) }
+        #expect(tracker.axis == .horizontal)
+        #expect(tracker.commitProgress == 1)
+        #expect(tracker.end() == .openPopup)
+    }
+
+    @Test func shortSwipeSpringsBack() {
+        var tracker = SwipeTracker()
+        for _ in 0..<10 { tracker.move(dx: 3, dy: 0) }
+        for _ in 0..<4 { tracker.move(dx: 0, dy: 0) }
+        #expect(tracker.end() == .cancel)
+        #expect(tracker.displayOffset == 30)
+    }
+
+    @Test func reversingMidwayCancels() {
+        var tracker = SwipeTracker()
+        tracker.move(dx: 80, dy: 0)
+        tracker.move(dx: -60, dy: 0)
+        #expect(tracker.end() == .cancel)
+    }
+
+    @Test func leftSwipePastThresholdCloses() {
+        var tracker = SwipeTracker()
+        for _ in 0..<10 { tracker.move(dx: -7, dy: 0) }
+        #expect(tracker.end() == .close)
+        #expect(tracker.displayOffset == -70)
+    }
+
+    @Test func offsetResistsPastLimit() {
+        var tracker = SwipeTracker()
+        tracker.move(dx: 196, dy: 0)
+        #expect(tracker.displayOffset == 96 + 100 * 0.3)
+    }
+
+    @Test func transformFollowsTravelThenResists() {
+        var tracker = SwipeTracker()
+        tracker.move(dx: 100, dy: 0)
+        #expect(tracker.transformFraction == 0.5)
+        tracker.move(dx: 100, dy: 0)
+        #expect(tracker.transformFraction == 1)
+        tracker.move(dx: 10_000, dy: 0)
+        #expect(tracker.transformFraction > 1 && tracker.transformFraction < 1.04)
+    }
+
+    @Test func leftSwipeDoesNotTransform() {
+        var tracker = SwipeTracker()
+        tracker.move(dx: -100, dy: 0)
+        #expect(tracker.transformFraction == 0)
+    }
+
+    @Test func pullingBackPastCommitCancels() {
+        var tracker = SwipeTracker()
+        for _ in 0..<12 { tracker.move(dx: 10, dy: 0) }
+        #expect(tracker.isPastCommit)
+        for _ in 0..<3 { tracker.move(dx: -5, dy: 0) }
+        #expect(tracker.isPastCommit)
+        #expect(tracker.end() == .cancel)
+    }
+
+    @Test func quickFlickCommitsEarly() {
+        var tracker = SwipeTracker()
+        tracker.move(dx: 15, dy: 0)
+        tracker.move(dx: 20, dy: 0)
+        #expect(!tracker.isPastCommit)
+        #expect(tracker.end() == .openPopup)
+    }
+}

@@ -4,7 +4,7 @@
 
 Keep this block current; the log below is append-only history.
 
-- **Last verified step** — Step 1, partial (1a: window and sidebar structure with overflow scrolling), 2026-11-21. Folder opening, file explorer, menus and AFM3 check are not done.
+- **Last verified step** — Step 1, partial (1a: window and sidebar structure with overflow scrolling, title bar, toggle, separator; swipe spike (Force Touch-style transform) done by script, awaiting a real trackpad), 2026-11-21. Folder opening, file explorer, menus and AFM3 check are not done.
 - **Toolchain** — macOS 27.2.1, Command Line Tools only (no Xcode, by decision), Swift 6.4.2, macOS SDK 27.2. Installed: git (`/usr/bin`), gh 2.103.3 (`/opt/homebrew/bin`), claude 2.1.329 and codex-cli 0.171.0 (`~/.local/bin`).
 - **Build** — `swift build`, `swift test`, `scripts/build-app.sh` (signs `build/Pre.app` with "Pre Local Signing", created by `scripts/create-signing-cert.sh`), `scripts/install.sh`. See agent.md for fixture launch and screenshot commands. Deployment target macOS 26 (`LSMinimumSystemVersion` 26.0) for now; AFM3 not yet checked.
 - **Identity** — Bundle ID `dev.ccui.pre` and display name Pre (`Pre.app`), with a lowercase `.pre/` workspace folder and a "Pre Local Signing" identity. All decided.
@@ -12,7 +12,7 @@ Keep this block current; the log below is append-only history.
 - **Design** — `DESIGN.md` version 1 is decided (2026-11-21) and `PLAN.md` (16 steps) is aligned with it. One sidebar plus the main area; status bar and top toolbar deferred. The sidebar holds only rounded-rectangle smart entries (Finder macOS 27 style) and a unified input box at the bottom. Anything that opens in the main area is a smart entry. Click opens as a view at the remembered location; drag into the main area replaces (center) or splits (top/left/right/bottom) and is remembered; swipe right opens a popup (transform animation); swipe left closes (slide), hides persistent entries and skips recently closed. Persistent entries: Projects, Changes, Workspaces, active chats, terminal sessions, running builds, all also in the menu bar and restorable from the input box. Non-persistent entries (recently closed, recently edited/changed files, past chats, commits) are ordered by a curated algorithm with an optional AFM3 boost. The unified input box opens an anchored popover sheet with two layers: instant deterministic matches (search, create, run commands with no model) and Just type (AFM3, 3B or 20B, intent preview in the popover sheet, acting only after user confirmation, and omitted when the model is unavailable). Each entry type has a default first-open location. A left swipe asks for confirmation on live work (unsaved file, running terminal or build) but closes an idle terminal directly; a right swipe straight after (pointer unmoved, or on blank sidebar area) undoes it, as does ⌘Z. Persistent entries sit at the top in a stable order; a divider between them and non-persistent entries is negotiable. A workspace saves only the main-area layout.
 - **Product direction** — AI-assisted planning, project management and review share priority. Carry the agreed goal from plan to run, then use review evidence to update project progress. Exercise the mid-task walkthrough in PLAN.md at the first layout prototype.
 - **Open** — The open questions in `DESIGN.md` (AFM3 size and deployment target, status bar and toolbar, default first-open location per entry type, close confirmation options and undo window, persistent entry order, workspace switching, unified input popover layout and Just type confirmation UI, menu bar placement, popups, narrow windows, terminal archive, autonomy, parallel agents, terminal scope). Claude Code's skill discovery via the `.claude/skills` symlink is unconfirmed.
-- **Next** — Swipe spike on the system sidebar list: a two-finger horizontal swipe on a row is tracked (scroll events with phases) without disturbing vertical scrolling, the row content follows and springs back on cancel, and release turns a copy of the row into a popup over the main area (a crossfade with Reduce Motion). Then finish step 1 of `PLAN.md`: File › Open Folder and Open Recent with one folder per window, `Projects` opening a file explorer, persistent entries in a menu, and the AFM3 check.
+- **Next** — Have the human run the swipe spike's Needs human check on a real trackpad (latest HANDOFF entry). If vertical scrolling or tracking feels wrong, revisit the custom-list option. Otherwise finish step 1 of `PLAN.md`: File › Open Folder and Open Recent with one folder per window, `Projects` opening a file explorer, persistent entries in a menu, and the AFM3 check. It works when two folders open in separate windows with their own sidebars, and `scripts/test.sh` and `scripts/build-app.sh` pass.
 
 ## 0 · Planning baseline
 
@@ -503,3 +503,52 @@ Also updated the §1 principle, the §7 notification wording, §13 question 7 an
 **Verification** — `scripts/build-app.sh`; with swift build selected, the text is centered in the highlight, which is 6 pt taller than an ordinary row. The line hides while an adjacent row is selected.
 
 **Next** — Run the swipe spike (see Current state).
+
+## Swipe spike · right swipe opens a popup (system sidebar list)
+
+**Request** — Use option 2 for the separator, commit, then run the swipe test.
+
+**Changed**
+- Committed `6228563` (compact title bar, flat sidebar toggle, group separator) before starting.
+- `Sources/EditorCore/SwipeTracker.swift` + `Tests/EditorCoreTests/SwipeTrackerTests.swift`: axis lock (6 pt of travel, horizontal must beat vertical by 1.5×), commit at 64 pt, resistance past 96 pt, outcomes openPopup, close or cancel.
+- `Sources/Pre/SwipeController.swift`: a per-window local `NSEvent` scroll-wheel monitor (only this window's precise, phased events). `began` over a row is held back with any events while the axis is undecided. Horizontal: the gesture is claimed, the row offset follows, and the momentum events afterwards are swallowed. Vertical, or released without enough movement: the held events are replayed to the list's `NSScrollView` via `scrollWheel(with:)`. Hit-testing uses row frames reported in window coordinates, choosing the nearest row center within 16 pt. Popup present and dismiss, `Motion.spring` (`-PreAnimationScale N` slows it), `WindowReader`, `-PreSwipeDebug YES` (log to `/tmp/pre-swipe.log`), and `-PreSwipeDisabled YES` (control).
+- `Sources/Pre/PopupLayer.swift`: a window-level overlay. The card starts at the row's frame with the row's look, grows to the popup frame over the main area (at most 760×560, centered), and crossfades the row label into the header while revealing content laid out at final size. Esc or ✕ shrinks it back into the row. Reduce Motion: a crossfade in place.
+- `SmartEntrySidebar.swift`: `SidebarEntryRow` (offset, popup and close hints behind the row, frame reporting, context-menu Open as Popup). `SmartEntryRow(accentIcon:)` for the popup's copy of the row.
+- `scripts/swipe.swift` (synthetic trackpad gesture: phased, continuous, pixel deltas; `--no-end` and `end`), `scripts/test.sh` (see below). `build-app.sh` now builds in `.build/app`.
+
+**Verification**
+- `scripts/test.sh`: 12 tests in 2 suites passed (7 new SwipeTracker tests).
+- Bundled app with `-PreAnimationScale 8` and `scripts/swipe.swift` on Lexer.swift (100, 258):
+  - A 50 pt partial swipe with fingers down: all 10 movement events reached the monitor, the row content sat 50 pt right, and the gray popup hint showed behind it.
+  - Releasing there sprang the row back.
+  - A 110 pt swipe: the captures show the card growing from the row with its label moving into the header, ending as a centered popup.
+  - Esc: the card shrank back into the row and was removed; the row looked normal afterwards.
+
+**Findings**
+- Once the list's scroll view receives a `began`, the rest of the gesture bypasses local event monitors (responsive scrolling). Hence the hold-and-replay design. Before it, only `began` reached the monitor.
+- Synthetic phased scroll events don't scroll the sidebar list even with the monitor disabled (`-PreSwipeDisabled YES`), so vertical pass-through can't be checked by script.
+- `withAnimation(_:completion:)` didn't fire for the popup dismissal; removal is scheduled after `Motion.duration` instead.
+- Bare `swift test` fails on about half of incremental runs ("plugin for module 'TestingMacros' not found"); use `scripts/test.sh`.
+
+**Needs human check (real trackpad)**
+1. Vertical two-finger scrolling over sidebar rows still feels normal (it starts after about 6 pt of travel), including momentum and the bounce at the ends.
+2. A right swipe on a row follows the fingers in the right direction with natural scrolling both on and off, springs back when released early, and opens the popup when released past the hint turning blue.
+3. A right swipe on the selected row: the highlight stays put while the content moves. Is that acceptable?
+4. Right-click › Open as Popup grows the popup from the row.
+5. Reduce Motion on: the popup crossfades in place.
+6. The system "swipe between pages" gesture setting doesn't interfere.
+
+**Next** — See Current state.
+
+## Swipe spike · Force Touch-style transform
+
+Human request: the slide-then-pop felt off; the entry itself should gradually transform into the view with the swipe, like Force Touch.
+
+- `SwipeTracker` adds `transformFraction` (right travel / 200 pt, then resists to at most 1.04), `isPastCommit`, and a smoothed `velocityX`. Release opens at 64 pt or with a fast flick (≥10 pt/event); pulling back (≤ −2 pt/event) cancels even past 64 pt. Tests: `transformFollowsTravelThenResists`, `leftSwipeDoesNotTransform`, `pullingBackPastCommitCancels`, `quickFlickCommitsEarly` (16 pass).
+- `SwipeController.Popup` replaces `isPresented: Bool` with `fraction` plus `isTracking`. A right swipe creates the card at the row frame and sets the fraction under the fingers. Release springs it to 1 or back to 0. A haptic `.levelChange` fires when crossing the commit point. A left swipe still slides the row to the close hint.
+- `PopupLayer` derives everything from the fraction: frame interpolated from row to target, corner radius 6→14, surface and content fading in early, the row label handing off to the scaled header title, shadow, and a 12% window dim. Clicking the dim closes. Content is scaled with the card, not clipped.
+- Verified with `scripts/swipe.swift 100 258 <d> 0 10 --no-end` on Lexer.swift: 50 pt gives a small card grown out of the row; 100 pt is half grown with the scaled header and content; 160 pt is nearly full, and the row's slot stays empty. Releasing after 100 pt settles into the centered popup. Esc shrinks it back and the row reappears. A 40 pt slow swipe released shrinks back with nothing left over.
+
+**Needs human check:** whether the transform feels attached to the fingers on a real trackpad (200 pt of travel for the full size), whether the haptic tick at the commit point is felt, and whether the flick and pull-back thresholds feel natural.
+
+**Next:** have the human try the Force Touch-style swipe on a real trackpad and tune `transformDistance`, `commitDistance` and the velocity thresholds in `SwipeTracker.Configuration`; then continue step 1 as before.

@@ -1,0 +1,100 @@
+import Foundation
+
+/// Follows one two-finger horizontal swipe on a sidebar entry: decides whether the gesture
+/// is horizontal (ours) or vertical (the list's scrolling), tracks finger travel, and on
+/// release decides whether to open the entry as a popup, close it, or spring back.
+/// Distances are in points of finger travel; positive is to the right.
+public struct SwipeTracker: Sendable, Equatable {
+    public enum Axis: Sendable, Equatable { case undecided, horizontal, vertical }
+    public enum Outcome: Sendable, Equatable { case openPopup, close, cancel }
+
+    public struct Configuration: Sendable, Equatable {
+        /// Travel before the axis is decided.
+        public var lockDistance: Double = 6
+        /// Horizontal travel must exceed vertical travel by this factor to claim the gesture.
+        public var horizontalBias: Double = 1.5
+        /// Travel needed on release to commit.
+        public var commitDistance: Double = 64
+        /// Beyond this, the row resists (rubber band).
+        public var resistanceStart: Double = 96
+        public var resistance: Double = 0.3
+        /// Right-swipe travel over which the entry transforms from its row into the popup.
+        public var transformDistance: Double = 200
+        /// How far the popup may grow past its final size (as a fraction) when pulled further.
+        public var overshoot: Double = 0.04
+        /// A release moving at least this fast (points per event, smoothed) commits the
+        /// direction it moves in, even short of `commitDistance`.
+        public var flickVelocity: Double = 10
+        /// A release moving back at least this fast cancels, even past `commitDistance`.
+        public var retreatVelocity: Double = 2
+        public init() {}
+    }
+
+    public let configuration: Configuration
+    public private(set) var axis: Axis = .undecided
+    public private(set) var travelX: Double = 0
+    public private(set) var travelY: Double = 0
+    /// Smoothed horizontal finger velocity, in points per event.
+    public private(set) var velocityX: Double = 0
+
+    public init(configuration: Configuration = .init()) {
+        self.configuration = configuration
+    }
+
+    /// Feeds one finger movement and returns the axis after it.
+    @discardableResult
+    public mutating func move(dx: Double, dy: Double) -> Axis {
+        travelX += dx
+        travelY += dy
+        velocityX = velocityX * 0.5 + dx * 0.5
+        if axis == .undecided, abs(travelX) + abs(travelY) >= configuration.lockDistance {
+            axis = abs(travelX) >= abs(travelY) * configuration.horizontalBias ? .horizontal : .vertical
+        }
+        return axis
+    }
+
+    /// How far the row content should be shifted, with resistance past `resistanceStart`.
+    public var displayOffset: Double {
+        guard axis == .horizontal else { return 0 }
+        let limit = configuration.resistanceStart
+        let magnitude = abs(travelX)
+        let shown = magnitude <= limit ? magnitude : limit + (magnitude - limit) * configuration.resistance
+        return travelX < 0 ? -shown : shown
+    }
+
+    /// 0 at rest, 1 once release would commit; used to fade in the action hint.
+    public var commitProgress: Double {
+        guard axis == .horizontal else { return 0 }
+        return min(abs(travelX) / configuration.commitDistance, 1)
+    }
+
+    /// How far a right swipe has transformed the entry into its popup: 0 at the row, 1 at
+    /// the popup's frame, then slightly beyond with strong resistance.
+    public var transformFraction: Double {
+        guard axis == .horizontal, travelX > 0 else { return 0 }
+        let raw = travelX / configuration.transformDistance
+        guard raw > 1 else { return raw }
+        // Approaches 1 + overshoot asymptotically.
+        let excess = raw - 1
+        return 1 + configuration.overshoot * excess / (excess + 0.5)
+    }
+
+    /// True once releasing would open the popup, ignoring velocity; drives the haptic tick.
+    public var isPastCommit: Bool {
+        axis == .horizontal && travelX >= configuration.commitDistance
+    }
+
+    /// The decision when the fingers lift.
+    public func end() -> Outcome {
+        guard axis == .horizontal else { return .cancel }
+        let c = configuration
+        if travelX > 0 {
+            if velocityX <= -c.retreatVelocity { return .cancel }
+            if travelX >= c.commitDistance || velocityX >= c.flickVelocity { return .openPopup }
+        } else if travelX < 0 {
+            if velocityX >= c.retreatVelocity { return .cancel }
+            if travelX <= -c.commitDistance || velocityX <= -c.flickVelocity { return .close }
+        }
+        return .cancel
+    }
+}

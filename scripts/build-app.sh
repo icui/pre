@@ -10,7 +10,10 @@ echo "Building Pre (release)..."
 # Record the active SDK in the executable so macOS can select linked-SDK behavior.
 MINIMUM_MACOS="$(plutil -extract LSMinimumSystemVersion raw Info.plist)"
 MACOS_SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
-swift build -c release --sdk "$(xcrun --sdk macosx --show-sdk-path)" \
+# A separate scratch path: building with --sdk in the default .build breaks later
+# `swift test` runs (the Swift Testing macro plugin is no longer passed to the compiler).
+SCRATCH_DIR="$ROOT_DIR/.build/app"
+swift build -c release --scratch-path "$SCRATCH_DIR" --sdk "$(xcrun --sdk macosx --show-sdk-path)" \
     -Xlinker -platform_version -Xlinker macos \
     -Xlinker "$MINIMUM_MACOS" -Xlinker "$MACOS_SDK_VERSION"
 
@@ -22,7 +25,7 @@ RESOURCES_DIR="$CONTENTS_DIR/Resources"
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
-cp "$ROOT_DIR/.build/release/Pre" "$MACOS_DIR/Pre"
+cp "$SCRATCH_DIR/release/Pre" "$MACOS_DIR/Pre"
 cp "$ROOT_DIR/Info.plist" "$CONTENTS_DIR/Info.plist"
 chmod +x "$MACOS_DIR/Pre"
 

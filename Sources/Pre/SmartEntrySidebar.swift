@@ -11,30 +11,29 @@ struct SmartEntrySidebar: View {
 
     private var separator: SidebarSeparator { SidebarSeparator(rawValue: separatorName) ?? .line }
 
-
     var body: some View {
         List(selection: $selection) {
             switch separator {
             case .gap:
                 // Two sections: the system's section spacing is the only separation.
                 Section {
-                    ForEach(list.visiblePersistent) { SmartEntryRow(entry: $0) }
+                    ForEach(list.visiblePersistent) { SidebarEntryRow(entry: $0) }
                 }
                 if !list.recent.isEmpty {
                     Section {
-                        ForEach(list.recent) { SmartEntryRow(entry: $0) }
+                        ForEach(list.recent) { SidebarEntryRow(entry: $0) }
                     }
                 }
             case .line:
                 ForEach(list.visiblePersistent) { entry in
                     let isLast = entry.id == list.visiblePersistent.last?.id && !list.recent.isEmpty
-                    SmartEntryRow(entry: entry)
+                    SidebarEntryRow(entry: entry)
                         .padding(.vertical, isLast ? SidebarSeparator.padding : 0)
                         .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                         .listRowSeparator(isLast ? .visible : .hidden, edges: .bottom)
                 }
                 ForEach(list.recent) { entry in
-                    SmartEntryRow(entry: entry)
+                    SidebarEntryRow(entry: entry)
                         .padding(.vertical, entry.id == list.recent.first?.id ? SidebarSeparator.padding : 0)
                         .listRowSeparator(.hidden)
                 }
@@ -53,8 +52,40 @@ struct SmartEntrySidebar: View {
     }
 }
 
+/// A smart entry as it sits in the sidebar: reports its frame for swipe hit-testing, follows
+/// the fingers during a left swipe (a right swipe turns it into the popup card), and offers the menu equivalent of the swipe.
+struct SidebarEntryRow: View {
+    let entry: SmartEntry
+    @EnvironmentObject private var swipe: SwipeController
+
+    private var offset: Double { swipe.swipingID == entry.id ? swipe.offset : 0 }
+    private var progress: Double { swipe.swipingID == entry.id ? swipe.progress : 0 }
+
+    var body: some View {
+        SmartEntryRow(entry: entry)
+            .offset(x: offset)
+            .background(alignment: .trailing) {
+                Image(systemName: "xmark")
+                    .foregroundStyle(.secondary)
+                    .opacity(offset < 0 ? progress : 0)
+            }
+            // The popup card stands in for the row while it is growing out of it or shrinking back.
+            .opacity(swipe.popup?.entry.id == entry.id && swipe.popup?.isPresented == false ? 0 : 1)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                swipe.rowFrames[entry.id] = frame
+            }
+            .onDisappear { swipe.rowFrames[entry.id] = nil }
+            .contextMenu {
+                Button("Open as Popup") { swipe.presentPopup(entry) }
+            }
+    }
+}
+
 struct SmartEntryRow: View {
     let entry: SmartEntry
+    /// Outside a sidebar list the system doesn't tint row icons; the popup card's copy of
+    /// the row asks for the accent color to match.
+    var accentIcon = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -72,7 +103,11 @@ struct SmartEntryRow: View {
                     }
                 }
             } icon: {
-                Image(systemName: entry.kind.symbolName)
+                if accentIcon {
+                    Image(systemName: entry.kind.symbolName).foregroundStyle(.tint)
+                } else {
+                    Image(systemName: entry.kind.symbolName)
+                }
             }
             Spacer(minLength: 4)
             if let badge = entry.badge {

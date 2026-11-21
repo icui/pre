@@ -8,7 +8,7 @@ Use the matching .agents/skills directory when working on the editor, the proces
 
 Do not install Xcode or add an Xcode project. The app is a Swift package built with the Command Line Tools, following `~/Documents/Popover`.
 
-- `swift build` and `swift test` for code and logic checks (`EditorCore` tests use Swift Testing).
+- `swift build` for code, and `scripts/test.sh` (not bare `swift test`) for `EditorCore` tests with Swift Testing. It passes the testing macro plugin explicitly, because bare `swift test` fails intermittently with "plugin for module 'TestingMacros' not found".
 - `scripts/create-signing-cert.sh` once per Mac to create the "Pre Local Signing" identity.
 - `scripts/build-app.sh` to assemble and sign `build/Pre.app`; `scripts/install.sh [app args]` to install to `~/Applications` and launch it.
 - Check UI behavior in the bundled app, never with `swift run`. For a quick look: `open build/Pre.app --args -PreSidebarFixture overflow` (fixtures: `midTask`, `overflow`, `minimal`; also in the Prototype menu), then `scripts/capture-window.sh build/screenshots/name.png` and `swift scripts/scroll-sidebar.swift -300` to scroll the sidebar to its end.

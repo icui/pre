@@ -15,6 +15,7 @@ final class WorkspaceWindowModel: ObservableObject {
 struct WorkspaceWindow: View {
     @AppStorage(SidebarFixture.defaultsKey) private var fixtureName = SidebarFixture.midTask.rawValue
     @StateObject private var model = WorkspaceWindowModel()
+    @StateObject private var swipe = SwipeController()
 
     private var list: SidebarList {
         SidebarList(entries: (SidebarFixture(rawValue: fixtureName) ?? .midTask).entries)
@@ -37,8 +38,24 @@ struct WorkspaceWindow: View {
                 }
         } detail: {
             MainArea(entry: model.selection.flatMap { list.entry(id: $0) })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    swipe.mainAreaFrame = frame
+                }
         }
         .navigationTitle("Pre")
-        .onChange(of: fixtureName) { model.selection = nil }
+        .onChange(of: fixtureName) {
+            model.selection = nil
+            let list = list
+            swipe.entryLookup = { list.entry(id: $0) }
+        }
+        .environmentObject(swipe)
+        // Popups float over the whole window so the transform can start at a sidebar row.
+        .overlay { PopupLayer(controller: swipe).ignoresSafeArea() }
+        .background { WindowReader { swipe.window = $0 } }
+        .onAppear {
+            let list = list
+            swipe.entryLookup = { list.entry(id: $0) }
+        }
     }
 }
