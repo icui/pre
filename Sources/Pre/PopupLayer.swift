@@ -99,13 +99,22 @@ struct EntryCard: View {
             .accessibilityLabel("\(isPopup ? "Popup" : "View"): \(entry?.title ?? "View")")
     }
 
+    private var title: some View {
+        Label(entry?.title ?? "View", systemImage: entry?.kind.symbolName ?? "rectangle")
+            .lineLimit(1)
+            .font(.headline)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+    }
+
     private var content: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Label(entry?.title ?? "View", systemImage: entry?.kind.symbolName ?? "rectangle")
-                    .lineLimit(1)
-                    .font(.headline)
-                Spacer()
+                title.overlay {
+                    if let entry, !isPopup {
+                        EntryDragPointer(entry: entry)
+                    }
+                }
                 Button(action: close) {
                     Image(systemName: "xmark")
                 }

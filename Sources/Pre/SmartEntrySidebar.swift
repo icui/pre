@@ -109,7 +109,7 @@ struct SidebarEntryRow: View {
             .onDisappear { swipe.rowFrames[entry.id] = nil }
             .contentShape(Rectangle())
             .overlay {
-                SidebarRowPointer(entry: entry, open: { window.open(entry) }, beginDrag: swipe.beginRowDrag)
+                EntryDragPointer(entry: entry, open: { window.open(entry) }, beginDrag: swipe.beginRowDrag)
             }
             .contextMenu {
                 Button("Open") { window.open(entry) }
@@ -136,10 +136,10 @@ struct SidebarEntryRow: View {
 
 /// Keep a press pending until AppKit distinguishes a click from a drag. The list
 /// otherwise starts tracking selection and can sweep through rows on the way out.
-private struct SidebarRowPointer: NSViewRepresentable {
+struct EntryDragPointer: NSViewRepresentable {
     let entry: SmartEntry
-    let open: () -> Void
-    let beginDrag: () -> Void
+    var open: () -> Void = {}
+    var beginDrag: () -> Void = {}
 
     func makeNSView(context: Context) -> PointerView { PointerView() }
 
@@ -148,7 +148,7 @@ private struct SidebarRowPointer: NSViewRepresentable {
     }
 
     final class PointerView: NSView, NSDraggingSource {
-        var row: SidebarRowPointer?
+        var row: EntryDragPointer?
         private var pressedAt: CGPoint?
 
         override func hitTest(_ point: NSPoint) -> NSView? {

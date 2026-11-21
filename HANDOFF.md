@@ -5,6 +5,7 @@
 Keep this block current; the log below is append-only history.
 
 - **Last verified step** — Step 2b (rendered splits, drag and context-menu splits, per-entry location memory and layout in `.pre/main-area.json`), 2026-11-21. Step 1 is complete pending its human checks.
+- **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Title bar** — Folder and Home windows share the continuous workspace background. The dark card fill uses a 4.5% white blend.
 - **Pane appearance** — Home, editors and popups use adaptive neutral surfaces on the system under-page background, with subtle pane shadows. Split and close animations use the 200 ms spring.
@@ -878,3 +879,17 @@ Verification (bundled app, `/tmp/prefolders/Alpha`, Tokens.swift given a few lin
 **Note** — The title and folder proxy still use native window navigation.
 
 **Next** — Resume step 2c from Current state. Start with FileBuffer and WorkspaceWindowModel and verify that editing marks a file dirty and Command-S saves it.
+
+## Step 2b follow-up · Drag open panes by their titles
+
+**Request** — Move an open view directly from its title bar.
+
+**Changed** — Pane headers in Sources/Pre/PopupLayer.swift share EntryDragPointer with sidebar rows in Sources/Pre/SmartEntrySidebar.swift. The close button has its own hit area.
+
+**Verification** — Ran `swift build`, `scripts/test.sh` (72 passed), and `scripts/build-app.sh`. In the signed bundle launched with `open -n build/Pre.app --args -PreSidebarFixture midTask`, ran `swift scripts/pointer.swift drag 420 73 850 130`. Package.swift moved from the left of Lexer.swift to a focused pane above it.
+
+**Needs human check** — Physical trackpad feel.
+
+**Note** — This interaction applies to main-area panes. Popup interactions remain scheduled for step 2d.
+
+**Next** — Start Step 2c from FileBuffer.swift and WorkspaceWindowModel, following the save and close acceptance checks in Current state.
