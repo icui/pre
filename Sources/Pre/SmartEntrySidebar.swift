@@ -106,7 +106,13 @@ struct SidebarEntryRow: View {
                 swipe.rowFrames[entry.id] = frame
             }
             .onDisappear { swipe.rowFrames[entry.id] = nil }
+            .onDrag { entry.dragItem }
             .contextMenu {
+                Button("Open") { window.open(entry) }
+                ForEach(ViewCommands.sides, id: \.title) { side in
+                    Button(side.title) { window.open(entry, splitting: side.edge) }
+                }
+                Divider()
                 Button("Open as Popup") { swipe.presentPopup(entry) }
                 if entry.kind == .mainFolder, let url = entry.url {
                     let pre = PreFolder.url(main: url)

@@ -17,8 +17,14 @@ final class WorkspaceWindowModel: ObservableObject {
     /// One explorer per folder, kept so expansion and selection survive switching entries.
     private var explorers: [URL: FileExplorerModel] = [:]
     /// What the main area shows, and the files opened in this window (listed in the sidebar).
-    @Published var layout = MainAreaLayout()
+    /// The split layout and where each entry was last shown, saved in `.pre/main-area.json`.
+    @Published var area = MainAreaState() { didSet { if area != oldValue { saveArea() } } }
+    var layout: MainAreaLayout { area.layout }
     @Published private(set) var recentFiles = RecentFiles()
+    /// Where a drag hovers: the view and the zone of it that a drop would use.
+    @Published var dropTarget: (view: MainAreaLayout.ViewID, zone: DropZone)?
+    /// Off while the sidebar shows a prototype fixture, so fixtures never overwrite saved layouts.
+    var persistsArea = true
     /// One buffer per open file, kept so edits survive switching entries.
     private var buffers: [URL: FileBuffer] = [:]
 
@@ -36,6 +42,57 @@ final class WorkspaceWindowModel: ObservableObject {
         let entry = SmartEntry.file(url, relativeTo: folder)
         recentFiles.record(entry)
         selection = entry.id
+        saveArea()
+    }
+
+    /// Any entry the sidebar can show, for the views and drops that name one by ID.
+    func entry(id: SmartEntry.ID) -> SmartEntry? {
+        if let found = (folders.entries + recentFiles.entries).first(where: { $0.id == id }) { return found }
+        return id == SmartEntry.homeID ? .home(pinned: false) : nil
+    }
+
+    var selectedEntry: SmartEntry? { selection.flatMap(entry(id:)) }
+
+    /// Selecting an entry in the sidebar: shows it where it was last shown (or its default).
+    /// The selection already follows the focus, so a focus-driven change does nothing here.
+    func selectionChanged(to entry: SmartEntry) {
+        guard entry.id != area.focusedEntry else { return }
+        area.open(entry)
+        syncSelection()
+    }
+
+    /// Clicking in a view focuses it; the sidebar selection follows.
+    func focusView(_ view: MainAreaLayout.ViewID) {
+        guard area.layout.focusedView != view else { return }
+        area.focus(view)
+        syncSelection()
+    }
+
+    /// Open, Open to the Right/Left/Above/Below: splits the focused view on that side (a
+    /// drop on its edge, by menu), or only focuses an entry that is already in a view there.
+    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil) {
+        if let edge, let focused = area.layout.focusedView {
+            area.open(entry, at: .split(focused, edge))
+        } else {
+            area.open(entry)
+        }
+        syncSelection()
+    }
+
+    func drop(entryID: SmartEntry.ID, on view: MainAreaLayout.ViewID, zone: DropZone) {
+        guard let entry = entry(id: entryID) else { return }
+        area.open(entry, at: zone.location(in: view))
+        syncSelection()
+    }
+
+    func closeView(_ view: MainAreaLayout.ViewID? = nil) {
+        guard let view = view ?? area.layout.focusedView else { return }
+        area.close(view)
+        syncSelection()
+    }
+
+    private func syncSelection() {
+        if selection != area.focusedEntry { selection = area.focusedEntry }
     }
 
     var mainFolder: URL? { folders.main }
@@ -46,7 +103,43 @@ final class WorkspaceWindowModel: ObservableObject {
         folders.setReferences(ReferenceStore.load(main: main))
         // Follows the setting for an existing `.pre/`; a new one gets it when first written.
         try? PreFolder.applyGitSetting(main: main, keepOutOfGit: Self.keepsDotPreOutOfGit)
-        selection = SmartEntry.folderID(main)
+        restoreArea(main: main)
+        selection = area.focusedEntry ?? SmartEntry.folderID(main)
+    }
+
+    private func restoreArea(main: URL) {
+        // Whatever showed before the folder (Home) gives way to its saved layout, or to nothing.
+        guard let file = MainAreaStore.load(main: main) else { area = MainAreaState(); return }
+        var state = file.state
+        // A reference removed since the layout was saved leaves no entry to show.
+        state.prune { id in
+            !id.hasPrefix("folder:") || folders.folder(for: id) != nil
+        }
+        var recents = RecentFiles()
+        let folderURLs = [folders.main].compactMap { $0 } + folders.references
+        func fileEntry(_ url: URL) -> SmartEntry {
+            let folder = folderURLs.first { url.path.hasPrefix(FileNode.canonical($0).path + "/") }
+            return SmartEntry.file(url, relativeTo: folder)
+        }
+        for path in file.recentFiles.reversed() { recents.record(fileEntry(URL(filePath: path))) }
+        for leaf in state.layout.leaves where leaf.entry.hasPrefix("file:") {
+            if !recents.entries.contains(where: { $0.id == leaf.entry }) {
+                recents.record(fileEntry(URL(filePath: String(leaf.entry.dropFirst(5)))))
+            }
+        }
+        recentFiles = recents
+        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.homeID }) { folders.isHomeShown = true }
+        area = state
+    }
+
+    private func saveArea() {
+        guard persistsArea, let main = folders.main else { return }
+        do {
+            try MainAreaStore.save(.init(state: area, recentFiles: recentFiles.entries.compactMap { $0.url?.path }),
+                                   main: main, keepOutOfGit: Self.keepsDotPreOutOfGit)
+        } catch {
+            NSLog("Pre: couldn't save the main area: \(error)")
+        }
     }
 
     /// Adds a reference folder and shows it; an existing folder is just shown.
@@ -142,7 +235,7 @@ struct WorkspaceWindow: View {
                     .sharedBackgroundVisibility(.hidden)
                 }
         } detail: {
-            MainArea(entry: model.layout.focusedEntry.flatMap { list.entry(id: $0) }, model: model)
+            MainAreaTree(model: model)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                     swipe.mainAreaFrame = frame
@@ -154,11 +247,12 @@ struct WorkspaceWindow: View {
         // Selecting an entry opens it at its kind's default location.
         .onChange(of: model.selection) {
             if let id = model.selection, let entry = list.entry(id: id) {
-                model.layout.openAtDefault(entry)
+                model.selectionChanged(to: entry)
             }
         }
         .onChange(of: sourceName) {
-            model.layout = MainAreaLayout()
+            model.persistsArea = sourceName == SidebarSource.workspace
+            model.area = MainAreaState()
             model.selection = nil
             refreshEntries()
         }
@@ -175,6 +269,7 @@ struct WorkspaceWindow: View {
         .environmentObject(model)
         .background { WindowReader { swipe.window = $0 } }
         .onAppear {
+            model.persistsArea = sourceName == SidebarSource.workspace
             if let folder { model.open(main: folder) } else { model.selection = SmartEntry.homeID }
             WorkspaceRegistry.shared.window(model, holds: model.mainFolder)
             refreshEntries()

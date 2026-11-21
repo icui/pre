@@ -16,6 +16,7 @@ struct PreApp: App {
             FolderCommands(registry: .shared)
             SidebarCommands()
             FindCommands()
+            ViewCommands()
             GoCommands()
             PrototypeCommands()
         }

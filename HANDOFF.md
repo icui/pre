@@ -4,7 +4,7 @@
 
 Keep this block current; the log below is append-only history.
 
-- **Last verified step** — Step 2a (files open as smart entries in a TextKit 1 editor; `MainAreaLayout` in `EditorCore`), 2026-11-21. Step 1 is complete pending its human checks.
+- **Last verified step** — Step 2b (rendered splits, drag and context-menu splits, per-entry location memory and layout in `.pre/main-area.json`), 2026-11-21. Step 1 is complete pending its human checks.
 - **Toolchain** — macOS 27.2.1, Command Line Tools only (no Xcode, by decision), Swift 6.4.2, macOS SDK 27.2. Installed: git (`/usr/bin`), gh 2.103.3 (`/opt/homebrew/bin`), claude 2.1.329 and codex-cli 0.171.0 (`~/.local/bin`).
 - **Build** — `swift build`, `scripts/test.sh` (not bare `swift test`), `scripts/build-app.sh` (signs `build/Pre.app` with "Pre Local Signing"; `codesign -dvv` shows `Authority=Pre Local Signing`), `scripts/install.sh`. See agent.md for fixture launch, folder opening and screenshot commands. Deployment target stays macOS 26 (`LSMinimumSystemVersion` 26.0); see AFM3.
 - **AFM3** — Checked against the 27.2 SDK and on this Mac. `SystemLanguageModel.default` (macOS 26+) is the only entry point. The size isn't chosen by the app: `variant` (macOS 27+, read-only) reports `.core3` ("AFM 3 Core") or `.coreAdvanced3` ("AFM 3 Core Advanced"), and this Mac reports Core Advanced, available, with an 8192-token `contextSize` and tool calling and guided generation but not `reasoning`. On macOS 26, `contextSize` is 4096. Plan: keep macOS 26 and gate variant-dependent behavior with `#available(macOS 27, *)`. `PrivateCloudComputeLanguageModel` (macOS 27+) also exists, but it is off-device and out of scope.
@@ -14,7 +14,7 @@ Keep this block current; the log below is append-only history.
 - **Design** — `DESIGN.md` version 1 is decided (2026-11-21) and `PLAN.md` (16 steps) is aligned with it. One sidebar plus the main area; status bar and top toolbar deferred. The sidebar holds only rounded-rectangle smart entries (Finder macOS 27 style) and a unified input box at the bottom. Anything that opens in the main area is a smart entry. Click opens as a view at the remembered location; drag into the main area replaces (center) or splits (top/left/right/bottom) and is remembered; swipe right opens a popup (transform animation); swipe left closes (slide), hides persistent entries and skips recently closed. Persistent entries: Projects, Changes, Workspaces, active chats, terminal sessions, running builds, all also in the menu bar and restorable from the input box. Non-persistent entries (recently closed, recently edited/changed files, past chats, commits) are ordered by a curated algorithm with an optional AFM3 boost. The unified input box opens an anchored popover sheet with two layers: instant deterministic matches (search, create, run commands with no model) and Just type (AFM3, 3B or 20B, intent preview in the popover sheet, acting only after user confirmation, and omitted when the model is unavailable). Each entry type has a default first-open location. A left swipe asks for confirmation on live work (unsaved file, running terminal or build) but closes an idle terminal directly; a right swipe straight after (pointer unmoved, or on blank sidebar area) undoes it, as does ⌘Z. Persistent entries sit at the top in a stable order; a divider between them and non-persistent entries is negotiable. A workspace saves only the main-area layout.
 - **Product direction** — AI-assisted planning, project management and review share priority. Carry the agreed goal from plan to run, then use review evidence to update project progress. Exercise the mid-task walkthrough in PLAN.md at the first layout prototype.
 - **Open** — The open questions in `DESIGN.md` (AFM3 size, now answered: the system picks the variant, see AFM3; status bar and toolbar, default first-open location per entry type, close confirmation options and undo window, persistent entry order, workspace switching, unified input popover layout and Just type confirmation UI, menu bar placement (Go menu with ⌘1… proposed in step 1b), popups, narrow windows, terminal archive, autonomy, parallel agents, terminal scope). Claude Code's skill discovery via the `.claude/skills` symlink is unconfirmed.
-- **Next** — Step 2b: render `MainAreaLayout` splits in the main area and add drag from a sidebar entry onto a view's drop zones (center replaces; top/left/right/bottom split), plus menu equivalents (View › Split Right/Left/Top/Bottom of the focused view), with location memory per entry saved in the main folder's `.pre/` and used by click. Start from `Sources/EditorCore/MainAreaLayout.swift` and `Sources/Pre/MainArea.swift`. It works when, in `/tmp/prefolders/Alpha`, dragging Tokens.swift onto the right edge of the Lexer.swift view shows both side by side, clicking the Alpha row then Tokens.swift reopens it in that right split, the memory survives relaunch, and `scripts/test.sh` covers split/replace transitions and the `.pre/` location-memory round trip.
+- **Next** — Step 2c: saving and closing. Add ⌘S save (UTF-8 for now), the edited dot in the close button and an unsaved badge on the file's sidebar row, and save/discard/cancel when closing a view (View › Close View), the window or the app with unsaved buffers. Start from `Sources/Pre/FileBuffer.swift` and `WorkspaceWindowModel`. It works when typing in `/tmp/prefolders/Alpha/Sources/Parser/Lexer.swift` shows the dot and the badge, ⌘S writes the file (check with `cat`) and clears both, and quitting with an unsaved buffer asks first; `scripts/test.sh` covers the dirty-state logic in `EditorCore`. After 2c: popups showing real content plus one place at a time (2d), swipe-left close and undo (2e), then Workspaces save/restore (2f).
 
 ## 0 · Planning baseline
 
@@ -755,3 +755,38 @@ Verification (bundled app, `/tmp/prefolders/Alpha`, System Events and `scripts/p
 - Double-click on a file in the explorer with a real mouse.
 
 **Note:** `/tmp/prefolders/Alpha/Sources/Parser/Lexer.swift` was empty, so the subagent wrote a six-line snippet into it (Tokens.swift is still empty). A file row stays in the sidebar after its view is replaced; `RecentFiles.remove` waits for swipe-left close (step 2 later slice). There's no sync yet from layout focus back to sidebar selection; it'll be needed once splits render. Save, the edited dot and close prompts are still to come in step 2.
+
+## Step 2b · Splits, drag to split, location memory
+
+Human request: commit step 2a and proceed (implementation delegated to a Sonnet subagent, reviewed and rechecked by the lead agent).
+
+- `EditorCore/MainAreaState.swift`: `DropZone` (an edge band of 25% of the width or height, the nearest edge wins proportionally, corner ties go to left/right, the middle replaces), `LocationMemory` and `MainAreaState` (layout plus memory: `open(entry)` for clicks, `open(entry, at:)` for drops and menus, `close`, `prune`), and `MainAreaStore` for `.pre/main-area.json`.
+- **Location rule:** each entry remembers its last view slot (view ID) and a fallback (the entry and edge it split from, or the entry it replaced). On click: replace the remembered slot if it still exists; else split or replace the fallback anchor if it's open; else `DefaultLocation`. An entry already in a view is only focused by a click. A drop or menu split moves it, and dropping it on its own view only focuses it.
+- **`.pre/main-area.json`:** `{version: 1, state: {layout: {root, focusedView, nextViewID}, memory: {records: {entryID: {view, fallback}}}}, recentFiles: [absolute paths]}`. On load, entries whose file or folder is gone are pruned and their splits collapse. Nothing is written without a main folder.
+- App: `MainAreaTree.swift` renders the tree with `HSplitView`/`VSplitView`. Dividers drag, but proportions aren't saved and each split starts equal. Each view has a header (only with two or more views) that is bold and has an accent line when focused. A click anywhere focuses the view, through a local `leftMouseDown` monitor, since AppKit content swallows SwiftUI taps. Sidebar selection and focus follow each other.
+  - Sidebar rows drag with the custom type `com.pre.smart-entry`, declared in `Info.plist`, onto a `DropDelegate` with a drop-zone highlight.
+  - The row context menu has Open, Open to the Right, Open to the Left, Open Above and Open Below.
+  - View › Close View has no shortcut. The lead agent removed the View menu split items: the selected entry is always the focused one, so they did nothing.
+  - `TextEditorView` now claims the shared scroll view only once it joins a window: split views built extra containers that stole it and left the view blank. Opening a main folder replaces the brief Home layout with the saved one.
+- `scripts/pointer.swift drag x1 y1 x2 y2 [--no-up]`.
+- Tests: `MainAreaStateTests` (69 tests pass).
+
+Verification (bundled app, `/tmp/prefolders/Alpha`, Tokens.swift given a few lines; screenshots in `build/screenshots/step2b-*.png`; `swift build` and `scripts/test.sh` rerun by the lead agent after the View menu change):
+- A synthetic drag of the Tokens.swift row onto the right edge of Lexer.swift made a Lexer.swift | Tokens.swift split with Tokens.swift focused, and wrote it to `.pre/main-area.json` (`step2b-11`).
+- Focus: an accent line and bold header on the focused view, and the sidebar selection followed (`step2b-13`, `-14`).
+- `pkill`, then relaunch with `-NSQuitAlwaysKeepsWindows YES`: the same split and the file rows came back (`step2b-13`).
+- View › Close View collapsed the split and kept the entry in the sidebar (`step2b-17`). Clicking Tokens.swift then split it back to the right of Lexer.swift, the fallback (`step2b-18`). The context menu's Open Below on Tokens.swift stacked Lexer.swift over Tokens.swift (`step2b-19`).
+- Clicking the Alpha row went to Alpha's remembered slot. Reopening an entry in a slot that still exists is covered by `reopenReturnsToRememberedSlotAfterBeingReplaced`, not reproduced click by click.
+- After the change, the View menu reads Show Tab Bar, Show All Tabs, Show Sidebar, Close View, Enter Full Screen.
+
+**Not verified:** the drop-zone highlight while hovering (no frame captured mid-drag), pruning in the app (unit-tested only), and swipes: `scripts/swipe.swift` events no longer reach the app, though `scripts/scroll-sidebar.swift` events do (checked with `-PreSwipeDebug YES`: `/tmp/pre-swipe.log` gets the plain scroll events but none of the phased gesture). The subagent saw the same with the build before 2b, so it isn't a regression of this step, but right-swipe popups and left-swipe close are unchecked since step 1d.
+
+**Needs human check:**
+- Right swipe on a sidebar row opens a popup, and a left swipe in the popup closes it (real trackpad).
+- Dragging a sidebar row with a real mouse: the highlight follows the zone under the pointer, and the drop splits or replaces.
+- Whether the view header (shown only with two or more views) and the focus accent read well.
+
+**Note:**
+- Restoring a window that holds a fixture (`-PreSidebarFixture`) still shows the restored folder's saved layout in the main area.
+- Several restored windows can stack at the same position, and window-relative scripts pick the first one CGWindowList lists.
+- Split proportions should be saved with Workspaces (step 2f).

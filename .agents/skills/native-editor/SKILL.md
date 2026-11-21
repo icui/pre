@@ -54,3 +54,12 @@ UI is checked in the app bundle from `scripts/build-app.sh`, not `swift run`, be
 - SwiftUI's default Edit menu has no Find items, so `NSTextView.usesFindBar` alone leaves ⌘F dead. Add a `CommandGroup` (`FindCommands`) that sends `performTextFinderAction(_:)` with an `NSMenuItem` tagged with the `NSTextFinder.Action` down the responder chain.
 - A hand-built TextKit 1 `NSTextView` draws black text in dark mode unless `textColor` is set to `NSColor.textColor`.
 - Keep the `NSScrollView`/`NSTextView` per buffer and hand the same one back to the `NSViewRepresentable`: selection, scroll position and undo then survive switching entries.
+
+## Splits and drag and drop (step 2b, 2026-11-21)
+
+- Synthetic `leftMouseDragged` events start a SwiftUI/AppKit drag only if they set `mouseEventDeltaX/Y`, `mouseEventPressure` and `mouseEventClickState`, and move in small steps. `scripts/pointer.swift drag` does this.
+- Give drags that land on views containing an `NSTextView` a custom UTType (declared in `Info.plist`), or the text view takes plain-text drops itself.
+- An `NSViewRepresentable` that reparents a shared AppKit view (a buffer's scroll view) must let only the instance that has joined a window claim it: `HSplitView`/`VSplitView` build extra containers. Don't put an autoresizing mask on a container that starts at zero size; size it in `layout()`.
+- Mouse-down inside AppKit content never reaches SwiftUI tap gestures. To focus a view on any click, use a local `leftMouseDown` monitor on a background `NSView` that hit-tests its bounds.
+- As of 2026-11-21 (macOS 27.2.1), the phased scroll events from `scripts/swipe.swift` aren't delivered to the app, while the plain ones from `scroll-sidebar.swift` are. Swipe gestures need a real trackpad until this is solved. Also make sure Pre is frontmost (`tell application "System Events" to set frontmost of process "Pre" to true`) before posting events.
+- `log stream` is shadowed by a zsh builtin; use `/usr/bin/log`.

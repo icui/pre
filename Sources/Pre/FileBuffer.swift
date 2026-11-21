@@ -80,24 +80,47 @@ private extension NSTextStorage {
 }
 
 /// Shows a buffer's text view. SwiftUI only hosts it; the buffer owns the AppKit objects.
+/// The buffer's scroll view has one owner at a time: the container that is in a window claims
+/// it. SwiftUI may build a representable's view more than once (inside split views it did),
+/// and a container that never reaches a window must not keep the scroll view.
 struct TextEditorView: NSViewRepresentable {
     let buffer: FileBuffer
 
     func makeNSView(context: Context) -> NSView {
-        let container = NSView()
-        attach(buffer.scrollView, to: container)
-        return container
+        FillView(content: buffer.scrollView)
     }
 
-    func updateNSView(_ container: NSView, context: Context) {
-        if buffer.scrollView.superview !== container { attach(buffer.scrollView, to: container) }
+    func updateNSView(_ container: NSView, context: Context) {}
+}
+
+/// Keeps its content at its bounds, and takes the content over when it joins a window.
+private final class FillView: NSView {
+    let content: NSView
+
+    init(content: NSView) {
+        self.content = content
+        super.init(frame: .zero)
     }
 
-    private func attach(_ scroll: NSScrollView, to container: NSView) {
-        scroll.removeFromSuperview()
-        scroll.frame = container.bounds
-        scroll.autoresizingMask = [.width, .height]
-        container.addSubview(scroll)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func claim() {
+        guard window != nil, content.superview !== self else { return }
+        content.removeFromSuperview()
+        content.autoresizingMask = []
+        addSubview(content)
+        needsLayout = true
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        claim()
+    }
+
+    override func layout() {
+        super.layout()
+        claim()
+        if content.superview === self { content.frame = bounds }
     }
 }
 
@@ -111,3 +134,4 @@ struct FileErrorView: View {
                                systemImage: "exclamationmark.triangle", description: Text(message))
     }
 }
+
