@@ -9,9 +9,9 @@ Keep this block current; the log below is append-only history.
 - **Build** — Swift package modeled on `~/Documents/Popover` (`Package.swift`, root `Info.plist`, `scripts/build-app.sh`, `scripts/install.sh`, `scripts/create-signing-cert.sh`). Commands are not created yet.
 - **Identity** — Bundle ID `dev.ccui.pre` and display name Pre (`Pre.app`), with a lowercase `.pre/` workspace folder and a "Pre Local Signing" identity. All decided.
 - **Decisions** — SwiftUI app with an AppKit text view; deployment target macOS 26 unless an API needs 27; unsandboxed, self-signed for local builds; user-defined tasks only, no bundled toolchains; terminal pane planned (step 13), scope to be discussed.
-- **Design** — Draft in `DESIGN.md`. Decided: native Finder-style source list; always-visible unified input. Leading proposal: three base elements, with no tabs anywhere: a left panel with three pages (Files: unsaved, active, recent; Sessions: live, active, recent chats and terminals; Changes: uncommitted, recent commits) that switches page to follow the focused split; splittable main content where each split shows one item with a header; and the unified input. It supersedes tabs, the agent inspector, the bottom terminal pane and a right-hand Sessions panel. PLAN.md steps 2, 6, 8 and 13 still assume the older layout and need revising once it is agreed.
-- **Open** — The open questions in `DESIGN.md` (sidebar pages versus one list, where the agent lives, default autonomy and built-in profiles, parallel-agent isolation, terminal scope); Claude Code's skill discovery via the `.claude/skills` symlink is unconfirmed.
-- **Next** — Settle the open details of the three-element layout in `DESIGN.md` (input intent, terminal runs, opening rules, changes, file discovery, page following, narrow windows) and mark agreed items Decided. Then revise PLAN.md steps 2, 6, 8 and 13 to match. Step 1 waits for the human's go-ahead. Once approved, implement step 1 of PLAN.md. It works when `swift build`, `swift test` and `scripts/build-app.sh` succeed, `codesign -dv build/Pre.app` shows identifier `dev.ccui.pre` and the "Pre Local Signing" authority, and two folders open in separate windows with independent sidebar selection and focus.
+- **Design** — `DESIGN.md` version 1 is decided (2026-11-21). One sidebar plus the main area; status bar and top toolbar deferred. The sidebar holds only rounded-rectangle smart entries (Finder macOS 27 style) and a unified input box at the bottom. Anything that opens in the main area is a smart entry. Click opens as a view at the remembered location; drag into the main area replaces (center) or splits (top/left/right/bottom) and is remembered; swipe right opens a popup (transform animation); swipe left closes (slide), hides persistent entries and skips recently closed. Persistent entries: Projects, Changes, Workspaces, Just type, active chats, terminal sessions, running builds, all also in the menu bar and restorable from the input box. Non-persistent entries (recently closed, recently edited/changed files, past chats, commits) are ordered by a curated algorithm with an optional AFM3 boost. The input box searches, creates and runs commands with no model; Just type (AFM3, 3B or 20B, user-confirmed) can be its first result and is hidden when the model is unavailable. Each entry type has a default first-open location. A left swipe asks for confirmation on live work (unsaved file, running terminal or build) but closes an idle terminal directly; a right swipe straight after (pointer unmoved, or on blank sidebar area) undoes it, as does ⌘Z. Persistent entries sit at the top in a stable order; a divider between them and non-persistent entries is negotiable. A workspace saves only the main-area layout. This supersedes the open-mode draft (fixed sections, Suggested, popup/replace/split modes), which was never committed. PLAN.md step 2 still describes open modes, and the deployment target and steps 1, 6, 8 and 13 still assume the old layout.
+- **Open** — The open questions in `DESIGN.md` (AFM3 size and deployment target, status bar and toolbar, default first-open location per entry type, close confirmation options and undo window, persistent entry order, workspace switching, Just type confirmation UI, menu bar placement, popups, narrow windows, terminal archive, autonomy, parallel agents, terminal scope). Claude Code's skill discovery via the `.claude/skills` symlink is unconfirmed.
+- **Next** — Revise PLAN.md to match DESIGN.md version 1. Start by confirming which macOS release, API and Macs ship AFM3 3B and 20B, and record the deployment target in Foundation. Then rewrite step 2 (replace open modes with click-to-remembered-location, drag drop zones and location memory in `EditorCore`), add a step for the interface-intelligence protocol (curated algorithm plus fixture model, covered by `swift test`), and revise steps 1, 6, 8 and 13 for the smart-entry sidebar and unified input box. Done when PLAN.md and DESIGN.md agree and the human approves step 1.
 
 ## 0 · Planning baseline
 
@@ -211,3 +211,111 @@ Also updated the §1 principle, the §7 notification wording, §13 question 7 an
 **Note** — Marked Proposed (leading direction). The unified input is kept separate from existing terminals. Short commands from the input show their result next to it; stateful ones open a new terminal. Existing terminals are typed into directly. How the input knows the intent is deferred. The input stays always visible (Decided); a Cmd-press popup was considered and set aside. Later revisions: Files and Sessions as separate left and right panels was replaced by tabs for chats and terminals in main content, with changes on a second page of the Files panel and no Sessions panel. Then Sessions returned as a third page of the left panel (overview plus recently closed), with badges on the page switcher. Finally tabs were removed entirely: the Sessions page is organized like the Files page (live, active, recent) and the panel follows focus.
 
 **Next** — Settle the open details of the three-element layout in `DESIGN.md`, then revise PLAN.md steps 2, 8 and 13 to match.
+
+## Design revision · Smart sidebar on on-device AI
+
+**Request** — Rethink the whole design. Make Apple Intelligence's 20B model the minimum requirement and build the UI as a smart system on it: one sidebar with fixed and smart entries and an input at the bottom; content opens as a popup, a replacement or a split, chosen by the model and adjustable by hand; Files, Changes and Sessions become clickable entries; Unsaved, active chats and running terminals always shown; the rest is a smart list.
+
+**Changed** — `DESIGN.md` rewritten: System requirement, the new Window layout (sidebar, main area placements, input), a new Intelligence section (decisions, fallbacks and rules), the AI model split into interface intelligence and coding agents, updated open questions, and a review of the smart sidebar. The suggestions tied to the old layout (tabs, pages, recents and pins) were removed; they remain in git at `67246a4`.
+
+**Verification** — Documentation only; no app code exists.
+
+**Note** — The 20B model's details (macOS release, API, context size, latency, eligible Macs) were not verified in this session; confirm them before changing the deployment target. Design rule: the model never blocks UI (precomputed, with fallback), never answers approvals, and must be replaceable by a fixture model in tests.
+
+**Next** — Same as Current state Next.
+
+## Design revision · Input as an entry
+
+**Request** — Make the input another sidebar entry that opens as a popup or persists in the main area, and document the remaining review thoughts.
+
+**Changed** — `DESIGN.md`: the Input section now describes the popup and persistent placements, targeting the focused view, kept drafts and the reversal of the earlier "always visible" decision. The diagram and sidebar list were updated, an Input defaults open question was added, and the review gained notes on discoverability, follow-up friction, targeting, space, fixed rules as the floor, feedback data and model cost.
+
+**Verification** — Documentation only.
+
+**Note** — The earlier Decided "input always visible" is now reversed (Proposed). Recommended default: new windows start with the persistent input docked.
+
+**Next** — Same as Current state Next.
+
+## Design revision · Smart entries and open modes
+
+**Request** — Call everything in the sidebar a smart entry. Make click behaviour consistent: each entry has an open mode with recommended defaults (files open next to the sidebar in the top section), configurable per entry with no configuration button, by remembering the last mode used (for example `.gitignore` as a popup).
+
+**Changed** — `DESIGN.md`: the sidebar groups are fixed entries, live sections and Suggested (formerly the smart list), all smart entries. The main area has regions (a top section of side-by-side regions and a bottom strip). New Open modes: popup, replace into a region, split beside one, a default table by kind, per-entry last-mode memory keyed by path or session ID in `.pre/`, and "Open as Default" to reset. Placement was removed from the model's decisions, and the review and open questions were updated. `PLAN.md` step 2 became "Editing and open modes", with `EditorCore` tests and an in-app `.gitignore` check.
+
+**Verification** — Documentation only.
+
+**Note** — Decided: the on-device model does not choose where entries open. Open question: whether a one-off peek opened with a modifier should overwrite the remembered mode.
+
+**Next** — Same as Current state Next.
+
+## Design revision · Single click, terminals without history
+
+**Request** — Files open by single click, so there is no Space-click. Stop keeping historic terminal sessions: always show running terminals as smart entries, and drop terminals from the Sessions list.
+
+**Changed** — `DESIGN.md`: single click opens in the remembered mode, with modifier-clicks as the only override and Space removed. Sessions now lists chats only. Terminals is the only home for terminals. A new Terminal lifetime section: a shell the user ends disappears at once; a command that ends on its own stays as Exited (with exit code, output and Rerun) until closed; nothing is restored on relaunch. Terminal entries can remember an open mode per command. The AI model, review and open questions were updated (exited-terminal auto-close, renaming Sessions).
+
+**Verification** — Documentation only.
+
+**Note** — Superseded below: past terminals are archived. PLAN.md step 13 (terminal) and step 14 (task output) should follow this lifetime when they are revised.
+
+**Next** — Same as Current state Next.
+
+## Design revision · Terminal archive
+
+**Request** — Past terminal sessions are still saved, but not in an everyday location, for example reached from the command bar. Details later.
+
+**Changed** — `DESIGN.md`: Terminal lifetime now sends ended terminals to an archive reached from the input, not the sidebar; relaunch moves them there. The review notes size and secret-in-output concerns. The open question now covers what is saved, retention, search and reopening.
+
+**Verification** — Documentation only.
+
+**Note** — Archive details are deliberately undecided; don't design them without the human.
+
+**Next** — Same as Current state Next.
+
+## Design version 1 · Smart entries and unified input box
+
+**Request** — Document the finalized high-level design, version 1: one sidebar and the main area; a sidebar of smart entries plus a bottom unified input box; click, drag, swipe right and swipe left behaviors; persistent and non-persistent entries; AFM3 for Just type and as an optional ranking boost only.
+
+**Changed** — `DESIGN.md` rewritten around version 1 and marked Decided: window layout, sidebar, smart entry interactions, persistent and non-persistent entries, unified input box and the main area. The system requirement became an On-device model section (AFM3, size 3B or 20B proposed). Intelligence, Interaction, AI model, References, Open questions and the review were updated to match. Terminal lifetime, the delegation and overlapping-edit reviews are carried over as Proposed.
+
+**Verification** — Documentation only.
+
+**Note** — The uncommitted open-mode draft (fixed sections, Suggested, popup/replace/split modes, modifier-clicks) is replaced, not kept in git. Interpretations to confirm with the human: a left swipe closes the entry's view as well as removing the entry; "system menu" means the menu bar; Just type opens in the main area. Status bar and toolbar are deferred by the human; don't design them unprompted.
+
+**Next** — Same as Current state Next.
+
+## Design version 1 · Answers on opening, closing and workspaces
+
+**Request** — Confirm the three assumptions (left swipe also closes the view, system menu is the menu bar, Just type opens in the main area) and settle: default first-open location per entry type; left swipe confirms on running or unsaved entries but kills an idle terminal; a right swipe right after a left swipe undoes it when the pointer hasn't moved or on blank sidebar area; no visual separation, persistent entries at the top; a workspace saves only the main-area layout; Just type hidden without the model.
+
+**Changed** — `DESIGN.md`: smart entry interactions (first open, close confirmation, undo), persistent and non-persistent entries (order, no separators, workspace scope, Just type hidden), On-device model, Intelligence table, Interaction, Open questions 3–8 narrowed, review bullets on undo, the invisible boundary and Just type disappearing. Sketch no longer shows a gap between the two kinds of entry.
+
+**Verification** — Documentation only.
+
+**Note** — "Black sidebar area" in the request was read as blank sidebar area. With the pointer unmoved, a right swipe after a left swipe is always undo, even though another row has slid under the pointer; added ⌘Z as the keyboard equivalent. The per-type default locations are left to each type's PLAN.md step.
+
+**Next** — Same as Current state Next.
+
+## Design version 1 · Addressing the undo and boundary risks
+
+**Request** — Update the design to address the two review risks, staying high level.
+
+**Changed** — `DESIGN.md`: a closed entry leaves a placeholder and the rows below hold still while undo is pending, so a right swipe under the unmoved pointer is always an undo. Persistent entries keep a fixed order by kind, and live entries join at their kind's place, so the top block is learnable without a divider; only non-persistent entries reorder. When the model is off, the input box explains why Just type is missing. Review bullets and open questions 4 and 5 adjusted.
+
+**Verification** — Documentation only.
+
+**Note** — These are design responses, not yet confirmed by the human; details (timings, the kind order) belong to the PLAN.md steps.
+
+**Next** — Same as Current state Next.
+
+## Design version 1 · Trimmed risk responses
+
+**Request** — A divider between persistent and non-persistent entries is negotiable; the risk responses were too detailed.
+
+**Changed** — `DESIGN.md`: the close, undo and ordering rules are cut to one line each; the divider is marked Negotiable and added to open question 5; review bullets shortened.
+
+**Verification** — Documentation only.
+
+**Note** — Keep DESIGN.md at the level of direction and principles; push specifics (timings, kind order, placeholder visuals) to the PLAN.md steps.
+
+**Next** — Same as Current state Next.

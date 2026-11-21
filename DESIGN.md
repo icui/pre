@@ -2,7 +2,9 @@
 
 This is a high-level design. It covers direction, structure and principles. Specific details (shortcuts, sizes, exact states, schemas) are decided when each feature is built in its PLAN.md step and recorded there.
 
-**Status**: **Decided** items are agreed. **Proposed** items are open for discussion.
+**Status**: **Decided** items are agreed. **Proposed** items are open for discussion. **Deferred** items are set aside for a later discussion.
+
+**Version 1 (2026-11-21, decided).** The human finalized the high-level layout: one sidebar of smart entries with a unified input box at its bottom, and a main area. Version 1 replaces both earlier layouts: the three-element layout (left panel with Files, Sessions and Changes pages, at commit `67246a4`) and the uncommitted draft that had fixed sidebar sections, a Suggested list and click open modes (popup, replace, split). Where they conflict with this document, this document wins.
 
 ## Premise
 
@@ -13,216 +15,261 @@ In agentic work, a developer spends less time typing and more time **directing**
 - What does the code say?
 - What should happen next, and which tool should do it?
 
+Everything the user can look at is a smart entry in one sidebar. A curated algorithm decides what shows up and in what order. An on-device model helps in two places only: interpreting free text in "Just type", and optionally boosting the ranking.
+
 ## Design goals
 
 - **Minimalist and intuitive.** Content over chrome. Each concept has one home. Status appears where the eye already is.
 - **Native macOS.** Use system controls, materials, menus and conventions (Finder, Xcode, Safari) before custom UI.
+- **Smart by default, predictable always.** Curated rules arrange and suggest, and the model only refines them. The user can always see why, override it, and get the same result from the same action.
 - **Gestures first, never gestures only.** Two-finger trackpad swipes are the primary way to navigate. Mouse, keyboard and menu equivalents always exist.
 - **Most-used visible, rest on demand.** Frequently used surfaces stay visible with no toggling. Other surfaces appear when they have something to show.
 - **The right AI tool for each task, with little friction.** Choosing a tool and attaching context should take almost no steps.
 - **Human in the loop by default.** On out of the box; the human can choose to relax it.
 - **Built to change.** New AI capabilities should fit in without a redesign.
 
+## On-device model
+
+**Decided.** The interface model is Apple's on-device Foundation Model, version 3 (AFM3), used locally through the Foundation Models framework. No workspace content leaves the Mac for these decisions. Coding agents (Claude Code, Codex) are separate and keep their own providers.
+
+- **Where it is used.** Only two places: intent in **Just type** (always confirmed by the user before anything happens), and an **optional smart boost** to the order of non-persistent entries. The sidebar's unified input box never uses it.
+- **Proposed: model size.** Either the 3B or the 20B variant. The 3B runs on more Macs and responds faster; the 20B should judge intent better. Confirm the macOS release, the API and the eligible Macs for each before step 1, and record the deployment target in PLAN.md Foundation.
+- **Model unavailable.** The model can be off even on a supported Mac (Apple Intelligence disabled, region or language unsupported, still downloading, low power). Ranking then uses the curated algorithm alone, and **Just type is hidden** (from the sidebar, the menu bar and the input box results) until the model is back. Editing is never blocked.
+
 ## Window layout
 
-**Proposed (leading direction).** The window is built from three base elements: the **left panel**, **main content** and a **unified input**. There are no tabs anywhere. The left panel lists files, changes and sessions, so it does the job tabs would do.
+**Decided.** Two parts fill the window: one **sidebar** on the left and the **main area** for the rest. There are no tabs and no sidebar pages.
+
+**Deferred.** Whether there is a status bar or a top toolbar, and what they hold.
 
 ```
-┌──────────────┬──────────────────────────────────────────────────┐
-│ Left panel   │ Toolbar · activity                                │
-│ [Fil|Chg|Ses]├────────────────────────┬─────────────────────────┤
-│              │ Main content (editor)  │ Main content (chat)     │
-│ Live         │ header: Parser.swift   │ header: Review parser   │
-│ Active       │                        │                         │
-│ Recent       ├────────────────────────┴─────────────────────────┤
-│              │ Main content (terminal) · header: dev server     │
-│              ├──────────────────────────────────────────────────┤
-│              │ Unified input                                    │
-└──────────────┴──────────────────────────────────────────────────┘
+┌─────────────────────────┬──────────────────────────────────────────┐
+│ ╭─────────────────────╮ │                                          │
+│ │ Projects            │ │  ┌───────────────────┬─────────────────┐ │
+│ ╰─────────────────────╯ │  │ Parser.swift      │ Chat: Fix parser│ │
+│ ╭─────────────────────╮ │  │                   │                 │ │
+│ │ Changes           3 │ │  │                   │                 │ │
+│ ╰─────────────────────╯ │  │                   │                 │ │
+│   Workspaces            │  ├───────────────────┴─────────────────┤ │
+│   Just type             │  │ Terminal: swift build               │ │
+│   Fix parser       ⏳   │  └─────────────────────────────────────┘ │
+│   zsh · ~/pre           │                                          │
+│   swift build      ▶    │                                          │
+│   Lexer.swift           │                                          │
+│   Tokens.swift      M   │                                          │
+│   Chat: Add tests       │                                          │
+│   a1b2c3 Fix lexer      │                                          │
+│                         │                                          │
+│ ╭─────────────────────╮ │                                          │
+│ │ Search, create, run │ │                                          │
+│ ╰─────────────────────╯ │                                          │
+└─────────────────────────┴──────────────────────────────────────────┘
 ```
 
-(The panel here shows the Sessions page, because the focused split is the chat.)
+(Every row is a rounded-rectangle smart entry; only two are drawn as boxes to keep the sketch readable.)
 
-### 1. Left panel
+### 1. Sidebar
 
-One panel on the left, visible by default. **Decided**: a native Finder-style source list. It can be hidden from the View menu, the toolbar or a shortcut, and the window remembers whether it is shown. It has three pages, switched by a control at its top. The Files and Sessions pages are organized the same way.
+**Decided.** The sidebar holds exactly two kinds of UI element:
 
-- **Files page.**
-  - **Unsaved**: files with unsaved edits. They stay until saved or discarded.
-  - **Active**: files shown in main content.
-  - **Recent**: files viewed earlier, by last use.
-- **Sessions page.** Chats and terminals.
-  - **Live**: running chats and terminals, and anything waiting for approval (first). They stay until they finish or are closed, the way an unsaved file stays until saved.
-  - **Active**: chats and terminals shown in main content.
-  - **Recent**: finished or closed chats and exited terminals, by last use. Selecting one reopens it: a chat resumes its conversation, and a terminal shows its saved output with "New Terminal Here".
-- **Changes page.** Uncommitted changes (staged, unstaged, untracked) on top and recently committed changes below. Selecting one shows its diff in main content.
-- **Each item appears once.** An item that is both unsaved (or live) and shown is listed under Unsaved (or Live) and marked as shown, so rows don't move when focus changes between splits.
-- **The page follows focus.** When focus moves to a split, the panel switches to the page for that content: Files for an editor, Changes for a diff, Sessions for a chat or terminal. The user can still pick a page by hand; it stays until focus moves to content of a different kind. The panel does not switch while the user is working in it.
-- **Page switcher badges.** The switcher shows the count of unsaved files on Files, uncommitted changes on Changes and a "needs you" mark on Sessions, so they are visible from any page.
+1. **Smart entries.** Rounded rectangles, like a Finder sidebar item in macOS 27. **Anything that can open in the main area is a smart entry**: files, folders, the file explorer, changes, diffs, chats, terminals, builds, commits, workspaces, Just type and future content types. Each entry carries its own state badge (unsaved, running, needs you, change count).
+2. **The unified input box**, at the bottom of the sidebar (see Unified input box).
 
-### 2. Main content
+Nothing else lives in the sidebar: no section pages, no toolbars inside it.
 
-Everything that can be looked at: code editor, file change preview (diff), chat conversation, terminal, and future content types.
+### 2. Smart entry interactions
 
-- Main content can be split, so several items are visible at once (for example, a file beside the chat that is editing it, with a build terminal below).
-- Each split shows one item at a time, with a small header naming it and showing its state (unsaved, running, waiting for approval, exited). There are no tabs; switching goes through the left panel.
-- Showing a different item in a split does not end the one it replaces. A running terminal or chat keeps going and stays under Live.
-- A new chat, "New Terminal" or a stateful command from the input shows in the focused split of the same kind, or in a new split if none is shown.
-- **Needs you.** An item waiting for approval may not be on screen. It is listed first under Live on the Sessions page, marked on the page switcher and shown in the toolbar activity area.
-- New content types slot into the same model.
+**Decided.**
 
-### 3. Unified input
+| Action | Result |
+| --- | --- |
+| **Click** | Opens the entry in the main area as a view, at its remembered location. |
+| **Drag into the main area** | Drop zones on the target view: **center** replaces that view; **top**, **left**, **right** or **bottom** splits it on that side. The location is remembered for the entry, and the next click opens it there. |
+| **Swipe right** (two fingers) | Opens the entry as a **popup** over the main area, with a smooth transform animation from the entry into the popup. |
+| **Swipe left** (two fingers) | **Closes** the entry with a sliding animation. Its view closes, and the entry leaves the sidebar. A persistent entry becomes hidden; a non-persistent entry is dismissed. An entry with live work asks for confirmation first (see below). |
 
-Always visible. It takes chat messages, terminal commands, commit messages and app commands.
+- **First open.** Each entry type has a default location for its first open (for example, files next to the sidebar). The defaults per type are set when each type is built, in its PLAN.md step.
+- **Location memory.** After that, each entry remembers where in the main area it was last placed, and a click reopens it there. Memory is per workspace and stored in `.pre/`.
+- **Confirm before closing live work.** A left swipe asks first on anything running or unsaved (an unsaved file, a running terminal or build). An idle terminal closes without asking.
+- **Undo a left swipe.** A right swipe right after a left swipe (pointer unmoved, or on blank sidebar area) undoes it. ⌘Z does the same. Until then the closed entry's row stays in place, so the undo swipe can't land on a neighbor.
+- **Closed by swipe means "not now".** A view closed by a left swipe is not added to recently closed views. Closing a view any other way is.
+- **Equivalents.** Every gesture has a context-menu, keyboard and menu equivalent (Open, Open as Popup, Close or Hide), per the design goals. Drag has a menu equivalent for "split to the left/right/top/bottom of the focused view".
 
-**Decided**: the input stays always visible. A popup opened by pressing Cmd was considered and set aside: it saves space, but chat follow-ups would need a summon each time, it is hard to discover, and a lone Cmd press triggers by accident.
+### 3. Persistent smart entries
 
-- One place to say what should happen next, whatever tool does it.
-- The code editor keeps its own text input.
-- **Unified input and existing terminals are separate.** The unified input never types into a terminal that is already open. An open terminal is used by clicking into it and typing directly, including full-screen programs (`vim`, `less`), password prompts, REPLs, Ctrl-C and shell tab completion.
-- **Two kinds of terminal command.** Each command from the input runs once, starting in the workspace folder with the user's login-shell environment. Shell state such as `cd`, `export` or an activated virtualenv does not carry between commands; for that, the user opens a terminal with "New Terminal" and types in it.
-  - **Short commands** (`git log -5`, `ls`, `swift --version`) just need their result shown. The result appears next to the input without opening a terminal or taking a split, and goes away when the user moves on. A short command that takes longer than expected or fails keeps its output reachable.
-  - **Stateful commands** (`python`, `ssh host`, a dev server, a long build) enter a state worth keeping. They open a new terminal in main content, keep their output, exit code and Rerun after exit, and take keyboard focus if they are interactive.
-- **Intent is assumed known.** For now the design assumes the input always knows whether text is a chat message, a short command, a stateful command, a commit message or an app command. How it knows is deferred.
+**Decided.** Always available by default, and always listed at the top of the sidebar. Including, but not limited to:
 
-### Supersedes
+- **Projects**: click to open the file explorer.
+- **Changes**: the workspace's Git changes.
+- **Workspaces**: saved main-area layouts. A workspace saves only the layout (which views are open and where); opening one restores it.
+- **Just type**: a unified input area in the main area that can perform any operation. The AFM3 model determines the intent (chat message, command, commit message, app action), shows its interpretation, and acts only after the user confirms. Hidden while the model is unavailable.
+- **Active chats**: agent conversations in progress.
+- **Terminal sessions**: running terminals.
+- **Running builds**: builds and tasks in progress.
 
-Where they conflict, this layout replaces the earlier proposals: tabs of any kind, the right-hand agent inspector, the bottom terminal pane and a separate right-hand Sessions panel. Chat and terminal are main content, and the left panel's pages replace tab strips.
+Rules:
 
-### Open details
+- **Hide with a left swipe.** Any persistent entry can be hidden. A hidden entry is brought back from the unified input box (search for it).
+- **Always in the menu bar.** Every persistent entry is also reachable from the menu bar, hidden or not, so the menu is a stable map of the app.
+- **One list, persistent entries first.** Persistent entries keep a stable order at the top; only the non-persistent entries below reorder with activity. **Negotiable:** whether a divider separates the two.
+- **Hidden Just type explains itself.** When the model is unavailable, the input box says why Just type isn't offered.
 
-Recommended defaults for each are in "Review of the three-element layout" under Suggestions for discussion.
+### 4. Non-persistent smart entries
 
-- **Input intent (deferred).** How the input tells a chat message from a short command, a stateful command, a commit message or an app command. To be discussed later; until then the design assumes it knows. Also which chat receives a message when several are open.
-- **Terminal runs.** Whether commands use an interactive shell (`zsh -i -c`, so aliases and functions load) or a plain login shell, and whether they start in the workspace folder or the current file's folder. Where a short command's result appears (a strip above the input or a popover), how long it stays, and whether past short commands are kept in a history. What happens when a short command turns out to be long-running or asks for input (for example, promote it to a new terminal). Stateful runs share the process runner and output view with tasks (PLAN.md step 14).
-- **Opening rules.** Which split a selected item replaces, how to open into a new split, and whether each split keeps back/forward history.
-- **Changes.** How the Changes page relates to agent runs: the working tree there, and each run's unreviewed edits reviewed from its chat, or both on the Changes page.
-- **File discovery.** Where the folder tree and a quick file finder live, since the Files page lists only unsaved, active and recent files.
-- **Page following.** Exactly when the panel switches pages (focus change, a new item shown, an approval arriving) and how a manual choice is kept, so the panel never moves under the pointer.
-- **Narrow windows.** How splits and the left panel give way in a half-width window or a tiled layout.
+**Decided.** Entries that come and go with activity, listed below the persistent entries. Including, but not limited to:
+
+- **Recently closed views** (not those closed by a left swipe).
+- **Recently edited or changed files** (by the user or an agent).
+- **Past chats.**
+- **Git commits.**
+
+**Ordering.** Whether an entry turns up, and in what order, is decided by a **curated algorithm**: deterministic, explainable signals such as recency, frequency, Git status, agent activity and errors in output. **AFM3 is an optional smart boost**: it can reorder the curated candidates, never invent entries, and can be turned off.
+
+**Proposed** (carried over, to settle in the prototype):
+
+- **Rows don't move under the user.** Reordering waits until the pointer and keyboard are outside the sidebar, and is animated (a crossfade with Reduce Motion).
+- **Why is this here?** Each non-persistent entry can show a one-line reason ("edited by Fix parser 2 min ago").
+
+### 5. Unified input box
+
+**Decided.** The box at the bottom of the sidebar:
+
+- **Searches** smart entries, including hidden persistent entries and anything not currently shown.
+- **Creates** smart entries (for example a new file, chat, terminal or workspace).
+- **Executes any command.**
+- **Suggests entries** as the user types, ordered by a curated algorithm.
+- **No model.** AFM is not used here, so results are instant and predictable. **Just type** can appear as the first matching result when the algorithm judges that the text reads as free-form intent; choosing it hands the text to Just type. It is not offered while the model is unavailable.
+
+### 6. Main area
+
+Everything that can be looked at: code editor, diff, chat, terminal, file explorer, Changes, Just type, and future content types.
+
+- **Views and splits.** Views tile the main area. Dragging an entry onto a view's drop zones replaces or splits it (see Smart entry interactions).
+- **Popups** float over the main area and leave the views behind them untouched.
+- **Workspaces** save and restore the set of views and their locations.
+- **Proposed.** Each view has a small header naming the entry and its state, and keeps its own Back and Forward history for the two-finger swipe inside the view.
+
+### Terminal lifetime
+
+**Proposed** (carried over). Running terminals appear as terminal-session entries. A shell the user ends leaves the sidebar; a command that ends on its own (a build, a test run) stays marked Exited with its exit code, output and Rerun until closed. Past terminals are saved to an archive reached by searching from the unified input box, never shown as everyday entries. What is saved, retention, search and reopening are to be discussed. Agents' own commands belong to their chat's transcript.
+
+## Intelligence
+
+| Decision | How it is made | Model role | Without the model |
+| --- | --- | --- | --- |
+| Non-persistent entries: which turn up, in what order | Curated algorithm | Optional smart boost (reorder only) | Curated algorithm alone |
+| Unified input box suggestions | Curated algorithm | None | Same |
+| Just type intent | AFM3, then user confirmation | Classifies intent and target | Just type is hidden |
+| Where an entry opens | Default per entry type, then remembered location | None | Same |
+
+Rules:
+
+- **Signals first, model second.** Deterministic signals produce the candidates; the model reorders and explains them. It never invents an entry that doesn't exist.
+- **Never wait for the model.** Clicking, opening, searching and typing never wait on inference. A late result never moves something the user already acted on.
+- **Same action, same result.** Clicks, drags and swipes never involve the model. Ranking changes with new context, never from model randomness (greedy decoding, cached decisions).
+- **Confirm before acting.** Just type shows its interpretation ("Run in terminal", "Send to Fix parser") and does nothing until the user confirms. A prefix (`$`, `/`) can force the intent.
+- **Bounded context.** The model gets a compact, structured summary of workspace state, never whole files.
+- **Testable.** Decisions sit behind a protocol in `EditorCore`, with the Foundation Models implementation, the curated algorithm and a fixture model that replays recorded outputs. `swift test` covers the algorithm and the fixtures. Live model quality is checked by hand against a short scenario list.
 
 ## Interaction
 
-- Two-finger swipes do navigation: back and forward, and between changed files. Motion follows the fingers and can be cancelled midway.
+- Two-finger swipes on a smart entry open it as a popup (right) or close it (left); a right swipe straight after a left swipe undoes it. Inside a view, they navigate back and forward. Motion follows the fingers and can be cancelled midway.
 - Gestures respect the system's settings and Reduce Motion.
 - Every gesture also has a mouse, keyboard and menu equivalent.
 - Shortcuts follow Mac and Xcode conventions.
-- Row actions appear on hover and in context menus, not as permanent buttons.
+- Row actions appear on hover, in context menus and from keyboard focus, not as permanent buttons.
 
 ## AI model
 
-- **Concepts (Proposed).**
-  - **Providers**: installed agent CLIs.
-  - **Profiles**: named presets of provider, model, autonomy and instructions, stored as data the user can edit.
-  - **Threads**: conversations, managed like an inbox (running, needs you, ready for review, done).
-  - **Runs**: one agent turn each. Each run produces a **change set** that can be reviewed and reverted without Git.
-- **Different tools for different tasks.** The user can pick a profile on any message. Contextual actions ("fix this error", "review these changes", "ask about this selection", "draft a commit message") start a thread with the right profile and context already attached. Switching tools carries context over explicitly and visibly.
+Two kinds of AI, kept apart:
+
+- **Interface intelligence**: AFM3 on the device. It interprets Just type and can boost ranking. It never edits files, runs commands or answers approvals; anything it proposes runs only after the user confirms.
+- **Coding agents**: installed CLIs (Claude Code, Codex) that do the work.
+
+Agent concepts (**Proposed**):
+
+- **Providers**: installed agent CLIs.
+- **Profiles**: named presets of provider, model, autonomy and instructions, stored as data the user can edit.
+- **Chats**: agent conversations, managed like an inbox (running, needs you, ready for review, done). Active chats are persistent entries; finished ones become past chats.
+- **Runs**: one agent turn each. Each run produces a **change set** that can be reviewed and reverted without Git.
+
+- **Different tools for different tasks.** The user can pick a profile on any message. Contextual actions ("fix this error", "review these changes", "ask about this selection", "draft a commit message") start a chat with the right profile and context already attached. The user sees and edits them before Send.
 - **Fewer manual steps.** Context is attached automatically and shown, so the user removes what they don't want instead of collecting what they need. Follow-ups can be queued, reviews are offered when a run finishes, and the user is notified instead of having to watch.
 
 ## Human in the loop
 
 On by default; the human can choose to turn it off.
 
-- **Default.** Agents ask before consequential actions. Their edits are reviewed before a thread is considered done. Git and remote actions (commit, push, PR) are the human's. Provider permission settings are respected.
-- **Relaxing.** The user can grant more autonomy, up to fully autonomous runs, at whatever scope they choose (thread, profile, workspace, global).
+- **Default.** Agents ask before consequential actions. Their edits are reviewed before a chat is considered done. Git and remote actions (commit, push, PR) are the human's. Provider permission settings are respected.
+- **Relaxing.** The user can grant more autonomy, up to fully autonomous runs, at whatever scope they choose (chat, profile, workspace, global).
 - **Fixed rules, whatever the setting.**
-  - Only an explicit human choice relaxes a safeguard. Pre, an agent or a repo's configuration never does it on their own.
+  - Only an explicit human choice relaxes a safeguard. Pre, the on-device model, an agent or a repo's configuration never does it on their own.
+  - The on-device model may rank an approval request higher, but never answers it.
   - The current autonomy level is always visible.
   - Stopping is always one step away.
-  - Agent changes can always be reverted.
+  - Agent changes can always be reverted (within the limits in "Design review around overlapping edits").
 
 ## Built to change
 
 - The UI shows what each provider says it can do, rather than assuming a fixed feature set.
 - Unknown agent output still appears in a generic form, so new features are usable before they get a dedicated design.
-- Profiles, panel sections and main content types are extensible lists, not a hard-wired layout.
+- Smart entry kinds, persistent entries and content types are extensible lists, not a hard-wired layout.
+- The interface-intelligence protocol can take a better on-device model later without changing the UI.
 - Pre doesn't duplicate configuration the providers own (models, tools, rules). Where a provider already offers a feature, Pre shows it rather than rebuilding it.
 - A shared agent protocol (such as ACP) is a possible route to supporting many agents later.
 
 ## References
 
-- **VS Code**: an agent sessions list and chat in a side panel.
+- **Finder (macOS 27)**: the rounded-rectangle sidebar item shape.
+- **VS Code**: drag-to-split drop zones; an agent sessions list.
 - **Cursor**: a per-message model picker and agents as work items.
 - **Zed**: a quiet, keyboard-first UI, multi-file review and external agents via ACP.
-- **Kiro**: plans and specs as files that can be reviewed.
-- **Finder and Xcode**: source list, navigators, inspector and activity area.
+- **Arc**: one sidebar with pinned and transient items, and Peek as a popup.
+- **Mail**: swipe actions on list rows.
 - **Safari**: swipe navigation.
+- **Spotlight and Raycast**: one box to search, create and run.
 
-Common things to avoid: dense status bars, panels nested inside panels, non-native chrome, and an editor that becomes secondary to chat.
+Common things to avoid: dense status bars, panels nested inside panels, non-native chrome, an editor that becomes secondary to chat, and a layout that rearranges itself without being asked.
 
 ## Open questions
 
-1. The three-element layout: its open details above (input intent, terminal runs, opening rules, changes, file discovery, page following, narrow windows).
-2. Default autonomy level, and which profiles ship built in.
-3. Parallel agents: whether to isolate them (for example, Git worktrees) and when.
-4. Terminal scope (PLAN.md step 13), now shaped by the unified input.
+1. **Model facts and size.** 3B or 20B; which macOS release and Macs ship AFM3; API, context size and latency. This sets the deployment target.
+2. **Status bar and top toolbar.** Deferred by the human.
+3. **Opening.** The default first-open location for each entry type, what a click does when the entry is already open (focus it?), and what happens when the remembered location no longer exists.
+4. **Closing live work.** What the confirmation offers for each kind (for an unsaved file: save, discard, cancel; for a running build: stop or keep running in the background?).
+5. **Sidebar order.** Whether a divider separates persistent and non-persistent entries, how many non-persistent entries show, and whether entries can be pinned or reordered by hand.
+6. **Workspaces.** How switching treats the current layout, whether a workspace saves automatically, and what a saved view shows when its entry no longer exists (a deleted file, an ended terminal).
+7. **Just type.** The confirmation UI and how it picks a target chat.
+8. **Menu bar.** Which menu holds the persistent entries and how hidden ones are marked.
+9. **Popups.** Whether a popup can be pinned into the layout, and how it is dismissed.
+10. **Narrow windows.** How splits give way in a half-width or tiled window, and whether remembered locations fall back when space runs out.
+11. **Terminal archive** details; default autonomy and built-in profiles; parallel-agent isolation; terminal scope (PLAN.md step 13).
 
-## Suggestions for discussion
+## Review of version 1
 
-These are proposals for a first prototype, written before the three-element layout. Where they assume tabs, an agent inspector or a bottom terminal pane, the layout above takes precedence. The Threads list suggestion lives on as the Sessions page. Their points about status, focus, review and unsaved buffers still apply.
+The design is simpler than both earlier drafts. One concept (the smart entry) covers everything in the sidebar, and the two text inputs have clearly different jobs: the unified input box is deterministic and instant, and Just type is where the model interprets intent behind a confirmation. That draws a clean line around the model: it never decides where anything opens, and nothing it proposes runs without the user.
 
-### Review of the three-element layout
-
-Overall the layout holds up. Every kind of thing has one home: the left panel lists files, changes and sessions, main content shows things, the input is where you type. Nothing needs tabs because the panel already lists everything, organized the same way for files and sessions. The unified input is the most valuable piece and the riskiest. Settle these before building:
-
-- **Input intent (deferred).** Guessing between shell and chat from the text is unreliable (`make test` versus "make the tests pass"). A wrong guess either runs an unintended command or wastes an agent turn. Options for later: a prefix such as `$`, a mode switch, or detection that shows "Run in new terminal" or "Send to chat" before Send with a one-key switch. The current design assumes the intent is known.
-- **Terminal runs.** Keeping the unified input out of existing terminals removes the need to track shell state, and a terminal stays an ordinary terminal. Short commands showing their result next to the input keep quick lookups from filling main content and the Sessions page. Stateful commands behave like tasks: a new terminal under Live, with output, exit code and Rerun kept after exit. Even with intent assumed known, a command's behaviour can change after launch. Promote a short command to a terminal if it keeps running past a few seconds or waits for input, so nothing is lost or stuck.
-- **Editor and input switching.** The user types in both constantly. Give one shortcut that toggles between them, and make Esc return to the exact editor position.
-- **Two meanings of "changes".** Uncommitted Git changes and one agent run's changes overlap but differ. The Changes page shows the Git working tree and recent commits. Review each run's unreviewed edits from its chat, and link from there to the same files on the Changes page.
-- **File discovery.** Unsaved, active and recent files are all files already opened. Keep a folder tree (a section or mode of the Files page) and a quick file finder, which could run through the input as `/open`.
-- **Opening rules for splits.** Clicking a row replaces the focused split, Option-click opens it in a new split, and each split remembers back and forward. That gives the two-finger swipe one clear meaning.
-- **Row states.** A row shows its state (unsaved, running, waiting for approval, idle, exited) without changing order while the user moves through the list. An approval request marks the row, the page switcher and the toolbar activity area without taking focus.
-- **No tabs, a page that follows focus.** One list per kind of content, organized the same way for files and sessions, is simpler than tabs plus a list: nothing is listed twice and there is no tab management. A page that follows focus means the list next to the content is usually the relevant one. Two risks: the panel changing while the user reaches for it (switch only on a focus change, never while the pointer or keyboard is in the panel), and items of the other kind being out of sight (the page switcher badges and the toolbar activity area must reliably answer "does anything need me?"). Switching between two running terminals takes a trip to the panel; give "previous item" a shortcut, as suggested for files.
-
-### Keep the developer’s place
-
-- Start with a source list that switches between Files, Changes and Threads. Keep each list’s selection, scroll position and expanded folders when switching. Try History inside Changes first. Give it a separate destination if browsing commits becomes frequent.
-- Give “Now” a specific job. If a run needs approval while the developer is editing, show a toolbar item such as “1 approval needed”. Activating it opens the request and identifies the thread. Closing it returns focus to the same insertion point. Try this before reserving permanent sidebar space for activity.
-- Open the agent inspector beside the editor when the user asks about a selection. Keep it closed on first launch. Offer “Open Thread in Tab” for sustained conversation or a narrow window. Both views share one draft and one transcript. An incoming reply should never switch the active tab.
-- Use tabs for things people expect to return to, such as an edited file or a run under review. Previewing six files in Changes should take one review tab with Previous and Next controls. Keep live task output in the bottom pane, with links that open the relevant source line.
-- Give a horizontal swipe one meaning per surface. Start with Back and Forward in the centre and use explicit controls for changing sidebar pages and stepping through a diff. Test horizontal scrolling on a long line of code before assigning any navigation gesture there. Make row actions reachable from keyboard focus as well as hover.
+- **Left swipe is safe by design.** Live work asks first, and a right swipe undoes it without risk of hitting a neighbor.
+- **Remembered location by drag is learnable.** It replaces the old modifier-click open modes, which were invisible. Show the drop-zone preview while dragging, and show where a click will open on hover or in the context menu.
+- **Swipe right versus click.** Two ways to open (view and popup) are easy to explain. Make sure a mouse user gets the popup through the context menu or a modifier.
+- **Two inputs, one habit.** Users may not know whether to type in the box or in Just type. Making Just type the first result in the box when text looks like intent lets the box remain the single place to start.
+- **The model is now optional nearly everywhere.** That makes the 3B variant attractive: it widens the hardware range, and only Just type depends on intent quality. Measure Just type's misreads on a scenario list with both sizes before choosing.
+- **A mixed list must stay calm.** A stable top block makes the list learnable; the prototype decides whether a divider is also needed.
+- **Fixed rules as the floor.** Design and test every surface with the model off first. A model regression then can't break the editor.
 
 ### Make delegation predictable
 
 - Let a first-time user send a selection with an installed provider before asking them to create a profile. Remember their choice per workspace. Show the file and selected lines beside the draft as removable attachments. On a provider switch, preview exactly which transcript excerpt and attachments the next provider will receive.
 - Start with one supervised preset. Before Send, describe its effective permissions in ordinary language, including whether edits can happen immediately and which actions can prompt. Base that description on capabilities verified for the installed provider. If the provider cannot enforce a requested restriction, explain that before launch and let the user choose how to proceed.
-- Show separate answers to “Is it running?” and “Have I reviewed its edits?” A stopped or failed run can still have changes worth reviewing. Keep its transcript, changed files and last reported action reachable together after Stop.
+- Show separate answers to "Is it running?" and "Have I reviewed its edits?" A stopped or failed run can still have changes worth reviewing. Keep its transcript, changed files and last reported action reachable together after Stop.
 
 ### Design review around overlapping edits
 
-- Distinguish a run’s review from the workspace’s Git changes. For example, if a developer had already edited a file before sending a prompt, the run review should start at the pre-run version. Git Changes should still show everything available to stage. Label a change “observed during this run” when its author is uncertain.
+- Distinguish a run's review from the workspace's Git changes. For example, if a developer had already edited a file before sending a prompt, the run review should start at the pre-run version. Git Changes should still show everything available to stage. Label a change "observed during this run" when its author is uncertain.
 - Narrow the promise that agent changes can always be reverted. Preserve recoverable file versions and make a clean revert one action. If the developer edits the same lines afterward, show the pre-run, post-run and current versions and let them resolve the overlap without losing later work. Spell out which effects file recovery covers.
 - Begin with one writing run per workspace and queue a second one with a visible reason. Revisit isolated parallel runs when users need two independent changes underway. Any worktree design should explain where the result lives and how the developer brings it back, including what happens to pre-existing uncommitted edits.
 
 ### Test the layout before settling it
 
-- Start with streamed task output, Stop, Rerun and clickable error locations. Decide the embedded terminal’s scope after trying a task that genuinely needs interactive input. A compiler error link and an interactive shell have different focus and keyboard requirements.
-- Try the same short workflow in a wide window and a half-width window. Select a function, ask for an edit, keep typing elsewhere, answer an approval, review two changed files, run a build and jump to its first error. Check whether the user can identify which run needs them, recover their original editing position and explain exactly what they are about to commit. Use the first point of confusion to decide which surface to change.
-
-### Try Recents and Pins for files
-
-Opening a file replaces the file in the editor. Show its name and folder in the editor header and make the header open a keyboard-searchable file switcher. Put Pins first in a stable order, followed by recent files ordered by last use. Offer Pin and Unpin directly in the switcher. Keep the folder tree available for discovery. This gives a file opened for a quick lookup no permanent cost in window space.
-
-- Give “previous file” a single shortcut so someone comparing two files can switch back and forth without opening a list. Restore the selection and scroll position for each file.
-- Keep unsaved buffers when switching files. Mark them in the header and switcher, and keep them reachable even after they age out of Recents. Clearing Recents only clears navigation history. Closing the workspace still offers Save, Discard and Cancel for outstanding edits.
-- Keep terminal tabs as a separate proposal. Each can identify a live shell with its own working directory and command history. Opening another source file leaves the selected shell in place.
-- Try opening twenty files while tracing a call, pinning two that matter, and returning to an unsaved edit from the beginning. Check whether the user can find all three without cleaning up afterward. Also try a side-by-side comparison to see whether a second editor pane is needed.
-
-### Try one Threads list for chats and terminals
-
-Group chats and terminal sessions by activity in the Threads sidebar. Give each row a type icon and a recognizable title, such as “Review parser changes” or “zsh · frontend”. Selecting a row returns to its own surface, with the draft and transcript for a chat or the live terminal and scrollback for a shell.
-
-- **Active** includes running chats, chats waiting for approval or review, and live terminals even when the shell is idle at a prompt. Label the actual state on the row. Bring requests needing a decision to the top without moving keyboard focus.
-- **Recent** includes settled chats and exited terminals. Sending a follow-up moves a chat back to Active. Selecting an exited terminal opens its saved output with an explicit “New Terminal Here” action that starts a fresh shell in the recorded directory.
-- Keep file navigation independent. Selecting a terminal reveals the bottom pane while keeping the current file in view. Start with the sidebar as the session switcher and try two shells side by side in the workflow before deciding whether local terminal tabs earn their space.
-- Test with a long-running build, an idle shell and a chat waiting for approval. Can the user recognize which needs a decision, switch shells quickly, and find the build output after the shell exits? If people overlook terminals under “Threads”, try “Sessions” as the sidebar label.
-
-### Try Active and Recent as a shared tab list
-
-Treat the two sidebar sections as vertical tabs for the workspace. Selecting a file, chat or terminal brings its surface into focus. Keep the Active section visible above the scrollable Recent list.
-
-- **Active** shows the current file, every file with unsaved edits, active threads and live terminals. A quick file lookup takes one slot. When another file opens, the previous clean file moves to Recent. A dirty file stays in Active until it is saved and is no longer current.
-- **Recent** mixes previously viewed files, settled threads and suspended or ended terminal sessions, ordered by last use. Each item appears once. Keep the earlier Pin action available for files the user wants to find again.
-- Keep row order stable while the user is navigating. Use distinct indicators for selection, unsaved edits and an approval request. Selecting a terminal can focus the bottom pane while the current file remains visible.
-- Switching away leaves a live terminal running in Active. If explicit suspension is supported, label that state “Suspended” and offer Resume. Label an ended shell “Exited” and reopen its output.
-- Prototype the sidebar tabs first. Try a horizontal strip for pinned items only if frequent switches still take too much effort. Test by opening ten files while a build runs, leaving two edits unsaved, then switching to an approval and back. Check whether every unfinished item is reachable without closing tabs.
+- Run the same short workflow in a wide window and a half-width window, with the model on and off. Select a function, ask for an edit, keep typing elsewhere, answer an approval, review two changed files, run a build and jump to its first error. Check whether the user can tell which chat needs them, predict where each click will open, get back to their editing position, and explain exactly what they are about to commit. Change whichever surface causes the first confusion.
+- Count how often the user drags an entry to a new location, swipes away an entry and then searches for it again, and digs past the non-persistent entries. Those numbers show whether the curated order and remembered locations are helping.
