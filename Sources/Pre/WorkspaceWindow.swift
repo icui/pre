@@ -10,7 +10,10 @@ final class WorkspaceWindowModel: ObservableObject {
     /// The main folder (the scene's value, restored with the window) and reference folders.
     @Published private(set) var folders = WindowFolders()
     @Published var selection: SmartEntry.ID?
-    @Published var columnVisibility = NavigationSplitViewVisibility.all
+    @Published var columnVisibility = NavigationSplitViewVisibility.all {
+        didSet { if columnVisibility != oldValue { hideProxyIconDuringSidebarAnimation() } }
+    }
+    private var sidebarAnimationGeneration = 0
     @Published var inputText = ""
     /// For the Go menu, which lists them even when hidden from the sidebar.
     @Published var persistentEntries: [SmartEntry] = []
@@ -142,6 +145,20 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     var mainFolder: URL? { folders.main }
+
+    /// On macOS 26+ the title's proxy icon (from `representedURL`) appears while the pointer
+    /// hovers the title. Collapsing the sidebar slides the title under the pointer resting on the
+    /// toggle, so the folder icon flashed in and slid left with it. Hide it until the move ends.
+    private func hideProxyIconDuringSidebarAnimation() {
+        guard let button = window?.standardWindowButton(.documentIconButton) else { return }
+        sidebarAnimationGeneration += 1
+        let generation = sidebarAnimationGeneration
+        button.isHidden = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self, weak button] in
+            guard let self, generation == self.sidebarAnimationGeneration else { return }
+            button?.isHidden = false
+        }
+    }
 
     /// Sets the main folder once, loads its references from `.pre/`, and shows its files.
     func open(main url: URL) {
