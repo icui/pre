@@ -1622,3 +1622,15 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Note** — The native outline can retake focus after a deferred reset. The sidebar consumes only plain or modified left presses that hit empty list space, excluding Control-clicks and scrollbar presses. The native-editor skill records the finding.
 
 **Next** — Resume step 2e from Current state. A clean Lexer.swift sidebar swipe should close its pane and remove its row, then ⌘Z should restore both in place. The same swipe on a dirty file should prompt first.
+
+## No fill transition for sidebar icons · 2026-11-22
+
+**Human request** — Make the transition between filled and unfilled sidebar icons faster; a 2.5× faster replace was still distracting, so try it with no animation.
+
+**Changes** — The icon in `SmartEntrySidebar.swift` uses `.contentTransition(.identity)` instead of `.symbolEffect(.replace)`, so the fill swaps instantly. The `.speed(2.5)` replace was tried first.
+
+**Verification** — `swift build` and `scripts/build-app.sh` succeeded.
+
+**Needs human check** — Open and close an entry in a view and judge whether the instant swap reads better than an animated one.
+
+**Next** — Resume step 2e from Current state. A clean Lexer.swift sidebar swipe should close its pane and remove its row, then ⌘Z should restore both in place. The same swipe on a dirty file should prompt first.

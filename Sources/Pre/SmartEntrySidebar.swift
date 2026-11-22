@@ -268,7 +268,7 @@ struct SmartEntryRow: View {
         HStack(spacing: 5) {
             Image(systemName: entry.kind.symbolName)
                 .symbolVariant(isInView ? .fill : .none)
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(.identity)
                 .font(.system(size: 17))
                 .frame(width: 24)
                 .foregroundStyle(emphasized ? Color.white : Color.accentColor)
