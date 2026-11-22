@@ -21,6 +21,8 @@ final class SwipeController: ObservableObject {
         var sourceSelectionIsEmphasized: Bool
         /// True while the fingers drive the transform.
         var isTracking = false
+        /// Interpolation from the floating card to its actual split destination.
+        var paneFraction: Double = 0
         /// Where it opens: the pointer, at the height of the row it grows out of. Without
         /// one it opens centered over the main area.
         var anchor: CGPoint?
@@ -70,11 +72,10 @@ final class SwipeController: ObservableObject {
 
     nonisolated(unsafe) private var monitor: Any?
     private var tracker: SwipeTracker?
-    private var trackedID: SmartEntry.ID?
+    private var target: CardSwipeTarget?
+    var paneFrames: [String: CGRect] = [:]
     private var swallowingMomentum = false
     private var wasPastCommit = false
-    /// The tracked swipe is closing the open popup rather than opening one from a row.
-    private var isClosing = false
     /// Events held back while the axis is undecided. The list's scroll view takes over a
     /// whole gesture once it sees `began` (responsive scrolling), so `began` can't be let
     /// through until we know the gesture is vertical; then the held events are replayed.
@@ -188,28 +189,19 @@ final class SwipeController: ObservableObject {
                 SwipeDebug.log("began hit=\(String(describing: rowID(at: event.locationInWindow, in: window))) frames=\(rowFrames.sorted { $0.value.minY < $1.value.minY }.map { "\($0.key)@\(Int($0.value.minY))" })")
             }
             if SwipeDebug.enabled { SwipeDebug.log("began popup=\(popup.map { "\($0.entry.id) f=\($0.fraction) tracking=\($0.isTracking)" } ?? "nil")") }
-            // Outside an open popup, a swipe may close it; over the popup it belongs to the
-            // popup's content.
-            if let open = popup, open.isPresented,
-               !targetFrame(for: open).contains(windowPoint(event.locationInWindow, in: window)) {
-                tracker = SwipeTracker()
-                trackedID = open.entry.id
-                isClosing = true
-                heldEvents = [event]
-                heldScrollView = scrollView(at: event.locationInWindow, in: window)
-                return true
-            }
-            if popup == nil, let id = rowID(at: event.locationInWindow, in: window) {
-                tracker = SwipeTracker()
-                trackedID = id
-                heldEvents = [event]
-                heldScrollView = scrollView(at: event.locationInWindow, in: window)
-                return true
-            }
-            return false
+            if let popup, !popup.isPresented { return false }
+            target = CardSwipeTarget.at(windowPoint(event.locationInWindow, in: window),
+                                        popup: popup.map(targetFrame(for:)), panes: paneFrames,
+                                        row: rowID(at: event.locationInWindow, in: window),
+                                        headerHeight: PopupMetrics.headerHeight)
+            guard target != nil else { return false }
+            tracker = SwipeTracker()
+            heldEvents = [event]
+            heldScrollView = scrollView(at: event.locationInWindow, in: window)
+            return true
         }
 
-        guard var current = tracker, let id = trackedID else { return false }
+        guard var current = tracker, let target else { return false }
 
         if phase.contains(.changed) {
             // Finger travel: with natural scrolling the deltas already follow the fingers.
@@ -228,7 +220,16 @@ final class SwipeController: ObservableObject {
                 return true
             case .horizontal:
                 heldEvents = []
-                if isClosing { trackClosing(current) } else { track(current, id: id) }
+                switch target {
+                case .popup:
+                    trackPopup(current)
+                case let .paneTitle(id):
+                    trackPaneTitle(current, id: id)
+                case let .sidebar(id, hasPane):
+                    if !hasPane || current.travelX <= 0 || swipingID != nil {
+                        track(current, id: id, canOpen: !hasPane)
+                    }
+                }
                 return true
             }
         }
@@ -238,10 +239,26 @@ final class SwipeController: ObservableObject {
                 let outcome = phase.contains(.cancelled) ? .cancel : current.end()
                 swallowingMomentum = true
                 let speed = current.releaseSpeed(at: event.timestamp)
-                if isClosing {
-                    finishClosing(close: outcome == .close, rate: current.closingRate(speed: speed))
-                } else {
-                    finish(outcome, id: id, rate: current.transformRate(speed: speed))
+                self.target = nil
+                tracker = nil
+                wasPastCommit = false
+                switch target {
+                case .popup:
+                    guard popup?.isTracking == true else { return true }
+                    switch outcome {
+                    case .openPopup:
+                        popup?.isTracking = false
+                        expandPopup()
+                    case .close: dismissPopup(rate: min(current.closingRate(speed: speed), 0))
+                    case .cancel: reopenPopup(rate: max(current.closingRate(speed: speed), 0))
+                    }
+                case .paneTitle:
+                    if popup?.isTracking == true {
+                        if outcome == .close { reopenPopup() }
+                        else { cancelPaneSwipe() }
+                    }
+                case .sidebar:
+                    finish(outcome, rate: current.transformRate(speed: speed))
                 }
                 return true
             }
@@ -266,9 +283,8 @@ final class SwipeController: ObservableObject {
         }
     }
 
-    /// The popup shrinks back toward its row as the fingers move left, the opening transform
-    /// in reverse.
-    private func trackClosing(_ tracker: SwipeTracker) {
+    /// Left moves toward the sidebar row. Right moves toward the destination pane.
+    private func trackPopup(_ tracker: SwipeTracker) {
         guard var current = popup else { return }
         if !current.isTracking {
             // The row may have moved (scrolling) since the popup opened.
@@ -276,32 +292,39 @@ final class SwipeController: ObservableObject {
             current.isTracking = true
         }
         current.fraction = tracker.closingFraction
+        current.paneFraction = min(tracker.transformFraction, 1)
         popup = current
-        if tracker.isPastCloseCommit != wasPastCommit {
-            wasPastCommit = tracker.isPastCloseCommit
+        if (tracker.isPastCloseCommit || tracker.isPastCommit) != wasPastCommit {
+            wasPastCommit = tracker.isPastCloseCommit || tracker.isPastCommit
             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         }
     }
 
-    /// `rate`: the closing transform's speed when the fingers lifted, in fractions per second.
-    private func finishClosing(close: Bool, rate: Double) {
-        wasPastCommit = false
-        isClosing = false
-        tracker = nil
-        trackedID = nil
-        guard popup?.isTracking == true else { return }
-        if close {
-            dismissPopup(rate: min(rate, 0))
-        } else {
-            reopenPopup(rate: max(rate, 0))
+    private func trackPaneTitle(_ tracker: SwipeTracker, id: String) {
+        if popup == nil {
+            guard tracker.travelX < 0, paneFrames[id] != nil, let entry = entryLookup(id) else { return }
+            let row = rowFrames[id]
+            popupOpened(entry)
+            popup = Popup(entry: entry, sourceFrame: row ?? .zero, fraction: 1,
+                          sourceSelectionIsEmphasized: emphasizedRow == id,
+                          isTracking: true, anchor: row.map(anchor(for:)))
         }
+        popup?.paneFraction = tracker.closingFraction
+    }
+
+    private func cancelPaneSwipe() {
+        popupDismissed(true)
+        popup = nil
     }
 
     /// Springs a popup that was being closed back to fully open.
     private func reopenPopup(rate: Double = 0) {
         popup?.isTracking = false
         let from = popup?.fraction ?? 1
-        withAnimation(rate == 0 ? Motion.spring : Motion.release(rate: rate, from: from, to: 1)) { popup?.fraction = 1 }
+        withAnimation(rate == 0 ? Motion.spring : Motion.release(rate: rate, from: from, to: 1)) {
+            popup?.fraction = 1
+            popup?.paneFraction = 0
+        }
     }
 
     /// Converts a window location to the top-left coordinates the row and popup frames use.
@@ -321,8 +344,8 @@ final class SwipeController: ObservableObject {
 
     /// Right: the entry grows out of its row toward the popup frame with the fingers.
     /// Left: the row slides to reveal the close hint.
-    private func track(_ tracker: SwipeTracker, id: SmartEntry.ID) {
-        if tracker.travelX > 0 || popup != nil {
+    private func track(_ tracker: SwipeTracker, id: SmartEntry.ID, canOpen: Bool) {
+        if canOpen && (tracker.travelX > 0 || popup != nil) {
             if popup == nil, let entry = entryLookup(id), let frame = rowFrames[id] {
                 popupOpened(entry)
                 popup = Popup(entry: entry, sourceFrame: frame, fraction: 0, sourceSelectionIsEmphasized: emphasizedRow == id, isTracking: true, anchor: anchor(for: frame))
@@ -333,14 +356,14 @@ final class SwipeController: ObservableObject {
         offset = min(tracker.displayOffset, 0)
         progress = offset < 0 ? tracker.commitProgress : 0
         // A tick when crossing the commit point, like the click into a Force Touch preview.
-        if tracker.isPastCommit != wasPastCommit {
+        if canOpen && tracker.isPastCommit != wasPastCommit {
             wasPastCommit = tracker.isPastCommit
             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         }
     }
 
     /// `rate`: the transform's speed when the fingers lifted, in fractions per second.
-    private func finish(_ outcome: SwipeTracker.Outcome, id: SmartEntry.ID, rate: Double = 0) {
+    private func finish(_ outcome: SwipeTracker.Outcome, rate: Double = 0) {
         wasPastCommit = false
         if popup?.isTracking == true {
             if outcome == .openPopup {
@@ -357,8 +380,6 @@ final class SwipeController: ObservableObject {
         } completion: { [self] in
             if offset == 0 { swipingID = nil }
         }
-        tracker = nil
-        trackedID = nil
     }
 
     func beginRowDrag() {
@@ -368,14 +389,17 @@ final class SwipeController: ObservableObject {
 
     private func resetTracking() {
         tracker = nil
-        trackedID = nil
         heldEvents = []
         heldScrollView = nil
         wasPastCommit = false
         if popup?.isTracking == true {
-            if isClosing { reopenPopup() } else { dismissPopup(cancelled: true) }
+            switch target {
+            case .popup: reopenPopup()
+            case .paneTitle: cancelPaneSwipe()
+            default: dismissPopup(cancelled: true)
+            }
         }
-        isClosing = false
+        target = nil
         if swipingID != nil {
             withAnimation(Motion.spring) { offset = 0; progress = 0 }
             swipingID = nil

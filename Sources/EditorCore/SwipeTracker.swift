@@ -139,3 +139,19 @@ public struct SwipeTracker: Sendable, Equatable {
         return .cancel
     }
 }
+
+/// Resolve once at touch-down so crossing a card edge cannot change the gesture.
+public enum CardSwipeTarget: Equatable, Sendable {
+    case popup, paneTitle(String), sidebar(String, hasPane: Bool)
+
+    public static func at(_ point: CGPoint, popup: CGRect?, panes: [String: CGRect],
+                          row: String?, headerHeight: CGFloat) -> Self? {
+        if let popup {
+            return !popup.contains(point) || point.y < popup.minY + headerHeight ? .popup : nil
+        }
+        if let pane = panes.first(where: { $0.value.contains(point) && point.y < $0.value.minY + headerHeight }) {
+            return .paneTitle(pane.key)
+        }
+        return row.map { .sidebar($0, hasPane: panes[$0] != nil) }
+    }
+}

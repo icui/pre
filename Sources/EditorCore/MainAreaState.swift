@@ -155,7 +155,14 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     /// A popup that never finished opening (a swipe let go early): an entry that came from a
     /// view returns to it, as if nothing happened; otherwise it just closes.
     public mutating func cancelPopup() {
-        if popup?.cameFromView == true { expandPopup() } else { popup = nil }
+        if let before = popup?.layoutBefore, layout == popup?.layoutAfter {
+            layout = before
+            popup = nil
+        } else if popup?.cameFromView == true {
+            expandPopup()
+        } else {
+            popup = nil
+        }
     }
 
     public mutating func focus(_ view: MainAreaLayout.ViewID) { layout.focus(view) }

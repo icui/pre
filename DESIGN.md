@@ -101,17 +101,21 @@ Nothing else lives in the sidebar: no section pages, no toolbars inside it.
 | --- | --- |
 | **Click** | Opens the entry in the main area as a view, at its remembered location. |
 | **Drag into the main area** | Drop zones on the target view: **center** replaces that view; **top**, **left**, **right** or **bottom** splits it on that side. The location is remembered for the entry, and the next click opens it there. |
-| **Swipe right** (two fingers) | Opens the entry as a **popup** over the main area, with a smooth transform animation from the entry into the popup. |
-| **Swipe left** (two fingers) | **Closes** the entry with a sliding animation. Its view closes, and the entry leaves the sidebar. A persistent entry becomes hidden; a non-persistent entry is dismissed. An entry with live work asks for confirmation first (see below). |
+| **Swipe right on a sidebar entry** | If the entry is only in the sidebar, its row transforms into a popup. Right swipe is disabled on the row of an open view. |
+| **Swipe right on the popup title bar or blank area** | The popup expands smoothly into its pane, using the same placement as the Expand button and ⌘Return. |
+| **Swipe left on a view title bar** | That view becomes a popup. Expanding it restores its place in the split if the layout still permits. |
+| **Swipe left on the popup title bar or blank area** | The popup minimizes into its sidebar row. Its entry stays available there with its edits and ongoing work. |
+| **Swipe left on a sidebar entry** | **Closes** the entry with a sliding animation. Its view closes, and the entry leaves the sidebar. A persistent entry becomes hidden; a non-persistent entry is dismissed. An entry with live work asks for confirmation first (see below). |
 
+- **Gesture targets.** The starting point determines the action. While a popup is open, “blank area” means anywhere in the window outside the popup, including another pane, an occupied sidebar row, or the empty sidebar slot. The popup body keeps its content gestures.
 - **First open.** Each entry type has a default location for its first open (for example, files next to the sidebar). The defaults per type are set when each type is built, in its PLAN.md step.
 - **Location memory.** After that, each entry remembers where in the main area it was last placed, and a click reopens it there. Memory is per workspace and stored in `.pre/`.
-- **Confirm before closing live work.** A left swipe asks first on anything running or unsaved (an unsaved file, a running terminal or build). An idle terminal closes without asking.
+- **Confirm before closing live work.** Closing from the sidebar asks first on anything running or unsaved (an unsaved file, a running terminal or build). An idle terminal closes without asking.
 - **Row appearance during a swipe.** The sidebar and popup transition share one layout for the icon, title, detail and badge. The native list owns selection and keyboard navigation. The highlight fades with swipe progress, starting with the focus colors visible on the source row.
-- **One place at a time.** An entry is either a view in the main area or a popup, never both. While it is a popup, its row is hidden and its slot stays empty. A right swipe on an entry already open as a view shows where it is instead: the transform starts, resists, and springs back, and the existing view flashes.
-- **Undo a left swipe.** A right swipe right after a left swipe (pointer unmoved, or on blank sidebar area) undoes it. ⌘Z does the same. Until then the closed entry's row stays in place, so the undo swipe can't land on a neighbor.
+- **One place at a time.** An entry is either a view in the main area or a popup, never both. While it is a popup, its row is hidden and its slot stays empty.
+- **Undo a sidebar close.** With no popup open, a right swipe immediately after closing a sidebar entry (pointer unmoved, or on blank sidebar area) undoes it. ⌘Z does the same. Until then the closed entry's row stays in place, so the undo swipe can't land on a neighbor.
 - **Closed by swipe means "not now".** A view closed by a left swipe is not added to recently closed views. Closing a view any other way is.
-- **Equivalents.** Every gesture has a context-menu, keyboard and menu equivalent (Open, Open as Popup, Close or Hide), per the design goals. Drag has a menu equivalent for "split to the left/right/top/bottom of the focused view".
+- **Equivalents.** Every gesture has a context-menu, keyboard and menu equivalent (Open, Open as Popup, Expand to View, Minimize to Sidebar, Close or Hide), per the design goals. Drag has a menu equivalent for "split to the left/right/top/bottom of the focused view".
 
 ### 3. Persistent smart entries
 
@@ -162,8 +166,8 @@ Rules:
 Everything that can be looked at: code editor, diff, chat, terminal, file explorer, Changes, and future content types.
 
 - **Views and splits.** Views tile the main area. Dragging an entry onto a view's drop zones replaces or splits it (see Smart entry interactions).
-- **Popups** float over the main area and leave the views behind them untouched.
-- **Proposed.** Each view has a small header naming the entry and its state, and keeps its own Back and Forward history for the two-finger swipe inside the view.
+- **Popups** share a container with the tiled views and float one layer above them. The same card moves between its popup frame and pane frame.
+- **Proposed.** Each view has a small header naming the entry and its state, and keeps its own Back and Forward history for the two-finger swipe inside the view body.
 
 ### Terminal lifetime
 
@@ -189,7 +193,7 @@ Rules:
 
 ## Interaction
 
-- Two-finger swipes on a smart entry open it as a popup (right) or close it (left); a right swipe straight after a left swipe undoes it. Inside a view, they navigate back and forward. Motion follows the fingers and can be cancelled midway.
+- Two-finger swipes on sidebar entries, title bars and the popup backdrop follow the rules in §2. Swipes inside a view body navigate back and forward. Motion follows the fingers and can be cancelled midway.
 - Gestures respect the system's settings and Reduce Motion.
 - Every gesture also has a mouse, keyboard and menu equivalent.
 - Shortcuts follow Mac and Xcode conventions.
@@ -257,15 +261,14 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 6. **Worktrees.** Whether opening one switches this window or opens another, where an agent's isolated result lives and how it comes back (see Review of version 1), and what happens to uncommitted edits.
 7. **Unified input popover and Just type.** How the popover sheet lays out deterministic matches alongside the Just type intent preview, how confirmation works, and how it picks a target chat.
 8. **Menu bar.** Which menu holds the persistent entries and how hidden ones are marked.
-9. **Popups.** Whether a popup can be pinned into the layout, and how it is dismissed.
-10. **Narrow windows.** How splits give way in a half-width or tiled window, and whether remembered locations fall back when space runs out.
-11. **Terminal archive** details; default autonomy and built-in profiles; parallel-agent isolation; terminal scope (PLAN.md step 13).
+9. **Narrow windows.** How splits give way in a half-width or tiled window, and whether remembered locations fall back when space runs out.
+10. **Terminal archive** details; default autonomy and built-in profiles; parallel-agent isolation; terminal scope (PLAN.md step 13).
 
 ## Review of version 1
 
 The design is simpler than both earlier drafts. One concept (the smart entry) covers everything in the sidebar, and one input box at the bottom handles both instant deterministic lookup and AFM3-interpreted intent ("Just type") inside its popover sheet. That draws a clean line around the model: it never decides where anything opens, deterministic results never wait on it, and nothing it proposes runs without the user's confirmation.
 
-- **Left swipe is safe by design.** Live work asks first, and a right swipe undoes it without risk of hitting a neighbor.
+- **Closing from the sidebar.** Live work asks first, and a right swipe undoes it without risk of hitting a neighbor.
 - **Remembered location by drag is learnable.** It replaces the old modifier-click open modes, which were invisible. Show the drop-zone preview while dragging, and show where a click will open on hover or in the context menu.
 - **Swipe right versus click.** Two ways to open (view and popup) are easy to explain. Make sure a mouse user gets the popup through the context menu or a modifier.
 - **One input, two layers.** Merging Just type into the unified input box's popover sheet removes the choice between two places to type. Deterministic matches appear immediately while AFM3 intent preview resolves in the same popover behind a confirmation.

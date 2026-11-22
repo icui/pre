@@ -23,8 +23,8 @@ Keep this block current; the log below is append-only history.
 - **Product direction** — AI-assisted planning, project management and review share priority. Carry the agreed goal from plan to run, then use review evidence to update project progress. Exercise the mid-task walkthrough in PLAN.md at the first layout prototype.
 - **Open** — The open questions in `DESIGN.md` (AFM3 size, now answered: the system picks the variant, see AFM3; status bar and toolbar, default first-open location per entry type, close confirmation options and undo window, persistent entry order, workspace switching, unified input popover layout and Just type confirmation UI, menu bar placement (Go menu with ⌘1… proposed in step 1b), popups, narrow windows, terminal archive, autonomy, parallel agents, terminal scope). Claude Code's skill discovery via the `.claude/skills` symlink is confirmed (2026-11-21).
 - **Priorities** — Workspaces (saved layouts) dropped on 2026-11-21: not useful enough. Worktrees replace them as PLAN step 17, low priority, scope to be agreed. Carried forward from Workspaces: split proportions are kept only for the session; saving them in `.pre/main-area.json` has no step yet.
-- **Next** — Try the shared popup container on `refactor/shared-popup-container` in `build/Pre.app`. Swipe a scrolled file out of a resized split and click Expand. Check that the text stays readable in flight and the landing feels continuous at normal speed.
-- **Queued after the branch trial** — Step 2e: swipe-left close and undo, which completes step 2. Today a left swipe on a sidebar row only slides it and springs back (`SwipeController.finish`, "Closing (left swipe) comes with step 2"). Put the state in `EditorCore` with tests: a committed left swipe closes the entry's view (or its popup), hides persistent entries from the sidebar (still in the Go menu), removes non-persistent ones, asks save/discard/cancel for an unsaved file (reuse `requestCloseView`'s prompt), and is undone by a right swipe straight after (pointer unmoved, or on blank sidebar area) or ⌘Z, restoring the layout exactly as `MainAreaState.expandPopup` does. Add a context-menu Close equivalent. It works when, with `/tmp/prefolders/Alpha` showing Tokens.swift | Lexer.swift, `swift scripts/swipe.swift 76 165 -120 0 12` on the clean Lexer row closes its pane and removes the row, ⌘Z brings both back in the same place, and the same swipe on a dirty file shows the prompt first.
+- **Popup gesture routing** — Implemented on `refactor/shared-popup-container`. Sidebar-only entries open with a right swipe. The popup header and any point outside it expand right and minimize left. A pane header moves left into a popup. Confirm physical trackpad feel.
+- **Next** — Step 2e: swipe-left close and undo, which completes step 2. Today a left swipe on a sidebar row only slides it and springs back (`SwipeController.finish`, "Closing (left swipe) comes with step 2"). Put the state in `EditorCore` with tests: a committed left swipe closes the entry's view (or its popup), hides persistent entries from the sidebar (still in the Go menu), removes non-persistent ones, asks save/discard/cancel for an unsaved file (reuse `requestCloseView`'s prompt), and is undone by a right swipe straight after (pointer unmoved, or on blank sidebar area) or ⌘Z, restoring the layout exactly as `MainAreaState.expandPopup` does. Add a context-menu Close equivalent. It works when, with `/tmp/prefolders/Alpha` showing Tokens.swift | Lexer.swift, `swift scripts/swipe.swift 76 165 -120 0 12` on the clean Lexer row closes its pane and removes the row, ⌘Z brings both back in the same place, and the same swipe on a dirty file shows the prompt first.
 
 ## 0 · Planning baseline
 
@@ -1243,3 +1243,29 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Note** — The branch trial retains the existing placement rules and saved layout format.
 
 **Next** — Try the branch at normal speed as described in Current state. Step 2e remains queued.
+
+## Design update · Gestures between sidebar, popup and view
+
+**Request and changes** — DESIGN.md §2 defines the swipe direction and starting surface for each transition. PLAN.md points to these rules. Sidebar close and undo remain queued.
+
+**Verification** — Read the transitions in both directions and checked the sidebar close, undo and view-body navigation rules. Ran `git diff --check`.
+
+**Needs human check** — Normal-speed motion and physical trackpad feel in the shared-container branch trial.
+
+**Note** — This is a design decision. The new gesture routing is pending implementation. Blank area means the exposed popup backdrop, including the popup’s empty sidebar slot.
+
+**Next** — Implement DESIGN.md §2 starting in SwipeController and verify the transitions listed in Current state.
+
+## Shared container · Implement popup gesture routing
+
+**Request** — Implement the sidebar, title bar and backdrop transitions. Any point in the window outside the popup counts, including another pane or sidebar entry.
+
+**Changes** — SwipeTracker.swift defines touch-down targets, SwipeController tracks direction and cancellation, and MainAreaTree interpolates the live card toward its projected split frame. MainAreaState restores prior focus when a pane swipe is cancelled. Updated DESIGN.md, the native-editor skill and regression coverage in SwipeTrackerTests and PopupPlaceTests.
+
+**Verification** — `swift build`, `scripts/test.sh` (90 passed), `scripts/build-app.sh`, and `git diff --check`. Opened the disposable two-file PreCards workspace. With `swift scripts/swipe.swift X Y DX 0 12`, right 120 at (75,134) left the open file in its pane. Left 120 at (810,72) floated it. Right 120 at (75,101), over another sidebar entry, restored its split. On the popup title (500,135), left minimized and right expanded. After minimizing, right on the sidebar row reopened the popup. Left at (280,360) over the other pane minimized the floating file. A horizontal swipe inside popup text left the popup open. With the left pane focused, a short left swipe of 28 points on the right pane title restored the exact persisted layout including focus (verified with `cmp`).
+
+**Needs human check** — Physical trackpad feel and Reduce Motion. One synthetic backdrop swipe immediately following a popup-body scroll needed repeating.
+
+**Note** — A swipe keeps the target where it began. Minimizing keeps the sidebar entry and buffer available.
+
+**Next** — Continue Step 2e in Current state, the separate sidebar close and undo action.
