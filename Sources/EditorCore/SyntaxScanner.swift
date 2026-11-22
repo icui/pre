@@ -2,13 +2,13 @@ import Foundation
 
 /// What a scanner carries from the end of one line to the start of the next: an open block
 /// comment or multi-line string, a Markdown fence, an HTML tag. `embed` (1 + index into
-/// `SyntaxLanguage.all`) and the `inner` fields hold the state of a language nested inside
+/// `SyntaxRegistry.languages`) and the `inner` fields hold the state of a language nested inside
 /// (a fenced code block, a `<script>` element).
 struct ScanState: Hashable, Sendable {
     var mode: UInt8 = 0
     var rule: UInt8 = 0
     var depth: UInt16 = 0
-    var embed: UInt8 = 0
+    var embed: UInt16 = 0
     var innerMode: UInt8 = 0
     var innerRule: UInt8 = 0
     var innerDepth: UInt16 = 0
@@ -21,7 +21,7 @@ struct ScanState: Hashable, Sendable {
 
 typealias Chars = UnsafeBufferPointer<UInt16>
 /// A token as buffer offsets: kind, start, end.
-typealias Emit = (SyntaxLanguage.Kind, Int, Int) -> Void
+typealias Emit = (SyntaxKind, Int, Int) -> Void
 
 enum Grammar: Sendable {
     case code(CodeRules)
@@ -30,11 +30,11 @@ enum Grammar: Sendable {
     case diff
 
     /// Scans `b[lo..<hi]`, one line without its terminator, starting in `state`.
-    func scan(_ b: Chars, _ lo: Int, _ hi: Int, _ state: ScanState, _ emit: Emit?, embedding: Bool = true) -> ScanState {
+    func scan(_ b: Chars, _ lo: Int, _ hi: Int, _ state: ScanState, _ emit: Emit?, registry: SyntaxRegistry?) -> ScanState {
         switch self {
         case let .code(rules): rules.scan(b, lo, hi, state, emit)
-        case .markup: Markup.scan(b, lo, hi, state, emit, embedding: embedding)
-        case .markdown: Markdown.scan(b, lo, hi, state, emit, embedding: embedding)
+        case .markup: Markup.scan(b, lo, hi, state, emit, registry: registry)
+        case .markdown: Markdown.scan(b, lo, hi, state, emit, registry: registry)
         case .diff: Diff.scan(b, lo, hi, emit)
         }
     }
@@ -42,7 +42,7 @@ enum Grammar: Sendable {
 
 // MARK: - Characters
 
-struct ASCIISet: Sendable {
+struct ASCIISet: Sendable, Equatable {
     private var low: UInt64 = 0
     private var high: UInt64 = 0
 
@@ -113,7 +113,7 @@ extension String {
 
 // MARK: - Code
 
-struct BlockRule: Sendable {
+struct BlockRule: Sendable, Equatable {
     let open: [UInt16]
     let close: [UInt16]
     var nests = false
@@ -121,7 +121,7 @@ struct BlockRule: Sendable {
     var lineStart = false
 }
 
-struct StringRule: Sendable {
+struct StringRule: Sendable, Equatable {
     let open: [UInt16]
     /// Empty: the string runs to the end of the line (Zig's `\\`).
     let close: [UInt16]
@@ -136,21 +136,20 @@ struct StringRule: Sendable {
 
 /// Rules for the common lexical shape of programming and configuration languages: comments,
 /// strings, numbers, words, and a few switches for language families.
-struct CodeRules: Sendable {
+struct CodeRules: Sendable, Equatable {
     var lineComments: [[UInt16]] = []
     /// `#` starts a comment only at the start of a line or after a space (shell, YAML).
     var commentAfterSpace = false
     var blocks: [BlockRule] = []
     var strings: [StringRule] = []
-    var keywords: Set<String> = []
-    /// Built-in types, functions and constants.
-    var types: Set<String> = []
+    /// Word → kind (keywords, constants, built-ins); lowercase keys when `caseInsensitive`.
+    var words: [String: SyntaxKind] = [:]
     var caseInsensitive = false
     /// A word starting with a capital and containing a lowercase letter is a type (`String`,
     /// not `MAX_SIZE`).
     var capitalizedTypes = false
-    /// Characters that make the following word an attribute (`@objc`, `#if`, `$HOME`, `:atom`).
-    var prefixes = ASCIISet()
+    /// ASCII characters that give the following word a kind (`@objc`, `#if`, `$HOME`, `:atom`).
+    var prefixes = [SyntaxKind?](repeating: nil, count: 128)
     /// Extra characters inside words (`-` in CSS, `?` in Ruby) and at their start (`$` in JS).
     var wordChars = ASCIISet()
     var wordStarts = ASCIISet()
@@ -162,16 +161,25 @@ struct CodeRules: Sendable {
     var sections = false
 
     private var starters = ASCIISet()
+    private var hasNonASCIIStarter = false
 
     mutating func prepare() {
         strings.sort { $0.open.count > $1.open.count }
-        for pattern in lineComments { starters.insert(pattern[0]) }
-        for rule in blocks { starters.insert(rule.open[0]) }
-        for rule in strings { starters.insert(rule.open[0]) }
+        for pattern in lineComments { insertStarter(pattern[0]) }
+        for rule in blocks { insertStarter(rule.open[0]) }
+        for rule in strings { insertStarter(rule.open[0]) }
         if caseInsensitive {
-            keywords = Set(keywords.map { $0.lowercased() })
-            types = Set(types.map { $0.lowercased() })
+            var folded: [String: SyntaxKind] = [:]
+            for key in words.keys.sorted() {
+                let lower = key.lowercased()
+                if folded[lower] == nil { folded[lower] = words[key] }
+            }
+            words = folded
         }
+    }
+
+    private mutating func insertStarter(_ c: UInt16) {
+        if c < 128 { starters.insert(c) } else { hasNonASCIIStarter = true }
     }
 
     @inline(__always) private func isWordStart(_ c: UInt16) -> Bool { isLetter(c) || wordStarts.contains(c) }
@@ -202,7 +210,7 @@ struct CodeRules: Sendable {
             first = false
             let prev: UInt16 = i > lo ? b[i - 1] : 10
 
-            if starters.contains(c) {
+            if starters.contains(c) || (hasNonASCIIStarter && c >= 128) {
                 for (n, rule) in blocks.enumerated() where (!rule.lineStart || atStart) && matches(b, i, hi, rule.open) {
                     let (end, depth) = scanBlock(rule, b, i + rule.open.count, hi, depth: 1)
                     emit?(.comment, i, end)
@@ -240,7 +248,7 @@ struct CodeRules: Sendable {
                 var j = i + 1
                 while j < hi, b[j] != 93 { j += 1 }
                 j = min(hi, j + 1)
-                emit?(.attribute, i, j)
+                emit?(.section, i, j)
                 i = j
                 continue
             }
@@ -249,11 +257,11 @@ struct CodeRules: Sendable {
                 i += 1
                 continue
             }
-            if prefixes.contains(c), i + 1 < hi, isWordStart(b[i + 1]),
+            if c < 128, let prefixKind = prefixes[Int(c)], i + 1 < hi, isWordStart(b[i + 1]),
                c == 92 || !(i > lo && (isInWord(prev) || prev == c)) {
                 var j = i + 2
                 while j < hi, isInWord(b[j]) { j += 1 }
-                emit?(.attribute, i, j)
+                emit?(prefixKind, i, j)
                 i = j
                 continue
             }
@@ -266,8 +274,7 @@ struct CodeRules: Sendable {
             if isWordStart(c) {
                 var j = i + 1
                 while j < hi, isInWord(b[j]) { j += 1 }
-                if let emit, let kind = classify(b, i, j, hi, atStart: atStart) {
-                    let end = kind == .attribute ? j + 1 : j
+                if let emit, let (kind, end) = classify(b, i, j, hi, atStart: atStart) {
                     emit(kind, i, end)
                     i = end
                     continue
@@ -280,19 +287,18 @@ struct CodeRules: Sendable {
         return ScanState()
     }
 
-    private func classify(_ b: Chars, _ i: Int, _ j: Int, _ hi: Int, atStart: Bool) -> SyntaxLanguage.Kind? {
+    private func classify(_ b: Chars, _ i: Int, _ j: Int, _ hi: Int, atStart: Bool) -> (SyntaxKind, Int)? {
         if keys && atStart {
             var k = j
             while k < hi, isBlank(b[k]) { k += 1 }
-            if k < hi, b[k] == 61 || (b[k] == 58 && !(k + 1 < hi && b[k + 1] == 58)) { return .type }
+            if k < hi, b[k] == 61 || (b[k] == 58 && !(k + 1 < hi && b[k + 1] == 58)) { return (.key, j) }
         }
         let text = word(b, i, j)
         let key = caseInsensitive ? text.lowercased() : text
-        if keywords.contains(key) { return .keyword }
-        if types.contains(key) { return .type }
-        if bangMacros, j < hi, b[j] == 33, !(j + 1 < hi && b[j + 1] == 61) { return .attribute }
+        if let kind = words[key] { return (kind, j) }
+        if bangMacros, j < hi, b[j] == 33, !(j + 1 < hi && b[j + 1] == 61) { return (.macro, j + 1) }
         if capitalizedTypes, b[i] >= 65, b[i] <= 90, (i + 1..<j).contains(where: { b[$0] >= 97 && b[$0] <= 122 }) {
-            return .type
+            return (.type, j)
         }
         return nil
     }
@@ -342,7 +348,7 @@ enum Markup {
     private static let cdataOpen = "<![CDATA[".units, cdataClose = "]]>".units
     private static let scriptEnd = "</script".units, styleEnd = "</style".units
 
-    static func scan(_ b: Chars, _ lo: Int, _ hi: Int, _ state: ScanState, _ emit: Emit?, embedding: Bool) -> ScanState {
+    static func scan(_ b: Chars, _ lo: Int, _ hi: Int, _ state: ScanState, _ emit: Emit?, registry: SyntaxRegistry?) -> ScanState {
         var st = state
         var i = lo
         while i < hi {
@@ -361,15 +367,15 @@ enum Markup {
                 if isBlank(c) { i += 1; continue }
                 if c == 62 || (c == 47 || c == 63) && i + 1 < hi && b[i + 1] == 62 {
                     let end = c == 62 ? i + 1 : i + 2
-                    emit?(.keyword, i, end)
+                    emit?(.markupTag, i, end)
                     i = end
                     let raw = st.rule
                     st = ScanState()
                     if raw != 0 && c == 62 {
                         st.mode = 6
                         st.rule = raw
-                        if embedding, let index = SyntaxLanguage.all.firstIndex(where: { $0.id == (raw == 1 ? "javascript" : "css") }) {
-                            st.embed = UInt8(index + 1)
+                        if let index = registry?.index(named: raw == 1 ? "javascript" : "css"), index + 1 <= Int(UInt16.max) {
+                            st.embed = UInt16(index + 1)
                         }
                     }
                 } else if c == 34 || c == 39 {
@@ -382,7 +388,7 @@ enum Markup {
                 } else if isLetter(c) || c == 64 || c == 58 || c == 35 {
                     var j = i + 1
                     while j < hi, isWordChar(b[j]) || b[j] == 45 || b[j] == 58 || b[j] == 46 { j += 1 }
-                    emit?(.attribute, i, j)
+                    emit?(.markupAttribute, i, j)
                     i = j
                 } else {
                     i += 1
@@ -397,8 +403,8 @@ enum Markup {
                 let close = st.rule == 1 ? scriptEnd : styleEnd
                 var j = i
                 while j < hi, !matchesFolded(b, j, hi, close) { j += 1 }
-                if st.embed > 0 {
-                    st.inner = SyntaxLanguage.all[Int(st.embed) - 1].grammar.scan(b, i, j, st.inner, emit, embedding: false)
+                if st.embed > 0, let registry, Int(st.embed) - 1 < registry.languages.count {
+                    st.inner = registry.languages[Int(st.embed) - 1].grammar.scan(b, i, j, st.inner, emit, registry: nil)
                 }
                 if j >= hi { return st }
                 st = ScanState()
@@ -413,7 +419,7 @@ enum Markup {
                     if j < hi, isLetter(b[j]) {
                         let nameStart = j
                         while j < hi, isWordChar(b[j]) || b[j] == 45 || b[j] == 58 || b[j] == 46 { j += 1 }
-                        emit?(.keyword, i, j)
+                        emit?(.markupTag, i, j)
                         st = ScanState(mode: 3)
                         if b[i + 1] != 47 {
                             let name = word(b, nameStart, j).lowercased()
@@ -425,7 +431,7 @@ enum Markup {
                 } else if c == 38, i + 1 < hi, isLetter(b[i + 1]) || b[i + 1] == 35 {
                     var j = i + 1
                     while j < hi, j - i < 32, isWordChar(b[j]) || b[j] == 35 { j += 1 }
-                    if j < hi, b[j] == 59 { emit?(.attribute, i, j + 1); i = j + 1; continue }
+                    if j < hi, b[j] == 59 { emit?(.markupEntity, i, j + 1); i = j + 1; continue }
                 }
                 i += 1
             }
@@ -450,7 +456,7 @@ enum Markup {
 enum Markdown {
     private static let commentClose = "-->".units
 
-    static func scan(_ b: Chars, _ lo: Int, _ hi: Int, _ state: ScanState, _ emit: Emit?, embedding: Bool) -> ScanState {
+    static func scan(_ b: Chars, _ lo: Int, _ hi: Int, _ state: ScanState, _ emit: Emit?, registry: SyntaxRegistry?) -> ScanState {
         var st = state
         var start = lo
         var indent = 0
@@ -463,13 +469,13 @@ enum Markdown {
             var k = j
             while k < hi, isBlank(b[k]) { k += 1 }
             if indent < 4, j - start >= Int(st.depth), k == hi {
-                emit?(.attribute, start, j)
+                emit?(.markupMarker, start, j)
                 return ScanState()
             }
-            if st.embed > 0 {
-                st.inner = SyntaxLanguage.all[Int(st.embed) - 1].grammar.scan(b, lo, hi, st.inner, emit, embedding: false)
+            if st.embed > 0, let registry, Int(st.embed) - 1 < registry.languages.count {
+                st.inner = registry.languages[Int(st.embed) - 1].grammar.scan(b, lo, hi, st.inner, emit, registry: nil)
             } else {
-                emit?(.string, lo, hi)
+                emit?(.markupCode, lo, hi)
             }
             return st
         }
@@ -488,41 +494,43 @@ enum Markdown {
             var j = start
             while j < hi, b[j] == c { j += 1 }
             if j - start >= 3, c == 126 || !(j..<hi).contains(where: { b[$0] == 96 }) {
-                emit?(.attribute, start, hi)
+                emit?(.markupMarker, start, hi)
                 var fenced = ScanState(mode: 1, rule: c == 96 ? 0 : 1, depth: UInt16(j - start))
                 while j < hi, isBlank(b[j]) { j += 1 }
                 var k = j
                 while k < hi, !isBlank(b[k]), b[k] != 123 { k += 1 }
-                if embedding, k > j, let index = embedIndex(word(b, j, k)) { fenced.embed = UInt8(index + 1) }
+                if k > j, let index = registry?.index(named: word(b, j, k)), index + 1 <= Int(UInt16.max) {
+                    fenced.embed = UInt16(index + 1)
+                }
                 return fenced
             }
         }
         if c == 35 {
             var j = start
             while j < hi, b[j] == 35 { j += 1 }
-            if j - start <= 6, j == hi || isBlank(b[j]) { emit?(.keyword, start, hi); return ScanState() }
+            if j - start <= 6, j == hi || isBlank(b[j]) { emit?(.markupHeading, start, hi); return ScanState() }
         }
         if c == 45 || c == 42 || c == 95 || c == 61 {
             if (start..<hi).allSatisfy({ b[$0] == c || isBlank(b[$0]) }),
                (start..<hi).count(where: { b[$0] == c }) >= (c == 61 ? 1 : 3) {
-                emit?(.attribute, start, hi)
+                emit?(.markupMarker, start, hi)
                 return ScanState()
             }
         }
         var i = start
         while i < hi, b[i] == 62 { // block quotes, possibly nested
-            emit?(.attribute, i, i + 1)
+            emit?(.markupMarker, i, i + 1)
             i += 1
             while i < hi, isBlank(b[i]) { i += 1 }
         }
         if i < hi, b[i] == 45 || b[i] == 42 || b[i] == 43, i + 1 < hi, isBlank(b[i + 1]) {
-            emit?(.attribute, i, i + 1)
+            emit?(.markupMarker, i, i + 1)
             i += 2
         } else {
             var j = i
             while j < hi, j - i < 9, isDigit(b[j]) { j += 1 }
             if j > i, j + 1 < hi, b[j] == 46 || b[j] == 41, isBlank(b[j + 1]) {
-                emit?(.attribute, i, j + 1)
+                emit?(.markupMarker, i, j + 1)
                 i = j + 2
             }
         }
@@ -545,14 +553,14 @@ enum Markdown {
                     guard b[k] == 96 else { k += 1; continue }
                     var m = k
                     while m < hi, b[m] == 96 { m += 1 }
-                    if m - k == run { emit?(.string, i, m); next = m; break }
+                    if m - k == run { emit?(.markupCode, i, m); next = m; break }
                     k = m
                 }
                 i = next
                 continue
             }
             if c == 93, i + 1 < hi, b[i + 1] == 40, let close = (i + 2..<hi).first(where: { b[$0] == 41 }) {
-                emit?(.type, i + 1, close + 1)
+                emit?(.markupLink, i + 1, close + 1)
                 i = close + 1
                 continue
             }
@@ -568,7 +576,7 @@ enum Markdown {
                 }
                 if matchesFolded(b, i + 1, hi, "http".units) || matchesFolded(b, i + 1, hi, "mailto:".units),
                    let close = (i + 1..<hi).first(where: { b[$0] == 62 || isBlank(b[$0]) }), b[close] == 62 {
-                    emit?(.type, i, close + 1)
+                    emit?(.markupLink, i, close + 1)
                     i = close + 1
                     continue
                 }
@@ -576,11 +584,6 @@ enum Markdown {
             i += 1
         }
         return ScanState()
-    }
-
-    private static func embedIndex(_ info: String) -> Int? {
-        guard let language = SyntaxLanguage.named(info) else { return nil }
-        return SyntaxLanguage.all.firstIndex(of: language)
     }
 }
 
@@ -590,10 +593,10 @@ enum Diff {
     static func scan(_ b: Chars, _ lo: Int, _ hi: Int, _ emit: Emit?) -> ScanState {
         guard lo < hi, let emit else { return ScanState() }
         switch b[lo] {
-        case 43: emit(matches(b, lo, hi, "+++".units) ? .keyword : .inserted, lo, hi)
-        case 45: emit(matches(b, lo, hi, "---".units) ? .keyword : .deleted, lo, hi)
-        case 64 where matches(b, lo, hi, "@@".units): emit(.attribute, lo, hi)
-        case 100 where matches(b, lo, hi, "diff ".units): emit(.keyword, lo, hi)
+        case 43: emit(matches(b, lo, hi, "+++".units) ? .diffHeader : .diffInserted, lo, hi)
+        case 45: emit(matches(b, lo, hi, "---".units) ? .diffHeader : .diffDeleted, lo, hi)
+        case 64 where matches(b, lo, hi, "@@".units): emit(.diffRange, lo, hi)
+        case 100 where matches(b, lo, hi, "diff ".units): emit(.diffHeader, lo, hi)
         case 105 where matches(b, lo, hi, "index ".units): emit(.comment, lo, hi)
         default: break
         }

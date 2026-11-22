@@ -4,9 +4,9 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 4b (highlighting for about 50 popular languages), done 2026-11-22 and not committed. Steps 1–4 are committed (step 4 as `58de6a5`); open human checks are listed below.
-- **Next** — Begin PLAN.md step 5 from DESIGN.md §5 and the existing title-bar input. Implement the first deterministic file match so typing a filename and choosing the result opens that file in the signed app.
-- **Open planning gap** — Custom language definitions are deferred (human's decision, 2026-11-22). The rules are already data (`CodeRules`), so a later step needs only a file format, a loader and the acceptance check in the step 4 extensibility review.
+- **Last verified step** — Step 4c (extensible highlighting foundation: 24 `SyntaxKind`s with fallback, JSON `LanguageDefinition` with `extends`, `SyntaxRegistry`), done 2026-11-22 and not committed. Steps 1–4b are committed (step 4b as `3243ae8`); open human checks are listed below.
+- **Next** — Begin PLAN.md step 5 (Process runner) using `.agents/skills/process-runner/SKILL.md`: capture the user's login-shell environment once (with a user-editable `PATH` override in Settings) and add a shared runner in `EditorCore` for argument arrays, workspace directory, environment, incremental stdout/stderr, exit status and process-group cancellation. It works when `scripts/test.sh` cancels a fixture with a child process in a folder with spaces and `build/Pre.app` launched from Finder resolves `git`, `gh`, `claude` and `codex` versions.
+- **Custom languages and themes** — The token vocabulary (`SyntaxKind`), JSON format (`LanguageDefinition`) and `SyntaxRegistry` are in place (step 4c); loading user files and `SyntaxTheme` with live switching is scheduled as PLAN.md step 5b (after step 5).
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
 - **Toolchain** — macOS 27.2.1, Command Line Tools only, Swift 6.4.2, macOS SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here; see the native-editor skill. AFM3 findings live in the interface-intelligence skill.
@@ -183,3 +183,44 @@ Older entries are in `docs/archive/HANDOFF.md`.
 - Known gaps: heredocs, regex literals, interpolation, Rust `#[...]`, Markdown emphasis, PHP inside HTML, embedding deeper than one level. The language doesn't change when a `#!` line is typed into an open file without an extension; reopen it.
 
 **Next** — Begin PLAN.md step 5 as in Current state.
+
+## Process · Docs, skills and capture script cleanup (2026-11-22)
+
+**Request** — Review the trimmed markdown files and skills for issues, then clean them all up.
+
+**Changed**
+- `.agents/skills/native-editor/SKILL.md`: added the `.fill` SF Symbol rule for view-capable entry kinds and updated the `text-saving-disk.md` reference blurb to include highlighting.
+- `.agents/skills/native-editor/references/`: added `PreKeepDotPreOutOfGit` to `windows-and-explorer.md` (and `.agents/skills/source-control/SKILL.md`); updated `text-saving-disk.md` heading for step 4; resolved contradictions and stale notes in `driving-and-capture.md` (capture crop docs, 32 pt held swipe) and `toolchain-and-titlebar.md` (sidebar divider); consolidated and tightened `sidebar-swipes-popups.md` (10.5 KB → 7.9 KB) and moved the active 140 ms gray popup-row highlight rule there from `docs/archive/DESIGN-history.md` (`## Superseded`).
+- `scripts/capture-window.sh`: switched cropped captures from screen-coordinate `screencapture -R` to window-targeted `screencapture -o -x -l` plus CoreGraphics cropping, so occluded windows still capture Pre and float point regions work.
+- `PLAN.md` and `DESIGN.md`: replaced remaining bare `swift test` mentions with `scripts/test.sh` and updated Non-goals to "after step 17".
+- `HANDOFF.md`: restored Current state **Next** to step 5 (Process runner), which the step 4b edit had reverted to the pre-reorder step 5.
+
+**Verification** — Ran `scripts/capture-window.sh` on `build/Pre.app` (`-PreSidebarFixture minimal`) uncropped (`2200×1772`), integer crop `0,0,260,200` (`520×400`), and float crop `12.5,40.5,200.5,120.5` (`401×241`); both crops had `0` differing pixels against the corresponding slice of the uncropped capture. Audited active docs/skills for remaining `swift test` references (only the "not bare `swift test`" warnings in `AGENTS.md` and `toolchain-and-titlebar.md`). No app code changed.
+
+**Needs human check** — None.
+
+**Next** — Begin PLAN.md step 5 (Process runner) as in Current state.
+
+## Step 4c · Extensible highlighting foundation (token kinds, JSON format, registry) · 2026-11-22
+
+**Request** — Implement items 1–3 of the highlighting/theming extensibility refinement (finer `SyntaxKind`s with fallback, JSON `LanguageDefinition` used by built-ins with `extends` and readable errors, and `SyntaxRegistry` replacing static constants) and add a `PLAN.md` step for loading user languages and themes (4–6) after step 5.
+
+**Changed**
+- `Sources/EditorCore/SyntaxKind.swift`: 24 dotted token kinds (`comment`, `string`, `number`, `keyword`, `constant`, `type`, `builtin`, `attribute`, `macro`, `variable`, `symbol`, `key`, `section`, `markup.tag`, `markup.attribute`, `markup.entity`, `markup.heading`, `markup.code`, `markup.link`, `markup.marker`, `diff.header`, `diff.range`, `diff.inserted`, `diff.deleted`) with `fallback`, `root` and `resolve(in:)`. All 24 map cleanly to the 8 root kinds so existing colors are unchanged.
+- `Sources/EditorCore/LanguageDefinition.swift`: Codable JSON format (`id`, `name`, `extends`, `extensions`, `fileNames`, `aliases`, `interpreters`, `lineComments`, `blockComments`, `strings`, `words`, `prefixes`, `wordCharacters`, `wordStartCharacters`, `options`) with `merged(onto:inheritMatching:)` (reassigned words override their prior kind) and `compile()` returning `LanguageDefinition.Problem` instead of crashing (validating empty patterns, unknown kinds, prefix ASCII/length, escape length and the `< 256` rule limit).
+- `Sources/EditorCore/SyntaxLanguage.swift`: `SyntaxLanguage` wraps its resolved `LanguageDefinition`; `SyntaxRegistry` (`SyntaxRegistry.builtIn` plus `init(adding:)`) replaces static lookup tables, resolves `extends` in dependency order (reporting cycles and failed bases cleanly), gives user languages precedence in detection, normalizes leading dots on extensions and case-folded IDs in `named(_:)`, and exposes skipped-definition `problems`.
+- `Sources/EditorCore/SyntaxScanner.swift`, `SyntaxHighlighter.swift`, `SyntaxCatalog.swift`: scanners emit all 24 specific kinds; `SyntaxHighlighter` holds its `SyntaxRegistry` and feeds it into `Markup` (`<script>`/`<style>`) and `Markdown` fences (`ScanState.embed` widened to `UInt16` with bounds checks); fixed `classify` returning `(SyntaxKind, Int)?` so `words` of kind `.macro` never advance past word end; added non-ASCII comment/string starter support; converted all 49 built-ins in `SyntaxCatalog` to `LanguageDefinition` values (fixing `on` staying `.keyword` in SQL/C#/Dart/GraphQL and removing `module`/`require` overlap in TypeScript).
+- `Sources/Pre/FileBuffer.swift`: `FileBuffer` holds `syntaxRegistry` (default `.builtIn`), passes it to `SyntaxLayoutManager` / `SyntaxHighlighter(language:registry:)`, and colors via `SyntaxKind.root` so appearance is unchanged.
+- `Tests/EditorCoreTests/SyntaxLanguageTests.swift`: updated assertions for specific kinds and added tests for `SyntaxKind` fallback/Codable/resolution, all 49 built-ins surviving JSON round-trip with identical tokens and zero duplicate-word collisions, `extends` (including the proposal's JSON example and out-of-order chained `extends`), user overrides feeding HTML `<script>` and Markdown fences, and all 12 invalid-definition error cases.
+- `PLAN.md` and `.agents/skills/native-editor/references/text-saving-disk.md`: added step `5b. Custom languages and themes` right after step 5, updated step 4 Done summary, and updated highlighting notes.
+
+**Verification**
+- `swift build`: succeeded cleanly with zero warnings in `EditorCore` and `FileBuffer.swift`.
+- `scripts/test.sh`: 155 tests in 17 suites passed in 0.51 s (2 MB Swift scan in 0.27 s debug).
+- `scripts/build-app.sh`: built and signed `build/Pre.app` (`Pre Local Signing`). Opened `/tmp/PreExtDemo/sample.md` (Markdown heading, inline code, link, and embedded Swift fence with `@MainActor`, `let`, `String?`, `nil`, `// note`, `42`): cropped capture confirmed purple (`# Heading`, `let`, `nil`), red (`` `code` ``), teal (`(https://example.com)`, `String`), orange (```` ```swift ````, `@MainActor`), gray (`// note`) and blue (`42`).
+
+**Needs human check** — None beyond the carried-forward color judgment check.
+
+**Note** — Not committed (commit only when asked). Step `5b` was added rather than renumbering steps 6–17 so existing cross-references in `PLAN.md`, `DESIGN.md` and skills remain intact.
+
+**Next** — Begin PLAN.md step 5 (Process runner) as in Current state.

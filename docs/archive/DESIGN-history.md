@@ -12,8 +12,6 @@ Passages moved out of DESIGN.md on 2026-11-22 because they record how the design
 
 - **Proposed: model size.** Either the 3B or the 20B variant. The 3B runs on more Macs and responds faster; the 20B should judge intent better. Confirm the macOS release, the API and the eligible Macs for each before step 1, and record the deployment target in PLAN.md Foundation.
 
-- **Row appearance during a swipe.** The sidebar and popup transition share one layout for the icon, title, detail and badge. The native list owns selection and keyboard navigation. The active popup’s sidebar row fades quickly to the system’s gray selection color and stays gray regardless of keyboard focus. Expanding or minimizing restores the native focus-dependent highlight.
-
 Open question, answered: **Model facts and size.** 3B or 20B; which macOS release and Macs ship AFM3; API, context size and latency. This sets the deployment target.
 
 ## Review of version 1 (2026-11-21)

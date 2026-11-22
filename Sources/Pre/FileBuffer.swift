@@ -39,6 +39,8 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     var dirtyChanged: ((FileBuffer) -> Void)?
     /// Escape in the text view: the window closes an open popup or takes the keys back.
     var escape: (() -> Void)?
+    /// Language lookup and embedded-language registry for this buffer.
+    var syntaxRegistry: SyntaxRegistry = .builtIn
 
     init(url: URL) {
         self.url = url
@@ -187,7 +189,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     func moved(to url: URL) {
         self.url = url
         if let manager = storage.layoutManagers.first as? SyntaxLayoutManager {
-            manager.language = language
+            manager.setLanguage(language, registry: syntaxRegistry)
             manager.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: storage.length))
         }
     }
@@ -201,14 +203,14 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     /// From the file name, or a `#!` line for scripts without an extension.
     private var language: SyntaxLanguage? {
         let head = storage.mutableString.substring(to: min(storage.length, 256))
-        return SyntaxLanguage.forFile(named: url.lastPathComponent, firstLine: String(head.prefix { !$0.isNewline }))
+        return syntaxRegistry.forFile(named: url.lastPathComponent, firstLine: String(head.prefix { !$0.isNewline }))
     }
 
     private func makeScrollView() -> NSScrollView {
         // TextKit 1 on purpose: predictable performance on large files and plain attribute
         // handling for syntax highlighting later. `NSTextView(frame:)` would pick TextKit 2.
         let layoutManager = SyntaxLayoutManager()
-        layoutManager.language = language
+        layoutManager.setLanguage(language, registry: syntaxRegistry)
         storage.addLayoutManager(layoutManager)
         let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude,
                                                      height: CGFloat.greatestFiniteMagnitude))
@@ -253,16 +255,16 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
 /// current colors; an edit forgets everything after it, because an opened comment or string
 /// can recolor the rest of the file.
 private final class SyntaxLayoutManager: NSLayoutManager {
-    var language: SyntaxLanguage? {
-        didSet {
-            highlighter = language.map(SyntaxHighlighter.init)
-            if let textStorage { removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: 0, length: textStorage.length)) }
-            colored = IndexSet()
-        }
-    }
     private var highlighter: SyntaxHighlighter?
     private var colored = IndexSet()
 
+    func setLanguage(_ language: SyntaxLanguage?, registry: SyntaxRegistry) {
+        highlighter = language.map { SyntaxHighlighter(language: $0, registry: registry) }
+        if let textStorage { removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: 0, length: textStorage.length)) }
+        colored = IndexSet()
+    }
+
+    @MainActor
     func edited(at location: Int) {
         guard let highlighter else { return }
         highlighter.edited(at: location)
@@ -287,18 +289,20 @@ private final class SyntaxLayoutManager: NSLayoutManager {
     }
 }
 
-private extension SyntaxLanguage.Kind {
+private extension SyntaxKind {
     /// Dynamic system colors, so a light/dark switch recolors without rescanning.
+    /// Specific kinds inherit their root's color until themes are added.
     var color: NSColor {
-        switch self {
+        switch root {
         case .comment: .secondaryLabelColor
         case .string: .systemRed
         case .keyword: .systemPurple
         case .number: .systemBlue
         case .type: .systemTeal
         case .attribute: .systemOrange
-        case .inserted: .systemGreen
-        case .deleted: .systemRed
+        case .diffInserted: .systemGreen
+        case .diffDeleted: .systemRed
+        default: .textColor
         }
     }
 }
@@ -471,4 +475,3 @@ struct FileErrorView: View {
                                systemImage: "exclamationmark.triangle", description: Text(message))
     }
 }
-

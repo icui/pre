@@ -6,14 +6,17 @@ import Foundation
 /// requested range instead of in full.
 public final class SyntaxHighlighter {
     public let language: SyntaxLanguage
+    /// Where embedded languages (Markdown fences, `<script>`) come from.
+    public let registry: SyntaxRegistry
     public static let checkpointSpacing = 16_384
     /// Lines longer than this are colored only near the requested range.
     public static let longLine = 20_000
 
     private var checkpoints: [(offset: Int, state: ScanState)] = [(0, ScanState())]
 
-    public init(language: SyntaxLanguage) {
+    public init(language: SyntaxLanguage, registry: SyntaxRegistry = .builtIn) {
         self.language = language
+        self.registry = registry
     }
 
     public var checkpointCount: Int { checkpoints.count }
@@ -38,11 +41,12 @@ public final class SyntaxHighlighter {
         let low = target.location, high = NSMaxRange(target)
         withCharacters(text, NSRange(location: lines.location, length: high - lines.location)) { b in
             let base = lines.location
+            let emit: Emit = { kind, start, end in
+                let from = max(base + start, low), to = min(base + end, high)
+                if to > from { tokens.append(SyntaxToken(kind: kind, range: NSRange(location: from, length: to - from))) }
+            }
             forEachLine(b) { lo, hi, _ in
-                state = language.grammar.scan(b, lo, hi, state) { kind, start, end in
-                    let from = max(base + start, low), to = min(base + end, high)
-                    if to > from { tokens.append(SyntaxToken(kind: kind, range: NSRange(location: from, length: to - from))) }
-                }
+                state = language.grammar.scan(b, lo, hi, state, emit, registry: registry)
             }
         }
         return (target, tokens)
@@ -62,7 +66,7 @@ public final class SyntaxHighlighter {
             let base = position
             withCharacters(text, NSRange(location: base, length: chunkEnd - base)) { b in
                 forEachLine(b) { lo, hi, next in
-                    state = language.grammar.scan(b, lo, hi, state, nil)
+                    state = language.grammar.scan(b, lo, hi, state, nil, registry: registry)
                     let lineStart = base + next
                     if lineStart <= offset, lineStart >= checkpoints[checkpoints.count - 1].offset + Self.checkpointSpacing {
                         checkpoints.append((lineStart, state))

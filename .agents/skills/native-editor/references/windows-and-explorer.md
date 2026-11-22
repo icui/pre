@@ -7,3 +7,4 @@
 - In new windows (every one after the first), `navigationSplitViewColumnWidth(min:ideal:max:)` alone gave the sidebar 144 pt. Adding `.frame(minWidth: 200, idealWidth: 240)` raises that to 200 pt, the minimum, not the ideal.
 - An `NSViewRepresentable` that reports its window from `viewDidMoveToWindow` must ignore `nil`. When SwiftUI rebuilds the tree (a title or `navigationDocument` change), the old view detaches after the new one attaches, and a `nil` report then wins. Keep the receiver's window reference weak instead.
 - Boolean user defaults set by launch argument (`-Key NO`) arrive as strings: `object(forKey:) as? Bool` is nil, but `bool(forKey:)` parses them. For on-by-default flags, use `object(forKey:) == nil || bool(forKey:)`.
+- `.pre/` is hidden in the explorer and writes `.pre/.gitignore` (`*`) unless the `PreKeepDotPreOutOfGit` user default (`PreFolder.keepOutOfGitKey`) is false (on by default; its Settings switch is not built yet).

@@ -1,4 +1,4 @@
-# Text view, saving, close prompts and disk sync (steps 2a, 2c, 3)
+# Text view, saving, close prompts, disk sync and highlighting (steps 2a, 2c, 3, 4)
 
 - SwiftUI's default Edit menu has no Find items, so `NSTextView.usesFindBar` alone leaves ⌘F dead. Add a `CommandGroup` (`FindCommands`) that sends `performTextFinderAction(_:)` with an `NSMenuItem` tagged with the `NSTextFinder.Action` down the responder chain.
 - A hand-built TextKit 1 `NSTextView` draws black text in dark mode unless `textColor` is set to `NSColor.textColor`.
@@ -17,8 +17,8 @@
 
 ## Highlighting
 
-- `EditorCore`: `SyntaxLanguage` (catalog in `SyntaxCatalog.swift`, detection by file name, extension, then `#!` interpreter), scanners in `SyntaxScanner.swift` (`CodeRules` for programming and config languages, plus `Markup`, `Markdown` and `Diff`), and `SyntaxHighlighter`, which keeps scanner state at line starts every 16K characters and drops the ones after an edit. A new language is usually one `code(...)` entry with keywords and switches; add a line to `languageDetection` or `languageFamilyDetails` in `SyntaxLanguageTests`.
-- App: `SyntaxLayoutManager` (in `FileBuffer.swift`) colors the lines being drawn with temporary attributes and remembers colored characters in an `IndexSet`; an edit forgets everything after it and redraws the visible rect, because an opened comment or string changes the lines below.
-- Nesting: `ScanState.embed` (1 + index into `SyntaxLanguage.all`) runs another language inside Markdown fences and HTML `<script>`/`<style>`, one level deep.
+- `EditorCore`: `SyntaxKind` (24 dotted kinds with `fallback`, `root` and `resolve(in:)`), `LanguageDefinition` (JSON-codable format with `extends`, `merged(onto:inheritMatching:)` and `compile()` returning `LanguageDefinition.Problem` instead of trapping), `SyntaxRegistry` (built-ins from `SyntaxCatalog` plus user definitions, dependency-ordered `extends`, detection by file name, extension then `#!` interpreter, and fence/alias lookup), scanners in `SyntaxScanner.swift` (`CodeRules` for programming and config languages, plus `Markup`, `Markdown` and `Diff`), and `SyntaxHighlighter`, which holds its `SyntaxLanguage` and `SyntaxRegistry`, keeps scanner state at line starts every 16K characters and drops the ones after an edit. A new built-in is usually one `code(...)` entry; every built-in is round-trip tested through JSON in `SyntaxLanguageTests`.
+- App: `SyntaxLayoutManager` (in `FileBuffer.swift`) colors the lines being drawn with temporary attributes (currently resolved via `SyntaxKind.root` to dynamic system colors) and remembers colored characters in an `IndexSet`; an edit forgets everything after it and redraws the visible rect, because an opened comment or string changes the lines below.
+- Nesting: `ScanState.embed` (1 + index into `SyntaxRegistry.languages`, `UInt16`) runs another language from the highlighter's `SyntaxRegistry` inside Markdown fences and HTML `<script>`/`<style>`, one level deep.
 - Measured in the release bundle on a 50,000-line Swift file: after an edit at the top invalidated every checkpoint, jumping to the end rescanned 2.15 MB in 14 ms; a highlight after typing takes under 0.2 ms.
-- Limits: no heredocs, regex literals, string interpolation, Rust `#[...]` attributes, Markdown emphasis or PHP embedded in HTML. Lines over 20,000 characters are colored only about 2,000 characters around what is drawn.
+- Limits: at most 255 block-comment rules and 255 string rules per language (`UInt8` rule index, checked by `LanguageDefinition.compile()`); no heredocs, regex literals, string interpolation, Rust `#[...]` attributes, Markdown emphasis or PHP embedded in HTML. Lines over 20,000 characters are colored only about 2,000 characters around what is drawn.

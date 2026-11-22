@@ -185,7 +185,7 @@ Rules:
 - **Same action, same result.** Clicks, drags and swipes never involve the model. Ranking changes with new context, never from model randomness (greedy decoding, cached decisions).
 - **Confirm before acting.** The intent preview shows its interpretation ("Run in terminal", "Send to Fix parser") inside the input box's popover sheet and does nothing until the user confirms. A prefix (`$`, `/`) can force the intent.
 - **Bounded context.** The model gets a compact, structured summary of workspace state, never whole files.
-- **Testable.** Decisions sit behind a protocol in `EditorCore`, with the Foundation Models implementation, the curated algorithm and a fixture model that replays recorded outputs. `swift test` covers the algorithm and the fixtures. Live model quality is checked by hand against a short scenario list.
+- **Testable.** Decisions sit behind a protocol in `EditorCore`, with the Foundation Models implementation, the curated algorithm and a fixture model that replays recorded outputs. `scripts/test.sh` covers the algorithm and the fixtures. Live model quality is checked by hand against a short scenario list.
 
 ## Interaction
 

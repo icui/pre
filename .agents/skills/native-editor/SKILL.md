@@ -5,7 +5,7 @@ description: Use when implementing workspace windows, the smart-entry sidebar an
 
 Follow the native behavior checklist in PLAN.md and the layout in DESIGN.md (one sidebar of smart entries plus the main area; no tabs; status bar and toolbar deferred). Prefer the system control over a custom one: `NSOpenPanel`, source-list sidebar, `NSTextFinder`, the `Settings` scene, `NSDocument`-style edited state and close prompts. Route menu actions through the focused window and active buffer via the responder chain or focused scene values. Verify Command-S, Command-Z and Find with focus in the editor and with another window active.
 
-Placement rules (default first-open location, remembered location, drop zones, one place at a time) live in `EditorCore` (`MainAreaLayout`, `MainAreaState`, `SplitGeometry`) with tests; the app only renders them. Every new entry kind needs a default location, a context-menu equivalent for each gesture, and a menu bar route if it is persistent. Main-area state for the main folder is `.pre/main-area.json`; change its `version` when the format changes incompatibly.
+Placement rules (default first-open location, remembered location, drop zones, one place at a time) live in `EditorCore` (`MainAreaLayout`, `MainAreaState`, `SplitGeometry`) with tests; the app only renders them. Every new entry kind needs a default location, an SF Symbol with a `.fill` variant if it can open in a view (open views render `.symbolVariant(.fill)`), a context-menu equivalent for each gesture, and a menu bar route if it is persistent. Main-area state for the main folder is `.pre/main-area.json`; change its `version` when the format changes incompatibly.
 
 Just type: a printable keystroke (no ⌘ or ⌃) that no focused view handled focuses the unified input box and is delivered to its field editor as the original event, so dead keys and input-method composition survive. Handle it as the last responder, not a key monitor, so the editor, terminal and views with single-key shortcuts keep their keys; read-only text views must pass typed characters on instead of beeping. Esc returns focus as with ⌘K. See DESIGN.md §5 and PLAN.md step 17.
 
@@ -36,6 +36,6 @@ Read only the file for the area you are changing.
 - `references/sidebar-swipes-popups.md`: swipe gestures, popups and their animation, sidebar selection, separator and swipe-close.
 - `references/windows-and-explorer.md`: windows per folder, restoration, menu routing, the explorer list.
 - `references/splits-and-drag.md`: pane cards, drag and drop, shared AppKit views, cursors.
-- `references/text-saving-disk.md`: the text view, Find, saving, undo, close prompts, encodings and the folder watcher.
+- `references/text-saving-disk.md`: the text view, Find, saving, undo, close prompts, encodings, the folder watcher and highlighting.
 
 Add new findings to the matching reference file, not to this one.
