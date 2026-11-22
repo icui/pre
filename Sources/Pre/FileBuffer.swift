@@ -109,8 +109,9 @@ private extension NSTextStorage {
 
 /// Shows a buffer's text view. SwiftUI only hosts it; the buffer owns the AppKit objects.
 /// The buffer's scroll view has one owner at a time: the container that is in a window claims
-/// it. SwiftUI may build a representable's view more than once (inside split views it did),
-/// and a container that never reaches a window must not keep the scroll view.
+/// it. The same file can show in a pane and a popup at once (until one place at a time, step
+/// 2d), and SwiftUI may build a representable more than once; a container that never reaches
+/// a window must not keep the scroll view.
 struct TextEditorView: NSViewRepresentable {
     let buffer: FileBuffer
 

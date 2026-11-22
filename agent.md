@@ -2,7 +2,7 @@
 
 Read PLAN.md for product intent and the Current state block at the top of HANDOFF.md for decisions, commands and the next instruction. Read older HANDOFF entries only when you need their history. The human's current instruction defines the scope. If asked to continue, pick up Next in Current state. If priorities change, record the change and carry unfinished work forward.
 
-Use the matching .agents/skills directory when working on the editor, the process runner, agent sessions, source control, or tasks. Codex and Claude sessions should follow these same project instructions. When you learn something durable about a tool or API (a flag that works, a parser quirk, an OS limitation), fold it into the relevant skill rather than leaving it only in HANDOFF.md.
+Use the matching .agents/skills directory when working on the editor, the process runner, agent sessions, source control, tasks, or the on-device model and unified input box. Codex and Claude sessions should follow these same project instructions. When you learn something durable about a tool or API (a flag that works, a parser quirk, an OS limitation), fold it into the relevant skill rather than leaving it only in HANDOFF.md.
 
 ## Build and test
 

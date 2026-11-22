@@ -89,6 +89,8 @@ struct SidebarEntryRow: View {
     private var progress: Double { swipe.swipingID == entry.id ? swipe.progress : 0 }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Increased while the List draws this row's selection with the accent fill.
+    @Environment(\.backgroundProminence) private var prominence
 
     private var rowOpacity: Double {
         // Hidden for as long as its popup exists, open or not: the entry has left the sidebar
@@ -120,7 +122,15 @@ struct SidebarEntryRow: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 swipe.rowFrames[entry.id] = frame
             }
-            .onDisappear { swipe.rowFrames[entry.id] = nil }
+            // What the row draws now; a popup copies it, since the List drops the selection
+            // (and with it the prominence) once the popup takes the row's place.
+            .onChange(of: prominence == .increased, initial: true) { _, emphasized in
+                if emphasized { swipe.emphasizedRow = entry.id } else if swipe.emphasizedRow == entry.id { swipe.emphasizedRow = nil }
+            }
+            .onDisappear {
+                swipe.rowFrames[entry.id] = nil
+                if swipe.emphasizedRow == entry.id { swipe.emphasizedRow = nil }
+            }
             .contentShape(Rectangle())
             .overlay {
                 EntryDragPointer(entry: entry, open: { window.open(entry) }, beginDrag: swipe.beginRowDrag)

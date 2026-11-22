@@ -104,7 +104,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     @discardableResult
     public mutating func open(_ entry: SmartEntry, at location: MainAreaLayout.Location) -> MainAreaLayout.ViewID {
         if let existing = layout.view(containing: entry.id) {
-            if existing == location.targetView || layout.entry(in: location.targetView) == nil {
+            if existing == location.view || layout.entry(in: location.view) == nil {
                 layout.focus(existing)
                 return existing
             }
@@ -143,10 +143,6 @@ public struct MainAreaState: Equatable, Sendable, Codable {
             }
         }
     }
-}
-
-extension MainAreaLayout.Location {
-    var targetView: MainAreaLayout.ViewID { view }
 }
 
 /// The main folder's `.pre/main-area.json`: the layout (with view IDs), the location memory

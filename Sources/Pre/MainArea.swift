@@ -1,8 +1,8 @@
 import EditorCore
 import SwiftUI
 
-/// The main area. Views, splits and popups arrive in step 2; for now it shows the opened entry:
-/// Home, or a folder's file explorer.
+/// One entry's content inside a pane or popup card: Home, a folder's file explorer, a file's
+/// editor, or a placeholder for kinds not built yet. With no entry, the empty main area.
 struct MainArea: View {
     let entry: SmartEntry?
     @ObservedObject var model: WorkspaceWindowModel

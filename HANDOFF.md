@@ -8,9 +8,10 @@ Keep this block current; the log below is append-only history.
 - **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Title bar** — Folder and Home windows share the continuous workspace background. The dark card fill uses a 4.5% white blend.
-- **Popup swipe** — The native sidebar List and the popup animation share SmartEntryRow for icon, title, detail and badge layout. The native List owns selection and keyboard navigation. The popup uses the source selection’s emphasis during the highlight fade.
+- **Popup swipe** — The native sidebar List and the popup animation share SmartEntryRow for icon, title, detail and badge layout. The native List owns selection and keyboard navigation. The popup copies the source selection’s emphasis, reported by the row from `backgroundProminence`, during the highlight fade.
 - **Pane appearance** — Home, editors and popups use adaptive neutral surfaces on the system under-page background, with subtle pane shadows. Split and close animations use the 200 ms spring.
 - **Split rewrite** — All panes now share the popup card. A flat rendering surface animates stable view IDs into their split-tree rectangles. Nested close focuses its sibling. Verified in the signed app and with 72 tests.
+- **Skills** — Aligned with DESIGN.md version 1 and step 2 on 2026-11-21; AFM3 findings now live in `.agents/skills/interface-intelligence`.
 - **Toolchain** — macOS 27.2.1, Command Line Tools only (no Xcode, by decision), Swift 6.4.2, macOS SDK 27.2. Installed: git (`/usr/bin`), gh 2.103.3 (`/opt/homebrew/bin`), claude 2.1.329 and codex-cli 0.171.0 (`~/.local/bin`).
 - **Build** — `swift build`, `scripts/test.sh` (not bare `swift test`), `scripts/build-app.sh` (signs `build/Pre.app` with "Pre Local Signing"; `codesign -dvv` shows `Authority=Pre Local Signing`), `scripts/install.sh`. See agent.md for fixture launch, folder opening and screenshot commands. Deployment target stays macOS 26 (`LSMinimumSystemVersion` 26.0); see AFM3.
 - **AFM3** — Checked against the 27.2 SDK and on this Mac. `SystemLanguageModel.default` (macOS 26+) is the only entry point. The size isn't chosen by the app: `variant` (macOS 27+, read-only) reports `.core3` ("AFM 3 Core") or `.coreAdvanced3` ("AFM 3 Core Advanced"), and this Mac reports Core Advanced, available, with an 8192-token `contextSize` and tool calling and guided generation but not `reasoning`. On macOS 26, `contextSize` is 4096. Plan: keep macOS 26 and gate variant-dependent behavior with `#available(macOS 27, *)`. `PrivateCloudComputeLanguageModel` (macOS 27+) also exists, but it is off-device and out of scope.
@@ -19,7 +20,7 @@ Keep this block current; the log below is append-only history.
 - **Decisions** — SwiftUI app with an AppKit text view; deployment target macOS 26 unless an API needs 27 (`FoundationModels` `SystemLanguageModel` is available on macOS 26.0+, with newer capabilities on 27.0+); unsandboxed, self-signed for local builds; user-defined tasks only, no bundled toolchains; terminal pane planned (step 14), scope to be discussed.
 - **Design** — `DESIGN.md` version 1 is decided (2026-11-21) and `PLAN.md` (16 steps) is aligned with it. One sidebar plus the main area; status bar and top toolbar deferred. The sidebar holds only rounded-rectangle smart entries (Finder macOS 27 style) and a unified input box at the bottom. Anything that opens in the main area is a smart entry. Click opens as a view at the remembered location; drag into the main area replaces (center) or splits (top/left/right/bottom) and is remembered; swipe right opens a popup (transform animation); swipe left closes (slide), hides persistent entries and skips recently closed. Persistent entries: Projects, Changes, Workspaces, active chats, terminal sessions, running builds, all also in the menu bar and restorable from the input box. Non-persistent entries (recently closed, recently edited/changed files, past chats, commits) are ordered by a curated algorithm with an optional AFM3 boost. The unified input box opens an anchored popover sheet with two layers: instant deterministic matches (search, create, run commands with no model) and Just type (AFM3, 3B or 20B, intent preview in the popover sheet, acting only after user confirmation, and omitted when the model is unavailable). Each entry type has a default first-open location. A left swipe asks for confirmation on live work (unsaved file, running terminal or build) but closes an idle terminal directly; a right swipe straight after (pointer unmoved, or on blank sidebar area) undoes it, as does ⌘Z. Persistent entries sit at the top in a stable order; a divider between them and non-persistent entries is negotiable. A workspace saves only the main-area layout.
 - **Product direction** — AI-assisted planning, project management and review share priority. Carry the agreed goal from plan to run, then use review evidence to update project progress. Exercise the mid-task walkthrough in PLAN.md at the first layout prototype.
-- **Open** — The open questions in `DESIGN.md` (AFM3 size, now answered: the system picks the variant, see AFM3; status bar and toolbar, default first-open location per entry type, close confirmation options and undo window, persistent entry order, workspace switching, unified input popover layout and Just type confirmation UI, menu bar placement (Go menu with ⌘1… proposed in step 1b), popups, narrow windows, terminal archive, autonomy, parallel agents, terminal scope). Claude Code's skill discovery via the `.claude/skills` symlink is unconfirmed.
+- **Open** — The open questions in `DESIGN.md` (AFM3 size, now answered: the system picks the variant, see AFM3; status bar and toolbar, default first-open location per entry type, close confirmation options and undo window, persistent entry order, workspace switching, unified input popover layout and Just type confirmation UI, menu bar placement (Go menu with ⌘1… proposed in step 1b), popups, narrow windows, terminal archive, autonomy, parallel agents, terminal scope). Claude Code's skill discovery via the `.claude/skills` symlink is confirmed (2026-11-21).
 - **Next** — Step 2c: saving and closing. Add ⌘S save (UTF-8 for now), the edited dot in the close button and an unsaved badge on the file's sidebar row, and save/discard/cancel when closing a view (View › Close View), the window or the app with unsaved buffers. Start from `Sources/Pre/FileBuffer.swift` and `WorkspaceWindowModel`. It works when typing in `/tmp/prefolders/Alpha/Sources/Parser/Lexer.swift` shows the dot and the badge, ⌘S writes the file (check with `cat`) and clears both, and quitting with an unsaved buffer asks first; `scripts/test.sh` covers the dirty-state logic in `EditorCore`. After 2c: popups showing real content plus one place at a time (2d), swipe-left close and undo (2e), then Workspaces save/restore (2f).
 
 ## 0 · Planning baseline
@@ -1004,5 +1005,46 @@ Verification (bundled app, `/tmp/prefolders/Alpha`, Tokens.swift given a few lin
 **Needs human check** — VoiceOver and nondefault sidebar sizes.
 
 **Note** — Both worktrees remain available. The shared row layout is now the baseline on main.
+
+**Next** — Continue step 2c from FileBuffer.swift and WorkspaceWindowModel using the save and close acceptance check in Current state.
+
+## Skills · Aligned with design version 1 and step 2 progress
+
+**Request** — Check whether the skills need updating after the design and progress changes.
+
+**Changed**
+- `native-editor` — The description covers the smart-entry sidebar, the unified input box, splits and popups instead of tabs. It points to DESIGN.md and records where placement rules live (`MainAreaLayout`, `MainAreaState`, `SplitGeometry`), what each new entry kind needs, and the `.pre/main-area.json` version. The stale note that `scripts/swipe.swift` never reaches the app now says that later 2b follow-ups drove swipes with it, and how to recover when the debug log stays empty. It also documents the `end` release form, marks the `HSplitView` note as historical, and adds the shared `EntryCard`/`EntryDragPointer` finding.
+- `agent-sessions` — Chats are smart entries, not a panel. The skill maps events to badges and separates running from reviewed. It covers one writing run per workspace, review against the pre-run snapshot, a plain-language permission summary before Send, the main folder as working directory, and reference folders passed only through the provider's extra-directory option.
+- `process-runner` — Processes belong to the window, run state feeds the badges, and closing live work asks first (an idle terminal closes without asking).
+- `build-tasks` — Tasks come only from the main folder's `.pre/tasks.json` and launch from the unified input box and the menus instead of a picker. The skill adds the Edit Tasks and example-file commands, running-build entries, the Exited state, how variables treat reference folders, and links that open as smart entries.
+- `source-control` — Git belongs to the main folder only. The skill adds the `Changes` entry, badges and commit entries, keeps Git Changes separate from run review, and says Pre never commits or pushes for an agent or the model.
+- New `interface-intelligence` skill — Holds the AFM3 framework findings, which until now were only in this file, plus the model rules from DESIGN.md for step 5. `agent.md` lists it.
+
+**Verification** — Documentation only. Claude Code listed the new and updated skill descriptions mid-session, which confirms discovery through the `.claude/skills` symlink. Checked the skill claims against the code (`EntryCard` in `PopupLayer.swift`, `EntryDragPointer` in `SmartEntrySidebar.swift`, `MainAreaStore.currentVersion`, no remaining `HSplitView`, `swipe.swift`'s `end` usage). `git diff --check` passed.
+
+**Needs human check** — Whether Codex discovers the new skill from `.agents/skills`. Whether the guided-generation proposal in that skill fits the planned design.
+
+**Note** — During this session, uncommitted changes appeared under `Sources/` that this session didn't make: `MainAreaState`, `FileBuffer`, `MainArea`, `MainAreaTree`, `PopupLayer`, `SmartEntrySidebar` and `SwipeController`. They were left untouched.
+
+**Next** — See Current state.
+
+## Step 2b cleanup · Simplify after cards and self-drawn rows
+
+**Request** — Review recent changes for code the popup-style cards and self-drawn sidebar rows make unnecessary, then apply the simplifications.
+
+**Changed**
+- `SidebarEntryRow` reports whether the List draws its selection with the accent fill (`\.backgroundProminence`) as `SwipeController.emphasizedRow`. Popups copy that value. This replaces `sidebarHasFocus(at:)`, which found the window's focused view and hit-tested its scroll view.
+- `PopupMetrics.cornerRadius` (14) is now shared by `EntryCard` and the pane focus border and drop clip in `MainAreaTree`.
+- The drop highlight uses `CGRect.divided` through `MainAreaLayout.Edge.rectEdge`. `ViewLeaf.dropFill` is the single source for the highlight color.
+- The split animation is `Motion.layout`.
+- Removed `MainAreaLayout.Location.targetView`, a duplicate of `view`.
+- Updated the outdated doc comments on `MainArea` and `TextEditorView`.
+- The native-editor skill records the swipe distance and focus setup needed for held-frame checks.
+
+**Verification** — `swift build`, `scripts/test.sh` (72 passed) and `scripts/build-app.sh` succeeded. Sidebar-focused case: in `open -n build/Pre.app --args -PreSidebarFixture minimal -PreSwipeDebug YES`, ran `swift scripts/pointer.swift click 62 58`, then `swift scripts/swipe.swift 62 58 32 0 8 --no-end`. The held frame showed the accent fill fading behind a white Home icon and title. Pane-focused case: launched with `-PreSidebarFixture workspace`, opened `/tmp/prefolders/Alpha` with ⌘O and ⇧⌘G, and confirmed the Workspaces selection was grey at rest. Ran `swift scripts/pointer.swift click 850 600` inside Tokens.swift, then `swift scripts/swipe.swift 62 165 32 0 8 --no-end`. The held frame showed a grey fill, an accent icon and a label-colored title. Released each gesture with `end`. An 8-point swipe never opened the popup, and in the minimal fixture clicking a placeholder pane left the selection blue.
+
+**Needs human check** — On a physical trackpad, the start of a swipe in both focus states.
+
+**Note** — Holding a file's popup leaves its pane empty while the popup shows the text, because the buffer's scroll view has one owner at a time. Step 2d (one place at a time) addresses this. Not done from the review: one entry lookup on the model instead of `list.entry(id:)` plus `model.entry(id:)`, a row-image drag preview, and removing `SidebarSeparator` once the divider is decided.
 
 **Next** — Continue step 2c from FileBuffer.swift and WorkspaceWindowModel using the save and close acceptance check in Current state.

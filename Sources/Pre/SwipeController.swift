@@ -35,6 +35,8 @@ final class SwipeController: ObservableObject {
 
     /// Row frames in window coordinates, reported by each row.
     var rowFrames: [SmartEntry.ID: CGRect] = [:]
+    /// The row whose selection the List draws with the accent fill (the list has focus).
+    var emphasizedRow: SmartEntry.ID?
     var mainAreaFrame: CGRect = .zero
     var entryLookup: (SmartEntry.ID) -> SmartEntry? = { _ in nil }
 
@@ -89,20 +91,11 @@ final class SwipeController: ObservableObject {
         return CGPoint(x: x, y: row.midY)
     }
 
-    /// A sidebar selection has the accent fill only while its list owns keyboard focus.
-    private func sidebarHasFocus(at row: CGRect) -> Bool {
-        guard let window, window.isKeyWindow, let content = window.contentView,
-              let responder = window.firstResponder as? NSView,
-              let scroll = responder.enclosingScrollView else { return false }
-        let point = CGPoint(x: row.midX, y: content.isFlipped ? row.midY : content.bounds.height - row.midY)
-        return scroll.bounds.contains(scroll.convert(point, from: content))
-    }
-
     /// Opens `entry` as a popup, growing it out of its sidebar row.
     func presentPopup(_ entry: SmartEntry, from frame: CGRect? = nil) {
         let row = frame ?? rowFrames[entry.id]
         let source = row ?? .zero
-        popup = Popup(entry: entry, sourceFrame: source, fraction: 0, sourceSelectionIsEmphasized: sidebarHasFocus(at: source), anchor: row.map(anchor(for:)))
+        popup = Popup(entry: entry, sourceFrame: source, fraction: 0, sourceSelectionIsEmphasized: emphasizedRow == entry.id, anchor: row.map(anchor(for:)))
         if row == nil, let current = popup { popup?.sourceFrame = targetFrame(for: current) }
         // Render once at the row's frame, then animate to the popup frame.
         DispatchQueue.main.async { [self] in
@@ -298,7 +291,7 @@ final class SwipeController: ObservableObject {
     private func track(_ tracker: SwipeTracker, id: SmartEntry.ID) {
         if tracker.travelX > 0 || popup != nil {
             if popup == nil, let entry = entryLookup(id), let frame = rowFrames[id] {
-                popup = Popup(entry: entry, sourceFrame: frame, fraction: 0, sourceSelectionIsEmphasized: sidebarHasFocus(at: frame), isTracking: true, anchor: anchor(for: frame))
+                popup = Popup(entry: entry, sourceFrame: frame, fraction: 0, sourceSelectionIsEmphasized: emphasizedRow == id, isTracking: true, anchor: anchor(for: frame))
             }
             popup?.fraction = tracker.transformFraction
         }
@@ -379,6 +372,8 @@ enum Motion {
 
     static var duration: Double { 0.42 * scale }
     static var spring: Animation { .spring(duration: duration, bounce: 0.12) }
+    /// Split layout changes: quicker and without bounce, so panes settle crisply.
+    static var layout: Animation { .spring(duration: 0.2 * scale, bounce: 0) }
 
     /// Settling after a swipe lets go: shorter, and starting at the fingers' speed so a quick
     /// swipe carries straight through instead of slowing down and restarting.

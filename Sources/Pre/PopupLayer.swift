@@ -73,7 +73,7 @@ struct EntryCard: View {
     let close: () -> Void
 
     var body: some View {
-        let radius = 6 + 8 * fraction
+        let radius = 6 + (PopupMetrics.cornerRadius - 6) * fraction
         let scale = fullSize.width > 0 ? size.width / fullSize.width : 1
         // The card's surface and content arrive early, while the row's label (drawn above the
         // card by `PopupLayer`) hands off to the header title.
@@ -148,6 +148,8 @@ enum PopupMetrics {
     static let headerHeight: CGFloat = 44
     /// The header title's leading inset; the popup opens so the title lands on the row label.
     static let titleInset: CGFloat = 12
+    /// The open card's corner radius; at the row it starts near the selection pill's.
+    static let cornerRadius: CGFloat = 14
 }
 
 extension NSColor {

@@ -26,7 +26,7 @@ struct MainAreaTree: View {
                         .contentShape(Rectangle())
                         .overlay {
                             if model.dropTarget != nil {
-                                Rectangle().fill(Color.accentColor.opacity(0.22)).allowsHitTesting(false)
+                                Rectangle().fill(ViewLeaf.dropFill).allowsHitTesting(false)
                             }
                         }
                         .onDrop(of: [.preSmartEntry], delegate: ViewDropDelegate(view: nil, size: proxy.size, model: model))
@@ -55,7 +55,7 @@ struct MainAreaTree: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             .coordinateSpace(name: "splitArea")
-            .animation(reduceMotion ? nil : .spring(duration: 0.20 * Motion.scale, bounce: 0), value: model.layout.root)
+            .animation(reduceMotion ? nil : Motion.layout, value: model.layout.root)
             .onChange(of: geometry.dividers.map(\.id)) { _, ids in
                 sizes.fractions = sizes.fractions.filter { ids.contains($0.key) }
             }
@@ -74,19 +74,21 @@ private struct ViewLeaf: View {
     let entry: SmartEntry?
     @ObservedObject var model: WorkspaceWindowModel
 
+    static let dropFill = Color.accentColor.opacity(0.22)
+
     var body: some View {
         GeometryReader { proxy in
             EntryCard(entry: entry, isPopup: false, fraction: 1, size: proxy.size, fullSize: proxy.size,
                       close: { model.closeView(view) })
                 .overlay {
                     if model.layout.focusedView == view, model.layout.leaves.count > 1 {
-                        RoundedRectangle(cornerRadius: 14)
+                        RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
                             .strokeBorder(Color.accentColor.opacity(0.65), lineWidth: 1)
                             .allowsHitTesting(false)
                     }
                 }
                 .contentShape(Rectangle())
-                .overlay { dropHighlight(size: proxy.size).clipShape(.rect(cornerRadius: 14)) }
+                .overlay { dropHighlight(size: proxy.size).clipShape(.rect(cornerRadius: PopupMetrics.cornerRadius)) }
                 .onDrop(of: [.preSmartEntry], delegate: ViewDropDelegate(view: view, size: proxy.size, model: model))
         }
         .background(FocusOnClick { model.focusView(view) })
@@ -95,20 +97,31 @@ private struct ViewLeaf: View {
     @ViewBuilder
     private func dropHighlight(size: CGSize) -> some View {
         if let target = model.dropTarget, target.view == view {
-            let half = CGSize(width: size.width / 2, height: size.height / 2)
+            let bounds = CGRect(origin: .zero, size: size)
             let rect: CGRect = switch target.zone {
-            case .replace: CGRect(origin: .zero, size: size)
-            case .split(.left): CGRect(origin: .zero, size: CGSize(width: half.width, height: size.height))
-            case .split(.right): CGRect(origin: CGPoint(x: half.width, y: 0), size: CGSize(width: half.width, height: size.height))
-            case .split(.top): CGRect(origin: .zero, size: CGSize(width: size.width, height: half.height))
-            case .split(.bottom): CGRect(origin: CGPoint(x: 0, y: half.height), size: CGSize(width: size.width, height: half.height))
+            case .replace: bounds
+            case let .split(edge):
+                // Top-left origin, so the top edge is `minYEdge`.
+                bounds.divided(atDistance: edge == .left || edge == .right ? size.width / 2 : size.height / 2,
+                               from: edge.rectEdge).slice
             }
             Rectangle()
-                .fill(Color.accentColor.opacity(0.22))
+                .fill(Self.dropFill)
                 .overlay { Rectangle().strokeBorder(Color.accentColor, lineWidth: 2) }
                 .frame(width: rect.width, height: rect.height)
                 .position(x: rect.midX, y: rect.midY)
                 .allowsHitTesting(false)
+        }
+    }
+}
+
+private extension MainAreaLayout.Edge {
+    var rectEdge: CGRectEdge {
+        switch self {
+        case .left: .minXEdge
+        case .right: .maxXEdge
+        case .top: .minYEdge
+        case .bottom: .maxYEdge
         }
     }
 }
