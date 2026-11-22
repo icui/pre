@@ -1136,3 +1136,20 @@ Verification (bundled app, `/tmp/prefolders/Alpha`, Tokens.swift given a few lin
 
 **Next** — See Current state (step 2d).
 
+## Fix · Sidebar separator missing at rest
+
+**Request** — The separator between persistent and other entries is no longer visible, but it shows while scrolling. It was still missing after two fixes.
+
+**Cause (measured)** — The overlay's visibility check hid the line. The sidebar List's frame already starts below the toolbar (`minY` 40 in the window), yet its proxy still reports the toolbar as a 40 pt top inset. The check measured from the frame's top and then required clearing the inset as well, so a line within 40 pt of the list's top was hidden. With Workspaces gone, only one folder row sits above the line (y = 37.9 pt relative). Pulling the list down moved it past 40, which is why it showed while scrolling. Logged with `-PreSwipeDebug YES`: `upper=65.25 lower=90.5 y=37.875 minY=40.0 top=40.0 visible=false`.
+
+**Changed** — `SeparatorLineOverlay` in `Sources/Pre/SmartEntrySidebar.swift` compares the line's window y against `max(frame.minY, safeAreaInsets.top)`, the toolbar's bottom counted once. Removed the two earlier guesses (`RowEdge` reports, and clearing only the reporting row's edge) at the human's request, after they confirmed the fix.
+
+**Verification** — `scripts/build-app.sh`, `scripts/test.sh` (78 passed). In `build/Pre.app` (no other copy running), opened Alpha from Home. The line showed between Alpha and Package.swift at rest (`build/screenshots/separator.png`). Added Beta with ⌥⌘O: the line moved under Beta (`separator-ref.png`). Removed Beta via the row's Remove Reference: the line stayed under Alpha (`separator-unref.png`). `.pre/references.json` is back to empty.
+
+The human confirmed the line in their own run. With the guesses removed, `scripts/test.sh` passed 78 tests and `scripts/build-app.sh` succeeded. The app wasn't relaunched, because the human's Pre was running.
+
+**Needs human check** — The line with the final build (guesses removed), at rest after opening Alpha. Scrolling the sidebar so the line passes under the toolbar: it should disappear as it reaches the toolbar's bottom edge, not 40 pt below it.
+
+**Note** — Earlier in this fix, a ⌘N meant for a second copy (`open -n`) opened an empty window in the human's running Pre. Don't drive the UI while the human's Pre is running.
+
+**Next** — See Current state (step 2d).

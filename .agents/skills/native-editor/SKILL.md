@@ -82,3 +82,5 @@ UI is checked in the app bundle from `scripts/build-app.sh`, not `swift run`, be
 - `@NSApplicationDelegateAdaptor` with `applicationShouldTerminate` and a `runModal` alert catches ⌘Q and AppleScript `quit`. The AppleScript call blocks until the alert is answered.
 - Per-buffer undo: return the buffer's own `UndoManager` from `NSTextViewDelegate.undoManager(for:)`.
 - Sheets aren't in `scripts/capture-window.sh` images. Read them with System Events (`value of static texts of sheet 1 of window "<title>"`) or a full `screencapture -x`. NSAlert on macOS 27 stacks the buttons vertically: Save, Don't Save, Cancel.
+- An overlay on the sidebar `List` gets a frame that already starts below the toolbar (`minY` 40) and still reports a 40 pt top `safeAreaInsets`. Count the toolbar once: compare window y against `max(frame.minY, safeAreaInsets.top)`. Log values with `SwipeDebug` before guessing at layout bugs.
+- Don't drive the UI while the human's Pre is running: `open build/Pre.app` brings their copy forward, and a copy started with `open -n` may show no window, so keystrokes reach their copy.

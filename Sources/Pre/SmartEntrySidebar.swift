@@ -385,7 +385,11 @@ private struct SeparatorLineOverlay: View {
             let frame = proxy.frame(in: .global)
             if let lineY = line.y {
                 let y = lineY - frame.minY
-                let visible = y > proxy.safeAreaInsets.top && y < frame.height - proxy.safeAreaInsets.bottom
+                // The list's frame already starts below the toolbar (minY 40 in the window) yet
+                // still reports the toolbar as a 40 pt top inset; counting both hid a line that sits
+                // just under the first row. The toolbar's bottom is whichever of the two is lower.
+                let toolbarBottom = max(frame.minY, proxy.safeAreaInsets.top)
+                let visible = lineY > toolbarBottom && y < frame.height - proxy.safeAreaInsets.bottom
                 Rectangle()
                     .fill(.separator)
                     .frame(height: 1 / (NSScreen.main?.backingScaleFactor ?? 2))
