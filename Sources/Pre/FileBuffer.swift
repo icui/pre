@@ -135,6 +135,13 @@ private final class EditorTextView: NSTextView {
 
     override func resetCursorRects() {}
 
+    /// Escape gives the keys back to the window instead of offering completions (NSTextView's
+    /// default). Composition is unaffected: the input method takes Escape while text is marked.
+    override func cancelOperation(_ sender: Any?) {
+        if hasMarkedText() { return super.cancelOperation(sender) }
+        window?.makeFirstResponder(nil)
+    }
+
     override func cursorUpdate(with event: NSEvent) {
         guard event.trackingArea === pointerArea else { return super.cursorUpdate(with: event) }
         updateCursor(for: event)

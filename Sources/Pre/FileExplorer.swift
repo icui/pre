@@ -46,6 +46,8 @@ struct FileExplorer: View {
         }
         .onKeyPress(.rightArrow) { moveSelection { $0.moveRight(from: $1) } }
         .onKeyPress(.leftArrow) { moveSelection { $0.moveLeft(from: $1) } }
+        // Escape gives the keys back to the window, as in an editor.
+        .onExitCommand { window.window?.makeFirstResponder(nil) }
         .overlay {
             if let failure = model.outline.failures[model.root] {
                 ContentUnavailableView("Can't Read Folder", systemImage: "exclamationmark.triangle",

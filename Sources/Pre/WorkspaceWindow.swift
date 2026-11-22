@@ -40,7 +40,31 @@ final class WorkspaceWindowModel: ObservableObject {
         didSet {
             window?.isDocumentEdited = !unsavedEntries.isEmpty
             window?.representedURL = mainFolder
+            guard window !== oldValue else { return }
+            responderObservation = window?.observe(\.firstResponder, options: [.initial, .new]) { [weak self] window, _ in
+                MainActor.assumeIsolated { self?.keyResponderChanged(in: window) }
+            }
         }
+    }
+    private var responderObservation: NSKeyValueObservation?
+    /// Where the keyboard focus is, in SwiftUI's global (top-left) coordinates: the visible
+    /// part of the first responder, or nil when the window itself has it (after Escape). A
+    /// view shows its focus ring only while this lies inside it, so the ring means "keys go here".
+    @Published private(set) var keyResponderFrame: CGRect?
+
+    private func keyResponderChanged(in window: NSWindow) {
+        var responder = window.firstResponder
+        // While a text field edits, the shared field editor is first responder; use the field.
+        if let editor = responder as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSView {
+            responder = field
+        }
+        guard let view = responder as? NSView, view !== window.contentView, let content = window.contentView else {
+            keyResponderFrame = nil
+            return
+        }
+        var rect = content.convert(view.convert(view.visibleRect, to: nil), from: nil)
+        if !content.isFlipped { rect.origin.y = content.bounds.height - rect.maxY }
+        keyResponderFrame = rect
     }
     var closeGuard: WindowCloseGuard?
 

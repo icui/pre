@@ -181,14 +181,29 @@ private struct ViewLeaf: View {
                 .overlay {
                     RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
                         .strokeBorder(Color.accentColor, lineWidth: 1)
-                        .opacity(view != nil && model.layout.focusedView == view && model.layout.leaves.count > 1 ? 0.65 : 0)
+                        .opacity(hasKeyFocus(in: proxy.frame(in: .global)) ? 0.65 : 0)
                         .allowsHitTesting(false)
                 }
                 .contentShape(Rectangle())
                 .overlay { dropHighlight(size: proxy.size) }
                 .onDrop(of: popup == nil ? [.preSmartEntry] : [], delegate: ViewDropDelegate(view: view, size: proxy.size, model: model, controller: controller))
         }
-        .background(FocusOnClick { if let view, controller.popup == nil || controller.popup?.isDismissing == true { model.focusView(view) } })
+        .background(FocusOnClick {
+            guard let view, controller.popup == nil || controller.popup?.isDismissing == true else { return false }
+            model.focusView(view)
+            return true
+        })
+    }
+
+    /// The focused view shows its ring only while it takes the keys, so the ring shows with a
+    /// single view too, and goes when Escape (or a click in the sidebar or the input box)
+    /// moves the keys elsewhere.
+    private func hasKeyFocus(in frame: CGRect) -> Bool {
+        guard let view, model.layout.focusedView == view, let key = model.keyResponderFrame else { return false }
+        // The popup floats over the views and takes the keys while it is up; its editor can
+        // sit inside the focused view's frame, which would otherwise light that view's ring.
+        if let popup = controller.popup, !popup.isDismissing { return false }
+        return frame.contains(CGPoint(x: key.midX, y: key.midY))
     }
 
     @ViewBuilder
@@ -290,7 +305,8 @@ private struct ViewDropDelegate: DropDelegate {
 /// Reports a left mouse-down inside its bounds without consuming it, so clicking in any
 /// content (including AppKit text views) focuses the view.
 private struct FocusOnClick: NSViewRepresentable {
-    let action: () -> Void
+    /// Focuses the view; false when the click belongs to something above it (the popup).
+    let action: () -> Bool
 
     func makeNSView(context: Context) -> MonitorView {
         let view = MonitorView()
@@ -301,7 +317,7 @@ private struct FocusOnClick: NSViewRepresentable {
     func updateNSView(_ view: MonitorView, context: Context) { view.action = action }
 
     final class MonitorView: NSView {
-        var action: (() -> Void)?
+        var action: (() -> Bool)?
         nonisolated(unsafe) private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -312,12 +328,36 @@ private struct FocusOnClick: NSViewRepresentable {
                 MainActor.assumeIsolated {
                     if let self, let window = self.window, event.window === window {
                         let point = self.convert(event.locationInWindow, from: nil)
-                        if self.bounds.contains(point) { self.action?() }
+                        if self.bounds.contains(point) {
+                            guard self.action?() == true else { return }
+                            // After the click is handled: if nothing inside the view took the
+                            // keys (Home, blank space), this view takes them, so the view shows
+                            // as focused and Escape works the same everywhere.
+                            DispatchQueue.main.async { [weak self] in self?.takeKeysUnlessInside() }
+                        }
                     }
                 }
                 return event
             }
         }
+
+        private func takeKeysUnlessInside() {
+            guard let window else { return }
+            var responder = window.firstResponder
+            if let editor = responder as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSView {
+                responder = field
+            }
+            if let view = responder as? NSView, view !== self, view !== window.contentView {
+                let rect = convert(view.convert(view.visibleRect, to: nil), from: nil)
+                if bounds.contains(CGPoint(x: rect.midX, y: rect.midY)) { return }
+            }
+            window.makeFirstResponder(self)
+        }
+
+        override var acceptsFirstResponder: Bool { true }
+
+        /// Escape gives the keys back to the window, so nothing in the main area takes them.
+        override func cancelOperation(_ sender: Any?) { window?.makeFirstResponder(nil) }
 
         deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
     }
