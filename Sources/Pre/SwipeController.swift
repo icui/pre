@@ -25,15 +25,9 @@ final class SwipeController: ObservableObject {
         /// one it opens centered over the main area.
         var anchor: CGPoint?
 
-        /// Set while the card grows into the view it is expanding to.
-        var expandFrame: CGRect?
-        /// 0 at the popup frame, 1 at `expandFrame`.
-        var expansion: Double = 0
-
-        var isExpanding: Bool { expandFrame != nil }
         /// Set once it starts shrinking back into its row for good.
         var isDismissing = false
-        var isPresented: Bool { fraction >= 1 && !isTracking && !isExpanding && !isDismissing }
+        var isPresented: Bool { fraction >= 1 && !isTracking && !isDismissing }
     }
 
     @Published private(set) var swipingID: SmartEntry.ID?
@@ -41,18 +35,30 @@ final class SwipeController: ObservableObject {
     @Published private(set) var progress: Double = 0
     @Published private(set) var popup: Popup?
 
-    /// Row frames in window coordinates, reported by each row.
-    var rowFrames: [SmartEntry.ID: CGRect] = [:]
+    /// Query mounted sidebar rows when a gesture needs them. A reused List cell can
+    /// change entries without triggering a geometry change.
+    let sidebarRows = NSHashTable<EntryDragPointer.PointerView>.weakObjects()
+    private var rowFrames: [SmartEntry.ID: CGRect] {
+        guard let content = window?.contentView else { return [:] }
+        var frames: [SmartEntry.ID: CGRect] = [:]
+        for row in sidebarRows.allObjects where row.window === window && !row.visibleRect.isEmpty {
+            guard let id = row.row?.entry.id else { continue }
+            var frame = row.convert(row.bounds, to: content)
+            if !content.isFlipped { frame.origin.y = content.bounds.height - frame.maxY }
+            frames[id] = frame
+        }
+        return frames
+    }
     /// The row whose selection the List draws with the accent fill (the list has focus).
     var emphasizedRow: SmartEntry.ID?
-    var mainAreaFrame: CGRect = .zero
+    @Published var mainAreaFrame: CGRect = .zero
     var entryLookup: (SmartEntry.ID) -> SmartEntry? = { _ in nil }
     /// The main area's one-place rule: a popup takes its entry out of its view. Dismissing
     /// it closes it (`false`); a swipe let go before it opened cancels it (`true`), which puts
-    /// the entry back. Expanding turns it into a view and returns that view's window frame.
+    /// the entry back. Expanding turns it into a view.
     var popupOpened: (SmartEntry) -> Void = { _ in }
     var popupDismissed: (_ cancelled: Bool) -> Void = { _ in }
-    var popupExpanded: (_ mainAreaFrame: CGRect) -> CGRect? = { _ in nil }
+    var popupExpanded: () -> Void = {}
 
     weak var window: NSWindow? {
         didSet {
@@ -124,7 +130,7 @@ final class SwipeController: ObservableObject {
     func dismissPopup(rate: Double = 0, cancelled: Bool = false) {
         // Once only: the model ending the popup calls back here, and a second plain spring
         // would restart the shrink from rest, dropping a flick's speed.
-        guard var current = popup, !current.isExpanding, !current.isDismissing else { return }
+        guard var current = popup, !current.isDismissing else { return }
         if SwipeDebug.enabled { SwipeDebug.log("dismiss rate=\(rate) cancelled=\(cancelled)") }
         if let frame = rowFrames[current.entry.id] { current.sourceFrame = frame }
         current.isTracking = false
@@ -141,19 +147,10 @@ final class SwipeController: ObservableObject {
         }
     }
 
-    /// Turns the open popup into a view: the card grows into the view's frame and fades,
-    /// revealing the view underneath, then goes away.
     func expandPopup() {
-        guard let current = popup, current.isPresented else { return }
-        let start = targetFrame(for: current)
-        // Mark it first, so the model ending the popup doesn't shrink it back to its row.
-        popup?.expandFrame = start
-        guard let frame = popupExpanded(mainAreaFrame) else { popup = nil; return }
-        popup?.expandFrame = frame
-        withAnimation(Motion.layout) { popup?.expansion = 1 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.layoutDuration) { [self] in
-            if popup?.isExpanding == true { popup = nil }
-        }
+        guard popup?.isPresented == true else { return }
+        popupExpanded()
+        popup = nil
     }
 
     // MARK: Swipe tracking

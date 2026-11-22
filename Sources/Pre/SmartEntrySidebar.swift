@@ -119,21 +119,17 @@ struct SidebarEntryRow: View {
                         .allowsHitTesting(false)
                 }
             }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                swipe.rowFrames[entry.id] = frame
-            }
             // What the row draws now; a popup copies it, since the List drops the selection
             // (and with it the prominence) once the popup takes the row's place.
             .onChange(of: prominence == .increased, initial: true) { _, emphasized in
                 if emphasized { swipe.emphasizedRow = entry.id } else if swipe.emphasizedRow == entry.id { swipe.emphasizedRow = nil }
             }
             .onDisappear {
-                swipe.rowFrames[entry.id] = nil
                 if swipe.emphasizedRow == entry.id { swipe.emphasizedRow = nil }
             }
             .contentShape(Rectangle())
             .overlay {
-                EntryDragPointer(entry: entry, open: { window.open(entry) }, beginDrag: swipe.beginRowDrag)
+                EntryDragPointer(entry: entry, open: { window.open(entry) }, beginDrag: swipe.beginRowDrag, sidebar: swipe)
             }
             .contextMenu {
                 Button("Open") { window.open(entry) }
@@ -165,7 +161,13 @@ struct EntryDragPointer: NSViewRepresentable {
     var open: () -> Void = {}
     var beginDrag: () -> Void = {}
 
-    func makeNSView(context: Context) -> PointerView { PointerView() }
+    var sidebar: SwipeController?
+
+    func makeNSView(context: Context) -> PointerView {
+        let view = PointerView()
+        sidebar?.sidebarRows.add(view)
+        return view
+    }
 
     func updateNSView(_ view: PointerView, context: Context) {
         view.row = self

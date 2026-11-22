@@ -13,55 +13,105 @@ extension UTType {
 /// changes its rectangle without recreating its AppKit host.
 struct MainAreaTree: View {
     @ObservedObject var model: WorkspaceWindowModel
+    @ObservedObject var controller: SwipeController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var sizes = DividerSizes()
 
     var body: some View {
-        GeometryReader { proxy in
-            let geometry = SplitGeometry(root: model.layout.root, size: proxy.size, fractions: sizes.fractions)
-            ZStack(alignment: .topLeading) {
-                if geometry.panes.isEmpty {
-                    MainArea(entry: nil, model: model)
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                        .contentShape(Rectangle())
-                        .overlay {
-                            if model.dropTarget != nil {
-                                Rectangle().fill(ViewLeaf.dropFill).allowsHitTesting(false)
-                            }
+        let area = controller.mainAreaFrame.insetBy(dx: 10, dy: 10)
+        let geometry = SplitGeometry(root: model.layout.root, size: area.size, fractions: sizes.fractions)
+        let popup = controller.popup
+        let cards = geometry.panes.filter { $0.entry != popup?.entry.id }.map {
+            Card(entryID: $0.entry, view: $0.id, frame: $0.frame.offsetBy(dx: area.minX, dy: area.minY))
+        } + (popup.map { [popupCard($0)] } ?? [])
+        ZStack(alignment: .topLeading) {
+            if geometry.panes.isEmpty {
+                MainArea(entry: nil, model: model)
+                    .frame(width: area.size.width, height: area.size.height)
+                    .contentShape(Rectangle())
+                    .overlay {
+                        if model.dropTarget != nil {
+                            Rectangle().fill(ViewLeaf.dropFill).allowsHitTesting(false)
                         }
-                        .onDrop(of: [.preSmartEntry], delegate: ViewDropDelegate(view: nil, size: proxy.size, model: model))
-                }
-                ForEach(geometry.panes) { pane in
-                    ViewLeaf(view: pane.id, entry: model.entry(id: pane.entry), model: model)
-                        .frame(width: pane.frame.width, height: pane.frame.height)
-                        .position(x: pane.frame.midX, y: pane.frame.midY)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity))
-                }
-                ForEach(geometry.dividers) { divider in
-                    Color.clear
-                        .frame(width: divider.frame.width, height: divider.frame.height)
-                        .contentShape(Rectangle())
-                        .pointerStyle(divider.horizontal ? .columnResize : .rowResize)
-                        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("splitArea"))
-                            .onChanged { sizes.fractions[divider.id] = divider.fraction(at: $0.location) })
-                        .accessibilityElement()
-                        .accessibilityLabel(divider.horizontal ? "Horizontal split divider" : "Vertical split divider")
-                        .accessibilityAdjustableAction { direction in
-                            let center = CGPoint(x: divider.frame.midX, y: divider.frame.midY)
-                            sizes.fractions[divider.id] = divider.fraction(at: center) + (direction == .increment ? 0.05 : -0.05)
-                        }
-                        .position(x: divider.frame.midX, y: divider.frame.midY)
-                }
+                    }
+                    .onDrop(of: [.preSmartEntry], delegate: ViewDropDelegate(view: nil, size: area.size, model: model))
+                    .position(x: area.midX, y: area.midY)
             }
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-            .coordinateSpace(name: "splitArea")
-            .animation(reduceMotion ? nil : Motion.layout, value: model.layout.root)
-            .onChange(of: geometry.dividers.map(\.id)) { _, ids in
-                sizes.fractions = sizes.fractions.filter { ids.contains($0.key) }
+            if let popup {
+                Color.black.opacity(0.12 * min(max(popup.fraction, 0), 1))
+                    .contentShape(.rect)
+                    .allowsHitTesting(popup.isPresented)
+                    .onTapGesture { controller.dismissPopup() }
+                    .zIndex(1)
+            }
+            ForEach(cards) { card in
+                let floating = card.view == nil ? popup : nil
+                ViewLeaf(view: card.view, entry: floating?.entry ?? model.entry(id: card.entryID),
+                         model: model, controller: controller, popup: floating,
+                         fraction: reduceMotion ? 1 : min(max(floating?.fraction ?? 1, 0), 1))
+                    .frame(width: card.frame.width, height: card.frame.height)
+                    .position(x: card.frame.midX, y: card.frame.midY)
+                    .opacity(reduceMotion ? min(floating?.fraction ?? 1, 1) : 1)
+                    .allowsHitTesting(floating?.isPresented ?? (popup == nil))
+                    .transition(floating != nil ? .identity : (reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity)))
+                    // Keep the focused destination above its neighbors as the popup lands.
+                    .zIndex(floating != nil ? 2 : (card.view == model.layout.focusedView ? 0.5 : 0))
+            }
+            if let popup, !reduceMotion {
+                PopupRowLabel(popup: popup, frame: popupCard(popup).frame, target: controller.targetFrame(for: popup))
+                    .zIndex(3)
+            }
+            ForEach(geometry.dividers) { divider in
+                Color.clear
+                    .frame(width: divider.frame.width, height: divider.frame.height)
+                    .contentShape(Rectangle())
+                    .pointerStyle(divider.horizontal ? .columnResize : .rowResize)
+                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("splitArea"))
+                        .onChanged { drag in
+                            let point = CGPoint(x: drag.location.x - area.minX, y: drag.location.y - area.minY)
+                            sizes.fractions[divider.id] = divider.fraction(at: point)
+                        })
+                    .accessibilityElement()
+                    .accessibilityLabel(divider.horizontal ? "Horizontal split divider" : "Vertical split divider")
+                    .accessibilityAdjustableAction { direction in
+                        let center = CGPoint(x: divider.frame.midX, y: divider.frame.midY)
+                        sizes.fractions[divider.id] = divider.fraction(at: center) + (direction == .increment ? 0.05 : -0.05)
+                    }
+                    .position(x: area.minX + divider.frame.midX, y: area.minY + divider.frame.midY)
             }
         }
-        .padding(10)
-        .background(Color(nsColor: .underPageBackgroundColor))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .coordinateSpace(name: "splitArea")
+        .animation(reduceMotion ? nil : Motion.layout, value: model.layout.root)
+        .onChange(of: model.area) {
+            if model.area.popup == nil {
+                let live = Set(geometry.dividers.map(\.id))
+                sizes.fractions = sizes.fractions.filter { live.contains($0.key) }
+            }
+        }
+    }
+
+    private struct Card: Identifiable {
+        let entryID: SmartEntry.ID
+        let view: MainAreaLayout.ViewID?
+        let frame: CGRect
+        var id: SmartEntry.ID { entryID }
+    }
+
+    private func popupCard(_ popup: SwipeController.Popup) -> Card {
+        let target = controller.targetFrame(for: popup)
+        let frame = reduceMotion ? target : interpolate(popup.sourceFrame, target, popup.fraction)
+        return Card(entryID: popup.entry.id, view: nil, frame: frame)
+    }
+
+    /// Linear between the two frames; beyond 1 it keeps growing about the target's center.
+    private func interpolate(_ a: CGRect, _ b: CGRect, _ t: Double) -> CGRect {
+        if t > 1 {
+            return b.insetBy(dx: -b.width * (t - 1) / 2, dy: -b.height * (t - 1) / 2)
+        }
+        func mix(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x + (y - x) * t }
+        return CGRect(x: mix(a.minX, b.minX), y: mix(a.minY, b.minY),
+                      width: mix(a.width, b.width), height: mix(a.height, b.height))
     }
 }
 
@@ -70,33 +120,37 @@ private final class DividerSizes: ObservableObject {
 }
 
 private struct ViewLeaf: View {
-    let view: MainAreaLayout.ViewID
+    let view: MainAreaLayout.ViewID?
     let entry: SmartEntry?
     @ObservedObject var model: WorkspaceWindowModel
+
+    let controller: SwipeController
+    let popup: SwipeController.Popup?
+    let fraction: Double
 
     static let dropFill = Color.accentColor.opacity(0.22)
 
     var body: some View {
         GeometryReader { proxy in
-            EntryCard(entry: entry, isPopup: false, fraction: 1, size: proxy.size, fullSize: proxy.size,
-                      close: { model.requestCloseView(view) })
+            EntryCard(entry: entry, isPopup: popup != nil, fraction: fraction, size: proxy.size, fullSize: popup.map { controller.targetFrame(for: $0).size } ?? proxy.size,
+                      close: { if let view { model.requestCloseView(view) } else { controller.dismissPopup() } },
+                      expand: popup == nil ? nil : { controller.expandPopup() })
                 .overlay {
-                    if model.layout.focusedView == view, model.layout.leaves.count > 1 {
-                        RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
-                            .strokeBorder(Color.accentColor.opacity(0.65), lineWidth: 1)
-                            .allowsHitTesting(false)
-                    }
+                    RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
+                        .strokeBorder(Color.accentColor, lineWidth: 1)
+                        .opacity(view != nil && model.layout.focusedView == view && model.layout.leaves.count > 1 ? 0.65 : 0)
+                        .allowsHitTesting(false)
                 }
                 .contentShape(Rectangle())
                 .overlay { dropHighlight(size: proxy.size).clipShape(.rect(cornerRadius: PopupMetrics.cornerRadius)) }
-                .onDrop(of: [.preSmartEntry], delegate: ViewDropDelegate(view: view, size: proxy.size, model: model))
+                .onDrop(of: popup == nil ? [.preSmartEntry] : [], delegate: ViewDropDelegate(view: view, size: proxy.size, model: model))
         }
-        .background(FocusOnClick { model.focusView(view) })
+        .background(FocusOnClick { if let view, controller.popup == nil { model.focusView(view) } })
     }
 
     @ViewBuilder
     private func dropHighlight(size: CGSize) -> some View {
-        if let target = model.dropTarget, target.view == view {
+        if let view, let target = model.dropTarget, target.view == view {
             let bounds = CGRect(origin: .zero, size: size)
             let rect: CGRect = switch target.zone {
             case .replace: bounds

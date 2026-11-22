@@ -1,67 +1,28 @@
 import EditorCore
 import SwiftUI
 
-/// Floats a popup over the window, opening at the pointer. The card is the entry itself: at fraction 0 it sits
-/// exactly on the sidebar row and looks like it, and as the fraction rises (under the
-/// fingers during a right swipe, or animated) it grows into the popup frame. With Reduce
-/// Motion it stays at the popup frame and crossfades instead.
-struct PopupLayer: View {
-    @ObservedObject var controller: SwipeController
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+/// Sidebar label drawn above the card during the beginning of an opening swipe.
+struct PopupRowLabel: View {
+    let popup: SwipeController.Popup
+    let frame: CGRect
+    let target: CGRect
 
     var body: some View {
-        if let popup = controller.popup {
-            let target = controller.targetFrame(for: popup)
-            let f = popup.fraction
-            let e = min(max(f, 0), 1)
-            let x = popup.expansion
-            let frame = popup.expandFrame.map { Self.interpolate(target, $0, reduceMotion ? 1 : x) }
-                ?? (reduceMotion ? target : Self.interpolate(popup.sourceFrame, target, f))
-            ZStack {
-                // The window dims as the popup takes focus; clicking outside closes it.
-                Color.black.opacity(0.12 * e * (1 - x))
-                    .contentShape(.rect)
-                    .allowsHitTesting(popup.isPresented)
-                    .onTapGesture { controller.dismissPopup() }
-                // Expanding, the card grows into its view and fades to reveal it: the view
-                // already holds the text, so the card's own content is empty by then.
-                EntryCard(entry: popup.entry, isPopup: true, fraction: reduceMotion ? 1 : e, size: frame.size,
-                          fullSize: popup.isExpanding ? frame.size : target.size,
-                          close: { controller.dismissPopup() }, expand: { controller.expandPopup() })
-                    .frame(width: frame.width, height: frame.height)
-                    .position(x: frame.midX, y: frame.midY)
-                    .opacity((reduceMotion ? e : 1) * (1 - x))
-                    .allowsHitTesting(popup.isPresented)
-                if !reduceMotion {
-                    // The sidebar row's look, so the transform starts exactly on the row. It
-                    // keeps the row's size and travels on its own path to the scaled header
-                    // title, easing out of the row so the first frames don't move it at all.
-                    let source = popup.sourceFrame
-                    let scale = target.width > 0 ? frame.width / target.width : 1
-                    let titleLeft = frame.minX + PopupMetrics.titleInset * scale
-                    let titleMidY = frame.minY + PopupMetrics.headerHeight * scale / 2
-                    let t = PopupHandoff.ramp(e, 0, 0.3)
-                    SmartEntryRow(entry: popup.entry,
-                                  selectionIsEmphasized: popup.sourceSelectionIsEmphasized)
-                        .frame(width: source.width, height: source.height)
-                        .position(x: source.midX + (titleLeft - source.minX) * t,
-                                  y: source.midY + (titleMidY - source.midY) * t)
-                        .opacity(1 - PopupHandoff.ramp(e, 0.05, 0.3))
-                        .allowsHitTesting(false)
-                }
-            }
-        }
+        let e = min(max(popup.fraction, 0), 1)
+        let source = popup.sourceFrame
+        let scale = target.width > 0 ? frame.width / target.width : 1
+        let titleLeft = frame.minX + PopupMetrics.titleInset * scale
+        let titleMidY = frame.minY + PopupMetrics.headerHeight * scale / 2
+        let t = PopupHandoff.ramp(e, 0, 0.3)
+        SmartEntryRow(entry: popup.entry,
+                      selectionIsEmphasized: popup.sourceSelectionIsEmphasized)
+            .frame(width: source.width, height: source.height)
+            .position(x: source.midX + (titleLeft - source.minX) * t,
+                      y: source.midY + (titleMidY - source.midY) * t)
+            .opacity(1 - PopupHandoff.ramp(e, 0.05, 0.3))
+            .allowsHitTesting(false)
     }
 
-    /// Linear between the two frames; beyond 1 it keeps growing about the target's center.
-    static func interpolate(_ a: CGRect, _ b: CGRect, _ t: Double) -> CGRect {
-        if t > 1 {
-            return b.insetBy(dx: -b.width * (t - 1) / 2, dy: -b.height * (t - 1) / 2)
-        }
-        func mix(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x + (y - x) * t }
-        return CGRect(x: mix(a.minX, b.minX), y: mix(a.minY, b.minY),
-                      width: mix(a.width, b.width), height: mix(a.height, b.height))
-    }
 }
 
 struct EntryCard: View {
@@ -83,7 +44,7 @@ struct EntryCard: View {
         let radius = 6 + (PopupMetrics.cornerRadius - 6) * fraction
         let scale = fullSize.width > 0 ? size.width / fullSize.width : 1
         // The card's surface and content arrive early, while the row's label (drawn above the
-        // card by `PopupLayer`) hands off to the header title.
+        // card by `PopupRowLabel`) hands off to the header title.
         let surface = PopupHandoff.ramp(fraction, 0, 0.25)
         let contentOpacity = PopupHandoff.ramp(fraction, 0.1, 0.45)
         RoundedRectangle(cornerRadius: radius)

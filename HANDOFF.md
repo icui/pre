@@ -23,7 +23,8 @@ Keep this block current; the log below is append-only history.
 - **Product direction** — AI-assisted planning, project management and review share priority. Carry the agreed goal from plan to run, then use review evidence to update project progress. Exercise the mid-task walkthrough in PLAN.md at the first layout prototype.
 - **Open** — The open questions in `DESIGN.md` (AFM3 size, now answered: the system picks the variant, see AFM3; status bar and toolbar, default first-open location per entry type, close confirmation options and undo window, persistent entry order, workspace switching, unified input popover layout and Just type confirmation UI, menu bar placement (Go menu with ⌘1… proposed in step 1b), popups, narrow windows, terminal archive, autonomy, parallel agents, terminal scope). Claude Code's skill discovery via the `.claude/skills` symlink is confirmed (2026-11-21).
 - **Priorities** — Workspaces (saved layouts) dropped on 2026-11-21: not useful enough. Worktrees replace them as PLAN step 17, low priority, scope to be agreed. Carried forward from Workspaces: split proportions are kept only for the session; saving them in `.pre/main-area.json` has no step yet.
-- **Next** — Step 2e: swipe-left close and undo, which completes step 2. Today a left swipe on a sidebar row only slides it and springs back (`SwipeController.finish`, "Closing (left swipe) comes with step 2"). Put the state in `EditorCore` with tests: a committed left swipe closes the entry's view (or its popup), hides persistent entries from the sidebar (still in the Go menu), removes non-persistent ones, asks save/discard/cancel for an unsaved file (reuse `requestCloseView`'s prompt), and is undone by a right swipe straight after (pointer unmoved, or on blank sidebar area) or ⌘Z, restoring the layout exactly as `MainAreaState.expandPopup` does. Add a context-menu Close equivalent. It works when, with `/tmp/prefolders/Alpha` showing Tokens.swift | Lexer.swift, `swift scripts/swipe.swift 76 165 -120 0 12` on the clean Lexer row closes its pane and removes the row, ⌘Z brings both back in the same place, and the same swipe on a dirty file shows the prompt first.
+- **Next** — Try the shared popup container on `refactor/shared-popup-container` in `build/Pre.app`. Swipe a scrolled file out of a resized split and click Expand. Check that the text stays readable in flight and the landing feels continuous at normal speed.
+- **Queued after the branch trial** — Step 2e: swipe-left close and undo, which completes step 2. Today a left swipe on a sidebar row only slides it and springs back (`SwipeController.finish`, "Closing (left swipe) comes with step 2"). Put the state in `EditorCore` with tests: a committed left swipe closes the entry's view (or its popup), hides persistent entries from the sidebar (still in the Go menu), removes non-persistent ones, asks save/discard/cancel for an unsaved file (reuse `requestCloseView`'s prompt), and is undone by a right swipe straight after (pointer unmoved, or on blank sidebar area) or ⌘Z, restoring the layout exactly as `MainAreaState.expandPopup` does. Add a context-menu Close equivalent. It works when, with `/tmp/prefolders/Alpha` showing Tokens.swift | Lexer.swift, `swift scripts/swipe.swift 76 165 -120 0 12` on the clean Lexer row closes its pane and removes the row, ⌘Z brings both back in the same place, and the same swipe on a dirty file shows the prompt first.
 
 ## 0 · Planning baseline
 
@@ -1228,3 +1229,17 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Verification** — `ls -la` shows `CLAUDE.md -> AGENTS.md`; PLAN.md step 1 was the only other reference and now says AGENTS.md.
 
 **Next** — See Current state (step 2e).
+
+## Branch trial · Shared popup and pane container
+
+**Request** — Keep existing behavior and try a continuous popup-to-pane transform on a separate branch.
+
+**Changed** — On `refactor/shared-popup-container`, MainAreaTree draws panes and the popup in one window-wide ForEach keyed by entry ID. WorkspaceWindow reports the detail column bounds. Expand changes the existing card’s frame using the live split layout and retained divider fraction. Sidebar swipe hit-testing reads the mounted EntryDragPointer views because the old geometry cache was empty in a newly opened workspace.
+
+**Verification** — `swift build`, `scripts/test.sh` (89 passed), `scripts/build-app.sh`. Used a disposable two-file workspace. Dragged the divider off center, edited the right file, scrolled to its end and used Open as Popup and the Expand button. The off-center split, dirty badge and visible lines returned. After the row lookup fix, `swift scripts/swipe.swift 74 134 140 0 12` opened the right file at its row. Selected text in the popup, clicked Expand, typed and saved. The replacement appeared at the selection in Right.txt. Repeated the swipe and expanded with ⌘Return. In a slowed launch (`-PreAnimationScale 6`), `swift scripts/pointer.swift drag 670 400 490 400`, the same swipe, then `swift scripts/pointer.swift click 770 134` showed live text between the floating and docked frames.
+
+**Needs human check** — Judge the normal-speed animation and the opening and dismissal feel on a physical trackpad. Reduce Motion was not exercised on this Mac.
+
+**Note** — The branch trial retains the existing placement rules and saved layout format.
+
+**Next** — Try the branch at normal speed as described in Current state. Step 2e remains queued.

@@ -118,16 +118,9 @@ final class WorkspaceWindowModel: ObservableObject {
         syncSelection()
     }
 
-    /// Expands the popup into a view: back where it came from, else where a click would open
-    /// it. Returns that view's frame in window coordinates, for the card to grow into.
-    func expandPopup(mainAreaFrame: CGRect) -> CGRect? {
-        guard let view = area.expandPopup() else { return nil }
+    func expandPopup() {
+        guard area.expandPopup() != nil else { return }
         syncSelection()
-        // `MainAreaTree` pads its panes by 10 pt. Divider positions dragged this session
-        // aren't known here, so this assumes even splits; the card fades as it lands.
-        let inner = mainAreaFrame.insetBy(dx: 10, dy: 10)
-        let geometry = SplitGeometry(root: area.layout.root, size: inner.size)
-        return geometry.panes.first { $0.id == view }?.frame.offsetBy(dx: inner.minX, dy: inner.minY)
     }
 
     func closeView(_ view: MainAreaLayout.ViewID? = nil) {
@@ -296,7 +289,7 @@ struct WorkspaceWindow: View {
                     .sharedBackgroundVisibility(.hidden)
                 }
         } detail: {
-            MainAreaTree(model: model)
+            Color(nsColor: .underPageBackgroundColor)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                     swipe.mainAreaFrame = frame
@@ -328,7 +321,7 @@ struct WorkspaceWindow: View {
             refreshEntries()
         }
         // Popups float over the whole window so the transform can start at a sidebar row.
-        .overlay { PopupLayer(controller: swipe).ignoresSafeArea() }
+        .overlay { MainAreaTree(model: model, controller: swipe).ignoresSafeArea() }
         // After the overlay, so the popup's content sees them too.
         .environmentObject(swipe)
         .environmentObject(model)
@@ -350,7 +343,7 @@ struct WorkspaceWindow: View {
     }
 
     private func popupEntryChanged() {
-        if model.area.popup == nil, let popup = swipe.popup, !popup.isExpanding, !popup.isDismissing { swipe.dismissPopup() }
+        if model.area.popup == nil, let popup = swipe.popup, !popup.isDismissing { swipe.dismissPopup() }
     }
 
     private func refreshEntries() {
@@ -360,7 +353,7 @@ struct WorkspaceWindow: View {
         swipe.entryLookup = { [weak model] in model?.entry(id: $0) }
         swipe.popupOpened = { [weak model] in model?.popupOpened($0) }
         swipe.popupDismissed = { [weak model] in model?.popupDismissed(cancelled: $0) }
-        swipe.popupExpanded = { [weak model] in model?.expandPopup(mainAreaFrame: $0) }
+        swipe.popupExpanded = { [weak model] in model?.expandPopup() }
     }
 }
 

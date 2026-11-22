@@ -70,7 +70,7 @@ UI is checked in the app bundle from `scripts/build-app.sh`, not `swift run`, be
 - `log stream` is shadowed by a zsh builtin; use `/usr/bin/log`.
 
 - A sidebar List may track row selection throughout a drag from an unselected row. Verify the actual split and the entry title after consecutive drags. A row-local AppKit view can claim an ordinary left press, open on release or start an NSDraggingSession after movement, while leaving context clicks and scroll events to the list.
-- Panes and popups share one card (`EntryCard` in `PopupLayer.swift`), placed by stable view ID from `SplitGeometry` on a flat surface, so layout changes animate instead of rebuilding views. Pane headers and sidebar rows share `EntryDragPointer` for dragging; give a close button its own hit area so it doesn't start a drag.
+- Panes and popups share one card (`EntryCard` in `PopupLayer.swift`), identified by entry ID in one window-wide ForEach, with pane frames from `SplitGeometry`, so layout changes animate instead of rebuilding views. Pane headers and sidebar rows share `EntryDragPointer` for dragging; give a close button its own hit area so it doesn't start a drag.
 - During an in-app drag, `NSPasteboard(name: .drag)` holds the payload synchronously, so a `DropDelegate` can read the dragged entry in `dropUpdated` (its `DropInfo` item providers only load asynchronously).
 
 ## Saving and close prompts (step 2c, 2026-11-21)
@@ -92,3 +92,5 @@ UI is checked in the app bundle from `scripts/build-app.sh`, not `swift run`, be
 - Popup semantics (decided 2026-11-21): dismissing a popup closes it; only the expand button (File › Expand Popup to View, ⌘Return) turns it back into a view. A swipe released before the popup opens cancels it and restores the pane. Keep the rule in `MainAreaState` (`openPopup`, `closePopup`, `expandPopup`, `cancelPopup`).
 - A release animation that starts at the fingers' speed is lost if anything starts a second animation on the same value in the same turn. Model observers that react to the change (an `onChange` that "also dismisses") are a common cause. Make dismissal idempotent (`Popup.isDismissing`), and check `-PreSwipeDebug` for duplicate `dismiss` lines when a flick feels laggy but a slow swipe doesn't.
 
+
+- Sidebar swipe hit-testing uses the mounted AppKit row overlays converted into window coordinates. In a newly opened workspace the List can reuse rows without another geometry callback. Querying the visible row views at gesture time also follows scrolling.
