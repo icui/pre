@@ -1464,7 +1464,7 @@ The human confirmed the line in their own run. With the guesses removed, `script
 
 **Needs human check** — Whether the title-bar placement and width feel right at your usual window sizes and in full screen; clicking into the box with a real mouse; light mode appearance.
 
-**Note** — After collapsing the sidebar from the keyboard, focus moved into the box on its own (AppKit picks the next key view once the list is gone). Harmless, but if it bothers you, step 5 can send focus to the main area instead. `@FocusState` couldn't focus the toolbar field from the sidebar or the editor; don't switch back to a SwiftUI `TextField` without checking that.
+**Note** — After collapsing the sidebar from the keyboard, focus moved into the box on its own (AppKit picks the next key view once the list is gone). No longer happens since the box left the toolbar (see "Input box leaves the toolbar"). `@FocusState` couldn't focus the toolbar field from the sidebar or the editor; don't switch back to a SwiftUI `TextField` without checking that.
 
 **Next** — Unchanged: step 2e (see Current state).
 
@@ -1508,5 +1508,33 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Verification** — `scripts/test.sh` (95 passed), `scripts/build-app.sh`; captures `build/screenshots/noicon-*.png`: idle shows "pre" centered; ⌘K shows the ring and placeholder; `abc` → `abc, true`; a click in the box's left padding keeps focus; a click on blank title bar → `abc, false`; Esc → `"", false`.
 
 **Needs human check** — Whether the box still reads as clickable without an icon.
+
+**Next** — Unchanged: step 2e (see Current state).
+
+## Whole title bar drags the window
+
+**Request** — Commit the idle-title box (`5105803`); the draggable area of the title bar seemed inconsistent.
+
+**Finding** — Logging `hitTest` from the theme frame for clicks across the title bar: only points on toolbar items (the sidebar toggle's slot, the input box's slot above and below the box) hit AppKit's `NSToolbarItemViewer`. Everywhere else (most of the sidebar's and main area's title bar) hit the columns' SwiftUI `NSHostingView`s, which extend under the transparent title bar and don't reliably start a window drag.
+
+**Changed** — New `Sources/Pre/TitlebarDragArea.swift`: an `NSView` strip the title bar's height (`safeAreaInsets.top`) whose `mouseDown` calls `window.performDrag(with:)`, and on double-click zooms, minimizes or does nothing per `AppleActionOnDoubleClick`. `WorkspaceWindow` puts it in the existing top overlay (`ZStack` with `MainAreaTree`; another modifier pushed the body past the type checker's limit). Skill updated.
+
+**Verification** — `swift build`, `scripts/test.sh` (95 passed), `scripts/build-app.sh`. With a temporary hit-test logger (removed), clicks at 13 title-bar points: every blank point now hits `StripView`; toolbar items still hit `NSToolbarItemViewer`, the box hits its field, and a point 2 pt below the title bar hits the main area. The sidebar toggle still collapses and expands, the box still takes focus on click, and click-away still unfocuses it.
+
+**Needs human check** — Dragging the window from all along the title bar (sidebar side, around the box, right end, with the sidebar collapsed, with a popup open); double-clicking blank title bar zooms. Synthetic drags don't move windows here.
+
+**Next** — Unchanged: step 2e (see Current state).
+
+## Input box leaves the toolbar
+
+**Request** — After the drag strip, part of the input box was no longer clickable.
+
+**Finding** — The hit-test logger (temporary, removed) showed most of the box hitting the strip; System Events showed the toolbar item group at 160 × 40 pt while the box drew 512 pt. A SwiftUI toolbar item keeps the size AppKit gave it at creation (160 pt, before the main area's width was known), so only its middle 160 pt ever took clicks; before the strip, the rest fell through to the content and didn't focus the box either.
+
+**Changed** — `Sources/Pre/TitlebarDragArea.swift` now holds `TitlebarContent`: the drag strip plus the unified input box, drawn in the window's top overlay, centered on `SwipeController.mainAreaFrame` (half its width, 160–520 pt) and vertically in the title bar. The `.principal` toolbar item and `WorkspaceWindowModel.mainAreaWidth` are gone. Skill updated (toolbar sizing, new System Events path `text field 1 of group 1 of group 1 of window 1`).
+
+**Verification** — `swift build`, `scripts/test.sh` (95 passed), `scripts/build-app.sh`. Hit-test log over a 3 × 3 grid across the box (both ends, top and bottom edges): every point hits the field or the box's SwiftUI view; blank title bar still hits the strip. Clicking each corner of the box from the editor → `"", true`; ⌘K → `"", true`; click-away → `abc, false`. Captures `build/screenshots/band-*.png`: idle and focused look as before; centered over the main area with the sidebar collapsed and in a 760 pt window. Collapsing the sidebar no longer moves focus into the box.
+
+**Needs human check** — Clicking all over the box with a real mouse; dragging the window from blank title bar; the box following the sidebar collapse animation smoothly.
 
 **Next** — Unchanged: step 2e (see Current state).

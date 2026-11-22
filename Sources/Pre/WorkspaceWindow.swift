@@ -17,9 +17,6 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var inputText = ""
     /// Bumped by Go › Search, Create, Run (⌘K); the input box takes focus when it changes.
     @Published var inputFocusRequest = 0
-    /// The main area's width, which sizes the input box in its title bar: a toolbar item
-    /// keeps its ideal width, so the box can't simply fill the space it has.
-    @Published var mainAreaWidth: CGFloat = 0
     /// For the Go menu, which lists them even when hidden from the sidebar.
     @Published var persistentEntries: [SmartEntry] = []
     var fixture: SidebarFixture?
@@ -331,21 +328,10 @@ struct WorkspaceWindow: View {
                 .background(Color(nsColor: .underPageBackgroundColor).ignoresSafeArea(edges: .top))
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                     swipe.mainAreaFrame = frame
-                    if model.mainAreaWidth != frame.width { model.mainAreaWidth = frame.width }
                 }
                 // Opening the popup's entry in a view (a menu, a drop) ends the popup.
                 .onChange(of: model.area.popup?.entry) { popupEntryChanged() }
                 .onChange(of: model.area.layout.root) { swipe.endPopupIfShownInLayout(model.area.layout) }
-                // The unified input box sits in the main area's title bar, so it stays in view
-                // when the sidebar collapses and its popover sheet gets the main area's width.
-                .toolbar {
-                    ToolbarItem(placement: .principal) {
-                        UnifiedInputBox(text: $model.inputText, title: model.mainFolder?.lastPathComponent ?? "Pre",
-                                        focusRequest: model.inputFocusRequest)
-                            .frame(width: min(520, max(160, model.mainAreaWidth / 2)))
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                }
         }
         .navigationTitle(model.mainFolder?.lastPathComponent ?? "Pre")
         // The input box shows the title while idle; the window keeps it for the Window menu.
@@ -372,7 +358,14 @@ struct WorkspaceWindow: View {
             refreshEntries()
         }
         // Popups float over the whole window so the transform can start at a sidebar row.
-        .overlay { MainAreaTree(model: model, controller: swipe).ignoresSafeArea() }
+        // The title bar band (drag strip and unified input box) goes above the content and
+        // popups and below the toolbar's own items.
+        .overlay {
+            ZStack {
+                MainAreaTree(model: model, controller: swipe).ignoresSafeArea()
+                TitlebarContent(model: model, controller: swipe)
+            }
+        }
         // After the overlay, so the popup's content sees them too.
         .environmentObject(swipe)
         .environmentObject(model)
