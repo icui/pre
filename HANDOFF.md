@@ -32,7 +32,7 @@ Keep this block current; the log below is append-only history.
 - **Priorities** — Workspaces (saved layouts) dropped on 2026-11-21: not useful enough. Worktrees replace them as PLAN step 17, low priority, scope to be agreed. Carried forward from Workspaces: split proportions are kept only for the session; saving them in `.pre/main-area.json` has no step yet.
 - **Popup sidebar appearance** — The row remains visible (commit `d9e2af2`). Popup mode highlights its entry in system gray, with a 140 ms ease-in-out transition. Review fixes on `refactor/shared-popup-container` prevent unselected rows from flashing accent blue when swiped right, block sidebar arrow/type-select keys while a popup is open, route `Go` menu items cleanly through `WorkspaceWindowModel.open`, interpolate scrim/shadow and carry release velocity/haptics on pane-title swipes, guard `mainAreaFrame` against `CGRect.null`, and handle offscreen/collapsed-sidebar dismissal and popup lifecycle races.
 - **Popup gesture routing, placement & dragging** — Merged to `main` (`db9df9c`), with popup-title dragging uncommitted above `e39f53e`. Sidebar-only entries open with a right swipe; the popup header and any point outside it expand right and minimize left; a pane header moves left into a popup. Placement is mirrored (`PopupPlacement.Edge`): right-swiping a sidebar entry anchors the top-left corner just right of the pointer (`edge: .leading`, at `row.midY`), while left-swiping a pane title bar anchors the top-right corner just left of the pointer (`edge: .trailing`, at the pane title bar's vertical center). When the sidebar is visible, `PopupPlacement.bounds(forMainArea:sidebarIconTrailingEdge:)` keeps the left sidebar icon column uncovered for both swipe directions. Popup title bars are draggable like view title bars: starting a drag fades the popup and scrim behind the main area (`zIndex` `-1`/`-2` while keeping the `NSDraggingSource` mounted) so every split/replace/empty-area drop zone underneath is reachable, docking on drop or restoring on cancel. Views also have a Minimize (`−`) button left of Close (`×`) that shrinks the view directly into its sidebar row without closing its buffer or prompting. Confirm physical trackpad feel.
-- **Popup open snap (Projects)** — Fixed 2026-11-22, not committed: on release the explorer rows ended ~0.25 pt per row apart and snapped when the spring settled. Card content is now never scaled above 1 (it stays centered while the surface overshoots), and the popup card is laid out every animation frame (`PopupMotion`). Verified with recorded frame diffs in the bundle; see the log entry.
+- **Popup open snap (Projects)** — Fixed 2026-11-22, not committed: on release the explorer rows ended ~0.25 pt per row apart and snapped when the spring settled. Card content is now never scaled above 1 (it stays centered while the surface overshoots), and the popup card is laid out every animation frame (`PopupMotion`). No animation overshoots any more (human's decision): all springs use bounce 0, `Motion.release` caps its velocity at 2π / duration, the popup stops at its open size however far the fingers go, and the sidebar toggle uses `.smooth`. Verified with recorded frame diffs in the bundle; see the log entries.
 - **Next** — Step 4: Highlighting (`PLAN.md`). Add incremental syntax coloring for Swift plus one or two common languages with system-appearance colors, applied as attributes in `FileBuffer` without replacing the string, moving the selection, breaking marked text or adding undo entries; re-highlight after disk-sync reloads (`FileBuffer.reload`). It works when `scripts/test.sh` covers the tokenizer in `EditorCore` and, in `build/Pre.app`, typing in a Swift file recolors live, a 50k-line file stays responsive, and light/dark switching updates colors.
 
 ## 0 · Plannin g baseline
@@ -1894,3 +1894,28 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Note** — Don't scale AppKit-backed content (List/NSTableView, text views) above 1 in a card transform; see the native-editor skill.
 
 **Next** — Step 4: Highlighting (`PLAN.md`), as in Current state.
+
+## Step 2 follow-up · No overshoot when a popup lands open (2026-11-22)
+
+**Request** — An unexpected overshoot showed when the popup finished opening; find its source, then (human's decision) remove it.
+
+**Changed** — The source was `Motion.release` (`Sources/Pre/SwipeController.swift`): `.interpolatingSpring(duration: 0.3, bounce: 0.1)` starting at the fingers' speed. Measured at `-PreAnimationScale 8` on a fast release (`swipe.swift 55 62 160 0 4`), the card's right edge peaked about 8 pt past its final position before the previous fix and about 5 pt after it (the content now stays still, so only the card edge moved). `Motion.release` takes a `bounce` parameter (default 0.1, unchanged elsewhere); the opening release and the spring back to open after a partial dismiss pass 0. With bounce 0 a fast release still overshot about 4.5 pt, because a critically damped spring passes its target when it starts faster than 2π / duration, so the velocity is capped there when bounce is 0. The finger-driven stretch past the open point (`SwipeTracker.overshoot = 0.04`) is unchanged.
+
+**Verification** — Edge positions per recorded frame (2× pixels, final right edge 1636): fast release 1112 → … → 1636 and slower release 1403 → … → 1636, both increasing steadily with no value past the final one. `scripts/test.sh`: 138 tests passed.
+
+**Needs human check** — On a real trackpad, a quick flick that opens a popup should land without a bounce and still feel quick; a slow swipe should feel unchanged.
+
+**Next** — Step 4: Highlighting (`PLAN.md`), as in Current state.
+
+## Step 2 follow-up · No overshoot animations (2026-11-22)
+
+**Request** — Disable overshoot animation.
+
+**Changed** — `Sources/Pre/SwipeController.swift`: `Motion.spring` bounce 0.12 → 0; `Motion.release` always uses bounce 0 (the `bounce` parameter from the previous entry is removed) with the initial velocity capped at 2π / duration. `Sources/EditorCore/SwipeTracker.swift`: removed `Configuration.overshoot`; `transformFraction` stops at 1 (test renamed `transformFollowsTravelThenStops`, expects 1 far past the open point). `Sources/Pre/SidebarToggleButton.swift`: `.snappy` → `.smooth`. The content scale clamp in `EntryCard` stays as a guard.
+
+**Verification** — `scripts/test.sh`: 138 tests passed. In `build/Pre.app` with this repo folder: a right swipe held 400 pt past the open point (`swipe.swift 55 62 400 0 25 --no-end`) and the same popup after `end` are pixel-identical (`imgdiff` 0 px). A fast release at `-PreAnimationScale 8` (`160 0 4`): card right edge 1471 → 1580 → 1616 → 1629 → 1634 → 1635 → 1636, never past its final position.
+
+**Needs human check** — On a real trackpad: opening, dismissing and expanding popups, left-swipe row spring-back and the sidebar toggle should all settle without a bounce and still feel responsive.
+
+**Next** — Step 4: Highlighting (`PLAN.md`), as in Current state.
+

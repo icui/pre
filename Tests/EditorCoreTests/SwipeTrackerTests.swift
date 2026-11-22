@@ -130,14 +130,14 @@ import Testing
         #expect(tracker.displayOffset == 96 + 100 * 0.3)
     }
 
-    @Test func transformFollowsTravelThenResists() {
+    @Test func transformFollowsTravelThenStops() {
         var tracker = SwipeTracker()
         tracker.move(dx: 100, dy: 0)
         #expect(tracker.transformFraction == 0.5)
         tracker.move(dx: 100, dy: 0)
         #expect(tracker.transformFraction == 1)
         tracker.move(dx: 10_000, dy: 0)
-        #expect(tracker.transformFraction > 1 && tracker.transformFraction < 1.04)
+        #expect(tracker.transformFraction == 1)
     }
 
     @Test func leftSwipeDoesNotTransform() {

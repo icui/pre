@@ -976,7 +976,8 @@ enum Motion {
     }
 
     static var duration: Double { 0.42 * scale }
-    static var spring: Animation { .spring(duration: duration, bounce: 0.12) }
+    /// No bounce anywhere: nothing overshoots its target.
+    static var spring: Animation { .spring(duration: duration, bounce: 0) }
     /// Split layout changes: quicker and without bounce, so panes settle crisply.
     static var layout: Animation { .spring(duration: layoutDuration, bounce: 0) }
     static var layoutDuration: Double { 0.2 * scale }
@@ -984,11 +985,15 @@ enum Motion {
     /// Settling after a swipe lets go: shorter, and starting at the fingers' speed so a quick
     /// swipe carries straight through instead of slowing down and restarting.
     static var releaseDuration: Double { 0.3 * scale }
+    /// Critically damped (no bounce), so it never passes its target.
     static func release(rate: Double, from: Double, to: Double) -> Animation {
         let distance = to - from
         // SwiftUI's initial velocity is in units of the remaining distance per second.
-        let velocity = abs(distance) > 0.01 ? min(max(rate / distance, 0), 30) : 0
-        return .interpolatingSpring(duration: releaseDuration, bounce: 0.1, initialVelocity: velocity / scale)
+        // A critically damped spring still passes its target if it starts faster than its
+        // natural frequency, 2π / duration, so cap the velocity there.
+        let maxVelocity = 2 * .pi / (releaseDuration / scale)
+        let velocity = abs(distance) > 0.01 ? min(max(rate / distance, 0), maxVelocity) : 0
+        return .interpolatingSpring(duration: releaseDuration, bounce: 0, initialVelocity: velocity / scale)
     }
 }
 

@@ -20,8 +20,6 @@ public struct SwipeTracker: Sendable, Equatable {
         public var resistance: Double = 0.3
         /// Right-swipe travel over which the entry transforms from its row into the popup.
         public var transformDistance: Double = 200
-        /// How far the popup may grow past its final size (as a fraction) when pulled further.
-        public var overshoot: Double = 0.04
         /// A release moving at least this fast (points per event, smoothed) commits the
         /// direction it moves in, even short of `commitDistance`.
         public var flickVelocity: Double = 10
@@ -107,14 +105,10 @@ public struct SwipeTracker: Sendable, Equatable {
     }
 
     /// How far a right swipe has transformed the entry into its popup: 0 at the row, 1 at
-    /// the popup's frame, then slightly beyond with strong resistance.
+    /// the popup's frame, where it stops (no overshoot) however far the fingers go.
     public var transformFraction: Double {
         guard axis == .horizontal, travelX > 0 else { return 0 }
-        let raw = travelX / configuration.transformDistance
-        guard raw > 1 else { return raw }
-        // Approaches 1 + overshoot asymptotically.
-        let excess = raw - 1
-        return 1 + configuration.overshoot * excess / (excess + 0.5)
+        return min(travelX / configuration.transformDistance, 1)
     }
 
     /// Finger speed in points per second at release. Fingers that paused before lifting have

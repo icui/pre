@@ -7,7 +7,7 @@ struct SidebarToggleButton: View {
 
     var body: some View {
         Button {
-            withAnimation(.snappy) {
+            withAnimation(.smooth) {
                 columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
             }
         } label: {
