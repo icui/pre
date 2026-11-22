@@ -93,7 +93,10 @@ struct SidebarEntryRow: View {
 
     var body: some View {
         let popupSelected = window.area.popup?.entry == entry.id
-        SmartEntryRow(entry: entry, selectionIsEmphasized: popupSelected ? false : nil)
+        // Already showing in a view: a right swipe won't open a popup, so the icon fills in.
+        let isInView = window.area.layout.view(containing: entry.id) != nil
+        SmartEntryRow(entry: entry, selectionIsEmphasized: popupSelected ? false : nil, isInView: isInView)
+            .accessibilityValue(isInView ? "open in a view" : "")
             .offset(x: offset)
             .background(alignment: .trailing) {
                 Image(systemName: "xmark")
@@ -214,12 +217,16 @@ struct SmartEntryRow: View {
     @Environment(\.backgroundProminence) private var prominence
     /// Floating popup labels use the same neutral selection colors as their sidebar row.
     var selectionIsEmphasized: Bool?
+    /// Shown in a view: the icon uses its filled variant.
+    var isInView = false
 
     var body: some View {
         let selected = (window.area.popup?.entry ?? window.selection) == entry.id
         let emphasized = selected && (selectionIsEmphasized ?? (prominence == .increased))
         HStack(spacing: 5) {
             Image(systemName: entry.kind.symbolName)
+                .symbolVariant(isInView ? .fill : .none)
+                .contentTransition(.symbolEffect(.replace))
                 .font(.system(size: 17))
                 .frame(width: 24)
                 .foregroundStyle(emphasized ? Color.white : Color.accentColor)
@@ -309,18 +316,20 @@ extension SmartEntry.Badge {
 }
 
 extension SmartEntry.Kind {
+    /// Every symbol that can show in a view needs a `.fill` variant: the sidebar fills the
+    /// icon of an entry that is open in a view.
     var symbolName: String {
         switch self {
         case .home: "house"
         case .mainFolder: "folder"
         case .referenceFolder: "books.vertical"
-        case .changes: "plusminus"
+        case .changes: "plusminus.circle"
         case .chat: "bubble.left.and.bubble.right"
         case .terminal: "terminal"
         case .build: "hammer"
         case .file: "doc.text"
         case .folder: "folder"
-        case .diff: "doc.text.magnifyingglass"
+        case .diff: "rectangle.split.2x1"
         case .commit: "smallcircle.filled.circle"
         case .recentlyClosed: "clock.arrow.circlepath"
         }
