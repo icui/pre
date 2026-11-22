@@ -5,7 +5,7 @@
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
 - **Last verified step** — Step 4 (Swift and JSON highlighting), committed as `58de6a5` on `main`. Steps 1–3 are complete and committed; their open human checks are listed below.
-- **Next** — Begin PLAN.md step 5 from DESIGN.md §5 and the existing title-bar input. Implement the first deterministic file match so typing a filename and choosing the result opens that file in the signed app.
+- **Next** — Begin PLAN.md step 5 (Process runner) using `.agents/skills/process-runner/SKILL.md`: capture the user's login-shell environment once (with a user-editable `PATH` override in Settings) and add a shared runner in `EditorCore` for argument arrays, workspace directory, environment, incremental stdout/stderr, exit status and process-group cancellation. It works when `scripts/test.sh` cancels a fixture with a child process in a folder with spaces and `build/Pre.app` launched from Finder resolves `git`, `gh`, `claude` and `codex` versions.
 - **Open planning gap** — PLAN.md defines no format or loader for custom language definitions (see the step 4 extensibility review below). Proceed with step 5 unless the human prioritizes it.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
@@ -142,3 +142,17 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Needs human check** — Skim DESIGN.md to confirm the trimmed passages match your intent.
 
 **Next** — Begin PLAN.md step 5 as in Current state.
+
+## Plan · Reorder steps (Worktrees before polish, intelligence after polish) · 2026-11-22
+
+**Request** — Move Worktrees (old step 17) before End-to-end polish (step 16), and move Unified input box and interface intelligence (old step 5) after End-to-end polish.
+
+**Changed** — `PLAN.md`: reordered and renumbered remaining steps 5–17 so 5 is Process runner, 6 Git status and diffs, 7 Git actions, 8 Agent spike and chat smart entries, 9 Claude adapter, 10 Codex adapter, 11 Change review, 12 GitHub, 13 Terminal smart entries and archive, 14 Tasks and running-build entries, 15 Worktrees (dropped "(lower priority)"), 16 End-to-end polish, and 17 Unified input box and interface intelligence. Updated cross-step references (steps 9/10, unified input box / curated ranking hooks in steps 7, 8, 11, 13, 14, and model on/off walkthrough in steps 16–17). Updated step references in `DESIGN.md` (terminal scope step 13; Worktrees status), `.agents/skills/native-editor/SKILL.md` (step 17), `.agents/skills/interface-intelligence/SKILL.md` (step 17), and `HANDOFF.md` Current state.
+
+**Verification** — `git diff` and `grep` confirm consistent step numbering 5–17 across `PLAN.md`, `DESIGN.md`, `HANDOFF.md` Current state, and `.agents/skills/`. No code changed.
+
+**Needs human check** — Confirm the adjusted wording on steps 15–17 matches your intent.
+
+**Note** — Steps 7, 8, 11, 13 and 14 no longer depend on the unified input box popover or curated sidebar ranking existing first; those integrations and the on-device model on/off walkthrough are carried into step 17.
+
+**Next** — Begin PLAN.md step 5 (Process runner) as in Current state.

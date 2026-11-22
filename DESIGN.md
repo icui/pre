@@ -118,7 +118,7 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 
 - **Folders**: the window's **main folder**, named after the folder, then one entry per **reference folder**. Click one to open its file explorer.
 - **Changes**: the workspace's Git changes.
-- **Worktrees** (Proposed, lower priority): the Git worktrees of the main folder's repository, so separate lines of work (a branch, an isolated agent run) can be reached without leaving the window.
+- **Worktrees** (Proposed): the Git worktrees of the main folder's repository, so separate lines of work (a branch, an isolated agent run) can be reached without leaving the window.
 - **Active chats**: agent conversations in progress.
 - **Terminal sessions**: running terminals.
 - **Running builds**: builds and tasks in progress.
@@ -257,7 +257,7 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 6. **Unified input popover, intent preview and Just type.** How the popover sheet lays out deterministic matches alongside the intent preview, how confirmation works, and how it picks a target chat. Whether typing in the sidebar goes to the box (replacing the list's type-select) or stays with the list.
 7. **Menu bar.** Which menu holds the persistent entries and how hidden ones are marked.
 8. **Narrow windows.** How splits give way in a half-width or tiled window, and whether remembered locations fall back when space runs out.
-9. **Terminal archive** details; default autonomy and built-in profiles; parallel-agent isolation; terminal scope (PLAN.md step 14).
+9. **Terminal archive** details; default autonomy and built-in profiles; parallel-agent isolation; terminal scope (PLAN.md step 13).
 
 ## Guidance from the version 1 review
 

@@ -19,4 +19,4 @@ Put every decision behind the interface-intelligence protocol in `EditorCore`, w
 - The deployment target stays macOS 26; gate variant-dependent behavior with `#available(macOS 27, *)` and size prompts for the smaller context.
 - `PrivateCloudComputeLanguageModel` (macOS 27+) is off-device and out of scope: no workspace content leaves the Mac for interface decisions.
 - Proposed, not yet tried: guided generation into a small `Generable` type (intent kind, target entry ID, one-line reason) instead of parsing free text, validating the target ID against the current entries before showing it.
-- Record latency per variant and the intent preview scenario list results here when step 5 measures them.
+- Record latency per variant and the intent preview scenario list results here when step 17 measures them.
