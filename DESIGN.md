@@ -57,14 +57,14 @@ Everything the user can look at is a smart entry in one sidebar. A curated algor
 
 **Decided.** Two parts fill the window: one **sidebar** on the left and the **main area** for the rest. There are no tabs and no sidebar pages.
 
-**Decided (2026-11-22).** The main area's title bar holds the window title on the left and the unified input box in the center, so the box stays in view when the sidebar is collapsed.
+**Decided (2026-11-22).** The main area's title bar holds the unified input box in the center, so it stays in view when the sidebar is collapsed. Like VS Code's command center, the idle box shows the window title, so the title isn't repeated beside it. It has no icon: a magnifier would undersell it, and a ⌘ always in the title bar looked out of place. Clicking outside it ends editing and keeps the text; Esc clears it.
 
 **Deferred.** Whether there is a status bar, and what else the title bar holds.
 
 ```
 ┌─────────────────────────┬──────────────────────────────────────────┐
-│ ● ● ●               ▯   │ pre      ╭─────────────────────────╮     │
-│                         │          │ ⌕ Search, create, run   │     │
+│ ● ● ●               ▯   │          ╭─────────────────────────╮     │
+│                         │          │           pre           │     │
 │                         │          ╰─────────────────────────╯     │
 │ ╭─────────────────────╮ │  ┌───────────────────┬─────────────────┐ │
 │ │ pre                 │ │  │ Parser.swift      │ Chat: Fix parser│ │
@@ -251,7 +251,7 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 ## Open questions
 
 1. **Model facts and size.** 3B or 20B; which macOS release and Macs ship AFM3; API, context size and latency. This sets the deployment target.
-2. **Status bar and the rest of the title bar.** Deferred by the human. The title bar holds the window title and the unified input box (2026-11-22).
+2. **Status bar and the rest of the title bar.** Deferred by the human. The title bar holds the unified input box, which shows the window title while idle (2026-11-22).
 3. **Opening.** The default first-open location for each entry type, what a click does when the entry is already open (focus it?), and what happens when the remembered location no longer exists.
 4. **Closing live work.** What the confirmation offers for each kind (for an unsaved file: save, discard, cancel; for a running build: stop or keep running in the background?).
 5. **Sidebar order.** Whether a divider separates persistent and non-persistent entries, how many non-persistent entries show, and whether entries can be pinned or reordered by hand.

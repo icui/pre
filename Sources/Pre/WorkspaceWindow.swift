@@ -340,13 +340,16 @@ struct WorkspaceWindow: View {
                 // when the sidebar collapses and its popover sheet gets the main area's width.
                 .toolbar {
                     ToolbarItem(placement: .principal) {
-                        UnifiedInputBox(text: $model.inputText, focusRequest: model.inputFocusRequest)
+                        UnifiedInputBox(text: $model.inputText, title: model.mainFolder?.lastPathComponent ?? "Pre",
+                                        focusRequest: model.inputFocusRequest)
                             .frame(width: min(520, max(160, model.mainAreaWidth / 2)))
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
         }
         .navigationTitle(model.mainFolder?.lastPathComponent ?? "Pre")
+        // The input box shows the title while idle; the window keeps it for the Window menu.
+        .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .focusedSceneObject(model)
         .focusedSceneObject(swipe)

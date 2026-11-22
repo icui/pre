@@ -9,7 +9,7 @@ Keep this block current; the log below is append-only history.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Drop highlight shape** — The light-blue drop highlight on a view uses the card's 14 pt corner radius (`PopupMetrics.cornerRadius`): a replace highlight rounds all four corners, a split half rounds only the two corners it shares with the view (`UnevenRoundedRectangle` in `ViewLeaf.dropHighlight`). Verified in the bundle, 2026-11-22.
 - **Own-view drop** — Dragging an entry over the view that already shows it highlights the whole view as one zone (`DropZone.zone(dragging:over:in:at:size:)`); dropping only focuses it. Verified in the bundle.
-- **Unified input box in the title bar** — Moved from the bottom of the sidebar to the center of the main area's title bar (2026-11-22, human's decision), with Go › Search, Create, Run… (⌘K) to focus it from anywhere and Esc to clear it and return focus. The sidebar now holds only smart entries. Verified in the bundle; see the log entry.
+- **Unified input box in the title bar** — Moved from the bottom of the sidebar to the center of the main area's title bar (2026-11-22, human's decision), with Go › Search, Create, Run… (⌘K) to focus it from anywhere and Esc to clear it and return focus. While idle it shows just the folder name centered (no icon) in place of the window title (VS Code style); the left title is hidden. Clicking anywhere outside the box ends editing and keeps the text. The sidebar now holds only smart entries. Verified in the bundle; see the log entries.
 - **Title bar** — Folder and Home windows keep the visible compact title bar with a seamless `.underPageBackgroundColor` canvas extending behind the main-area title bar (`.background(Color(nsColor: .underPageBackgroundColor).ignoresSafeArea(edges: .top))` while keeping `mainAreaFrame` below the title bar). The sidebar adds `.safeAreaPadding(.top, 6)` and `MainAreaTree.innerArea` uses a 6 pt top inset (10 pt sides/bottom) so the first sidebar entry pill and top view card align at `y = 46.0 pt`. Avoid `.navigationDocument(url)` on `NavigationSplitView` with `.windowToolbarStyle(.unifiedCompact)` (it scrambles toolbar alignment on macOS 27); `WorkspaceWindowModel` sets `NSWindow.representedURL` directly instead. The dark card fill uses a 4.5% white blend.
 - **Proxy icon flash** — Collapsing the sidebar briefly showed the blue folder proxy icon sliding left with the title (macOS 26+ shows it while the title is hovered, and the title slides under the pointer on the toggle). `WorkspaceWindowModel.columnVisibility` now hides `standardWindowButton(.documentIconButton)` for 0.6 s on every change. Built and toggled with ⌃⌘S in the bundle (toggle still works); the flash itself could not be captured by script, so whether it is gone **needs a human check** with a folder open, clicking the toggle.
 - **Popup swipe** — The native sidebar List and the popup animation share SmartEntryRow for icon, title, detail and badge layout. The native List owns selection and keyboard navigation. The popup label uses neutral selection colors.
@@ -1465,5 +1465,48 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Needs human check** — Whether the title-bar placement and width feel right at your usual window sizes and in full screen; clicking into the box with a real mouse; light mode appearance.
 
 **Note** — After collapsing the sidebar from the keyboard, focus moved into the box on its own (AppKit picks the next key view once the list is gone). Harmless, but if it bothers you, step 5 can send focus to the main area instead. `@FocusState` couldn't focus the toolbar field from the sidebar or the editor; don't switch back to a SwiftUI `TextField` without checking that.
+
+**Next** — Unchanged: step 2e (see Current state).
+
+## Idle input box shows the window title
+
+**Request** — Commit the input box move (`5e649b3`), then replace the "Search, create, run" text with the window title, as VS Code does.
+
+**Changed**
+- `Sources/Pre/UnifiedInputBox.swift` — Takes `title`. While empty and unfocused it shows the magnifier and title centered; focused, the left magnifier and the "Search, create, run" placeholder. The placeholder is suppressed by `PlaceholderCell` (an `NSTextFieldCell` that skips drawing while idle). Accessibility value is the title while empty.
+- `Sources/Pre/WorkspaceWindow.swift` — Passes the folder name (or "Pre"); `.toolbar(removing: .title)` hides the left title. `.navigationTitle` stays for the Window menu.
+- `DESIGN.md`, `PLAN.md`, `.agents/skills/native-editor/SKILL.md` updated.
+
+**Verification** — `swift build`, `scripts/test.sh` (95 tests passed), `scripts/build-app.sh`. With this repo open and PLAN.md in the editor (captures `build/screenshots/title-*.png`): idle shows "⌕ pre" centered with no title on the left; ⌘K after clicking the editor shows the focus ring and placeholder (System Events: `"", true`); typing `lex` → `lex, true`; Esc → `"", false` and back to "⌕ pre", caret back in the editor; clicking the idle box → `"", true`. With the sidebar collapsed the box stays centered. System Events still reports the window's name as `pre`.
+
+**Needs human check** — Whether the centered idle title reads well; real-mouse clicks on the box.
+
+**Note** — Hiding the title also hides the proxy icon and its ⌘-click path menu (PLAN's checklist listed "title with proxy icon"; replaced with the Window menu title). `representedURL` is still set. If the proxy icon matters, a later step could add it to the box. First attempts failed: an empty placeholder while idle made ⌘K lose focus immediately, and `.opacity(0)` hid the field from accessibility.
+
+**Next** — Unchanged: step 2e (see Current state).
+
+## Input box icon and click-away
+
+**Request** — A better icon than the magnifier, which covers only part of the box's job; clicking blank title bar should unfocus the box.
+
+**Changed** — `Sources/Pre/UnifiedInputBox.swift`: the icon is SF Symbol `command` (⌘: runs, creates and takes intent as well as searching, and hints at ⌘K), in a fixed 16 pt slot; layout constants (`iconWidth`, `horizontalPadding`, `spacing`, `height`) are shared with the hit rect. `FocusReportingTextField` installs a local mouse-down monitor: a click outside the box while editing restores the previous responder on the next turn unless the click already moved focus, keeping the text. Esc and click-away share `returnFocus()`. `DESIGN.md` and the native-editor skill updated.
+
+**Verification** — `swift build`, `scripts/test.sh` (95 passed), `scripts/build-app.sh`; this repo open with PLAN.md in the editor (captures `build/screenshots/icon-*.png`). Idle shows "⌘ pre" centered. ⌘K + `abc` → `abc, true`. Click on the box's ⌘ icon (472, 20) → still `abc, true`. Click blank title bar (1100, 20) → `abc, false`, box shows "⌘ abc" without the ring; typing `Z` then landed at the editor's caret (undone with ⌘Z; `git diff PLAN.md` has no `editorZ`). Click into the box → `abc, true`; click the sidebar's title area (120, 20) → `abc, false`.
+
+**Needs human check** — Dragging the window by the title bar while the box is focused (synthetic drags don't move windows); whether ⌘ reads well as the box's icon.
+
+**Note** — Click-away keeps typed text on purpose (a stray click shouldn't lose a half-written intent); Esc clears. Step 5's popover sheet should close on the same click-away.
+
+**Next** — Unchanged: step 2e (see Current state).
+
+## Input box without an icon
+
+**Request** — A ⌘ always shown in the title bar felt weird.
+
+**Changed** — `Sources/Pre/UnifiedInputBox.swift`: no icon at all. Idle: the title alone, centered and secondary; focused: the "Search, create, run" placeholder at the leading edge. The click-away hit rect is now the field plus 10 pt padding. `DESIGN.md` updated.
+
+**Verification** — `scripts/test.sh` (95 passed), `scripts/build-app.sh`; captures `build/screenshots/noicon-*.png`: idle shows "pre" centered; ⌘K shows the ring and placeholder; `abc` → `abc, true`; a click in the box's left padding keeps focus; a click on blank title bar → `abc, false`; Esc → `"", false`.
+
+**Needs human check** — Whether the box still reads as clickable without an icon.
 
 **Next** — Unchanged: step 2e (see Current state).

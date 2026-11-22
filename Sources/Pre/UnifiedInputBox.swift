@@ -2,21 +2,37 @@ import AppKit
 import SwiftUI
 
 /// The single place to search, create and run, centered in the main area's title bar.
-/// Its popover sheet comes in step 5.
+/// While idle it shows the window title centered, as VS Code's command center does, so the
+/// title bar names the window only once; focused, it shows what it accepts. Its popover
+/// sheet comes in step 5.
 struct UnifiedInputBox: View {
     @Binding var text: String
+    let title: String
     /// Changes when Go › Search, Create, Run (⌘K) asks for focus.
     var focusRequest: Int
     @StateObject private var field = InputFieldState()
 
+    private var isIdle: Bool { text.isEmpty && !field.isFocused }
+
+    // No icon: a magnifier undersells the box (it also runs, creates and takes intent),
+    // and a ⌘ always shown in the title bar read like a stray shortcut label.
+    static let horizontalPadding: CGFloat = 10
+    static let height: CGFloat = 28
+
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-            InputTextField(text: $text, placeholder: "Search, create, run", state: field)
-        }
-        .padding(.horizontal, 9)
-        .frame(height: 28)
+        InputTextField(text: $text, placeholder: "Search, create, run",
+                       showsPlaceholder: !isIdle, state: field)
+            .overlay {
+                if isIdle {
+                    Text(title)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(.secondary)
+                        .allowsHitTesting(false)
+                }
+            }
+        .padding(.horizontal, Self.horizontalPadding)
+        .frame(height: Self.height)
         .background {
             RoundedRectangle(cornerRadius: 8).fill(.fill.quaternary)
         }
@@ -30,6 +46,7 @@ struct UnifiedInputBox: View {
         .onChange(of: focusRequest) { field.focus() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Unified input")
+        .accessibilityValue(text.isEmpty ? title : text)
     }
 }
 
@@ -46,22 +63,32 @@ final class InputFieldState: ObservableObject {
     }
 }
 
-/// A borderless AppKit text field: Escape clears it and gives focus back to the window.
+/// A borderless AppKit text field. Escape clears it and gives focus back; clicking outside
+/// the box gives focus back and keeps the text.
 private struct InputTextField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
+    /// Off while idle, when the box shows the window title instead. The cell skips drawing
+    /// the placeholder rather than the placeholder being changed: changing it as the field
+    /// took focus ended the editing session. Hiding the field with opacity would drop it
+    /// from the accessibility tree.
+    let showsPlaceholder: Bool
     let state: InputFieldState
 
     func makeNSView(context: Context) -> NSTextField {
         let field = FocusReportingTextField()
+        field.cell = PlaceholderCell(textCell: "")
+        field.isEditable = true
+        field.isSelectable = true
         field.onFocus = { [weak state] in state?.isFocused = true }
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.placeholderString = placeholder
         field.font = .systemFont(ofSize: NSFont.systemFontSize)
         field.lineBreakMode = .byTruncatingTail
         field.cell?.isScrollable = true
+        field.cell?.wraps = false
+        field.usesSingleLineMode = true
         field.delegate = context.coordinator
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -72,7 +99,20 @@ private struct InputTextField: NSViewRepresentable {
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
         if field.stringValue != text { field.stringValue = text }
+        if field.placeholderString != placeholder { field.placeholderString = placeholder }
+        if let cell = field.cell as? PlaceholderCell, cell.showsPlaceholder != showsPlaceholder {
+            cell.showsPlaceholder = showsPlaceholder
+            field.needsDisplay = true
+        }
         state.textField = field
+    }
+
+    final class PlaceholderCell: NSTextFieldCell {
+        var showsPlaceholder = true
+        override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+            if !showsPlaceholder, stringValue.isEmpty { return }
+            super.drawInterior(withFrame: cellFrame, in: controlView)
+        }
     }
 
     final class FocusReportingTextField: NSTextField {
@@ -86,12 +126,56 @@ private struct InputTextField: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            installClickMonitor()
             observation = window?.observe(\.firstResponder, options: [.new]) { [weak self] window, _ in
                 MainActor.assumeIsolated {
                     guard let self, let responder = window.firstResponder, responder !== window,
                           responder !== self, (responder as? NSTextView)?.isFieldEditor != true else { return }
                     self.previousResponder = responder
                 }
+            }
+        }
+
+        private var clickMonitor: Any?
+
+        /// The whole rounded box in window coordinates: the field plus its padding.
+        private var boxRectInWindow: NSRect {
+            let field = convert(bounds, to: nil)
+            let leading = UnifiedInputBox.horizontalPadding
+            return NSRect(x: field.minX - leading, y: field.midY - UnifiedInputBox.height / 2,
+                          width: field.width + leading + UnifiedInputBox.horizontalPadding,
+                          height: UnifiedInputBox.height)
+        }
+
+        private var isEditing: Bool { (window?.firstResponder as? NSTextView)?.delegate === self }
+
+        /// Ends editing and gives focus back to what had it before (an editor keeps its
+        /// selection), or to the window when that is gone.
+        func returnFocus() {
+            guard let window else { return }
+            if let view = previousResponder as? NSView, view.window === window {
+                window.makeFirstResponder(view)
+            } else {
+                window.makeFirstResponder(nil)
+            }
+        }
+
+        /// A click anywhere outside the box (blank title bar included) ends editing, keeping
+        /// the text. Checked after the click is handled, so a click that focuses something
+        /// itself (the editor, a sidebar row) wins.
+        private func installClickMonitor() {
+            if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+            clickMonitor = nil
+            guard window != nil else { return }
+            clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window, event.window === window, self.isEditing,
+                          !self.boxRectInWindow.contains(event.locationInWindow) else { return }
+                    DispatchQueue.main.async {
+                        if self.isEditing { self.returnFocus() }
+                    }
+                }
+                return event
             }
         }
 
@@ -119,12 +203,7 @@ private struct InputTextField: NSViewRepresentable {
             guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
             parent.text = ""
             control.stringValue = ""
-            let previous = (control as? FocusReportingTextField)?.previousResponder
-            if let view = previous as? NSView, view.window === control.window {
-                control.window?.makeFirstResponder(view)
-            } else {
-                control.window?.makeFirstResponder(nil)
-            }
+            (control as? FocusReportingTextField)?.returnFocus()
             return true
         }
     }
