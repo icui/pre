@@ -61,7 +61,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
                                  range editedRange: NSRange, changeInLength delta: Int) {
         guard editedMask.contains(.editedCharacters) else { return }
         MainActor.assumeIsolated {
-            (storage.layoutManagers.first as? SyntaxLayoutManager)?.coloredRange = nil
+            (storage.layoutManagers.first as? SyntaxLayoutManager)?.edited(at: editedRange.location)
             updateDirty()
         }
     }
@@ -187,7 +187,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     func moved(to url: URL) {
         self.url = url
         if let manager = storage.layoutManagers.first as? SyntaxLayoutManager {
-            manager.language = SyntaxLanguage(rawValue: url.pathExtension.lowercased())
+            manager.language = language
             manager.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: storage.length))
         }
     }
@@ -198,11 +198,17 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
 
     var textView: NSTextView? { scrollView.documentView as? NSTextView }
 
+    /// From the file name, or a `#!` line for scripts without an extension.
+    private var language: SyntaxLanguage? {
+        let head = storage.mutableString.substring(to: min(storage.length, 256))
+        return SyntaxLanguage.forFile(named: url.lastPathComponent, firstLine: String(head.prefix { !$0.isNewline }))
+    }
+
     private func makeScrollView() -> NSScrollView {
         // TextKit 1 on purpose: predictable performance on large files and plain attribute
         // handling for syntax highlighting later. `NSTextView(frame:)` would pick TextKit 2.
         let layoutManager = SyntaxLayoutManager()
-        layoutManager.language = SyntaxLanguage(rawValue: url.pathExtension.lowercased())
+        layoutManager.language = language
         storage.addLayoutManager(layoutManager)
         let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude,
                                                      height: CGFloat.greatestFiniteMagnitude))
@@ -242,33 +248,58 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     }
 }
 
-/// Populate display-only attributes lazily for the lines TextKit actually paints.
+/// Colors the lines TextKit paints with temporary (display-only) attributes, so the text,
+/// selection, marked text and undo are untouched. `colored` remembers which characters carry
+/// current colors; an edit forgets everything after it, because an opened comment or string
+/// can recolor the rest of the file.
 private final class SyntaxLayoutManager: NSLayoutManager {
-    var coloredRange: NSRange?
-    var language: SyntaxLanguage? { didSet { coloredRange = nil } }
+    var language: SyntaxLanguage? {
+        didSet {
+            highlighter = language.map(SyntaxHighlighter.init)
+            if let textStorage { removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: 0, length: textStorage.length)) }
+            colored = IndexSet()
+        }
+    }
+    private var highlighter: SyntaxHighlighter?
+    private var colored = IndexSet()
+
+    func edited(at location: Int) {
+        guard let highlighter else { return }
+        highlighter.edited(at: location)
+        if let last = colored.last, last >= location { colored.remove(integersIn: location...last) }
+        // TextKit redraws only the edited lines; the ones below may change color too.
+        if let view = firstTextView { view.setNeedsDisplay(view.visibleRect) }
+    }
 
     override func drawGlyphs(forGlyphRange glyphs: NSRange, at origin: NSPoint) {
-        if let storage = textStorage, glyphs.length > 0 {
+        if let highlighter, let storage = textStorage, glyphs.length > 0 {
             let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-            if coloredRange.map({ !NSLocationInRange(characters.location, $0) ||
-                NSMaxRange(characters) > NSMaxRange($0) }) ?? true {
-                let text = storage.mutableString
-                let lines = text.lineRange(for: characters)
-                removeTemporaryAttribute(.foregroundColor, forCharacterRange: lines)
-                language?.enumerate(text.substring(with: lines)) { kind, range in
-                    let color: NSColor = switch kind {
-                    case .comment: .secondaryLabelColor
-                    case .string: .systemRed
-                    case .keyword: .systemPurple
-                    case .number: .systemBlue
-                    }
-                    addTemporaryAttribute(.foregroundColor, value: color,
-                        forCharacterRange: NSRange(location: lines.location + range.location, length: range.length))
+            if !colored.contains(integersIn: characters.location..<NSMaxRange(characters)) {
+                let (range, tokens) = highlighter.highlight(storage.mutableString, range: characters)
+                removeTemporaryAttribute(.foregroundColor, forCharacterRange: range)
+                for token in tokens {
+                    addTemporaryAttribute(.foregroundColor, value: token.kind.color, forCharacterRange: token.range)
                 }
-                coloredRange = lines
+                colored.insert(integersIn: range.location..<NSMaxRange(range))
             }
         }
         super.drawGlyphs(forGlyphRange: glyphs, at: origin)
+    }
+}
+
+private extension SyntaxLanguage.Kind {
+    /// Dynamic system colors, so a light/dark switch recolors without rescanning.
+    var color: NSColor {
+        switch self {
+        case .comment: .secondaryLabelColor
+        case .string: .systemRed
+        case .keyword: .systemPurple
+        case .number: .systemBlue
+        case .type: .systemTeal
+        case .attribute: .systemOrange
+        case .inserted: .systemGreen
+        case .deleted: .systemRed
+        }
     }
 }
 

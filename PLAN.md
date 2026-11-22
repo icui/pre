@@ -46,7 +46,7 @@ Each numbered step is a human-sized instruction. Its check defines completion. R
 1. Native shell and smart-entry sidebar: package, signed bundle, one window per main folder, Projects explorer, menus.
 2. Editing, placements and entry gestures: buffers, split/replace drops with location memory, popups, swipe-left close with ⌘Z, save and close prompts.
 3. Disk sync: byte-exact encodings and line endings, folder watcher, reload or banner for open buffers.
-4. Highlighting: incremental Swift and JSON coloring. Gap: no format or loader for custom language definitions yet.
+4. Highlighting: incremental coloring for about 50 built-in languages (code, markup, Markdown with fenced languages, diffs), state carried across lines. Gap: no file format or loader for custom language definitions yet (rules are already data: `CodeRules`).
 
 **Remaining:**
 

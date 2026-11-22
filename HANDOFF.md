@@ -4,9 +4,9 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 4 (Swift and JSON highlighting), committed as `58de6a5` on `main`. Steps 1–3 are complete and committed; their open human checks are listed below.
-- **Next** — Begin PLAN.md step 5 (Process runner) using `.agents/skills/process-runner/SKILL.md`: capture the user's login-shell environment once (with a user-editable `PATH` override in Settings) and add a shared runner in `EditorCore` for argument arrays, workspace directory, environment, incremental stdout/stderr, exit status and process-group cancellation. It works when `scripts/test.sh` cancels a fixture with a child process in a folder with spaces and `build/Pre.app` launched from Finder resolves `git`, `gh`, `claude` and `codex` versions.
-- **Open planning gap** — PLAN.md defines no format or loader for custom language definitions (see the step 4 extensibility review below). Proceed with step 5 unless the human prioritizes it.
+- **Last verified step** — Step 4b (highlighting for about 50 popular languages), done 2026-11-22 and not committed. Steps 1–4 are committed (step 4 as `58de6a5`); open human checks are listed below.
+- **Next** — Begin PLAN.md step 5 from DESIGN.md §5 and the existing title-bar input. Implement the first deterministic file match so typing a filename and choosing the result opens that file in the signed app.
+- **Open planning gap** — Custom language definitions are deferred (human's decision, 2026-11-22). The rules are already data (`CodeRules`), so a later step needs only a file format, a loader and the acceptance check in the step 4 extensibility review.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
 - **Toolchain** — macOS 27.2.1, Command Line Tools only, Swift 6.4.2, macOS SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here; see the native-editor skill. AFM3 findings live in the interface-intelligence skill.
@@ -17,6 +17,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - Proxy icon no longer flashes when collapsing the sidebar with a folder open.
 - Disk sync with real agent or Git workflows against open buffers; the disk banner in light mode and in narrow popups.
 - Marked text with an input method in a highlighted editor (candidate window and selection).
+- Highlight colors on real projects in both appearances, especially the new teal (types, keys, links) and orange (attributes, decorators, `$VARS`, markers).
 - Window dragging by the title bar (synthetic drags can't move windows).
 
 ## Log
@@ -156,3 +157,29 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Note** — Steps 7, 8, 11, 13 and 14 no longer depend on the unified input box popover or curated sidebar ranking existing first; those integrations and the on-device model on/off walkthrough are carried into step 17.
 
 **Next** — Begin PLAN.md step 5 (Process runner) as in Current state.
+
+## Step 4b · Highlighting for popular languages (2026-11-22)
+
+**Request** — Before step 5, implement syntax highlighting for all the popular languages. Custom highlighting can come later.
+
+**Changed**
+- `Sources/EditorCore/SyntaxLanguage.swift`: `SyntaxLanguage` is now a struct (id, name, extensions, file names, fence aliases, `#!` interpreters, grammar) with `all`, `named(_:)` and `forFile(named:firstLine:)`. Kinds gained `type`, `attribute`, `inserted` and `deleted`.
+- `Sources/EditorCore/SyntaxScanner.swift`: `CodeRules` is a line scanner driven by data: line and block comments (optionally nested or line-start only), strings (multi-line, raw, char literals, not after a value), numbers, keywords, built-ins, capitalized types, prefix attributes (`@x`, `#if`, `$HOME`, `:sym`), Rust `name!` macros, and keys and sections for config files. `Markup` (HTML/XML: tags, attributes, values, comments, CDATA, entities, `<script>`/`<style>` colored as JavaScript/CSS), `Markdown` (headings, lists, quotes, rules, code spans, links, fenced code in its own language) and `Diff`. `ScanState` carries open comments, strings, fences and tags to the next line.
+- `Sources/EditorCore/SyntaxCatalog.swift`: 49 languages: Swift, Objective-C, Objective-C++ (also `.h`), C, C++, C#, Java, Kotlin, Scala, Groovy/Gradle, Go, Rust, Zig, Dart, Python, Ruby, PHP, Perl, Lua, R, Julia, Elixir, Haskell, Clojure, JavaScript, TypeScript, Shell (bash/zsh/sh and dotfiles), Fish, PowerShell, SQL, HTML (also Vue/Svelte/Astro), XML (plist, svg, xib, storyboard…), CSS, SCSS/Sass/Less, JSON(C), YAML, TOML, INI/properties/gitconfig, .env, Markdown, Dockerfile, Makefile, CMake, Diff/patch, GraphQL, Protocol Buffers, Terraform/HCL, LaTeX, ignore files.
+- `Sources/EditorCore/SyntaxHighlighter.swift`: colors any range on demand, with scanner-state checkpoints every 16K characters that an edit truncates. Lines over 20K characters are colored only near what is drawn.
+- `Sources/Pre/FileBuffer.swift`: `SyntaxLayoutManager` uses the highlighter, tracks colored characters in an `IndexSet`, and after an edit forgets everything below it and redraws the visible rect. Language comes from the file name or a `#!` line. Colors: teal for types and keys, orange for attributes, green and red for diff lines.
+- Native-editor skill: highlighting section in `references/text-saving-disk.md`; driving notes (frontmost, AX focus, `open --stderr`) in `references/driving-and-capture.md`.
+
+**Verification**
+- `scripts/test.sh`: 150 tests passed. New tests cover detection (extensions, file names, `Dockerfile.dev`, `.env.local`, shebangs with `env -S` and version suffixes), every language scanning a hostile sample with ordered in-bounds tokens, multi-line and nested comments and strings, family details (Rust lifetimes versus char literals, shell `#` mid-word, SQL `''`, YAML/TOML keys, Swift attributes, Ruby symbols, Haskell primes, Lua long comments), HTML with script embedding, Markdown with a Swift fence, diff, checkpoints surviving and truncating on edits, long lines, and a 2 MB scan (0.26 s in a debug build).
+- `scripts/build-app.sh`, then in `build/Pre.app` with `/tmp/PreSyntaxDemo`: `a.py` (decorator, docstring spanning lines, comment, built-ins), `b.html` (multi-line comment, attributes, `&copy;` (checked by pixel: `#f4a759`), JavaScript in `<script>`, CSS in `<style>`), `c.md` (heading, code span, link, list, quote, Rust fence colored as Rust), `d.rs` (nested comment, lifetimes plain, `'y'` string, `println!`), `e.yaml` (keys, `yes`) and an extensionless `run` with `#!/usr/bin/env bash` all colored as expected. Typing `"""` at the top of `a.py` recolored every line below, and ⌘Z restored it. In a 50,000-line Swift file (timed with temporary logging): `/*` at the top grays the whole file (nested comments), ⌘↓ then rescanned 2.15 MB in 14.4 ms, each highlight while typing took ≤0.1 ms, and ⌘S reached disk in 0.21 s. In light mode, the commented file showed gray, and the system restored dark mode afterward.
+
+**Needs human check**
+- Color choices on real projects in both appearances (teal and orange are new).
+
+**Note**
+- Coloring stays display-only (temporary attributes); selection, marked text and undo are untouched, as in step 4.
+- `.h` opens as Objective-C++ so C, C++ and Objective-C headers all get their keywords.
+- Known gaps: heredocs, regex literals, interpolation, Rust `#[...]`, Markdown emphasis, PHP inside HTML, embedding deeper than one level. The language doesn't change when a `#!` line is typed into an open file without an extension; reopen it.
+
+**Next** — Begin PLAN.md step 5 as in Current state.

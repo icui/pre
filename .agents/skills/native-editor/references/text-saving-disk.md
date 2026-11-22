@@ -14,3 +14,11 @@
 - With `kFSEventStreamCreateFlagFileEvents | UseCFTypes | UseExtendedData`, the paths argument is a `CFArray` of dictionaries with `kFSEventStreamEventExtendedDataPathKey` and `kFSEventStreamEventExtendedFileIDKey`. A rename is two `ItemRenamed` events with the same file ID; whichever path no longer exists is the source. An atomic temp-and-rename write by another tool pairs the temp file with the target, which exists, so it reads as a change to the target, not a rename away from it.
 - `Data.write(options: .atomic)` (Pre's own save) produces an event for the target; the buffer recognizes it by `DiskDigest` and does nothing.
 - To reload text undoably and keep the selection: `textView.shouldChangeText(in:replacementString:)`, `storage.replaceCharacters(in:with:)` with the editor attributes, `textView.didChangeText()`, then `undoManager.setActionName`. Replace only the range from `DiskSync.change(from:to:)`.
+
+## Highlighting
+
+- `EditorCore`: `SyntaxLanguage` (catalog in `SyntaxCatalog.swift`, detection by file name, extension, then `#!` interpreter), scanners in `SyntaxScanner.swift` (`CodeRules` for programming and config languages, plus `Markup`, `Markdown` and `Diff`), and `SyntaxHighlighter`, which keeps scanner state at line starts every 16K characters and drops the ones after an edit. A new language is usually one `code(...)` entry with keywords and switches; add a line to `languageDetection` or `languageFamilyDetails` in `SyntaxLanguageTests`.
+- App: `SyntaxLayoutManager` (in `FileBuffer.swift`) colors the lines being drawn with temporary attributes and remembers colored characters in an `IndexSet`; an edit forgets everything after it and redraws the visible rect, because an opened comment or string changes the lines below.
+- Nesting: `ScanState.embed` (1 + index into `SyntaxLanguage.all`) runs another language inside Markdown fences and HTML `<script>`/`<style>`, one level deep.
+- Measured in the release bundle on a 50,000-line Swift file: after an edit at the top invalidated every checkpoint, jumping to the end rescanned 2.15 MB in 14 ms; a highlight after typing takes under 0.2 ms.
+- Limits: no heredocs, regex literals, string interpolation, Rust `#[...]` attributes, Markdown emphasis or PHP embedded in HTML. Lines over 20,000 characters are colored only about 2,000 characters around what is drawn.
