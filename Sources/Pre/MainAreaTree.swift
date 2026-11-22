@@ -69,12 +69,25 @@ struct MainAreaTree: View {
                 let floating = card.view == nil ? popup : nil
                 let draggingThisPopup = floating?.isDragging == true
                 let allowBackgroundHits = popup == nil || popup?.isDismissing == true || popup?.isDragging == true
-                ViewLeaf(view: card.view, entry: floating?.entry ?? model.entry(id: card.entryID),
-                         model: model, controller: controller, popup: floating,
-                         fraction: reduceMotion ? 1 : min(max(floating?.fraction ?? 1, 0), 1),
-                         paneFraction: floating?.paneFraction ?? 1)
-                    .frame(width: card.frame.width, height: card.frame.height)
-                    .position(x: card.frame.midX, y: card.frame.midY)
+                // The popup's transform is laid out on every animation frame from the interpolated
+                // fractions, as it is while the fingers drive it. Letting SwiftUI interpolate only the
+                // rendered frame and scale left the AppKit-backed list inside (the Projects explorer)
+                // a step behind, so it snapped when a release or button animation finished.
+                PopupMotion(fraction: floating?.fraction ?? 1, paneFraction: floating?.paneFraction ?? 1) { fraction, paneFraction in
+                    let animated = floating.map { popup -> SwipeController.Popup in
+                        var popup = popup
+                        popup.fraction = fraction
+                        popup.paneFraction = paneFraction
+                        return popup
+                    }
+                    let frame = animated.map { popupCard($0, area: area).frame } ?? card.frame
+                    ViewLeaf(view: card.view, entry: floating?.entry ?? model.entry(id: card.entryID),
+                             model: model, controller: controller, popup: animated,
+                             fraction: reduceMotion ? 1 : min(max(animated?.fraction ?? 1, 0), 1),
+                             paneFraction: animated?.paneFraction ?? 1)
+                        .frame(width: frame.width, height: frame.height)
+                        .position(x: frame.midX, y: frame.midY)
+                }
                     .opacity(draggingThisPopup ? 0 : (reduceMotion ? min(floating?.fraction ?? 1, 1) : 1))
                     .allowsHitTesting(floating?.isPresented ?? allowBackgroundHits)
                     .transition(floating != nil ? .identity : (reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity)))
@@ -158,6 +171,21 @@ struct MainAreaTree: View {
         return CGRect(x: mix(a.minX, b.minX), y: mix(a.minY, b.minY),
                       width: mix(a.width, b.width), height: mix(a.height, b.height))
     }
+}
+
+/// Hands its content the animation's interpolated popup fractions on every frame, so the
+/// content is laid out (not just drawn) at each intermediate size.
+private struct PopupMotion<Content: View>: View, Animatable {
+    var fraction: Double
+    var paneFraction: Double
+    @ViewBuilder let content: (Double, Double) -> Content
+
+    nonisolated var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(fraction, paneFraction) }
+        set { fraction = newValue.first; paneFraction = newValue.second }
+    }
+
+    var body: some View { content(fraction, paneFraction) }
 }
 
 private final class DividerSizes: ObservableObject {

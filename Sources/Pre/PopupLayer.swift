@@ -47,7 +47,12 @@ struct EntryCard: View {
 
     var body: some View {
         let radius = 6 + (PopupMetrics.cornerRadius - 6) * fraction
-        let scale = fullSize.width > 0 ? size.width / fullSize.width : 1
+        // Never scale content above 1: in a spring's overshoot only the surface grows, around
+        // content that stays put. AppKit lists (the Projects explorer) align row heights to
+        // pixels at the scale they last saw and don't re-tile as it settles back to 1, so
+        // scaling past 1 left rows a fraction of a point apart until they snapped at the end.
+        let rawScale = fullSize.width > 0 ? size.width / fullSize.width : 1
+        let scale = min(rawScale, 1)
         // The card's surface and content arrive early, while the row's label (drawn above the
         // card by `PopupRowLabel`) hands off to the header title.
         let surface = PopupHandoff.ramp(fraction, 0, 0.25)
@@ -59,7 +64,7 @@ struct EntryCard: View {
                 content
                     .frame(width: fullSize.width, height: fullSize.height)
                     .scaleEffect(scale, anchor: .topLeading)
-                    .frame(width: size.width, height: size.height, alignment: .topLeading)
+                    .frame(width: size.width, height: size.height, alignment: rawScale > 1 ? .center : .topLeading)
                     .opacity(contentOpacity)
             }
             .clipShape(.rect(cornerRadius: radius))
