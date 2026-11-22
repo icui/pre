@@ -38,6 +38,8 @@ struct EntryCard: View {
     /// reads as one object growing rather than a window being uncovered, and nothing reflows.
     let fullSize: CGSize
     let close: () -> Void
+    /// Views only: minimizes the view directly into the sidebar without closing its buffer.
+    var minimize: (() -> Void)?
     /// Popups only: turns the popup into a view.
     var expand: (() -> Void)?
 
@@ -86,6 +88,14 @@ struct EntryCard: View {
                         EntryDragPointer(entry: entry)
                     }
                 }
+                if let minimize {
+                    Button(action: minimize) {
+                        Image(systemName: "minus")
+                    }
+                    .buttonStyle(FlatToolbarButtonStyle())
+                    .help("Minimize to Sidebar")
+                    .accessibilityLabel("Minimize to Sidebar")
+                }
                 if let expand {
                     Button(action: expand) {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -128,6 +138,8 @@ enum PopupMetrics {
     static let titleInset: CGFloat = 12
     /// The open card's corner radius; at the row it starts near the selection pill's.
     static let cornerRadius: CGFloat = 14
+    /// Width of the sidebar row icon column (`SmartEntryRow` uses `.frame(width: 24)`).
+    static let sidebarIconWidth: CGFloat = 24
 }
 
 extension NSColor {

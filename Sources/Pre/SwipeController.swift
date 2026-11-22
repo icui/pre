@@ -33,13 +33,16 @@ final class SwipeController: ObservableObject {
         /// Leading edge beside the pointer for right-swipe / sidebar popups; trailing edge
         /// beside the pointer for left-swipe pane popups.
         var anchorEdge: PopupPlacement.Edge = .leading
+        /// Non-nil when minimizing a view straight from its pane frame into its sidebar row.
+        var fixedTarget: CGRect? = nil
 
         /// Set once it starts shrinking back into its row for good.
         var isDismissing = false
         var isPresented: Bool { fraction >= 1 && !isTracking && !isDismissing }
         /// 0 at the sidebar row or docked in a pane, 1 when floating as a popup.
         var floatFraction: Double {
-            min(max(fraction, 0), 1) * (1 - min(max(paneFraction, 0), 1))
+            guard fixedTarget == nil else { return 0 }
+            return min(max(fraction, 0), 1) * (1 - min(max(paneFraction, 0), 1))
         }
     }
 
@@ -99,8 +102,10 @@ final class SwipeController: ObservableObject {
     // MARK: Popup
 
     /// The open popup's frame: just right of the pointer when swiping right, or just left of
-    /// the pointer when swiping left, inside the window below the toolbar (the sidebar included).
+    /// the pointer when swiping left, inside the window below the toolbar while leaving the
+    /// sidebar's icon column uncovered.
     func targetFrame(for popup: Popup) -> CGRect {
+        if let fixedTarget = popup.fixedTarget { return fixedTarget }
         let area = mainAreaFrame
         guard area.width > 0 else { return .zero }
         let size = CGSize(width: min(area.width - 80, 760), height: min(area.height - 80, 560))
@@ -108,7 +113,8 @@ final class SwipeController: ObservableObject {
             return CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2,
                           width: size.width, height: size.height)
         }
-        let bounds = CGRect(x: 0, y: area.minY, width: area.maxX, height: area.height)
+        let iconTrailing = (rowFrames.values.first?.minX ?? 16) + PopupMetrics.sidebarIconWidth
+        let bounds = PopupPlacement.bounds(forMainArea: area, sidebarIconTrailingEdge: iconTrailing)
         return PopupPlacement.frame(size: size, pointer: anchor, bounds: bounds,
                                     headerHeight: PopupMetrics.headerHeight, edge: popup.anchorEdge)
     }
@@ -154,6 +160,32 @@ final class SwipeController: ObservableObject {
                     self.popup?.fraction = 1
                 }
             }
+        }
+    }
+
+    /// Minimizes an open view directly into its sidebar row without closing its buffer or prompting.
+    func minimizeView(_ entry: SmartEntry) {
+        let pane = paneFrames[entry.id]
+        let row = rowFrames[entry.id]
+        if let open = popup, !open.isDismissing { popupDismissed(false) }
+        popupOpened(entry)
+        popupDismissed(false)
+        guard let pane, let row else {
+            popup = nil
+            return
+        }
+        let next = Popup(entry: entry, sourceFrame: row, hasRowSource: true,
+                         fraction: 1, paneFraction: 0, startedFromPane: true,
+                         fixedTarget: pane, isDismissing: true)
+        let id = next.id
+        popup = next
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.popup?.id == id, self.popup?.isDismissing == true else { return }
+            withAnimation(Motion.spring) { self.popup?.fraction = 0 }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.duration) { [weak self] in
+            guard let self, let popup = self.popup, popup.id == id, popup.isDismissing else { return }
+            self.popup = nil
         }
     }
 

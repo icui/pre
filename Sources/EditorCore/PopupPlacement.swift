@@ -3,8 +3,8 @@ import CoreGraphics
 /// Where a popup opens: like a context menu, its leading edge just right of the pointer when
 /// swiping right, or its trailing edge just left of the pointer when swiping left, so the
 /// nearest top corner lands beside the pointer. The header is centered on the pointer's height,
-/// and the frame is kept inside `bounds` (clamping against the window border). Coordinates
-/// have a top-left origin.
+/// and the frame is kept inside `bounds` (clamping against the window border and, when shown,
+/// leaving the sidebar's icon column uncovered). Coordinates have a top-left origin.
 public enum PopupPlacement {
     /// Which horizontal edge of the popup sits beside the pointer.
     public enum Edge: Equatable, Sendable {
@@ -12,6 +12,13 @@ public enum PopupPlacement {
         case leading
         /// Trailing (top-right) corner opens just left of the pointer.
         case trailing
+    }
+
+    /// Window bounds available to a popup: below the toolbar across the window, keeping the
+    /// sidebar's icon column uncovered whenever the sidebar is visible (`mainArea.minX > 0`).
+    public static func bounds(forMainArea mainArea: CGRect, sidebarIconTrailingEdge: CGFloat) -> CGRect {
+        let leading: CGFloat = mainArea.minX > 0 ? min(mainArea.minX, max(0, sidebarIconTrailingEdge)) : 0
+        return CGRect(x: leading, y: mainArea.minY, width: max(0, mainArea.maxX - leading), height: mainArea.height)
     }
 
     public static func frame(

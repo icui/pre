@@ -63,7 +63,7 @@ struct MainAreaTree: View {
                     .frame(width: card.frame.width, height: card.frame.height)
                     .position(x: card.frame.midX, y: card.frame.midY)
                     .opacity(reduceMotion ? min(floating?.fraction ?? 1, 1) : 1)
-                    .allowsHitTesting(floating?.isPresented ?? (popup == nil))
+                    .allowsHitTesting(floating?.isPresented ?? (popup == nil || popup?.isDismissing == true))
                     .transition(floating != nil ? .identity : (reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity)))
                     // Keep the focused destination above its neighbors as the popup lands.
                     .zIndex(floating != nil ? 2 : (card.view == model.layout.focusedView ? 0.5 : 0))
@@ -164,11 +164,14 @@ private struct ViewLeaf: View {
     static let dropFill = Color.accentColor.opacity(0.22)
 
     var body: some View {
+        let isFloatingPopup = popup != nil && popup?.fixedTarget == nil
         GeometryReader { proxy in
-            EntryCard(entry: entry, isPopup: popup != nil, fraction: fraction, paneFraction: paneFraction,
+            EntryCard(entry: entry, isPopup: isFloatingPopup, fraction: fraction,
+                      paneFraction: isFloatingPopup ? paneFraction : 1,
                       size: proxy.size, fullSize: popup.flatMap { $0.paneFraction == 0 ? controller.targetFrame(for: $0).size : nil } ?? proxy.size,
                       close: { if let view { model.requestCloseView(view) } else { controller.dismissPopup() } },
-                      expand: popup == nil ? nil : { controller.expandPopup() })
+                      minimize: (!isFloatingPopup && entry != nil) ? { if let entry { controller.minimizeView(entry) } } : nil,
+                      expand: isFloatingPopup ? { controller.expandPopup() } : nil)
                 .overlay {
                     RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
                         .strokeBorder(Color.accentColor, lineWidth: 1)
@@ -179,7 +182,7 @@ private struct ViewLeaf: View {
                 .overlay { dropHighlight(size: proxy.size).clipShape(.rect(cornerRadius: PopupMetrics.cornerRadius)) }
                 .onDrop(of: popup == nil ? [.preSmartEntry] : [], delegate: ViewDropDelegate(view: view, size: proxy.size, model: model))
         }
-        .background(FocusOnClick { if let view, controller.popup == nil { model.focusView(view) } })
+        .background(FocusOnClick { if let view, controller.popup == nil || controller.popup?.isDismissing == true { model.focusView(view) } })
     }
 
     @ViewBuilder
