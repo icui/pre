@@ -6,13 +6,13 @@ public enum SidebarFixture: String, CaseIterable, Sendable {
     case midTask
     /// Enough rows to overflow any window, to check scrolling under the input box.
     case overflow
-    /// Only the always-present entries.
+    /// Home and one more persistent entry, for checking a row beside the selection.
     case minimal
 
     public var entries: [SmartEntry] {
         switch self {
         case .minimal:
-            return [.home(pinned: true), .workspaces]
+            return [.home(pinned: true), .changes(count: 0)]
         case .midTask:
             return Self.midTaskEntries
         case .overflow:
@@ -36,7 +36,6 @@ public enum SidebarFixture: String, CaseIterable, Sendable {
         .mainFolder(URL(fileURLWithPath: "/Users/me/pre")),
         .referenceFolder(URL(fileURLWithPath: "/Users/me/swift-syntax")),
         .changes(count: 3),
-        .workspaces,
         SmartEntry(id: "chat.fix-parser", kind: .chat, title: "Fix parser", badge: .needsYou, isPersistent: true),
         SmartEntry(id: "terminal.zsh", kind: .terminal, title: "zsh", detail: "~/pre", isPersistent: true),
         SmartEntry(id: "build.swift-build", kind: .build, title: "swift build", badge: .exited(code: 1), isPersistent: true),

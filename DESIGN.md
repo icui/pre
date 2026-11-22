@@ -6,6 +6,8 @@ This is a high-level design. It covers direction, structure and principles. Spec
 
 **Version 1 (2026-11-21, decided).** The human finalized the high-level layout: one sidebar of smart entries with a unified input box at its bottom, and a main area. Version 1 replaces both earlier layouts: the three-element layout (left panel with Files, Sessions and Changes pages, at commit `67246a4`) and the uncommitted draft that had fixed sidebar sections, a Suggested list and click open modes (popup, replace, split). Where they conflict with this document, this document wins.
 
+**Revision (2026-11-21).** The human dropped Workspaces (saved main-area layouts) as not useful enough. Worktrees take their place as a lower-priority persistent entry (§3).
+
 ## Premise
 
 In agentic work, a developer spends less time typing and more time **directing** tools, **supervising** their progress, **reviewing** what changed and **integrating** it (build, commit). Pre is organized around the questions the user keeps asking:
@@ -65,8 +67,8 @@ Everything the user can look at is a smart entry in one sidebar. A curated algor
 │ ╭─────────────────────╮ │  │                   │                 │ │
 │ │ Changes           3 │ │  │                   │                 │ │
 │ ╰─────────────────────╯ │  │                   │                 │ │
-│   Workspaces            │  ├───────────────────┴─────────────────┤ │
-│   Fix parser       ⏳   │  │ Terminal: swift build               │ │
+│   Fix parser       ⏳   │  ├───────────────────┴─────────────────┤ │
+│   zsh · ~/pre           │  │ Terminal: swift build               │ │
 │   zsh · ~/pre           │  └─────────────────────────────────────┘ │
 │   swift build      ▶    │                                          │
 │   Lexer.swift           │                                          │
@@ -86,7 +88,7 @@ Everything the user can look at is a smart entry in one sidebar. A curated algor
 
 **Decided.** The sidebar holds exactly two kinds of UI element:
 
-1. **Smart entries.** Rounded rectangles, like a Finder sidebar item in macOS 27. **Anything that can open in the main area is a smart entry**: files, folders, the file explorer, changes, diffs, chats, terminals, builds, commits, workspaces and future content types. Each entry carries its own state badge (unsaved, running, needs you, change count).
+1. **Smart entries.** Rounded rectangles, like a Finder sidebar item in macOS 27. **Anything that can open in the main area is a smart entry**: files, folders, the file explorer, changes, diffs, chats, terminals, builds, commits, worktrees and future content types. Each entry carries its own state badge (unsaved, running, needs you, change count).
 2. **The unified input box**, at the bottom of the sidebar (see Unified input box).
 
 Nothing else lives in the sidebar: no section pages, no toolbars inside it.
@@ -117,7 +119,7 @@ Nothing else lives in the sidebar: no section pages, no toolbars inside it.
 
 - **Folders**: the window's **main folder**, named after the folder, then one entry per **reference folder**. Click one to open its file explorer.
 - **Changes**: the workspace's Git changes.
-- **Workspaces**: saved main-area layouts. A workspace saves only the layout (which views are open and where); opening one restores it.
+- **Worktrees** (Proposed, lower priority): the Git worktrees of the main folder's repository, so separate lines of work (a branch, an isolated agent run) can be reached without leaving the window.
 - **Active chats**: agent conversations in progress.
 - **Terminal sessions**: running terminals.
 - **Running builds**: builds and tasks in progress.
@@ -151,7 +153,7 @@ Rules:
 
 **Decided.** The single place to type commands, searches and free-form intent, pinned at the bottom of the sidebar. Typing opens a popover sheet anchored to the box that combines two layers:
 
-- **Instant deterministic results (no model).** Searches smart entries (including hidden persistent entries and anything not currently shown), creates smart entries (new file, chat, terminal or workspace), and executes commands, ordered by a curated algorithm. Because AFM3 is not in the loop for these matches, results are instant and predictable.
+- **Instant deterministic results (no model).** Searches smart entries (including hidden persistent entries and anything not currently shown), creates smart entries (new file, chat or terminal), and executes commands, ordered by a curated algorithm. Because AFM3 is not in the loop for these matches, results are instant and predictable.
 - **Just type (AFM3 intent preview in the popover sheet).** For free-form text, AFM3 interprets the intent (chat message, terminal command, commit message, app action), displays its proposed interpretation and target directly in the popover sheet, and acts only after the user confirms. A prefix (`$`, `/`) can force the intent without waiting on the model.
 - **Model unavailable.** When AFM3 is unavailable, the deterministic results work unchanged and the Just type section in the popover sheet is omitted (with a brief explanation if no deterministic result matches).
 
@@ -161,7 +163,6 @@ Everything that can be looked at: code editor, diff, chat, terminal, file explor
 
 - **Views and splits.** Views tile the main area. Dragging an entry onto a view's drop zones replaces or splits it (see Smart entry interactions).
 - **Popups** float over the main area and leave the views behind them untouched.
-- **Workspaces** save and restore the set of views and their locations.
 - **Proposed.** Each view has a small header naming the entry and its state, and keeps its own Back and Forward history for the two-finger swipe inside the view.
 
 ### Terminal lifetime
@@ -253,7 +254,7 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 3. **Opening.** The default first-open location for each entry type, what a click does when the entry is already open (focus it?), and what happens when the remembered location no longer exists.
 4. **Closing live work.** What the confirmation offers for each kind (for an unsaved file: save, discard, cancel; for a running build: stop or keep running in the background?).
 5. **Sidebar order.** Whether a divider separates persistent and non-persistent entries, how many non-persistent entries show, and whether entries can be pinned or reordered by hand.
-6. **Workspaces.** How switching treats the current layout, whether a workspace saves automatically, and what a saved view shows when its entry no longer exists (a deleted file, an ended terminal).
+6. **Worktrees.** Whether opening one switches this window or opens another, where an agent's isolated result lives and how it comes back (see Review of version 1), and what happens to uncommitted edits.
 7. **Unified input popover and Just type.** How the popover sheet lays out deterministic matches alongside the Just type intent preview, how confirmation works, and how it picks a target chat.
 8. **Menu bar.** Which menu holds the persistent entries and how hidden ones are marked.
 9. **Popups.** Whether a popup can be pinned into the layout, and how it is dismissed.

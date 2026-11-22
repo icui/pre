@@ -131,9 +131,10 @@ final class WorkspaceWindowModel: ObservableObject {
         // Whatever showed before the folder (Home) gives way to its saved layout, or to nothing.
         guard let file = MainAreaStore.load(main: main) else { area = MainAreaState(); return }
         var state = file.state
-        // A reference removed since the layout was saved leaves no entry to show.
+        // A reference removed since the layout was saved, or an entry kind Pre no longer has
+        // (the old Workspaces entry), leaves nothing to show.
         state.prune { id in
-            !id.hasPrefix("folder:") || folders.folder(for: id) != nil
+            id.hasPrefix("file:") || entry(id: id) != nil
         }
         var recents = RecentFiles()
         let folderURLs = [folders.main].compactMap { $0 } + folders.references

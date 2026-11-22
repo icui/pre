@@ -3,7 +3,7 @@ import Foundation
 /// Anything that can open in the main area. The sidebar lists only smart entries.
 public struct SmartEntry: Identifiable, Hashable, Sendable {
     public enum Kind: String, Sendable, CaseIterable {
-        case home, mainFolder, referenceFolder, changes, workspaces
+        case home, mainFolder, referenceFolder, changes
         case chat, terminal, build
         case file, folder, diff, commit, recentlyClosed
     }
@@ -84,7 +84,6 @@ public extension SmartEntry {
                           detail: detail, url: file)
     }
 
-    static let workspaces = SmartEntry(id: "persistent.workspaces", kind: .workspaces, title: "Workspaces", isPersistent: true)
     static func changes(count: Int) -> SmartEntry {
         SmartEntry(id: "persistent.changes", kind: .changes, title: "Changes",
                    badge: count > 0 ? .count(count) : nil, isPersistent: true)

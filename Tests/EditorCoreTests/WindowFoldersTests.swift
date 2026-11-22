@@ -8,7 +8,7 @@ struct WindowFoldersTests {
 
     @Test func withoutAFolderHomeIsPinned() {
         let folders = WindowFolders()
-        #expect(folders.entries.map(\.title) == ["Home", "Workspaces"])
+        #expect(folders.entries.map(\.title) == ["Home"])
         let allPinned = folders.entries.allSatisfy { $0.isPersistent }
         #expect(allPinned)
     }
@@ -18,8 +18,8 @@ struct WindowFoldersTests {
         let setMain = folders.setMain(main)
         let added = folders.addReference(lib)
         #expect(setMain && added == .added)
-        #expect(folders.entries.map(\.title) == ["pre", "lib", "Workspaces"])
-        #expect(folders.entries.map(\.kind) == [.mainFolder, .referenceFolder, .workspaces])
+        #expect(folders.entries.map(\.title) == ["pre", "lib"])
+        #expect(folders.entries.map(\.kind) == [.mainFolder, .referenceFolder])
         #expect(folders.folder(for: SmartEntry.folderID(lib)) == FileNode.canonical(lib))
     }
 

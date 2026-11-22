@@ -50,8 +50,8 @@ public struct WindowFolders: Equatable, Sendable {
     /// The window's real sidebar entries: Home or the folders first, then the other persistent
     /// entries. Changes joins with Git (PLAN step 7); chats, terminals and builds with their steps.
     public var entries: [SmartEntry] {
-        guard let main else { return [.home(pinned: true), .workspaces] }
-        var entries = [SmartEntry.mainFolder(main)] + references.map(SmartEntry.referenceFolder) + [.workspaces]
+        guard let main else { return [.home(pinned: true)] }
+        var entries = [SmartEntry.mainFolder(main)] + references.map(SmartEntry.referenceFolder)
         if isHomeShown { entries.append(.home(pinned: false)) }
         return entries
     }

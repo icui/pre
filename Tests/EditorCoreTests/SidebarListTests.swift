@@ -14,10 +14,10 @@ import Testing
     @Test func hidingPersistentKeepsItsSlot() {
         var list = SidebarList(entries: SidebarFixture.midTask.entries)
         let before = list.visiblePersistent.map(\.id)
-        list.hide(SmartEntry.workspaces.id)
-        #expect(!list.visibleEntries.contains { $0.id == SmartEntry.workspaces.id })
-        #expect(list.entry(id: SmartEntry.workspaces.id) != nil)
-        list.unhide(SmartEntry.workspaces.id)
+        list.hide(SmartEntry.changes(count: 0).id)
+        #expect(!list.visibleEntries.contains { $0.id == SmartEntry.changes(count: 0).id })
+        #expect(list.entry(id: SmartEntry.changes(count: 0).id) != nil)
+        list.unhide(SmartEntry.changes(count: 0).id)
         #expect(list.visiblePersistent.map(\.id) == before)
     }
 

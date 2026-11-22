@@ -324,7 +324,6 @@ extension SmartEntry.Kind {
         case .mainFolder: "folder"
         case .referenceFolder: "books.vertical"
         case .changes: "plusminus"
-        case .workspaces: "rectangle.split.2x1"
         case .chat: "bubble.left.and.bubble.right"
         case .terminal: "terminal"
         case .build: "hammer"
