@@ -4,9 +4,7 @@ This is a high-level design. It covers direction, structure and principles. Spec
 
 **Status**: **Decided** items are agreed. **Proposed** items are open for discussion. **Deferred** items are set aside for a later discussion.
 
-**Version 1 (2026-11-21, decided).** The human finalized the high-level layout: one sidebar of smart entries with a unified input box at its bottom, and a main area. On 2026-11-22 the human moved the unified input box to the main area's title bar. Version 1 replaces both earlier layouts: the three-element layout (left panel with Files, Sessions and Changes pages, at commit `67246a4`) and the uncommitted draft that had fixed sidebar sections, a Suggested list and click open modes (popup, replace, split). Where they conflict with this document, this document wins.
-
-**Revision (2026-11-21).** The human dropped Workspaces (saved main-area layouts) as not useful enough. Worktrees take their place as a lower-priority persistent entry (§3).
+**Version 1** (decided 2026-11-21; input box moved to the title bar 2026-11-22; Workspaces dropped for Worktrees). Earlier layouts and review notes are in `docs/archive/DESIGN-history.md`.
 
 ## Premise
 
@@ -50,14 +48,14 @@ Everything the user can look at is a smart entry in one sidebar. A curated algor
 **Decided.** The interface model is Apple's on-device Foundation Model, version 3 (AFM3), used locally through the Foundation Models framework. No workspace content leaves the Mac for these decisions. Coding agents (Claude Code, Codex) are separate and keep their own providers.
 
 - **Where it is used.** Only two places: the unified input box's **intent preview** in its popover sheet (always confirmed by the user before anything happens), and an **optional smart boost** to the order of non-persistent entries. Deterministic search and command matching in the unified input box never wait on it.
-- **Proposed: model size.** Either the 3B or the 20B variant. The 3B runs on more Macs and responds faster; the 20B should judge intent better. Confirm the macOS release, the API and the eligible Macs for each before step 1, and record the deployment target in PLAN.md Foundation.
+- **Model variant.** The system picks the AFM3 variant; Pre doesn't choose a size. Behavior that depends on the variant or on macOS 27 is gated, and the deployment target stays macOS 26.
 - **Model unavailable.** The model can be off even on a supported Mac (Apple Intelligence disabled, region or language unsupported, still downloading, low power). Ranking then uses the curated algorithm alone, and the **intent preview is omitted** from the input box's popover sheet (with a short note when the query doesn't match deterministic results) until the model is back. Editing is never blocked.
 
 ## Window layout
 
 **Decided.** Two parts fill the window: one **sidebar** on the left and the **main area** for the rest. There are no tabs and no sidebar pages.
 
-**Decided (2026-11-22).** The main area's title bar holds the unified input box in the center, so it stays in view when the sidebar is collapsed. Like VS Code's command center, the idle box shows the window title, so the title isn't repeated beside it. It has no icon: a magnifier would undersell it, and a ⌘ always in the title bar looked out of place. Clicking outside it ends editing and keeps the text; Esc clears it.
+**Decided (2026-11-22).** The main area's title bar holds the unified input box in the center, so it stays in view when the sidebar is collapsed. Like VS Code's command center, the idle box shows the window title, so the title isn't repeated beside it. Clicking outside it ends editing and keeps the text; Esc clears it.
 
 **Deferred.** Whether there is a status bar, and what else the title bar holds.
 
@@ -108,7 +106,7 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 - **First open.** Each entry type has a default location for its first open (for example, files next to the sidebar). The defaults per type are set when each type is built, in its PLAN.md step.
 - **Location memory.** After that, each entry remembers where in the main area it was last placed, and a click reopens it there. Memory is per workspace and stored in `.pre/`.
 - **Confirm before closing live work.** Closing from the sidebar asks first on anything running or unsaved (an unsaved file, a running terminal or build). An idle terminal closes without asking.
-- **Row appearance during a swipe.** The sidebar and popup transition share one layout for the icon, title, detail and badge. The native list owns selection and keyboard navigation. The active popup’s sidebar row fades quickly to the system’s gray selection color and stays gray regardless of keyboard focus. Expanding or minimizing restores the native focus-dependent highlight.
+- **Row appearance during a swipe.** The sidebar row and the popup share one layout, so the entry reads as one object moving.
 - **One place at a time.** An entry is either a view in the main area or a popup, never both. Its sidebar row stays visible in the same position while the entry is open as a popup or a pane.
 - **Undo a sidebar close.** Closing a sidebar entry collapses its row immediately. ⌘Z undoes the latest sidebar close (when no text view holds focus).
 - **Closed by swipe means "not now".** A view closed by a left swipe is not added to recently closed views. Closing a view any other way is.
@@ -251,28 +249,19 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 
 ## Open questions
 
-1. **Model facts and size.** 3B or 20B; which macOS release and Macs ship AFM3; API, context size and latency. This sets the deployment target.
-2. **Status bar and the rest of the title bar.** Deferred by the human. The title bar holds the unified input box, which shows the window title while idle (2026-11-22).
-3. **Opening.** The default first-open location for each entry type, what a click does when the entry is already open (focus it?), and what happens when the remembered location no longer exists.
-4. **Closing live work.** What the confirmation offers for each kind (for an unsaved file: save, discard, cancel; for a running build: stop or keep running in the background?).
-5. **Sidebar order.** Whether a divider separates persistent and non-persistent entries, how many non-persistent entries show, and whether entries can be pinned or reordered by hand.
-6. **Worktrees.** Whether opening one switches this window or opens another, where an agent's isolated result lives and how it comes back (see Review of version 1), and what happens to uncommitted edits.
-7. **Unified input popover, intent preview and Just type.** How the popover sheet lays out deterministic matches alongside the intent preview, how confirmation works, and how it picks a target chat. Whether typing in the sidebar goes to the box (replacing the list's type-select) or stays with the list.
-8. **Menu bar.** Which menu holds the persistent entries and how hidden ones are marked.
-9. **Narrow windows.** How splits give way in a half-width or tiled window, and whether remembered locations fall back when space runs out.
-10. **Terminal archive** details; default autonomy and built-in profiles; parallel-agent isolation; terminal scope (PLAN.md step 13).
+1. **Status bar and the rest of the title bar.** Deferred by the human. The title bar holds the unified input box, which shows the window title while idle (2026-11-22).
+2. **Opening.** The default first-open location for each entry type, what a click does when the entry is already open (focus it?), and what happens when the remembered location no longer exists.
+3. **Closing live work.** What the confirmation offers for each kind (for an unsaved file: save, discard, cancel; for a running build: stop or keep running in the background?).
+4. **Sidebar order.** Whether a divider separates persistent and non-persistent entries, how many non-persistent entries show, and whether entries can be pinned or reordered by hand.
+5. **Worktrees.** Whether opening one switches this window or opens another, where an agent's isolated result lives and how it comes back (see Guidance from the version 1 review), and what happens to uncommitted edits.
+6. **Unified input popover, intent preview and Just type.** How the popover sheet lays out deterministic matches alongside the intent preview, how confirmation works, and how it picks a target chat. Whether typing in the sidebar goes to the box (replacing the list's type-select) or stays with the list.
+7. **Menu bar.** Which menu holds the persistent entries and how hidden ones are marked.
+8. **Narrow windows.** How splits give way in a half-width or tiled window, and whether remembered locations fall back when space runs out.
+9. **Terminal archive** details; default autonomy and built-in profiles; parallel-agent isolation; terminal scope (PLAN.md step 14).
 
-## Review of version 1
+## Guidance from the version 1 review
 
-The design is simpler than both earlier drafts. One concept (the smart entry) covers everything in the sidebar, and one input box in the title bar handles both instant deterministic lookup and AFM3-interpreted intent (the intent preview) inside its popover sheet. That draws a clean line around the model: it never decides where anything opens, deterministic results never wait on it, and nothing it proposes runs without the user's confirmation.
-
-- **Closing from the sidebar.** Live work asks first, closing collapses the row immediately, and ⌘Z undoes it.
-- **Remembered location by drag is learnable.** It replaces the old modifier-click open modes, which were invisible. Show the drop-zone preview while dragging, and show where a click will open on hover or in the context menu.
-- **Swipe right versus click.** Two ways to open (view and popup) are easy to explain. Make sure a mouse user gets the popup through the context menu or a modifier.
-- **One input, two layers.** Merging the intent preview into the unified input box's popover sheet removes the choice between two places to type. Deterministic matches appear immediately while AFM3 intent preview resolves in the same popover behind a confirmation.
-- **The model is now optional nearly everywhere.** That makes the 3B variant attractive: it widens the hardware range, and only the intent preview depends on intent quality. Measure its misreads on a scenario list with both sizes before choosing.
-- **A mixed list must stay calm.** A stable top block makes the list learnable; the prototype decides whether a divider is also needed.
-- **Fixed rules as the floor.** Design and test every surface with the model off first. A model regression then can't break the editor.
+Design and test every surface with the model off first, so a model regression can't break the editor.
 
 ### Make delegation predictable
 
