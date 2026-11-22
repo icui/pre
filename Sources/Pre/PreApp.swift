@@ -3,6 +3,8 @@ import SwiftUI
 
 @main
 struct PreApp: App {
+    @NSApplicationDelegateAdaptor(PreAppDelegate.self) private var appDelegate
+
     var body: some Scene {
         // One window per folder: the value is the folder, so opening a folder that already has
         // a window brings that window forward, and restoration reopens each window's folder.
@@ -14,9 +16,10 @@ struct PreApp: App {
         .windowToolbarStyle(.unifiedCompact)
         .commands {
             FolderCommands(registry: .shared)
+            CloseAndSaveCommands()
+            UndoCommands()
             SidebarCommands()
             FindCommands()
-            ViewCommands()
             GoCommands()
             PrototypeCommands()
         }

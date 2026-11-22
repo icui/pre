@@ -3,30 +3,76 @@ import EditorCore
 import SwiftUI
 
 /// One open file's in-memory text, keyed by canonical URL in the window model so edits,
-/// selection and undo survive switching entries. Read as UTF-8 for now; encoding and
-/// line-ending preservation, saving and dirty state come later.
+/// selection and undo survive switching entries. Read and written as UTF-8 for now; encoding
+/// and line-ending preservation come with disk sync (step 3).
 @MainActor
-final class FileBuffer {
+final class FileBuffer: NSObject, NSTextStorageDelegate, NSTextViewDelegate {
     let url: URL
     private(set) var failure: String?
     let storage = NSTextStorage()
     /// Created once and reused by every `TextEditorView` for this buffer, so scroll position,
     /// selection, undo history and the find bar persist.
     private(set) lazy var scrollView: NSScrollView = makeScrollView()
+    /// Per buffer, not the window's: ⌘Z never reaches into another file, and Don't Save can
+    /// clear this file's history alone.
+    let undoManager = UndoManager()
+    private var saved = SavedState(savedText: "")
+    private(set) var isDirty = false
+    /// Called when `isDirty` changes, so the window can update its badge and edited dot.
+    var dirtyChanged: ((FileBuffer) -> Void)?
 
     init(url: URL) {
         self.url = url
+        super.init()
         do {
-            let data = try Data(contentsOf: url)
-            guard let text = String(data: data, encoding: .utf8) else {
-                failure = "This file isn't UTF-8 text."
-                return
-            }
+            let text = try TextFile.read(url)
             storage.replace(with: text)
+            saved.markSaved(text)
+        } catch TextFile.ReadError.notUTF8 {
+            failure = "This file isn't UTF-8 text."
         } catch {
             failure = error.localizedDescription
         }
+        storage.delegate = self
     }
+
+    nonisolated func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
+                                 range editedRange: NSRange, changeInLength delta: Int) {
+        guard editedMask.contains(.editedCharacters) else { return }
+        MainActor.assumeIsolated { updateDirty() }
+    }
+
+    private func updateDirty() {
+        let dirty = saved.isDirty(storage.string)
+        guard dirty != isDirty else { return }
+        isDirty = dirty
+        dirtyChanged?(self)
+    }
+
+    /// Writes the text to disk. Throws, leaving the buffer dirty, if the write fails.
+    func save() throws {
+        guard failure == nil else { return }
+        let text = storage.string
+        try TextFile.write(text, to: url)
+        saved.markSaved(text)
+        updateDirty()
+    }
+
+    /// Don't Save: back to the file on disk, with undo history cleared.
+    func revert() {
+        guard failure == nil else { return }
+        let text = (try? TextFile.read(url)) ?? saved.savedText
+        saved.markSaved(text)
+        storage.replace(with: text)
+        undoManager.removeAllActions()
+        updateDirty()
+    }
+
+    nonisolated func undoManager(for view: NSTextView) -> UndoManager? {
+        MainActor.assumeIsolated { undoManager }
+    }
+
+    var textView: NSTextView? { scrollView.documentView as? NSTextView }
 
     private func makeScrollView() -> NSScrollView {
         // TextKit 1 on purpose: predictable performance on large files and plain attribute
@@ -50,6 +96,7 @@ final class FileBuffer {
         textView.textColor = .textColor
         textView.insertionPointColor = .textColor
         textView.allowsUndo = true
+        textView.delegate = self
         textView.usesFindBar = true
         textView.isIncrementalSearchingEnabled = true
         textView.isContinuousSpellCheckingEnabled = false

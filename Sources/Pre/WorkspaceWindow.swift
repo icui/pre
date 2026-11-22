@@ -28,13 +28,27 @@ final class WorkspaceWindowModel: ObservableObject {
     var persistsArea = true
     /// One buffer per open file, kept so edits survive switching entries.
     private var buffers: [URL: FileBuffer] = [:]
+    /// File entries with unsaved edits: their sidebar rows show the unsaved badge.
+    @Published private(set) var unsavedEntries: Set<SmartEntry.ID> = []
+    /// The window, for sheets, first-responder lookup and the close button's edited dot.
+    weak var window: NSWindow? { didSet { window?.isDocumentEdited = !unsavedEntries.isEmpty } }
+    var closeGuard: WindowCloseGuard?
+
+    var openBuffers: [FileBuffer] { Array(buffers.values) }
 
     func buffer(for url: URL) -> FileBuffer {
         let url = FileNode.canonical(url)
         if let buffer = buffers[url] { return buffer }
         let buffer = FileBuffer(url: url)
+        buffer.dirtyChanged = { [weak self] in self?.bufferDirtyChanged($0) }
         buffers[url] = buffer
         return buffer
+    }
+
+    private func bufferDirtyChanged(_ buffer: FileBuffer) {
+        let id = SmartEntry.file(buffer.url, relativeTo: nil).id
+        if buffer.isDirty { unsavedEntries.insert(id) } else { unsavedEntries.remove(id) }
+        window?.isDocumentEdited = !unsavedEntries.isEmpty
     }
 
     /// Opens a file from an explorer: lists it in the sidebar and selects it. The window's
@@ -201,9 +215,14 @@ enum SidebarSource {
     /// Stored value for the real entries; any other value names a `SidebarFixture`.
     static let workspace = "workspace"
 
-    static func entries(for name: String, folders: WindowFolders, recentFiles: [SmartEntry] = []) -> [SmartEntry] {
+    static func entries(for name: String, folders: WindowFolders, recentFiles: [SmartEntry] = [],
+                        unsaved: Set<SmartEntry.ID> = []) -> [SmartEntry] {
         if let fixture = SidebarFixture(rawValue: name) { return fixture.entries }
-        return folders.entries + recentFiles
+        return folders.entries + recentFiles.map { entry in
+            var entry = entry
+            if unsaved.contains(entry.id) { entry.badge = .unsaved }
+            return entry
+        }
     }
 }
 
@@ -219,7 +238,7 @@ struct WorkspaceWindow: View {
 
     private var list: SidebarList {
         SidebarList(entries: SidebarSource.entries(for: sourceName, folders: model.folders,
-                              recentFiles: model.recentFiles.entries))
+                              recentFiles: model.recentFiles.entries, unsaved: model.unsavedEntries))
     }
 
     // A selected entry carries its label into the popup. Hide the List highlight
@@ -261,6 +280,7 @@ struct WorkspaceWindow: View {
         .modifier(ProxyIcon(url: model.mainFolder))
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .focusedSceneObject(model)
+        .focusedSceneObject(swipe)
         // Selecting an entry opens it at its kind's default location.
         .onChange(of: model.selection) {
             if let id = model.selection, let entry = list.entry(id: id) {
@@ -288,6 +308,8 @@ struct WorkspaceWindow: View {
             WindowReader { window in
                 window.titlebarSeparatorStyle = .none
                 swipe.window = window
+                model.window = window
+                WindowCloseGuard.install(on: window, model: model)
             }
         }
         .onAppear {
@@ -296,7 +318,7 @@ struct WorkspaceWindow: View {
             WorkspaceRegistry.shared.window(model, holds: model.mainFolder)
             refreshEntries()
         }
-        .onDisappear { WorkspaceRegistry.shared.window(model, holds: nil) }
+        .onDisappear { WorkspaceRegistry.shared.windowClosed(model) }
     }
 
     private func refreshEntries() {

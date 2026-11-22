@@ -93,3 +93,75 @@ struct FindCommands: Commands {
         .keyboardShortcut(key, modifiers: modifiers)
     }
 }
+
+/// File › Close View (⌘W), Close Window (⇧⌘W), Save (⌘S) and Save All (⌥⌘S). Views are the
+/// window's tabs, so ⌘W closes the open popup or the focused view first, and the window only
+/// once no view is left, as closing the last tab does in Safari.
+struct CloseAndSaveCommands: Commands {
+    @FocusedObject private var window: WorkspaceWindowModel?
+    @FocusedObject private var swipe: SwipeController?
+
+    var body: some Commands {
+        // Replaces the standard Close and Close All, which would close the whole window.
+        CommandGroup(replacing: .saveItem) {
+            Button(closeTitle) { close() }
+                .keyboardShortcut("w")
+            Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
+                .keyboardShortcut("w", modifiers: [.command, .shift])
+            Divider()
+            Button("Save") { window?.saveActive() }
+                .keyboardShortcut("s")
+                .disabled(window == nil)
+            Button("Save All") { window?.saveAll() }
+                .keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(window == nil)
+        }
+    }
+
+    private var closeTitle: String {
+        if swipe?.popup?.isPresented == true { return "Close Popup" }
+        if window?.layout.focusedView != nil { return "Close View" }
+        return "Close Window"
+    }
+
+    private func close() {
+        // Another kind of window (an alert, later Settings) is closed as usual.
+        guard let window, let key = NSApp.keyWindow, key === window.window else {
+            NSApp.keyWindow?.performClose(nil)
+            return
+        }
+        if let swipe, swipe.popup?.isPresented == true {
+            swipe.dismissPopup()
+        } else if window.layout.focusedView != nil {
+            window.requestCloseView()
+        } else {
+            key.performClose(nil)
+        }
+    }
+}
+
+/// Edit › Undo and Redo. With text focused they send the standard actions; otherwise they
+/// act on the focused view's file, so ⌘Z still works after a click on its sidebar row.
+struct UndoCommands: Commands {
+    @FocusedObject private var window: WorkspaceWindowModel?
+
+    var body: some Commands {
+        CommandGroup(replacing: .undoRedo) {
+            Button("Undo") { perform(undo: true) }
+                .keyboardShortcut("z")
+            Button("Redo") { perform(undo: false) }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+        }
+    }
+
+    private func perform(undo: Bool) {
+        guard let window, NSApp.keyWindow === window.window, let buffer = window.unfocusedUndoBuffer else {
+            NSApp.sendAction(undo ? Selector(("undo:")) : Selector(("redo:")), to: nil, from: nil)
+            return
+        }
+        let manager = buffer.undoManager
+        guard undo ? manager.canUndo : manager.canRedo else { NSSound.beep(); return }
+        buffer.textView?.breakUndoCoalescing()
+        if undo { manager.undo() } else { manager.redo() }
+    }
+}

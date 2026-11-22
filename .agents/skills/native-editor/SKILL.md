@@ -72,3 +72,13 @@ UI is checked in the app bundle from `scripts/build-app.sh`, not `swift run`, be
 - A sidebar List may track row selection throughout a drag from an unselected row. Verify the actual split and the entry title after consecutive drags. A row-local AppKit view can claim an ordinary left press, open on release or start an NSDraggingSession after movement, while leaving context clicks and scroll events to the list.
 - Panes and popups share one card (`EntryCard` in `PopupLayer.swift`), placed by stable view ID from `SplitGeometry` on a flat surface, so layout changes animate instead of rebuilding views. Pane headers and sidebar rows share `EntryDragPointer` for dragging; give a close button its own hit area so it doesn't start a drag.
 - During an in-app drag, `NSPasteboard(name: .drag)` holds the payload synchronously, so a `DropDelegate` can read the dragged entry in `dropUpdated` (its `DropInfo` item providers only load asynchronously).
+
+## Saving and close prompts (step 2c, 2026-11-21)
+
+- `CommandGroup(replacing: .saveItem)` removes File › Close and Close All too. Pre replaces it on purpose: ⌘W is Close View (popup, then focused view, then the window) and ⇧⌘W is Close Window, in `CloseAndSaveCommands`.
+- Don't close a window from inside a sheet's completion handler: the sheet is still attached and `performClose` is refused. Dispatch the close to the next run-loop turn.
+- A SwiftUI `List` (and other non-text responders) gets its undo manager from the hosting view, never from `windowWillReturnUndoManager`. To make ⌘Z reach a file with a per-buffer undo manager while the sidebar has focus, replace `.undoRedo` (`UndoCommands`). The replaced items lose dynamic titles such as "Undo Typing".
+- SwiftUI has no window-should-close hook. `WindowCloseGuard` replaces `window.delegate` with a proxy that answers `windowShouldClose` and forwards every other selector to SwiftUI's delegate (`responds(to:)` plus `forwardingTarget(for:)`). Keep a strong reference, because `delegate` is weak. After the person decides, set an approval flag and call `performClose`.
+- `@NSApplicationDelegateAdaptor` with `applicationShouldTerminate` and a `runModal` alert catches ⌘Q and AppleScript `quit`. The AppleScript call blocks until the alert is answered.
+- Per-buffer undo: return the buffer's own `UndoManager` from `NSTextViewDelegate.undoManager(for:)`.
+- Sheets aren't in `scripts/capture-window.sh` images. Read them with System Events (`value of static texts of sheet 1 of window "<title>"`) or a full `screencapture -x`. NSAlert on macOS 27 stacks the buttons vertically: Save, Don't Save, Cancel.

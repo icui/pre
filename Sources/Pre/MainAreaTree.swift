@@ -79,7 +79,7 @@ private struct ViewLeaf: View {
     var body: some View {
         GeometryReader { proxy in
             EntryCard(entry: entry, isPopup: false, fraction: 1, size: proxy.size, fullSize: proxy.size,
-                      close: { model.closeView(view) })
+                      close: { model.requestCloseView(view) })
                 .overlay {
                     if model.layout.focusedView == view, model.layout.leaves.count > 1 {
                         RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
@@ -207,22 +207,10 @@ private struct FocusOnClick: NSViewRepresentable {
     }
 }
 
-/// View › Open to the Right/Left/Above/Below and Close View.
-struct ViewCommands: Commands {
-    @FocusedObject private var window: WorkspaceWindowModel?
-
-    var body: some Commands {
-        CommandGroup(after: .sidebar) {
-            Divider()
-            // The split sides live in the sidebar row's context menu: the selected entry is
-            // always the focused view's, so splitting it from here would do nothing.
-            // No shortcut: ⌘W closes the window, and the obvious neighbors are taken.
-            Button("Close View") { window?.closeView() }
-                .disabled(window?.layout.focusedView == nil)
-        }
-    }
-
-    static let sides: [(title: String, edge: MainAreaLayout.Edge)] = [
+/// The sides an entry can open beside the focused view, for the sidebar row's context menu.
+/// The selected entry is always the focused view's, so there is no menu bar equivalent.
+enum SplitSides {
+    static let all: [(title: String, edge: MainAreaLayout.Edge)] = [
         ("Open to the Right", .right), ("Open to the Left", .left),
         ("Open Above", .top), ("Open Below", .bottom),
     ]

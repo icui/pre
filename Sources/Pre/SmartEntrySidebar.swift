@@ -137,7 +137,7 @@ struct SidebarEntryRow: View {
             }
             .contextMenu {
                 Button("Open") { window.open(entry) }
-                ForEach(ViewCommands.sides, id: \.title) { side in
+                ForEach(SplitSides.all, id: \.title) { side in
                     Button(side.title) { window.open(entry, splitting: side.edge) }
                 }
                 Divider()

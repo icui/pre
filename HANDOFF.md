@@ -4,7 +4,7 @@
 
 Keep this block current; the log below is append-only history.
 
-- **Last verified step** — Step 2b (rendered splits, drag and context-menu splits, per-entry location memory and layout in `.pre/main-area.json`), 2026-11-21. Step 1 is complete pending its human checks.
+- **Last verified step** — Step 2c (⌘S save as UTF-8, ⌥⌘S Save All, edited dot, unsaved badge, save/discard/cancel on closing a view, a window or the app; ⌘W closes the popup or focused view and the window only when no view is left, ⇧⌘W closes the window; ⌘Z reaches the focused file from the sidebar), 2026-11-21. Step 2b (splits, drag, location memory) and step 1 are complete pending their human checks.
 - **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Own-view drop** — Dragging an entry over the view that already shows it highlights the whole view as one zone (`DropZone.zone(dragging:over:in:at:size:)`); dropping only focuses it. Verified in the bundle.
@@ -22,7 +22,7 @@ Keep this block current; the log below is append-only history.
 - **Design** — `DESIGN.md` version 1 is decided (2026-11-21) and `PLAN.md` (16 steps) is aligned with it. One sidebar plus the main area; status bar and top toolbar deferred. The sidebar holds only rounded-rectangle smart entries (Finder macOS 27 style) and a unified input box at the bottom. Anything that opens in the main area is a smart entry. Click opens as a view at the remembered location; drag into the main area replaces (center) or splits (top/left/right/bottom) and is remembered; swipe right opens a popup (transform animation); swipe left closes (slide), hides persistent entries and skips recently closed. Persistent entries: Projects, Changes, Workspaces, active chats, terminal sessions, running builds, all also in the menu bar and restorable from the input box. Non-persistent entries (recently closed, recently edited/changed files, past chats, commits) are ordered by a curated algorithm with an optional AFM3 boost. The unified input box opens an anchored popover sheet with two layers: instant deterministic matches (search, create, run commands with no model) and Just type (AFM3, 3B or 20B, intent preview in the popover sheet, acting only after user confirmation, and omitted when the model is unavailable). Each entry type has a default first-open location. A left swipe asks for confirmation on live work (unsaved file, running terminal or build) but closes an idle terminal directly; a right swipe straight after (pointer unmoved, or on blank sidebar area) undoes it, as does ⌘Z. Persistent entries sit at the top in a stable order; a divider between them and non-persistent entries is negotiable. A workspace saves only the main-area layout.
 - **Product direction** — AI-assisted planning, project management and review share priority. Carry the agreed goal from plan to run, then use review evidence to update project progress. Exercise the mid-task walkthrough in PLAN.md at the first layout prototype.
 - **Open** — The open questions in `DESIGN.md` (AFM3 size, now answered: the system picks the variant, see AFM3; status bar and toolbar, default first-open location per entry type, close confirmation options and undo window, persistent entry order, workspace switching, unified input popover layout and Just type confirmation UI, menu bar placement (Go menu with ⌘1… proposed in step 1b), popups, narrow windows, terminal archive, autonomy, parallel agents, terminal scope). Claude Code's skill discovery via the `.claude/skills` symlink is confirmed (2026-11-21).
-- **Next** — Step 2c: saving and closing. Add ⌘S save (UTF-8 for now), the edited dot in the close button and an unsaved badge on the file's sidebar row, and save/discard/cancel when closing a view (View › Close View), the window or the app with unsaved buffers. Start from `Sources/Pre/FileBuffer.swift` and `WorkspaceWindowModel`. It works when typing in `/tmp/prefolders/Alpha/Sources/Parser/Lexer.swift` shows the dot and the badge, ⌘S writes the file (check with `cat`) and clears both, and quitting with an unsaved buffer asks first; `scripts/test.sh` covers the dirty-state logic in `EditorCore`. After 2c: popups showing real content plus one place at a time (2d), swipe-left close and undo (2e), then Workspaces save/restore (2f).
+- **Next** — Step 2d: one place at a time, and popups that show real content. An entry shows in either a pane or a popup, never both: opening a file's popup while it is in a pane (or the reverse) moves it, so the buffer's single scroll view always has one owner. Put the rule in `MainAreaState` with tests, and start from `SwipeController` (popup state) and `PopupLayer.swift`. It works when, with `/tmp/prefolders/Alpha` open and Lexer.swift in a pane, a right swipe on its row (`swift scripts/swipe.swift <x> <y> 120 0 12`, or the row's context menu) shows the text in the popup and the pane gives way rather than going blank; closing the popup returns the file to its remembered location; and typing in the popup sets the unsaved badge, with ⌘S saving it. After 2d: swipe-left close and undo (2e), then Workspaces save/restore (2f).
 
 ## 0 · Planning baseline
 
@@ -1064,3 +1064,55 @@ Verification (bundled app, `/tmp/prefolders/Alpha`, Tokens.swift given a few lin
 
 **Next** — Unchanged: Step 2c, saving and closing (see Current state).
 
+
+## Step 2c · Saving and closing
+
+**Request** — Proceed to the next step (2c: save, edited indicator, and close prompts).
+
+**Changed**
+- `Sources/EditorCore/UnsavedChanges.swift` — `SavedState` (dirty means the text differs from the saved text, so undoing back to it is clean), `TextFile` (UTF-8 read, atomic write), and `UnsavedChanges` (`needsDecision(closing:in:unsaved:)` and the alert wording for a view, a window or the app). Tests in `Tests/EditorCoreTests/UnsavedChangesTests.swift`.
+- `Sources/Pre/FileBuffer.swift` — Tracks dirty state from `NSTextStorage` edits, and adds `save()` and `revert()` (Don't Save reloads from disk). Each buffer has its own `UndoManager` through `undoManager(for:)`, so ⌘Z stays within one file and revert clears only its history.
+- `Sources/Pre/UnsavedChangesUI.swift` — Save (the focused text view's buffer, else the focused view's file), sheets in the system button order (Save, Don't Save ⌘D, Cancel Esc), `WindowCloseGuard` (sits in front of SwiftUI's window delegate and forwards everything else), and `PreAppDelegate.applicationShouldTerminate` (one app-modal prompt for all windows).
+- `WorkspaceWindowModel` publishes `unsavedEntries` and sets `window.isDocumentEdited`; the sidebar adds the `.unsaved` badge to file rows. The pane × and View › Close View go through `requestCloseView`. `WorkspaceRegistry.windows` lists open windows for quitting. File › Save (⌘S) is `SaveCommands`, added after `.saveItem`.
+
+**Verification** — `scripts/test.sh` passed 78 tests; `scripts/build-app.sh` succeeded. In `build/Pre.app`, opened `/tmp/prefolders/Alpha` (Home's recent link) with Lexer.swift in its only pane, and typed through System Events:
+- Typing shows the dot on Lexer.swift's row and the edited dot in the close button (`build/screenshots/save-2.png`). ⌘Z back to the saved text clears both (`save-3.png`).
+- ⌘S wrote the file (`tail -1` printed `}// saved`, `xxd` showed plain UTF-8) and cleared both (`save-4.png`).
+- View › Close View on the dirty file showed the sheet "Do you want to save the changes you made to Lexer.swift?" with Save, Don't Save and Cancel. Esc kept the view. ⌘D closed it, cleared the badge and dot, and left the file on disk unchanged. Reopening the row showed the reverted text. The pane × shows the same sheet.
+- ⌘W on the window with an unsaved file showed the same sheet; Esc kept the window.
+- ⌘Q showed the app-modal prompt. Esc kept the app running with the file unchanged; Return (Save) wrote `}// saved y z` and quit; ⌘D quit without writing. An AppleScript `quit app "Pre"` also waits on the prompt.
+- Restored Lexer.swift from a copy afterwards.
+
+**Needs human check** — The same with real typing and clicks, including a multi-file "Save All" prompt (only the single-file wording was seen in the app; the plural wording is unit-tested), a failed save (for example a read-only file) showing its error, and ⌘S with keyboard focus in another window.
+
+**Note**
+- `CommandGroup(replacing: .saveItem)` also removes File › Close and Close All, which leaves ⌘W dead. Add Save with `after: .saveItem`.
+- `scripts/capture-window.sh` captures only the main window, so sheets don't appear in its images. Query them through System Events (`count of sheets of window "Alpha"`) or take a full `screencapture -x`.
+- If another app comes to the front, `scripts/pointer.swift` clicks land in that app. Run `tell application "Pre" to activate` first.
+- One unexplained event in an early run: the file was saved during a quit with no prompt seen. It happened before the ⌘W fix and couldn't be reproduced afterwards (the same × → Esc → AppleScript quit sequence then waited on the prompt). Watch for it.
+- Editing a file in a popup still has no save path except ⌘S while its text view has focus. That is step 2d.
+- Windows ask only about files with unsaved edits. Closing a view of a clean file never asks, and a buffer outlives its view until the window closes.
+
+**Next** — See Current state (step 2d).
+
+## Step 2c follow-up · Save All, ⌘W and ⌘Z
+
+**Request** — Save All doesn't work. ⌘W doesn't close the view, and sometimes closes the whole window even with several views. ⌘Z sometimes doesn't work.
+
+**Cause and change**
+- *Save All* — The window-close prompt saved the files but left the window open. The close was requested from inside the sheet's completion handler, while the sheet was still attached, and a window with a sheet refuses to close. Don't Save had the same bug. `WindowCloseGuard` now closes on the next run-loop turn. Also added File › Save All (⌥⌘S, `saveAll()`).
+- *⌘W* — ⌘W was the standard File › Close, which always closes the window. `CloseAndSaveCommands` (in `WorkspaceCommands.swift`) replaces `.saveItem` with Close View (⌘W) and Close Window (⇧⌘W), then Save and Save All. ⌘W closes an open popup first, then the focused view (asking about unsaved edits), and closes the window only once no view is left. The item's title follows that state. Other windows (alerts) get a plain `performClose`. View › Close View is gone, and `ViewCommands` became `SplitSides` (used only by the row context menu). `SwipeController` is now also a focused scene object.
+- *⌘Z* — Each file has its own undo manager (step 2c). After a click on a sidebar row, the sidebar List has keyboard focus, and SwiftUI's hosting view gives it its own empty undo manager, so Undo was disabled. That responder never asks the window delegate: a `windowWillReturnUndoManager` hook was never called. `UndoCommands` replaces Edit › Undo/Redo. With a text view focused, it sends the standard `undo:`/`redo:`. Otherwise it undoes in the focused view's file (`unfocusedUndoBuffer`) and beeps when there is nothing to undo.
+
+**Verification** — `scripts/test.sh` passed 78 tests; `scripts/build-app.sh` succeeded. In `build/Pre.app` with `/tmp/prefolders/Alpha` and three views (Tokens, Lexer, Package):
+- Edit › Undo was disabled after a sidebar click before the fix (`enabled of menu item 1 of menu "Edit"` → false). After the fix: typed " A B" in Tokens, and ⌘Z in the editor removed it. Clicked the Tokens row, then ⇧⌘Z restored it with the unsaved dot, and ⌘Z with sidebar focus removed it again and cleared the dot.
+- ⌘W three times closed Tokens, then Lexer, then Package, one view each. The window stayed open and File's item then read Close Window.
+- Two unsaved files and ⇧⌘W showed "Do you want to save the changes to 2 files before closing this window?" with Save All / Don't Save / Cancel. Return wrote both files (`tail -1` showed ` M1` and ` M2`), and the window closed. With one file, Save also closed the window.
+- Save All from ⌘Q had already worked before this fix (` T1` and ` L2` written).
+- Restored Tokens.swift, Lexer.swift (keeping your own edits from before: `}d` and `separato r`) and `.pre/main-area.json` (three views) afterwards.
+
+**Needs human check** — ⌘Z in the unified input box (it takes the standard path), ⌘W while a popup is open, and the Undo menu title. It now always reads "Undo", not "Undo Typing", because the replaced items can't follow the undo stack.
+
+**Note** — Replacing `.saveItem` removes Close and Close All, which is now intended. Close Window takes their place. Undo/Redo stay enabled in Pre windows and beep when there's nothing to undo.
+
+**Next** — See Current state (step 2d).

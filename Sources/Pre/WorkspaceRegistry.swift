@@ -12,6 +12,10 @@ final class WorkspaceRegistry: ObservableObject {
 
     @Published private(set) var recents: RecentFolders
     private var openFolders: [ObjectIdentifier: URL] = [:]
+    private let models = NSHashTable<WorkspaceWindowModel>.weakObjects()
+
+    /// Every open window, for quitting with unsaved files.
+    var windows: [WorkspaceWindowModel] { models.allObjects }
 
     private init() {
         var recents = RecentFolders(paths: UserDefaults.standard.stringArray(forKey: Self.recentsKey) ?? [])
@@ -24,7 +28,13 @@ final class WorkspaceRegistry: ObservableObject {
     }
 
     func window(_ window: WorkspaceWindowModel, holds folder: URL?) {
+        models.add(window)
         openFolders[ObjectIdentifier(window)] = folder?.standardizedFileURL
+    }
+
+    func windowClosed(_ window: WorkspaceWindowModel) {
+        models.remove(window)
+        openFolders[ObjectIdentifier(window)] = nil
     }
 
     func noteRecent(_ url: URL) { update { $0.note(url) } }
