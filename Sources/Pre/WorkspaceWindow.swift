@@ -15,6 +15,11 @@ final class WorkspaceWindowModel: ObservableObject {
     }
     private var sidebarAnimationGeneration = 0
     @Published var inputText = ""
+    /// Bumped by Go › Search, Create, Run (⌘K); the input box takes focus when it changes.
+    @Published var inputFocusRequest = 0
+    /// The main area's width, which sizes the input box in its title bar: a toolbar item
+    /// keeps its ideal width, so the box can't simply fill the space it has.
+    @Published var mainAreaWidth: CGFloat = 0
     /// For the Go menu, which lists them even when hidden from the sidebar.
     @Published var persistentEntries: [SmartEntry] = []
     var fixture: SidebarFixture?
@@ -304,7 +309,7 @@ struct WorkspaceWindow: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $model.columnVisibility) {
-            SmartEntrySidebar(list: list, selection: displayedSelection, inputText: $model.inputText)
+            SmartEntrySidebar(list: list, selection: displayedSelection)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 360)
                 // Without this, every window after the first opened with a 144 pt sidebar:
                 // the column width alone wasn't applied to new windows.
@@ -326,10 +331,20 @@ struct WorkspaceWindow: View {
                 .background(Color(nsColor: .underPageBackgroundColor).ignoresSafeArea(edges: .top))
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                     swipe.mainAreaFrame = frame
+                    if model.mainAreaWidth != frame.width { model.mainAreaWidth = frame.width }
                 }
                 // Opening the popup's entry in a view (a menu, a drop) ends the popup.
                 .onChange(of: model.area.popup?.entry) { popupEntryChanged() }
                 .onChange(of: model.area.layout.root) { swipe.endPopupIfShownInLayout(model.area.layout) }
+                // The unified input box sits in the main area's title bar, so it stays in view
+                // when the sidebar collapses and its popover sheet gets the main area's width.
+                .toolbar {
+                    ToolbarItem(placement: .principal) {
+                        UnifiedInputBox(text: $model.inputText, focusRequest: model.inputFocusRequest)
+                            .frame(width: min(520, max(160, model.mainAreaWidth / 2)))
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
         }
         .navigationTitle(model.mainFolder?.lastPathComponent ?? "Pre")
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)

@@ -49,6 +49,11 @@ struct GoCommands: Commands {
             }
             .keyboardShortcut("h", modifiers: [.command, .shift])
             .disabled(window == nil)
+            Button("Search, Create, Run…") {
+                window?.inputFocusRequest += 1
+            }
+            .keyboardShortcut("k")
+            .disabled(window == nil)
             Divider()
             let entries = (window?.persistentEntries ?? []).filter { $0.kind != .home }
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in

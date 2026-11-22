@@ -2,12 +2,11 @@ import EditorCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The sidebar holds exactly two kinds of element: smart entries, and the unified input box
-/// pinned at the bottom. Entries scroll as one list underneath the box.
+/// The sidebar holds only smart entries. The unified input box lives in the main area's
+/// title bar.
 struct SmartEntrySidebar: View {
     let list: SidebarList
     @Binding var selection: SmartEntry.ID?
-    @Binding var inputText: String
     @EnvironmentObject private var window: WorkspaceWindowModel
     @AppStorage(SidebarSeparator.defaultsKey) private var separatorName = SidebarSeparator.gapLine.rawValue
     /// Not observed here: the line's position changes every frame while scrolling, and only
@@ -76,15 +75,6 @@ struct SmartEntrySidebar: View {
             if separator == .gapLine, !list.recent.isEmpty {
                 SeparatorLineOverlay(line: lineGeometry.line)
             }
-        }
-        // Overflowing rows must not show through the input box: a hard edge gives the
-        // bar an opaque backing with a divider, instead of the default soft fade.
-        .scrollEdgeEffectStyle(.hard, for: .bottom)
-        .safeAreaBar(edge: .bottom) {
-            UnifiedInputBox(text: $inputText)
-                .padding(.horizontal, 10)
-                .padding(.bottom, 10)
-                .padding(.top, 6)
         }
     }
 }
@@ -375,7 +365,7 @@ final class SeparatorLineGeometry: ObservableObject {
 
 /// Draws the separator line over the list, in the middle of the gap between the groups.
 /// The list clips drawing inside rows, so the line lives above it and follows the rows'
-/// reported frames as the list scrolls. It hides under the toolbar and the input box.
+/// reported frames as the list scrolls. It hides under the toolbar.
 private struct SeparatorLineOverlay: View {
     @ObservedObject var line: SeparatorLineGeometry.Line
 

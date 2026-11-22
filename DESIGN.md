@@ -4,7 +4,7 @@ This is a high-level design. It covers direction, structure and principles. Spec
 
 **Status**: **Decided** items are agreed. **Proposed** items are open for discussion. **Deferred** items are set aside for a later discussion.
 
-**Version 1 (2026-11-21, decided).** The human finalized the high-level layout: one sidebar of smart entries with a unified input box at its bottom, and a main area. Version 1 replaces both earlier layouts: the three-element layout (left panel with Files, Sessions and Changes pages, at commit `67246a4`) and the uncommitted draft that had fixed sidebar sections, a Suggested list and click open modes (popup, replace, split). Where they conflict with this document, this document wins.
+**Version 1 (2026-11-21, decided).** The human finalized the high-level layout: one sidebar of smart entries with a unified input box at its bottom, and a main area. On 2026-11-22 the human moved the unified input box to the main area's title bar. Version 1 replaces both earlier layouts: the three-element layout (left panel with Files, Sessions and Changes pages, at commit `67246a4`) and the uncommitted draft that had fixed sidebar sections, a Suggested list and click open modes (popup, replace, split). Where they conflict with this document, this document wins.
 
 **Revision (2026-11-21).** The human dropped Workspaces (saved main-area layouts) as not useful enough. Worktrees take their place as a lower-priority persistent entry (§3).
 
@@ -57,28 +57,28 @@ Everything the user can look at is a smart entry in one sidebar. A curated algor
 
 **Decided.** Two parts fill the window: one **sidebar** on the left and the **main area** for the rest. There are no tabs and no sidebar pages.
 
-**Deferred.** Whether there is a status bar or a top toolbar, and what they hold.
+**Decided (2026-11-22).** The main area's title bar holds the window title on the left and the unified input box in the center, so the box stays in view when the sidebar is collapsed.
+
+**Deferred.** Whether there is a status bar, and what else the title bar holds.
 
 ```
 ┌─────────────────────────┬──────────────────────────────────────────┐
-│ ╭─────────────────────╮ │                                          │
-│ │ pre                 │ │  ┌───────────────────┬─────────────────┐ │
-│ ╰─────────────────────╯ │  │ Parser.swift      │ Chat: Fix parser│ │
+│ ● ● ●               ▯   │ pre      ╭─────────────────────────╮     │
+│                         │          │ ⌕ Search, create, run   │     │
+│                         │          ╰─────────────────────────╯     │
+│ ╭─────────────────────╮ │  ┌───────────────────┬─────────────────┐ │
+│ │ pre                 │ │  │ Parser.swift      │ Chat: Fix parser│ │
+│ ╰─────────────────────╯ │  │                   │                 │ │
 │ ╭─────────────────────╮ │  │                   │                 │ │
 │ │ Changes           3 │ │  │                   │                 │ │
-│ ╰─────────────────────╯ │  │                   │                 │ │
-│   Fix parser       ⏳   │  ├───────────────────┴─────────────────┤ │
-│   zsh · ~/pre           │  │ Terminal: swift build               │ │
+│ ╰─────────────────────╯ │  ├───────────────────┴─────────────────┤ │
+│   Fix parser       ⏳   │  │ Terminal: swift build               │ │
 │   zsh · ~/pre           │  └─────────────────────────────────────┘ │
 │   swift build      ▶    │                                          │
 │   Lexer.swift           │                                          │
 │   Tokens.swift      M   │                                          │
 │   Chat: Add tests       │                                          │
 │   a1b2c3 Fix lexer      │                                          │
-│                         │                                          │
-│ ╭─────────────────────╮ │                                          │
-│ │ Search, create, run │ │                                          │
-│ ╰─────────────────────╯ │                                          │
 └─────────────────────────┴──────────────────────────────────────────┘
 ```
 
@@ -86,12 +86,9 @@ Everything the user can look at is a smart entry in one sidebar. A curated algor
 
 ### 1. Sidebar
 
-**Decided.** The sidebar holds exactly two kinds of UI element:
+**Decided.** The sidebar holds only **smart entries**: rounded rectangles, like a Finder sidebar item in macOS 27. **Anything that can open in the main area is a smart entry**: files, folders, the file explorer, changes, diffs, chats, terminals, builds, commits, worktrees and future content types. Each entry carries its own state badge (unsaved, running, needs you, change count).
 
-1. **Smart entries.** Rounded rectangles, like a Finder sidebar item in macOS 27. **Anything that can open in the main area is a smart entry**: files, folders, the file explorer, changes, diffs, chats, terminals, builds, commits, worktrees and future content types. Each entry carries its own state badge (unsaved, running, needs you, change count).
-2. **The unified input box**, at the bottom of the sidebar (see Unified input box).
-
-Nothing else lives in the sidebar: no section pages, no toolbars inside it.
+Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 
 ### 2. Smart entry interactions
 
@@ -155,7 +152,7 @@ Rules:
 
 ### 5. Unified input box (with Just type popover sheet)
 
-**Decided.** The single place to type commands, searches and free-form intent, pinned at the bottom of the sidebar. Typing opens a popover sheet anchored to the box that combines two layers:
+**Decided.** The single place to type commands, searches and free-form intent, centered in the main area's title bar and focused from anywhere with ⌘K. It has the main area's width for its results and stays in view when the sidebar is collapsed. Typing opens a popover sheet anchored to the box that combines two layers:
 
 - **Instant deterministic results (no model).** Searches smart entries (including hidden persistent entries and anything not currently shown), creates smart entries (new file, chat or terminal), and executes commands, ordered by a curated algorithm. Because AFM3 is not in the loop for these matches, results are instant and predictable.
 - **Just type (AFM3 intent preview in the popover sheet).** For free-form text, AFM3 interprets the intent (chat message, terminal command, commit message, app action), displays its proposed interpretation and target directly in the popover sheet, and acts only after the user confirms. A prefix (`$`, `/`) can force the intent without waiting on the model.
@@ -254,7 +251,7 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 ## Open questions
 
 1. **Model facts and size.** 3B or 20B; which macOS release and Macs ship AFM3; API, context size and latency. This sets the deployment target.
-2. **Status bar and top toolbar.** Deferred by the human.
+2. **Status bar and the rest of the title bar.** Deferred by the human. The title bar holds the window title and the unified input box (2026-11-22).
 3. **Opening.** The default first-open location for each entry type, what a click does when the entry is already open (focus it?), and what happens when the remembered location no longer exists.
 4. **Closing live work.** What the confirmation offers for each kind (for an unsaved file: save, discard, cancel; for a running build: stop or keep running in the background?).
 5. **Sidebar order.** Whether a divider separates persistent and non-persistent entries, how many non-persistent entries show, and whether entries can be pinned or reordered by hand.
@@ -266,7 +263,7 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 
 ## Review of version 1
 
-The design is simpler than both earlier drafts. One concept (the smart entry) covers everything in the sidebar, and one input box at the bottom handles both instant deterministic lookup and AFM3-interpreted intent ("Just type") inside its popover sheet. That draws a clean line around the model: it never decides where anything opens, deterministic results never wait on it, and nothing it proposes runs without the user's confirmation.
+The design is simpler than both earlier drafts. One concept (the smart entry) covers everything in the sidebar, and one input box in the title bar handles both instant deterministic lookup and AFM3-interpreted intent ("Just type") inside its popover sheet. That draws a clean line around the model: it never decides where anything opens, deterministic results never wait on it, and nothing it proposes runs without the user's confirmation.
 
 - **Closing from the sidebar.** Live work asks first, and a right swipe undoes it without risk of hitting a neighbor.
 - **Remembered location by drag is learnable.** It replaces the old modifier-click open modes, which were invisible. Show the drop-zone preview while dragging, and show where a click will open on hover or in the context menu.
