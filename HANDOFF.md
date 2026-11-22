@@ -9,7 +9,7 @@ Keep this block current; the log below is append-only history.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Own-view drop** — Dragging an entry over the view that already shows it highlights the whole view as one zone (`DropZone.zone(dragging:over:in:at:size:)`); dropping only focuses it. Verified in the bundle.
 - **Title bar** — Folder and Home windows share the continuous workspace background. The dark card fill uses a 4.5% white blend.
-- **Popup swipe** — The native sidebar List and the popup animation share SmartEntryRow for icon, title, detail and badge layout. The native List owns selection and keyboard navigation. The popup copies the source selection’s emphasis, reported by the row from `backgroundProminence`, during the highlight fade.
+- **Popup swipe** — The native sidebar List and the popup animation share SmartEntryRow for icon, title, detail and badge layout. The native List owns selection and keyboard navigation. The popup label uses neutral selection colors.
 - **Pane appearance** — Home, editors and popups use adaptive neutral surfaces on the system under-page background, with subtle pane shadows. Split and close animations use the 200 ms spring.
 - **Split rewrite** — All panes now share the popup card. A flat rendering surface animates stable view IDs into their split-tree rectangles. Nested close focuses its sibling. Verified in the signed app and with 72 tests.
 - **Skills** — Aligned with DESIGN.md version 1 and step 2 on 2026-11-21; AFM3 findings now live in `.agents/skills/interface-intelligence`.
@@ -23,7 +23,7 @@ Keep this block current; the log below is append-only history.
 - **Product direction** — AI-assisted planning, project management and review share priority. Carry the agreed goal from plan to run, then use review evidence to update project progress. Exercise the mid-task walkthrough in PLAN.md at the first layout prototype.
 - **Open** — The open questions in `DESIGN.md` (AFM3 size, now answered: the system picks the variant, see AFM3; status bar and toolbar, default first-open location per entry type, close confirmation options and undo window, persistent entry order, workspace switching, unified input popover layout and Just type confirmation UI, menu bar placement (Go menu with ⌘1… proposed in step 1b), popups, narrow windows, terminal archive, autonomy, parallel agents, terminal scope). Claude Code's skill discovery via the `.claude/skills` symlink is confirmed (2026-11-21).
 - **Priorities** — Workspaces (saved layouts) dropped on 2026-11-21: not useful enough. Worktrees replace them as PLAN step 17, low priority, scope to be agreed. Carried forward from Workspaces: split proportions are kept only for the session; saving them in `.pre/main-area.json` has no step yet.
-- **Popup sidebar appearance** — The source row stays in the native list with its normal selection appearance throughout popup and pane transitions.
+- **Popup sidebar appearance** — The row remains visible (commit `d9e2af2`). Popup mode highlights its entry in system gray, with a 140 ms ease-in-out transition.
 - **Popup gesture routing** — Committed as `5fd7fc4` on `refactor/shared-popup-container`. Sidebar-only entries open with a right swipe. The popup header and any point outside it expand right and minimize left. A pane header moves left into a popup. Confirm physical trackpad feel.
 - **Next** — Step 2e: swipe-left close and undo, which completes step 2. Today a left swipe on a sidebar row only slides it and springs back (`SwipeController.finish`, "Closing (left swipe) comes with step 2"). Put the state in `EditorCore` with tests: a committed left swipe closes the entry's view (or its popup), hides persistent entries from the sidebar (still in the Go menu), removes non-persistent ones, asks save/discard/cancel for an unsaved file (reuse `requestCloseView`'s prompt), and is undone by a right swipe straight after (pointer unmoved, or on blank sidebar area) or ⌘Z, restoring the layout exactly as `MainAreaState.expandPopup` does. Add a context-menu Close equivalent. It works when, with `/tmp/prefolders/Alpha` showing Tokens.swift | Lexer.swift, `swift scripts/swipe.swift 76 165 -120 0 12` on the clean Lexer row closes its pane and removes the row, ⌘Z brings both back in the same place, and the same swipe on a dirty file shows the prompt first.
 
@@ -1284,3 +1284,17 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Note** — Popup placement still follows the pointer and can overlap the sidebar.
 
 **Next** — Continue step 2e in Current state.
+
+## Popup sidebar highlight
+
+**Request** — Commit the visible sidebar entry change first, then keep the popup highlight gray and make its color transition quick and smooth.
+
+**Changes** — Committed row visibility as `d9e2af2`. WorkspaceWindow displays the active popup as the selected sidebar entry. SidebarEntryRow fades its system gray background and foreground colors over 140 ms. The floating row label uses the same neutral styling.
+
+**Verification** — `swift build`, `scripts/test.sh` (90 passed), `scripts/build-app.sh`. Launched the signed bundle with `-PreSidebarFixture minimal`. Clicked Home with `swift scripts/pointer.swift click 62 58`, swiped its pane title with `swift scripts/swipe.swift 650 72 -120 0 12`, then expanded with `swift scripts/swipe.swift 62 58 120 0 12`. Window captures showed the same Home row change from accent to gray and back to accent. Swiping the previously unselected Changes row right moved the gray highlight to Changes.
+
+**Needs human check** — Judge transition timing at normal speed and the appearance in light mode. Visual verification used dark mode.
+
+**Note** — Popup selection is presented separately from pane focus so showing a gray row does not open that entry in a pane.
+
+**Next** — Continue Step 2e in Current state.

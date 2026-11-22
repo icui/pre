@@ -14,8 +14,7 @@ struct PopupRowLabel: View {
         let titleLeft = frame.minX + PopupMetrics.titleInset * scale
         let titleMidY = frame.minY + PopupMetrics.headerHeight * scale / 2
         let t = PopupHandoff.ramp(e, 0, 0.3)
-        SmartEntryRow(entry: popup.entry,
-                      selectionIsEmphasized: popup.sourceSelectionIsEmphasized)
+        SmartEntryRow(entry: popup.entry, selectionIsEmphasized: false)
             .frame(width: source.width, height: source.height)
             .position(x: source.midX + (titleLeft - source.minX) * t,
                       y: source.midY + (titleMidY - source.midY) * t)

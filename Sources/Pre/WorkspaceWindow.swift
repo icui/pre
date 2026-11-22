@@ -260,9 +260,19 @@ struct WorkspaceWindow: View {
                               recentFiles: model.recentFiles.entries, unsaved: model.unsavedEntries))
     }
 
+    // The popup is the active entry. Showing its row as selected must not open a pane.
+    private var displayedSelection: Binding<SmartEntry.ID?> {
+        Binding {
+            model.area.popup?.entry ?? model.selection
+        } set: { value in
+            if let popup = model.area.popup, value == nil || value == popup.entry { return }
+            model.selection = value
+        }
+    }
+
     var body: some View {
         NavigationSplitView(columnVisibility: $model.columnVisibility) {
-            SmartEntrySidebar(list: list, selection: $model.selection, inputText: $model.inputText)
+            SmartEntrySidebar(list: list, selection: displayedSelection, inputText: $model.inputText)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 360)
                 // Without this, every window after the first opened with a 144 pt sidebar:
                 // the column width alone wasn't applied to new windows.

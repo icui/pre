@@ -88,23 +88,26 @@ struct SidebarEntryRow: View {
     private var offset: Double { swipe.swipingID == entry.id ? swipe.offset : 0 }
     private var progress: Double { swipe.swipingID == entry.id ? swipe.progress : 0 }
 
-    /// Increased while the List draws this row's selection with the accent fill.
-    @Environment(\.backgroundProminence) private var prominence
-
     var body: some View {
-        SmartEntryRow(entry: entry)
+        let popupSelected = window.area.popup?.entry == entry.id
+        SmartEntryRow(entry: entry, selectionIsEmphasized: popupSelected ? false : nil)
             .offset(x: offset)
             .background(alignment: .trailing) {
                 Image(systemName: "xmark")
                     .foregroundStyle(.secondary)
                     .opacity(offset < 0 ? progress : 0)
             }
-            .onChange(of: prominence == .increased, initial: true) { _, emphasized in
-                if emphasized { swipe.emphasizedRow = entry.id } else if swipe.emphasizedRow == entry.id { swipe.emphasizedRow = nil }
+            .background {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
+                    // Short labels still occupy a full native sidebar selection pill.
+                    .frame(minHeight: 32)
+                    .padding(.horizontal, -6.5)
+                    .padding(.vertical, -6)
+                    .opacity(popupSelected ? 1 : 0)
+                    .allowsHitTesting(false)
             }
-            .onDisappear {
-                if swipe.emphasizedRow == entry.id { swipe.emphasizedRow = nil }
-            }
+            .animation(.easeInOut(duration: 0.14), value: popupSelected)
             .contentShape(Rectangle())
             .overlay {
                 EntryDragPointer(entry: entry, open: { window.open(entry) }, beginDrag: swipe.beginRowDrag, sidebar: swipe)
@@ -201,11 +204,11 @@ struct SmartEntryRow: View {
     @EnvironmentObject private var window: WorkspaceWindowModel
     let entry: SmartEntry
     @Environment(\.backgroundProminence) private var prominence
-    /// Outside the list the popup carries the source row’s selection emphasis.
+    /// Floating popup labels use the same neutral selection colors as their sidebar row.
     var selectionIsEmphasized: Bool?
 
     var body: some View {
-        let selected = window.selection == entry.id
+        let selected = (window.area.popup?.entry ?? window.selection) == entry.id
         let emphasized = selected && (selectionIsEmphasized ?? (prominence == .increased))
         HStack(spacing: 5) {
             Image(systemName: entry.kind.symbolName)

@@ -18,7 +18,6 @@ final class SwipeController: ObservableObject {
         /// 0 at the row, 1 fully open. A right swipe sets it directly as the fingers move, so
         /// the entry itself turns into the popup; releases and buttons animate it.
         var fraction: Double
-        var sourceSelectionIsEmphasized: Bool
         /// True while the fingers drive the transform.
         var isTracking = false
         /// Interpolation from the floating card to its actual split destination.
@@ -51,8 +50,6 @@ final class SwipeController: ObservableObject {
         }
         return frames
     }
-    /// The row whose selection the List draws with the accent fill (the list has focus).
-    var emphasizedRow: SmartEntry.ID?
     @Published var mainAreaFrame: CGRect = .zero
     var entryLookup: (SmartEntry.ID) -> SmartEntry? = { _ in nil }
     /// The main area's one-place rule: a popup takes its entry out of its view. Dismissing
@@ -118,7 +115,7 @@ final class SwipeController: ObservableObject {
         let source = row ?? .zero
         if let open = popup, open.entry.id != entry.id { popupDismissed(false) }
         popupOpened(entry)
-        popup = Popup(entry: entry, sourceFrame: source, fraction: 0, sourceSelectionIsEmphasized: emphasizedRow == entry.id, anchor: row.map(anchor(for:)))
+        popup = Popup(entry: entry, sourceFrame: source, fraction: 0, anchor: row.map(anchor(for:)))
         if row == nil, let current = popup { popup?.sourceFrame = targetFrame(for: current) }
         // Render once at the row's frame, then animate to the popup frame.
         DispatchQueue.main.async { [self] in
@@ -306,7 +303,6 @@ final class SwipeController: ObservableObject {
             let row = rowFrames[id]
             popupOpened(entry)
             popup = Popup(entry: entry, sourceFrame: row ?? .zero, fraction: 1,
-                          sourceSelectionIsEmphasized: emphasizedRow == id,
                           isTracking: true, anchor: row.map(anchor(for:)))
         }
         popup?.paneFraction = tracker.closingFraction
@@ -348,7 +344,7 @@ final class SwipeController: ObservableObject {
         if canOpen && (tracker.travelX > 0 || popup != nil) {
             if popup == nil, let entry = entryLookup(id), let frame = rowFrames[id] {
                 popupOpened(entry)
-                popup = Popup(entry: entry, sourceFrame: frame, fraction: 0, sourceSelectionIsEmphasized: emphasizedRow == id, isTracking: true, anchor: anchor(for: frame))
+                popup = Popup(entry: entry, sourceFrame: frame, fraction: 0, isTracking: true, anchor: anchor(for: frame))
             }
             popup?.fraction = tracker.transformFraction
         }
