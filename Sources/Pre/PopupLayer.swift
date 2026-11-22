@@ -42,6 +42,8 @@ struct EntryCard: View {
     var minimize: (() -> Void)?
     /// Popups only: turns the popup into a view.
     var expand: (() -> Void)?
+    var beginDrag: () -> Void = {}
+    var endDrag: () -> Void = {}
 
     var body: some View {
         let radius = 6 + (PopupMetrics.cornerRadius - 6) * fraction
@@ -84,8 +86,8 @@ struct EntryCard: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 title.overlay {
-                    if let entry, !isPopup {
-                        EntryDragPointer(entry: entry)
+                    if let entry {
+                        EntryDragPointer(entry: entry, beginDrag: beginDrag, endDrag: endDrag)
                     }
                 }
                 if let minimize {

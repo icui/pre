@@ -71,8 +71,9 @@ UI is checked in the app bundle from `scripts/build-app.sh`, not `swift run`, be
 - `log stream` is shadowed by a zsh builtin; use `/usr/bin/log`.
 
 - A sidebar List may track row selection throughout a drag from an unselected row. Verify the actual split and the entry title after consecutive drags. A row-local AppKit view can claim an ordinary left press, open on release or start an NSDraggingSession after movement, while leaving context clicks and scroll events to the list.
-- Panes and popups share one card (`EntryCard` in `PopupLayer.swift`), identified by entry ID in one window-wide ForEach, with pane frames from `SplitGeometry`, so layout changes animate instead of rebuilding views. Pane headers and sidebar rows share `EntryDragPointer` for dragging; give a close button its own hit area so it doesn't start a drag.
+- Panes and popups share one card (`EntryCard` in `PopupLayer.swift`), identified by entry ID in one window-wide ForEach, with pane frames from `SplitGeometry`, so layout changes animate instead of rebuilding views. Pane headers, popup headers, and sidebar rows share `EntryDragPointer` for dragging; give a close button its own hit area so it doesn't start a drag.
 - During an in-app drag, `NSPasteboard(name: .drag)` holds the payload synchronously, so a `DropDelegate` can read the dragged entry in `dropUpdated` (its `DropInfo` item providers only load asynchronously).
+- Dragging from a floating popup overlay (`NSDraggingSource` inside a higher-`zIndex` card): keep the popup view mounted during the drag so AppKit delivers `draggingSession(_:endedAt:operation:)`, and lower the dragged popup and scrim to negative `zIndex` (`-1` / `-2`) alongside `.opacity(0)` and `.allowsHitTesting(false)`. AppKit's drag-destination hit-testing ignores SwiftUI `.allowsHitTesting(false)` on a higher-`zIndex` view and otherwise blocks drops inside the popup's old rectangle. Read `NSPasteboard(name: .drag)` synchronously in `performDrop` and clear the popup immediately so `endPopupDrag()` doesn't race and restore it on a valid drop.
 
 ## Saving and close prompts (step 2c, 2026-11-21)
 

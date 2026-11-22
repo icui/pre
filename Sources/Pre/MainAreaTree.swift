@@ -46,29 +46,31 @@ struct MainAreaTree: View {
                             Rectangle().fill(ViewLeaf.dropFill).allowsHitTesting(false)
                         }
                     }
-                    .onDrop(of: [.preSmartEntry], delegate: ViewDropDelegate(view: nil, size: area.size, model: model))
+                    .onDrop(of: [.preSmartEntry], delegate: ViewDropDelegate(view: nil, size: area.size, model: model, controller: controller))
                     .position(x: area.midX, y: area.midY)
             }
             if let popup {
-                Color.black.opacity(0.12 * popup.floatFraction)
+                Color.black.opacity(popup.isDragging ? 0 : 0.12 * popup.floatFraction)
                     .contentShape(.rect)
                     .allowsHitTesting(popup.isPresented)
                     .onTapGesture { controller.dismissPopup() }
-                    .zIndex(1)
+                    .zIndex(popup.isDragging ? -2 : 1)
             }
             ForEach(cards) { card in
                 let floating = card.view == nil ? popup : nil
+                let draggingThisPopup = floating?.isDragging == true
+                let allowBackgroundHits = popup == nil || popup?.isDismissing == true || popup?.isDragging == true
                 ViewLeaf(view: card.view, entry: floating?.entry ?? model.entry(id: card.entryID),
                          model: model, controller: controller, popup: floating,
                          fraction: reduceMotion ? 1 : min(max(floating?.fraction ?? 1, 0), 1),
                          paneFraction: floating?.paneFraction ?? 1)
                     .frame(width: card.frame.width, height: card.frame.height)
                     .position(x: card.frame.midX, y: card.frame.midY)
-                    .opacity(reduceMotion ? min(floating?.fraction ?? 1, 1) : 1)
-                    .allowsHitTesting(floating?.isPresented ?? (popup == nil || popup?.isDismissing == true))
+                    .opacity(draggingThisPopup ? 0 : (reduceMotion ? min(floating?.fraction ?? 1, 1) : 1))
+                    .allowsHitTesting(floating?.isPresented ?? allowBackgroundHits)
                     .transition(floating != nil ? .identity : (reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity)))
-                    // Keep the focused destination above its neighbors as the popup lands.
-                    .zIndex(floating != nil ? 2 : (card.view == model.layout.focusedView ? 0.5 : 0))
+                    // Keep the focused destination above its neighbors as the popup lands; drop a dragged popup behind views so every drop zone underneath is reachable.
+                    .zIndex(draggingThisPopup ? -1 : (floating != nil ? 2 : (card.view == model.layout.focusedView ? 0.5 : 0)))
             }
             if let popup, !reduceMotion, popup.hasRowSource, popup.fraction < 1 {
                 PopupRowLabel(popup: popup, frame: popupCard(popup, area: area).frame, target: controller.targetFrame(for: popup))
@@ -173,7 +175,9 @@ private struct ViewLeaf: View {
                       size: proxy.size, fullSize: popup.flatMap { $0.paneFraction == 0 ? controller.targetFrame(for: $0).size : nil } ?? proxy.size,
                       close: { if let view { model.requestCloseView(view) } else { controller.dismissPopup() } },
                       minimize: (!isFloatingPopup && entry != nil) ? { if let entry { controller.minimizeView(entry) } } : nil,
-                      expand: isFloatingPopup ? { controller.expandPopup() } : nil)
+                      expand: isFloatingPopup ? { controller.expandPopup() } : nil,
+                      beginDrag: isFloatingPopup ? { controller.beginPopupDrag() } : {},
+                      endDrag: isFloatingPopup ? { controller.endPopupDrag() } : {})
                 .overlay {
                     RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
                         .strokeBorder(Color.accentColor, lineWidth: 1)
@@ -182,7 +186,7 @@ private struct ViewLeaf: View {
                 }
                 .contentShape(Rectangle())
                 .overlay { dropHighlight(size: proxy.size).clipShape(.rect(cornerRadius: PopupMetrics.cornerRadius)) }
-                .onDrop(of: popup == nil ? [.preSmartEntry] : [], delegate: ViewDropDelegate(view: view, size: proxy.size, model: model))
+                .onDrop(of: popup == nil ? [.preSmartEntry] : [], delegate: ViewDropDelegate(view: view, size: proxy.size, model: model, controller: controller))
         }
         .background(FocusOnClick { if let view, controller.popup == nil || controller.popup?.isDismissing == true { model.focusView(view) } })
     }
@@ -223,6 +227,7 @@ private struct ViewDropDelegate: DropDelegate {
     let view: MainAreaLayout.ViewID?
     let size: CGSize
     let model: WorkspaceWindowModel
+    let controller: SwipeController
 
     func validateDrop(info: DropInfo) -> Bool { return info.hasItemsConforming(to: [.preSmartEntry]) }
 
@@ -253,12 +258,21 @@ private struct ViewDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         let zone = zone(info)
         model.dropTarget = nil
+        if let id = draggedEntry {
+            model.drop(entryID: id, on: view, zone: zone)
+            if controller.popup?.entry.id == id { controller.clearPopup() }
+            return true
+        }
         guard let provider = info.itemProviders(for: [.preSmartEntry]).first else { return false }
         let view = view
         let model = model
+        let controller = controller
         provider.loadDataRepresentation(forTypeIdentifier: UTType.preSmartEntry.identifier) { data, _ in
             guard let data, let id = String(data: data, encoding: .utf8) else { return }
-            DispatchQueue.main.async { model.drop(entryID: id, on: view, zone: zone) }
+            DispatchQueue.main.async {
+                model.drop(entryID: id, on: view, zone: zone)
+                if controller.popup?.entry.id == id { controller.clearPopup() }
+            }
         }
         return true
     }

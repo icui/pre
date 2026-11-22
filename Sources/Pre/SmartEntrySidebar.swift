@@ -152,6 +152,7 @@ struct EntryDragPointer: NSViewRepresentable {
     let entry: SmartEntry
     var open: () -> Void = {}
     var beginDrag: () -> Void = {}
+    var endDrag: () -> Void = {}
 
     var sidebar: SwipeController?
 
@@ -207,6 +208,10 @@ struct EntryDragPointer: NSViewRepresentable {
 
         func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
             context == .withinApplication ? .copy : []
+        }
+
+        func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+            row?.endDrag()
         }
     }
 }

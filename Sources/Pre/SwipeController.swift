@@ -38,7 +38,9 @@ final class SwipeController: ObservableObject {
 
         /// Set once it starts shrinking back into its row for good.
         var isDismissing = false
-        var isPresented: Bool { fraction >= 1 && !isTracking && !isDismissing }
+        /// True while the user is dragging the popup's title bar onto the main area.
+        var isDragging = false
+        var isPresented: Bool { fraction >= 1 && !isTracking && !isDismissing && !isDragging }
         /// 0 at the sidebar row or docked in a pane, 1 when floating as a popup.
         var floatFraction: Double {
             guard fixedTarget == nil else { return 0 }
@@ -492,6 +494,27 @@ final class SwipeController: ObservableObject {
     func beginRowDrag() {
         swallowingMomentum = false
         resetTracking()
+    }
+
+    /// Temporarily hides the popup and scrim so the user can see and drop onto the views behind it.
+    func beginPopupDrag() {
+        swallowingMomentum = false
+        resetTracking()
+        guard popup?.isPresented == true else { return }
+        withAnimation(.easeInOut(duration: 0.14)) {
+            popup?.isDragging = true
+        }
+    }
+
+    /// Restores the popup if the drag was cancelled or dropped outside this window's main area.
+    func endPopupDrag() {
+        guard let id = popup?.id, popup?.isDragging == true else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.popup?.id == id, self.popup?.isDragging == true else { return }
+            withAnimation(.easeInOut(duration: 0.14)) {
+                self.popup?.isDragging = false
+            }
+        }
     }
 
     private func resetTracking() {
