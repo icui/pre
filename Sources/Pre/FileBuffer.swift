@@ -117,29 +117,69 @@ final class FileBuffer: NSObject, NSTextStorageDelegate, NSTextViewDelegate {
     }
 }
 
-/// The document can extend far beyond its pane. Limit its cursor to the clipped text.
+/// Shows the I-beam only where the pointer is really over this text: the document can extend
+/// far beyond its pane, and a popup (or its backdrop) drawn by SwiftUI can cover it. Cursor
+/// rects ignore what is drawn on top, so the cursor follows the window's hit test instead.
 private final class EditorTextView: NSTextView {
-    private var exitArea: NSTrackingArea?
+    private var pointerArea: NSTrackingArea?
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let exitArea { removeTrackingArea(exitArea) }
-        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeInKeyWindow],
+        if let pointerArea { removeTrackingArea(pointerArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .mouseMoved,
+                                                         .cursorUpdate, .activeInKeyWindow],
                                   owner: self, userInfo: nil)
         addTrackingArea(area)
-        exitArea = area
+        pointerArea = area
+    }
+
+    override func resetCursorRects() {}
+
+    override func cursorUpdate(with event: NSEvent) {
+        guard event.trackingArea === pointerArea else { return super.cursorUpdate(with: event) }
+        updateCursor(for: event)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        if event.trackingArea === pointerArea { updateCursor(for: event) }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        updateCursor(for: event)
     }
 
     override func mouseExited(with event: NSEvent) {
-        guard event.trackingArea === exitArea else {
-            super.mouseExited(with: event)
-            return
-        }
+        guard event.trackingArea === pointerArea else { return super.mouseExited(with: event) }
         if NSCursor.current == .iBeam { NSCursor.arrow.set() }
     }
 
-    override func resetCursorRects() {
-        if !visibleRect.isEmpty { addCursorRect(visibleRect, cursor: .iBeam) }
+    private func updateCursor(for event: NSEvent) {
+        switch target(at: event.locationInWindow) {
+        case .this:
+            NSCursor.iBeam.set()
+            // Views underneath (the sidebar's scroller, for one) handle the same move and can
+            // set the arrow after this; set the I-beam again once the event is done.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window else { return }
+                if self.target(at: window.mouseLocationOutsideOfEventStream) == .this { NSCursor.iBeam.set() }
+            }
+        case .otherText:
+            break // An editor in the popup or the input box sets its own cursor.
+        case .other:
+            if NSCursor.current == .iBeam { NSCursor.arrow.set() }
+        }
+    }
+
+    private enum Target { case this, otherText, other }
+
+    /// What the window would send a click at this point (window coordinates) to.
+    private func target(at point: NSPoint) -> Target {
+        guard let frame = window?.contentView?.superview else { return .other }
+        let hit = frame.hitTest(frame.convert(point, from: nil))
+        if let hit, hit === self || hit.isDescendant(of: self) { return .this }
+        return hit is NSTextView || hit is NSTextField ? .otherText : .other
     }
 }
 

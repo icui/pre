@@ -1538,3 +1538,17 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Needs human check** — Clicking all over the box with a real mouse; dragging the window from blank title bar; the box following the sidebar collapse animation smoothly.
 
 **Next** — Unchanged: step 2e (see Current state).
+
+## Cursor follows the popup, not the view behind it
+
+**Request** — Commit the title bar changes together (`dac41e9`); with a popup open, the cursor followed the content behind it rather than the popup.
+
+**Finding** — `EditorTextView` claimed its visible rect with an I-beam cursor rect, and the window applies cursor rects regardless of the SwiftUI popup and backdrop drawn above.
+
+**Changed** — `Sources/Pre/FileBuffer.swift` (`EditorTextView`): no cursor rect; a tracking area for cursor updates and mouse moves sets the I-beam only where the window's hit test reaches this text view, does nothing over another text view (an editor in the popup, the input box), and sets the arrow elsewhere. The I-beam is re-set on the next run-loop turn because views underneath (the sidebar's scroller) can set the arrow after it for the same move. Skill updated, including how to read the cursor from a script.
+
+**Verification** — `swift build`, `scripts/test.sh` (95 passed), `scripts/build-app.sh`. With this repo open and Info.plist in a view, cursor read with `NSCursor.currentSystem?.hotSpot` after `scripts/pointer.swift move`: explorer popup over the editor → arrow over the popup (over the editor and over the sidebar edge) and its backdrop; after closing it, the editor → I-beam. AGENTS.md as a popup over the editor: its text → I-beam all along a sweep from x 300 to 90 across the sidebar's edge (before the re-set, x 200 gave the arrow), its header and the backdrop → arrow. Sidebar → arrow.
+
+**Needs human check** — Moving a real mouse or trackpad over popups (file and explorer) and their backdrop, especially near the sidebar's right edge, without flicker.
+
+**Next** — Unchanged: step 2e (see Current state).
