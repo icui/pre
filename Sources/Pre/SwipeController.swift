@@ -5,9 +5,10 @@ import SwiftUI
 
 /// Layout metrics shared by `SwipeController` and `SidebarEntryRow`'s inline Save / Discard actions.
 enum SwipeActionMetrics {
-    static let saveWidth: Double = 50
-    static let discardWidth: Double = 62
-    static let buttonGap: Double = 4
+    static let saveWidth: Double = 46
+    static let discardWidth: Double = 58
+    static let buttonHeight: Double = 24
+    static let buttonGap: Double = 5
     static let leadingGap: Double = 6
     static let buttonsWidth: Double = saveWidth + buttonGap + discardWidth
     static let revealWidth: Double = leadingGap + buttonsWidth

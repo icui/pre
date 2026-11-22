@@ -4,7 +4,7 @@
 
 Keep this block current; the log below is append-only history.
 
-- **Last verified step** — Step 2e (swipe-left close and undo, completing Step 2; committed `1c73aaa`) plus left-swipe polish and inline Save / Discard actions on edited files (uncommitted), 2026-11-22. A committed left swipe on a clean sidebar row (or Close / Hide / Remove Reference in its context menu) closes the entry's view or popup, hides persistent entries from the sidebar (kept in Go and `.pre/main-area.json`), removes reference folders from the window (not from disk), and dismisses non-persistent entries (skipping recently closed); undone by an immediate right swipe (pointer unmoved over the held empty slot, or on blank sidebar area) or ⌘Z, restoring the exact layout when unchanged or via location memory otherwise. During a left swipe on a selected row, the selection highlight pill (accent blue when focused, gray when unfocused) moves with the row. Swiping left on an edited/unsaved file slides the row open (`-122 pt`) to reveal inline **Save** (accent blue) and **Discard** (system red) pill buttons instead of opening a modal sheet (context-menu Close, ⌘W, pane ×, and window close keep the native sheet); clicking Save or Discard acts and closes cleanly, while swiping right, pressing Esc, clicking elsewhere (or the slid-left part of the row), changing focus/selection, resigning key, or saving via ⌘S springs the row back to `x = 0`. Steps 2a–2d and step 1 are complete pending their human checks.
+- **Last verified step** — Step 2e (swipe-left close and undo, completing Step 2; committed `1c73aaa`) and moving swipe highlight + sliding inline Save / Discard actions (`dde1f63`), plus compact macOS 26/27 Liquid Glass capsule styling for Save / Discard (uncommitted), 2026-11-22. A committed left swipe on a clean sidebar row (or Close / Hide / Remove Reference in its context menu) closes the entry's view or popup, hides persistent entries from the sidebar (kept in Go and `.pre/main-area.json`), removes reference folders from the window (not from disk), and dismisses non-persistent entries (skipping recently closed); undone by an immediate right swipe (pointer unmoved over the held empty slot, or on blank sidebar area) or ⌘Z, restoring the exact layout when unchanged or via location memory otherwise. During a left swipe on a selected row, the selection highlight pill (accent blue when focused, gray when unfocused) moves with the row. Swiping left on an edited/unsaved file slides the row open (`-115 pt`) to reveal inline **Save** (accent blue) and **Discard** (system red) pill buttons instead of opening a modal sheet (context-menu Close, ⌘W, pane ×, and window close keep the native sheet); clicking Save or Discard acts and closes cleanly, while swiping right, pressing Esc, clicking elsewhere (or the slid-left part of the row), changing focus/selection, resigning key, or saving via ⌘S springs the row back to `x = 0`. Steps 2a–2d and step 1 are complete pending their human checks.
 - **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Drop highlight shape** — The light-blue drop highlight on a view uses the card's 14 pt corner radius (`PopupMetrics.cornerRadius`): a replace highlight rounds all four corners, a split half rounds only the two corners it shares with the view (`UnevenRoundedRectangle` in `ViewLeaf.dropHighlight`). Verified in the bundle, 2026-11-22.
@@ -1729,5 +1729,28 @@ The human confirmed the line in their own run. With the guesses removed, `script
 - Physical trackpad feel of sliding a dirty row open to reveal `Save` / `Discard`, resisting past `-122 pt`, swiping right to cancel, and clicking `Save` / `Discard` in both Dark and Light Mode (plus whether the `Save` / `Discard` button widths, contrast, and spacing look right).
 
 **Note** — Uncommitted above `1c73aaa` on `step-2e-swipe-close` pending human check / commit request.
+
+**Next** — Step 3: Disk sync (see Current state).
+
+## Step 2e follow-up · Compact Liquid Glass Save / Discard capsules · 2026-11-22
+
+**Human request** — Commit the sliding Save / Discard change first (`dde1f63`), then refine the Save / Discard buttons to look more native and a bit smaller following Apple design guidelines.
+
+**Changes**
+- Committed prior step on `step-2e-swipe-close` as `dde1f63` (`"Step 2e follow-up: Moving swipe highlight and inline Save/Discard actions"`).
+- `Sources/Pre/SwipeController.swift` (`SwipeActionMetrics`) — Reduced button size to compact macOS control proportions: `saveWidth = 46`, `discardWidth = 58`, `buttonHeight = 24`, `buttonGap = 5`, `leadingGap = 6` (`buttonsWidth = 109`, `revealWidth = 115`, `7 pt` narrower and `8 pt` shorter than the `32 pt` row pill).
+- `Sources/Pre/SmartEntrySidebar.swift` (`SidebarEntryRow`, `SwipeActionButton`) — Replaced the flat `32 pt` `RoundedRectangle(cornerRadius: 8)` fills with macOS 26+ Liquid Glass capsules (`.glassEffect(.regular.tint(...), in: .capsule)` wrapped in `GlassEffectContainer`, `11.5 pt` medium white label, centered vertically inside the `32 pt` row height) while keeping `SwipeActionButton.HitView` for zero selection flash and exact outside-click hit testing. Kept explicit text labels rather than icon-only pills so the destructive **Discard** vs **Save** choice stays unambiguous.
+- `.agents/skills/native-editor/SKILL.md` — Updated the swipe-action button metrics and Liquid Glass capsule pattern.
+
+**Verification**
+- `scripts/test.sh` — **116 tests in 14 suites passed**.
+- `scripts/build-app.sh` — built and signed `build/Pre.app` with `"Pre Local Signing"`.
+- `git diff --check` — clean.
+- Verified in signed `build/Pre.app` (`build/screenshots/step-2e-actions/glass-01..05*.png`): checked Dark Mode (gray pill, blue pill, `-55 pt` mid-swipe, unselected row + clicking Discard) and Light Mode (`-NSRequiresAquaSystemAppearance YES`); buttons show native Liquid Glass specular rims, crisp white contrast in both appearances, clean separation from the `32 pt` blue selection pill, and more visible filename width.
+
+**Needs human check**
+- Confirm the `24 pt` Liquid Glass capsule size, spacing, and text vs icon preference on the Mac in both Dark and Light Mode.
+
+**Note** — Uncommitted above `dde1f63` on `step-2e-swipe-close` pending human review.
 
 **Next** — Step 3: Disk sync (see Current state).

@@ -212,17 +212,19 @@ struct SidebarEntryRow: View {
                     let revealProgress = min(1, max(0, -offset / SwipeActionMetrics.revealWidth))
                     let offscreenPad = max(0, Self.trailingGutter - SwipeActionMetrics.leadingGap) * (1 - revealProgress)
                     let buttonOffset = SwipeActionMetrics.revealWidth + offset + offscreenPad
-                    HStack(spacing: SwipeActionMetrics.buttonGap) {
-                        SwipeActionButton(entryID: entry.id, title: "Save",
-                                          width: SwipeActionMetrics.saveWidth, tint: .accentColor,
-                                          isInteractive: isRevealed, swipe: swipe) {
-                            swipe.performSaveRevealedClose(entry)
-                        }
-                        SwipeActionButton(entryID: entry.id, title: "Discard",
-                                          width: SwipeActionMetrics.discardWidth,
-                                          tint: Color(nsColor: .systemRed),
-                                          isInteractive: isRevealed, swipe: swipe) {
-                            swipe.performDiscardRevealedClose(entry)
+                    GlassEffectContainer(spacing: SwipeActionMetrics.buttonGap) {
+                        HStack(spacing: SwipeActionMetrics.buttonGap) {
+                            SwipeActionButton(entryID: entry.id, title: "Save",
+                                              width: SwipeActionMetrics.saveWidth, tint: .accentColor,
+                                              isInteractive: isRevealed, swipe: swipe) {
+                                swipe.performSaveRevealedClose(entry)
+                            }
+                            SwipeActionButton(entryID: entry.id, title: "Discard",
+                                              width: SwipeActionMetrics.discardWidth,
+                                              tint: Color(nsColor: .systemRed),
+                                              isInteractive: isRevealed, swipe: swipe) {
+                                swipe.performDiscardRevealedClose(entry)
+                            }
                         }
                     }
                     .frame(width: SwipeActionMetrics.buttonsWidth, height: 32, alignment: .trailing)
@@ -275,13 +277,11 @@ struct SwipeActionButton: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(size: 11.5, weight: .medium))
             .foregroundStyle(Color.white)
-            .frame(width: width, height: 32)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(tint.opacity(press.isPressed ? 0.72 : 1))
-            )
+            .frame(width: width, height: SwipeActionMetrics.buttonHeight)
+            .glassEffect(.regular.tint(tint.opacity(press.isPressed ? 0.72 : 1)), in: .capsule)
+            .contentShape(Capsule())
             .overlay {
                 HitRepresentable(entryID: entryID, title: title, isInteractive: isInteractive,
                                  swipe: swipe, press: press, action: action)
