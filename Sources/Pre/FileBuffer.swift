@@ -60,7 +60,10 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     nonisolated func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
                                  range editedRange: NSRange, changeInLength delta: Int) {
         guard editedMask.contains(.editedCharacters) else { return }
-        MainActor.assumeIsolated { updateDirty() }
+        MainActor.assumeIsolated {
+            (storage.layoutManagers.first as? SyntaxLayoutManager)?.coloredRange = nil
+            updateDirty()
+        }
     }
 
     /// A deleted file counts as unsaved: its text exists only here now.
@@ -183,6 +186,10 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     /// The file was renamed or moved on disk; the buffer, its edits and undo follow it.
     func moved(to url: URL) {
         self.url = url
+        if let manager = storage.layoutManagers.first as? SyntaxLayoutManager {
+            manager.language = SyntaxLanguage(rawValue: url.pathExtension.lowercased())
+            manager.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: storage.length))
+        }
     }
 
     nonisolated func undoManager(for view: NSTextView) -> UndoManager? {
@@ -194,7 +201,8 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     private func makeScrollView() -> NSScrollView {
         // TextKit 1 on purpose: predictable performance on large files and plain attribute
         // handling for syntax highlighting later. `NSTextView(frame:)` would pick TextKit 2.
-        let layoutManager = NSLayoutManager()
+        let layoutManager = SyntaxLayoutManager()
+        layoutManager.language = SyntaxLanguage(rawValue: url.pathExtension.lowercased())
         storage.addLayoutManager(layoutManager)
         let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude,
                                                      height: CGFloat.greatestFiniteMagnitude))
@@ -231,6 +239,36 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         scroll.hasHorizontalScroller = true
         scroll.documentView = textView
         return scroll
+    }
+}
+
+/// Populate display-only attributes lazily for the lines TextKit actually paints.
+private final class SyntaxLayoutManager: NSLayoutManager {
+    var coloredRange: NSRange?
+    var language: SyntaxLanguage? { didSet { coloredRange = nil } }
+
+    override func drawGlyphs(forGlyphRange glyphs: NSRange, at origin: NSPoint) {
+        if let storage = textStorage, glyphs.length > 0 {
+            let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+            if coloredRange.map({ !NSLocationInRange(characters.location, $0) ||
+                NSMaxRange(characters) > NSMaxRange($0) }) ?? true {
+                let text = storage.mutableString
+                let lines = text.lineRange(for: characters)
+                removeTemporaryAttribute(.foregroundColor, forCharacterRange: lines)
+                language?.enumerate(text.substring(with: lines)) { kind, range in
+                    let color: NSColor = switch kind {
+                    case .comment: .secondaryLabelColor
+                    case .string: .systemRed
+                    case .keyword: .systemPurple
+                    case .number: .systemBlue
+                    }
+                    addTemporaryAttribute(.foregroundColor, value: color,
+                        forCharacterRange: NSRange(location: lines.location + range.location, length: range.length))
+                }
+                coloredRange = lines
+            }
+        }
+        super.drawGlyphs(forGlyphRange: glyphs, at: origin)
     }
 }
 

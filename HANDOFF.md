@@ -4,7 +4,8 @@
 
 Keep this block current; the log below is append-only history.
 
-- **Last verified step** — Step 3 (disk sync), 2026-11-22, not committed. Files keep their encoding and line endings byte for byte (`TextFile`); an FSEvents `FolderWatcher` keeps explorers, sidebar entries, views and buffers in step with create, delete and rename; open buffers reload silently when clean and show a banner (Use Disk Version, undoable / Keep Mine, disk version copied to `~/Library/Application Support/Pre/Recovered`) when dirty, and any save over an unseen disk version copies it there first. Step 2 (2a–2e) and step 1 are complete pending their human checks.
+- **Last verified step** — Step 4 (Swift and JSON highlighting), verified in the signed app on 2026-11-22. Committed as `cde065b`. The extensibility review below identifies a planning gap for custom languages.
+- **Previous step** — Step 3 (disk sync), 2026-11-22, not committed. Files keep their encoding and line endings byte for byte (`TextFile`); an FSEvents `FolderWatcher` keeps explorers, sidebar entries, views and buffers in step with create, delete and rename; open buffers reload silently when clean and show a banner (Use Disk Version, undoable / Keep Mine, disk version copied to `~/Library/Application Support/Pre/Recovered`) when dirty, and any save over an unseen disk version copies it there first. Step 2 (2a–2e) and step 1 are complete pending their human checks.
 - **Disk sync** — Encodings: UTF-8 (±BOM), UTF-16 LE/BE, UTF-32 LE/BE (BOM). Watcher: `FolderWatcher` → `WorkspaceWindowModel.diskChanged(_:)`; integrations need no call, since everything goes through the filesystem. See the Step 3 log entry.
 - **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
@@ -33,7 +34,7 @@ Keep this block current; the log below is append-only history.
 - **Popup sidebar appearance** — The row remains visible (commit `d9e2af2`). Popup mode highlights its entry in system gray, with a 140 ms ease-in-out transition. Review fixes on `refactor/shared-popup-container` prevent unselected rows from flashing accent blue when swiped right, block sidebar arrow/type-select keys while a popup is open, route `Go` menu items cleanly through `WorkspaceWindowModel.open`, interpolate scrim/shadow and carry release velocity/haptics on pane-title swipes, guard `mainAreaFrame` against `CGRect.null`, and handle offscreen/collapsed-sidebar dismissal and popup lifecycle races.
 - **Popup gesture routing, placement & dragging** — Merged to `main` (`db9df9c`), with popup-title dragging uncommitted above `e39f53e`. Sidebar-only entries open with a right swipe; the popup header and any point outside it expand right and minimize left; a pane header moves left into a popup. Placement is mirrored (`PopupPlacement.Edge`): right-swiping a sidebar entry anchors the top-left corner just right of the pointer (`edge: .leading`, at `row.midY`), while left-swiping a pane title bar anchors the top-right corner just left of the pointer (`edge: .trailing`, at the pane title bar's vertical center). When the sidebar is visible, `PopupPlacement.bounds(forMainArea:sidebarIconTrailingEdge:)` keeps the left sidebar icon column uncovered for both swipe directions. Popup title bars are draggable like view title bars: starting a drag fades the popup and scrim behind the main area (`zIndex` `-1`/`-2` while keeping the `NSDraggingSource` mounted) so every split/replace/empty-area drop zone underneath is reachable, docking on drop or restoring on cancel. Views also have a Minimize (`−`) button left of Close (`×`) that shrinks the view directly into its sidebar row without closing its buffer or prompting. Confirm physical trackpad feel.
 - **Popup open snap (Projects)** — Fixed 2026-11-22, not committed: on release the explorer rows ended ~0.25 pt per row apart and snapped when the spring settled. Card content is now never scaled above 1 (it stays centered while the surface overshoots), and the popup card is laid out every animation frame (`PopupMotion`). No animation overshoots any more (human's decision): all springs use bounce 0, `Motion.release` caps its velocity at 2π / duration, the popup stops at its open size however far the fingers go, and the sidebar toggle uses `.smooth`. Verified with recorded frame diffs in the bundle; see the log entries.
-- **Next** — Step 4: Highlighting (`PLAN.md`). Add incremental syntax coloring for Swift plus one or two common languages with system-appearance colors, applied as attributes in `FileBuffer` without replacing the string, moving the selection, breaking marked text or adding undo entries; re-highlight after disk-sync reloads (`FileBuffer.reload`). It works when `scripts/test.sh` covers the tokenizer in `EditorCore` and, in `build/Pre.app`, typing in a Swift file recolors live, a 50k-line file stays responsive, and light/dark switching updates colors.
+- **Next** — Begin PLAN.md step 5 from DESIGN.md §5 and the existing title-bar input. Implement the first deterministic file match so typing a filename and choosing the result opens that file in the signed app.
 
 ## 0 · Plannin g baseline
 
@@ -1919,3 +1920,29 @@ The human confirmed the line in their own run. With the guesses removed, `script
 
 **Next** — Step 4: Highlighting (`PLAN.md`), as in Current state.
 
+
+## Step 4 · Syntax highlighting (2026-11-22)
+
+**Request** — Proceed from step 3 to incremental highlighting.
+
+**Changed** — EditorCore’s SyntaxLanguage returns UTF-16 token ranges for Swift and JSON. FileBuffer’s TextKit layout manager colors the lines being painted with dynamic AppKit temporary foreground attributes. Edits, disk reloads and extension changes invalidate its cached range.
+
+**Verification** — `swift build`, `scripts/test.sh` (140 tests passed), and `scripts/build-app.sh` succeeded. In the signed bundle, opened /tmp/PreSyntaxDemo/Large.swift (50,000 lines), typed and saved “var demo = 123” at the start. Captures showed a purple keyword and blue number in both appearances. Replacing the first line externally produced a red string on reload. At the start of that line, typing “// probe ” and saving reached disk in 0.28 s including automation. One ⌘Z and save restored the original line in 0.33 s.
+
+**Needs human check** — Compose and commit marked text with a preferred input method and check the candidate window and selection.
+
+**Note** — Coloring is line-oriented. Multi-line comments, raw strings and multi-line literals lack cross-line parsing. The appearance check restored dark mode.
+
+**Next** — Begin PLAN.md step 5 from DESIGN.md §5 and the existing title-bar input. Implement the first deterministic file match so typing a filename and choosing the result opens that file in the signed app.
+
+## Step 4 follow-up · Highlighting extensibility review
+
+**Request** — Commit step 4 and review the plan for adding built-in and custom languages.
+
+**Verification** — Committed the verified step as `cde065b`. Reviewed PLAN.md step 4 against SyntaxLanguage.swift and FileBuffer.swift. The renderer consumes token kinds and UTF-16 ranges. Language selection and lexical rules are compiled into the app. The plan defines neither a custom definition format nor a way to load one.
+
+**Note** — A proposed acceptance check is to install a definition for a new extension, open and edit a sample, and see its tokens colored without rebuilding Pre. This review did not change the roadmap.
+
+**Needs human check** — None for the plan review.
+
+**Next** — Continue with the step 5 instruction in Current state unless the human prioritizes custom language definitions.
