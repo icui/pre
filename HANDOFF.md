@@ -8,7 +8,7 @@ Keep this block current; the log below is append-only history.
 - **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Title bar** — Folder and Home windows share the continuous workspace background. The dark card fill uses a 4.5% white blend.
-- **Popup swipe** — The selected sidebar row carries its bold title into the popup transition. The animation uses an accent highlight and white icon for sidebar focus, or the system unemphasized selection fill and accent icon for pane focus. Its highlight fades with swipe progress and returns on cancellation or dismissal. Verified with a scripted swipe on Home.
+- **Popup swipe** — The selected sidebar row carries its bold title into the popup transition with letter spacing calibrated against Home and Workspaces. The animation uses an accent highlight and white icon for sidebar focus, or the system unemphasized selection fill and accent icon for pane focus. Its highlight fades with swipe progress and returns on cancellation or dismissal. Verified with a scripted swipe on Home.
 - **Pane appearance** — Home, editors and popups use adaptive neutral surfaces on the system under-page background, with subtle pane shadows. Split and close animations use the 200 ms spring.
 - **Split rewrite** — All panes now share the popup card. A flat rendering surface animates stable view IDs into their split-tree rectangles. Nested close focuses its sibling. Verified in the signed app and with 72 tests.
 - **Toolchain** — macOS 27.2.1, Command Line Tools only (no Xcode, by decision), Swift 6.4.2, macOS SDK 27.2. Installed: git (`/usr/bin`), gh 2.103.3 (`/opt/homebrew/bin`), claude 2.1.329 and codex-cli 0.171.0 (`~/.local/bin`).
@@ -950,3 +950,17 @@ Verification (bundled app, `/tmp/prefolders/Alpha`, Tokens.swift given a few lin
 **Note** — Capture focus before masking the List selection for the popup.
 
 **Next** — Try a right swipe on a selected entry with focus first in its pane and then in the sidebar. Confirm the highlight starts grey or blue respectively, then continue step 2c.
+
+## Step 2b follow-up · Selected title spacing
+
+**Request** — Match the highlighted sidebar entry’s letter spacing during the swipe.
+
+**Changed** — SmartEntryRow applies −0.3 pt tracking to the selected title drawn outside the list.
+
+**Verification** — Built with `scripts/build-app.sh`. In the minimal fixture, clicked Workspaces at (62, 90), captured its native row, then held the opening with `swift scripts/swipe.swift 62 90 8 0 4 --no-end`. Repeated with Home at (62, 58). Compared bright title pixels at 2× resolution. Native and held Home titles both spanned 71 pixels. Workspaces spanned 152 and 151 pixels respectively. Released each gesture with the swipe script’s end argument.
+
+**Needs human check** — Physical-trackpad feel and nondefault sidebar sizes.
+
+**Note** — The correction applies to selected titles in both focus states.
+
+**Next** — Continue step 2c from FileBuffer.swift and WorkspaceWindowModel using the save and close acceptance check in Current state.

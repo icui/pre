@@ -226,6 +226,8 @@ struct SmartEntryRow: View {
                 HStack(spacing: 4) {
                     Text(entry.title)
                         .bold(window.selection == entry.id)
+                        // Match the native sidebar’s tighter letter spacing for a selected title.
+                        .tracking(standalone && window.selection == entry.id ? -0.3 : 0)
                         // A style here would override the list's own, so only the copy sets one.
                         .foregroundStyle(standalone ? AnyShapeStyle(usesSelectionForeground ? Color.white : Color(nsColor: .textColor)) : AnyShapeStyle(.foreground))
                         .lineLimit(1)
