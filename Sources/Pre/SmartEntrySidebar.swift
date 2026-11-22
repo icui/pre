@@ -373,13 +373,14 @@ struct EntryDragPointer: NSViewRepresentable {
 
     func makeNSView(context: Context) -> PointerView {
         let view = PointerView()
-        sidebar?.sidebarRows.add(view)
+        view.row = self
+        sidebar?.registerSidebarRow(view)
         return view
     }
 
     func updateNSView(_ view: PointerView, context: Context) {
         view.row = self
-        sidebar?.sidebarRows.add(view)
+        sidebar?.registerSidebarRow(view)
     }
 
     final class PointerView: NSView, NSDraggingSource {
@@ -389,9 +390,7 @@ struct EntryDragPointer: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if window != nil {
-                DispatchQueue.main.async { [weak self] in
-                    self?.row?.sidebar?.refreshSidebarFocus()
-                }
+                row?.sidebar?.registerSidebarRow(self)
             }
         }
 

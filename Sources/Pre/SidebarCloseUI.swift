@@ -67,14 +67,18 @@ extension WorkspaceWindowModel {
         withAnimation(Motion.layout) { close(entry) }
     }
 
+    private func isVisibleInSidebar(_ id: SmartEntry.ID) -> Bool {
+        guard !sidebarClose.hidden.contains(id) else { return false }
+        if let fixture { return fixture.entries.contains { $0.id == id } }
+        return folders.entries.contains { $0.id == id } || recentFiles.index(of: id) != nil
+    }
+
     private func close(_ entry: SmartEntry) {
-        let list = sidebarList(source: sourceName)
-        let group = entry.isPersistent ? list.visiblePersistent : list.recent
-        guard let index = group.firstIndex(where: { $0.id == entry.id }) else { return }
+        guard isVisibleInSidebar(entry.id) else { return }
         var area = self.area
         var recents = recentFiles
         var close = sidebarClose
-        close.close(entry, index: index, area: &area, recents: &recents)
+        close.close(entry, area: &area, recents: &recents)
         removedReference = nil
         // A left swipe on a reference removes it from the window, not from disk.
         if entry.kind == .referenceFolder, let url = entry.url, let position = removeReference(url) {
@@ -83,7 +87,7 @@ extension WorkspaceWindowModel {
         sidebarClose = close
         recentFiles = recents
         self.area = area
-        syncSelectionAfterClose()
+        syncSelection()
     }
 
     /// The Undo menu's title while ⌘Z would undo a sidebar close, else nil.
@@ -114,7 +118,7 @@ extension WorkspaceWindowModel {
             sidebarClose = close
             recentFiles = recents
             self.area = area
-            syncSelectionAfterClose()
+            syncSelection()
         }
         // A popup that was closed comes back up.
         if area.popup?.entry == record.entry.id { presentPopup(record.entry) }
@@ -123,9 +127,5 @@ extension WorkspaceWindowModel {
     func resetSidebarCloseForSourceChange() {
         sidebarClose = SidebarClose()
         removedReference = nil
-    }
-
-    private func syncSelectionAfterClose() {
-        if selection != area.focusedEntry { selection = area.focusedEntry }
     }
 }

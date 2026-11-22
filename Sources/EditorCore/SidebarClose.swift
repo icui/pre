@@ -6,8 +6,6 @@ import Foundation
 public struct SidebarClose: Equatable, Sendable {
     public struct Record: Equatable, Sendable {
         public let entry: SmartEntry
-        /// The row's position among the visible persistent rows, or among the recent rows.
-        public let index: Int
         /// Where it was in the recently opened files, if it was one.
         let recentIndex: Int?
         let before: MainAreaState
@@ -21,9 +19,8 @@ public struct SidebarClose: Equatable, Sendable {
 
     public init(hidden: Set<SmartEntry.ID> = []) { self.hidden = hidden }
 
-    /// Closes `entry`, whose row is at `index` (see `Record.index`), immediately removing its
-    /// row from the sidebar and recording it for ⌘Z undo.
-    public mutating func close(_ entry: SmartEntry, index: Int, area: inout MainAreaState,
+    /// Closes `entry`, immediately removing its row from the sidebar and recording it for ⌘Z undo.
+    public mutating func close(_ entry: SmartEntry, area: inout MainAreaState,
                                recents: inout RecentFiles) {
         let before = area
         area.remove(entry.id)
@@ -33,7 +30,7 @@ public struct SidebarClose: Equatable, Sendable {
         } else {
             hidden.insert(entry.id)
         }
-        last = Record(entry: entry, index: index, recentIndex: recentIndex, before: before, after: area)
+        last = Record(entry: entry, recentIndex: recentIndex, before: before, after: area)
     }
 
     /// Undoes the latest close: the row returns to its place and the main area as it was

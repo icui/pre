@@ -4,7 +4,7 @@
 
 Keep this block current; the log below is append-only history.
 
-- **Last verified step** — Step 2e (swipe-left close and undo, completing Step 2; `1c73aaa`, `dde1f63`, `97358cc`, `97bb384`), plus removing the held empty slot and right-swipe undo so swipe-closed rows collapse immediately (uncommitted), 2026-11-22. A committed left swipe on a clean sidebar row (or Close / Hide / Remove Reference in its context menu) immediately collapses the row, closes the entry's view or popup, hides persistent entries from the sidebar (kept in Go and `.pre/main-area.json`), removes reference folders from the window (not from disk), and dismisses non-persistent entries (skipping recently closed); undone by ⌘Z (when no text view holds focus), restoring the exact layout when unchanged or via location memory otherwise. During a left swipe on a selected row, the selection highlight pill (accent blue when focused, gray when unfocused) moves with the row. Swiping left on an edited/unsaved file slides the row open (`-115 pt`) to reveal inline **Save** (accent blue) and **Discard** (system red) pill buttons instead of opening a modal sheet (context-menu Close, ⌘W, pane ×, and window close keep the native sheet); clicking Save or Discard acts and closes cleanly, while swiping right, pressing Esc, clicking elsewhere (or the slid-left part of the row), changing focus/selection, resigning key, or saving via ⌘S springs the row back to `x = 0`. Steps 2a–2d and step 1 are complete pending their human checks.
+- **Last verified step** — Step 2e (swipe-left close and undo, completing Step 2; merged to `main`), 2026-11-22. A committed left swipe on a clean sidebar row (or Close / Hide / Remove Reference in its context menu) immediately collapses the row, closes the entry's view or popup, hides persistent entries from the sidebar (kept in Go and `.pre/main-area.json`), removes reference folders from the window (not from disk), and dismisses non-persistent entries (skipping recently closed); undone by ⌘Z (when no text view holds focus), restoring the exact layout when unchanged or via location memory otherwise. During a left swipe on a selected row, the selection highlight pill (accent blue when focused, gray when unfocused) moves with the row. Swiping left on an edited/unsaved file slides the row open (`-115 pt`) to reveal inline **Save** (accent blue) and **Discard** (system red) pill buttons instead of opening a modal sheet (context-menu Close, ⌘W, pane ×, and window close keep the native sheet); clicking Save or Discard acts and closes cleanly, while swiping right, pressing Esc, clicking elsewhere (or the slid-left part of the row), changing focus/selection, resigning key, or saving via ⌘S springs the row back to `x = 0`. Steps 2a–2d and step 1 are complete pending their human checks.
 - **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Drop highlight shape** — The light-blue drop highlight on a view uses the card's 14 pt corner radius (`PopupMetrics.cornerRadius`): a replace highlight rounds all four corners, a split half rounds only the two corners it shares with the view (`UnevenRoundedRectangle` in `ViewLeaf.dropHighlight`). Verified in the bundle, 2026-11-22.
@@ -1813,5 +1813,37 @@ The human confirmed the line in their own run. With the guesses removed, `script
 - Confirm physical trackpad feel of immediate swipe-left close collapse and `⌘Z` undo with multiple entries.
 
 **Note** — Uncommitted above `97bb384` on `step-2e-swipe-close` pending human check / commit request.
+
+**Next** — Step 3: Disk sync (see Current state).
+
+## Step 2e follow-up · Audit and cleanup of outdated or redundant fixes · 2026-11-22
+
+**Human request** — Commit the immediate swipe-close collapse (`6d7690c`), then check the branch for outdated or unuseful fixes.
+
+**Changes**
+- Committed prior step on `step-2e-swipe-close` as `6d7690c` (`"Step 2e follow-up: Collapse swipe-closed rows immediately and remove right-swipe undo"`).
+- Audited `main..6d7690c` and cleaned up 6 outdated/redundant leftovers from the removed held-empty-slot era:
+  1. `Sources/EditorCore/SidebarClose.swift`, `Tests/EditorCoreTests/SidebarCloseTests.swift`, `Sources/Pre/SidebarCloseUI.swift`, `Sources/Pre/WorkspaceWindow.swift` — Removed unused `SidebarClose.Record.index`, the `index:` parameter on `SidebarClose.close(_:area:recents:)`, the wasted `sidebarList(source: sourceName)` build inside `WorkspaceWindowModel.close(_:)` (replaced by a direct `isVisibleInSidebar(_:)` guard), and the now-unused `WorkspaceWindowModel.sourceName` property.
+  2. `Sources/Pre/SwipeController.swift` — Extracted a single `beginClosingRow(_:)` helper used by both clean swipe-close (`finish`) and inline `Save`/`Discard` close (`performSaveRevealedClose` / `performDiscardRevealedClose`), removing the leftover `finishRevealedClose(for:)` `DispatchQueue.main.async` next-turn snap-back workaround.
+  3. `Sources/Pre/SwipeController.swift` — Replaced the leftover `isInteractionDisabled`/`revealedCloseID` check in `rowFrames` with `!closingRowIDs.contains(id)`.
+  4. `Sources/Pre/SwipeController.swift`, `Sources/Pre/SmartEntrySidebar.swift` — Cached `weak var sidebarTable: NSView?` in `SwipeController` via `registerSidebarRow(_:)` (and `window.didSet`) so `refreshSidebarFocus()` fires once when the sidebar table mounts instead of dispatching asynchronously on every row mount/scroll-in and calling `refreshSidebarFocus()` on every swipe `.began`; `isSidebarResponder(_:)` now uses the cached table in O(1).
+  5. `Sources/Pre/SidebarCloseUI.swift`, `Sources/Pre/WorkspaceWindow.swift` — Removed duplicate `syncSelectionAfterClose()` and exposed `syncSelection()` internally.
+  6. `Sources/Pre/WorkspaceWindow.swift` — Updated the stale comment on `refreshEntries()` that still referenced an empty slot.
+- `.agents/skills/native-editor/SKILL.md` — Updated the swipe-close notes to match `beginClosingRow(_:)`, `closingRowIDs`, and cached `sidebarTable` focus refresh.
+- Confirmed recent structural fixes remain useful and intentionally kept them: `SwipeController` sub-object state isolation (`RowState`/`SelectionState`/`PopupState`/`LayoutState`/`CommandState`), `SidebarSeparatorPosition` + non-edge `nil` `.onGeometryChange`, `!=` guards on `keyResponderFrame`/`isSidebarFocused`, and `SwipeDebug`.
+
+**Verification**
+- `swift build` — passed.
+- `scripts/test.sh` — **115 tests in 14 suites passed** (0.045s).
+- `scripts/build-app.sh` — built and signed `build/Pre.app` with `"Pre Local Signing"`.
+- `git diff --check` — clean.
+- Verified in signed `build/Pre.app`:
+  - `midTask` fixture: clicking `Lexer.swift` and holding a `-40 pt` left swipe moves the **accent blue** selection pill with the row (confirming cached `sidebarTable` + one-shot `refreshSidebarFocus()` sets `isSidebarFocused = true`); full `-90 pt` left swipe closes and collapses immediately with the separator centered; `⌘Z` restores `Lexer.swift` in place.
+  - Dirty file (`hello.txt` in a temp folder): editing, left-swiping to reveal `Save` / `Discard`, and clicking `Save` writes `"hello world"` to disk and closes both the view and sidebar row cleanly.
+
+**Needs human check**
+- Confirm physical trackpad feel of immediate swipe-left close and inline Save/Discard glide-out close.
+
+**Note** — Committed on `step-2e-swipe-close` and fast-forward merged into `main`.
 
 **Next** — Step 3: Disk sync (see Current state).

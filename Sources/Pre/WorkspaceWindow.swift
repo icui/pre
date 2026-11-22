@@ -29,8 +29,6 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var recentFiles = RecentFiles()
     /// Entries closed or hidden from the sidebar, and the latest close for undo.
     @Published var sidebarClose = SidebarClose() { didSet { if sidebarClose.hidden != oldValue.hidden { saveArea() } } }
-    /// The sidebar source (`SidebarSource`) the window shows, set with its entries.
-    var sourceName = SidebarSource.workspace
     /// A reference folder removed by a sidebar close, so undo can put it back in its place.
     var removedReference: (url: URL, index: Int)?
     /// Where a drag hovers: the view and the zone of it that a drop would use.
@@ -209,7 +207,7 @@ final class WorkspaceWindowModel: ObservableObject {
         syncSelection()
     }
 
-    private func syncSelection() {
+    func syncSelection() {
         if selection != area.focusedEntry { selection = area.focusedEntry }
     }
 
@@ -507,8 +505,7 @@ struct WorkspaceWindow: View {
 
     private func refreshEntries() {
         model.fixture = SidebarFixture(rawValue: sourceName)
-        model.sourceName = sourceName
-        // Keep hidden persistent entries in the Go menu, but never a removed reference folder's empty slot.
+        // Keep hidden persistent entries in the Go menu so the user can bring them back.
         model.persistentEntries = SidebarSource.entries(for: sourceName, folders: model.folders,
                                                         recentFiles: model.recentFiles.entries,
                                                         unsaved: model.unsavedEntries).filter(\.isPersistent)

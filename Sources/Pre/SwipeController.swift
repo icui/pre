@@ -165,6 +165,22 @@ final class SwipeController: ObservableObject {
         return state
     }
 
+    private func beginClosingRow(_ id: SmartEntry.ID) {
+        let generation = (closingGenerations[id] ?? 0) + 1
+        closingGenerations[id] = generation
+        closingRowIDs.insert(id)
+        revealedCloseID = nil
+        offset = 0
+        progress = 0
+        swipingID = nil
+        leftSwipingID = nil
+        syncRowStates()
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.layoutDuration + 0.05) { [weak self] in
+            guard let self, self.closingGenerations[id] == generation else { return }
+            self.clearClosingRow(id)
+        }
+    }
+
     func clearClosingRow(_ id: SmartEntry.ID) {
         closingGenerations.removeValue(forKey: id)
         if closingRowIDs.remove(id) != nil {
@@ -207,12 +223,14 @@ final class SwipeController: ObservableObject {
     let sidebarRows = NSHashTable<EntryDragPointer.PointerView>.weakObjects()
     /// Mounted hit views for the inline Save / Discard buttons so outside-click detection is exact.
     let revealedActionViews = NSHashTable<SwipeActionButton.HitView>.weakObjects()
+    /// Cached sidebar `NSTableView` so focus checks are O(1) and focus refresh only runs once per mount.
+    private weak var sidebarTable: NSView?
 
     private var rowFrames: [SmartEntry.ID: CGRect] {
         guard let content = window?.contentView else { return [:] }
         var frames: [SmartEntry.ID: CGRect] = [:]
         for row in sidebarRows.allObjects where row.window === window && !row.visibleRect.isEmpty {
-            guard row.row?.isInteractionDisabled != true || revealedCloseID == row.row?.entry.id, let id = row.row?.entry.id else { continue }
+            guard let id = row.row?.entry.id, !closingRowIDs.contains(id) else { continue }
             var frame = row.convert(row.bounds, to: content)
             if !content.isFlipped { frame.origin.y = content.bounds.height - frame.maxY }
             frames[id] = frame
@@ -234,11 +252,15 @@ final class SwipeController: ObservableObject {
     /// Inline Save / Discard actions for a dirty sidebar entry.
     var saveAndCloseEntry: (SmartEntry) -> Bool = { _ in false }
     var discardAndCloseEntry: (SmartEntry) -> Void = { _ in }
-    /// Refreshes whether the sidebar outline owns keyboard focus (e.g. once rows mount or a swipe begins).
+    /// Refreshes whether the sidebar outline owns keyboard focus once the sidebar table mounts.
     var refreshSidebarFocus: () -> Void = {}
 
     weak var window: NSWindow? {
         didSet {
+            if let window, window !== oldValue {
+                if sidebarTable?.window !== window { sidebarTable = nil }
+                cacheSidebarTableIfNeeded()
+            }
             // `-PreSwipeDisabled YES` turns swipe handling off, as a control for testing.
             guard !UserDefaults.standard.bool(forKey: "PreSwipeDisabled") else { return }
             if monitor == nil, window != nil { installMonitor() }
@@ -267,11 +289,33 @@ final class SwipeController: ObservableObject {
         if let resignKeyObserver { NotificationCenter.default.removeObserver(resignKeyObserver) }
     }
 
+    /// Registers a sidebar row's pointer view and caches its enclosing sidebar outline view
+    /// once per mount so initial sidebar focus is refreshed without per-row dispatch churn.
+    func registerSidebarRow(_ view: EntryDragPointer.PointerView) {
+        sidebarRows.add(view)
+        guard view.window === window, let table = view.enclosingScrollView?.documentView else { return }
+        guard sidebarTable !== table else { return }
+        sidebarTable = table
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshSidebarFocus()
+        }
+    }
+
+    private func cacheSidebarTableIfNeeded() {
+        guard let window, sidebarTable?.window !== window else { return }
+        guard let table = sidebarRows.allObjects.first(where: { $0.window === window })?.enclosingScrollView?.documentView else { return }
+        sidebarTable = table
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshSidebarFocus()
+        }
+    }
+
     /// True when `view` is (or sits inside) this window's sidebar outline view.
     func isSidebarResponder(_ view: NSView) -> Bool {
-        guard let sidebarTable = sidebarRows.allObjects.first(where: { $0.window === window })?.enclosingScrollView?.documentView else {
-            return false
+        if sidebarTable?.window !== window {
+            sidebarTable = sidebarRows.allObjects.first(where: { $0.window === window })?.enclosingScrollView?.documentView
         }
+        guard let sidebarTable else { return false }
         return view === sidebarTable || view.isDescendant(of: sidebarTable)
     }
 
@@ -290,7 +334,8 @@ final class SwipeController: ObservableObject {
     func performSaveRevealedClose(_ entry: SmartEntry) {
         guard revealedCloseID == entry.id else { return }
         if saveAndCloseEntry(entry) {
-            finishRevealedClose(for: entry.id)
+            uninstallRevealMonitors()
+            withAnimation(Motion.layout) { beginClosingRow(entry.id) }
         } else {
             cancelRevealedClose()
         }
@@ -299,7 +344,8 @@ final class SwipeController: ObservableObject {
     func performDiscardRevealedClose(_ entry: SmartEntry) {
         guard revealedCloseID == entry.id else { return }
         discardAndCloseEntry(entry)
-        finishRevealedClose(for: entry.id)
+        uninstallRevealMonitors()
+        withAnimation(Motion.layout) { beginClosingRow(entry.id) }
     }
 
     /// Slides a revealed row back to `x = 0` and closes its Save / Discard buttons.
@@ -324,22 +370,6 @@ final class SwipeController: ObservableObject {
             offset = -SwipeActionMetrics.revealWidth
             progress = 1
             syncRowStates()
-        }
-    }
-
-    private func finishRevealedClose(for id: SmartEntry.ID) {
-        uninstallRevealMonitors()
-        revealedCloseID = nil
-        syncRowStates()
-        // The entry is already being removed from the list; clear swipe state on the next
-        // turn so the departing row does not snap back to x = 0 while disappearing.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.revealedCloseID == nil, self.swipingID == id else { return }
-            self.offset = 0
-            self.progress = 0
-            self.swipingID = nil
-            self.leftSwipingID = nil
-            self.syncRowStates()
         }
     }
 
@@ -557,7 +587,6 @@ final class SwipeController: ObservableObject {
         let phase = event.phase
         if phase.contains(.began) {
             swallowingMomentum = false
-            refreshSidebarFocus()
             if SwipeDebug.enabled {
                 SwipeDebug.log("began hit=\(String(describing: rowID(at: event.locationInWindow, in: window))) frames=\(rowFrames.sorted { $0.value.minY < $1.value.minY }.map { "\($0.key)@\(Int($0.value.minY))" })")
             }
@@ -832,20 +861,7 @@ final class SwipeController: ObservableObject {
             var closed = false
             withAnimation(Motion.layout) {
                 closed = closeEntry(entry)
-                if closed {
-                    let generation = (closingGenerations[id] ?? 0) + 1
-                    closingGenerations[id] = generation
-                    closingRowIDs.insert(id)
-                    offset = 0
-                    progress = 0
-                    swipingID = nil
-                    leftSwipingID = nil
-                    syncRowStates()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + Motion.layoutDuration + 0.05) { [weak self] in
-                        guard let self, self.closingGenerations[id] == generation else { return }
-                        self.clearClosingRow(id)
-                    }
-                }
+                if closed { beginClosingRow(id) }
             }
             if closed { return }
         }
