@@ -31,7 +31,9 @@ final class SwipeController: ObservableObject {
         var expansion: Double = 0
 
         var isExpanding: Bool { expandFrame != nil }
-        var isPresented: Bool { fraction >= 1 && !isTracking && !isExpanding }
+        /// Set once it starts shrinking back into its row for good.
+        var isDismissing = false
+        var isPresented: Bool { fraction >= 1 && !isTracking && !isExpanding && !isDismissing }
     }
 
     @Published private(set) var swipingID: SmartEntry.ID?
@@ -120,9 +122,13 @@ final class SwipeController: ObservableObject {
     /// Shrinks the popup back into its row. `rate` is the transform's speed in fractions per
     /// second when a swipe lets go (negative while shrinking), so the spring continues it.
     func dismissPopup(rate: Double = 0, cancelled: Bool = false) {
-        guard var current = popup, !current.isExpanding else { return }
+        // Once only: the model ending the popup calls back here, and a second plain spring
+        // would restart the shrink from rest, dropping a flick's speed.
+        guard var current = popup, !current.isExpanding, !current.isDismissing else { return }
+        if SwipeDebug.enabled { SwipeDebug.log("dismiss rate=\(rate) cancelled=\(cancelled)") }
         if let frame = rowFrames[current.entry.id] { current.sourceFrame = frame }
         current.isTracking = false
+        current.isDismissing = true
         popup = current
         popupDismissed(cancelled)
         let animation = rate == 0 ? Motion.spring : Motion.release(rate: rate, from: current.fraction, to: 0)

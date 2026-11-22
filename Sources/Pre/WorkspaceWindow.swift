@@ -350,7 +350,7 @@ struct WorkspaceWindow: View {
     }
 
     private func popupEntryChanged() {
-        if model.area.popup == nil, let popup = swipe.popup, !popup.isExpanding { swipe.dismissPopup() }
+        if model.area.popup == nil, let popup = swipe.popup, !popup.isExpanding, !popup.isDismissing { swipe.dismissPopup() }
     }
 
     private func refreshEntries() {
