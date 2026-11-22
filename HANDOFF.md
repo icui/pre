@@ -7,6 +7,7 @@ Keep this block current; the log below is append-only history.
 - **Last verified step** — Step 2d (one place at a time: a popup takes its entry out of its pane; dismissing a popup closes it; the popup's expand button, or File › Expand Popup to View (⌘Return), turns it into a view, exactly where it came from if it left one; the popup edits the real file and ⌘S saves it), 2026-11-21. Step 2c (⌘S save as UTF-8, ⌥⌘S Save All, edited dot, unsaved badge, save/discard/cancel on closing a view, a window or the app; ⌘W closes the popup or focused view and the window only when no view is left, ⇧⌘W closes the window; ⌘Z reaches the focused file from the sidebar), step 2b (splits, drag, location memory) and step 1 are complete pending their human checks.
 - **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
+- **Drop highlight shape** — The light-blue drop highlight on a view uses the card's 14 pt corner radius (`PopupMetrics.cornerRadius`): a replace highlight rounds all four corners, a split half rounds only the two corners it shares with the view (`UnevenRoundedRectangle` in `ViewLeaf.dropHighlight`). Verified in the bundle, 2026-11-22.
 - **Own-view drop** — Dragging an entry over the view that already shows it highlights the whole view as one zone (`DropZone.zone(dragging:over:in:at:size:)`); dropping only focuses it. Verified in the bundle.
 - **Title bar** — Folder and Home windows keep the visible compact title bar with a seamless `.underPageBackgroundColor` canvas extending behind the main-area title bar (`.background(Color(nsColor: .underPageBackgroundColor).ignoresSafeArea(edges: .top))` while keeping `mainAreaFrame` below the title bar). The sidebar adds `.safeAreaPadding(.top, 6)` and `MainAreaTree.innerArea` uses a 6 pt top inset (10 pt sides/bottom) so the first sidebar entry pill and top view card align at `y = 46.0 pt`. Avoid `.navigationDocument(url)` on `NavigationSplitView` with `.windowToolbarStyle(.unifiedCompact)` (it scrambles toolbar alignment on macOS 27); `WorkspaceWindowModel` sets `NSWindow.representedURL` directly instead. The dark card fill uses a 4.5% white blend.
 - **Popup swipe** — The native sidebar List and the popup animation share SmartEntryRow for icon, title, detail and badge layout. The native List owns selection and keyboard navigation. The popup label uses neutral selection colors.
@@ -1426,3 +1427,16 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Note** — Previous title-bar work was committed on `main` as `e39f53e` (`Match main title bar background and align top spacing`). Popup-title dragging is uncommitted on `main` above `e39f53e`.
 
 **Next** — Continue Step 2e in Current state (or commit the draggable popup title bar change first if ready).
+
+## Drop highlight follows the view's corner radius
+
+**Request** — When dragging onto an existing view, the light-blue highlight should have the same corner radius as the view.
+
+**Changed** — `Sources/Pre/MainAreaTree.swift`: `ViewLeaf.dropHighlight` now draws and strokes an `UnevenRoundedRectangle` with `PopupMetrics.cornerRadius` on the corners the highlight shares with the view (all four for replace, the outer two for a split half), instead of a square rectangle clipped to the card, which cut the 2 pt stroke off at the corners.
+
+**Verification** — `swift build`, `scripts/build-app.sh`, opened `/tmp/prefolders/Alpha` with Lexer.swift open, then `swift scripts/pointer.swift drag 77 139 290 460 --no-up` (README row onto the view's left half) and `... drag 290 460 660 460 --no-up` (center), captured with `scripts/capture-window.sh`: the left-half highlight is rounded at the top-left and bottom-left and square at the split line; the replace highlight is rounded on all four corners and matches the card.
+
+**Note** — `scripts/pointer.swift` coordinates are relative to Pre's window, in points.
+
+**Next** — Unchanged: step 2e (see Current state).
+

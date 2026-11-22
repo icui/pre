@@ -185,7 +185,7 @@ private struct ViewLeaf: View {
                         .allowsHitTesting(false)
                 }
                 .contentShape(Rectangle())
-                .overlay { dropHighlight(size: proxy.size).clipShape(.rect(cornerRadius: PopupMetrics.cornerRadius)) }
+                .overlay { dropHighlight(size: proxy.size) }
                 .onDrop(of: popup == nil ? [.preSmartEntry] : [], delegate: ViewDropDelegate(view: view, size: proxy.size, model: model, controller: controller))
         }
         .background(FocusOnClick { if let view, controller.popup == nil || controller.popup?.isDismissing == true { model.focusView(view) } })
@@ -202,9 +202,18 @@ private struct ViewLeaf: View {
                 bounds.divided(atDistance: edge == .left || edge == .right ? size.width / 2 : size.height / 2,
                                from: edge.rectEdge).slice
             }
-            Rectangle()
+            // Round only the corners the highlight shares with the view, so it follows the card's shape.
+            let r = PopupMetrics.cornerRadius
+            let shape: UnevenRoundedRectangle = switch target.zone {
+            case .replace: UnevenRoundedRectangle(cornerRadii: .init(topLeading: r, bottomLeading: r, bottomTrailing: r, topTrailing: r))
+            case .split(.left): UnevenRoundedRectangle(cornerRadii: .init(topLeading: r, bottomLeading: r))
+            case .split(.right): UnevenRoundedRectangle(cornerRadii: .init(bottomTrailing: r, topTrailing: r))
+            case .split(.top): UnevenRoundedRectangle(cornerRadii: .init(topLeading: r, topTrailing: r))
+            case .split(.bottom): UnevenRoundedRectangle(cornerRadii: .init(bottomLeading: r, bottomTrailing: r))
+            }
+            shape
                 .fill(Self.dropFill)
-                .overlay { Rectangle().strokeBorder(Color.accentColor, lineWidth: 2) }
+                .overlay { shape.strokeBorder(Color.accentColor, lineWidth: 2) }
                 .frame(width: rect.width, height: rect.height)
                 .position(x: rect.midX, y: rect.midY)
                 .allowsHitTesting(false)
