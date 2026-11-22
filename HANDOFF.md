@@ -8,7 +8,7 @@ Keep this block current; the log below is append-only history.
 - **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Title bar** — Folder and Home windows share the continuous workspace background. The dark card fill uses a 4.5% white blend.
-- **Popup swipe** — The selected sidebar row carries its bold title into the popup transition with letter spacing calibrated against Home and Workspaces. The native-editor skill records the measurements and how to repeat them. The animation uses an accent highlight and white icon for sidebar focus, or the system unemphasized selection fill and accent icon for pane focus. Its highlight fades with swipe progress and returns on cancellation or dismissal. Verified with a scripted swipe on Home.
+- **Popup swipe** — The native sidebar List and the popup animation share SmartEntryRow for icon, title, detail and badge layout. The native List owns selection and keyboard navigation. The popup uses the source selection’s emphasis during the highlight fade.
 - **Pane appearance** — Home, editors and popups use adaptive neutral surfaces on the system under-page background, with subtle pane shadows. Split and close animations use the 200 ms spring.
 - **Split rewrite** — All panes now share the popup card. A flat rendering surface animates stable view IDs into their split-tree rectangles. Nested close focuses its sibling. Verified in the signed app and with 72 tests.
 - **Toolchain** — macOS 27.2.1, Command Line Tools only (no Xcode, by decision), Swift 6.4.2, macOS SDK 27.2. Installed: git (`/usr/bin`), gh 2.103.3 (`/opt/homebrew/bin`), claude 2.1.329 and codex-cli 0.171.0 (`~/.local/bin`).
@@ -976,5 +976,33 @@ Verification (bundled app, `/tmp/prefolders/Alpha`, Tokens.swift given a few lin
 **Needs human check** — None for this documentation update.
 
 **Note** — The internal SwiftUI typography behavior remains unknown.
+
+**Next** — Continue step 2c from FileBuffer.swift and WorkspaceWindowModel using the save and close acceptance check in Current state.
+
+## Experiment · Shared sidebar row content
+
+**Request** — Try custom row drawing inside the native List in a separate branch.
+
+**Changed** — SmartEntrySidebar.swift defines a single icon/title/detail/badge layout. PopupLayer.swift uses that layout, passing the selection emphasis captured from the sidebar. Removed the overlay-specific letter spacing and label style.
+
+**Verification** — `swift build`, `scripts/test.sh` (72 passed), and `scripts/build-app.sh` succeeded. Launched `open -n build/Pre.app --args -PreSidebarFixture minimal -PreSwipeDebug YES`, clicked Home, and pressed Down to select Workspaces. Compared a resting capture with `swift scripts/swipe.swift 62 90 8 0 4 --no-end`: both titles were 156 pixels wide at 2× and all measured glyph runs shifted together by one pixel. Ended the swipe, clicked the sidebar input and repeated: grey selection and accent icon persisted during the fade. Swiping the unselected Home row opened its popup. Escape dismissed it.
+
+**Needs human check** — Compare the two builds on a physical trackpad and judge row readability with longer titles and badges. Check VoiceOver and nondefault sidebar sizes.
+
+**Note** — The worktree is ../pre-shared-sidebar-rows. The original working copy on main contains the prior documentation edits.
+
+**Next** — Compare this worktree’s signed app against main with the same sidebar fixture, then decide whether to adopt the shared row layout before continuing step 2c.
+
+## Step 2b · Adopt shared sidebar rows
+
+**Request** — Commit the approved experiment, merge it into main and update the project documentation.
+
+**Changed** — Adopted the shared SmartEntryRow from experiment/shared-sidebar-rows. DESIGN.md records the behavior and the native-editor skill records how to verify it. Preserved the earlier native-label measurements as historical evidence.
+
+**Verification** — On the merged tree, `swift build` succeeded, `scripts/test.sh` passed all 72 tests, `scripts/build-app.sh` produced the bundle and `codesign --verify --strict build/Pre.app` succeeded. `git diff MERGE_HEAD -- Sources` was empty before committing, confirming the app sources match the tested experiment.
+
+**Needs human check** — VoiceOver and nondefault sidebar sizes.
+
+**Note** — Both worktrees remain available. The shared row layout is now the baseline on main.
 
 **Next** — Continue step 2c from FileBuffer.swift and WorkspaceWindowModel using the save and close acceptance check in Current state.
