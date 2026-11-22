@@ -88,16 +88,8 @@ struct SidebarEntryRow: View {
     private var offset: Double { swipe.swipingID == entry.id ? swipe.offset : 0 }
     private var progress: Double { swipe.swipingID == entry.id ? swipe.progress : 0 }
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Increased while the List draws this row's selection with the accent fill.
     @Environment(\.backgroundProminence) private var prominence
-
-    private var rowOpacity: Double {
-        // Hidden for as long as its popup exists, open or not: the entry has left the sidebar
-        // to become the popup, and its empty slot is where it returns.
-        guard let popup = swipe.popup, popup.entry.id == entry.id else { return 1 }
-        return reduceMotion ? 1 - PopupHandoff.ramp(popup.fraction, 0, 0.3) : 0
-    }
 
     var body: some View {
         SmartEntryRow(entry: entry)
@@ -107,20 +99,6 @@ struct SidebarEntryRow: View {
                     .foregroundStyle(.secondary)
                     .opacity(offset < 0 ? progress : 0)
             }
-            .opacity(rowOpacity)
-            .background {
-                if let popup = swipe.popup, popup.entry.id == entry.id, window.selection == entry.id {
-                    // The list measures the label inside the native selection pill.
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(popup.sourceSelectionIsEmphasized ? Color.accentColor : Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
-                        .padding(.horizontal, -6)
-                        .padding(.vertical, -6)
-                        .opacity(1 - PopupHandoff.ramp(popup.fraction, 0, 0.3))
-                        .allowsHitTesting(false)
-                }
-            }
-            // What the row draws now; a popup copies it, since the List drops the selection
-            // (and with it the prominence) once the popup takes the row's place.
             .onChange(of: prominence == .increased, initial: true) { _, emphasized in
                 if emphasized { swipe.emphasizedRow = entry.id } else if swipe.emphasizedRow == entry.id { swipe.emphasizedRow = nil }
             }

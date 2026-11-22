@@ -23,7 +23,8 @@ Keep this block current; the log below is append-only history.
 - **Product direction** — AI-assisted planning, project management and review share priority. Carry the agreed goal from plan to run, then use review evidence to update project progress. Exercise the mid-task walkthrough in PLAN.md at the first layout prototype.
 - **Open** — The open questions in `DESIGN.md` (AFM3 size, now answered: the system picks the variant, see AFM3; status bar and toolbar, default first-open location per entry type, close confirmation options and undo window, persistent entry order, workspace switching, unified input popover layout and Just type confirmation UI, menu bar placement (Go menu with ⌘1… proposed in step 1b), popups, narrow windows, terminal archive, autonomy, parallel agents, terminal scope). Claude Code's skill discovery via the `.claude/skills` symlink is confirmed (2026-11-21).
 - **Priorities** — Workspaces (saved layouts) dropped on 2026-11-21: not useful enough. Worktrees replace them as PLAN step 17, low priority, scope to be agreed. Carried forward from Workspaces: split proportions are kept only for the session; saving them in `.pre/main-area.json` has no step yet.
-- **Popup gesture routing** — Implemented on `refactor/shared-popup-container`. Sidebar-only entries open with a right swipe. The popup header and any point outside it expand right and minimize left. A pane header moves left into a popup. Confirm physical trackpad feel.
+- **Popup sidebar appearance** — The source row stays in the native list with its normal selection appearance throughout popup and pane transitions.
+- **Popup gesture routing** — Committed as `5fd7fc4` on `refactor/shared-popup-container`. Sidebar-only entries open with a right swipe. The popup header and any point outside it expand right and minimize left. A pane header moves left into a popup. Confirm physical trackpad feel.
 - **Next** — Step 2e: swipe-left close and undo, which completes step 2. Today a left swipe on a sidebar row only slides it and springs back (`SwipeController.finish`, "Closing (left swipe) comes with step 2"). Put the state in `EditorCore` with tests: a committed left swipe closes the entry's view (or its popup), hides persistent entries from the sidebar (still in the Go menu), removes non-persistent ones, asks save/discard/cancel for an unsaved file (reuse `requestCloseView`'s prompt), and is undone by a right swipe straight after (pointer unmoved, or on blank sidebar area) or ⌘Z, restoring the layout exactly as `MainAreaState.expandPopup` does. Add a context-menu Close equivalent. It works when, with `/tmp/prefolders/Alpha` showing Tokens.swift | Lexer.swift, `swift scripts/swipe.swift 76 165 -120 0 12` on the clean Lexer row closes its pane and removes the row, ⌘Z brings both back in the same place, and the same swipe on a dirty file shows the prompt first.
 
 ## 0 · Planning baseline
@@ -1269,3 +1270,17 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Note** — A swipe keeps the target where it began. Minimizing keeps the sidebar entry and buffer available.
 
 **Next** — Continue Step 2e in Current state, the separate sidebar close and undo action.
+
+## Keep the sidebar entry visible in popup mode
+
+**Request** — Commit the gesture routing first, then keep the entry visible across presentation stages.
+
+**Changes** — Committed gesture routing as `5fd7fc4`. Removed popup-specific row opacity and highlight suppression from SmartEntrySidebar and WorkspaceWindow. Updated DESIGN.md §2.
+
+**Verification** — `swift build`, `scripts/test.sh` (90 passed), `scripts/build-app.sh`. In the signed app, `swift scripts/swipe.swift 810 72 -120 0 12` floated Right.txt. A window capture showed the selected Right.txt row and popup simultaneously. Minimized with a left swipe outside and reopened with `swift scripts/swipe.swift 65 134 120 0 12`; the row stayed in place beneath the floating card.
+
+**Needs human check** — Physical trackpad feel remains pending from the gesture step.
+
+**Note** — Popup placement still follows the pointer and can overlap the sidebar.
+
+**Next** — Continue step 2e in Current state.
