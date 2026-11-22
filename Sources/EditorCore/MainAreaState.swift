@@ -23,6 +23,14 @@ public enum DropZone: Equatable, Sendable {
         return .split(fy < 0.5 ? .top : .bottom)
     }
 
+    /// The zone for dragging `entry` over `view`. Its own view is one zone: a drop there only
+    /// focuses it, so offering edges would promise a split that never happens.
+    public static func zone(dragging entry: String?, over view: MainAreaLayout.ViewID,
+                            in layout: MainAreaLayout, at point: CGPoint, size: CGSize) -> DropZone {
+        if let entry, layout.entry(in: view) == entry { return .replace }
+        return zone(at: point, in: size)
+    }
+
     public func location(in view: MainAreaLayout.ViewID) -> MainAreaLayout.Location {
         switch self {
         case .replace: .replace(view)

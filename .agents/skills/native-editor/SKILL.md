@@ -71,3 +71,4 @@ UI is checked in the app bundle from `scripts/build-app.sh`, not `swift run`, be
 
 - A sidebar List may track row selection throughout a drag from an unselected row. Verify the actual split and the entry title after consecutive drags. A row-local AppKit view can claim an ordinary left press, open on release or start an NSDraggingSession after movement, while leaving context clicks and scroll events to the list.
 - Panes and popups share one card (`EntryCard` in `PopupLayer.swift`), placed by stable view ID from `SplitGeometry` on a flat surface, so layout changes animate instead of rebuilding views. Pane headers and sidebar rows share `EntryDragPointer` for dragging; give a close button its own hit area so it doesn't start a drag.
+- During an in-app drag, `NSPasteboard(name: .drag)` holds the payload synchronously, so a `DropDelegate` can read the dragged entry in `dropUpdated` (its `DropInfo` item providers only load asynchronously).

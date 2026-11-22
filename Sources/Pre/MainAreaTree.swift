@@ -133,8 +133,20 @@ private struct ViewDropDelegate: DropDelegate {
 
     func validateDrop(info: DropInfo) -> Bool { return info.hasItemsConforming(to: [.preSmartEntry]) }
 
+    /// The dragged entry, read from the drag pasteboard: the drop's item providers only load
+    /// asynchronously, too late for the hover highlight.
+    private var draggedEntry: SmartEntry.ID? {
+        NSPasteboard(name: .drag).data(forType: .init(UTType.preSmartEntry.identifier))
+            .flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    private func zone(_ info: DropInfo) -> DropZone {
+        guard let view else { return DropZone.zone(at: info.location, in: size) }
+        return DropZone.zone(dragging: draggedEntry, over: view, in: model.layout, at: info.location, size: size)
+    }
+
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        let zone = DropZone.zone(at: info.location, in: size)
+        let zone = zone(info)
         if model.dropTarget?.view != view || model.dropTarget?.zone != zone {
             model.dropTarget = (view, zone)
         }
@@ -146,7 +158,7 @@ private struct ViewDropDelegate: DropDelegate {
     }
 
     func performDrop(info: DropInfo) -> Bool {
-        let zone = DropZone.zone(at: info.location, in: size)
+        let zone = zone(info)
         model.dropTarget = nil
         guard let provider = info.itemProviders(for: [.preSmartEntry]).first else { return false }
         let view = view

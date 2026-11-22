@@ -7,6 +7,7 @@ Keep this block current; the log below is append-only history.
 - **Last verified step** — Step 2b (rendered splits, drag and context-menu splits, per-entry location memory and layout in `.pre/main-area.json`), 2026-11-21. Step 1 is complete pending its human checks.
 - **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
+- **Own-view drop** — Dragging an entry over the view that already shows it highlights the whole view as one zone (`DropZone.zone(dragging:over:in:at:size:)`); dropping only focuses it. Verified in the bundle.
 - **Title bar** — Folder and Home windows share the continuous workspace background. The dark card fill uses a 4.5% white blend.
 - **Popup swipe** — The native sidebar List and the popup animation share SmartEntryRow for icon, title, detail and badge layout. The native List owns selection and keyboard navigation. The popup copies the source selection’s emphasis, reported by the row from `backgroundProminence`, during the highlight fade.
 - **Pane appearance** — Home, editors and popups use adaptive neutral surfaces on the system under-page background, with subtle pane shadows. Split and close animations use the 200 ms spring.
@@ -1048,3 +1049,18 @@ Verification (bundled app, `/tmp/prefolders/Alpha`, Tokens.swift given a few lin
 **Note** — Holding a file's popup leaves its pane empty while the popup shows the text, because the buffer's scroll view has one owner at a time. Step 2d (one place at a time) addresses this. Not done from the review: one entry lookup on the model instead of `list.entry(id:)` plus `model.entry(id:)`, a row-image drag preview, and removing `SidebarSeparator` once the divider is decided.
 
 **Next** — Continue step 2c from FileBuffer.swift and WorkspaceWindowModel using the save and close acceptance check in Current state.
+
+## Step 2b follow-up · One drop zone on an entry's own view
+
+**Request** — Dragging an entry from the sidebar to its own view should show only one drop zone.
+
+**Changed** — `DropZone.zone(dragging:over:in:at:size:)` in `Sources/EditorCore/MainAreaState.swift` returns `.replace` when the view already shows the dragged entry, so edge bands aren't offered (a drop there only focused it anyway). `ViewDropDelegate` in `Sources/Pre/MainAreaTree.swift` reads the dragged entry ID synchronously from `NSPasteboard(name: .drag)`, because `DropInfo` item providers load too late for the hover highlight. Test `anEntrysOwnViewIsOneZone`.
+
+**Verification** — `swift build`; `scripts/test.sh` passed 73 tests. In `build/Pre.app` with `-PreSidebarFixture minimal` (Home shown): `swift scripts/pointer.swift drag 81 88 1070 275 --no-up` (Workspaces row to Home's right edge) highlighted the right half; `swift scripts/pointer.swift drag 81 51 1070 275 --no-up` (Home row to its own right edge) highlighted the whole view, and releasing left the single Home view unchanged (`build/screenshots/own-drop-1.png`…`-3.png`).
+
+**Needs human check** — The same with a real trackpad drag, and dragging a pane header onto its own view.
+
+**Note** — In-app drags can read their payload from `NSPasteboard(name: .drag)` during `dropUpdated`.
+
+**Next** — Unchanged: Step 2c, saving and closing (see Current state).
+

@@ -34,6 +34,16 @@ import Testing
         #expect(DropZone.zone(at: CGPoint(x: 400, y: 200), in: size) == .split(.right))
     }
 
+    @Test func anEntrysOwnViewIsOneZone() {
+        var layout = MainAreaLayout()
+        let a = layout.open("a")
+        let b = layout.open("b", at: .split(a, .right))
+        let edge = CGPoint(x: 390, y: 100)
+        #expect(DropZone.zone(dragging: "a", over: a, in: layout, at: edge, size: size) == .replace)
+        #expect(DropZone.zone(dragging: "a", over: b, in: layout, at: edge, size: size) == .split(.right))
+        #expect(DropZone.zone(dragging: nil, over: a, in: layout, at: edge, size: size) == .split(.right))
+    }
+
     @Test func pointsOutsideClampAndEmptySizeReplaces() {
         #expect(DropZone.zone(at: CGPoint(x: 500, y: 100), in: size) == .split(.right))
         #expect(DropZone.zone(at: CGPoint(x: 5, y: 5), in: .zero) == .replace)
