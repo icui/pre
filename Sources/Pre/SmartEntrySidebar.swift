@@ -210,45 +210,33 @@ struct EntryDragPointer: NSViewRepresentable {
 struct SmartEntryRow: View {
     @EnvironmentObject private var window: WorkspaceWindowModel
     let entry: SmartEntry
-    /// The popup card draws a copy of the row outside the list, where the list's vibrant
-    /// text and icon tint don't apply; `standalone` supplies them so the copy matches the row
-    /// exactly and the card can start without a jump.
-    var standalone = false
-    var selectionIsEmphasized = false
-
-    private var usesSelectionForeground: Bool {
-        selectionIsEmphasized && window.selection == entry.id
-    }
+    @Environment(\.backgroundProminence) private var prominence
+    /// Outside the list the popup carries the source row’s selection emphasis.
+    var selectionIsEmphasized: Bool?
 
     var body: some View {
-        HStack(spacing: 6) {
-            Label {
-                HStack(spacing: 4) {
-                    Text(entry.title)
-                        .bold(window.selection == entry.id)
-                        // Match the native sidebar’s tighter letter spacing for a selected title.
-                        .tracking(standalone && window.selection == entry.id ? -0.3 : 0)
-                        // A style here would override the list's own, so only the copy sets one.
-                        .foregroundStyle(standalone ? AnyShapeStyle(usesSelectionForeground ? Color.white : Color(nsColor: .textColor)) : AnyShapeStyle(.foreground))
+        let selected = window.selection == entry.id
+        let emphasized = selected && (selectionIsEmphasized ?? (prominence == .increased))
+        HStack(spacing: 5) {
+            Image(systemName: entry.kind.symbolName)
+                .font(.system(size: 17))
+                .frame(width: 24)
+                .foregroundStyle(emphasized ? Color.white : Color.accentColor)
+            HStack(spacing: 4) {
+                Text(entry.title)
+                    .font(.body.weight(selected ? .bold : .regular))
+                    .foregroundStyle(emphasized ? Color.white : Color(nsColor: .labelColor))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
+                if let inlineDetail {
+                    Text(inlineDetail)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .truncationMode(.middle)
-                        .layoutPriority(1)
-                    if let inlineDetail {
-                        Text(inlineDetail)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.head)
-                    }
-                }
-            } icon: {
-                if standalone {
-                    Image(systemName: entry.kind.symbolName)
-                        .foregroundStyle(usesSelectionForeground ? Color.white : Color.accentColor)
-                } else {
-                    Image(systemName: entry.kind.symbolName)
+                        .truncationMode(.head)
                 }
             }
-            .labelStyle(SmartEntryLabelStyle(standalone: standalone))
             Spacer(minLength: 4)
             if let badge = entry.badge {
                 SmartEntryBadge(badge: badge)
@@ -274,33 +262,6 @@ struct SmartEntryRow: View {
         if let badge = entry.badge { parts.append(badge.accessibilityText) }
         return parts.joined(separator: ", ")
     }
-}
-
-/// Inside the sidebar list the system styles labels (icon size, width and tint), and only
-/// for its default label style. Outside the list, the popup card's copy imitates those
-/// metrics so it starts as an exact copy of the row. Measured at the default sidebar size.
-struct SmartEntryLabelStyle: LabelStyle {
-    var standalone: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        if standalone {
-            HStack(spacing: Self.spacing) {
-                configuration.icon
-                    .font(.system(size: Self.iconSize))
-                    .frame(width: Self.iconWidth, alignment: .center)
-                configuration.title
-            }
-            // The list draws its label 1 pt inside the row frame it reports (measured at 8 pt of travel).
-            .offset(Self.offset)
-        } else {
-            Label(configuration)
-        }
-    }
-
-    static let iconSize: CGFloat = 17
-    static let iconWidth: CGFloat = 24
-    static let spacing: CGFloat = 5
-    static let offset = CGSize(width: 1, height: 0)
 }
 
 struct SmartEntryBadge: View {
