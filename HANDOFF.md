@@ -14,7 +14,7 @@ Keep this block current; the log below is append-only history.
 - **Split rewrite** — All panes now share the popup card. A flat rendering surface animates stable view IDs into their split-tree rectangles. Nested close focuses its sibling. Verified in the signed app and with 72 tests.
 - **Skills** — Aligned with DESIGN.md version 1 and step 2 on 2026-11-21; AFM3 findings now live in `.agents/skills/interface-intelligence`.
 - **Toolchain** — macOS 27.2.1, Command Line Tools only (no Xcode, by decision), Swift 6.4.2, macOS SDK 27.2. Installed: git (`/usr/bin`), gh 2.103.3 (`/opt/homebrew/bin`), claude 2.1.329 and codex-cli 0.171.0 (`~/.local/bin`).
-- **Build** — `swift build`, `scripts/test.sh` (not bare `swift test`), `scripts/build-app.sh` (signs `build/Pre.app` with "Pre Local Signing"; `codesign -dvv` shows `Authority=Pre Local Signing`), `scripts/install.sh`. See agent.md for fixture launch, folder opening and screenshot commands. Deployment target stays macOS 26 (`LSMinimumSystemVersion` 26.0); see AFM3.
+- **Build** — `swift build`, `scripts/test.sh` (not bare `swift test`), `scripts/build-app.sh` (signs `build/Pre.app` with "Pre Local Signing"; `codesign -dvv` shows `Authority=Pre Local Signing`), `scripts/install.sh`. See AGENTS.md for fixture launch, folder opening and screenshot commands. Deployment target stays macOS 26 (`LSMinimumSystemVersion` 26.0); see AFM3.
 - **AFM3** — Checked against the 27.2 SDK and on this Mac. `SystemLanguageModel.default` (macOS 26+) is the only entry point. The size isn't chosen by the app: `variant` (macOS 27+, read-only) reports `.core3` ("AFM 3 Core") or `.coreAdvanced3` ("AFM 3 Core Advanced"), and this Mac reports Core Advanced, available, with an 8192-token `contextSize` and tool calling and guided generation but not `reasoning`. On macOS 26, `contextSize` is 4096. Plan: keep macOS 26 and gate variant-dependent behavior with `#available(macOS 27, *)`. `PrivateCloudComputeLanguageModel` (macOS 27+) also exists, but it is off-device and out of scope.
 - **Windows and folders** — `WindowGroup(for: URL.self)`: the scene value is the window's **main folder**, which owns Git, `.pre/`, tasks and the default working directory. Any number of **reference folders** (browse and edit only) are saved in the main folder's `.pre/references.json`. With no folder, **Home** is pinned; after that it's an unpinned entry opened from Go › Home (⇧⌘H). File › Open Folder… (⌘O) sets the main folder or opens a new window; Add Reference Folder… (⌥⌘O) adds to this window. Make Main Folder (swapping a reference and the main folder) is deferred. `.pre/` is hidden in the explorer and writes its own `.pre/.gitignore` (`*`) unless `PreKeepDotPreOutOfGit` is false (the Settings switch comes in step 16). Model: `EditorCore/WindowFolders.swift`; window state: `WorkspaceWindowModel`; app-wide only Open Recent (`WorkspaceRegistry`).
 - **Identity** — Bundle ID `dev.ccui.pre` and display name Pre (`Pre.app`), with a lowercase `.pre/` workspace folder and a "Pre Local Signing" identity. All decided.
@@ -1201,5 +1201,30 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Needs human check** — How the expand animation looks (card grows into the view and fades); whether ⌘Return is the right shortcut; and the earlier trackpad checks from step 2d.
 
 **Note** — Halfway through, `scripts/` turned up moved into `build/scripts/`, identical to HEAD. The human called it an accident and it was moved back. If divider positions were dragged this session, the expand card can aim at a frame slightly off the real one, because `DividerSizes` lives in the view. It fades as it lands, so this is minor.
+
+**Next** — See Current state (step 2e).
+
+## Fix · Flicking a popup closed lagged
+
+**Request** — Committed step 2d (`e298add`). Then: a quick left flick to dismiss a popup lags briefly, while a slow drag left stays smooth.
+
+**Cause (measured)** — With `-PreSwipeDebug YES`, each flick produced two dismissals. The swipe's own dismissal carries the release speed. It also clears the model's popup, and the window's "model ended the popup" `onChange` then called `dismissPopup()` a second time with a plain spring. That restarted the shrink from rest, so the flick lost its speed. A slow release has almost no speed to lose, which is why it looked smooth.
+
+**Changed** — `SwipeController.Popup.isDismissing`: `dismissPopup` runs once per popup, and `isPresented` is false while dismissing. The `onChange` in `WorkspaceWindow.popupEntryChanged` skips a popup that is already dismissing. `dismissPopup` logs `dismiss rate=… cancelled=…` under `-PreSwipeDebug YES`. `AGENTS.md` and the native-editor skill now record the human's standing permission to quit their running Pre before driving the app.
+
+**Verification** — `scripts/test.sh` passed 89 tests; `scripts/build-app.sh`. In the app with Alpha: two cycles of a right swipe on Lexer, then a 4-step flick (`swift scripts/swipe.swift 1100 800 -160 0 4`). The log shows one `dismiss rate=-9.4… cancelled=false` per flick, where there were two before. Escape still closes (`dismiss rate=0.0`).
+
+**Needs human check** — The flick on a real trackpad.
+
+**Next** — See Current state (step 2e).
+
+
+## Housekeeping · AGENTS.md is the instructions file
+
+**Request** — Rename agent.md to AGENTS.md and commit.
+
+**Changed** — `git mv agent.md AGENTS.md`. `CLAUDE.md` is now a symlink to `AGENTS.md`. Current state and the flick-fix entry say AGENTS.md; older log entries still say agent.md and are history.
+
+**Verification** — `ls -la` shows `CLAUDE.md -> AGENTS.md`; PLAN.md step 1 was the only other reference and now says AGENTS.md.
 
 **Next** — See Current state (step 2e).
