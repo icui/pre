@@ -24,7 +24,7 @@ Keep this block current; the log below is append-only history.
 - **Open** — The open questions in `DESIGN.md` (AFM3 size, now answered: the system picks the variant, see AFM3; status bar and toolbar, default first-open location per entry type, close confirmation options and undo window, persistent entry order, workspace switching, unified input popover layout and Just type confirmation UI, menu bar placement (Go menu with ⌘1… proposed in step 1b), popups, narrow windows, terminal archive, autonomy, parallel agents, terminal scope). Claude Code's skill discovery via the `.claude/skills` symlink is confirmed (2026-11-21).
 - **Priorities** — Workspaces (saved layouts) dropped on 2026-11-21: not useful enough. Worktrees replace them as PLAN step 17, low priority, scope to be agreed. Carried forward from Workspaces: split proportions are kept only for the session; saving them in `.pre/main-area.json` has no step yet.
 - **Popup sidebar appearance** — The row remains visible (commit `d9e2af2`). Popup mode highlights its entry in system gray, with a 140 ms ease-in-out transition. Review fixes on `refactor/shared-popup-container` prevent unselected rows from flashing accent blue when swiped right, block sidebar arrow/type-select keys while a popup is open, route `Go` menu items cleanly through `WorkspaceWindowModel.open`, interpolate scrim/shadow and carry release velocity/haptics on pane-title swipes, guard `mainAreaFrame` against `CGRect.null`, and handle offscreen/collapsed-sidebar dismissal and popup lifecycle races.
-- **Popup gesture routing** — Committed as `5fd7fc4` on `refactor/shared-popup-container`. Sidebar-only entries open with a right swipe. The popup header and any point outside it expand right and minimize left. A pane header moves left into a popup. Confirm physical trackpad feel.
+- **Popup gesture routing & placement** — Committed as `5fd7fc4` and `00b32fa` on `refactor/shared-popup-container`. Sidebar-only entries open with a right swipe; the popup header and any point outside it expand right and minimize left; a pane header moves left into a popup. Placement is mirrored (`PopupPlacement.Edge`): right-swiping a sidebar entry anchors the top-left corner just right of the pointer (`edge: .leading`, at `row.midY`), while left-swiping a pane title bar anchors the top-right corner just left of the pointer (`edge: .trailing`, at the pane title bar's vertical center), both clamped inside the window border (`margin = 8`). Confirm physical trackpad feel.
 - **Next** — Step 2e: swipe-left close and undo, which completes step 2. Today a left swipe on a sidebar row only slides it and springs back (`SwipeController.finish`, "Closing (left swipe) comes with step 2"). Put the state in `EditorCore` with tests: a committed left swipe closes the entry's view (or its popup), hides persistent entries from the sidebar (still in the Go menu), removes non-persistent ones, asks save/discard/cancel for an unsaved file (reuse `requestCloseView`'s prompt), and is undone by a right swipe straight after (pointer unmoved, or on blank sidebar area) or ⌘Z, restoring the layout exactly as `MainAreaState.expandPopup` does. Add a context-menu Close equivalent. It works when, with `/tmp/prefolders/Alpha` showing Tokens.swift | Lexer.swift, `swift scripts/swipe.swift 76 165 -120 0 12` on the clean Lexer row closes its pane and removes the row, ⌘Z brings both back in the same place, and the same swipe on a dirty file shows the prompt first.
 
 ## 0 · Planning baseline
@@ -1317,3 +1317,37 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Note** — Uncommitted on `refactor/shared-popup-container` per AGENTS.md (commit only when asked). Temporary verification captures under `build/screenshots/review-fixes/` are gitignored.
 
 **Next** — Continue Step 2e in Current state (or commit `refactor/shared-popup-container` first if ready).
+
+## Popup placement beside sidebar entry
+
+**Request** — Keep left-swipe on a pane title bar opening a popup, and move the popup location closer to its sidebar entry.
+
+**Changed**
+- `Sources/EditorCore/PopupPlacement.swift` — Added `PopupPlacement.anchor(forRow:trailingPadding:)` (default `trailingPadding = 12`, which with `pointerGap = 4` places the popup's leading edge at `row.maxX + 16`, right beside the sidebar row's trailing edge at `row.midY` without overlapping the sidebar label).
+- `Sources/Pre/SwipeController.swift` — Updated `anchor(for:)` to delegate to `PopupPlacement.anchor(forRow:)` instead of using `window.mouseLocationOutsideOfEventStream.x`, so popups opened from a pane-title left swipe, a sidebar right swipe, or the context menu all open immediately beside their sidebar entry (and keep the centered fallback when no sidebar row is visible).
+- `Tests/EditorCoreTests/PopupPlacementTests.swift` — Added `rowAnchorPlacesPopupBesideSidebarEntry` and `rowAnchorStillClampsInNarrowWindow`.
+
+**Verification** — `swift build`, `scripts/test.sh` (92 tests in 13 suites passed), `scripts/build-app.sh`, and `git diff --check`. In the signed `build/Pre.app`: with `-PreSidebarFixture minimal`, opened `Home` (from its open pane) and `Changes` (from its sidebar row) via `Open as Popup` (`presentPopup` uses the same `anchor(for:)` as pane-title and sidebar swipes), expanded `Home` back with `⌘Return`, and dismissed `Changes` with `Escape`; with `-PreSidebarFixture midTask`, opened mid-list `Lexer.swift` as a popup. Window captures (`build/screenshots/popup-location/`) confirmed each popup sits flush along the sidebar divider right next to its gray-highlighted sidebar entry with its header aligned to the row's vertical center and zero overlap on the sidebar label. Note: synthetic continuous scroll events via `scripts/swipe.swift` were intercepted during this test run by the user's running `Paperi.app` event tap (`CGGetEventTapList`), so physical trackpad swipes still need human confirmation.
+
+**Needs human check** — Confirm physical trackpad feel when left-swiping a pane title bar into the sidebar-adjacent popup and right-swiping a sidebar entry into the popup, including spacing at different sidebar widths and light mode.
+
+**Note** — Uncommitted on `refactor/shared-popup-container` (above `00b32fa`) per AGENTS.md. Temporary verification captures under `build/screenshots/popup-location/` are gitignored.
+
+**Next** — Continue Step 2e in Current state (or commit the popup placement change first if ready).
+
+## Mirrored popup placement for pane-title left swipes
+
+**Request** — Popup from left swipe still felt unnatural when anchored to the sidebar; mirror the right-swipe logic so the popup's top-right corner opens close to the mouse, clamped to the window border.
+
+**Changed**
+- `Sources/EditorCore/PopupPlacement.swift` — Added `PopupPlacement.Edge` (`.leading` / `.trailing`) to `PopupPlacement.frame(size:pointer:bounds:headerHeight:edge:pointerGap:margin:)`. `.leading` keeps the top-left corner at `pointer.x + pointerGap`; `.trailing` mirrors it with the top-right corner at `pointer.x - pointerGap` (`left = pointer.x - pointerGap - width`), both clamped to `bounds` inset by `margin` (and guarding negative dimensions on tiny bounds). Removed the intermediate `anchor(forRow:)` helper.
+- `Sources/Pre/SwipeController.swift` — Capture `gestureOrigin` on scroll `.began`, keep `.leading` anchoring at `(pointer.x, row.midY)` for sidebar right swipes and `presentPopup`, and use `.trailing` anchoring at `(pointer.x, pane.minY + headerHeight / 2)` for pane-title left swipes (`paneAnchor(for:)`).
+- `Tests/EditorCoreTests/PopupPlacementTests.swift` — Added `trailingEdgeMirrorsLeadingEdgeJustLeftOfPointer`, `trailingEdgeClampsToLeftAndRightWindowBorders`, and `trailingEdgeClampsVerticallyAtTopAndBottomBorders`.
+
+**Verification** — `swift build`, `scripts/test.sh` (93 tests in 13 suites passed), `scripts/build-app.sh`, and `git diff --check`. In the signed `build/Pre.app` (`-PreSidebarFixture minimal`) with `swift scripts/swipe.swift`: left swipe on `Home` title bar at `(980, 72)` placed the top-right corner at `x = 976` (leading edge flush with sidebar); left swipe at `(450, 72)` clamped cleanly 8 pt inside the left window border (`x = 8..768`); left swipe at `(1220, 72)` placed the top-right corner at `x = 1216`; immediate follow-up right swipe at `(1220, 72)` expanded back into the pane and a double left swipe minimized into the sidebar without moving the cursor; right swipe on `Changes` at `(80, 90)` mirrored it with the top-left corner at `x = 84`. Captures saved in gitignored `build/screenshots/mirror-swipe/`.
+
+**Needs human check** — Confirm physical trackpad feel when left-swiping panes at different horizontal positions and in splits (including bottom splits).
+
+**Note** — Committed on `refactor/shared-popup-container` and merged into `main`.
+
+**Next** — Continue Step 2e in Current state.

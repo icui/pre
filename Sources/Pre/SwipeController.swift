@@ -27,9 +27,12 @@ final class SwipeController: ObservableObject {
         var paneFraction: Double = 0
         /// True when this popup originated from a pane (used under Reduce Motion).
         var startedFromPane = false
-        /// Where it opens: the pointer, at the height of the row it grows out of. Without
-        /// one it opens centered over the main area.
+        /// Where it opens: the pointer at the row's or pane header's height. Without one it
+        /// opens centered over the main area.
         var anchor: CGPoint?
+        /// Leading edge beside the pointer for right-swipe / sidebar popups; trailing edge
+        /// beside the pointer for left-swipe pane popups.
+        var anchorEdge: PopupPlacement.Edge = .leading
 
         /// Set once it starts shrinking back into its row for good.
         var isDismissing = false
@@ -79,6 +82,7 @@ final class SwipeController: ObservableObject {
     nonisolated(unsafe) private var monitor: Any?
     private var tracker: SwipeTracker?
     private var target: CardSwipeTarget?
+    private var gestureOrigin: CGPoint?
     var paneFrames: [String: CGRect] = [:]
     private var swallowingMomentum = false
     private var wasPastCommit = false
@@ -94,8 +98,8 @@ final class SwipeController: ObservableObject {
 
     // MARK: Popup
 
-    /// The open popup's frame: just right of the pointer like a context menu, inside the window
-    /// below the toolbar (the sidebar included).
+    /// The open popup's frame: just right of the pointer when swiping right, or just left of
+    /// the pointer when swiping left, inside the window below the toolbar (the sidebar included).
     func targetFrame(for popup: Popup) -> CGRect {
         let area = mainAreaFrame
         guard area.width > 0 else { return .zero }
@@ -106,16 +110,25 @@ final class SwipeController: ObservableObject {
         }
         let bounds = CGRect(x: 0, y: area.minY, width: area.maxX, height: area.height)
         return PopupPlacement.frame(size: size, pointer: anchor, bounds: bounds,
-                                    headerHeight: PopupMetrics.headerHeight)
+                                    headerHeight: PopupMetrics.headerHeight, edge: popup.anchorEdge)
+    }
+
+    private func currentPointerX(fallback: CGFloat) -> CGFloat {
+        if let gestureOrigin { return gestureOrigin.x }
+        if let window, let contentView = window.contentView {
+            return contentView.convert(window.mouseLocationOutsideOfEventStream, from: nil).x
+        }
+        return fallback
     }
 
     /// The pointer's horizontal position at the row's height, in window coordinates.
     private func anchor(for row: CGRect) -> CGPoint {
-        var x = row.minX + 48
-        if let window, let contentView = window.contentView {
-            x = contentView.convert(window.mouseLocationOutsideOfEventStream, from: nil).x
-        }
-        return CGPoint(x: x, y: row.midY)
+        CGPoint(x: currentPointerX(fallback: row.minX + 48), y: row.midY)
+    }
+
+    /// The pointer's horizontal position at the pane title bar's height, in window coordinates.
+    private func paneAnchor(for pane: CGRect) -> CGPoint {
+        CGPoint(x: currentPointerX(fallback: pane.maxX), y: pane.minY + PopupMetrics.headerHeight / 2)
     }
 
     /// Opens `entry` as a popup: floats from its pane if open in one, else grows out of its sidebar row.
@@ -227,11 +240,13 @@ final class SwipeController: ObservableObject {
             }
             if SwipeDebug.enabled { SwipeDebug.log("began popup=\(popup.map { "\($0.entry.id) f=\($0.fraction) tracking=\($0.isTracking)" } ?? "nil")") }
             if let popup, !popup.isPresented { return false }
-            target = CardSwipeTarget.at(windowPoint(event.locationInWindow, in: window),
+            let point = windowPoint(event.locationInWindow, in: window)
+            target = CardSwipeTarget.at(point,
                                         popup: popup.map(targetFrame(for:)), panes: paneFrames,
                                         row: rowID(at: event.locationInWindow, in: window),
                                         headerHeight: PopupMetrics.headerHeight)
             guard target != nil else { return false }
+            gestureOrigin = point
             tracker = SwipeTracker()
             heldEvents = [event]
             heldScrollView = scrollView(at: event.locationInWindow, in: window)
@@ -277,6 +292,7 @@ final class SwipeController: ObservableObject {
                 swallowingMomentum = true
                 let speed = current.releaseSpeed(at: event.timestamp)
                 self.target = nil
+                gestureOrigin = nil
                 tracker = nil
                 wasPastCommit = false
                 switch target {
@@ -346,12 +362,12 @@ final class SwipeController: ObservableObject {
 
     private func trackPaneTitle(_ tracker: SwipeTracker, id: String) {
         if popup == nil {
-            guard tracker.travelX < 0, paneFrames[id] != nil, let entry = entryLookup(id) else { return }
+            guard tracker.travelX < 0, let pane = paneFrames[id], let entry = entryLookup(id) else { return }
             let row = rowFrames[id]
             popupOpened(entry)
             var next = Popup(entry: entry, sourceFrame: row ?? .zero, hasRowSource: row != nil,
                              fraction: 1, isTracking: true, paneFraction: tracker.closingFraction,
-                             startedFromPane: true, anchor: row.map(anchor(for:)))
+                             startedFromPane: true, anchor: paneAnchor(for: pane), anchorEdge: .trailing)
             if row == nil { next.sourceFrame = targetFrame(for: next) }
             popup = next
         } else {
@@ -448,6 +464,7 @@ final class SwipeController: ObservableObject {
 
     private func resetTracking() {
         tracker = nil
+        gestureOrigin = nil
         heldEvents = []
         heldScrollView = nil
         wasPastCommit = false

@@ -5,8 +5,9 @@ import Testing
 @Suite struct PopupPlacementTests {
     let bounds = CGRect(x: 0, y: 52, width: 1100, height: 668)
 
-    func place(_ pointer: CGPoint) -> CGRect {
-        PopupPlacement.frame(size: CGSize(width: 600, height: 400), pointer: pointer, bounds: bounds, headerHeight: 44)
+    func place(_ pointer: CGPoint, edge: PopupPlacement.Edge = .leading) -> CGRect {
+        PopupPlacement.frame(size: CGSize(width: 600, height: 400), pointer: pointer,
+                             bounds: bounds, headerHeight: 44, edge: edge)
     }
 
     @Test func opensJustRightOfThePointerWithTheHeaderOnIt() {
@@ -14,6 +15,28 @@ import Testing
         #expect(frame.minX == 104)
         #expect(frame.minY == 228)
         #expect(frame.size == CGSize(width: 600, height: 400))
+    }
+
+    @Test func trailingEdgeMirrorsLeadingEdgeJustLeftOfPointer() {
+        let frame = place(CGPoint(x: 900, y: 250), edge: .trailing)
+        #expect(frame.maxX == 896)
+        #expect(frame.minX == 296)
+        #expect(frame.minY == 228)
+        #expect(frame.size == CGSize(width: 600, height: 400))
+    }
+
+    @Test func trailingEdgeClampsToLeftAndRightWindowBorders() {
+        let nearLeft = place(CGPoint(x: 300, y: 250), edge: .trailing)
+        #expect(nearLeft.minX == bounds.minX + 8)
+        #expect(nearLeft.maxX == bounds.minX + 8 + 600)
+
+        let nearRight = place(CGPoint(x: 1098, y: 250), edge: .trailing)
+        #expect(nearRight.maxX == bounds.maxX - 8)
+    }
+
+    @Test func trailingEdgeClampsVerticallyAtTopAndBottomBorders() {
+        #expect(place(CGPoint(x: 900, y: 60), edge: .trailing).minY == bounds.minY + 8)
+        #expect(place(CGPoint(x: 900, y: 690), edge: .trailing).maxY == bounds.maxY - 8)
     }
 
     @Test func staysInsideTheWindowNearTheBottom() {
