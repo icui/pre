@@ -9,12 +9,12 @@ import SwiftUI
 /// wide but only 160 pt of it took clicks), so the box is laid out here instead.
 struct TitlebarContent: View {
     @ObservedObject var model: WorkspaceWindowModel
-    @ObservedObject var controller: SwipeController
+    @ObservedObject var layoutState: SwipeController.LayoutState
 
     var body: some View {
         GeometryReader { proxy in
             let height = proxy.safeAreaInsets.top
-            let main = controller.mainAreaFrame
+            let main = layoutState.mainAreaFrame
             ZStack(alignment: .topLeading) {
                 DragStrip(clearFocus: model.escape)
                     .frame(maxWidth: .infinity)

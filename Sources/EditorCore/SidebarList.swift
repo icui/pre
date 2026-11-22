@@ -66,3 +66,97 @@ public struct SidebarList: Sendable, Equatable {
         recent = entries.filter { !$0.isPersistent }
     }
 }
+
+/// Computes the vertical position of the sidebar section separator from the current boundary rows.
+///
+/// Tracks the live entry IDs on each side of the gap (`upperID` = last visible persistent entry,
+/// `lowerID` = first recent entry) so departing rows that stay mounted during AppKit's row-removal
+/// animation cannot overwrite or clear the separator with stale geometry or `onDisappear` events.
+public struct SidebarSeparatorPosition: Equatable, Sendable {
+    public private(set) var upper: Double?
+    public private(set) var lower: Double?
+    public private(set) var upperID: SmartEntry.ID?
+    public private(set) var lowerID: SmartEntry.ID?
+    public private(set) var gap: Double = 0
+    private var reportedUpperID: SmartEntry.ID?
+    private var reportedLowerID: SmartEntry.ID?
+
+    public init() {}
+
+    /// The divider's y position (in the same coordinate space as `upper` and `lower`).
+    /// When one side scrolls out of view, follows the remaining side at the last known positive gap.
+    public var y: Double? {
+        switch (upper, lower) {
+        case let (upper?, lower?): (upper + lower) / 2
+        case let (upper?, nil): upper + gap / 2
+        case let (nil, lower?): lower - gap / 2
+        case (nil, nil): nil
+        }
+    }
+
+    /// Updates which entries currently sit on each side of the section gap.
+    public mutating func setEdges(upperID: SmartEntry.ID?, lowerID: SmartEntry.ID?) {
+        self.upperID = upperID
+        self.lowerID = lowerID
+    }
+
+    @discardableResult
+    public mutating func reportUpper(_ value: Double, for id: SmartEntry.ID) -> Bool {
+        guard id == upperID else { return false }
+        reportedUpperID = id
+        guard upper != value else { return false }
+        upper = value
+        rememberGap()
+        return true
+    }
+
+    @discardableResult
+    public mutating func clearUpper(for id: SmartEntry.ID) -> Bool {
+        guard id == upperID else { return false }
+        reportedUpperID = nil
+        guard upper != nil else { return false }
+        upper = nil
+        return true
+    }
+
+    @discardableResult
+    public mutating func reportLower(_ value: Double, for id: SmartEntry.ID) -> Bool {
+        guard id == lowerID else { return false }
+        reportedLowerID = id
+        guard lower != value else { return false }
+        lower = value
+        rememberGap()
+        return true
+    }
+
+    @discardableResult
+    public mutating func clearLower(for id: SmartEntry.ID) -> Bool {
+        guard id == lowerID else { return false }
+        reportedLowerID = nil
+        guard lower != nil else { return false }
+        lower = nil
+        return true
+    }
+
+    /// Drops a cached upper coordinate if the boundary entry changed and the new entry is off-screen.
+    @discardableResult
+    public mutating func dropStaleUpperIfUnreported() -> Bool {
+        guard reportedUpperID != upperID, upper != nil else { return false }
+        upper = nil
+        return true
+    }
+
+    /// Drops a cached lower coordinate if the boundary entry changed and the new entry is off-screen.
+    @discardableResult
+    public mutating func dropStaleLowerIfUnreported() -> Bool {
+        guard reportedLowerID != lowerID, lower != nil else { return false }
+        lower = nil
+        return true
+    }
+
+    private mutating func rememberGap() {
+        if let upper, let lower, lower > upper {
+            gap = lower - upper
+        }
+    }
+}

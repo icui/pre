@@ -13,13 +13,15 @@ extension UTType {
 /// changes its rectangle without recreating its AppKit host.
 struct MainAreaTree: View {
     @ObservedObject var model: WorkspaceWindowModel
-    @ObservedObject var controller: SwipeController
+    let controller: SwipeController
+    @ObservedObject var popupState: SwipeController.PopupState
+    @ObservedObject var layoutState: SwipeController.LayoutState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var sizes = DividerSizes()
 
     /// Avoid `CGRect.null` (`inf, inf`) before `mainAreaFrame` is measured or in tiny windows.
     private var innerArea: CGRect {
-        let frame = controller.mainAreaFrame
+        let frame = layoutState.mainAreaFrame
         let side: CGFloat = 10, top: CGFloat = 6, bottom: CGFloat = 10
         guard frame.width > side * 2, frame.height > top + bottom else {
             return CGRect(origin: frame.origin, size: .zero)
@@ -31,13 +33,13 @@ struct MainAreaTree: View {
     var body: some View {
         let area = innerArea
         let geometry = SplitGeometry(root: model.layout.root, size: area.size, fractions: sizes.fractions)
-        let popup = controller.popup
+        let popup = popupState.popup
         let panes = geometry.panes.map {
             Card(entryID: $0.entry, view: $0.id, frame: $0.frame.offsetBy(dx: area.minX, dy: area.minY))
         }
         let cards = panes.filter { $0.entryID != popup?.entry.id } + (popup.map { [popupCard($0, area: area)] } ?? [])
         ZStack(alignment: .topLeading) {
-            let main = controller.mainAreaFrame
+            let main = layoutState.mainAreaFrame
             Color.clear
                 .frame(width: main.width, height: main.height)
                 .contentShape(Rectangle())

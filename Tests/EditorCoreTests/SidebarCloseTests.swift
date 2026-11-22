@@ -248,4 +248,85 @@ import Testing
         folders.insertReference(URL(filePath: "/m"), at: 0)
         #expect(folders.references.count == 3)
     }
+
+    // MARK: Separator geometry
+
+    @Test func closingFirstDynamicEntryIgnoresDepartingRowAnimationAndDisappear() {
+        var sep = SidebarSeparatorPosition()
+        sep.setEdges(upperID: "build", lowerID: "file:/Lexer.swift")
+        sep.reportUpper(234.0, for: "build")
+        sep.reportLower(256.5, for: "file:/Lexer.swift")
+        #expect(sep.y == 245.25)
+        #expect(sep.gap == 22.5)
+
+        // Closing Lexer.swift promotes Tokens.swift to first dynamic entry.
+        sep.setEdges(upperID: "build", lowerID: "file:/Tokens.swift")
+        sep.reportLower(256.5, for: "file:/Tokens.swift")
+
+        // During NSTableView's removal animation, departing Lexer.swift slides up past `upper`
+        // and then fires onDisappear; both stale callbacks must be ignored.
+        let moved = sep.reportLower(224.5, for: "file:/Lexer.swift")
+        let cleared = sep.clearLower(for: "file:/Lexer.swift")
+        #expect(!moved)
+        #expect(!cleared)
+        #expect(sep.lower == 256.5)
+        #expect(sep.gap == 22.5)
+        #expect(sep.y == 245.25)
+    }
+
+    @Test func hidingLastPersistentEntryIgnoresDepartingRowAndFollowsNewBoundary() {
+        var sep = SidebarSeparatorPosition()
+        sep.setEdges(upperID: "build", lowerID: "file:/Lexer.swift")
+        sep.reportUpper(234.0, for: "build")
+        sep.reportLower(256.5, for: "file:/Lexer.swift")
+
+        // Hiding `build` promotes `zsh` to last persistent entry and shifts Lexer.swift up.
+        sep.setEdges(upperID: "zsh", lowerID: "file:/Lexer.swift")
+        sep.reportUpper(202.0, for: "zsh")
+        sep.reportLower(224.5, for: "file:/Lexer.swift")
+
+        // Departing `build` callbacks are ignored.
+        let moved = sep.reportUpper(170.0, for: "build")
+        let cleared = sep.clearUpper(for: "build")
+        #expect(!moved)
+        #expect(!cleared)
+        #expect(sep.upper == 202.0)
+        #expect(sep.lower == 224.5)
+        #expect(sep.y == 213.25)
+    }
+
+    @Test func scrollingEdgeOffScreenFollowsRemainingRowAtRememberedGap() {
+        var sep = SidebarSeparatorPosition()
+        sep.setEdges(upperID: "build", lowerID: "file:/Lexer.swift")
+        sep.reportUpper(234.0, for: "build")
+        sep.reportLower(256.5, for: "file:/Lexer.swift")
+
+        // Current upper edge scrolls off the top.
+        let cleared = sep.clearUpper(for: "build")
+        #expect(cleared)
+        #expect(sep.upper == nil)
+        #expect(sep.y == 245.25)
+
+        // Lower edge scrolls up; separator follows it at gap / 2 above it.
+        sep.reportLower(80.0, for: "file:/Lexer.swift")
+        #expect(sep.y == 68.75)
+
+        // Both edges scrolled out -> hidden.
+        sep.clearLower(for: "file:/Lexer.swift")
+        #expect(sep.y == nil)
+    }
+
+    @Test func unreportedNewEdgeDropsStaleCoordinate() {
+        var sep = SidebarSeparatorPosition()
+        sep.setEdges(upperID: "build", lowerID: "file:/Lexer.swift")
+        sep.reportUpper(234.0, for: "build")
+        sep.reportLower(256.5, for: "file:/Lexer.swift")
+
+        // New upper edge is off-screen so it never reports.
+        sep.setEdges(upperID: "zsh", lowerID: "file:/Lexer.swift")
+        let dropped = sep.dropStaleUpperIfUnreported()
+        #expect(dropped)
+        #expect(sep.upper == nil)
+        #expect(sep.y == 245.25)
+    }
 }

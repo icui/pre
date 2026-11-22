@@ -104,7 +104,7 @@ struct FindCommands: Commands {
 /// once no view is left, as closing the last tab does in Safari.
 struct CloseAndSaveCommands: Commands {
     @FocusedObject private var window: WorkspaceWindowModel?
-    @FocusedObject private var swipe: SwipeController?
+    @FocusedObject private var swipeCommands: SwipeController.CommandState?
 
     var body: some Commands {
         // Replaces the standard Close and Close All, which would close the whole window.
@@ -113,9 +113,9 @@ struct CloseAndSaveCommands: Commands {
                 .keyboardShortcut("w")
             Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
                 .keyboardShortcut("w", modifiers: [.command, .shift])
-            Button("Expand Popup to View") { swipe?.expandPopup() }
+            Button("Expand Popup to View") { swipeCommands?.controller?.expandPopup() }
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(swipe?.popup?.isPresented != true)
+                .disabled(swipeCommands?.isPopupPresented != true)
             Divider()
             Button("Save") { window?.saveActive() }
                 .keyboardShortcut("s")
@@ -127,7 +127,7 @@ struct CloseAndSaveCommands: Commands {
     }
 
     private var closeTitle: String {
-        if swipe?.popup?.isPresented == true { return "Close Popup" }
+        if swipeCommands?.isPopupPresented == true { return "Close Popup" }
         if window?.layout.focusedView != nil { return "Close View" }
         return "Close Window"
     }
@@ -138,7 +138,7 @@ struct CloseAndSaveCommands: Commands {
             NSApp.keyWindow?.performClose(nil)
             return
         }
-        if let swipe, swipe.popup?.isPresented == true {
+        if let swipe = swipeCommands?.controller, swipe.popup?.isPresented == true {
             swipe.dismissPopup()
         } else if window.layout.focusedView != nil {
             window.requestCloseView()

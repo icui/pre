@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct SmartEntrySidebar: View {
     let list: SidebarList
     @Binding var selection: SmartEntry.ID?
+    let swipe: SwipeController
     @EnvironmentObject private var window: WorkspaceWindowModel
     @AppStorage(SidebarSeparator.defaultsKey) private var separatorName = SidebarSeparator.gapLine.rawValue
     /// Not observed here: the line's position changes every frame while scrolling, and only
@@ -15,13 +16,11 @@ struct SmartEntrySidebar: View {
 
     private var separator: SidebarSeparator { SidebarSeparator(rawValue: separatorName) ?? .gapLine }
 
-    private struct EdgeMetric: Equatable {
-        let y: CGFloat
-        let isEdge: Bool
-    }
-
     var body: some View {
         let selectedID = window.area.popup?.entry ?? window.selection
+        let lastPersistentID = list.visiblePersistent.last?.id
+        let firstRecentID = list.recent.first?.id
+        let _ = lineGeometry.line.syncEdges(upperID: lastPersistentID, lowerID: firstRecentID)
         List(selection: $selection) {
             switch separator {
             case .gap, .gapLine:
@@ -31,49 +30,53 @@ struct SmartEntrySidebar: View {
                 if !list.visiblePersistent.isEmpty {
                     Section {
                         ForEach(list.visiblePersistent) { entry in
-                            SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id)
-                                .onGeometryChange(for: EdgeMetric.self) {
-                                    EdgeMetric(y: $0.frame(in: .global).maxY, isEdge: entry.id == list.visiblePersistent.last?.id)
-                                } action: { metric in
-                                    if metric.isEdge { lineGeometry.line.upper = metric.y }
+                            let isEdge = entry.id == lastPersistentID
+                            SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id,
+                                            swipe: swipe, rowSwipe: swipe.rowState(for: entry.id))
+                                .onGeometryChange(for: CGFloat?.self) {
+                                    isEdge ? $0.frame(in: .global).maxY : nil
+                                } action: { y in
+                                    if let y { lineGeometry.line.reportUpper(y, for: entry.id) }
                                 }
-                                .onDisappear {
-                                    if entry.id == list.visiblePersistent.last?.id { lineGeometry.line.upper = nil }
-                                }
+                                .onDisappear { lineGeometry.line.clearUpper(for: entry.id) }
                         }
                     }
                 }
                 if !list.recent.isEmpty {
                     Section {
                         ForEach(list.recent) { entry in
-                            SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id)
-                                .onGeometryChange(for: EdgeMetric.self) {
-                                    EdgeMetric(y: $0.frame(in: .global).minY, isEdge: entry.id == list.recent.first?.id)
-                                } action: { metric in
-                                    if metric.isEdge { lineGeometry.line.lower = metric.y }
+                            let isEdge = entry.id == firstRecentID
+                            SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id,
+                                            swipe: swipe, rowSwipe: swipe.rowState(for: entry.id))
+                                .onGeometryChange(for: CGFloat?.self) {
+                                    isEdge ? $0.frame(in: .global).minY : nil
+                                } action: { y in
+                                    if let y { lineGeometry.line.reportLower(y, for: entry.id) }
                                 }
-                                .onDisappear {
-                                    if entry.id == list.recent.first?.id { lineGeometry.line.lower = nil }
-                                }
+                                .onDisappear { lineGeometry.line.clearLower(for: entry.id) }
                         }
                     }
                 }
             case .line:
                 // The native row separator: no extra space, so every row keeps one height.
                 ForEach(list.visiblePersistent) { entry in
-                    let isLast = entry.id == list.visiblePersistent.last?.id && !list.recent.isEmpty
-                    SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id)
+                    let isLast = entry.id == lastPersistentID && !list.recent.isEmpty
+                    SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id,
+                                    swipe: swipe, rowSwipe: swipe.rowState(for: entry.id))
                         .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                         .listRowSeparator(isLast ? .visible : .hidden, edges: .bottom)
                 }
                 ForEach(list.recent) { entry in
-                    SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id)
+                    SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id,
+                                    swipe: swipe, rowSwipe: swipe.rowState(for: entry.id))
                         .listRowSeparator(.hidden)
                 }
             }
         }
         .listStyle(.sidebar)
         .safeAreaPadding(.top, 6)
+        .onChange(of: lastPersistentID) { lineGeometry.line.dropStaleUpperIfUnreported() }
+        .onChange(of: firstRecentID) { lineGeometry.line.dropStaleLowerIfUnreported() }
         .onKeyPress { press in
             // Prevent the outline view from moving selection while a popup is presented,
             // while still letting Escape and command shortcuts through.
@@ -140,15 +143,16 @@ private struct SidebarBlankClick: NSViewRepresentable {
 struct SidebarEntryRow: View {
     let entry: SmartEntry
     let isSelected: Bool
-    @EnvironmentObject private var swipe: SwipeController
+    let swipe: SwipeController
+    @ObservedObject var rowSwipe: SwipeController.RowState
     @EnvironmentObject private var window: WorkspaceWindowModel
     @Environment(\.controlActiveState) private var controlActiveState
 
     /// Just closed from the sidebar: the row has slid out and its empty slot stays while a
     /// right swipe can undo the close.
     private var isSlot: Bool { window.sidebarClose.holdsSlot && window.sidebarClose.last?.entry.id == entry.id }
-    private var offset: Double { isSlot ? -Self.slideOut : swipe.swipingID == entry.id ? swipe.offset : 0 }
-    private var progress: Double { swipe.swipingID == entry.id ? swipe.progress : 0 }
+    private var offset: Double { isSlot ? -Self.slideOut : rowSwipe.offset }
+    private var progress: Double { rowSwipe.progress }
     /// Far enough to take the row past the sidebar's widest leading edge; the list clips it.
     private static let slideOut = 420.0
     /// Trailing gutter between a sidebar pill's right edge and the sidebar divider.
@@ -156,8 +160,8 @@ struct SidebarEntryRow: View {
 
     var body: some View {
         let popupSelected = window.area.popup?.entry == entry.id
-        let isRevealed = swipe.revealedCloseID == entry.id
-        let isLeftSwiping = swipe.leftSwipingID == entry.id || isRevealed
+        let isRevealed = rowSwipe.isRevealed
+        let isLeftSwiping = rowSwipe.isLeftSwiping
         let showDirtyActions = (window.needsCloseConfirmation(entry.id) || isRevealed) && isLeftSwiping && !isSlot
         let isMovingHighlight = isSelected && !popupSelected && isLeftSwiping
         let movingEmphasized = controlActiveState == .key && window.isSidebarFocused
@@ -588,23 +592,44 @@ enum SidebarSeparator: String, CaseIterable {
 @MainActor
 final class SeparatorLineGeometry: ObservableObject {
     /// Rows scrolled out of the list stop reporting and disappear; the line then follows the
-    /// remaining one at the last known distance, and hides once both are gone.
+    /// remaining one at the last known distance, and hides once both are gone. Tracks current
+    /// boundary entry IDs so departing rows cannot corrupt the divider while animating out.
+    @MainActor
     final class Line: ObservableObject {
-        @Published var upper: CGFloat? { didSet { remember() } }
-        @Published var lower: CGFloat? { didSet { remember() } }
-        private var gap: CGFloat = 0
+        @Published private(set) var y: CGFloat?
+        private var position = SidebarSeparatorPosition()
 
-        var y: CGFloat? {
-            switch (upper, lower) {
-            case let (upper?, lower?): (upper + lower) / 2
-            case let (upper?, nil): upper + gap / 2
-            case let (nil, lower?): lower - gap / 2
-            case (nil, nil): nil
-            }
+        func syncEdges(upperID: SmartEntry.ID?, lowerID: SmartEntry.ID?) {
+            position.setEdges(upperID: upperID, lowerID: lowerID)
         }
 
-        private func remember() {
-            if let upper, let lower { gap = lower - upper }
+        func reportUpper(_ value: CGFloat, for id: SmartEntry.ID) {
+            if position.reportUpper(Double(value), for: id) { publishY() }
+        }
+
+        func clearUpper(for id: SmartEntry.ID) {
+            if position.clearUpper(for: id) { publishY() }
+        }
+
+        func reportLower(_ value: CGFloat, for id: SmartEntry.ID) {
+            if position.reportLower(Double(value), for: id) { publishY() }
+        }
+
+        func clearLower(for id: SmartEntry.ID) {
+            if position.clearLower(for: id) { publishY() }
+        }
+
+        func dropStaleUpperIfUnreported() {
+            if position.dropStaleUpperIfUnreported() { publishY() }
+        }
+
+        func dropStaleLowerIfUnreported() {
+            if position.dropStaleLowerIfUnreported() { publishY() }
+        }
+
+        private func publishY() {
+            let next = position.y.map { CGFloat($0) }
+            if y != next { y = next }
         }
     }
     let line = Line()

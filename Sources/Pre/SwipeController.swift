@@ -20,6 +20,11 @@ enum SwipeActionMetrics {
 /// events. A local event monitor sees each trackpad scroll event first, claims a gesture only
 /// once `SwipeTracker` decides it is horizontal over a row, and lets everything else through
 /// so vertical scrolling is untouched.
+///
+/// Published state is split across focused sub-objects (`RowState` per row, `SelectionState`,
+/// `PopupState`, `LayoutState`, `CommandState`) so high-frequency trackpad tracking only
+/// re-evaluates the single swiped row or popup rather than the whole window, every sidebar row,
+/// main-area panes, and menu bar commands.
 @MainActor
 final class SwipeController: ObservableObject {
     struct Popup: Equatable {
@@ -59,15 +64,128 @@ final class SwipeController: ObservableObject {
         }
     }
 
-    @Published private(set) var swipingID: SmartEntry.ID?
+    /// High-frequency swipe motion for a single sidebar row.
+    @MainActor
+    final class RowState: ObservableObject {
+        @Published var offset: Double = 0
+        @Published var progress: Double = 0
+        @Published var isLeftSwiping = false
+        @Published var isRevealed = false
+
+        func update(offset: Double, progress: Double, isLeftSwiping: Bool, isRevealed: Bool) {
+            if self.offset != offset { self.offset = offset }
+            if self.progress != progress { self.progress = progress }
+            if self.isLeftSwiping != isLeftSwiping { self.isLeftSwiping = isLeftSwiping }
+            if self.isRevealed != isRevealed { self.isRevealed = isRevealed }
+        }
+    }
+
+    /// Observed only by the sidebar column to hide the stationary native selection pill while
+    /// a selected row slides left.
+    @MainActor
+    final class SelectionState: ObservableObject {
+        @Published var leftSwipingID: SmartEntry.ID?
+    }
+
+    /// Observed only by `MainAreaTree` for floating popup rendering.
+    @MainActor
+    final class PopupState: ObservableObject {
+        @Published var popup: Popup?
+    }
+
+    /// Observed only by views that position content over the main area (`MainAreaTree`, `TitlebarContent`).
+    @MainActor
+    final class LayoutState: ObservableObject {
+        @Published var mainAreaFrame: CGRect = .zero
+    }
+
+    /// Observed only by `CloseAndSaveCommands` so menu bar items update only when a popup
+    /// finishes opening or closes, never on trackpad scroll frames.
+    @MainActor
+    final class CommandState: ObservableObject {
+        @Published var isPopupPresented = false
+        weak var controller: SwipeController?
+    }
+
+    let selectionState = SelectionState()
+    let popupState = PopupState()
+    let layoutState = LayoutState()
+    let commandState = CommandState()
+
+    private var rowStates: [SmartEntry.ID: RowState] = [:]
+    private var activeRowIDs: Set<SmartEntry.ID> = []
+
+    private(set) var swipingID: SmartEntry.ID?
     /// Set throughout a left swipe (including spring-back and revealed actions) so the row's
     /// selection highlight moves with it instead of staying behind in the native List.
-    @Published private(set) var leftSwipingID: SmartEntry.ID?
+    private(set) var leftSwipingID: SmartEntry.ID? {
+        didSet {
+            if selectionState.leftSwipingID != leftSwipingID {
+                selectionState.leftSwipingID = leftSwipingID
+            }
+        }
+    }
     /// Non-nil while a dirty left-swiped row is latched open showing inline Save and Discard buttons.
-    @Published private(set) var revealedCloseID: SmartEntry.ID?
-    @Published private(set) var offset: Double = 0
-    @Published private(set) var progress: Double = 0
-    @Published private(set) var popup: Popup?
+    private(set) var revealedCloseID: SmartEntry.ID?
+    private(set) var offset: Double = 0
+    private(set) var progress: Double = 0
+
+    var popup: Popup? {
+        get { popupState.popup }
+        set {
+            if popupState.popup != newValue { popupState.popup = newValue }
+            let presented = newValue?.isPresented == true
+            if commandState.isPopupPresented != presented { commandState.isPopupPresented = presented }
+        }
+    }
+
+    var mainAreaFrame: CGRect {
+        get { layoutState.mainAreaFrame }
+        set {
+            if layoutState.mainAreaFrame != newValue { layoutState.mainAreaFrame = newValue }
+        }
+    }
+
+    init() {
+        commandState.controller = self
+    }
+
+    /// Returns the per-row swipe motion state observed exclusively by `id`'s `SidebarEntryRow`.
+    func rowState(for id: SmartEntry.ID) -> RowState {
+        if let existing = rowStates[id] { return existing }
+        let state = RowState()
+        rowStates[id] = state
+        return state
+    }
+
+    private func syncRowStates() {
+        var nextActive: Set<SmartEntry.ID> = []
+        if let swipingID { nextActive.insert(swipingID) }
+        if let leftSwipingID { nextActive.insert(leftSwipingID) }
+        if let revealedCloseID { nextActive.insert(revealedCloseID) }
+
+        for id in activeRowIDs.union(nextActive) {
+            let isSwiping = swipingID == id
+            let isRevealed = revealedCloseID == id
+            let isLeft = leftSwipingID == id || isRevealed
+            let rowOffset = isSwiping ? offset : 0
+            let rowProgress = isSwiping ? progress : 0
+            if let state = rowStates[id] {
+                state.update(offset: rowOffset, progress: rowProgress,
+                             isLeftSwiping: isLeft, isRevealed: isRevealed)
+            } else if nextActive.contains(id) {
+                let state = RowState()
+                state.update(offset: rowOffset, progress: rowProgress,
+                             isLeftSwiping: isLeft, isRevealed: isRevealed)
+                rowStates[id] = state
+            }
+        }
+        activeRowIDs = nextActive
+        if activeRowIDs.isEmpty, rowStates.count > 64 {
+            let mounted = Set(sidebarRows.allObjects.compactMap { $0.row?.entry.id })
+            rowStates = rowStates.filter { mounted.contains($0.key) }
+        }
+    }
 
     /// Query mounted sidebar rows when a gesture needs them. A reused List cell can
     /// change entries without triggering a geometry change.
@@ -88,7 +206,6 @@ final class SwipeController: ObservableObject {
         }
         return frames
     }
-    @Published var mainAreaFrame: CGRect = .zero
     var entryLookup: (SmartEntry.ID) -> SmartEntry? = { _ in nil }
     /// The main area's one-place rule: a popup takes its entry out of its view. Dismissing
     /// it closes it (`false`); a swipe let go before it opened cancels it (`true`), which puts
@@ -183,6 +300,7 @@ final class SwipeController: ObservableObject {
         guard revealedCloseID != nil else { return false }
         uninstallRevealMonitors()
         revealedCloseID = nil
+        syncRowStates()
         springBack()
         return true
     }
@@ -192,16 +310,19 @@ final class SwipeController: ObservableObject {
         revealedCloseID = id
         swipingID = id
         leftSwipingID = id
+        syncRowStates()
         installRevealMonitors()
         withAnimation(Motion.spring) {
             offset = -SwipeActionMetrics.revealWidth
             progress = 1
+            syncRowStates()
         }
     }
 
     private func finishRevealedClose(for id: SmartEntry.ID) {
         uninstallRevealMonitors()
         revealedCloseID = nil
+        syncRowStates()
         // The entry is already being removed from the list; clear swipe state on the next
         // turn so the departing row does not snap back to x = 0 while disappearing.
         DispatchQueue.main.async { [weak self] in
@@ -210,6 +331,7 @@ final class SwipeController: ObservableObject {
             self.progress = 0
             self.swipingID = nil
             self.leftSwipingID = nil
+            self.syncRowStates()
         }
     }
 
@@ -537,6 +659,7 @@ final class SwipeController: ObservableObject {
                         withAnimation(Motion.spring) {
                             offset = -SwipeActionMetrics.revealWidth
                             progress = 1
+                            syncRowStates()
                         }
                     }
                 case let .sidebar(id, _):
@@ -625,6 +748,7 @@ final class SwipeController: ObservableObject {
         let nextOffset = tracker.revealedActionOffset(revealWidth: SwipeActionMetrics.revealWidth)
         offset = nextOffset
         progress = min(abs(nextOffset) / SwipeActionMetrics.revealWidth, 1)
+        syncRowStates()
     }
 
     private func cancelPaneSwipe() {
@@ -691,6 +815,7 @@ final class SwipeController: ObservableObject {
         progress = nextOffset < 0
             ? (needsConfirm ? min(abs(nextOffset) / SwipeActionMetrics.revealWidth, 1) : tracker.commitProgress)
             : 0
+        syncRowStates()
 
         // A tick when crossing the commit point, like the click into a Force Touch preview.
         let pastCommit = (canOpen && tracker.isPastCommit) || tracker.isPastCloseCommit
@@ -718,6 +843,7 @@ final class SwipeController: ObservableObject {
                     progress = 0
                     swipingID = nil
                     leftSwipingID = nil
+                    syncRowStates()
                 }
             }
             if closed { return }
@@ -739,6 +865,7 @@ final class SwipeController: ObservableObject {
         withAnimation(Motion.spring) {
             offset = 0
             progress = 0
+            syncRowStates()
         }
         // Keep `leftSwipingID` until the spring settles so the moving highlight pill returns
         // all the way to x = 0 before handing back to the native List selection.
@@ -747,6 +874,7 @@ final class SwipeController: ObservableObject {
                   self.offset == 0, self.revealedCloseID == nil else { return }
             self.swipingID = nil
             self.leftSwipingID = nil
+            self.syncRowStates()
         }
     }
 
@@ -803,6 +931,7 @@ final class SwipeController: ObservableObject {
             } else {
                 swipingID = nil
                 leftSwipingID = nil
+                syncRowStates()
             }
         }
     }

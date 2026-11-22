@@ -100,14 +100,15 @@ final class WorkspaceWindowModel: ObservableObject {
         }
         lastFirstResponder = responder
         guard let view = responder as? NSView, view !== window.contentView, let content = window.contentView else {
-            keyResponderFrame = nil
-            isSidebarFocused = false
+            if keyResponderFrame != nil { keyResponderFrame = nil }
+            if isSidebarFocused { isSidebarFocused = false }
             return
         }
         var rect = content.convert(view.convert(view.visibleRect, to: nil), from: nil)
         if !content.isFlipped { rect.origin.y = content.bounds.height - rect.maxY }
-        keyResponderFrame = rect
-        isSidebarFocused = isSidebarResponder(view)
+        if keyResponderFrame != rect { keyResponderFrame = rect }
+        let sidebarFocused = isSidebarResponder(view)
+        if isSidebarFocused != sidebarFocused { isSidebarFocused = sidebarFocused }
     }
     var closeGuard: WindowCloseGuard?
 
@@ -367,17 +368,13 @@ enum SidebarSource {
     }
 }
 
-/// One window: the smart-entry sidebar and the main area. Each window owns its own state
-/// and at most one folder, which the scene restores with the window.
-struct WorkspaceWindow: View {
-    static let sceneID = "workspace"
-
-    @Binding var folder: URL?
-    @AppStorage(SidebarSource.defaultsKey) private var sourceName = SidebarSource.workspace
-    @StateObject private var model = WorkspaceWindowModel()
-    @StateObject private var swipe = SwipeController()
-
-    private var list: SidebarList { model.sidebarList(source: sourceName) }
+/// Isolates `displayedSelection` observation of `SwipeController.SelectionState` to the sidebar
+/// column so toggling `leftSwipingID` never rebuilds `WorkspaceWindow`, `MainAreaTree`, or `TitlebarContent`.
+private struct SidebarColumn: View {
+    let list: SidebarList
+    @ObservedObject var model: WorkspaceWindowModel
+    let swipe: SwipeController
+    @ObservedObject var swipeSelection: SwipeController.SelectionState
 
     // Keep the native selection only when the popup came from the already-selected row
     // (so accent blue crossfades smoothly into gray). An unselected row stays unselected in
@@ -390,7 +387,7 @@ struct WorkspaceWindow: View {
             if let popup = model.area.popup {
                 return model.selection == popup.entry ? popup.entry : nil
             }
-            if let swiping = swipe.leftSwipingID, model.selection == swiping {
+            if let swiping = swipeSelection.leftSwipingID, model.selection == swiping {
                 return nil
             }
             return model.selection
@@ -399,15 +396,32 @@ struct WorkspaceWindow: View {
             // The empty slot of a just-closed row can't be selected.
             if let value, value == list.slotID { return }
             // Ignore the List echoing nil back while a left swipe temporarily hides the native pill.
-            if value == nil, let swiping = swipe.leftSwipingID, model.selection == swiping { return }
+            if value == nil, let swiping = swipeSelection.leftSwipingID, model.selection == swiping { return }
             if swipe.revealedCloseID != nil { swipe.cancelRevealedClose() }
             model.selection = value
         }
     }
 
     var body: some View {
+        SmartEntrySidebar(list: list, selection: displayedSelection, swipe: swipe)
+    }
+}
+
+/// One window: the smart-entry sidebar and the main area. Each window owns its own state
+/// and at most one folder, which the scene restores with the window.
+struct WorkspaceWindow: View {
+    static let sceneID = "workspace"
+
+    @Binding var folder: URL?
+    @AppStorage(SidebarSource.defaultsKey) private var sourceName = SidebarSource.workspace
+    @StateObject private var model = WorkspaceWindowModel()
+    @StateObject private var swipe = SwipeController()
+
+    private var list: SidebarList { model.sidebarList(source: sourceName) }
+
+    var body: some View {
         NavigationSplitView(columnVisibility: $model.columnVisibility) {
-            SmartEntrySidebar(list: list, selection: displayedSelection)
+            SidebarColumn(list: list, model: model, swipe: swipe, swipeSelection: swipe.selectionState)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 360)
                 // Without this, every window after the first opened with a 144 pt sidebar:
                 // the column width alone wasn't applied to new windows.
@@ -445,7 +459,7 @@ struct WorkspaceWindow: View {
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .focusedSceneObject(model)
-        .focusedSceneObject(swipe)
+        .focusedSceneObject(swipe.commandState)
         // Selecting an entry opens it at its kind's default location.
         .onChange(of: model.selection) {
             if let id = model.selection, let entry = list.entry(id: id) {
@@ -470,12 +484,13 @@ struct WorkspaceWindow: View {
         // popups and below the toolbar's own items.
         .overlay {
             ZStack {
-                MainAreaTree(model: model, controller: swipe).ignoresSafeArea()
-                TitlebarContent(model: model, controller: swipe)
+                MainAreaTree(model: model, controller: swipe,
+                             popupState: swipe.popupState, layoutState: swipe.layoutState)
+                    .ignoresSafeArea()
+                TitlebarContent(model: model, layoutState: swipe.layoutState)
             }
         }
         // After the overlay, so the popup's content sees them too.
-        .environmentObject(swipe)
         .environmentObject(model)
         .background {
             WindowReader { window in
