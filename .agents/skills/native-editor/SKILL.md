@@ -9,7 +9,7 @@ Placement rules (default first-open location, remembered location, drop zones, o
 
 Just type: a printable keystroke (no ⌘ or ⌃) that no focused view handled focuses the unified input box and is delivered to its field editor as the original event, so dead keys and input-method composition survive. Handle it as the last responder, not a key monitor, so the editor, terminal and views with single-key shortcuts keep their keys; read-only text views must pass typed characters on instead of beeping. Esc returns focus as with ⌘K. See DESIGN.md §5 and PLAN.md step 5.
 
-Esc in a view gives the keys to the window (`makeFirstResponder(nil)`); `layout.focusedView` stays. NSTextView's own `cancelOperation` opens the completion list, so `EditorTextView` overrides it (passing to super only while text is marked). The view's focus ring follows the first responder's position (`keyResponderFrame`), not `focusedView` alone.
+Esc in a view or the sidebar gives the keys to the window (`makeFirstResponder(nil)`); `layout.focusedView` stays. In the sidebar, Esc first closes an open popup (`.onExitCommand`, which a SwiftUI `List` does receive). NSTextView's own `cancelOperation` opens the completion list, so `EditorTextView` overrides it (passing to super only while text is marked). The view's focus ring follows the first responder's position (`keyResponderFrame`), not `focusedView` alone.
 
 Keep the AppKit text view stable across SwiftUI updates; do not recreate it when state changes. Apply incremental highlighting through temporary or storage attributes without replacing the string, resetting selection, interrupting marked text or adding undo entries. Disable smart quotes, dashes and autocorrection for code.
 
