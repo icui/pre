@@ -31,7 +31,12 @@ final class WorkspaceWindowModel: ObservableObject {
     /// File entries with unsaved edits: their sidebar rows show the unsaved badge.
     @Published private(set) var unsavedEntries: Set<SmartEntry.ID> = []
     /// The window, for sheets, first-responder lookup and the close button's edited dot.
-    weak var window: NSWindow? { didSet { window?.isDocumentEdited = !unsavedEntries.isEmpty } }
+    weak var window: NSWindow? {
+        didSet {
+            window?.isDocumentEdited = !unsavedEntries.isEmpty
+            window?.representedURL = mainFolder
+        }
+    }
     var closeGuard: WindowCloseGuard?
 
     var openBuffers: [FileBuffer] { Array(buffers.values) }
@@ -144,6 +149,7 @@ final class WorkspaceWindowModel: ObservableObject {
         folders.setReferences(ReferenceStore.load(main: main))
         // Follows the setting for an existing `.pre/`; a new one gets it when first written.
         try? PreFolder.applyGitSetting(main: main, keepOutOfGit: Self.keepsDotPreOutOfGit)
+        window?.representedURL = main
         restoreArea(main: main)
         selection = area.focusedEntry ?? SmartEntry.folderID(main)
     }
@@ -308,7 +314,6 @@ struct WorkspaceWindow: View {
                 .onChange(of: model.area.layout.root) { swipe.endPopupIfShownInLayout(model.area.layout) }
         }
         .navigationTitle(model.mainFolder?.lastPathComponent ?? "Pre")
-        .modifier(ProxyIcon(url: model.mainFolder))
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .focusedSceneObject(model)
         .focusedSceneObject(swipe)
@@ -369,18 +374,5 @@ struct WorkspaceWindow: View {
         swipe.popupOpened = { [weak model] in model?.popupOpened($0) }
         swipe.popupDismissed = { [weak model] in model?.popupDismissed(cancelled: $0) }
         swipe.popupExpanded = { [weak model] in model?.expandPopup() }
-    }
-}
-
-/// The folder's proxy icon in the title bar, Command-click for its path.
-private struct ProxyIcon: ViewModifier {
-    let url: URL?
-
-    func body(content: Content) -> some View {
-        if let url {
-            content.navigationDocument(url)
-        } else {
-            content
-        }
     }
 }

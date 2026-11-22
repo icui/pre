@@ -8,7 +8,7 @@ Keep this block current; the log below is append-only history.
 - **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Own-view drop** — Dragging an entry over the view that already shows it highlights the whole view as one zone (`DropZone.zone(dragging:over:in:at:size:)`); dropping only focuses it. Verified in the bundle.
-- **Title bar** — Folder and Home windows share the continuous workspace background. The dark card fill uses a 4.5% white blend.
+- **Title bar** — Folder and Home windows share the continuous workspace background, with the sidebar toggle aligned over the sidebar and the window title to the right of the divider. Avoid `.navigationDocument(url)` on `NavigationSplitView` with `.windowToolbarStyle(.unifiedCompact)` (it scrambles toolbar alignment on macOS 27); `WorkspaceWindowModel` sets `NSWindow.representedURL` directly instead. The dark card fill uses a 4.5% white blend.
 - **Popup swipe** — The native sidebar List and the popup animation share SmartEntryRow for icon, title, detail and badge layout. The native List owns selection and keyboard navigation. The popup label uses neutral selection colors.
 - **Pane appearance** — Home, editors and popups use adaptive neutral surfaces on the system under-page background, with subtle pane shadows. Split and close animations use the 200 ms spring.
 - **Split rewrite** — All panes now share the popup card. A flat rendering surface animates stable view IDs into their split-tree rectangles. Nested close focuses its sibling. Verified in the signed app and with 72 tests.
@@ -1370,3 +1370,19 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Note** — Committed on `main`.
 
 **Next** — Continue Step 2e in Current state.
+
+## Title bar alignment when opening a folder
+
+**Request** — Commit the sidebar icon clearance and view minimize changes, then fix the misaligned title bar shown when opening a folder (where the folder title sat beside the traffic lights above the sidebar while the sidebar toggle and a stray separator were pushed right of the divider).
+
+**Changed**
+- `Sources/Pre/WorkspaceWindow.swift` — Removed `ProxyIcon` (`.navigationDocument(url)` applied conditionally on `NavigationSplitView`), which caused macOS 27 with `.windowToolbarStyle(.unifiedCompact)` to place the document title above the sidebar and push the sidebar toggle and tracking separator into the detail area. Set `window?.representedURL = mainFolder` directly in `WorkspaceWindowModel.window.didSet` and `WorkspaceWindowModel.open(main:)`.
+- `.agents/skills/native-editor/SKILL.md` — Recorded the `.navigationDocument(url)` vs `NSWindow.representedURL` finding under Toolchain and layout findings.
+
+**Verification** — `swift build`, `scripts/test.sh` (95 tests in 13 suites passed), `scripts/build-app.sh`, and `git diff --check`. In the signed `build/Pre.app`: opened `/tmp/prefolders/Alpha` from the Home window (`build/screenshots/titlebar-bug/03-alpha-fixed.png`), collapsed (`04-alpha-collapsed.png`) and re-expanded (`05-alpha-reexpanded.png`) the sidebar with `⌃⌘S`, and opened `/tmp/prefolders/Beta` in a second window (`06-beta-window.png`). Confirmed `[traffic lights] ...... [◫]` align cleanly over the sidebar, `Alpha`/`Beta` sit cleanly to the right of the divider with no stray separator, `[◫]` sits beside the traffic lights when collapsed, and `AXDocument` reports `file:///tmp/prefolders/Alpha/` and `file:///tmp/prefolders/Beta/` on their respective windows.
+
+**Needs human check** — Confirm Command-clicking the window title (`Alpha` / `Beta`) shows the native folder path popup menu and proxy icon on hover.
+
+**Note** — Committed on `main`. Temporary verification captures under `build/screenshots/titlebar-bug/` are gitignored.
+
+**Next** — Continue Step 2e in Current state (or commit the title-bar alignment fix first if ready).
