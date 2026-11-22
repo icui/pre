@@ -18,16 +18,16 @@ import Testing
         return (area, recents)
     }
 
-    @Test func closingAFileClosesItsViewAndDismissesItsRow() {
+    @Test func closingAFileClosesItsViewAndDismissesItsRowImmediately() {
         var (area, recents) = tokensAndLexer()
         var close = SidebarClose()
-        close.close(file("Lexer.swift"), index: 0, area: &area, recents: &recents, holdingSlot: true)
+        close.close(file("Lexer.swift"), index: 0, area: &area, recents: &recents)
         #expect(area.layout.leaves.map(\.entry) == ["file:/Tokens.swift"])
         #expect(area.focusedEntry == "file:/Tokens.swift")
         #expect(recents.entries.map(\.title) == ["Tokens.swift"])
         #expect(close.hidden.isEmpty)
-        #expect(close.holdsSlot)
-        #expect(close.canSwipeUndo)
+        let list = SidebarList(entries: [folder] + recents.entries, close: close)
+        #expect(list.recent.map(\.title) == ["Tokens.swift"])
     }
 
     @Test func undoBringsTheLayoutBackExactly() {
@@ -35,21 +35,19 @@ import Testing
         let before = area
         let recentsBefore = recents
         var close = SidebarClose()
-        close.close(file("Lexer.swift"), index: 0, area: &area, recents: &recents, holdingSlot: true)
+        close.close(file("Lexer.swift"), index: 0, area: &area, recents: &recents)
         let undone = close.undo(area: &area, recents: &recents)
         #expect(undone?.entry.id == "file:/Lexer.swift")
         #expect(area == before)
         #expect(recents == recentsBefore)
         #expect(close.last == nil)
-        #expect(!close.holdsSlot)
-        #expect(!close.canSwipeUndo)
         #expect(close.undo(area: &area, recents: &recents) == nil)
     }
 
     @Test func undoAfterTheLayoutChangedReopensAtTheRememberedPlace() {
         var (area, recents) = tokensAndLexer()
         var close = SidebarClose()
-        close.close(file("Lexer.swift"), index: 0, area: &area, recents: &recents, holdingSlot: false)
+        close.close(file("Lexer.swift"), index: 0, area: &area, recents: &recents)
         area.open(file("Parser.swift"), at: .split(area.layout.leadingView!, .bottom))
         close.undo(area: &area, recents: &recents)
         #expect(area.layout.view(containing: "file:/Lexer.swift") != nil)
@@ -61,7 +59,7 @@ import Testing
         var (area, recents) = tokensAndLexer()
         let before = area
         var close = SidebarClose()
-        close.close(file("Lexer.swift"), index: 0, area: &area, recents: &recents, holdingSlot: true)
+        close.close(file("Lexer.swift"), index: 0, area: &area, recents: &recents)
         area.focus(area.layout.leadingView!)
         close.undo(area: &area, recents: &recents)
         #expect(area == before)
@@ -72,7 +70,7 @@ import Testing
         area.open(folder)
         var recents = RecentFiles()
         var close = SidebarClose()
-        close.close(folder, index: 0, area: &area, recents: &recents, holdingSlot: true)
+        close.close(folder, index: 0, area: &area, recents: &recents)
         #expect(area.layout.isEmpty)
         #expect(close.hidden == [folder.id])
         close.undo(area: &area, recents: &recents)
@@ -85,7 +83,7 @@ import Testing
         recents.record(file("Parser.swift"))
         let before = area
         var close = SidebarClose()
-        close.close(file("Parser.swift"), index: 0, area: &area, recents: &recents, holdingSlot: true)
+        close.close(file("Parser.swift"), index: 0, area: &area, recents: &recents)
         area.open(file("Grammar.swift"))
         close.undo(area: &area, recents: &recents)
         #expect(area.layout.view(containing: "file:/Parser.swift") == nil)
@@ -98,7 +96,7 @@ import Testing
         area.openPopup(file("Lexer.swift"))
         let before = area
         var close = SidebarClose()
-        close.close(file("Lexer.swift"), index: 0, area: &area, recents: &recents, holdingSlot: true)
+        close.close(file("Lexer.swift"), index: 0, area: &area, recents: &recents)
         #expect(area.popup == nil)
         close.undo(area: &area, recents: &recents)
         #expect(area == before)
@@ -107,54 +105,26 @@ import Testing
         #expect(area.layout.leaves.map(\.entry) == ["file:/Tokens.swift", "file:/Lexer.swift"])
     }
 
-    @Test func releasingTheSlotKeepsBlankAreaSwipeAndCommandZ() {
-        var (area, recents) = tokensAndLexer()
-        var close = SidebarClose()
-        close.close(file("Lexer.swift"), index: 0, area: &area, recents: &recents, holdingSlot: true)
-        close.releaseSlot()
-        #expect(!close.holdsSlot)
-        #expect(close.canSwipeUndo)
-        close.endSwipeUndo()
-        #expect(!close.canSwipeUndo)
-        #expect(close.undo(area: &area, recents: &recents) != nil)
-    }
-
-    @Test func menuCloseDoesNotHoldSlotOrSwipeUndo() {
-        var (area, recents) = tokensAndLexer()
-        var close = SidebarClose()
-        close.close(file("Lexer.swift"), index: 0, area: &area, recents: &recents, holdingSlot: false)
-        #expect(!close.holdsSlot)
-        #expect(!close.canSwipeUndo)
-        #expect(close.last?.entry.id == "file:/Lexer.swift")
-    }
-
     @Test func unhidingForgetsItsClose() {
         var area = MainAreaState()
         var recents = RecentFiles()
         var close = SidebarClose()
-        close.close(changes, index: 1, area: &area, recents: &recents, holdingSlot: true)
+        close.close(changes, index: 1, area: &area, recents: &recents)
         close.unhide(changes.id)
         #expect(close.hidden.isEmpty)
         #expect(close.last == nil)
-        #expect(!close.holdsSlot)
-        #expect(!close.canSwipeUndo)
     }
 
-    @Test func closingANonPersistentFixtureEntryHoldsSlotHidesAndUndoes() {
+    @Test func closingANonPersistentFixtureEntryHidesImmediatelyAndUndoes() {
         let fixtureFile = SmartEntry(id: "fixture:lexer", kind: .file, title: "Lexer.swift")
         let fixtureOther = SmartEntry(id: "fixture:tokens", kind: .file, title: "Tokens.swift")
         var area = MainAreaState()
         area.open(fixtureFile)
         var recents = RecentFiles()
         var close = SidebarClose()
-        close.close(fixtureFile, index: 0, area: &area, recents: &recents, holdingSlot: true)
-        let held = SidebarList(entries: [folder, fixtureFile, fixtureOther], close: close)
-        #expect(held.slotID == fixtureFile.id)
-        #expect(held.recent.map(\.id) == [fixtureFile.id, fixtureOther.id])
-        close.releaseSlot()
-        let released = SidebarList(entries: [folder, fixtureFile, fixtureOther], close: close)
-        #expect(released.slotID == nil)
-        #expect(released.recent.map(\.id) == [fixtureOther.id])
+        close.close(fixtureFile, index: 0, area: &area, recents: &recents)
+        let closed = SidebarList(entries: [folder, fixtureFile, fixtureOther], close: close)
+        #expect(closed.recent.map(\.id) == [fixtureOther.id])
         close.undo(area: &area, recents: &recents)
         let undone = SidebarList(entries: [folder, fixtureFile, fixtureOther], close: close)
         #expect(undone.recent.map(\.id) == [fixtureFile.id, fixtureOther.id])
@@ -163,37 +133,11 @@ import Testing
 
     // MARK: The sidebar's rows
 
-    @Test func theClosedRowKeepsItsSlotWhileHeld() {
-        var (area, recents) = tokensAndLexer()
-        var close = SidebarClose()
-        close.close(file("Lexer.swift"), index: 0, area: &area, recents: &recents, holdingSlot: true)
-        let held = SidebarList(entries: [folder] + recents.entries, close: close)
-        #expect(held.slotID == "file:/Lexer.swift")
-        #expect(held.recent.map(\.title) == ["Lexer.swift", "Tokens.swift"])
-        close.releaseSlot()
-        let released = SidebarList(entries: [folder] + recents.entries, close: close)
-        #expect(released.slotID == nil)
-        #expect(released.recent.map(\.title) == ["Tokens.swift"])
-    }
-
-    @Test func aHiddenPersistentRowHoldsItsSlotAmongVisibleRows() {
-        var area = MainAreaState()
-        var recents = RecentFiles()
-        let reference = SmartEntry(id: "folder:/beta", kind: .referenceFolder, title: "Beta", isPersistent: true)
-        var close = SidebarClose()
-        close.close(changes, index: 1, area: &area, recents: &recents, holdingSlot: false)
-        // A reference the app removed itself: it is no longer among the entries.
-        close.close(reference, index: 1, area: &area, recents: &recents, holdingSlot: true)
-        let list = SidebarList(entries: [folder, changes], close: close)
-        #expect(list.slotID == reference.id)
-        #expect(list.visiblePersistent.map(\.title) == ["Alpha", "Beta"])
-    }
-
     @Test func hiddenEntriesAreLeftOut() {
         var area = MainAreaState()
         var recents = RecentFiles()
         var close = SidebarClose()
-        close.close(changes, index: 1, area: &area, recents: &recents, holdingSlot: false)
+        close.close(changes, index: 1, area: &area, recents: &recents)
         let list = SidebarList(entries: [folder, changes], close: close)
         #expect(list.visibleEntries.map(\.title) == ["Alpha"])
         #expect(list.persistent.count == 2)
@@ -214,21 +158,6 @@ import Testing
 
         let loaded = try #require(MainAreaStore.load(main: dir))
         #expect(loaded.hidden == ["changes", mainID])
-    }
-
-    // MARK: Gesture target
-
-    @Test func aRightSwipeOnBlankSidebarAreaUndoesWhileTheSlotIsHeld() {
-        let panes = ["file:/Tokens.swift": CGRect(x: 250, y: 40, width: 300, height: 500)]
-        func target(row: String?, canUndo: Bool, inSidebar: Bool = true, popup: CGRect? = nil) -> CardSwipeTarget? {
-            CardSwipeTarget.at(CGPoint(x: 76, y: 165), popup: popup, panes: panes, row: row, headerHeight: 44,
-                               canUndoClose: canUndo, inSidebar: inSidebar)
-        }
-        #expect(target(row: nil, canUndo: true) == .undoClose)
-        #expect(target(row: nil, canUndo: false) == nil)
-        #expect(target(row: "file:/Tokens.swift", canUndo: true) == .sidebar("file:/Tokens.swift", hasPane: true))
-        #expect(target(row: nil, canUndo: true, inSidebar: false) == nil)
-        #expect(target(row: nil, canUndo: true, popup: CGRect(x: 300, y: 80, width: 200, height: 200)) == .popup)
     }
 
     // MARK: Supporting edits

@@ -148,21 +148,17 @@ struct SidebarEntryRow: View {
     @EnvironmentObject private var window: WorkspaceWindowModel
     @Environment(\.controlActiveState) private var controlActiveState
 
-    /// Just closed from the sidebar: the row has slid out and its empty slot stays while a
-    /// right swipe can undo the close.
-    private var isSlot: Bool { window.sidebarClose.holdsSlot && window.sidebarClose.last?.entry.id == entry.id }
-    private var offset: Double { isSlot ? -Self.slideOut : rowSwipe.offset }
+    private var offset: Double { rowSwipe.offset }
     private var progress: Double { rowSwipe.progress }
-    /// Far enough to take the row past the sidebar's widest leading edge; the list clips it.
-    private static let slideOut = 420.0
     /// Trailing gutter between a sidebar pill's right edge and the sidebar divider.
     private static let trailingGutter = 10.0
 
     var body: some View {
         let popupSelected = window.area.popup?.entry == entry.id
         let isRevealed = rowSwipe.isRevealed
+        let isClosing = rowSwipe.isClosing
         let isLeftSwiping = rowSwipe.isLeftSwiping
-        let showDirtyActions = (window.needsCloseConfirmation(entry.id) || isRevealed) && isLeftSwiping && !isSlot
+        let showDirtyActions = (window.needsCloseConfirmation(entry.id) || isRevealed) && isLeftSwiping && !isClosing
         let isMovingHighlight = isSelected && !popupSelected && isLeftSwiping
         let movingEmphasized = controlActiveState == .key && window.isSidebarFocused
         // Already showing in a view: a right swipe won't open a popup, so the icon fills in.
@@ -170,7 +166,7 @@ struct SidebarEntryRow: View {
         SmartEntryRow(entry: entry, isSelected: isSelected,
                       selectionIsEmphasized: popupSelected ? false : (isMovingHighlight ? movingEmphasized : nil),
                       isInView: isInView)
-            .accessibilityValue(isSlot ? "closed" : isInView ? "open in a view" : "")
+            .accessibilityValue(isInView ? "open in a view" : "")
             .background {
                 // Selection pill that moves with the row during a left swipe (and while Save /
                 // Discard buttons are revealed) so the highlight doesn't stay behind it.
@@ -185,11 +181,11 @@ struct SidebarEntryRow: View {
                     .allowsHitTesting(false)
             }
             .offset(x: offset)
-            .opacity(isSlot ? 0 : 1)
+            .opacity(isClosing ? 0 : 1)
             .background(alignment: .trailing) {
                 Image(systemName: "xmark")
                     .foregroundStyle(.secondary)
-                    .opacity(offset < 0 && !isSlot && !showDirtyActions ? progress : 0)
+                    .opacity(offset < 0 && !isClosing && !showDirtyActions ? progress : 0)
             }
             .background {
                 RoundedRectangle(cornerRadius: 8)
@@ -204,10 +200,10 @@ struct SidebarEntryRow: View {
             .animation(.easeInOut(duration: 0.14), value: popupSelected)
             .contentShape(Rectangle())
             .overlay {
-                EntryDragPointer(entry: entry, isSlot: isSlot, isInteractionDisabled: isRevealed,
+                EntryDragPointer(entry: entry, isInteractionDisabled: isRevealed || isClosing,
                                  open: { window.open(entry) },
                                  beginDrag: swipe.beginRowDrag, sidebar: swipe)
-                    .allowsHitTesting(!isSlot && !isRevealed)
+                    .allowsHitTesting(!isClosing && !isRevealed)
             }
             .overlay(alignment: .trailing) {
                 if showDirtyActions {
@@ -368,7 +364,6 @@ struct SwipeActionButton: View {
 /// otherwise starts tracking selection and can sweep through rows on the way out.
 struct EntryDragPointer: NSViewRepresentable {
     let entry: SmartEntry
-    var isSlot = false
     var isInteractionDisabled = false
     var open: () -> Void = {}
     var beginDrag: () -> Void = {}
@@ -401,7 +396,7 @@ struct EntryDragPointer: NSViewRepresentable {
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? {
-            guard row?.isSlot != true, row?.isInteractionDisabled != true else { return nil }
+            guard row?.isInteractionDisabled != true else { return nil }
             guard let event = NSApp.currentEvent, event.type == .leftMouseDown,
                   event.modifierFlags.intersection([.control, .shift, .command, .option]).isEmpty
             else { return nil }

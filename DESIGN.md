@@ -110,7 +110,7 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 - **Confirm before closing live work.** Closing from the sidebar asks first on anything running or unsaved (an unsaved file, a running terminal or build). An idle terminal closes without asking.
 - **Row appearance during a swipe.** The sidebar and popup transition share one layout for the icon, title, detail and badge. The native list owns selection and keyboard navigation. The active popup’s sidebar row fades quickly to the system’s gray selection color and stays gray regardless of keyboard focus. Expanding or minimizing restores the native focus-dependent highlight.
 - **One place at a time.** An entry is either a view in the main area or a popup, never both. Its sidebar row stays visible in the same position while the entry is open as a popup or a pane.
-- **Undo a sidebar close.** With no popup open, a right swipe immediately after closing a sidebar entry (pointer unmoved, or on blank sidebar area) undoes it. ⌘Z does the same. Until then the closed entry's row stays in place, so the undo swipe can't land on a neighbor.
+- **Undo a sidebar close.** Closing a sidebar entry collapses its row immediately. ⌘Z undoes the latest sidebar close (when no text view holds focus).
 - **Closed by swipe means "not now".** A view closed by a left swipe is not added to recently closed views. Closing a view any other way is.
 - **Equivalents.** Every gesture has a context-menu, keyboard and menu equivalent (Open, Open as Popup, Expand to View, Minimize to Sidebar, Close or Hide), per the design goals. Drag has a menu equivalent for "split to the left/right/top/bottom of the focused view".
 
@@ -266,7 +266,7 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 
 The design is simpler than both earlier drafts. One concept (the smart entry) covers everything in the sidebar, and one input box in the title bar handles both instant deterministic lookup and AFM3-interpreted intent (the intent preview) inside its popover sheet. That draws a clean line around the model: it never decides where anything opens, deterministic results never wait on it, and nothing it proposes runs without the user's confirmation.
 
-- **Closing from the sidebar.** Live work asks first, and a right swipe undoes it without risk of hitting a neighbor.
+- **Closing from the sidebar.** Live work asks first, closing collapses the row immediately, and ⌘Z undoes it.
 - **Remembered location by drag is learnable.** It replaces the old modifier-click open modes, which were invisible. Show the drop-zone preview while dragging, and show where a click will open on hover or in the context menu.
 - **Swipe right versus click.** Two ways to open (view and popup) are easy to explain. Make sure a mouse user gets the popup through the context menu or a modifier.
 - **One input, two layers.** Merging the intent preview into the unified input box's popover sheet removes the choice between two places to type. Deterministic matches appear immediately while AFM3 intent preview resolves in the same popover behind a confirmation.

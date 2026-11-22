@@ -71,12 +71,15 @@ final class SwipeController: ObservableObject {
         @Published var progress: Double = 0
         @Published var isLeftSwiping = false
         @Published var isRevealed = false
+        @Published var isClosing = false
 
-        func update(offset: Double, progress: Double, isLeftSwiping: Bool, isRevealed: Bool) {
+        func update(offset: Double, progress: Double, isLeftSwiping: Bool,
+                    isRevealed: Bool, isClosing: Bool) {
             if self.offset != offset { self.offset = offset }
             if self.progress != progress { self.progress = progress }
             if self.isLeftSwiping != isLeftSwiping { self.isLeftSwiping = isLeftSwiping }
             if self.isRevealed != isRevealed { self.isRevealed = isRevealed }
+            if self.isClosing != isClosing { self.isClosing = isClosing }
         }
     }
 
@@ -114,6 +117,10 @@ final class SwipeController: ObservableObject {
 
     private var rowStates: [SmartEntry.ID: RowState] = [:]
     private var activeRowIDs: Set<SmartEntry.ID> = []
+    /// Rows currently sliding off-screen during immediate swipe-close removal.
+    private var closingRowIDs: Set<SmartEntry.ID> = []
+    private var closingGenerations: [SmartEntry.ID: Int] = [:]
+    private static let slideOutOffset = -420.0
 
     private(set) var swipingID: SmartEntry.ID?
     /// Set throughout a left swipe (including spring-back and revealed actions) so the row's
@@ -158,25 +165,33 @@ final class SwipeController: ObservableObject {
         return state
     }
 
+    func clearClosingRow(_ id: SmartEntry.ID) {
+        closingGenerations.removeValue(forKey: id)
+        if closingRowIDs.remove(id) != nil {
+            syncRowStates()
+        }
+    }
+
     private func syncRowStates() {
-        var nextActive: Set<SmartEntry.ID> = []
+        var nextActive = closingRowIDs
         if let swipingID { nextActive.insert(swipingID) }
         if let leftSwipingID { nextActive.insert(leftSwipingID) }
         if let revealedCloseID { nextActive.insert(revealedCloseID) }
 
         for id in activeRowIDs.union(nextActive) {
+            let isClosing = closingRowIDs.contains(id)
             let isSwiping = swipingID == id
             let isRevealed = revealedCloseID == id
-            let isLeft = leftSwipingID == id || isRevealed
-            let rowOffset = isSwiping ? offset : 0
-            let rowProgress = isSwiping ? progress : 0
+            let isLeft = !isClosing && (leftSwipingID == id || isRevealed)
+            let rowOffset = isClosing ? Self.slideOutOffset : (isSwiping ? offset : 0)
+            let rowProgress = (!isClosing && isSwiping) ? progress : 0
             if let state = rowStates[id] {
                 state.update(offset: rowOffset, progress: rowProgress,
-                             isLeftSwiping: isLeft, isRevealed: isRevealed)
+                             isLeftSwiping: isLeft, isRevealed: isRevealed, isClosing: isClosing)
             } else if nextActive.contains(id) {
                 let state = RowState()
                 state.update(offset: rowOffset, progress: rowProgress,
-                             isLeftSwiping: isLeft, isRevealed: isRevealed)
+                             isLeftSwiping: isLeft, isRevealed: isRevealed, isClosing: isClosing)
                 rowStates[id] = state
             }
         }
@@ -197,9 +212,7 @@ final class SwipeController: ObservableObject {
         guard let content = window?.contentView else { return [:] }
         var frames: [SmartEntry.ID: CGRect] = [:]
         for row in sidebarRows.allObjects where row.window === window && !row.visibleRect.isEmpty {
-            // A just-closed row keeps an empty slot so an immediate right swipe hits blank
-            // sidebar area (undo) rather than a neighbor or the closed row itself.
-            guard row.row?.isSlot != true, let id = row.row?.entry.id else { continue }
+            guard row.row?.isInteractionDisabled != true || revealedCloseID == row.row?.entry.id, let id = row.row?.entry.id else { continue }
             var frame = row.convert(row.bounds, to: content)
             if !content.isFlipped { frame.origin.y = content.bounds.height - frame.maxY }
             frames[id] = frame
@@ -216,16 +229,11 @@ final class SwipeController: ObservableObject {
     /// True when closing this entry requires saving or discarding first: a left swipe reveals
     /// inline Save and Discard buttons instead of closing immediately.
     var needsCloseConfirmation: (SmartEntry.ID) -> Bool = { _ in false }
-    /// A committed left swipe on a clean sidebar row: closes straight away and holds its slot.
+    /// A committed left swipe on a clean sidebar row: closes and collapses immediately.
     var closeEntry: (SmartEntry) -> Bool = { _ in false }
     /// Inline Save / Discard actions for a dirty sidebar entry.
     var saveAndCloseEntry: (SmartEntry) -> Bool = { _ in false }
     var discardAndCloseEntry: (SmartEntry) -> Void = { _ in }
-    /// A sidebar close can still be undone with a right swipe on its empty slot or blank sidebar area.
-    var canUndoClose: () -> Bool = { false }
-    var undoClose: () -> Void = {}
-    /// Any other gesture ends the right-swipe undo window.
-    var releaseCloseSlot: () -> Void = {}
     /// Refreshes whether the sidebar outline owns keyboard focus (e.g. once rows mount or a swipe begins).
     var refreshSidebarFocus: () -> Void = {}
 
@@ -556,14 +564,13 @@ final class SwipeController: ObservableObject {
             if SwipeDebug.enabled { SwipeDebug.log("began popup=\(popup.map { "\($0.entry.id) f=\($0.fraction) tracking=\($0.isTracking)" } ?? "nil")") }
             if let popup, !popup.isPresented { return false }
             let point = windowPoint(event.locationInWindow, in: window)
-            let canUndo = canUndoClose()
             // Left of the main area and below the title bar: the sidebar (empty when collapsed).
             let inSidebar = point.x < mainAreaFrame.minX && point.y >= mainAreaFrame.minY
             let nextTarget = CardSwipeTarget.at(point,
                                                 popup: popup.map(targetFrame(for:)), panes: paneFrames,
                                                 row: rowID(at: event.locationInWindow, in: window),
                                                 headerHeight: PopupMetrics.headerHeight,
-                                                canUndoClose: canUndo, inSidebar: inSidebar,
+                                                inSidebar: inSidebar,
                                                 revealedClose: revealedCloseID)
             if revealedCloseID != nil {
                 if case .revealedClose = nextTarget {
@@ -576,7 +583,6 @@ final class SwipeController: ObservableObject {
                 resetTracking()
             }
             target = nextTarget
-            if canUndo, target != .undoClose { releaseCloseSlot() }
             guard target != nil else { return false }
             gestureOrigin = point
             tracker = SwipeTracker()
@@ -598,7 +604,6 @@ final class SwipeController: ObservableObject {
                 heldEvents.append(event)
                 return true
             case .vertical:
-                if target == .undoClose { releaseCloseSlot() }
                 if case .revealedClose = target { cancelRevealedClose() }
                 heldEvents.append(event)
                 releaseHeldEvents()
@@ -609,11 +614,6 @@ final class SwipeController: ObservableObject {
                 switch target {
                 case .popup:
                     trackPopup(current)
-                case .undoClose:
-                    if current.isPastCommit != wasPastCommit {
-                        wasPastCommit = current.isPastCommit
-                        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-                    }
                 case let .revealedClose(id):
                     trackRevealedClose(current, id: id)
                 case let .paneTitle(id):
@@ -664,12 +664,6 @@ final class SwipeController: ObservableObject {
                     }
                 case let .sidebar(id, _):
                     finish(outcome, id: id, rate: current.transformRate(speed: speed))
-                case .undoClose:
-                    switch outcome {
-                    case .openPopup: undoClose()
-                    case .close: releaseCloseSlot()
-                    case .cancel: break
-                    }
                 }
                 return true
             }
@@ -828,8 +822,8 @@ final class SwipeController: ObservableObject {
     /// `rate`: the transform's speed when the fingers lifted, in fractions per second.
     private func finish(_ outcome: SwipeTracker.Outcome, id: SmartEntry.ID, rate: Double = 0) {
         wasPastCommit = false
-        // A committed left swipe closes a clean entry (its row slides out and holds its slot),
-        // or latches open inline Save / Discard buttons on an edited file.
+        // A committed left swipe closes a clean entry immediately (gliding left as its row
+        // collapses), or latches open inline Save / Discard buttons on an edited file.
         if outcome == .close, popup?.isTracking != true, let entry = entryLookup(id) {
             if needsCloseConfirmation(id) {
                 openRevealedClose(id)
@@ -839,11 +833,18 @@ final class SwipeController: ObservableObject {
             withAnimation(Motion.layout) {
                 closed = closeEntry(entry)
                 if closed {
+                    let generation = (closingGenerations[id] ?? 0) + 1
+                    closingGenerations[id] = generation
+                    closingRowIDs.insert(id)
                     offset = 0
                     progress = 0
                     swipingID = nil
                     leftSwipingID = nil
                     syncRowStates()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Motion.layoutDuration + 0.05) { [weak self] in
+                        guard let self, self.closingGenerations[id] == generation else { return }
+                        self.clearClosingRow(id)
+                    }
                 }
             }
             if closed { return }

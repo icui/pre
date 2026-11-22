@@ -172,16 +172,12 @@ public struct SwipeTracker: Sendable, Equatable {
 /// Resolve once at touch-down so crossing a card edge cannot change the gesture.
 public enum CardSwipeTarget: Equatable, Sendable {
     case popup, paneTitle(String), sidebar(String, hasPane: Bool)
-    /// A right swipe here undoes the latest sidebar close.
-    case undoClose
     /// A row currently showing trailing Save / Discard swipe actions (swipe right cancels).
     case revealedClose(String)
 
-    /// `canUndoClose`: a sidebar close still holds its row's slot. Then a swipe that starts
-    /// on blank sidebar area (`inSidebar` with no `row`; the empty slot counts) undoes it.
     public static func at(_ point: CGPoint, popup: CGRect?, panes: [String: CGRect],
                           row: String?, headerHeight: CGFloat,
-                          canUndoClose: Bool = false, inSidebar: Bool = false,
+                          inSidebar: Bool = false,
                           revealedClose: String? = nil) -> Self? {
         if let popup {
             return !popup.contains(point) || point.y < popup.minY + headerHeight ? .popup : nil
@@ -189,7 +185,6 @@ public enum CardSwipeTarget: Equatable, Sendable {
         if let revealedClose, inSidebar, row == revealedClose || row == nil {
             return .revealedClose(revealedClose)
         }
-        if canUndoClose, inSidebar, row == nil { return .undoClose }
         if let pane = panes.first(where: { $0.value.contains(point) && point.y < $0.value.minY + headerHeight }) {
             return .paneTitle(pane.key)
         }

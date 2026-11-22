@@ -33,9 +33,6 @@ final class WorkspaceWindowModel: ObservableObject {
     var sourceName = SidebarSource.workspace
     /// A reference folder removed by a sidebar close, so undo can put it back in its place.
     var removedReference: (url: URL, index: Int)?
-    /// Ends the right-swipe undo window when the pointer moves or another action runs (see `SidebarCloseUI`).
-    nonisolated(unsafe) var slotMonitor: Any?
-    var slotPointer: NSPoint?
     /// Where a drag hovers: the view and the zone of it that a drop would use.
     @Published var dropTarget: (view: MainAreaLayout.ViewID?, zone: DropZone)?
     /// Off while the sidebar shows a prototype fixture, so fixtures never overwrite saved layouts.
@@ -65,10 +62,8 @@ final class WorkspaceWindowModel: ObservableObject {
     var presentPopup: (SmartEntry) -> Void = { _ in }
     /// Checks whether a responder view belongs to this window's sidebar outline.
     var isSidebarResponder: (NSView) -> Bool = { _ in false }
-
-    deinit {
-        if let slotMonitor { NSEvent.removeMonitor(slotMonitor) }
-    }
+    /// Resets any in-flight slide-out state on a row restored by ⌘Z undo.
+    var clearClosingRow: (SmartEntry.ID) -> Void = { _ in }
 
     /// Escape anywhere in the sidebar or main area: revealed swipe-close actions cancel first,
     /// then an open popup closes; otherwise the keys go back to the window, so nothing holds them.
@@ -134,7 +129,6 @@ final class WorkspaceWindowModel: ObservableObject {
     /// layout follows the selection.
     func openFile(_ url: URL, relativeTo folder: URL?) {
         let entry = SmartEntry.file(url, relativeTo: folder)
-        endSwipeUndo()
         sidebarClose.unhide(entry.id)
         recentFiles.record(entry)
         selection = entry.id
@@ -154,7 +148,6 @@ final class WorkspaceWindowModel: ObservableObject {
     /// The selection already follows the focus, so a focus-driven change does nothing here.
     func selectionChanged(to entry: SmartEntry) {
         guard entry.id != area.focusedEntry else { return }
-        endSwipeUndo()
         area.open(entry)
         syncSelection()
     }
@@ -162,7 +155,6 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Clicking in a view focuses it; the sidebar selection follows.
     func focusView(_ view: MainAreaLayout.ViewID) {
         guard area.layout.focusedView != view else { return }
-        endSwipeUndo()
         area.focus(view)
         syncSelection()
     }
@@ -170,7 +162,6 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Open, Open to the Right/Left/Above/Below: splits the focused view on that side (a
     /// drop on its edge, by menu), or only focuses an entry that is already in a view there.
     func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil) {
-        endSwipeUndo()
         // Opening a hidden entry (the Go menu) shows it again.
         if sidebarClose.hidden.contains(entry.id) { sidebarClose.unhide(entry.id) }
         if let popup = area.popup, popup.entry != entry.id { area.closePopup() }
@@ -186,7 +177,6 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func drop(entryID: SmartEntry.ID, on view: MainAreaLayout.ViewID?, zone: DropZone) {
         guard let entry = entry(id: entryID) else { return }
-        endSwipeUndo()
         if let view {
             area.open(entry, at: zone.location(in: view))
         } else {
@@ -198,7 +188,6 @@ final class WorkspaceWindowModel: ObservableObject {
     /// A popup opened: the entry leaves its view, if it has one (one place at a time). The
     /// sidebar selection stays on it, as the row becomes the popup.
     func popupOpened(_ entry: SmartEntry) {
-        endSwipeUndo()
         area.openPopup(entry)
     }
 
@@ -216,7 +205,6 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func closeView(_ view: MainAreaLayout.ViewID? = nil) {
         guard let view = view ?? area.layout.focusedView else { return }
-        endSwipeUndo()
         area.close(view)
         syncSelection()
     }
@@ -295,7 +283,6 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Adds a reference folder and shows it; an existing folder is just shown.
     @discardableResult
     func addReference(_ url: URL) -> WindowFolders.AddResult {
-        endSwipeUndo()
         let result = folders.addReference(url)
         if result != .noMainFolder { sidebarClose.unhide(SmartEntry.folderID(url)) }
         if result == .added { saveReferences() }
@@ -320,7 +307,6 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Go › Home: pinned without a folder, otherwise shown as an ordinary entry.
     func showHome() {
-        endSwipeUndo()
         if folders.main != nil { folders.isHomeShown = true }
         sidebarClose.unhide(SmartEntry.homeID)
         open(.home(pinned: folders.main == nil))
@@ -393,8 +379,6 @@ private struct SidebarColumn: View {
             return model.selection
         } set: { value in
             guard model.area.popup == nil else { return }
-            // The empty slot of a just-closed row can't be selected.
-            if let value, value == list.slotID { return }
             // Ignore the List echoing nil back while a left swipe temporarily hides the native pill.
             if value == nil, let swiping = swipeSelection.leftSwipingID, model.selection == swiping { return }
             if swipe.revealedCloseID != nil { swipe.cancelRevealedClose() }
@@ -508,7 +492,6 @@ struct WorkspaceWindow: View {
             model.refreshKeyResponder()
         }
         .onDisappear {
-            model.stopWatchingPointer()
             WorkspaceRegistry.shared.windowClosed(model)
         }
     }
@@ -540,9 +523,7 @@ struct WorkspaceWindow: View {
         swipe.closeEntry = { [weak model] in model?.closeFromSidebar($0, bySwipe: true) ?? false }
         swipe.saveAndCloseEntry = { [weak model] in model?.saveAndCloseFromSidebar($0) ?? false }
         swipe.discardAndCloseEntry = { [weak model] in model?.discardAndCloseFromSidebar($0) }
-        swipe.canUndoClose = { [weak model] in model?.sidebarClose.canSwipeUndo ?? false }
-        swipe.undoClose = { [weak model] in model?.undoSidebarClose() }
-        swipe.releaseCloseSlot = { [weak model] in model?.endSwipeUndo() }
+        model.clearClosingRow = { [weak swipe] in swipe?.clearClosingRow($0) }
         model.dismissRevealedClose = { [weak swipe] in swipe?.cancelRevealedClose() ?? false }
         model.dismissPopupForEscape = { [weak swipe] in
             guard let swipe, let popup = swipe.popup, !popup.isDismissing else { return false }
