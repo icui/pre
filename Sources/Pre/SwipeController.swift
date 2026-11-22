@@ -60,7 +60,9 @@ final class SwipeController: ObservableObject {
         guard let content = window?.contentView else { return [:] }
         var frames: [SmartEntry.ID: CGRect] = [:]
         for row in sidebarRows.allObjects where row.window === window && !row.visibleRect.isEmpty {
-            guard let id = row.row?.entry.id else { continue }
+            // A just-closed row keeps an empty slot so an immediate right swipe hits blank
+            // sidebar area (undo) rather than a neighbor or the closed row itself.
+            guard row.row?.isSlot != true, let id = row.row?.entry.id else { continue }
             var frame = row.convert(row.bounds, to: content)
             if !content.isFlipped { frame.origin.y = content.bounds.height - frame.maxY }
             frames[id] = frame
@@ -75,6 +77,14 @@ final class SwipeController: ObservableObject {
     var popupOpened: (SmartEntry) -> Void = { _ in }
     var popupDismissed: (_ cancelled: Bool) -> Void = { _ in }
     var popupExpanded: () -> Void = {}
+    /// A committed left swipe on a sidebar row: true when the entry closed straight away
+    /// (its row then slides out and holds its slot), false when it asks first or can't close.
+    var closeEntry: (SmartEntry) -> Bool = { _ in false }
+    /// A sidebar close can still be undone with a right swipe on its empty slot or blank sidebar area.
+    var canUndoClose: () -> Bool = { false }
+    var undoClose: () -> Void = {}
+    /// Any other gesture ends the right-swipe undo window.
+    var releaseCloseSlot: () -> Void = {}
 
     weak var window: NSWindow? {
         didSet {
@@ -275,10 +285,15 @@ final class SwipeController: ObservableObject {
             if SwipeDebug.enabled { SwipeDebug.log("began popup=\(popup.map { "\($0.entry.id) f=\($0.fraction) tracking=\($0.isTracking)" } ?? "nil")") }
             if let popup, !popup.isPresented { return false }
             let point = windowPoint(event.locationInWindow, in: window)
+            let canUndo = canUndoClose()
+            // Left of the main area and below the title bar: the sidebar (empty when collapsed).
+            let inSidebar = point.x < mainAreaFrame.minX && point.y >= mainAreaFrame.minY
             target = CardSwipeTarget.at(point,
                                         popup: popup.map(targetFrame(for:)), panes: paneFrames,
                                         row: rowID(at: event.locationInWindow, in: window),
-                                        headerHeight: PopupMetrics.headerHeight)
+                                        headerHeight: PopupMetrics.headerHeight,
+                                        canUndoClose: canUndo, inSidebar: inSidebar)
+            if canUndo, target != .undoClose { releaseCloseSlot() }
             guard target != nil else { return false }
             gestureOrigin = point
             tracker = SwipeTracker()
@@ -300,6 +315,7 @@ final class SwipeController: ObservableObject {
                 heldEvents.append(event)
                 return true
             case .vertical:
+                if target == .undoClose { releaseCloseSlot() }
                 heldEvents.append(event)
                 releaseHeldEvents()
                 resetTracking()
@@ -309,6 +325,11 @@ final class SwipeController: ObservableObject {
                 switch target {
                 case .popup:
                     trackPopup(current)
+                case .undoClose:
+                    if current.isPastCommit != wasPastCommit {
+                        wasPastCommit = current.isPastCommit
+                        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+                    }
                 case let .paneTitle(id):
                     trackPaneTitle(current, id: id)
                 case let .sidebar(id, hasPane):
@@ -344,8 +365,14 @@ final class SwipeController: ObservableObject {
                         if outcome == .close { reopenPopup(paneRate: min(current.closingRate(speed: speed), 0)) }
                         else { cancelPaneSwipe() }
                     }
-                case .sidebar:
-                    finish(outcome, rate: current.transformRate(speed: speed))
+                case let .sidebar(id, _):
+                    finish(outcome, id: id, rate: current.transformRate(speed: speed))
+                case .undoClose:
+                    switch outcome {
+                    case .openPopup: undoClose()
+                    case .close: releaseCloseSlot()
+                    case .cancel: break
+                    }
                 }
                 return true
             }
@@ -465,15 +492,30 @@ final class SwipeController: ObservableObject {
         offset = min(tracker.displayOffset, 0)
         progress = offset < 0 ? tracker.commitProgress : 0
         // A tick when crossing the commit point, like the click into a Force Touch preview.
-        if canOpen && tracker.isPastCommit != wasPastCommit {
-            wasPastCommit = tracker.isPastCommit
+        let pastCommit = (canOpen && tracker.isPastCommit) || tracker.isPastCloseCommit
+        if pastCommit != wasPastCommit {
+            wasPastCommit = pastCommit
             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         }
     }
 
     /// `rate`: the transform's speed when the fingers lifted, in fractions per second.
-    private func finish(_ outcome: SwipeTracker.Outcome, rate: Double = 0) {
+    private func finish(_ outcome: SwipeTracker.Outcome, id: SmartEntry.ID, rate: Double = 0) {
         wasPastCommit = false
+        // A committed left swipe closes the entry: its row keeps sliding out and stays out
+        // as an empty slot (the model's `SidebarClose`), so stop following the fingers.
+        if outcome == .close, popup?.isTracking != true, let entry = entryLookup(id) {
+            var closed = false
+            withAnimation(Motion.layout) {
+                closed = closeEntry(entry)
+                if closed {
+                    offset = 0
+                    progress = 0
+                    swipingID = nil
+                }
+            }
+            if closed { return }
+        }
         if popup?.isTracking == true {
             if outcome == .openPopup {
                 popup?.isTracking = false
@@ -482,7 +524,7 @@ final class SwipeController: ObservableObject {
                 dismissPopup(rate: min(rate, 0), cancelled: true)
             }
         }
-        // Closing (left swipe) comes with step 2; for now it springs back like a cancel.
+        // Anything else, or a close that asks first, springs back.
         withAnimation(Motion.spring) {
             offset = 0
             progress = 0

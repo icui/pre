@@ -213,6 +213,25 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     /// Closes a view. Its entry keeps its memory, so it reopens at the fallback.
     public mutating func close(_ view: MainAreaLayout.ViewID) { layout.close(view) }
 
+    /// Takes an entry out of the main area wherever it shows, as a view or the popup (a
+    /// sidebar close). Its memory is kept, so reopening it brings it back where it was.
+    public mutating func remove(_ entry: String) {
+        if popup?.entry == entry { popup = nil }
+        layout.close(entry: entry)
+    }
+
+    /// Puts back the state from before a `remove`, given the state right after it: exactly
+    /// (view IDs, popup) if the split tree hasn't changed since, otherwise the entry reopens
+    /// at its remembered location if it was showing.
+    public mutating func restore(_ entry: SmartEntry, before: MainAreaState, after: MainAreaState) {
+        if layout.root == after.layout.root, popup == nil {
+            self = before
+            return
+        }
+        let wasShown = before.layout.view(containing: entry.id) != nil || before.popup?.entry == entry.id
+        if wasShown { open(entry) }
+    }
+
     /// Drops every entry for which `isValid` is false from the layout (collapsing its split)
     /// and from the memory, and forgets fallbacks that name them.
     public mutating func prune(keeping isValid: (String) -> Bool) {
@@ -243,10 +262,13 @@ public enum MainAreaStore {
         public var state: MainAreaState
         /// Absolute paths of recently opened files, newest first.
         public var recentFiles: [String]
+        /// Entries hidden from the sidebar with a left swipe or Hide. Absent in older files.
+        public var hidden: [String]?
 
-        public init(state: MainAreaState, recentFiles: [String]) {
+        public init(state: MainAreaState, recentFiles: [String], hidden: [String] = []) {
             self.state = state
             self.recentFiles = recentFiles
+            self.hidden = hidden.isEmpty ? nil : hidden.sorted()
         }
     }
 
@@ -266,13 +288,15 @@ public enum MainAreaStore {
               file.version <= currentVersion else { return nil }
         file.state.prune { exists($0, fileManager: fileManager) }
         file.recentFiles.removeAll { !fileManager.fileExists(atPath: $0) }
+        file.hidden?.removeAll { !exists($0, fileManager: fileManager) }
+        if file.hidden?.isEmpty == true { file.hidden = nil }
         return file
     }
 
     /// Writes nothing, and creates no `.pre/`, for an empty state that was never saved.
     public static func save(_ file: File, main: URL, keepOutOfGit: Bool = true) throws {
         let url = fileURL(main: main)
-        if file.state.layout.isEmpty, file.recentFiles.isEmpty, !FileManager.default.fileExists(atPath: url.path) { return }
+        if file.state.layout.isEmpty, file.recentFiles.isEmpty, file.hidden == nil, !FileManager.default.fileExists(atPath: url.path) { return }
         try PreFolder.prepare(main: main, keepOutOfGit: keepOutOfGit)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]

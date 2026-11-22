@@ -26,7 +26,16 @@ final class WorkspaceWindowModel: ObservableObject {
     /// The split layout and where each entry was last shown, saved in `.pre/main-area.json`.
     @Published var area = MainAreaState() { didSet { if area != oldValue { saveArea() } } }
     var layout: MainAreaLayout { area.layout }
-    @Published private(set) var recentFiles = RecentFiles()
+    @Published var recentFiles = RecentFiles()
+    /// Entries closed or hidden from the sidebar, and the latest close for undo.
+    @Published var sidebarClose = SidebarClose() { didSet { if sidebarClose.hidden != oldValue.hidden { saveArea() } } }
+    /// The sidebar source (`SidebarSource`) the window shows, set with its entries.
+    var sourceName = SidebarSource.workspace
+    /// A reference folder removed by a sidebar close, so undo can put it back in its place.
+    var removedReference: (url: URL, index: Int)?
+    /// Ends the right-swipe undo window when the pointer moves or another action runs (see `SidebarCloseUI`).
+    nonisolated(unsafe) var slotMonitor: Any?
+    var slotPointer: NSPoint?
     /// Where a drag hovers: the view and the zone of it that a drop would use.
     @Published var dropTarget: (view: MainAreaLayout.ViewID?, zone: DropZone)?
     /// Off while the sidebar shows a prototype fixture, so fixtures never overwrite saved layouts.
@@ -49,6 +58,12 @@ final class WorkspaceWindowModel: ObservableObject {
     private var responderObservation: NSKeyValueObservation?
     /// Closes the popup if one is up (with its shrink animation); false when there is none.
     var dismissPopupForEscape: () -> Bool = { false }
+    /// Opens an entry as the popup with its transform (the swipe controller's).
+    var presentPopup: (SmartEntry) -> Void = { _ in }
+
+    deinit {
+        if let slotMonitor { NSEvent.removeMonitor(slotMonitor) }
+    }
 
     /// Escape anywhere in the sidebar or main area: an open popup closes first (it is a
     /// transient layer); otherwise the keys go back to the window, so nothing holds them.
@@ -99,6 +114,8 @@ final class WorkspaceWindowModel: ObservableObject {
     /// layout follows the selection.
     func openFile(_ url: URL, relativeTo folder: URL?) {
         let entry = SmartEntry.file(url, relativeTo: folder)
+        endSwipeUndo()
+        sidebarClose.unhide(entry.id)
         recentFiles.record(entry)
         selection = entry.id
         saveArea()
@@ -117,6 +134,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// The selection already follows the focus, so a focus-driven change does nothing here.
     func selectionChanged(to entry: SmartEntry) {
         guard entry.id != area.focusedEntry else { return }
+        endSwipeUndo()
         area.open(entry)
         syncSelection()
     }
@@ -124,6 +142,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Clicking in a view focuses it; the sidebar selection follows.
     func focusView(_ view: MainAreaLayout.ViewID) {
         guard area.layout.focusedView != view else { return }
+        endSwipeUndo()
         area.focus(view)
         syncSelection()
     }
@@ -131,6 +150,9 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Open, Open to the Right/Left/Above/Below: splits the focused view on that side (a
     /// drop on its edge, by menu), or only focuses an entry that is already in a view there.
     func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil) {
+        endSwipeUndo()
+        // Opening a hidden entry (the Go menu) shows it again.
+        if sidebarClose.hidden.contains(entry.id) { sidebarClose.unhide(entry.id) }
         if let popup = area.popup, popup.entry != entry.id { area.closePopup() }
         if let edge, let focused = area.layout.focusedView {
             area.open(entry, at: .split(focused, edge))
@@ -144,6 +166,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func drop(entryID: SmartEntry.ID, on view: MainAreaLayout.ViewID?, zone: DropZone) {
         guard let entry = entry(id: entryID) else { return }
+        endSwipeUndo()
         if let view {
             area.open(entry, at: zone.location(in: view))
         } else {
@@ -155,6 +178,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// A popup opened: the entry leaves its view, if it has one (one place at a time). The
     /// sidebar selection stays on it, as the row becomes the popup.
     func popupOpened(_ entry: SmartEntry) {
+        endSwipeUndo()
         area.openPopup(entry)
     }
 
@@ -172,6 +196,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func closeView(_ view: MainAreaLayout.ViewID? = nil) {
         guard let view = view ?? area.layout.focusedView else { return }
+        endSwipeUndo()
         area.close(view)
         syncSelection()
     }
@@ -204,7 +229,9 @@ final class WorkspaceWindowModel: ObservableObject {
         try? PreFolder.applyGitSetting(main: main, keepOutOfGit: Self.keepsDotPreOutOfGit)
         window?.representedURL = main
         restoreArea(main: main)
-        selection = area.focusedEntry ?? SmartEntry.folderID(main)
+        let mainID = SmartEntry.folderID(main)
+        let defaultSelection = sidebarClose.hidden.contains(mainID) ? nil : mainID
+        selection = area.focusedEntry ?? defaultSelection
     }
 
     private func restoreArea(main: URL) {
@@ -230,13 +257,15 @@ final class WorkspaceWindowModel: ObservableObject {
         }
         recentFiles = recents
         if state.layout.leaves.contains(where: { $0.entry == SmartEntry.homeID }) { folders.isHomeShown = true }
+        sidebarClose = SidebarClose(hidden: Set(file.hidden ?? []))
         area = state
     }
 
     private func saveArea() {
         guard persistsArea, let main = folders.main else { return }
         do {
-            try MainAreaStore.save(.init(state: area, recentFiles: recentFiles.entries.compactMap { $0.url?.path }),
+            try MainAreaStore.save(.init(state: area, recentFiles: recentFiles.entries.compactMap { $0.url?.path },
+                                         hidden: Array(sidebarClose.hidden)),
                                    main: main, keepOutOfGit: Self.keepsDotPreOutOfGit)
         } catch {
             NSLog("Pre: couldn't save the main area: \(error)")
@@ -246,22 +275,34 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Adds a reference folder and shows it; an existing folder is just shown.
     @discardableResult
     func addReference(_ url: URL) -> WindowFolders.AddResult {
+        endSwipeUndo()
         let result = folders.addReference(url)
+        if result != .noMainFolder { sidebarClose.unhide(SmartEntry.folderID(url)) }
         if result == .added { saveReferences() }
         if result != .noMainFolder { selection = SmartEntry.folderID(url) }
         return result
     }
 
-    func removeReference(_ url: URL) {
-        if selection == SmartEntry.folderID(url) { selection = folders.main.map(SmartEntry.folderID) }
+    /// Takes a reference out of the window (a sidebar close) and returns where it was, so an
+    /// undo can put it back. Its explorer is kept, for the same reason.
+    func removeReference(_ url: URL) -> Int? {
+        let url = FileNode.canonical(url)
+        guard let index = folders.references.firstIndex(of: url) else { return nil }
         folders.removeReference(url)
-        explorers[FileNode.canonical(url)] = nil
+        saveReferences()
+        return index
+    }
+
+    func restoreReference(_ url: URL, at index: Int) {
+        folders.insertReference(url, at: index)
         saveReferences()
     }
 
     /// Go › Home: pinned without a folder, otherwise shown as an ordinary entry.
     func showHome() {
+        endSwipeUndo()
         if folders.main != nil { folders.isHomeShown = true }
+        sidebarClose.unhide(SmartEntry.homeID)
         open(.home(pinned: folders.main == nil))
     }
 
@@ -317,10 +358,7 @@ struct WorkspaceWindow: View {
     @StateObject private var model = WorkspaceWindowModel()
     @StateObject private var swipe = SwipeController()
 
-    private var list: SidebarList {
-        SidebarList(entries: SidebarSource.entries(for: sourceName, folders: model.folders,
-                              recentFiles: model.recentFiles.entries, unsaved: model.unsavedEntries))
-    }
+    private var list: SidebarList { model.sidebarList(source: sourceName) }
 
     // Keep the native selection only when the popup came from the already-selected row
     // (so accent blue crossfades smoothly into gray). An unselected row stays unselected in
@@ -334,6 +372,8 @@ struct WorkspaceWindow: View {
             return model.selection
         } set: { value in
             guard model.area.popup == nil else { return }
+            // The empty slot of a just-closed row can't be selected.
+            if let value, value == list.slotID { return }
             model.selection = value
         }
     }
@@ -381,6 +421,7 @@ struct WorkspaceWindow: View {
         }
         .onChange(of: sourceName) {
             model.persistsArea = sourceName == SidebarSource.workspace
+            model.resetSidebarCloseForSourceChange()
             model.area = MainAreaState()
             model.selection = nil
             refreshEntries()
@@ -417,7 +458,10 @@ struct WorkspaceWindow: View {
             WorkspaceRegistry.shared.window(model, holds: model.mainFolder)
             refreshEntries()
         }
-        .onDisappear { WorkspaceRegistry.shared.windowClosed(model) }
+        .onDisappear {
+            model.stopWatchingPointer()
+            WorkspaceRegistry.shared.windowClosed(model)
+        }
     }
 
     private func popupEntryChanged() {
@@ -430,13 +474,21 @@ struct WorkspaceWindow: View {
     }
 
     private func refreshEntries() {
-        let list = list
         model.fixture = SidebarFixture(rawValue: sourceName)
-        model.persistentEntries = list.persistent
+        model.sourceName = sourceName
+        // Keep hidden persistent entries in the Go menu, but never a removed reference folder's empty slot.
+        model.persistentEntries = SidebarSource.entries(for: sourceName, folders: model.folders,
+                                                        recentFiles: model.recentFiles.entries,
+                                                        unsaved: model.unsavedEntries).filter(\.isPersistent)
         swipe.entryLookup = { [weak model] in model?.entry(id: $0) }
         swipe.popupOpened = { [weak model] in model?.popupOpened($0) }
         swipe.popupDismissed = { [weak model] in model?.popupDismissed(cancelled: $0) }
         swipe.popupExpanded = { [weak model] in model?.expandPopup() }
+        model.presentPopup = { [weak swipe] in swipe?.presentPopup($0) }
+        swipe.closeEntry = { [weak model] in model?.closeFromSidebar($0, bySwipe: true) ?? false }
+        swipe.canUndoClose = { [weak model] in model?.sidebarClose.canSwipeUndo ?? false }
+        swipe.undoClose = { [weak model] in model?.undoSidebarClose() }
+        swipe.releaseCloseSlot = { [weak model] in model?.endSwipeUndo() }
         model.dismissPopupForEscape = { [weak swipe] in
             guard let swipe, let popup = swipe.popup, !popup.isDismissing else { return false }
             swipe.dismissPopup()

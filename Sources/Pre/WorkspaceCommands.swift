@@ -155,7 +155,7 @@ struct UndoCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .undoRedo) {
-            Button("Undo") { perform(undo: true) }
+            Button(window?.sidebarUndoTitle ?? "Undo") { perform(undo: true) }
                 .keyboardShortcut("z")
             Button("Redo") { perform(undo: false) }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
@@ -163,6 +163,10 @@ struct UndoCommands: Commands {
     }
 
     private func perform(undo: Bool) {
+        if undo, let window, NSApp.keyWindow === window.window, window.undoesSidebarClose {
+            window.undoSidebarClose()
+            return
+        }
         guard let window, NSApp.keyWindow === window.window, let buffer = window.unfocusedUndoBuffer else {
             NSApp.sendAction(undo ? Selector(("undo:")) : Selector(("redo:")), to: nil, from: nil)
             return

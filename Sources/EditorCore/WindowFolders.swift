@@ -36,6 +36,13 @@ public struct WindowFolders: Equatable, Sendable {
         return .added
     }
 
+    /// Adds a reference at `index` in the list (an undone removal).
+    public mutating func insertReference(_ url: URL, at index: Int) {
+        guard addReference(url) == .added else { return }
+        let url = references.removeLast()
+        references.insert(url, at: min(max(index, 0), references.count))
+    }
+
     public mutating func removeReference(_ url: URL) {
         let url = FileNode.canonical(url)
         references.removeAll { $0 == url }

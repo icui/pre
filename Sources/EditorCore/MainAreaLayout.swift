@@ -210,4 +210,13 @@ public struct RecentFiles: Equatable, Sendable {
     public mutating func remove(_ id: SmartEntry.ID) {
         entries.removeAll { $0.id == id }
     }
+
+    public func index(of id: SmartEntry.ID) -> Int? { entries.firstIndex { $0.id == id } }
+
+    /// Puts an entry back at `index` (an undone close), without making it the most recent.
+    public mutating func insert(_ entry: SmartEntry, at index: Int) {
+        entries.removeAll { $0.id == entry.id }
+        entries.insert(entry, at: min(max(index, 0), entries.count))
+        if entries.count > limit { entries.removeLast(entries.count - limit) }
+    }
 }

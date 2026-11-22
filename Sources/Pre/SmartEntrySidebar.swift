@@ -15,30 +15,42 @@ struct SmartEntrySidebar: View {
 
     private var separator: SidebarSeparator { SidebarSeparator(rawValue: separatorName) ?? .gapLine }
 
+    private struct EdgeMetric: Equatable {
+        let y: CGFloat
+        let isEdge: Bool
+    }
+
     var body: some View {
+        let selectedID = window.area.popup?.entry ?? window.selection
         List(selection: $selection) {
             switch separator {
             case .gap, .gapLine:
                 // Two sections: the system's section spacing separates them. Rows keep one
                 // height; `.gapLine` draws its line in the gap from an overlay, since the list
                 // clips anything drawn inside its rows.
-                Section {
-                    ForEach(list.visiblePersistent) { entry in
-                        SidebarEntryRow(entry: entry)
-                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { y in
-                                if entry.id == list.visiblePersistent.last?.id { lineGeometry.line.upper = y }
-                            }
-                            .onDisappear {
-                                if entry.id == list.visiblePersistent.last?.id { lineGeometry.line.upper = nil }
-                            }
+                if !list.visiblePersistent.isEmpty {
+                    Section {
+                        ForEach(list.visiblePersistent) { entry in
+                            SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id)
+                                .onGeometryChange(for: EdgeMetric.self) {
+                                    EdgeMetric(y: $0.frame(in: .global).maxY, isEdge: entry.id == list.visiblePersistent.last?.id)
+                                } action: { metric in
+                                    if metric.isEdge { lineGeometry.line.upper = metric.y }
+                                }
+                                .onDisappear {
+                                    if entry.id == list.visiblePersistent.last?.id { lineGeometry.line.upper = nil }
+                                }
+                        }
                     }
                 }
                 if !list.recent.isEmpty {
                     Section {
                         ForEach(list.recent) { entry in
-                            SidebarEntryRow(entry: entry)
-                                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
-                                    if entry.id == list.recent.first?.id { lineGeometry.line.lower = y }
+                            SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id)
+                                .onGeometryChange(for: EdgeMetric.self) {
+                                    EdgeMetric(y: $0.frame(in: .global).minY, isEdge: entry.id == list.recent.first?.id)
+                                } action: { metric in
+                                    if metric.isEdge { lineGeometry.line.lower = metric.y }
                                 }
                                 .onDisappear {
                                     if entry.id == list.recent.first?.id { lineGeometry.line.lower = nil }
@@ -50,12 +62,12 @@ struct SmartEntrySidebar: View {
                 // The native row separator: no extra space, so every row keeps one height.
                 ForEach(list.visiblePersistent) { entry in
                     let isLast = entry.id == list.visiblePersistent.last?.id && !list.recent.isEmpty
-                    SidebarEntryRow(entry: entry)
+                    SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id)
                         .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                         .listRowSeparator(isLast ? .visible : .hidden, edges: .bottom)
                 }
                 ForEach(list.recent) { entry in
-                    SidebarEntryRow(entry: entry)
+                    SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id)
                         .listRowSeparator(.hidden)
                 }
             }
@@ -77,7 +89,7 @@ struct SmartEntrySidebar: View {
             ZStack {
                 SidebarBlankClick(action: window.escape)
                     .allowsHitTesting(false)
-                if separator == .gapLine, !list.recent.isEmpty {
+                if separator == .gapLine, !list.visiblePersistent.isEmpty, !list.recent.isEmpty {
                     SeparatorLineOverlay(line: lineGeometry.line)
                 }
             }
@@ -127,23 +139,31 @@ private struct SidebarBlankClick: NSViewRepresentable {
 /// the fingers during a left swipe (a right swipe turns it into the popup card), and offers the menu equivalent of the swipe.
 struct SidebarEntryRow: View {
     let entry: SmartEntry
+    let isSelected: Bool
     @EnvironmentObject private var swipe: SwipeController
     @EnvironmentObject private var window: WorkspaceWindowModel
 
-    private var offset: Double { swipe.swipingID == entry.id ? swipe.offset : 0 }
+    /// Just closed from the sidebar: the row has slid out and its empty slot stays while a
+    /// right swipe can undo the close.
+    private var isSlot: Bool { window.sidebarClose.holdsSlot && window.sidebarClose.last?.entry.id == entry.id }
+    private var offset: Double { isSlot ? -Self.slideOut : swipe.swipingID == entry.id ? swipe.offset : 0 }
     private var progress: Double { swipe.swipingID == entry.id ? swipe.progress : 0 }
+    /// Far enough to take the row past the sidebar's widest leading edge; the list clips it.
+    private static let slideOut = 420.0
 
     var body: some View {
         let popupSelected = window.area.popup?.entry == entry.id
         // Already showing in a view: a right swipe won't open a popup, so the icon fills in.
         let isInView = window.area.layout.view(containing: entry.id) != nil
-        SmartEntryRow(entry: entry, selectionIsEmphasized: popupSelected ? false : nil, isInView: isInView)
-            .accessibilityValue(isInView ? "open in a view" : "")
+        SmartEntryRow(entry: entry, isSelected: isSelected,
+                      selectionIsEmphasized: popupSelected ? false : nil, isInView: isInView)
+            .accessibilityValue(isSlot ? "closed" : isInView ? "open in a view" : "")
             .offset(x: offset)
+            .opacity(isSlot ? 0 : 1)
             .background(alignment: .trailing) {
                 Image(systemName: "xmark")
                     .foregroundStyle(.secondary)
-                    .opacity(offset < 0 ? progress : 0)
+                    .opacity(offset < 0 && !isSlot ? progress : 0)
             }
             .background {
                 RoundedRectangle(cornerRadius: 8)
@@ -158,7 +178,9 @@ struct SidebarEntryRow: View {
             .animation(.easeInOut(duration: 0.14), value: popupSelected)
             .contentShape(Rectangle())
             .overlay {
-                EntryDragPointer(entry: entry, open: { window.open(entry) }, beginDrag: swipe.beginRowDrag, sidebar: swipe)
+                EntryDragPointer(entry: entry, isSlot: isSlot, open: { window.open(entry) },
+                                 beginDrag: swipe.beginRowDrag, sidebar: swipe)
+                    .allowsHitTesting(!isSlot)
             }
             .contextMenu {
                 Button("Open") { window.open(entry) }
@@ -174,10 +196,11 @@ struct SidebarEntryRow: View {
                     Button("Reveal .pre in Finder") { NSWorkspace.shared.activateFileViewerSelecting([pre]) }
                         .disabled(!FileManager.default.fileExists(atPath: pre.path))
                 }
-                if entry.kind == .referenceFolder, let url = entry.url {
-                    Divider()
-                    // The left swipe does the same once closing lands (PLAN step 2).
-                    Button("Remove Reference") { window.removeReference(url) }
+                Divider()
+                // The left swipe's equivalent: a reference leaves the window, any other
+                // persistent entry is hidden, and the rest are closed. ⌘Z undoes it.
+                Button(entry.kind == .referenceFolder ? "Remove Reference" : entry.isPersistent ? "Hide" : "Close") {
+                    window.closeFromSidebar(entry, bySwipe: false)
                 }
             }
     }
@@ -187,6 +210,7 @@ struct SidebarEntryRow: View {
 /// otherwise starts tracking selection and can sweep through rows on the way out.
 struct EntryDragPointer: NSViewRepresentable {
     let entry: SmartEntry
+    var isSlot = false
     var open: () -> Void = {}
     var beginDrag: () -> Void = {}
     var endDrag: () -> Void = {}
@@ -208,6 +232,7 @@ struct EntryDragPointer: NSViewRepresentable {
         private var pressedAt: CGPoint?
 
         override func hitTest(_ point: NSPoint) -> NSView? {
+            guard row?.isSlot != true else { return nil }
             guard let event = NSApp.currentEvent, event.type == .leftMouseDown,
                   event.modifierFlags.intersection([.control, .shift, .command, .option]).isEmpty
             else { return nil }
@@ -257,13 +282,16 @@ struct SmartEntryRow: View {
     @EnvironmentObject private var window: WorkspaceWindowModel
     let entry: SmartEntry
     @Environment(\.backgroundProminence) private var prominence
+    /// Explicit selection state when driven by `SmartEntrySidebar` so unfocused `List` cells
+    /// still update font weight on selection changes.
+    var isSelected: Bool?
     /// Floating popup labels use the same neutral selection colors as their sidebar row.
     var selectionIsEmphasized: Bool?
     /// Shown in a view: the icon uses its filled variant.
     var isInView = false
 
     var body: some View {
-        let selected = (window.area.popup?.entry ?? window.selection) == entry.id
+        let selected = isSelected ?? ((window.area.popup?.entry ?? window.selection) == entry.id)
         let emphasized = selected && (selectionIsEmphasized ?? (prominence == .increased))
         HStack(spacing: 5) {
             Image(systemName: entry.kind.symbolName)
