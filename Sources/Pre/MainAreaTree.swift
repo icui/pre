@@ -192,7 +192,7 @@ private struct ViewLeaf: View {
             guard let view, controller.popup == nil || controller.popup?.isDismissing == true else { return false }
             model.focusView(view)
             return true
-        })
+        } escape: { model.escape() })
     }
 
     /// The focused view shows its ring only while it takes the keys, so the ring shows with a
@@ -307,14 +307,20 @@ private struct ViewDropDelegate: DropDelegate {
 private struct FocusOnClick: NSViewRepresentable {
     /// Focuses the view; false when the click belongs to something above it (the popup).
     let action: () -> Bool
+    /// Escape while this view holds the keys: closes a popup, or lets go of the keys.
+    var escape: () -> Void = {}
 
     func makeNSView(context: Context) -> MonitorView {
         let view = MonitorView()
         view.action = action
+        view.escape = escape
         return view
     }
 
-    func updateNSView(_ view: MonitorView, context: Context) { view.action = action }
+    func updateNSView(_ view: MonitorView, context: Context) {
+        view.action = action
+        view.escape = escape
+    }
 
     final class MonitorView: NSView {
         var action: (() -> Bool)?
@@ -357,7 +363,8 @@ private struct FocusOnClick: NSViewRepresentable {
         override var acceptsFirstResponder: Bool { true }
 
         /// Escape gives the keys back to the window, so nothing in the main area takes them.
-        override func cancelOperation(_ sender: Any?) { window?.makeFirstResponder(nil) }
+        var escape: (() -> Void)?
+        override func cancelOperation(_ sender: Any?) { escape?() }
 
         deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
     }

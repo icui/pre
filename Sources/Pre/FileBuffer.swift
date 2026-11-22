@@ -20,6 +20,8 @@ final class FileBuffer: NSObject, NSTextStorageDelegate, NSTextViewDelegate {
     private(set) var isDirty = false
     /// Called when `isDirty` changes, so the window can update its badge and edited dot.
     var dirtyChanged: ((FileBuffer) -> Void)?
+    /// Escape in the text view: the window closes an open popup or takes the keys back.
+    var escape: (() -> Void)?
 
     init(url: URL) {
         self.url = url
@@ -135,11 +137,11 @@ private final class EditorTextView: NSTextView {
 
     override func resetCursorRects() {}
 
-    /// Escape gives the keys back to the window instead of offering completions (NSTextView's
-    /// default). Composition is unaffected: the input method takes Escape while text is marked.
+    /// Escape closes an open popup, or gives the keys back to the window, instead of offering
+    /// completions (NSTextView's default). The input method takes Escape while text is marked.
     override func cancelOperation(_ sender: Any?) {
         if hasMarkedText() { return super.cancelOperation(sender) }
-        window?.makeFirstResponder(nil)
+        if let escape = (delegate as? FileBuffer)?.escape { escape() } else { window?.makeFirstResponder(nil) }
     }
 
     override func cursorUpdate(with event: NSEvent) {

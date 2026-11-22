@@ -47,6 +47,15 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
     private var responderObservation: NSKeyValueObservation?
+    /// Closes the popup if one is up (with its shrink animation); false when there is none.
+    var dismissPopupForEscape: () -> Bool = { false }
+
+    /// Escape anywhere in the sidebar or main area: an open popup closes first (it is a
+    /// transient layer); otherwise the keys go back to the window, so nothing holds them.
+    func escape() {
+        if dismissPopupForEscape() { return }
+        window?.makeFirstResponder(nil)
+    }
     /// Where the keyboard focus is, in SwiftUI's global (top-left) coordinates: the visible
     /// part of the first responder, or nil when the window itself has it (after Escape). A
     /// view shows its focus ring only while this lies inside it, so the ring means "keys go here".
@@ -75,6 +84,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let buffer = buffers[url] { return buffer }
         let buffer = FileBuffer(url: url)
         buffer.dirtyChanged = { [weak self] in self?.bufferDirtyChanged($0) }
+        buffer.escape = { [weak self] in self?.escape() }
         buffers[url] = buffer
         return buffer
     }
@@ -427,5 +437,10 @@ struct WorkspaceWindow: View {
         swipe.popupOpened = { [weak model] in model?.popupOpened($0) }
         swipe.popupDismissed = { [weak model] in model?.popupDismissed(cancelled: $0) }
         swipe.popupExpanded = { [weak model] in model?.expandPopup() }
+        model.dismissPopupForEscape = { [weak swipe] in
+            guard let swipe, let popup = swipe.popup, !popup.isDismissing else { return false }
+            swipe.dismissPopup()
+            return true
+        }
     }
 }

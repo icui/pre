@@ -8,7 +8,6 @@ struct SmartEntrySidebar: View {
     let list: SidebarList
     @Binding var selection: SmartEntry.ID?
     @EnvironmentObject private var window: WorkspaceWindowModel
-    @EnvironmentObject private var swipe: SwipeController
     @AppStorage(SidebarSeparator.defaultsKey) private var separatorName = SidebarSeparator.gapLine.rawValue
     /// Not observed here: the line's position changes every frame while scrolling, and only
     /// the line overlay should redraw then, not the list.
@@ -72,15 +71,8 @@ struct SmartEntrySidebar: View {
             else { return .ignored }
             return .handled
         }
-        // Escape closes a popup first (it is a transient layer); otherwise the sidebar lets go
-        // of the keys, as a view does, so nothing has them until a click or Just type.
-        .onExitCommand {
-            if let popup = swipe.popup, !popup.isDismissing {
-                swipe.dismissPopup()
-            } else {
-                window.window?.makeFirstResponder(nil)
-            }
-        }
+        // Escape closes a popup first; otherwise the sidebar lets go of the keys, as a view does.
+        .onExitCommand { window.escape() }
         .overlay {
             if separator == .gapLine, !list.recent.isEmpty {
                 SeparatorLineOverlay(line: lineGeometry.line)
