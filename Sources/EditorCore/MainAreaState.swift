@@ -66,6 +66,20 @@ public struct LocationMemory: Equatable, Sendable, Codable {
 
     public mutating func forget(_ entry: String) { records[entry] = nil }
 
+    /// Moves an entry's record, and fallbacks that name it, to a new ID.
+    public mutating func rename(entry old: String, to new: String) {
+        if let record = records.removeValue(forKey: old) { records[new] = record }
+        for (entry, record) in records {
+            switch record.fallback {
+            case let .split(anchor, edge)? where anchor == old:
+                records[entry]?.fallback = .split(entry: new, edge: edge)
+            case let .replaced(anchor)? where anchor == old:
+                records[entry]?.fallback = .replaced(entry: new)
+            default: break
+            }
+        }
+    }
+
     /// Remembered view if it still exists (the entry replaces whatever shows there), else the
     /// fallback: split the anchor entry's view on the same edge, or replace the entry it replaced
     /// if it is still open. `nil` means nothing usable is remembered.
@@ -230,6 +244,16 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         }
         let wasShown = before.layout.view(containing: entry.id) != nil || before.popup?.entry == entry.id
         if wasShown { open(entry) }
+    }
+
+    /// An entry's file was renamed: its view, popup and memory follow it to the new ID.
+    public mutating func rename(entry old: String, to new: String) {
+        guard old != new else { return }
+        layout.rename(entry: old, to: new)
+        memory.rename(entry: old, to: new)
+        if popup?.entry == old { popup?.entry = new }
+        popup?.layoutBefore?.rename(entry: old, to: new)
+        popup?.layoutAfter?.rename(entry: old, to: new)
     }
 
     /// Drops every entry for which `isValid` is false from the layout (collapsing its split)

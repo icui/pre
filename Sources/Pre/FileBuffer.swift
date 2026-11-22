@@ -3,11 +3,11 @@ import EditorCore
 import SwiftUI
 
 /// One open file's in-memory text, keyed by canonical URL in the window model so edits,
-/// selection and undo survive switching entries. Read and written as UTF-8 for now; encoding
-/// and line-ending preservation come with disk sync (step 3).
+/// selection and undo survive switching entries. Saved in the encoding and line endings it was
+/// read with (`TextFormat`), so an unedited file writes back byte for byte.
 @MainActor
-final class FileBuffer: NSObject, NSTextStorageDelegate, NSTextViewDelegate {
-    let url: URL
+final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTextViewDelegate {
+    private(set) var url: URL
     private(set) var failure: String?
     let storage = NSTextStorage()
     /// Created once and reused by every `TextEditorView` for this buffer, so scroll position,
@@ -17,7 +17,24 @@ final class FileBuffer: NSObject, NSTextStorageDelegate, NSTextViewDelegate {
     /// clear this file's history alone.
     let undoManager = UndoManager()
     private var saved = SavedState(savedText: "")
+    /// How the file was stored when read, used again on save.
+    private(set) var format = TextFormat.standard
+    /// The digest of the bytes this buffer last read or wrote: the disk revision it knows.
+    private(set) var knownDigest: DiskDigest?
     private(set) var isDirty = false
+    /// What the banner above the text says about the file on disk.
+    enum DiskState: Equatable {
+        case inSync
+        /// Changed on disk while this buffer had unsaved edits.
+        case conflict(DiskText)
+        /// Deleted (or moved out of the window's folders) on disk.
+        case deleted
+        /// Changed on disk into something Pre can't read as text.
+        case unreadable
+        /// A disk version was overwritten; a copy was kept here first.
+        case recovered(URL)
+    }
+    @Published private(set) var diskState = DiskState.inSync
     /// Called when `isDirty` changes, so the window can update its badge and edited dot.
     var dirtyChanged: ((FileBuffer) -> Void)?
     /// Escape in the text view: the window closes an open popup or takes the keys back.
@@ -27,11 +44,13 @@ final class FileBuffer: NSObject, NSTextStorageDelegate, NSTextViewDelegate {
         self.url = url
         super.init()
         do {
-            let text = try TextFile.read(url)
-            storage.replace(with: text)
-            saved.markSaved(text)
-        } catch TextFile.ReadError.notUTF8 {
-            failure = "This file isn't UTF-8 text."
+            let disk = try TextFile.read(url)
+            storage.replace(with: disk.text)
+            saved.markSaved(disk.text)
+            format = disk.format
+            knownDigest = disk.digest
+        } catch TextFile.ReadError.unsupportedEncoding {
+            failure = "This file isn't text in UTF-8, UTF-16 or UTF-32."
         } catch {
             failure = error.localizedDescription
         }
@@ -44,30 +63,126 @@ final class FileBuffer: NSObject, NSTextStorageDelegate, NSTextViewDelegate {
         MainActor.assumeIsolated { updateDirty() }
     }
 
+    /// A deleted file counts as unsaved: its text exists only here now.
     private func updateDirty() {
-        let dirty = saved.isDirty(storage.string)
+        let dirty = saved.isDirty(storage.string) || diskState == .deleted
         guard dirty != isDirty else { return }
         isDirty = dirty
         dirtyChanged?(self)
     }
 
-    /// Writes the text to disk. Throws, leaving the buffer dirty, if the write fails.
+    /// Writes the text to disk. Throws, leaving the buffer dirty, if the write fails. A disk
+    /// version this buffer hasn't seen (an agent's or another app's edit) is copied to the
+    /// Recovered folder first, so saving over it never loses it.
     func save() throws {
         guard failure == nil else { return }
         let text = storage.string
-        try TextFile.write(text, to: url)
+        let recovered = try keepUnseenDiskVersion()
+        knownDigest = try TextFile.write(text, format: format, to: url)
         saved.markSaved(text)
+        diskState = recovered.map(DiskState.recovered) ?? .inSync
+        updateDirty()
+    }
+
+    /// Copies the file to the Recovered folder if its bytes differ from the revision this
+    /// buffer knows. Returns the copy.
+    private func keepUnseenDiskVersion() throws -> URL? {
+        guard let data = try? Data(contentsOf: url), DiskDigest(data) != knownDigest else { return nil }
+        let folder = DiskSync.recoveryFolder
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let copy = DiskSync.recoveryURL(for: url, in: folder, date: .now)
+        try data.write(to: copy, options: .atomic)
+        knownDigest = DiskDigest(data)
+        return copy
+    }
+
+    /// The file changed on disk (from the window's watcher).
+    func diskChanged() {
+        guard failure == nil else { return }
+        let outcome = DiskSync.reconcile(known: knownDigest, text: storage.string,
+                                         hasUnsavedEdits: saved.isDirty(storage.string), disk: DiskSync.read(url))
+        switch outcome {
+        case .unchanged:
+            if diskState == .deleted || diskState == .unreadable { diskState = .inSync }
+        case let .adopt(disk):
+            take(disk)
+            diskState = .inSync
+        case let .reload(disk):
+            diskState = .inSync
+            reload(disk, actionName: "Reload from Disk")
+        case let .conflict(disk):
+            diskState = .conflict(disk)
+        case .deleted:
+            diskState = .deleted
+        case .unreadable:
+            diskState = .unreadable
+        }
+        updateDirty()
+    }
+
+    /// Banner: Use Disk Version. Undoable, so ⌘Z brings the unsaved edits back.
+    func useDiskVersion() {
+        guard case let .conflict(disk) = diskState else { return }
+        diskState = .inSync
+        reload(disk, actionName: "Use Disk Version")
+    }
+
+    /// Banner: Keep Mine. The disk version is copied to the Recovered folder now; the next
+    /// save writes this buffer's text.
+    func keepMine() {
+        guard case .conflict = diskState else { return }
+        do {
+            diskState = try keepUnseenDiskVersion().map(DiskState.recovered) ?? .inSync
+        } catch {
+            NSLog("Pre: couldn't keep the disk version of \(url.path): \(error)")
+        }
+    }
+
+    func dismissRecovered() {
+        if case .recovered = diskState { diskState = .inSync }
+    }
+
+    private func take(_ disk: DiskText) {
+        format = disk.format
+        knownDigest = disk.digest
+        saved.markSaved(disk.text)
+    }
+
+    /// Shows the disk version as one undoable edit covering only what changed, so the
+    /// selection and scroll position elsewhere stay put.
+    private func reload(_ disk: DiskText, actionName: String) {
+        take(disk)
+        guard let change = DiskSync.change(from: storage.string, to: disk.text) else { return updateDirty() }
+        let replacement = NSAttributedString(string: change.replacement, attributes: NSTextStorage.editorAttributes)
+        if let textView, textView.shouldChangeText(in: change.range, replacementString: change.replacement) {
+            storage.replaceCharacters(in: change.range, with: replacement)
+            textView.didChangeText()
+            undoManager.setActionName(actionName)
+        } else {
+            storage.replaceCharacters(in: change.range, with: replacement)
+        }
         updateDirty()
     }
 
     /// Don't Save: back to the file on disk, with undo history cleared.
     func revert() {
         guard failure == nil else { return }
-        let text = (try? TextFile.read(url)) ?? saved.savedText
+        var text = saved.savedText
+        if let disk = try? TextFile.read(url) {
+            text = disk.text
+            format = disk.format
+            knownDigest = disk.digest
+        }
         saved.markSaved(text)
         storage.replace(with: text)
         undoManager.removeAllActions()
+        if diskState != .deleted { diskState = .inSync }
         updateDirty()
+    }
+
+    /// The file was renamed or moved on disk; the buffer, its edits and undo follow it.
+    func moved(to url: URL) {
+        self.url = url
     }
 
     nonisolated func undoManager(for view: NSTextView) -> UndoManager? {
@@ -193,13 +308,16 @@ private final class EditorTextView: NSTextView {
 }
 
 private extension NSTextStorage {
+    /// Plain text takes the text view's typing attributes; give it the editor font up front.
+    /// Storage text has no color of its own (black by default), so set the dynamic one.
+    static var editorAttributes: [NSAttributedString.Key: Any] {
+        [.font: NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
+         .foregroundColor: NSColor.textColor]
+    }
+
     func replace(with text: String) {
         replaceCharacters(in: NSRange(location: 0, length: length), with: text)
-        // Plain text takes the text view's typing attributes; give it the editor font up front.
-        // Storage text has no color of its own (black by default), so set the dynamic one.
-        let all = NSRange(location: 0, length: length)
-        addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular), range: all)
-        addAttribute(.foregroundColor, value: NSColor.textColor, range: all)
+        setAttributes(Self.editorAttributes, range: NSRange(location: 0, length: length))
     }
 }
 
@@ -276,7 +394,7 @@ private final class FillView: NSView {
 
 /// A file that can't be shown as text.
 struct FileErrorView: View {
-    let url: URL
+    private(set) var url: URL
     let message: String
 
     var body: some View {

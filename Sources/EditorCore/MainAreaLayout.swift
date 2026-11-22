@@ -57,6 +57,17 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
 
     public var focusedEntry: String? { focusedView.flatMap(entry(in:)) }
 
+    /// The same view now shows the entry under a new ID (its file was renamed).
+    public mutating func rename(entry old: String, to new: String) {
+        func renamed(_ node: Node) -> Node {
+            switch node {
+            case let .leaf(view, entry): .leaf(view, entry: entry == old ? new : entry)
+            case let .split(axis, first, second): .split(axis, first: renamed(first), second: renamed(second))
+            }
+        }
+        root = root.map(renamed)
+    }
+
     public mutating func focus(_ view: ViewID) {
         if entry(in: view) != nil { focusedView = view }
     }
@@ -212,6 +223,13 @@ public struct RecentFiles: Equatable, Sendable {
     }
 
     public func index(of id: SmartEntry.ID) -> Int? { entries.firstIndex { $0.id == id } }
+
+    /// Swaps an entry for its renamed self in place, keeping its position.
+    public mutating func replace(_ id: SmartEntry.ID, with entry: SmartEntry) {
+        guard index(of: id) != nil else { return }
+        entries.removeAll { $0.id == entry.id && $0.id != id }
+        if let index = index(of: id) { entries[index] = entry }
+    }
 
     /// Puts an entry back at `index` (an undone close), without making it the most recent.
     public mutating func insert(_ entry: SmartEntry, at index: Int) {

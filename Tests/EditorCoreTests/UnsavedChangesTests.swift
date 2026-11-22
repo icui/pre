@@ -14,24 +14,6 @@ import Testing
         #expect(state.isDirty("let a = 1\n"))
     }
 
-    @Test func writeThenReadRoundTripsUTF8() throws {
-        let dir = FileManager.default.temporaryDirectory.appending(path: "pre-unsaved-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let url = dir.appending(path: "Lexer.swift")
-        try TextFile.write("é → ✓\n", to: url)
-        #expect(try TextFile.read(url) == "é → ✓\n")
-        let bytes = try Data(contentsOf: url)
-        #expect(bytes == Data("é → ✓\n".utf8))
-    }
-
-    @Test func nonUTF8IsReported() throws {
-        let url = FileManager.default.temporaryDirectory.appending(path: "pre-latin1-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: url) }
-        try Data([0xFF, 0xFE, 0x41]).write(to: url)
-        #expect(throws: TextFile.ReadError.notUTF8) { try TextFile.read(url) }
-    }
-
     @Test func closingTheLastViewOfAnUnsavedFileAsks() {
         var layout = MainAreaLayout()
         let a = layout.open("file:/a")

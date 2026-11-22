@@ -19,7 +19,7 @@ struct MainArea: View {
             if let failure = buffer.failure {
                 FileErrorView(url: url, message: failure)
             } else {
-                TextEditorView(buffer: buffer)
+                FileEditor(buffer: buffer, model: model)
                     .id(url)
             }
         } else if let entry {
@@ -76,6 +76,91 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             Color.clear.contentShape(Rectangle()).onTapGesture { model.escape() }
+        }
+    }
+}
+
+/// A file's text with, when the file on disk has moved on, a banner saying so and offering
+/// choices that keep both versions recoverable.
+struct FileEditor: View {
+    @ObservedObject var buffer: FileBuffer
+    @ObservedObject var model: WorkspaceWindowModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if buffer.diskState != .inSync {
+                DiskBanner(buffer: buffer, model: model)
+                Divider()
+            }
+            TextEditorView(buffer: buffer)
+        }
+    }
+}
+
+struct DiskBanner: View {
+    @ObservedObject var buffer: FileBuffer
+    @ObservedObject var model: WorkspaceWindowModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .foregroundStyle(.secondary)
+            Text(message)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            actions
+        }
+        .controlSize(.small)
+        .font(.callout)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(.bar)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("File status")
+    }
+
+    private var name: String { buffer.url.lastPathComponent }
+
+    private var symbol: String {
+        switch buffer.diskState {
+        case .recovered: "clock.arrow.circlepath"
+        case .deleted: "trash"
+        default: "exclamationmark.triangle"
+        }
+    }
+
+    private var message: String {
+        switch buffer.diskState {
+        case .inSync: ""
+        case .conflict: "\(name) changed on disk while you had unsaved edits."
+        case .deleted: "\(name) was deleted on disk. Save to recreate it."
+        case .unreadable: "\(name) changed on disk and is no longer readable text. Saving replaces it."
+        case let .recovered(copy): "The other version on disk was kept as “\(copy.lastPathComponent)”."
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        switch buffer.diskState {
+        case .inSync, .unreadable:
+            EmptyView()
+        case .conflict:
+            Button("Use Disk Version") { buffer.useDiskVersion() }
+                .help("Replace your edits with the disk version. Undo brings your edits back.")
+            Button("Keep Mine") { buffer.keepMine() }
+                .help("Keep your edits. The disk version is copied to the Recovered folder.")
+        case .deleted:
+            Button("Save") { _ = model.save([buffer]) }
+            Button("Close") { model.discardDeletedFile(buffer.url) }
+                .help("Close the file without saving it.")
+        case let .recovered(copy):
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([copy]) }
+            Button {
+                buffer.dismissRecovered()
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Dismiss")
         }
     }
 }

@@ -92,7 +92,7 @@ public struct FileOutline: Sendable {
 
     public func isExpanded(_ folder: URL) -> Bool { expanded.contains(FileNode.canonical(folder)) }
 
-    /// Lists a folder the first time it is expanded; disk sync (PLAN step 3) will refresh it.
+    /// Lists a folder the first time it is expanded; `refresh` keeps it current afterwards.
     public mutating func expand(_ folder: URL) {
         let folder = FileNode.canonical(folder)
         load(folder)
@@ -129,6 +129,46 @@ public struct FileOutline: Sendable {
         }
         let parent = FileNode.canonical(selection.deletingLastPathComponent())
         return parent == root || !rows.contains(where: { $0.id == parent }) ? selection : parent
+    }
+
+    /// Lists again every loaded folder the changes touch, keeps renamed folders expanded
+    /// under their new names, and forgets folders that are gone.
+    public mutating func refresh(_ changes: DiskChanges) {
+        expanded = Set(expanded.map { changes.destination(of: $0) ?? $0 })
+        var targets = changes.folders.filter { children[$0] != nil }
+        for rescan in changes.rescans {
+            targets.formUnion(children.keys.filter { DiskChanges.url($0, isAtOrUnder: rescan) })
+            targets.insert(FileNode.canonical(rescan.deletingLastPathComponent()))
+        }
+        // Folders now under a new name are listed fresh when shown.
+        for folder in expanded where children[folder] == nil { targets.insert(folder) }
+        for folder in targets {
+            do {
+                children[folder] = try list(folder)
+                failures[folder] = nil
+            } catch {
+                if folder == root {
+                    children[folder] = []
+                    failures[folder] = error.localizedDescription
+                } else {
+                    children[folder] = nil
+                }
+            }
+        }
+        // Drop listings and expansion for folders no longer shown by their parent.
+        var changed = true
+        while changed {
+            changed = false
+            for folder in children.keys where folder != root {
+                let parent = FileNode.canonical(folder.deletingLastPathComponent())
+                if children[parent]?.contains(where: { $0.url == folder && $0.isDirectory }) != true {
+                    children[folder] = nil
+                    failures[folder] = nil
+                    changed = true
+                }
+            }
+        }
+        expanded = expanded.filter { children[$0] != nil }
     }
 
     private mutating func load(_ folder: URL) {

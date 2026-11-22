@@ -13,23 +13,6 @@ public struct SavedState: Equatable, Sendable {
     public mutating func markSaved(_ text: String) { savedText = text }
 }
 
-/// Reading and writing a buffer's file. UTF-8 only until disk sync (step 3) preserves
-/// encodings and line endings.
-public enum TextFile {
-    public enum ReadError: Error, Equatable { case notUTF8 }
-
-    public static func read(_ url: URL) throws -> String {
-        let data = try Data(contentsOf: url)
-        guard let text = String(data: data, encoding: .utf8) else { throw ReadError.notUTF8 }
-        return text
-    }
-
-    /// Atomic, so a failed write leaves the old file in place.
-    public static func write(_ text: String, to url: URL) throws {
-        try Data(text.utf8).write(to: url, options: .atomic)
-    }
-}
-
 /// Which unsaved files a close would affect, and how to ask about them.
 public enum UnsavedChanges {
     /// Closing a view asks when it shows an unsaved file (an entry has at most one view).

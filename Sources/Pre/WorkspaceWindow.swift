@@ -8,7 +8,10 @@ import SwiftUI
 @MainActor
 final class WorkspaceWindowModel: ObservableObject {
     /// The main folder (the scene's value, restored with the window) and reference folders.
-    @Published private(set) var folders = WindowFolders()
+    @Published private(set) var folders = WindowFolders() { didSet { updateWatcher() } }
+    /// Watches the main and reference folders, so explorers, entries and buffers follow disk.
+    private var watcher: FolderWatcher?
+    private var watchedFolders: [URL] = []
     @Published var selection: SmartEntry.ID?
     @Published var columnVisibility = NavigationSplitViewVisibility.all {
         didSet { if columnVisibility != oldValue { hideProxyIconDuringSidebarAnimation() } }
@@ -315,6 +318,84 @@ final class WorkspaceWindowModel: ObservableObject {
         // `bool(forKey:)`, not `as? Bool`: a launch argument arrives as the string "NO".
         let defaults = UserDefaults.standard
         return defaults.object(forKey: PreFolder.keepOutOfGitKey) == nil || defaults.bool(forKey: PreFolder.keepOutOfGitKey)
+    }
+
+    private func updateWatcher() {
+        let wanted = ([folders.main].compactMap { $0 } + folders.references).map(FileNode.canonical)
+        guard wanted != watchedFolders else { return }
+        watchedFolders = wanted
+        watcher?.stop()
+        watcher = FolderWatcher(folders: wanted) { [weak self] events in self?.diskChanged(events) }
+    }
+
+    /// Files and folders changed on disk (by this app, an agent, Git, a task or Terminal).
+    func diskChanged(_ events: [DiskEvent]) {
+        let fileManager = FileManager.default
+        let changes = DiskChanges(events) { fileManager.fileExists(atPath: $0.path) }
+        guard !changes.isEmpty else { return }
+        for explorer in explorers.values {
+            explorer.outline.refresh(changes)
+            if let selected = explorer.selection, let moved = changes.destination(of: selected) {
+                explorer.selection = moved
+            }
+        }
+        if !changes.renames.isEmpty { followRenames(changes) }
+        dropMissingFiles()
+        for (url, buffer) in buffers
+        where changes.changed.contains(url) || changes.rescans.contains(where: { DiskChanges.url(url, isAtOrUnder: $0) }) {
+            buffer.diskChanged()
+        }
+    }
+
+    /// Close on a deleted file's banner: the file and its entry go, with no prompt (the
+    /// banner already said it is gone; Save would have recreated it).
+    func discardDeletedFile(_ url: URL) {
+        let url = FileNode.canonical(url)
+        let id = SmartEntry.file(url, relativeTo: nil).id
+        area.remove(id)
+        recentFiles.remove(id)
+        buffers[url] = nil
+        unsavedEntries.remove(id)
+        window?.isDocumentEdited = !unsavedEntries.isEmpty
+        syncSelection()
+    }
+
+    /// Renamed (or moved) files keep their entry's place in the sidebar, their view, their
+    /// remembered location and their buffer, with its unsaved edits and undo history.
+    private func followRenames(_ changes: DiskChanges) {
+        for entry in recentFiles.entries {
+            guard let url = entry.url, let moved = changes.destination(of: url) else { continue }
+            let renamed = SmartEntry.file(moved, relativeTo: containingFolder(of: moved))
+            recentFiles.replace(entry.id, with: renamed)
+            area.rename(entry: entry.id, to: renamed.id)
+            if selection == entry.id { selection = renamed.id }
+            if unsavedEntries.remove(entry.id) != nil { unsavedEntries.insert(renamed.id) }
+        }
+        for (url, buffer) in buffers {
+            guard let moved = changes.destination(of: url) else { continue }
+            buffers[url] = nil
+            buffers[moved] = buffer
+            buffer.moved(to: moved)
+        }
+    }
+
+    /// A file deleted on disk leaves the sidebar unless it is showing or has unsaved edits;
+    /// those stay, so the work in them isn't lost.
+    private func dropMissingFiles() {
+        for entry in recentFiles.entries {
+            guard let url = entry.url, !FileManager.default.fileExists(atPath: url.path) else { continue }
+            let shown = area.layout.view(containing: entry.id) != nil || area.popup?.entry == entry.id
+            if shown || buffers[url]?.isDirty == true { continue }
+            recentFiles.remove(entry.id)
+            buffers[url] = nil
+            if selection == entry.id { selection = area.focusedEntry }
+        }
+    }
+
+    private func containingFolder(of url: URL) -> URL? {
+        ([folders.main].compactMap { $0 } + folders.references).first {
+            DiskChanges.url(url, isAtOrUnder: FileNode.canonical($0)) && url != FileNode.canonical($0)
+        }
     }
 
     func explorer(for folder: URL) -> FileExplorerModel {
