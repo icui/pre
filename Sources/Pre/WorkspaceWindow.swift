@@ -304,8 +304,9 @@ struct WorkspaceWindow: View {
                     .sharedBackgroundVisibility(.hidden)
                 }
         } detail: {
-            Color(nsColor: .underPageBackgroundColor)
+            Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .underPageBackgroundColor).ignoresSafeArea(edges: .top))
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                     swipe.mainAreaFrame = frame
                 }

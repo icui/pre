@@ -20,10 +20,12 @@ struct MainAreaTree: View {
     /// Avoid `CGRect.null` (`inf, inf`) before `mainAreaFrame` is measured or in tiny windows.
     private var innerArea: CGRect {
         let frame = controller.mainAreaFrame
-        guard frame.width > 20, frame.height > 20 else {
+        let side: CGFloat = 10, top: CGFloat = 6, bottom: CGFloat = 10
+        guard frame.width > side * 2, frame.height > top + bottom else {
             return CGRect(origin: frame.origin, size: .zero)
         }
-        return frame.insetBy(dx: 10, dy: 10)
+        return CGRect(x: frame.minX + side, y: frame.minY + top,
+                      width: frame.width - side * 2, height: frame.height - top - bottom)
     }
 
     var body: some View {

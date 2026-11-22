@@ -62,6 +62,7 @@ struct SmartEntrySidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .safeAreaPadding(.top, 6)
         .onKeyPress { press in
             // Prevent the outline view from moving selection while a popup is presented,
             // while still letting Escape and command shortcuts through.

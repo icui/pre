@@ -8,7 +8,7 @@ Keep this block current; the log below is append-only history.
 - **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Own-view drop** — Dragging an entry over the view that already shows it highlights the whole view as one zone (`DropZone.zone(dragging:over:in:at:size:)`); dropping only focuses it. Verified in the bundle.
-- **Title bar** — Folder and Home windows share the continuous workspace background, with the sidebar toggle aligned over the sidebar and the window title to the right of the divider. Avoid `.navigationDocument(url)` on `NavigationSplitView` with `.windowToolbarStyle(.unifiedCompact)` (it scrambles toolbar alignment on macOS 27); `WorkspaceWindowModel` sets `NSWindow.representedURL` directly instead. The dark card fill uses a 4.5% white blend.
+- **Title bar** — Folder and Home windows keep the visible compact title bar with a seamless `.underPageBackgroundColor` canvas extending behind the main-area title bar (`.background(Color(nsColor: .underPageBackgroundColor).ignoresSafeArea(edges: .top))` while keeping `mainAreaFrame` below the title bar). The sidebar adds `.safeAreaPadding(.top, 6)` and `MainAreaTree.innerArea` uses a 6 pt top inset (10 pt sides/bottom) so the first sidebar entry pill and top view card align at `y = 46.0 pt`. Avoid `.navigationDocument(url)` on `NavigationSplitView` with `.windowToolbarStyle(.unifiedCompact)` (it scrambles toolbar alignment on macOS 27); `WorkspaceWindowModel` sets `NSWindow.representedURL` directly instead. The dark card fill uses a 4.5% white blend.
 - **Popup swipe** — The native sidebar List and the popup animation share SmartEntryRow for icon, title, detail and badge layout. The native List owns selection and keyboard navigation. The popup label uses neutral selection colors.
 - **Pane appearance** — Home, editors and popups use adaptive neutral surfaces on the system under-page background, with subtle pane shadows. Split and close animations use the 200 ms spring.
 - **Split rewrite** — All panes now share the popup card. A flat rendering surface animates stable view IDs into their split-tree rectangles. Nested close focuses its sibling. Verified in the signed app and with 72 tests.
@@ -1386,3 +1386,20 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Note** — Committed on `main`. Temporary verification captures under `build/screenshots/titlebar-bug/` are gitignored.
 
 **Next** — Continue Step 2e in Current state (or commit the title-bar alignment fix first if ready).
+
+## Continuous main-area background behind the title bar
+
+**Request** — Keep the title bar visible and make its background match the rest of the main window canvas without a two-tone seam.
+
+**Changed**
+- `Sources/Pre/WorkspaceWindow.swift` — Changed the detail column to `Color.clear` with `.background(Color(nsColor: .underPageBackgroundColor).ignoresSafeArea(edges: .top))` so `.underPageBackgroundColor` extends seamlessly behind the transparent main-area title bar while `.onGeometryChange` still measures `mainAreaFrame` below the title bar.
+- `Sources/Pre/SmartEntrySidebar.swift` — Added `.safeAreaPadding(.top, 6)` on the sidebar `List` (`.contentMargins(.top, ...)` is ignored by `.listStyle(.sidebar)` on macOS 27), moving the first sidebar entry pill from `y = 40.0 pt` to `y = 46.0 pt` so it has comfortable breathing room below the traffic lights and sidebar toggle while still scrolling seamlessly under the title bar.
+- `Sources/Pre/MainAreaTree.swift` — Reduced `innerArea`'s top inset from `10 pt` to `6 pt` (keeping `10 pt` on left, right, and bottom), moving the top view card from `y = 50.0 pt` up to `y = 46.0 pt` so the view card and first sidebar entry align horizontally across the divider.
+
+**Verification** — `swift build`, `scripts/test.sh` (95 tests in 13 suites passed), `scripts/build-app.sh`, and `git diff --check`. In the signed `build/Pre.app`: verified pixel-exact `rgb(40, 40, 40)` continuity across the main title bar and gutter in expanded and collapsed states (`build/screenshots/clear-titlebar/`), and verified exact `y = 46.0 pt` pixel-row alignment for both the first sidebar entry pill and top view card across Home, `Alpha`, and `overflow` (including top and scrolled states with the group separator line, `build/screenshots/top-spacing/`).
+
+**Needs human check** — Confirm appearance in light mode as well as dark mode.
+
+**Note** — Committed on `main`. Temporary captures under `build/screenshots/clear-titlebar/` and `build/screenshots/top-spacing/` are gitignored.
+
+**Next** — Continue Step 2e in Current state (or commit the seamless title-bar background change first if ready).
