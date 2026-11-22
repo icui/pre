@@ -17,7 +17,7 @@ In agentic work, a developer spends less time typing and more time **directing**
 - What does the code say?
 - What should happen next, and which tool should do it?
 
-Everything the user can look at is a smart entry in one sidebar. A curated algorithm decides what shows up and in what order. An on-device model helps in two places only: interpreting free-form intent in the unified input box's popover sheet ("Just type"), and optionally boosting the sidebar ranking.
+Everything the user can look at is a smart entry in one sidebar. A curated algorithm decides what shows up and in what order. An on-device model helps in two places only: interpreting free-form intent in the unified input box's popover sheet (its intent preview), and optionally boosting the sidebar ranking.
 
 ## Planning, project management and review
 
@@ -32,7 +32,7 @@ Everything the user can look at is a smart entry in one sidebar. A curated algor
 **Decided.** When an agent changes code, the developer should be able to follow one question through the workspace. From “What did I ask for?” in the chat, open the run’s diff, inspect the relevant code, and see the result of a build run to check that work. The developer should have enough context to accept the change, ask for a revision, or keep investigating. A run can finish while that decision is still pending.
 
 - **Keep the developer’s place.** After inspecting a diff or build failure, the developer can return to the file and passage they were editing, even if the agent has since touched a dozen files and the sidebar has reordered.
-- **Make the first session work with clicks and the unified input.** Opening work, reviewing it and returning to the editor should be discoverable on first use. Gestures, remembered placements and Just type can speed up a familiar workflow.
+- **Make the first session work with clicks and the unified input.** Opening work, reviewing it and returning to the editor should be discoverable on first use. Gestures, remembered placements, Just type and the intent preview can speed up a familiar workflow.
 
 ## Design goals
 
@@ -49,9 +49,9 @@ Everything the user can look at is a smart entry in one sidebar. A curated algor
 
 **Decided.** The interface model is Apple's on-device Foundation Model, version 3 (AFM3), used locally through the Foundation Models framework. No workspace content leaves the Mac for these decisions. Coding agents (Claude Code, Codex) are separate and keep their own providers.
 
-- **Where it is used.** Only two places: **Just type** inside the unified input box's popover sheet (always confirmed by the user before anything happens), and an **optional smart boost** to the order of non-persistent entries. Deterministic search and command matching in the unified input box never wait on it.
+- **Where it is used.** Only two places: the unified input box's **intent preview** in its popover sheet (always confirmed by the user before anything happens), and an **optional smart boost** to the order of non-persistent entries. Deterministic search and command matching in the unified input box never wait on it.
 - **Proposed: model size.** Either the 3B or the 20B variant. The 3B runs on more Macs and responds faster; the 20B should judge intent better. Confirm the macOS release, the API and the eligible Macs for each before step 1, and record the deployment target in PLAN.md Foundation.
-- **Model unavailable.** The model can be off even on a supported Mac (Apple Intelligence disabled, region or language unsupported, still downloading, low power). Ranking then uses the curated algorithm alone, and **Just type is omitted** from the input box's popover sheet (with a short note when the query doesn't match deterministic results) until the model is back. Editing is never blocked.
+- **Model unavailable.** The model can be off even on a supported Mac (Apple Intelligence disabled, region or language unsupported, still downloading, low power). Ranking then uses the curated algorithm alone, and the **intent preview is omitted** from the input box's popover sheet (with a short note when the query doesn't match deterministic results) until the model is back. Editing is never blocked.
 
 ## Window layout
 
@@ -150,13 +150,14 @@ Rules:
 - **Rows don't move under the user.** Reordering waits until the pointer and keyboard are outside the sidebar, and is animated (a crossfade with Reduce Motion).
 - **Why is this here?** Each non-persistent entry can show a one-line reason ("edited by Fix parser 2 min ago").
 
-### 5. Unified input box (with Just type popover sheet)
+### 5. Unified input box
 
-**Decided.** The single place to type commands, searches and free-form intent, centered in the main area's title bar and focused from anywhere with ⌘K. It has the main area's width for its results and stays in view when the sidebar is collapsed. Typing opens a popover sheet anchored to the box that combines two layers:
+**Decided.** The single place to type commands, searches and free-form intent, centered in the main area's title bar and focused from anywhere with ⌘K or by Just type. It has the main area's width for its results and stays in view when the sidebar is collapsed. Typing opens a popover sheet anchored to the box that combines two layers:
 
 - **Instant deterministic results (no model).** Searches smart entries (including hidden persistent entries and anything not currently shown), creates smart entries (new file, chat or terminal), and executes commands, ordered by a curated algorithm. Because AFM3 is not in the loop for these matches, results are instant and predictable.
-- **Just type (AFM3 intent preview in the popover sheet).** For free-form text, AFM3 interprets the intent (chat message, terminal command, commit message, app action), displays its proposed interpretation and target directly in the popover sheet, and acts only after the user confirms. A prefix (`$`, `/`) can force the intent without waiting on the model.
-- **Model unavailable.** When AFM3 is unavailable, the deterministic results work unchanged and the Just type section in the popover sheet is omitted (with a brief explanation if no deterministic result matches).
+- **Just type.** Typing while no text input has focus focuses the box and keeps what was typed, so lookup never needs ⌘K first. Keys a focused view handles itself (the editor, a terminal, a view's own shortcuts) never reach it, and Esc returns focus to where it was.
+- **Intent preview (AFM3).** For free-form text, AFM3 interprets the intent (chat message, terminal command, commit message, app action), displays its proposed interpretation and target directly in the popover sheet, and acts only after the user confirms. A prefix (`$`, `/`) can force the intent without waiting on the model.
+- **Model unavailable.** When AFM3 is unavailable, the deterministic results work unchanged and the intent preview section in the popover sheet is omitted (with a brief explanation if no deterministic result matches).
 
 ### 6. Main area
 
@@ -176,7 +177,7 @@ Everything that can be looked at: code editor, diff, chat, terminal, file explor
 | --- | --- | --- | --- |
 | Non-persistent entries: which turn up, in what order | Curated algorithm | Optional smart boost (reorder only) | Curated algorithm alone |
 | Unified input box matches | Curated algorithm | None | Same |
-| Just type intent (in the input box popover sheet) | AFM3, then user confirmation | Classifies intent and target | Just type section is omitted |
+| Input box intent preview | AFM3, then user confirmation | Classifies intent and target | Intent preview section is omitted |
 | Where an entry opens | Default per entry type, then remembered location | None | Same |
 
 Rules:
@@ -184,7 +185,7 @@ Rules:
 - **Signals first, model second.** Deterministic signals produce the candidates; the model reorders and explains them. It never invents an entry that doesn't exist.
 - **Never wait for the model.** Clicking, opening, searching and typing never wait on inference. A late result never moves something the user already acted on.
 - **Same action, same result.** Clicks, drags and swipes never involve the model. Ranking changes with new context, never from model randomness (greedy decoding, cached decisions).
-- **Confirm before acting.** Just type shows its interpretation ("Run in terminal", "Send to Fix parser") inside the input box's popover sheet and does nothing until the user confirms. A prefix (`$`, `/`) can force the intent.
+- **Confirm before acting.** The intent preview shows its interpretation ("Run in terminal", "Send to Fix parser") inside the input box's popover sheet and does nothing until the user confirms. A prefix (`$`, `/`) can force the intent.
 - **Bounded context.** The model gets a compact, structured summary of workspace state, never whole files.
 - **Testable.** Decisions sit behind a protocol in `EditorCore`, with the Foundation Models implementation, the curated algorithm and a fixture model that replays recorded outputs. `swift test` covers the algorithm and the fixtures. Live model quality is checked by hand against a short scenario list.
 
@@ -200,7 +201,7 @@ Rules:
 
 Two kinds of AI, kept apart:
 
-- **Interface intelligence**: AFM3 on the device. It interprets Just type inside the unified input box's popover sheet and can boost sidebar ranking. It never edits files, runs commands or answers approvals; anything it proposes runs only after the user confirms.
+- **Interface intelligence**: AFM3 on the device. It powers the unified input box's intent preview and can boost sidebar ranking. It never edits files, runs commands or answers approvals; anything it proposes runs only after the user confirms.
 - **Coding agents**: installed CLIs (Claude Code, Codex) that do the work.
 
 Agent concepts (**Proposed**):
@@ -256,20 +257,20 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 4. **Closing live work.** What the confirmation offers for each kind (for an unsaved file: save, discard, cancel; for a running build: stop or keep running in the background?).
 5. **Sidebar order.** Whether a divider separates persistent and non-persistent entries, how many non-persistent entries show, and whether entries can be pinned or reordered by hand.
 6. **Worktrees.** Whether opening one switches this window or opens another, where an agent's isolated result lives and how it comes back (see Review of version 1), and what happens to uncommitted edits.
-7. **Unified input popover and Just type.** How the popover sheet lays out deterministic matches alongside the Just type intent preview, how confirmation works, and how it picks a target chat.
+7. **Unified input popover, intent preview and Just type.** How the popover sheet lays out deterministic matches alongside the intent preview, how confirmation works, and how it picks a target chat. Whether typing in the sidebar goes to the box (replacing the list's type-select) or stays with the list.
 8. **Menu bar.** Which menu holds the persistent entries and how hidden ones are marked.
 9. **Narrow windows.** How splits give way in a half-width or tiled window, and whether remembered locations fall back when space runs out.
 10. **Terminal archive** details; default autonomy and built-in profiles; parallel-agent isolation; terminal scope (PLAN.md step 13).
 
 ## Review of version 1
 
-The design is simpler than both earlier drafts. One concept (the smart entry) covers everything in the sidebar, and one input box in the title bar handles both instant deterministic lookup and AFM3-interpreted intent ("Just type") inside its popover sheet. That draws a clean line around the model: it never decides where anything opens, deterministic results never wait on it, and nothing it proposes runs without the user's confirmation.
+The design is simpler than both earlier drafts. One concept (the smart entry) covers everything in the sidebar, and one input box in the title bar handles both instant deterministic lookup and AFM3-interpreted intent (the intent preview) inside its popover sheet. That draws a clean line around the model: it never decides where anything opens, deterministic results never wait on it, and nothing it proposes runs without the user's confirmation.
 
 - **Closing from the sidebar.** Live work asks first, and a right swipe undoes it without risk of hitting a neighbor.
 - **Remembered location by drag is learnable.** It replaces the old modifier-click open modes, which were invisible. Show the drop-zone preview while dragging, and show where a click will open on hover or in the context menu.
 - **Swipe right versus click.** Two ways to open (view and popup) are easy to explain. Make sure a mouse user gets the popup through the context menu or a modifier.
-- **One input, two layers.** Merging Just type into the unified input box's popover sheet removes the choice between two places to type. Deterministic matches appear immediately while AFM3 intent preview resolves in the same popover behind a confirmation.
-- **The model is now optional nearly everywhere.** That makes the 3B variant attractive: it widens the hardware range, and only Just type depends on intent quality. Measure Just type's misreads on a scenario list with both sizes before choosing.
+- **One input, two layers.** Merging the intent preview into the unified input box's popover sheet removes the choice between two places to type. Deterministic matches appear immediately while AFM3 intent preview resolves in the same popover behind a confirmation.
+- **The model is now optional nearly everywhere.** That makes the 3B variant attractive: it widens the hardware range, and only the intent preview depends on intent quality. Measure its misreads on a scenario list with both sizes before choosing.
 - **A mixed list must stay calm.** A stable top block makes the list learnable; the prototype decides whether a divider is also needed.
 - **Fixed rules as the floor.** Design and test every surface with the model off first. A model regression then can't break the editor.
 

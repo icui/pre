@@ -16,7 +16,7 @@ Launch through the process runner in the window's main folder and pass prompt te
 
 ## Chats in the sidebar and main area
 
-A chat is a smart entry, not a panel. Map the common events to its badge: running, needs you (an approval or question), ready for review, done. Active chats are persistent entries; a finished chat becomes a non-persistent past chat, and its agent activity is a signal for the curated ranking. The chat view opens in a split or a popup like any entry and can be targeted from the unified input box. Just type (AFM3) may propose a message or a target chat, but it sends nothing until the user confirms, and it never answers an approval.
+A chat is a smart entry, not a panel. Map the common events to its badge: running, needs you (an approval or question), ready for review, done. Active chats are persistent entries; a finished chat becomes a non-persistent past chat, and its agent activity is a signal for the curated ranking. The chat view opens in a split or a popup like any entry and can be targeted from the unified input box. The input box's intent preview (AFM3) may propose a message or a target chat, but it sends nothing until the user confirms, and it never answers an approval.
 
 Keep "Is it running?" separate from "Have I reviewed its edits?": a stopped or failed run keeps its transcript, changed files and last reported action reachable together. Start with one writing run per workspace and queue a second one with a visible reason. Review a run against its pre-run snapshot, not against Git, so edits made before the prompt aren't attributed to the agent; label changes "observed during this run" when their author is uncertain.
 

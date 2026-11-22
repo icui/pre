@@ -7,6 +7,8 @@ Follow the native behavior checklist in PLAN.md and the layout in DESIGN.md (one
 
 Placement rules (default first-open location, remembered location, drop zones, one place at a time) live in `EditorCore` (`MainAreaLayout`, `MainAreaState`, `SplitGeometry`) with tests; the app only renders them. Every new entry kind needs a default location, a context-menu equivalent for each gesture, and a menu bar route if it is persistent. Main-area state for the main folder is `.pre/main-area.json`; change its `version` when the format changes incompatibly.
 
+Just type: a printable keystroke (no ⌘ or ⌃) that no focused view handled focuses the unified input box and is delivered to its field editor as the original event, so dead keys and input-method composition survive. Handle it as the last responder, not a key monitor, so the editor, terminal and views with single-key shortcuts keep their keys; read-only text views must pass typed characters on instead of beeping. Esc returns focus as with ⌘K. See DESIGN.md §5 and PLAN.md step 5.
+
 Keep the AppKit text view stable across SwiftUI updates; do not recreate it when state changes. Apply incremental highlighting through temporary or storage attributes without replacing the string, resetting selection, interrupting marked text or adding undo entries. Disable smart quotes, dashes and autocorrection for code.
 
 Before writing, compare the buffer's last known disk revision with the file. Watch the workspace for changes made by agents, tasks, Git and other apps. Exercise an agent editing the same file while the buffer has unsaved work.
