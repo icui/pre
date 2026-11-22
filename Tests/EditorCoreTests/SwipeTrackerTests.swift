@@ -5,18 +5,26 @@ import Testing
 @Suite struct SwipeTrackerTests {
     @Test func popupOwnsItsTitleAndEveryPointOutsideItsFrame() {
         let popup = CGRect(x: 80, y: 80, width: 300, height: 200)
-        let panes = ["document": CGRect(x: 60, y: 40, width: 600, height: 500)]
-        func target(_ x: CGFloat, _ y: CGFloat, showingPopup: Bool = true) -> CardSwipeTarget? {
+        let panes = [
+            "left": CGRect(x: 60, y: 40, width: 300, height: 500),
+            "right": CGRect(x: 370, y: 40, width: 300, height: 500),
+        ]
+        func target(_ x: CGFloat, _ y: CGFloat, showingPopup: Bool = true, row: String? = nil) -> CardSwipeTarget? {
             CardSwipeTarget.at(CGPoint(x: x, y: y), popup: showingPopup ? popup : nil,
-                               panes: panes, row: x < 60 ? "document" : nil, headerHeight: 44)
+                               panes: panes, row: row ?? (x < 60 ? "left" : nil), headerHeight: 44)
         }
         #expect(target(30, 150) == .popup)
         #expect(target(400, 250) == .popup)
         #expect(target(110, 90) == .popup)
+        #expect(target(110, 124) == nil)
         #expect(target(110, 150) == nil)
-        #expect(target(100, 60, showingPopup: false) == .paneTitle("document"))
+        #expect(target(100, 60, showingPopup: false) == .paneTitle("left"))
+        #expect(target(400, 60, showingPopup: false) == .paneTitle("right"))
+        #expect(target(100, 84, showingPopup: false) == nil)
         #expect(target(100, 150, showingPopup: false) == nil)
-        #expect(target(30, 150, showingPopup: false) == .sidebar("document", hasPane: true))
+        #expect(target(30, 150, showingPopup: false) == .sidebar("left", hasPane: true))
+        #expect(target(30, 150, showingPopup: false, row: "sidebarOnly") == .sidebar("sidebarOnly", hasPane: false))
+        #expect(CardSwipeTarget.at(CGPoint(x: 30, y: 400), popup: nil, panes: panes, row: nil, headerHeight: 44) == nil)
     }
 
     @Test func mostlyVerticalMovementIsLeftToTheList() {

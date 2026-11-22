@@ -53,7 +53,7 @@ struct GoCommands: Commands {
             let entries = (window?.persistentEntries ?? []).filter { $0.kind != .home }
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                 let button = Button {
-                    window?.selection = entry.id
+                    window?.open(entry)
                 } label: {
                     Label(entry.title, systemImage: entry.kind.symbolName)
                 }

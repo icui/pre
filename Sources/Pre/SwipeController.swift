@@ -12,9 +12,12 @@ import SwiftUI
 @MainActor
 final class SwipeController: ObservableObject {
     struct Popup: Equatable {
+        let id = UUID()
         var entry: SmartEntry
         /// Where the transform starts and ends, in window coordinates (top-left origin).
         var sourceFrame: CGRect
+        /// True when `sourceFrame` is a visible sidebar row (used for the label handoff).
+        var hasRowSource = true
         /// 0 at the row, 1 fully open. A right swipe sets it directly as the fingers move, so
         /// the entry itself turns into the popup; releases and buttons animate it.
         var fraction: Double
@@ -22,6 +25,8 @@ final class SwipeController: ObservableObject {
         var isTracking = false
         /// Interpolation from the floating card to its actual split destination.
         var paneFraction: Double = 0
+        /// True when this popup originated from a pane (used under Reduce Motion).
+        var startedFromPane = false
         /// Where it opens: the pointer, at the height of the row it grows out of. Without
         /// one it opens centered over the main area.
         var anchor: CGPoint?
@@ -29,6 +34,10 @@ final class SwipeController: ObservableObject {
         /// Set once it starts shrinking back into its row for good.
         var isDismissing = false
         var isPresented: Bool { fraction >= 1 && !isTracking && !isDismissing }
+        /// 0 at the sidebar row or docked in a pane, 1 when floating as a popup.
+        var floatFraction: Double {
+            min(max(fraction, 0), 1) * (1 - min(max(paneFraction, 0), 1))
+        }
     }
 
     @Published private(set) var swipingID: SmartEntry.ID?
@@ -109,17 +118,29 @@ final class SwipeController: ObservableObject {
         return CGPoint(x: x, y: row.midY)
     }
 
-    /// Opens `entry` as a popup, growing it out of its sidebar row.
+    /// Opens `entry` as a popup: floats from its pane if open in one, else grows out of its sidebar row.
     func presentPopup(_ entry: SmartEntry, from frame: CGRect? = nil) {
+        if let open = popup, open.entry.id == entry.id, !open.isDismissing { return }
         let row = frame ?? rowFrames[entry.id]
-        let source = row ?? .zero
-        if let open = popup, open.entry.id != entry.id { popupDismissed(false) }
+        let fromPane = paneFrames[entry.id] != nil
+        if let open = popup, !open.isDismissing, open.entry.id != entry.id { popupDismissed(false) }
         popupOpened(entry)
-        popup = Popup(entry: entry, sourceFrame: source, fraction: 0, anchor: row.map(anchor(for:)))
-        if row == nil, let current = popup { popup?.sourceFrame = targetFrame(for: current) }
-        // Render once at the row's frame, then animate to the popup frame.
-        DispatchQueue.main.async { [self] in
-            withAnimation(Motion.spring) { popup?.fraction = 1 }
+        var next = Popup(entry: entry, sourceFrame: row ?? .zero, hasRowSource: row != nil,
+                         fraction: fromPane ? 1 : 0, paneFraction: fromPane ? 1 : 0,
+                         startedFromPane: fromPane, anchor: row.map(anchor(for:)))
+        if row == nil { next.sourceFrame = targetFrame(for: next) }
+        let id = next.id
+        popup = next
+        // Render once at the starting frame, then animate to the popup frame.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.popup?.id == id, self.popup?.isDismissing == false else { return }
+            withAnimation(Motion.spring) {
+                if fromPane {
+                    self.popup?.paneFraction = 0
+                } else {
+                    self.popup?.fraction = 1
+                }
+            }
         }
     }
 
@@ -130,18 +151,37 @@ final class SwipeController: ObservableObject {
         // would restart the shrink from rest, dropping a flick's speed.
         guard var current = popup, !current.isDismissing else { return }
         if SwipeDebug.enabled { SwipeDebug.log("dismiss rate=\(rate) cancelled=\(cancelled)") }
-        if let frame = rowFrames[current.entry.id] { current.sourceFrame = frame }
+        if let frame = rowFrames[current.entry.id] {
+            current.sourceFrame = frame
+            current.hasRowSource = true
+        } else {
+            current.sourceFrame = targetFrame(for: current)
+            current.hasRowSource = false
+        }
         current.isTracking = false
         current.isDismissing = true
+        let id = current.id
         popup = current
         popupDismissed(cancelled)
         let animation = rate == 0 ? Motion.spring : Motion.release(rate: rate, from: current.fraction, to: 0)
         withAnimation(animation) { popup?.fraction = 0 }
         // The animation's completion callback didn't fire reliably here; remove the card
-        // after the spring's duration instead, unless it was reopened meanwhile.
+        // after the spring's duration instead, unless it was replaced meanwhile.
         let delay = rate == 0 ? Motion.duration : Motion.releaseDuration
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [self] in
-            if let popup, popup.fraction == 0, !popup.isTracking { self.popup = nil }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, let popup = self.popup, popup.id == id, popup.isDismissing else { return }
+            self.popup = nil
+        }
+    }
+
+    /// Hands a popup (including a dismissing one) directly to the layout when its entry is open in a pane.
+    func clearPopup() {
+        popup = nil
+    }
+
+    func endPopupIfShownInLayout(_ layout: MainAreaLayout) {
+        if let popup, layout.view(containing: popup.entry.id) != nil {
+            self.popup = nil
         }
     }
 
@@ -251,7 +291,7 @@ final class SwipeController: ObservableObject {
                     }
                 case .paneTitle:
                     if popup?.isTracking == true {
-                        if outcome == .close { reopenPopup() }
+                        if outcome == .close { reopenPopup(paneRate: min(current.closingRate(speed: speed), 0)) }
                         else { cancelPaneSwipe() }
                     }
                 case .sidebar:
@@ -285,7 +325,14 @@ final class SwipeController: ObservableObject {
         guard var current = popup else { return }
         if !current.isTracking {
             // The row may have moved (scrolling) since the popup opened.
-            if let frame = rowFrames[current.entry.id] { current.sourceFrame = frame }
+            if let frame = rowFrames[current.entry.id] {
+                current.sourceFrame = frame
+                current.hasRowSource = true
+            } else {
+                current.sourceFrame = targetFrame(for: current)
+                current.hasRowSource = false
+            }
+            current.startedFromPane = false
             current.isTracking = true
         }
         current.fraction = tracker.closingFraction
@@ -302,10 +349,18 @@ final class SwipeController: ObservableObject {
             guard tracker.travelX < 0, paneFrames[id] != nil, let entry = entryLookup(id) else { return }
             let row = rowFrames[id]
             popupOpened(entry)
-            popup = Popup(entry: entry, sourceFrame: row ?? .zero, fraction: 1,
-                          isTracking: true, anchor: row.map(anchor(for:)))
+            var next = Popup(entry: entry, sourceFrame: row ?? .zero, hasRowSource: row != nil,
+                             fraction: 1, isTracking: true, paneFraction: tracker.closingFraction,
+                             startedFromPane: true, anchor: row.map(anchor(for:)))
+            if row == nil { next.sourceFrame = targetFrame(for: next) }
+            popup = next
+        } else {
+            popup?.paneFraction = tracker.closingFraction
         }
-        popup?.paneFraction = tracker.closingFraction
+        if tracker.isPastCloseCommit != wasPastCommit {
+            wasPastCommit = tracker.isPastCloseCommit
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        }
     }
 
     private func cancelPaneSwipe() {
@@ -313,11 +368,18 @@ final class SwipeController: ObservableObject {
         popup = nil
     }
 
-    /// Springs a popup that was being closed back to fully open.
-    private func reopenPopup(rate: Double = 0) {
+    /// Springs a popup back to fully open (from a partial dismiss or a committed pane-title swipe).
+    private func reopenPopup(rate: Double = 0, paneRate: Double = 0) {
         popup?.isTracking = false
-        let from = popup?.fraction ?? 1
-        withAnimation(rate == 0 ? Motion.spring : Motion.release(rate: rate, from: from, to: 1)) {
+        let animation: Animation
+        if paneRate != 0 {
+            animation = Motion.release(rate: paneRate, from: popup?.paneFraction ?? 0, to: 0)
+        } else if rate != 0 {
+            animation = Motion.release(rate: rate, from: popup?.fraction ?? 1, to: 1)
+        } else {
+            animation = Motion.spring
+        }
+        withAnimation(animation) {
             popup?.fraction = 1
             popup?.paneFraction = 0
         }
@@ -344,7 +406,8 @@ final class SwipeController: ObservableObject {
         if canOpen && (tracker.travelX > 0 || popup != nil) {
             if popup == nil, let entry = entryLookup(id), let frame = rowFrames[id] {
                 popupOpened(entry)
-                popup = Popup(entry: entry, sourceFrame: frame, fraction: 0, isTracking: true, anchor: anchor(for: frame))
+                popup = Popup(entry: entry, sourceFrame: frame, hasRowSource: true,
+                              fraction: 0, isTracking: true, anchor: anchor(for: frame))
             }
             popup?.fraction = tracker.transformFraction
         }

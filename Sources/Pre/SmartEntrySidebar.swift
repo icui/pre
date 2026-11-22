@@ -8,6 +8,7 @@ struct SmartEntrySidebar: View {
     let list: SidebarList
     @Binding var selection: SmartEntry.ID?
     @Binding var inputText: String
+    @EnvironmentObject private var window: WorkspaceWindowModel
     @AppStorage(SidebarSeparator.defaultsKey) private var separatorName = SidebarSeparator.gapLine.rawValue
     /// Not observed here: the line's position changes every frame while scrolling, and only
     /// the line overlay should redraw then, not the list.
@@ -61,6 +62,15 @@ struct SmartEntrySidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .onKeyPress { press in
+            // Prevent the outline view from moving selection while a popup is presented,
+            // while still letting Escape and command shortcuts through.
+            guard window.area.popup != nil,
+                  press.key != .escape,
+                  press.modifiers.intersection([.command, .control, .option]).isEmpty
+            else { return .ignored }
+            return .handled
+        }
         .overlay {
             if separator == .gapLine, !list.recent.isEmpty {
                 SeparatorLineOverlay(line: lineGeometry.line)
@@ -384,5 +394,3 @@ private struct SeparatorLineOverlay: View {
         .allowsHitTesting(false)
     }
 }
-
-

@@ -30,6 +30,8 @@ struct EntryCard: View {
     @EnvironmentObject private var window: WorkspaceWindowModel
     /// 0 looks like the sidebar row, 1 is the open popup.
     let fraction: Double
+    /// 0 when floating as a popup, 1 when docked as a pane.
+    var paneFraction: Double = 1
     /// The card's current size.
     let size: CGSize
     /// The popup content is laid out once at its final size and scaled with the card, so it
@@ -46,6 +48,7 @@ struct EntryCard: View {
         // card by `PopupRowLabel`) hands off to the header title.
         let surface = PopupHandoff.ramp(fraction, 0, 0.25)
         let contentOpacity = PopupHandoff.ramp(fraction, 0.1, 0.45)
+        let floatWeight = isPopup ? (1 - min(max(paneFraction, 0), 1)) : 0
         RoundedRectangle(cornerRadius: radius)
             .fill(Color(nsColor: .entryCardBackground).opacity(surface))
             .overlay(alignment: .topLeading) {
@@ -61,8 +64,8 @@ struct EntryCard: View {
                     .strokeBorder(.separator, lineWidth: 0.5)
                     .opacity(surface)
             }
-            .shadow(color: .black.opacity((isPopup ? 0.22 : 0.10) * fraction),
-                    radius: (isPopup ? 16 : 3) * fraction, y: (isPopup ? 6 : 1) * fraction)
+            .shadow(color: .black.opacity((0.10 + 0.12 * floatWeight) * fraction),
+                    radius: (3 + 13 * floatWeight) * fraction, y: (1 + 5 * floatWeight) * fraction)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(isPopup ? "Popup" : "View"): \(entry?.title ?? "View")")
     }

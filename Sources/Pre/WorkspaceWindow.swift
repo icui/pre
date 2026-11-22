@@ -87,8 +87,11 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Open, Open to the Right/Left/Above/Below: splits the focused view on that side (a
     /// drop on its edge, by menu), or only focuses an entry that is already in a view there.
     func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil) {
+        if let popup = area.popup, popup.entry != entry.id { area.closePopup() }
         if let edge, let focused = area.layout.focusedView {
             area.open(entry, at: .split(focused, edge))
+        } else if area.popup?.entry == entry.id {
+            area.expandPopup()
         } else {
             area.open(entry)
         }
@@ -200,7 +203,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Go › Home: pinned without a folder, otherwise shown as an ordinary entry.
     func showHome() {
         if folders.main != nil { folders.isHomeShown = true }
-        selection = SmartEntry.homeID
+        open(.home(pinned: folders.main == nil))
     }
 
     /// On unless turned off (`-PreKeepDotPreOutOfGit NO` until the Settings switch, step 16).
@@ -260,12 +263,18 @@ struct WorkspaceWindow: View {
                               recentFiles: model.recentFiles.entries, unsaved: model.unsavedEntries))
     }
 
-    // The popup is the active entry. Showing its row as selected must not open a pane.
+    // Keep the native selection only when the popup came from the already-selected row
+    // (so accent blue crossfades smoothly into gray). An unselected row stays unselected in
+    // the List so it never flashes accent blue while the gray highlight fades in. Ignore
+    // sidebar arrow-key changes while a popup is open.
     private var displayedSelection: Binding<SmartEntry.ID?> {
         Binding {
-            model.area.popup?.entry ?? model.selection
+            if let popup = model.area.popup {
+                return model.selection == popup.entry ? popup.entry : nil
+            }
+            return model.selection
         } set: { value in
-            if let popup = model.area.popup, value == nil || value == popup.entry { return }
+            guard model.area.popup == nil else { return }
             model.selection = value
         }
     }
@@ -296,6 +305,7 @@ struct WorkspaceWindow: View {
                 }
                 // Opening the popup's entry in a view (a menu, a drop) ends the popup.
                 .onChange(of: model.area.popup?.entry) { popupEntryChanged() }
+                .onChange(of: model.area.layout.root) { swipe.endPopupIfShownInLayout(model.area.layout) }
         }
         .navigationTitle(model.mainFolder?.lastPathComponent ?? "Pre")
         .modifier(ProxyIcon(url: model.mainFolder))
@@ -343,7 +353,12 @@ struct WorkspaceWindow: View {
     }
 
     private func popupEntryChanged() {
-        if model.area.popup == nil, let popup = swipe.popup, !popup.isDismissing { swipe.dismissPopup() }
+        guard model.area.popup == nil, let popup = swipe.popup else { return }
+        if model.area.layout.view(containing: popup.entry.id) != nil {
+            swipe.clearPopup()
+        } else if !popup.isDismissing {
+            swipe.dismissPopup()
+        }
     }
 
     private func refreshEntries() {

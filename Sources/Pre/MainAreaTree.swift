@@ -17,16 +17,25 @@ struct MainAreaTree: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var sizes = DividerSizes()
 
+    /// Avoid `CGRect.null` (`inf, inf`) before `mainAreaFrame` is measured or in tiny windows.
+    private var innerArea: CGRect {
+        let frame = controller.mainAreaFrame
+        guard frame.width > 20, frame.height > 20 else {
+            return CGRect(origin: frame.origin, size: .zero)
+        }
+        return frame.insetBy(dx: 10, dy: 10)
+    }
+
     var body: some View {
-        let area = controller.mainAreaFrame.insetBy(dx: 10, dy: 10)
+        let area = innerArea
         let geometry = SplitGeometry(root: model.layout.root, size: area.size, fractions: sizes.fractions)
         let popup = controller.popup
         let panes = geometry.panes.map {
             Card(entryID: $0.entry, view: $0.id, frame: $0.frame.offsetBy(dx: area.minX, dy: area.minY))
         }
-        let cards = panes.filter { $0.entryID != popup?.entry.id } + (popup.map { [popupCard($0)] } ?? [])
+        let cards = panes.filter { $0.entryID != popup?.entry.id } + (popup.map { [popupCard($0, area: area)] } ?? [])
         ZStack(alignment: .topLeading) {
-            if geometry.panes.isEmpty {
+            if geometry.panes.isEmpty, !area.isEmpty {
                 MainArea(entry: nil, model: model)
                     .frame(width: area.size.width, height: area.size.height)
                     .contentShape(Rectangle())
@@ -39,7 +48,7 @@ struct MainAreaTree: View {
                     .position(x: area.midX, y: area.midY)
             }
             if let popup {
-                Color.black.opacity(0.12 * min(max(popup.fraction, 0), 1))
+                Color.black.opacity(0.12 * popup.floatFraction)
                     .contentShape(.rect)
                     .allowsHitTesting(popup.isPresented)
                     .onTapGesture { controller.dismissPopup() }
@@ -49,7 +58,8 @@ struct MainAreaTree: View {
                 let floating = card.view == nil ? popup : nil
                 ViewLeaf(view: card.view, entry: floating?.entry ?? model.entry(id: card.entryID),
                          model: model, controller: controller, popup: floating,
-                         fraction: reduceMotion ? 1 : min(max(floating?.fraction ?? 1, 0), 1))
+                         fraction: reduceMotion ? 1 : min(max(floating?.fraction ?? 1, 0), 1),
+                         paneFraction: floating?.paneFraction ?? 1)
                     .frame(width: card.frame.width, height: card.frame.height)
                     .position(x: card.frame.midX, y: card.frame.midY)
                     .opacity(reduceMotion ? min(floating?.fraction ?? 1, 1) : 1)
@@ -58,8 +68,8 @@ struct MainAreaTree: View {
                     // Keep the focused destination above its neighbors as the popup lands.
                     .zIndex(floating != nil ? 2 : (card.view == model.layout.focusedView ? 0.5 : 0))
             }
-            if let popup, !reduceMotion, popup.fraction < 1 {
-                PopupRowLabel(popup: popup, frame: popupCard(popup).frame, target: controller.targetFrame(for: popup))
+            if let popup, !reduceMotion, popup.hasRowSource, popup.fraction < 1 {
+                PopupRowLabel(popup: popup, frame: popupCard(popup, area: area).frame, target: controller.targetFrame(for: popup))
                     .zIndex(3)
             }
             ForEach(geometry.dividers) { divider in
@@ -84,7 +94,7 @@ struct MainAreaTree: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .coordinateSpace(name: "splitArea")
         .animation(reduceMotion ? nil : Motion.layout, value: model.layout.root)
-        .onChange(of: Dictionary(uniqueKeysWithValues: panes.map { ($0.entryID, $0.frame) }), initial: true) { _, frames in
+        .onChange(of: Dictionary(panes.map { ($0.entryID, $0.frame) }, uniquingKeysWith: { first, _ in first }), initial: true) { _, frames in
             controller.paneFrames = frames
         }
         .onChange(of: model.area) {
@@ -102,20 +112,28 @@ struct MainAreaTree: View {
         var id: SmartEntry.ID { entryID }
     }
 
-    private func popupCard(_ popup: SwipeController.Popup) -> Card {
+    private func popupCard(_ popup: SwipeController.Popup, area: CGRect) -> Card {
         let target = controller.targetFrame(for: popup)
-        var frame = reduceMotion ? target : interpolate(popup.sourceFrame, target, popup.fraction)
-        if !reduceMotion, popup.paneFraction > 0 {
-            var preview = model.area
-            if let view = preview.expandPopup() {
-                let area = controller.mainAreaFrame.insetBy(dx: 10, dy: 10)
-                let geometry = SplitGeometry(root: preview.layout.root, size: area.size, fractions: sizes.fractions)
-                if let pane = geometry.panes.first(where: { $0.id == view }) {
-                    frame = interpolate(target, pane.frame.offsetBy(dx: area.minX, dy: area.minY), popup.paneFraction)
-                }
+        if reduceMotion {
+            // Under Reduce Motion, avoid teleporting a pane mid-swipe before the gesture commits.
+            if popup.startedFromPane, popup.isTracking, let pane = projectedPaneFrame(in: area) {
+                return Card(entryID: popup.entry.id, view: nil, frame: pane)
             }
+            return Card(entryID: popup.entry.id, view: nil, frame: target)
+        }
+        var frame = interpolate(popup.sourceFrame, target, popup.fraction)
+        if popup.paneFraction > 0, let pane = projectedPaneFrame(in: area) {
+            frame = interpolate(target, pane, popup.paneFraction)
         }
         return Card(entryID: popup.entry.id, view: nil, frame: frame)
+    }
+
+    private func projectedPaneFrame(in area: CGRect) -> CGRect? {
+        guard !area.isEmpty else { return nil }
+        var preview = model.area
+        guard let view = preview.expandPopup() else { return nil }
+        let geometry = SplitGeometry(root: preview.layout.root, size: area.size, fractions: sizes.fractions)
+        return geometry.panes.first(where: { $0.id == view })?.frame.offsetBy(dx: area.minX, dy: area.minY)
     }
 
     /// Linear between the two frames; beyond 1 it keeps growing about the target's center.
@@ -141,12 +159,14 @@ private struct ViewLeaf: View {
     let controller: SwipeController
     let popup: SwipeController.Popup?
     let fraction: Double
+    let paneFraction: Double
 
     static let dropFill = Color.accentColor.opacity(0.22)
 
     var body: some View {
         GeometryReader { proxy in
-            EntryCard(entry: entry, isPopup: popup != nil, fraction: fraction, size: proxy.size, fullSize: popup.flatMap { $0.paneFraction == 0 ? controller.targetFrame(for: $0).size : nil } ?? proxy.size,
+            EntryCard(entry: entry, isPopup: popup != nil, fraction: fraction, paneFraction: paneFraction,
+                      size: proxy.size, fullSize: popup.flatMap { $0.paneFraction == 0 ? controller.targetFrame(for: $0).size : nil } ?? proxy.size,
                       close: { if let view { model.requestCloseView(view) } else { controller.dismissPopup() } },
                       expand: popup == nil ? nil : { controller.expandPopup() })
                 .overlay {
