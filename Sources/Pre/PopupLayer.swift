@@ -14,18 +14,23 @@ struct PopupLayer: View {
             let target = controller.targetFrame(for: popup)
             let f = popup.fraction
             let e = min(max(f, 0), 1)
-            let frame = reduceMotion ? target : Self.interpolate(popup.sourceFrame, target, f)
+            let x = popup.expansion
+            let frame = popup.expandFrame.map { Self.interpolate(target, $0, reduceMotion ? 1 : x) }
+                ?? (reduceMotion ? target : Self.interpolate(popup.sourceFrame, target, f))
             ZStack {
                 // The window dims as the popup takes focus; clicking outside closes it.
-                Color.black.opacity(0.12 * e)
+                Color.black.opacity(0.12 * e * (1 - x))
                     .contentShape(.rect)
                     .allowsHitTesting(popup.isPresented)
                     .onTapGesture { controller.dismissPopup() }
+                // Expanding, the card grows into its view and fades to reveal it: the view
+                // already holds the text, so the card's own content is empty by then.
                 EntryCard(entry: popup.entry, isPopup: true, fraction: reduceMotion ? 1 : e, size: frame.size,
-                          fullSize: target.size, close: { controller.dismissPopup() })
+                          fullSize: popup.isExpanding ? frame.size : target.size,
+                          close: { controller.dismissPopup() }, expand: { controller.expandPopup() })
                     .frame(width: frame.width, height: frame.height)
                     .position(x: frame.midX, y: frame.midY)
-                    .opacity(reduceMotion ? e : 1)
+                    .opacity((reduceMotion ? e : 1) * (1 - x))
                     .allowsHitTesting(popup.isPresented)
                 if !reduceMotion {
                     // The sidebar row's look, so the transform starts exactly on the row. It
@@ -71,6 +76,8 @@ struct EntryCard: View {
     /// reads as one object growing rather than a window being uncovered, and nothing reflows.
     let fullSize: CGSize
     let close: () -> Void
+    /// Popups only: turns the popup into a view.
+    var expand: (() -> Void)?
 
     var body: some View {
         let radius = 6 + (PopupMetrics.cornerRadius - 6) * fraction
@@ -115,6 +122,14 @@ struct EntryCard: View {
                     if let entry, !isPopup {
                         EntryDragPointer(entry: entry)
                     }
+                }
+                if let expand {
+                    Button(action: expand) {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    }
+                    .buttonStyle(FlatToolbarButtonStyle())
+                    .help("Expand to View")
+                    .accessibilityLabel("Expand to View")
                 }
                 Button(action: close) {
                     Image(systemName: "xmark")

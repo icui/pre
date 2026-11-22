@@ -84,3 +84,9 @@ UI is checked in the app bundle from `scripts/build-app.sh`, not `swift run`, be
 - Sheets aren't in `scripts/capture-window.sh` images. Read them with System Events (`value of static texts of sheet 1 of window "<title>"`) or a full `screencapture -x`. NSAlert on macOS 27 stacks the buttons vertically: Save, Don't Save, Cancel.
 - An overlay on the sidebar `List` gets a frame that already starts below the toolbar (`minY` 40) and still reports a 40 pt top `safeAreaInsets`. Count the toolbar once: compare window y against `max(frame.minY, safeAreaInsets.top)`. Log values with `SwipeDebug` before guessing at layout bugs.
 - Don't drive the UI while the human's Pre is running: `open build/Pre.app` brings their copy forward, and a copy started with `open -n` may show no window, so keystrokes reach their copy.
+
+## One place at a time (step 2d, 2026-11-21)
+
+- A buffer's scroll view can be hosted by two `FillView`s during a handoff (a popup and its returning pane). Let the container that joined the window last claim it, let a layout pass reclaim only an orphaned view, and when the owner leaves the window, hand the view to another live container. Without the handback, the returning pane stayed blank after the popup closed.
+- When the window body's modifier chain is near the type checker's limit, attach a new `onChange` to a child (the detail column) instead of adding it to the body.
+- Popup semantics (decided 2026-11-21): dismissing a popup closes it; only the expand button (File › Expand Popup to View, ⌘Return) turns it back into a view. A swipe released before the popup opens cancels it and restores the pane. Keep the rule in `MainAreaState` (`openPopup`, `closePopup`, `expandPopup`, `cancelPopup`).

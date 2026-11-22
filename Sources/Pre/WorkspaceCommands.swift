@@ -108,6 +108,9 @@ struct CloseAndSaveCommands: Commands {
                 .keyboardShortcut("w")
             Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
                 .keyboardShortcut("w", modifiers: [.command, .shift])
+            Button("Expand Popup to View") { swipe?.expandPopup() }
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(swipe?.popup?.isPresented != true)
             Divider()
             Button("Save") { window?.saveActive() }
                 .keyboardShortcut("s")

@@ -1,0 +1,147 @@
+import Foundation
+import Testing
+@testable import EditorCore
+
+/// One place at a time: an entry shows in a view or the popup, never both.
+@Suite struct PopupPlaceTests {
+    private func file(_ name: String) -> SmartEntry { SmartEntry(id: name, kind: .file, title: name) }
+
+    @Test func openingThePopupTakesTheEntryOutOfItsView() {
+        var state = MainAreaState()
+        let a = state.open(file("a"))
+        state.open(file("b"), at: .split(a, .right))
+        state.openPopup(file("b"))
+        #expect(state.popup?.entry == "b")
+        #expect(state.layout.root == .leaf(a, entry: "a"))
+        #expect(state.layout.focusedView == a)
+        #expect(state.activeEntry == "b")
+    }
+
+    @Test func closingThePopupLeavesTheEntryOut() {
+        var state = MainAreaState()
+        let a = state.open(file("a"))
+        let b = state.open(file("b"), at: .split(a, .right))
+        state.openPopup(file("b"))
+        state.closePopup()
+        #expect(state.popup == nil)
+        #expect(state.layout.root == .leaf(a, entry: "a"))
+        #expect(state.activeEntry == "a")
+        // Its memory is kept: a click on its row brings it back on the same side.
+        state.open(file("b"))
+        #expect(state.layout.leaves.map(\.entry) == ["a", "b"])
+        _ = b
+    }
+
+    @Test func cancellingReturnsOnlyAnEntryThatCameFromAView() {
+        var state = MainAreaState()
+        let a = state.open(file("a"))
+        let b = state.open(file("b"), at: .split(a, .right))
+        let before = state.layout
+        state.openPopup(file("b"))
+        state.cancelPopup()
+        #expect(state.layout.root == before.root)
+        #expect(state.layout.focusedView == b)
+        state.openPopup(file("x"))
+        state.cancelPopup()
+        #expect(state.popup == nil)
+        #expect(state.layout.view(containing: "x") == nil)
+    }
+
+    @Test func expandingAnEntryNotInAViewOpensItLikeAClick() {
+        var state = MainAreaState()
+        let a = state.open(SmartEntry(id: "home", kind: .home, title: "Home"))
+        state.openPopup(file("x"))
+        let view = state.expandPopup()
+        #expect(state.popup == nil)
+        // A file's default replaces the leading view.
+        #expect(view == a)
+        #expect(state.layout.root == .leaf(a, entry: "x"))
+    }
+
+    @Test func expandingRestoresTheExactLayout() {
+        var state = MainAreaState()
+        let a = state.open(file("a"))
+        let b = state.open(file("b"), at: .split(a, .right))
+        state.open(file("c"), at: .split(b, .bottom))
+        let before = state.layout.root
+        state.focus(a)
+        state.openPopup(file("b"))
+        #expect(state.expandPopup() == b)
+        #expect(state.layout.root == before)
+        #expect(state.layout.focusedView == b)
+        #expect(state.popup == nil)
+        #expect(state.activeEntry == "b")
+    }
+
+    @Test func soleViewEmptiesAndComesBack() {
+        var state = MainAreaState()
+        let a = state.open(file("a"))
+        state.openPopup(file("a"))
+        #expect(state.layout.isEmpty)
+        #expect(state.expandPopup() == a)
+        #expect(state.layout.root == .leaf(a, entry: "a"))
+    }
+
+    @Test func aLayoutChangedMeanwhileUsesLocationMemory() {
+        var state = MainAreaState()
+        let a = state.open(file("a"))
+        state.open(file("b"), at: .split(a, .right))
+        state.openPopup(file("b"))
+        state.open(file("c"), at: .split(a, .bottom))
+        let view = state.expandPopup()
+        #expect(view != nil)
+        // b was split off a on the right, so it goes back there.
+        #expect(state.layout.leaves.map(\.entry) == ["a", "b", "c"])
+        #expect(state.layout.focusedEntry == "b")
+    }
+
+    @Test func anEntryNotInAViewLeavesTheLayoutAlone() {
+        var state = MainAreaState()
+        let a = state.open(file("a"))
+        state.openPopup(file("x"))
+        #expect(state.layout.root == .leaf(a, entry: "a"))
+        #expect(state.activeEntry == "x")
+        state.closePopup()
+        #expect(state.activeEntry == "a")
+    }
+
+    @Test func openingInAViewEndsThePopup() {
+        var state = MainAreaState()
+        let a = state.open(file("a"))
+        state.open(file("b"), at: .split(a, .right))
+        state.openPopup(file("b"))
+        state.open(file("b"))
+        #expect(state.popup == nil)
+        #expect(state.layout.leaves.map(\.entry) == ["a", "b"])
+        #expect(state.layout.focusedEntry == "b")
+
+        state.openPopup(file("a"))
+        let b = state.layout.view(containing: "b")!
+        state.open(file("a"), at: .split(b, .bottom))
+        #expect(state.popup == nil)
+        #expect(state.layout.leaves.map(\.entry) == ["b", "a"])
+    }
+
+    @Test func aSecondPopupClosesTheFirst() {
+        var state = MainAreaState()
+        let a = state.open(file("a"))
+        state.open(file("b"), at: .split(a, .right))
+        state.openPopup(file("b"))
+        state.openPopup(file("a"))
+        #expect(state.popup?.entry == "a")
+        #expect(state.layout.isEmpty)
+        // Expanding goes back to the layout it left, which had only b's sibling gone.
+        state.expandPopup()
+        #expect(state.layout.leaves.map(\.entry) == ["a"])
+    }
+
+    @Test func thePopupIsNotSaved() throws {
+        var state = MainAreaState()
+        let a = state.open(file("a"))
+        state.open(file("b"), at: .split(a, .right))
+        state.openPopup(file("b"))
+        let decoded = try JSONDecoder().decode(MainAreaState.self, from: JSONEncoder().encode(state))
+        #expect(decoded.popup == nil)
+        #expect(decoded.layout == state.layout)
+    }
+}

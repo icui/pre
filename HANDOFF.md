@@ -4,7 +4,7 @@
 
 Keep this block current; the log below is append-only history.
 
-- **Last verified step** — Step 2c (⌘S save as UTF-8, ⌥⌘S Save All, edited dot, unsaved badge, save/discard/cancel on closing a view, a window or the app; ⌘W closes the popup or focused view and the window only when no view is left, ⇧⌘W closes the window; ⌘Z reaches the focused file from the sidebar), 2026-11-21. Step 2b (splits, drag, location memory) and step 1 are complete pending their human checks.
+- **Last verified step** — Step 2d (one place at a time: a popup takes its entry out of its pane; dismissing a popup closes it; the popup's expand button, or File › Expand Popup to View (⌘Return), turns it into a view, exactly where it came from if it left one; the popup edits the real file and ⌘S saves it), 2026-11-21. Step 2c (⌘S save as UTF-8, ⌥⌘S Save All, edited dot, unsaved badge, save/discard/cancel on closing a view, a window or the app; ⌘W closes the popup or focused view and the window only when no view is left, ⇧⌘W closes the window; ⌘Z reaches the focused file from the sidebar), step 2b (splits, drag, location memory) and step 1 are complete pending their human checks.
 - **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Own-view drop** — Dragging an entry over the view that already shows it highlights the whole view as one zone (`DropZone.zone(dragging:over:in:at:size:)`); dropping only focuses it. Verified in the bundle.
@@ -23,7 +23,7 @@ Keep this block current; the log below is append-only history.
 - **Product direction** — AI-assisted planning, project management and review share priority. Carry the agreed goal from plan to run, then use review evidence to update project progress. Exercise the mid-task walkthrough in PLAN.md at the first layout prototype.
 - **Open** — The open questions in `DESIGN.md` (AFM3 size, now answered: the system picks the variant, see AFM3; status bar and toolbar, default first-open location per entry type, close confirmation options and undo window, persistent entry order, workspace switching, unified input popover layout and Just type confirmation UI, menu bar placement (Go menu with ⌘1… proposed in step 1b), popups, narrow windows, terminal archive, autonomy, parallel agents, terminal scope). Claude Code's skill discovery via the `.claude/skills` symlink is confirmed (2026-11-21).
 - **Priorities** — Workspaces (saved layouts) dropped on 2026-11-21: not useful enough. Worktrees replace them as PLAN step 17, low priority, scope to be agreed. Carried forward from Workspaces: split proportions are kept only for the session; saving them in `.pre/main-area.json` has no step yet.
-- **Next** — Step 2d: one place at a time, and popups that show real content. An entry shows in either a pane or a popup, never both: opening a file's popup while it is in a pane (or the reverse) moves it, so the buffer's single scroll view always has one owner. Put the rule in `MainAreaState` with tests, and start from `SwipeController` (popup state) and `PopupLayer.swift`. It works when, with `/tmp/prefolders/Alpha` open and Lexer.swift in a pane, a right swipe on its row (`swift scripts/swipe.swift <x> <y> 120 0 12`, or the row's context menu) shows the text in the popup and the pane gives way rather than going blank; closing the popup returns the file to its remembered location; and typing in the popup sets the unsaved badge, with ⌘S saving it. After 2d: swipe-left close and undo (2e), which completes step 2.
+- **Next** — Step 2e: swipe-left close and undo, which completes step 2. Today a left swipe on a sidebar row only slides it and springs back (`SwipeController.finish`, "Closing (left swipe) comes with step 2"). Put the state in `EditorCore` with tests: a committed left swipe closes the entry's view (or its popup), hides persistent entries from the sidebar (still in the Go menu), removes non-persistent ones, asks save/discard/cancel for an unsaved file (reuse `requestCloseView`'s prompt), and is undone by a right swipe straight after (pointer unmoved, or on blank sidebar area) or ⌘Z, restoring the layout exactly as `MainAreaState.expandPopup` does. Add a context-menu Close equivalent. It works when, with `/tmp/prefolders/Alpha` showing Tokens.swift | Lexer.swift, `swift scripts/swipe.swift 76 165 -120 0 12` on the clean Lexer row closes its pane and removes the row, ⌘Z brings both back in the same place, and the same swipe on a dirty file shows the prompt first.
 
 ## 0 · Planning baseline
 
@@ -1153,3 +1153,53 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Note** — Earlier in this fix, a ⌘N meant for a second copy (`open -n`) opened an empty window in the human's running Pre. Don't drive the UI while the human's Pre is running.
 
 **Next** — See Current state (step 2d).
+
+## Step 2d · One place at a time, popups with real content
+
+**Request** — Proceed (Next from Current state: step 2d).
+
+**Changed**
+- `Sources/EditorCore/MainAreaState.swift` — `MainAreaState.popup` (not saved; `CodingKeys` leave it out). `openPopup(_:)` closes the entry's view, if any, and keeps the layout from before and after. `closePopup()` restores the earlier layout exactly (same view IDs, entry focused) when nothing changed while the popup was open; otherwise it uses location memory, then the kind's default. Opening the popup's entry in a view (click, drop, menu) ends the popup. A second popup sends the first back. `activeEntry` is the popup's entry, else the focused view's. `withPopupClosed` is what gets saved, so quitting with a popup open keeps the file in its pane.
+- `Tests/EditorCoreTests/PopupPlaceTests.swift` — 8 tests for these rules.
+- `Sources/Pre/SwipeController.swift` — `popupOpened` and `popupClosed` callbacks. They fire when a popup is created (as a right swipe starts, or from Open as Popup) and when it is dismissed, including when a swipe is cancelled, which returns the pane.
+- `Sources/Pre/WorkspaceWindow.swift` — `popupOpened`/`popupClosed` on the model. The selection stays on the popup's entry and follows it back to its pane. Saves `area.withPopupClosed`. When the model ends the popup, the visual popup is dismissed (the `onChange` sits on the detail column, because adding it to the window body made the type checker time out).
+- `Sources/Pre/UnsavedChangesUI.swift` — `activeBuffer` (⌘S, ⌘Z from the sidebar) uses `area.activeEntry`.
+- `Sources/Pre/FileBuffer.swift` — `FillView` ownership. The container that joined the window last claims the scroll view. A layout pass only takes it back if its holder has left the window. A container that leaves while it owns the view hands it to another live container (weak `NSHashTable` registry).
+
+**Verification** — `swift build`; `scripts/test.sh` passed 86 tests. In `build/Pre.app` (I quit the human's running copy with their OK), opened `/tmp/prefolders/Alpha` with a hand-written layout, Tokens.swift | Lexer.swift:
+- `swift scripts/swipe.swift 76 165 120 0 12` on the Lexer row: the popup showed Lexer's text, and Tokens took the whole main area (`build/screenshots/2d-popup.png`).
+- Clicked in the popup and typed: the text appeared and the close button showed the edited dot. ⌘S wrote it to disk (checked with `tail`).
+- Typed again, then Escape: Lexer came back to the right half, focused, with the unsaved badge. The first build showed that pane blank, because nothing handed the scroll view back. The FillView handback fixed it (`2d-returned2.png`).
+- A 40 pt swipe (cancelled) left the split intact (`2d-cancel.png`). ⌘S with the pane clicked saved.
+- Context menu Open as Popup, then ⌘W: same round trip (`2d-menu.png`, `2d-menu-closed.png`).
+- Restored Lexer.swift and `.pre/main-area.json` in Alpha afterwards.
+
+**Needs human check** — How it feels on a real trackpad: the pane collapsing as the swipe starts and springing back on a cancel. While the popup shrinks back on close, its content goes blank, because the returning pane already holds the text view. It fades with the card, but judge whether that reads well. Also check a sole pane, which empties the main area while its popup is open.
+
+**Note** — The pane leaves as soon as a swipe begins, not when the popup commits, so the text view always has exactly one owner. Exact restore depends on the layout being unchanged while the popup is open, which is normal because clicking outside the popup closes it. Divider fractions survive only on the exact-restore path (same view IDs).
+
+**Next** — See Current state (step 2e).
+
+## Step 2d revision · Dismiss closes, expand returns
+
+**Request** — Dismissing a popup that came from a view shouldn't send it back to its old location; it should close. Give every popup an expand button that turns it into a view. For a popup that came from a view, expanding puts it back where it was.
+
+**Changed**
+- `MainAreaState` — `closePopup()` now just closes. `expandPopup()` restores the exact earlier layout (same view IDs) if nothing changed. Otherwise, or for an entry that wasn't in a view, it opens where a click on the row would. `cancelPopup()` returns an entry that came from a view, for a right swipe let go before the popup opened (which never really opened a popup). A second popup closes the first. `withPopupClosed` is gone; the popup simply isn't saved. Tests are in `PopupPlaceTests` (89 tests in total).
+- `SwipeController` — `popupDismissed(cancelled:)` and `popupExpanded(mainAreaFrame:)` callbacks. `expandPopup()` grows the card into the view's frame and fades it over 0.2 s (`Motion.layoutDuration`), then removes it. The view under it already holds the text.
+- `WorkspaceWindowModel` — `popupDismissed` moves the selection to the focused view. `expandPopup` returns the pane frame from `SplitGeometry`, assuming even splits.
+- `PopupLayer` — expand button (`arrow.up.left.and.arrow.down.right`, "Expand to View") before the close button, on popups only.
+- `WorkspaceCommands` — File › Expand Popup to View, ⌘Return, enabled while a popup is open.
+
+**Verification** — `scripts/test.sh` passed 89 tests; `scripts/build-app.sh`. In `build/Pre.app`, I quit the human's copy with their OK and opened Alpha from Home with Tokens | Lexer.
+- Right swipe on Lexer, then the expand button: Lexer returned to the right half, focused (`build/screenshots/2d2-expanded.png`).
+- Swipe, then Escape: Tokens filled the area, Lexer's row returned unselected and the Tokens row was selected (`2d2-closed.png`).
+- A click on the Lexer row reopened it on the right. A 40 pt cancelled swipe left it there (`2d2-click-cancel.png`).
+- Popup of Package.swift (not in a view), then ⌘Return: it opened where a click opens it, replacing the focused right view (`2d2-expand-new.png`).
+- Alpha's `.pre/main-area.json` was restored afterwards.
+
+**Needs human check** — How the expand animation looks (card grows into the view and fades); whether ⌘Return is the right shortcut; and the earlier trackpad checks from step 2d.
+
+**Note** — Halfway through, `scripts/` turned up moved into `build/scripts/`, identical to HEAD. The human called it an accident and it was moved back. If divider positions were dragged this session, the expand card can aim at a frame slightly off the real one, because `DividerSizes` lives in the view. It fades as it lands, so this is minor.
+
+**Next** — See Current state (step 2e).

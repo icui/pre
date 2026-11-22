@@ -84,13 +84,79 @@ public struct LocationMemory: Equatable, Sendable, Codable {
 }
 
 /// The layout plus its location memory: the whole persisted state of a window's main area.
+///
+/// One place at a time: an entry shows in a view or in the popup, never both, so a file's
+/// single text view always has one owner. Opening the popup takes the entry out of its view
+/// (keeping its memory). Closing the popup just closes it; expanding it turns it back into a
+/// view, where it came from if it left one.
 public struct MainAreaState: Equatable, Sendable, Codable {
     public private(set) var layout = MainAreaLayout()
     public private(set) var memory = LocationMemory()
+    /// The entry shown as the popup. Not saved: a restored window has no popup.
+    public private(set) var popup: Popup?
+
+    public struct Popup: Equatable, Sendable {
+        public var entry: String
+        var kind: SmartEntry.Kind
+        /// The layout before the entry left its view, and right after. If nothing changed
+        /// while the popup was open, closing it restores the first exactly (same view IDs).
+        var layoutBefore: MainAreaLayout?
+        var layoutAfter: MainAreaLayout?
+        /// It left a view to become the popup; expanding it goes back there.
+        public var cameFromView: Bool { layoutBefore != nil }
+    }
+
+    private enum CodingKeys: String, CodingKey { case layout, memory }
 
     public init() {}
 
     public var focusedEntry: String? { layout.focusedEntry }
+
+    /// What keyboard commands such as Save act on: the popup, else the focused view's entry.
+    public var activeEntry: String? { popup?.entry ?? layout.focusedEntry }
+
+    /// Shows `entry` as the popup, closing any other popup. An entry shown in a view leaves
+    /// it: the split collapses and focus moves to its sibling.
+    public mutating func openPopup(_ entry: SmartEntry) {
+        if popup?.entry == entry.id { return }
+        popup = nil
+        var next = Popup(entry: entry.id, kind: entry.kind)
+        if let view = layout.view(containing: entry.id) {
+            next.layoutBefore = layout
+            layout.close(view)
+            next.layoutAfter = layout
+        }
+        popup = next
+    }
+
+    /// Closes the popup. Its entry stays out of the main area; its memory is kept, so opening
+    /// it from the sidebar later brings it back where it was last shown.
+    public mutating func closePopup() { popup = nil }
+
+    /// Expands the popup into a view, which is focused and returned. An entry that came from a
+    /// view goes back exactly where it was if the layout hasn't changed meanwhile; otherwise
+    /// (or for an entry that wasn't in a view) it opens at its remembered location or its
+    /// kind's default, as a click on its row would.
+    @discardableResult
+    public mutating func expandPopup() -> MainAreaLayout.ViewID? {
+        guard let current = popup else { return nil }
+        popup = nil
+        if let before = current.layoutBefore, layout == current.layoutAfter,
+           let view = before.view(containing: current.entry) {
+            layout = before
+            layout.focus(view)
+            return view
+        }
+        let location = memory.location(for: current.entry, in: layout)
+            ?? DefaultLocation.location(for: current.kind, in: layout)
+        return place(current.entry, at: location)
+    }
+
+    /// A popup that never finished opening (a swipe let go early): an entry that came from a
+    /// view returns to it, as if nothing happened; otherwise it just closes.
+    public mutating func cancelPopup() {
+        if popup?.cameFromView == true { expandPopup() } else { popup = nil }
+    }
 
     public mutating func focus(_ view: MainAreaLayout.ViewID) { layout.focus(view) }
 
@@ -98,6 +164,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     /// where it was last shown, else at its kind's default location.
     @discardableResult
     public mutating func open(_ entry: SmartEntry) -> MainAreaLayout.ViewID {
+        if popup?.entry == entry.id { popup = nil }
         if let existing = layout.view(containing: entry.id) {
             layout.focus(existing)
             return existing
@@ -111,6 +178,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     /// another view moves there; dropped on its own view it is only focused.
     @discardableResult
     public mutating func open(_ entry: SmartEntry, at location: MainAreaLayout.Location) -> MainAreaLayout.ViewID {
+        if popup?.entry == entry.id { popup = nil }
         if let existing = layout.view(containing: entry.id) {
             if existing == location.view || layout.entry(in: location.view) == nil {
                 layout.focus(existing)
@@ -141,6 +209,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     /// Drops every entry for which `isValid` is false from the layout (collapsing its split)
     /// and from the memory, and forgets fallbacks that name them.
     public mutating func prune(keeping isValid: (String) -> Bool) {
+        if let popup, !isValid(popup.entry) { self.popup = nil }
         for leaf in layout.leaves where !isValid(leaf.entry) { layout.close(leaf.view) }
         for (entry, record) in memory.records {
             if !isValid(entry) { memory.forget(entry); continue }

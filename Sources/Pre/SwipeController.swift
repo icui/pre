@@ -25,7 +25,13 @@ final class SwipeController: ObservableObject {
         /// one it opens centered over the main area.
         var anchor: CGPoint?
 
-        var isPresented: Bool { fraction >= 1 && !isTracking }
+        /// Set while the card grows into the view it is expanding to.
+        var expandFrame: CGRect?
+        /// 0 at the popup frame, 1 at `expandFrame`.
+        var expansion: Double = 0
+
+        var isExpanding: Bool { expandFrame != nil }
+        var isPresented: Bool { fraction >= 1 && !isTracking && !isExpanding }
     }
 
     @Published private(set) var swipingID: SmartEntry.ID?
@@ -39,6 +45,12 @@ final class SwipeController: ObservableObject {
     var emphasizedRow: SmartEntry.ID?
     var mainAreaFrame: CGRect = .zero
     var entryLookup: (SmartEntry.ID) -> SmartEntry? = { _ in nil }
+    /// The main area's one-place rule: a popup takes its entry out of its view. Dismissing
+    /// it closes it (`false`); a swipe let go before it opened cancels it (`true`), which puts
+    /// the entry back. Expanding turns it into a view and returns that view's window frame.
+    var popupOpened: (SmartEntry) -> Void = { _ in }
+    var popupDismissed: (_ cancelled: Bool) -> Void = { _ in }
+    var popupExpanded: (_ mainAreaFrame: CGRect) -> CGRect? = { _ in nil }
 
     weak var window: NSWindow? {
         didSet {
@@ -95,6 +107,8 @@ final class SwipeController: ObservableObject {
     func presentPopup(_ entry: SmartEntry, from frame: CGRect? = nil) {
         let row = frame ?? rowFrames[entry.id]
         let source = row ?? .zero
+        if let open = popup, open.entry.id != entry.id { popupDismissed(false) }
+        popupOpened(entry)
         popup = Popup(entry: entry, sourceFrame: source, fraction: 0, sourceSelectionIsEmphasized: emphasizedRow == entry.id, anchor: row.map(anchor(for:)))
         if row == nil, let current = popup { popup?.sourceFrame = targetFrame(for: current) }
         // Render once at the row's frame, then animate to the popup frame.
@@ -105,11 +119,12 @@ final class SwipeController: ObservableObject {
 
     /// Shrinks the popup back into its row. `rate` is the transform's speed in fractions per
     /// second when a swipe lets go (negative while shrinking), so the spring continues it.
-    func dismissPopup(rate: Double = 0) {
-        guard var current = popup else { return }
+    func dismissPopup(rate: Double = 0, cancelled: Bool = false) {
+        guard var current = popup, !current.isExpanding else { return }
         if let frame = rowFrames[current.entry.id] { current.sourceFrame = frame }
         current.isTracking = false
         popup = current
+        popupDismissed(cancelled)
         let animation = rate == 0 ? Motion.spring : Motion.release(rate: rate, from: current.fraction, to: 0)
         withAnimation(animation) { popup?.fraction = 0 }
         // The animation's completion callback didn't fire reliably here; remove the card
@@ -117,6 +132,21 @@ final class SwipeController: ObservableObject {
         let delay = rate == 0 ? Motion.duration : Motion.releaseDuration
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [self] in
             if let popup, popup.fraction == 0, !popup.isTracking { self.popup = nil }
+        }
+    }
+
+    /// Turns the open popup into a view: the card grows into the view's frame and fades,
+    /// revealing the view underneath, then goes away.
+    func expandPopup() {
+        guard let current = popup, current.isPresented else { return }
+        let start = targetFrame(for: current)
+        // Mark it first, so the model ending the popup doesn't shrink it back to its row.
+        popup?.expandFrame = start
+        guard let frame = popupExpanded(mainAreaFrame) else { popup = nil; return }
+        popup?.expandFrame = frame
+        withAnimation(Motion.layout) { popup?.expansion = 1 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.layoutDuration) { [self] in
+            if popup?.isExpanding == true { popup = nil }
         }
     }
 
@@ -291,6 +321,7 @@ final class SwipeController: ObservableObject {
     private func track(_ tracker: SwipeTracker, id: SmartEntry.ID) {
         if tracker.travelX > 0 || popup != nil {
             if popup == nil, let entry = entryLookup(id), let frame = rowFrames[id] {
+                popupOpened(entry)
                 popup = Popup(entry: entry, sourceFrame: frame, fraction: 0, sourceSelectionIsEmphasized: emphasizedRow == id, isTracking: true, anchor: anchor(for: frame))
             }
             popup?.fraction = tracker.transformFraction
@@ -313,7 +344,7 @@ final class SwipeController: ObservableObject {
                 popup?.isTracking = false
                 withAnimation(Motion.release(rate: rate, from: popup?.fraction ?? 0, to: 1)) { popup?.fraction = 1 }
             } else {
-                dismissPopup(rate: min(rate, 0))
+                dismissPopup(rate: min(rate, 0), cancelled: true)
             }
         }
         // Closing (left swipe) comes with step 2; for now it springs back like a cancel.
@@ -339,7 +370,7 @@ final class SwipeController: ObservableObject {
         heldScrollView = nil
         wasPastCommit = false
         if popup?.isTracking == true {
-            if isClosing { reopenPopup() } else { dismissPopup() }
+            if isClosing { reopenPopup() } else { dismissPopup(cancelled: true) }
         }
         isClosing = false
         if swipingID != nil {
@@ -373,7 +404,8 @@ enum Motion {
     static var duration: Double { 0.42 * scale }
     static var spring: Animation { .spring(duration: duration, bounce: 0.12) }
     /// Split layout changes: quicker and without bounce, so panes settle crisply.
-    static var layout: Animation { .spring(duration: 0.2 * scale, bounce: 0) }
+    static var layout: Animation { .spring(duration: layoutDuration, bounce: 0) }
+    static var layoutDuration: Double { 0.2 * scale }
 
     /// Settling after a swipe lets go: shorter, and starting at the fingers' speed so a quick
     /// swipe carries straight through instead of slowing down and restarting.

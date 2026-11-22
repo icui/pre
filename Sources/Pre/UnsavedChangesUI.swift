@@ -6,14 +6,15 @@ import SwiftUI
 extension WorkspaceWindowModel {
     enum Decision { case save, discard, cancel }
 
-    /// The buffer File › Save acts on: the text view with keyboard focus, else the focused view's file.
+    /// The buffer File › Save acts on: the text view with keyboard focus, else the popup's
+    /// file, else the focused view's.
     var activeBuffer: FileBuffer? {
         let buffers = openBuffers
         if let responder = window?.firstResponder as? NSTextView,
            let buffer = buffers.first(where: { $0.textView === responder }) {
             return buffer
         }
-        guard let entry = area.focusedEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url else { return nil }
+        guard let entry = area.activeEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url else { return nil }
         return buffers.first { $0.url == FileNode.canonical(url) }
     }
 

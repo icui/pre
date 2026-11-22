@@ -155,10 +155,11 @@ private extension NSTextStorage {
 }
 
 /// Shows a buffer's text view. SwiftUI only hosts it; the buffer owns the AppKit objects.
-/// The buffer's scroll view has one owner at a time: the container that is in a window claims
-/// it. The same file can show in a pane and a popup at once (until one place at a time, step
-/// 2d), and SwiftUI may build a representable more than once; a container that never reaches
-/// a window must not keep the scroll view.
+/// The buffer's scroll view has one owner at a time. `MainAreaState` shows an entry in a view
+/// or the popup, never both, but during a handoff (a pane fading out while the popup grows)
+/// two containers can be in the window together: the one that joined the window last claims
+/// it, and an older one only takes it back once it is orphaned. SwiftUI may also build a
+/// representable more than once; a container that never reaches a window must not keep it.
 struct TextEditorView: NSViewRepresentable {
     let buffer: FileBuffer
 
@@ -188,14 +189,38 @@ private final class FillView: NSView {
         needsLayout = true
     }
 
+    /// Takes the content back only if its current container has left the window. A plain
+    /// layout pass must not steal it from a newer container.
+    private func reclaimIfOrphaned() {
+        guard window != nil, content.superview !== self,
+              content.superview == nil || content.superview?.window == nil else { return }
+        content.removeFromSuperview()
+        content.autoresizingMask = []
+        addSubview(content)
+        needsLayout = true
+    }
+
+    /// Every live container, so one leaving the window can hand its content to another.
+    private static let containers = NSHashTable<FillView>.weakObjects()
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        claim()
+        if window != nil {
+            Self.containers.add(self)
+            claim()
+        } else if content.superview === self {
+            // Leaving while it owns the content (a popup closing over its returning pane):
+            // hand it to another container for the same content that is still in a window.
+            Self.containers.remove(self)
+            Self.containers.allObjects.first(where: { $0 !== self && $0.content === content && $0.window != nil })?.claim()
+        } else {
+            Self.containers.remove(self)
+        }
     }
 
     override func layout() {
         super.layout()
-        claim()
+        reclaimIfOrphaned()
         if content.superview === self { content.frame = bounds }
     }
 }
