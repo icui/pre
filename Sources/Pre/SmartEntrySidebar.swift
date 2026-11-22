@@ -142,6 +142,7 @@ struct SidebarEntryRow: View {
     let isSelected: Bool
     @EnvironmentObject private var swipe: SwipeController
     @EnvironmentObject private var window: WorkspaceWindowModel
+    @Environment(\.controlActiveState) private var controlActiveState
 
     /// Just closed from the sidebar: the row has slid out and its empty slot stays while a
     /// right swipe can undo the close.
@@ -150,20 +151,41 @@ struct SidebarEntryRow: View {
     private var progress: Double { swipe.swipingID == entry.id ? swipe.progress : 0 }
     /// Far enough to take the row past the sidebar's widest leading edge; the list clips it.
     private static let slideOut = 420.0
+    /// Trailing gutter between a sidebar pill's right edge and the sidebar divider.
+    private static let trailingGutter = 10.0
 
     var body: some View {
         let popupSelected = window.area.popup?.entry == entry.id
+        let isRevealed = swipe.revealedCloseID == entry.id
+        let isLeftSwiping = swipe.leftSwipingID == entry.id || isRevealed
+        let showDirtyActions = (window.needsCloseConfirmation(entry.id) || isRevealed) && isLeftSwiping && !isSlot
+        let isMovingHighlight = isSelected && !popupSelected && isLeftSwiping
+        let movingEmphasized = controlActiveState == .key && window.isSidebarFocused
         // Already showing in a view: a right swipe won't open a popup, so the icon fills in.
         let isInView = window.area.layout.view(containing: entry.id) != nil
         SmartEntryRow(entry: entry, isSelected: isSelected,
-                      selectionIsEmphasized: popupSelected ? false : nil, isInView: isInView)
+                      selectionIsEmphasized: popupSelected ? false : (isMovingHighlight ? movingEmphasized : nil),
+                      isInView: isInView)
             .accessibilityValue(isSlot ? "closed" : isInView ? "open in a view" : "")
+            .background {
+                // Selection pill that moves with the row during a left swipe (and while Save /
+                // Discard buttons are revealed) so the highlight doesn't stay behind it.
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(movingEmphasized
+                          ? Color.accentColor
+                          : Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
+                    .frame(minHeight: 32)
+                    .padding(.horizontal, -6.5)
+                    .padding(.vertical, -6)
+                    .opacity(isMovingHighlight ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
             .offset(x: offset)
             .opacity(isSlot ? 0 : 1)
             .background(alignment: .trailing) {
                 Image(systemName: "xmark")
                     .foregroundStyle(.secondary)
-                    .opacity(offset < 0 && !isSlot ? progress : 0)
+                    .opacity(offset < 0 && !isSlot && !showDirtyActions ? progress : 0)
             }
             .background {
                 RoundedRectangle(cornerRadius: 8)
@@ -178,9 +200,37 @@ struct SidebarEntryRow: View {
             .animation(.easeInOut(duration: 0.14), value: popupSelected)
             .contentShape(Rectangle())
             .overlay {
-                EntryDragPointer(entry: entry, isSlot: isSlot, open: { window.open(entry) },
+                EntryDragPointer(entry: entry, isSlot: isSlot, isInteractionDisabled: isRevealed,
+                                 open: { window.open(entry) },
                                  beginDrag: swipe.beginRowDrag, sidebar: swipe)
-                    .allowsHitTesting(!isSlot)
+                    .allowsHitTesting(!isSlot && !isRevealed)
+            }
+            .overlay(alignment: .trailing) {
+                if showDirtyActions {
+                    // Slide Save + Discard in alongside the row from just past the sidebar divider
+                    // so neither button is clipped on the left or overlaps the entry pill.
+                    let revealProgress = min(1, max(0, -offset / SwipeActionMetrics.revealWidth))
+                    let offscreenPad = max(0, Self.trailingGutter - SwipeActionMetrics.leadingGap) * (1 - revealProgress)
+                    let buttonOffset = SwipeActionMetrics.revealWidth + offset + offscreenPad
+                    HStack(spacing: SwipeActionMetrics.buttonGap) {
+                        SwipeActionButton(entryID: entry.id, title: "Save",
+                                          width: SwipeActionMetrics.saveWidth, tint: .accentColor,
+                                          isInteractive: isRevealed, swipe: swipe) {
+                            swipe.performSaveRevealedClose(entry)
+                        }
+                        SwipeActionButton(entryID: entry.id, title: "Discard",
+                                          width: SwipeActionMetrics.discardWidth,
+                                          tint: Color(nsColor: .systemRed),
+                                          isInteractive: isRevealed, swipe: swipe) {
+                            swipe.performDiscardRevealedClose(entry)
+                        }
+                    }
+                    .frame(width: SwipeActionMetrics.buttonsWidth, height: 32, alignment: .trailing)
+                    .padding(.trailing, -6.5)
+                    .padding(.vertical, -6)
+                    .offset(x: buttonOffset)
+                    .allowsHitTesting(isRevealed)
+                }
             }
             .contextMenu {
                 Button("Open") { window.open(entry) }
@@ -206,11 +256,116 @@ struct SidebarEntryRow: View {
     }
 }
 
+/// Trailing Save / Discard pill button revealed when swiping left on an edited file.
+/// Uses an AppKit hit view so clicks don't let the sidebar `List` flash a selection highlight
+/// on an unselected row, while reporting exact hit bounds for outside-click dismissal.
+struct SwipeActionButton: View {
+    let entryID: SmartEntry.ID
+    let title: String
+    let width: Double
+    let tint: Color
+    let isInteractive: Bool
+    let swipe: SwipeController
+    let action: () -> Void
+    @StateObject private var press = PressState()
+
+    final class PressState: ObservableObject {
+        @Published var isPressed = false
+    }
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Color.white)
+            .frame(width: width, height: 32)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(tint.opacity(press.isPressed ? 0.72 : 1))
+            )
+            .overlay {
+                HitRepresentable(entryID: entryID, title: title, isInteractive: isInteractive,
+                                 swipe: swipe, press: press, action: action)
+                    .allowsHitTesting(isInteractive)
+            }
+    }
+
+    private struct HitRepresentable: NSViewRepresentable {
+        let entryID: SmartEntry.ID
+        let title: String
+        let isInteractive: Bool
+        let swipe: SwipeController
+        let press: PressState
+        let action: () -> Void
+
+        func makeNSView(context: Context) -> HitView {
+            let view = HitView()
+            swipe.revealedActionViews.add(view)
+            return view
+        }
+
+        func updateNSView(_ view: HitView, context: Context) {
+            swipe.revealedActionViews.add(view)
+            view.entryID = entryID
+            view.isInteractive = isInteractive
+            view.press = press
+            view.action = action
+            view.setAccessibilityLabel(title)
+            view.setAccessibilityTitle(title)
+        }
+    }
+
+    final class HitView: NSView {
+        var entryID: SmartEntry.ID = ""
+        var isInteractive = false
+        weak var press: PressState?
+        var action: (() -> Void)?
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            setAccessibilityElement(true)
+            setAccessibilityRole(.button)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard isInteractive else { return nil }
+            return super.hitTest(point)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard isInteractive else { return }
+            press?.isPressed = true
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard isInteractive else { return }
+            let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+            if press?.isPressed != inside { press?.isPressed = inside }
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            let wasPressed = press?.isPressed ?? false
+            press?.isPressed = false
+            guard isInteractive, wasPressed,
+                  bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+            action?()
+        }
+
+        override func accessibilityPerformPress() -> Bool {
+            guard isInteractive else { return false }
+            action?()
+            return true
+        }
+    }
+}
+
 /// Keep a press pending until AppKit distinguishes a click from a drag. The list
 /// otherwise starts tracking selection and can sweep through rows on the way out.
 struct EntryDragPointer: NSViewRepresentable {
     let entry: SmartEntry
     var isSlot = false
+    var isInteractionDisabled = false
     var open: () -> Void = {}
     var beginDrag: () -> Void = {}
     var endDrag: () -> Void = {}
@@ -225,14 +380,24 @@ struct EntryDragPointer: NSViewRepresentable {
 
     func updateNSView(_ view: PointerView, context: Context) {
         view.row = self
+        sidebar?.sidebarRows.add(view)
     }
 
     final class PointerView: NSView, NSDraggingSource {
         var row: EntryDragPointer?
         private var pressedAt: CGPoint?
 
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil {
+                DispatchQueue.main.async { [weak self] in
+                    self?.row?.sidebar?.refreshSidebarFocus()
+                }
+            }
+        }
+
         override func hitTest(_ point: NSPoint) -> NSView? {
-            guard row?.isSlot != true else { return nil }
+            guard row?.isSlot != true, row?.isInteractionDisabled != true else { return nil }
             guard let event = NSApp.currentEvent, event.type == .leftMouseDown,
                   event.modifierFlags.intersection([.control, .shift, .command, .option]).isEmpty
             else { return nil }
@@ -310,14 +475,14 @@ struct SmartEntryRow: View {
                 if let inlineDetail {
                     Text(inlineDetail)
                         .font(.body)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(.secondary))
                         .lineLimit(1)
                         .truncationMode(.head)
                 }
             }
             Spacer(minLength: 4)
             if let badge = entry.badge {
-                SmartEntryBadge(badge: badge)
+                SmartEntryBadge(badge: badge, emphasized: emphasized)
             }
         }
         .help(entry.detail.map { "\(entry.title) — \($0)" } ?? entry.title)
@@ -344,13 +509,14 @@ struct SmartEntryRow: View {
 
 struct SmartEntryBadge: View {
     let badge: SmartEntry.Badge
+    var emphasized = false
 
     var body: some View {
         switch badge {
         case .count(let count):
             Text(count, format: .number)
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.8)) : AnyShapeStyle(.secondary))
         case .modified:
             Text("M")
                 .font(.caption.weight(.semibold).monospaced())
@@ -359,15 +525,15 @@ struct SmartEntryBadge: View {
             Image(systemName: "circle.fill")
                 .imageScale(.small)
                 .font(.system(size: 7))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.85)) : AnyShapeStyle(.secondary))
         case .running:
             ProgressView().controlSize(.mini)
         case .needsYou:
             Image(systemName: "exclamationmark.bubble.fill")
-                .foregroundStyle(.tint)
+                .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.tint))
         case .exited(let code):
             Image(systemName: code == 0 ? "checkmark.circle" : "xmark.octagon.fill")
-                .foregroundStyle(code == 0 ? Color.secondary : Color.red)
+                .foregroundStyle(code == 0 ? (emphasized ? Color.white.opacity(0.8) : Color.secondary) : Color.red)
         }
     }
 }

@@ -5,7 +5,9 @@
 // deltas are sent negated, as a real trackpad with natural scrolling would report them.
 // --no-end leaves the gesture open (to capture the row mid-swipe); send `end` later with
 //   swift scripts/swipe.swift <x> <y> end
-// Needs Accessibility permission for the terminal.
+// Uses `postToPid` with an AppKit-backed `CGEvent` carrying Pre's window number so delivery
+// works reliably even when WindowServer drops continuous scroll events on `cghidEventTap`.
+import AppKit
 import CoreGraphics
 import Foundation
 
@@ -13,25 +15,35 @@ let args = CommandLine.arguments
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
 guard args.count >= 4, let x = Double(args[1]), let y = Double(args[2]),
       let w = list.first(where: { ($0[kCGWindowOwnerName as String] as? String) == "Pre" && ($0[kCGWindowLayer as String] as? Int) == 0 }),
+      let pid = w[kCGWindowOwnerPID as String] as? pid_t,
+      let wid = w[kCGWindowNumber as String] as? Int,
       let b = w[kCGWindowBounds as String] as? [String: CGFloat] else {
     print("usage: x y fingerDX fingerDY [steps] [--no-end] | x y end"); exit(2)
 }
-let point = CGPoint(x: b["X"]! + x, y: b["Y"]! + y)
-CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+let screenPoint = CGPoint(x: b["X"]! + x, y: b["Y"]! + y)
+let screenHeight = CGDisplayBounds(CGMainDisplayID()).height
+let windowEventLocation = CGPoint(x: x, y: screenHeight - y)
+CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: screenPoint, mouseButton: .left)?.post(tap: .cghidEventTap)
 usleep(80_000)
 
 func post(dx: Double, dy: Double, phase: Int64) {
     // Device deltas are opposite to finger travel when not inverted.
-    let px = Int32((-dx).rounded()), py = Int32((-dy).rounded())
-    guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: py, wheel2: px, wheel3: 0) else { return }
-    e.location = point
+    let px = Int64((-dx).rounded()), py = Int64((-dy).rounded())
+    guard let ev = NSEvent.mouseEvent(with: .mouseMoved, location: windowEventLocation,
+                                      modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                      windowNumber: wid, context: nil, eventNumber: 0,
+                                      clickCount: 0, pressure: 0),
+          let e = ev.cgEvent else { return }
+    e.type = .scrollWheel
     e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
     e.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
-    e.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(py))
-    e.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(px))
+    e.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: py)
+    e.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: px)
+    e.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: py)
+    e.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: px)
     e.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Double(py))
     e.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: Double(px))
-    e.post(tap: .cghidEventTap)
+    e.postToPid(pid)
 }
 
 let began: Int64 = 1, changed: Int64 = 2, ended: Int64 = 4

@@ -51,23 +51,29 @@ final class WorkspaceWindowModel: ObservableObject {
             window?.representedURL = mainFolder
             guard window !== oldValue else { return }
             responderObservation = window?.observe(\.firstResponder, options: [.initial, .new]) { [weak self] window, _ in
-                MainActor.assumeIsolated { self?.keyResponderChanged(in: window) }
+                MainActor.assumeIsolated { self?.keyResponderChanged(in: window, isRefresh: false) }
             }
         }
     }
     private var responderObservation: NSKeyValueObservation?
+    private weak var lastFirstResponder: NSResponder?
+    /// Cancels revealed Save / Discard swipe actions on a dirty sidebar row, if open.
+    var dismissRevealedClose: () -> Bool = { false }
     /// Closes the popup if one is up (with its shrink animation); false when there is none.
     var dismissPopupForEscape: () -> Bool = { false }
     /// Opens an entry as the popup with its transform (the swipe controller's).
     var presentPopup: (SmartEntry) -> Void = { _ in }
+    /// Checks whether a responder view belongs to this window's sidebar outline.
+    var isSidebarResponder: (NSView) -> Bool = { _ in false }
 
     deinit {
         if let slotMonitor { NSEvent.removeMonitor(slotMonitor) }
     }
 
-    /// Escape anywhere in the sidebar or main area: an open popup closes first (it is a
-    /// transient layer); otherwise the keys go back to the window, so nothing holds them.
+    /// Escape anywhere in the sidebar or main area: revealed swipe-close actions cancel first,
+    /// then an open popup closes; otherwise the keys go back to the window, so nothing holds them.
     func escape() {
+        if dismissRevealedClose() { return }
         if dismissPopupForEscape() { return }
         window?.makeFirstResponder(nil)
     }
@@ -75,20 +81,33 @@ final class WorkspaceWindowModel: ObservableObject {
     /// part of the first responder, or nil when the window itself has it (after Escape). A
     /// view shows its focus ring only while this lies inside it, so the ring means "keys go here".
     @Published private(set) var keyResponderFrame: CGRect?
+    /// True while the sidebar's outline view holds keyboard focus (so a moving selection pill
+    /// knows whether to draw emphasized accent blue or unemphasized gray).
+    @Published private(set) var isSidebarFocused = false
 
-    private func keyResponderChanged(in window: NSWindow) {
+    func refreshKeyResponder() {
+        if let window { keyResponderChanged(in: window, isRefresh: true) }
+    }
+
+    private func keyResponderChanged(in window: NSWindow, isRefresh: Bool) {
         var responder = window.firstResponder
         // While a text field edits, the shared field editor is first responder; use the field.
         if let editor = responder as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSView {
             responder = field
         }
+        if !isRefresh, responder !== lastFirstResponder {
+            _ = dismissRevealedClose()
+        }
+        lastFirstResponder = responder
         guard let view = responder as? NSView, view !== window.contentView, let content = window.contentView else {
             keyResponderFrame = nil
+            isSidebarFocused = false
             return
         }
         var rect = content.convert(view.convert(view.visibleRect, to: nil), from: nil)
         if !content.isFlipped { rect.origin.y = content.bounds.height - rect.maxY }
         keyResponderFrame = rect
+        isSidebarFocused = isSidebarResponder(view)
     }
     var closeGuard: WindowCloseGuard?
 
@@ -362,18 +381,26 @@ struct WorkspaceWindow: View {
 
     // Keep the native selection only when the popup came from the already-selected row
     // (so accent blue crossfades smoothly into gray). An unselected row stays unselected in
-    // the List so it never flashes accent blue while the gray highlight fades in. Ignore
-    // sidebar arrow-key changes while a popup is open.
+    // the List so it never flashes accent blue while the gray highlight fades in. While the
+    // selected row is left-swiped (or showing Save / Discard actions), hide the stationary native
+    // pill so the row's own highlight pill moves with it. Ignore sidebar arrow-key changes while
+    // a popup is open.
     private var displayedSelection: Binding<SmartEntry.ID?> {
         Binding {
             if let popup = model.area.popup {
                 return model.selection == popup.entry ? popup.entry : nil
+            }
+            if let swiping = swipe.leftSwipingID, model.selection == swiping {
+                return nil
             }
             return model.selection
         } set: { value in
             guard model.area.popup == nil else { return }
             // The empty slot of a just-closed row can't be selected.
             if let value, value == list.slotID { return }
+            // Ignore the List echoing nil back while a left swipe temporarily hides the native pill.
+            if value == nil, let swiping = swipe.leftSwipingID, model.selection == swiping { return }
+            if swipe.revealedCloseID != nil { swipe.cancelRevealedClose() }
             model.selection = value
         }
     }
@@ -406,6 +433,12 @@ struct WorkspaceWindow: View {
                 // Opening the popup's entry in a view (a menu, a drop) ends the popup.
                 .onChange(of: model.area.popup?.entry) { popupEntryChanged() }
                 .onChange(of: model.area.layout.root) { swipe.endPopupIfShownInLayout(model.area.layout) }
+                // Saving or reverting a file elsewhere (e.g. ⌘S) cancels its revealed Save / Discard actions.
+                .onChange(of: model.unsavedEntries) {
+                    if let id = swipe.revealedCloseID, !model.needsCloseConfirmation(id) {
+                        swipe.cancelRevealedClose()
+                    }
+                }
         }
         .navigationTitle(model.mainFolder?.lastPathComponent ?? "Pre")
         // The input box shows the title while idle; the window keeps it for the Window menu.
@@ -457,6 +490,7 @@ struct WorkspaceWindow: View {
             if let folder { model.open(main: folder) } else { model.selection = SmartEntry.homeID }
             WorkspaceRegistry.shared.window(model, holds: model.mainFolder)
             refreshEntries()
+            model.refreshKeyResponder()
         }
         .onDisappear {
             model.stopWatchingPointer()
@@ -485,10 +519,16 @@ struct WorkspaceWindow: View {
         swipe.popupDismissed = { [weak model] in model?.popupDismissed(cancelled: $0) }
         swipe.popupExpanded = { [weak model] in model?.expandPopup() }
         model.presentPopup = { [weak swipe] in swipe?.presentPopup($0) }
+        model.isSidebarResponder = { [weak swipe] in swipe?.isSidebarResponder($0) ?? false }
+        swipe.refreshSidebarFocus = { [weak model] in model?.refreshKeyResponder() }
+        swipe.needsCloseConfirmation = { [weak model] in model?.needsCloseConfirmation($0) ?? false }
         swipe.closeEntry = { [weak model] in model?.closeFromSidebar($0, bySwipe: true) ?? false }
+        swipe.saveAndCloseEntry = { [weak model] in model?.saveAndCloseFromSidebar($0) ?? false }
+        swipe.discardAndCloseEntry = { [weak model] in model?.discardAndCloseFromSidebar($0) }
         swipe.canUndoClose = { [weak model] in model?.sidebarClose.canSwipeUndo ?? false }
         swipe.undoClose = { [weak model] in model?.undoSidebarClose() }
         swipe.releaseCloseSlot = { [weak model] in model?.endSwipeUndo() }
+        model.dismissRevealedClose = { [weak swipe] in swipe?.cancelRevealedClose() ?? false }
         model.dismissPopupForEscape = { [weak swipe] in
             guard let swipe, let popup = swipe.popup, !popup.isDismissing else { return false }
             swipe.dismissPopup()

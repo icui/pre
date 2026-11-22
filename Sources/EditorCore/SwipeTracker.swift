@@ -71,6 +71,35 @@ public struct SwipeTracker: Sendable, Equatable {
         return travelX < 0 ? -shown : shown
     }
 
+    /// Left-swipe display offset when revealing trailing action buttons of `revealWidth`:
+    /// follows the fingers 1:1 up to `-revealWidth`, then resists past it.
+    public func leftRevealOffset(revealWidth: Double) -> Double {
+        guard axis == .horizontal, travelX < 0 else { return 0 }
+        let magnitude = -travelX
+        let shown = magnitude <= revealWidth ? magnitude : revealWidth + (magnitude - revealWidth) * configuration.resistance
+        return -shown
+    }
+
+    /// Display offset for a swipe starting while trailing action buttons are already revealed
+    /// at `-revealWidth`. Rightward travel slides back toward `0`; leftward travel resists.
+    public func revealedActionOffset(revealWidth: Double) -> Double {
+        guard axis == .horizontal else { return -revealWidth }
+        let raw = -revealWidth + travelX
+        if raw >= 0 { return 0 }
+        if raw >= -revealWidth { return raw }
+        return -revealWidth + (raw + revealWidth) * configuration.resistance
+    }
+
+    /// True when releasing a swipe on a row with revealed action buttons should cancel and
+    /// close them back to `x = 0`.
+    public func shouldDismissRevealedActions(revealWidth: Double) -> Bool {
+        guard axis == .horizontal, travelX > 0 else { return false }
+        let c = configuration
+        if velocityX <= -c.retreatVelocity { return false }
+        let dismissDistance = min(c.commitDistance / 2, revealWidth * 0.3)
+        return travelX >= dismissDistance || velocityX >= c.flickVelocity
+    }
+
     /// 0 at rest, 1 once release would commit; used to fade in the action hint.
     public var commitProgress: Double {
         guard axis == .horizontal else { return 0 }
@@ -145,14 +174,20 @@ public enum CardSwipeTarget: Equatable, Sendable {
     case popup, paneTitle(String), sidebar(String, hasPane: Bool)
     /// A right swipe here undoes the latest sidebar close.
     case undoClose
+    /// A row currently showing trailing Save / Discard swipe actions (swipe right cancels).
+    case revealedClose(String)
 
     /// `canUndoClose`: a sidebar close still holds its row's slot. Then a swipe that starts
     /// on blank sidebar area (`inSidebar` with no `row`; the empty slot counts) undoes it.
     public static func at(_ point: CGPoint, popup: CGRect?, panes: [String: CGRect],
                           row: String?, headerHeight: CGFloat,
-                          canUndoClose: Bool = false, inSidebar: Bool = false) -> Self? {
+                          canUndoClose: Bool = false, inSidebar: Bool = false,
+                          revealedClose: String? = nil) -> Self? {
         if let popup {
             return !popup.contains(point) || point.y < popup.minY + headerHeight ? .popup : nil
+        }
+        if let revealedClose, inSidebar, row == revealedClose || row == nil {
+            return .revealedClose(revealedClose)
         }
         if canUndoClose, inSidebar, row == nil { return .undoClose }
         if let pane = panes.first(where: { $0.value.contains(point) && point.y < $0.value.minY + headerHeight }) {

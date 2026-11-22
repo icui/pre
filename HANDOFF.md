@@ -4,7 +4,7 @@
 
 Keep this block current; the log below is append-only history.
 
-- **Last verified step** — Step 2e (swipe-left close and undo, completing Step 2), 2026-11-22. A committed left swipe on a sidebar row (or Close / Hide / Remove Reference in its context menu) closes the entry's view or popup, hides persistent entries from the sidebar (kept in Go and `.pre/main-area.json`), removes reference folders from the window (not from disk), dismisses non-persistent entries (skipping recently closed), and prompts Save / Don't Save / Cancel on unsaved files. Undone by an immediate right swipe (pointer unmoved over the held empty slot, or on blank sidebar area) or ⌘Z, restoring the exact layout when unchanged or via location memory otherwise. Steps 2a–2d and step 1 are complete pending their human checks.
+- **Last verified step** — Step 2e (swipe-left close and undo, completing Step 2; committed `1c73aaa`) plus left-swipe polish and inline Save / Discard actions on edited files (uncommitted), 2026-11-22. A committed left swipe on a clean sidebar row (or Close / Hide / Remove Reference in its context menu) closes the entry's view or popup, hides persistent entries from the sidebar (kept in Go and `.pre/main-area.json`), removes reference folders from the window (not from disk), and dismisses non-persistent entries (skipping recently closed); undone by an immediate right swipe (pointer unmoved over the held empty slot, or on blank sidebar area) or ⌘Z, restoring the exact layout when unchanged or via location memory otherwise. During a left swipe on a selected row, the selection highlight pill (accent blue when focused, gray when unfocused) moves with the row. Swiping left on an edited/unsaved file slides the row open (`-122 pt`) to reveal inline **Save** (accent blue) and **Discard** (system red) pill buttons instead of opening a modal sheet (context-menu Close, ⌘W, pane ×, and window close keep the native sheet); clicking Save or Discard acts and closes cleanly, while swiping right, pressing Esc, clicking elsewhere (or the slid-left part of the row), changing focus/selection, resigning key, or saving via ⌘S springs the row back to `x = 0`. Steps 2a–2d and step 1 are complete pending their human checks.
 - **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Drop highlight shape** — The light-blue drop highlight on a view uses the card's 14 pt corner radius (`PopupMetrics.cornerRadius`): a replace highlight rounds all four corners, a split half rounds only the two corners it shares with the view (`UnevenRoundedRectangle` in `ViewLeaf.dropHighlight`). Verified in the bundle, 2026-11-22.
@@ -1668,5 +1668,66 @@ The human confirmed the line in their own run. With the guesses removed, `script
 - Visual appearance of the swipe-close `xmark` hint, held slot, and separator line transitions in Light Mode.
 
 **Note** — `MainAreaStore.File` keeps `version = 1` with an optional `hidden: [String]?` field (omitted when empty, backwards compatible with existing `.pre/main-area.json` files). Reference folder removal stores its prior index on `WorkspaceWindowModel.removedReference` so undo puts it back in its original position.
+
+**Next** — Step 3: Disk sync (see Current state).
+
+## Step 2e follow-up · Moving swipe highlight and halfway confirmation hold · 2026-11-22
+
+**Human request** — Commit Step 2e first, then make the sidebar selection highlight background move with the left swipe, and make entries needing confirmation stay halfway (opening the confirm dialog when swiped halfway and preventing further movement before confirmation).
+
+**Changes**
+- Committed Step 2e on `step-2e-swipe-close` as `1c73aaa` (`"Step 2e: Swipe-left close and undo"`).
+- `Sources/EditorCore/SwipeTracker.swift`, `Tests/EditorCoreTests/SwipeTrackerTests.swift` — Added `SwipeTracker.confirmHoldDistance(forRowWidth:configuration:)` (half row width clamped to `[commitDistance, resistanceStart]`), `leftDisplayOffset(holdingAt:)`, and `isPastConfirmHold(distance:)`, with 2 new Swift Testing tests.
+- `Sources/Pre/SidebarCloseUI.swift` — Added `needsCloseConfirmation(_:)` and an `onDecision: ((Bool) -> Void)?` callback on `closeFromSidebar(_:bySwipe:onDecision:)` reporting whether the entry closed or was cancelled.
+- `Sources/Pre/SwipeController.swift` — Added `leftSwipingID` and `confirmingID`, `isSidebarResponder(_:)`, and `refreshSidebarFocus`. Clamps dirty left swipes at `-holdDistance`, fires `.levelChange` haptic and opens the confirm prompt immediately on crossing halfway (and animates to `-holdDistance` on a quick flick released short of halfway), swallows all scroll/momentum events while `confirmingID != nil`, keeps `leftSwipingID` across the full spring-back (`Motion.duration`) on cancel, and clears swipe state on the next run-loop turn after confirmed close so the departing row does not snap right to `x = 0`.
+- `Sources/Pre/WorkspaceWindow.swift` — Added `isSidebarFocused` / `refreshKeyResponder()`, hid the stationary native `List` pill in `displayedSelection` while `model.selection == swipe.leftSwipingID` (ignoring `nil` echoes), and blocked selection changes while `confirmingID != nil`.
+- `Sources/Pre/SmartEntrySidebar.swift` — Rendered the moving selection pill (`RoundedRectangle(cornerRadius: 8)`, `Color.accentColor` when key & sidebar-focused else `.unemphasizedSelectedContentBackgroundColor`) before `.offset(x: offset)` in `SidebarEntryRow`, passed explicit `selectionIsEmphasized` through `SmartEntryRow` and `SmartEntryBadge` (keeping icons, text, inline details, and unsaved dots crisp white on blue pills), disabled `EntryDragPointer` while confirming, and refreshed sidebar focus in `PointerView.viewDidMoveToWindow()`.
+- `.agents/skills/native-editor/SKILL.md` — Recorded the moving selection pill and halfway confirmation lock patterns.
+
+**Verification**
+- `swift build` — passed.
+- `scripts/test.sh` — **115 tests in 14 suites passed** (0.047s).
+- `scripts/build-app.sh` — built and signed `build/Pre.app` with `"Pre Local Signing"`.
+- `git diff --check` — clean.
+- Verified in signed `build/Pre.app` with `/tmp/prefolders/Alpha` (`build/screenshots/step-2e-polish/`):
+  - Focused blue row (`Alpha` and dirty `Lexer.swift` with unsaved dot): mid-swipe `-50 pt` moved the accent-blue pill, white bold label, and white unsaved dot together with no stationary pill left behind, revealing `xmark` on the right; release sprang smoothly back to resting native selection.
+  - Unfocused gray row (`Lexer.swift` while editor focused): mid-swipe `-50 pt` moved the gray pill cleanly with the row; clean `-120 pt` close + `+120 pt` right-swipe undo still worked without regression.
+  - Dirty `Lexer.swift` swiped `-110 pt` with `--no-end`: stopped halfway (`-92 pt`) and opened the Save / Don't Save / Cancel sheet before fingers lifted (pill dimmed to gray while sheet was key). Sending `end` and another `-120 pt` swipe while the sheet was open did not move the row. Pressing Escape (`Cancel`) sprang `Lexer.swift` back to `x = 0` with blue selection restored; re-swiping and clicking `Don't Save` reverted and closed cleanly.
+
+**Needs human check**
+- Physical trackpad feel of the moving selection highlight (including handoff back to the native `List` pill after spring-back) and the halfway stop + haptic tick when swiping a dirty file open into the confirmation sheet, in both Dark and Light Mode.
+
+**Note** — Uncommitted above `1c73aaa` on `step-2e-swipe-close` pending human check / commit request.
+
+**Next** — Step 3: Disk sync (see Current state).
+
+## Step 2e follow-up · Inline Save / Discard swipe actions on edited files · 2026-11-22
+
+**Human request** — Replace the halfway modal confirm sheet on left-swiping edited files with two inline revealed buttons (**Save** and **Discard**), cancelled by swiping right or unfocusing (Esc or clicking elsewhere).
+
+**Changes**
+- `Sources/EditorCore/SwipeTracker.swift`, `Tests/EditorCoreTests/SwipeTrackerTests.swift` — Replaced halfway confirm-hold helpers with `leftRevealOffset(revealWidth:)`, `revealedActionOffset(revealWidth:)`, `shouldDismissRevealedActions(revealWidth:)`, and `CardSwipeTarget.revealedClose(String)` routed when swiping over the revealed row or blank sidebar area. Added 3 Swift Testing unit tests.
+- `Sources/Pre/SidebarCloseUI.swift` — Added `saveAndCloseFromSidebar(_:)` and `discardAndCloseFromSidebar(_:)`; restored clean `closeFromSidebar(_:bySwipe:)` (retaining the native Save / Don't Save / Cancel sheet for context-menu `Close`, `⌘W`, pane `×`, and window close).
+- `Sources/Pre/SwipeController.swift` — Added `SwipeActionMetrics` (`saveWidth = 50`, `discardWidth = 62`, `buttonGap = 4`, `leadingGap = 6`, `revealWidth = 122`), `@Published private(set) var revealedCloseID`, `revealedActionViews`, `openRevealedClose(_:)`, `performSaveRevealedClose(_:)`, `performDiscardRevealedClose(_:)`, `finishRevealedClose(for:)`, `cancelRevealedClose()`, `trackRevealedClose(_:id:)`, and `isRevealedActionHit(at:in:)`. Installed a local event monitor (`[.leftMouseDown, .rightMouseDown, .keyDown]`) and `NSWindow.didResignKeyNotification` observer while revealed so Esc cancels and consumes (without double-unfocusing the editor), clicks inside Save/Discard pass through, clicks on the slid-left portion of the same row cancel and consume (without selecting an unselected row), and clicks elsewhere cancel and pass through.
+- `Sources/Pre/WorkspaceWindow.swift` — Wired `model.dismissRevealedClose` (invoked first in `escape()` and on real `firstResponder` changes via `lastFirstResponder`), `swipe.saveAndCloseEntry`, `swipe.discardAndCloseEntry`, selection-change dismissal in `displayedSelection`, and `.onChange(of: model.unsavedEntries)` dismissal when a revealed file is saved via `⌘S`.
+- `Sources/Pre/SmartEntrySidebar.swift` — Added `SwipeActionButton` (trailing `32 pt`, `8 pt`-radius pills using an AppKit `HitView` with `.button` accessibility role/title/`accessibilityPerformPress` and press dimming, preventing `NSTableView` selection flash on unselected rows), slid the trailing `Save` + `Discard` overlay alongside the row from just past the `10 pt` sidebar right gutter (`buttonOffset = SwipeActionMetrics.revealWidth + offset + offscreenPad`, with no left mask) so the buttons never overlap the row or get clipped on the left during reveal and spring-back, and separated `EntryDragPointer.isSlot` (closed empty slot excluded from `rowFrames`) from `isInteractionDisabled` (revealed row kept in `rowFrames` for right-swipe and same-row-click cancel) while re-adding `view` to `sidebarRows` in `updateNSView`.
+- `scripts/swipe.swift` — Switched from `cghidEventTap` (where WindowServer intermittently drops `scrollWheelEventIsContinuous = 1` events) to `NSEvent.mouseEvent(..., windowNumber: wid)` → `ev.cgEvent` → `.scrollWheel` → `e.postToPid(pid)` for reliable phased swipe delivery.
+- `.agents/skills/native-editor/SKILL.md` — Recorded the inline Save/Discard swipe-action pattern, `isSlot` vs `isInteractionDisabled`, Swift 6 non-`Sendable` `NSEvent` monitor pattern, and `scripts/swipe.swift` `postToPid` finding.
+
+**Verification**
+- `swift build` — passed.
+- `scripts/test.sh` — **116 tests in 14 suites passed** (0.040s).
+- `scripts/build-app.sh` — built and signed `build/Pre.app` with `"Pre Local Signing"`.
+- `git diff --check` — clean.
+- Verified in signed `build/Pre.app` with `/tmp/prefolders/Alpha` (`build/screenshots/step-2e-actions/`):
+  - Focused dirty `Lexer.swift` (blue pill + white unsaved dot): `-58 pt` held swipe (`01-mid-reveal.png`) smoothly unmasked red `Discard` behind the sliding blue pill and sprang back on release; `-100 pt` swipe (`02-revealed-blue.png`) latched at `-122 pt` showing slid-left blue pill, `6 pt` gap, blue `Save`, `4 pt` gap, red `Discard` aligned with sidebar pill edges; `+60 pt` right swipe (`03-after-swipe-right-cancel.png`) sprang cleanly back to `x = 0`.
+  - Unfocused dirty `Lexer.swift` (editor focused, gray pill): `-100 pt` swipe (`04-revealed-gray.png`) latched with slid-left gray pill + `Save` + `Discard` while editor kept its blue focus ring; `Esc` (`05-after-esc-cancel.png`) cancelled back to `x = 0` without unfocusing the editor; re-reveal + blank sidebar click (`06-after-click-elsewhere-cancel.png`) cancelled cleanly.
+  - Clicking **Save** (`07-after-click-save.png`) wrote `// test-edit` to disk and closed `Lexer.swift` cleanly.
+  - Unselected dirty `Package.swift` (while `Alpha` selected): `-100 pt` swipe (`08-revealed-unselected.png`) revealed `Save` and `Discard` without flashing blue selection; clicking the slid-left row portion (`08b-click-row-cancel.png`) cancelled back to `x = 0` and kept `Alpha` selected; re-swiping and clicking **Discard** (`09-after-click-discard.png`) reverted `// discard-me` and closed cleanly; reopening, editing, deselecting, immediately swiping left (`10-reopened-unselected-revealed.png`), and clicking **Save** wrote `// saved-cleanly` to disk on the first try.
+
+**Needs human check**
+- Physical trackpad feel of sliding a dirty row open to reveal `Save` / `Discard`, resisting past `-122 pt`, swiping right to cancel, and clicking `Save` / `Discard` in both Dark and Light Mode (plus whether the `Save` / `Discard` button widths, contrast, and spacing look right).
+
+**Note** — Uncommitted above `1c73aaa` on `step-2e-swipe-close` pending human check / commit request.
 
 **Next** — Step 3: Disk sync (see Current state).

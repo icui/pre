@@ -3,6 +3,16 @@ import Combine
 import EditorCore
 import SwiftUI
 
+/// Layout metrics shared by `SwipeController` and `SidebarEntryRow`'s inline Save / Discard actions.
+enum SwipeActionMetrics {
+    static let saveWidth: Double = 50
+    static let discardWidth: Double = 62
+    static let buttonGap: Double = 4
+    static let leadingGap: Double = 6
+    static let buttonsWidth: Double = saveWidth + buttonGap + discardWidth
+    static let revealWidth: Double = leadingGap + buttonsWidth
+}
+
 /// Per-window handling of two-finger swipes on sidebar entries, and the popup they open.
 ///
 /// SwiftUI has no per-row horizontal scroll gesture, and the sidebar `List` owns scroll
@@ -49,6 +59,11 @@ final class SwipeController: ObservableObject {
     }
 
     @Published private(set) var swipingID: SmartEntry.ID?
+    /// Set throughout a left swipe (including spring-back and revealed actions) so the row's
+    /// selection highlight moves with it instead of staying behind in the native List.
+    @Published private(set) var leftSwipingID: SmartEntry.ID?
+    /// Non-nil while a dirty left-swiped row is latched open showing inline Save and Discard buttons.
+    @Published private(set) var revealedCloseID: SmartEntry.ID?
     @Published private(set) var offset: Double = 0
     @Published private(set) var progress: Double = 0
     @Published private(set) var popup: Popup?
@@ -56,6 +71,9 @@ final class SwipeController: ObservableObject {
     /// Query mounted sidebar rows when a gesture needs them. A reused List cell can
     /// change entries without triggering a geometry change.
     let sidebarRows = NSHashTable<EntryDragPointer.PointerView>.weakObjects()
+    /// Mounted hit views for the inline Save / Discard buttons so outside-click detection is exact.
+    let revealedActionViews = NSHashTable<SwipeActionButton.HitView>.weakObjects()
+
     private var rowFrames: [SmartEntry.ID: CGRect] {
         guard let content = window?.contentView else { return [:] }
         var frames: [SmartEntry.ID: CGRect] = [:]
@@ -77,14 +95,21 @@ final class SwipeController: ObservableObject {
     var popupOpened: (SmartEntry) -> Void = { _ in }
     var popupDismissed: (_ cancelled: Bool) -> Void = { _ in }
     var popupExpanded: () -> Void = {}
-    /// A committed left swipe on a sidebar row: true when the entry closed straight away
-    /// (its row then slides out and holds its slot), false when it asks first or can't close.
+    /// True when closing this entry requires saving or discarding first: a left swipe reveals
+    /// inline Save and Discard buttons instead of closing immediately.
+    var needsCloseConfirmation: (SmartEntry.ID) -> Bool = { _ in false }
+    /// A committed left swipe on a clean sidebar row: closes straight away and holds its slot.
     var closeEntry: (SmartEntry) -> Bool = { _ in false }
+    /// Inline Save / Discard actions for a dirty sidebar entry.
+    var saveAndCloseEntry: (SmartEntry) -> Bool = { _ in false }
+    var discardAndCloseEntry: (SmartEntry) -> Void = { _ in }
     /// A sidebar close can still be undone with a right swipe on its empty slot or blank sidebar area.
     var canUndoClose: () -> Bool = { false }
     var undoClose: () -> Void = {}
     /// Any other gesture ends the right-swipe undo window.
     var releaseCloseSlot: () -> Void = {}
+    /// Refreshes whether the sidebar outline owns keyboard focus (e.g. once rows mount or a swipe begins).
+    var refreshSidebarFocus: () -> Void = {}
 
     weak var window: NSWindow? {
         didSet {
@@ -95,12 +120,15 @@ final class SwipeController: ObservableObject {
     }
 
     nonisolated(unsafe) private var monitor: Any?
+    nonisolated(unsafe) private var revealMonitor: Any?
+    nonisolated(unsafe) private var resignKeyObserver: Any?
     private var tracker: SwipeTracker?
     private var target: CardSwipeTarget?
     private var gestureOrigin: CGPoint?
     var paneFrames: [String: CGRect] = [:]
     private var swallowingMomentum = false
     private var wasPastCommit = false
+    private var springGeneration = 0
     /// Events held back while the axis is undecided. The list's scroll view takes over a
     /// whole gesture once it sees `began` (responsive scrolling), so `began` can't be let
     /// through until we know the gesture is vertical; then the held events are replayed.
@@ -109,6 +137,124 @@ final class SwipeController: ObservableObject {
 
     deinit {
         if let monitor { NSEvent.removeMonitor(monitor) }
+        if let revealMonitor { NSEvent.removeMonitor(revealMonitor) }
+        if let resignKeyObserver { NotificationCenter.default.removeObserver(resignKeyObserver) }
+    }
+
+    /// True when `view` is (or sits inside) this window's sidebar outline view.
+    func isSidebarResponder(_ view: NSView) -> Bool {
+        guard let sidebarTable = sidebarRows.allObjects.first(where: { $0.window === window })?.enclosingScrollView?.documentView else {
+            return false
+        }
+        return view === sidebarTable || view.isDescendant(of: sidebarTable)
+    }
+
+    /// True when `locationInWindow` lands on one of the currently revealed Save / Discard buttons.
+    func isRevealedActionHit(at locationInWindow: CGPoint, in window: NSWindow) -> Bool {
+        guard let revealedID = revealedCloseID else { return false }
+        for view in revealedActionViews.allObjects {
+            guard view.window === window, view.entryID == revealedID, !view.isHiddenOrHasHiddenAncestor else { continue }
+            if view.bounds.contains(view.convert(locationInWindow, from: nil)) { return true }
+        }
+        return false
+    }
+
+    // MARK: Inline Save / Discard actions
+
+    func performSaveRevealedClose(_ entry: SmartEntry) {
+        guard revealedCloseID == entry.id else { return }
+        if saveAndCloseEntry(entry) {
+            finishRevealedClose(for: entry.id)
+        } else {
+            cancelRevealedClose()
+        }
+    }
+
+    func performDiscardRevealedClose(_ entry: SmartEntry) {
+        guard revealedCloseID == entry.id else { return }
+        discardAndCloseEntry(entry)
+        finishRevealedClose(for: entry.id)
+    }
+
+    /// Slides a revealed row back to `x = 0` and closes its Save / Discard buttons.
+    @discardableResult
+    func cancelRevealedClose() -> Bool {
+        guard revealedCloseID != nil else { return false }
+        uninstallRevealMonitors()
+        revealedCloseID = nil
+        springBack()
+        return true
+    }
+
+    private func openRevealedClose(_ id: SmartEntry.ID) {
+        springGeneration += 1
+        revealedCloseID = id
+        swipingID = id
+        leftSwipingID = id
+        installRevealMonitors()
+        withAnimation(Motion.spring) {
+            offset = -SwipeActionMetrics.revealWidth
+            progress = 1
+        }
+    }
+
+    private func finishRevealedClose(for id: SmartEntry.ID) {
+        uninstallRevealMonitors()
+        revealedCloseID = nil
+        // The entry is already being removed from the list; clear swipe state on the next
+        // turn so the departing row does not snap back to x = 0 while disappearing.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.revealedCloseID == nil, self.swipingID == id else { return }
+            self.offset = 0
+            self.progress = 0
+            self.swipingID = nil
+            self.leftSwipingID = nil
+        }
+    }
+
+    private func installRevealMonitors() {
+        uninstallRevealMonitors()
+        revealMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .keyDown]
+        ) { [weak self] event in
+            let consumed = MainActor.assumeIsolated { () -> Bool in
+                guard let self, let revealedID = self.revealedCloseID, let window = self.window else { return false }
+                if event.type == .keyDown {
+                    if event.window === window, event.keyCode == 53,
+                       event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+                        self.cancelRevealedClose()
+                        return true
+                    }
+                    return false
+                }
+                if event.window !== window {
+                    self.cancelRevealedClose()
+                    return false
+                }
+                if self.isRevealedActionHit(at: event.locationInWindow, in: window) {
+                    return false
+                }
+                let hitSelf = event.type == .leftMouseDown
+                    && self.rowID(at: event.locationInWindow, in: window) == revealedID
+                self.cancelRevealedClose()
+                return hitSelf
+            }
+            return consumed ? nil : event
+        }
+        if let window {
+            resignKeyObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResignKeyNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { _ = self?.cancelRevealedClose() }
+            }
+        }
+    }
+
+    private func uninstallRevealMonitors() {
+        if let revealMonitor { NSEvent.removeMonitor(revealMonitor) }
+        revealMonitor = nil
+        if let resignKeyObserver { NotificationCenter.default.removeObserver(resignKeyObserver) }
+        resignKeyObserver = nil
     }
 
     // MARK: Popup
@@ -151,6 +297,7 @@ final class SwipeController: ObservableObject {
 
     /// Opens `entry` as a popup: floats from its pane if open in one, else grows out of its sidebar row.
     func presentPopup(_ entry: SmartEntry, from frame: CGRect? = nil) {
+        cancelRevealedClose()
         if let open = popup, open.entry.id == entry.id, !open.isDismissing { return }
         let row = frame ?? rowFrames[entry.id]
         let fromPane = paneFrames[entry.id] != nil
@@ -177,6 +324,7 @@ final class SwipeController: ObservableObject {
 
     /// Minimizes an open view directly into its sidebar row without closing its buffer or prompting.
     func minimizeView(_ entry: SmartEntry) {
+        cancelRevealedClose()
         let pane = paneFrames[entry.id]
         let row = rowFrames[entry.id]
         if let open = popup, !open.isDismissing { popupDismissed(false) }
@@ -278,7 +426,7 @@ final class SwipeController: ObservableObject {
         let phase = event.phase
         if phase.contains(.began) {
             swallowingMomentum = false
-            resetTracking()
+            refreshSidebarFocus()
             if SwipeDebug.enabled {
                 SwipeDebug.log("began hit=\(String(describing: rowID(at: event.locationInWindow, in: window))) frames=\(rowFrames.sorted { $0.value.minY < $1.value.minY }.map { "\($0.key)@\(Int($0.value.minY))" })")
             }
@@ -288,11 +436,23 @@ final class SwipeController: ObservableObject {
             let canUndo = canUndoClose()
             // Left of the main area and below the title bar: the sidebar (empty when collapsed).
             let inSidebar = point.x < mainAreaFrame.minX && point.y >= mainAreaFrame.minY
-            target = CardSwipeTarget.at(point,
-                                        popup: popup.map(targetFrame(for:)), panes: paneFrames,
-                                        row: rowID(at: event.locationInWindow, in: window),
-                                        headerHeight: PopupMetrics.headerHeight,
-                                        canUndoClose: canUndo, inSidebar: inSidebar)
+            let nextTarget = CardSwipeTarget.at(point,
+                                                popup: popup.map(targetFrame(for:)), panes: paneFrames,
+                                                row: rowID(at: event.locationInWindow, in: window),
+                                                headerHeight: PopupMetrics.headerHeight,
+                                                canUndoClose: canUndo, inSidebar: inSidebar,
+                                                revealedClose: revealedCloseID)
+            if revealedCloseID != nil {
+                if case .revealedClose = nextTarget {
+                    clearTransientGesture()
+                } else {
+                    cancelRevealedClose()
+                    resetTracking()
+                }
+            } else {
+                resetTracking()
+            }
+            target = nextTarget
             if canUndo, target != .undoClose { releaseCloseSlot() }
             guard target != nil else { return false }
             gestureOrigin = point
@@ -316,6 +476,7 @@ final class SwipeController: ObservableObject {
                 return true
             case .vertical:
                 if target == .undoClose { releaseCloseSlot() }
+                if case .revealedClose = target { cancelRevealedClose() }
                 heldEvents.append(event)
                 releaseHeldEvents()
                 resetTracking()
@@ -330,6 +491,8 @@ final class SwipeController: ObservableObject {
                         wasPastCommit = current.isPastCommit
                         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
                     }
+                case let .revealedClose(id):
+                    trackRevealedClose(current, id: id)
                 case let .paneTitle(id):
                     trackPaneTitle(current, id: id)
                 case let .sidebar(id, hasPane):
@@ -365,6 +528,16 @@ final class SwipeController: ObservableObject {
                         if outcome == .close { reopenPopup(paneRate: min(current.closingRate(speed: speed), 0)) }
                         else { cancelPaneSwipe() }
                     }
+                case .revealedClose:
+                    if !phase.contains(.cancelled)
+                        && current.shouldDismissRevealedActions(revealWidth: SwipeActionMetrics.revealWidth) {
+                        cancelRevealedClose()
+                    } else if revealedCloseID != nil {
+                        withAnimation(Motion.spring) {
+                            offset = -SwipeActionMetrics.revealWidth
+                            progress = 1
+                        }
+                    }
                 case let .sidebar(id, _):
                     finish(outcome, id: id, rate: current.transformRate(speed: speed))
                 case .undoClose:
@@ -379,7 +552,11 @@ final class SwipeController: ObservableObject {
             // A touch that never moved far enough: give the list the whole gesture.
             heldEvents.append(event)
             releaseHeldEvents()
-            resetTracking()
+            if case .revealedClose = target {
+                clearTransientGesture()
+            } else {
+                resetTracking()
+            }
             return true
         }
         return current.axis == .horizontal || !heldEvents.isEmpty
@@ -440,6 +617,15 @@ final class SwipeController: ObservableObject {
         }
     }
 
+    private func trackRevealedClose(_ tracker: SwipeTracker, id: SmartEntry.ID) {
+        springGeneration += 1
+        swipingID = id
+        leftSwipingID = id
+        let nextOffset = tracker.revealedActionOffset(revealWidth: SwipeActionMetrics.revealWidth)
+        offset = nextOffset
+        progress = min(abs(nextOffset) / SwipeActionMetrics.revealWidth, 1)
+    }
+
     private func cancelPaneSwipe() {
         popupDismissed(true)
         popup = nil
@@ -478,7 +664,8 @@ final class SwipeController: ObservableObject {
     }
 
     /// Right: the entry grows out of its row toward the popup frame with the fingers.
-    /// Left: the row slides to reveal the close hint.
+    /// Left: the row (with its selection highlight) slides to reveal the close hint — or, for
+    /// edited files, inline Save and Discard buttons.
     private func track(_ tracker: SwipeTracker, id: SmartEntry.ID, canOpen: Bool) {
         if canOpen && (tracker.travelX > 0 || popup != nil) {
             if popup == nil, let entry = entryLookup(id), let frame = rowFrames[id] {
@@ -488,9 +675,22 @@ final class SwipeController: ObservableObject {
             }
             popup?.fraction = tracker.transformFraction
         }
+        let needsConfirm = needsCloseConfirmation(id)
+        let nextOffset = needsConfirm
+            ? tracker.leftRevealOffset(revealWidth: SwipeActionMetrics.revealWidth)
+            : min(tracker.displayOffset, 0)
+        springGeneration += 1
         swipingID = id
-        offset = min(tracker.displayOffset, 0)
-        progress = offset < 0 ? tracker.commitProgress : 0
+        if nextOffset < 0 {
+            leftSwipingID = id
+        } else if revealedCloseID != id {
+            leftSwipingID = nil
+        }
+        offset = nextOffset
+        progress = nextOffset < 0
+            ? (needsConfirm ? min(abs(nextOffset) / SwipeActionMetrics.revealWidth, 1) : tracker.commitProgress)
+            : 0
+
         // A tick when crossing the commit point, like the click into a Force Touch preview.
         let pastCommit = (canOpen && tracker.isPastCommit) || tracker.isPastCloseCommit
         if pastCommit != wasPastCommit {
@@ -502,9 +702,13 @@ final class SwipeController: ObservableObject {
     /// `rate`: the transform's speed when the fingers lifted, in fractions per second.
     private func finish(_ outcome: SwipeTracker.Outcome, id: SmartEntry.ID, rate: Double = 0) {
         wasPastCommit = false
-        // A committed left swipe closes the entry: its row keeps sliding out and stays out
-        // as an empty slot (the model's `SidebarClose`), so stop following the fingers.
+        // A committed left swipe closes a clean entry (its row slides out and holds its slot),
+        // or latches open inline Save / Discard buttons on an edited file.
         if outcome == .close, popup?.isTracking != true, let entry = entryLookup(id) {
+            if needsCloseConfirmation(id) {
+                openRevealedClose(id)
+                return
+            }
             var closed = false
             withAnimation(Motion.layout) {
                 closed = closeEntry(entry)
@@ -512,6 +716,7 @@ final class SwipeController: ObservableObject {
                     offset = 0
                     progress = 0
                     swipingID = nil
+                    leftSwipingID = nil
                 }
             }
             if closed { return }
@@ -524,22 +729,35 @@ final class SwipeController: ObservableObject {
                 dismissPopup(rate: min(rate, 0), cancelled: true)
             }
         }
-        // Anything else, or a close that asks first, springs back.
+        springBack()
+    }
+
+    private func springBack() {
+        springGeneration += 1
+        let generation = springGeneration
         withAnimation(Motion.spring) {
             offset = 0
             progress = 0
-        } completion: { [self] in
-            if offset == 0 { swipingID = nil }
+        }
+        // Keep `leftSwipingID` until the spring settles so the moving highlight pill returns
+        // all the way to x = 0 before handing back to the native List selection.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.duration) { [weak self] in
+            guard let self, self.springGeneration == generation,
+                  self.offset == 0, self.revealedCloseID == nil else { return }
+            self.swipingID = nil
+            self.leftSwipingID = nil
         }
     }
 
     func beginRowDrag() {
+        cancelRevealedClose()
         swallowingMomentum = false
         resetTracking()
     }
 
     /// Temporarily hides the popup and scrim so the user can see and drop onto the views behind it.
     func beginPopupDrag() {
+        cancelRevealedClose()
         swallowingMomentum = false
         resetTracking()
         guard popup?.isPresented == true else { return }
@@ -559,23 +777,32 @@ final class SwipeController: ObservableObject {
         }
     }
 
-    private func resetTracking() {
+    private func clearTransientGesture() {
         tracker = nil
+        target = nil
         gestureOrigin = nil
         heldEvents = []
         heldScrollView = nil
         wasPastCommit = false
+    }
+
+    private func resetTracking() {
+        let previousTarget = target
+        clearTransientGesture()
         if popup?.isTracking == true {
-            switch target {
+            switch previousTarget {
             case .popup: reopenPopup()
             case .paneTitle: cancelPaneSwipe()
             default: dismissPopup(cancelled: true)
             }
         }
-        target = nil
-        if swipingID != nil {
-            withAnimation(Motion.spring) { offset = 0; progress = 0 }
-            swipingID = nil
+        if swipingID != nil, revealedCloseID == nil {
+            if offset != 0 {
+                springBack()
+            } else {
+                swipingID = nil
+                leftSwipingID = nil
+            }
         }
     }
 

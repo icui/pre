@@ -75,6 +75,55 @@ import Testing
         #expect(tracker.displayOffset == -70)
     }
 
+    @Test func leftRevealOffsetTracksToRevealWidthThenResists() {
+        var tracker = SwipeTracker()
+        let width = 122.0
+        tracker.move(dx: -50, dy: 0)
+        #expect(tracker.leftRevealOffset(revealWidth: width) == -50)
+        tracker.move(dx: -72, dy: 0)
+        #expect(tracker.leftRevealOffset(revealWidth: width) == -122)
+        tracker.move(dx: -100, dy: 0)
+        #expect(tracker.leftRevealOffset(revealWidth: width) == -(122 + 100 * 0.3))
+        var right = SwipeTracker()
+        right.move(dx: 40, dy: 0)
+        #expect(right.leftRevealOffset(revealWidth: width) == 0)
+    }
+
+    @Test func revealedActionOffsetSlidesBackRightAndDismissesOnRightSwipe() {
+        let width = 122.0
+        var dismiss = SwipeTracker()
+        for _ in 0..<6 { dismiss.move(dx: 8, dy: 0) }
+        #expect(dismiss.revealedActionOffset(revealWidth: width) == -(width - 48))
+        #expect(dismiss.shouldDismissRevealedActions(revealWidth: width))
+
+        var clampZero = SwipeTracker()
+        clampZero.move(dx: 200, dy: 0)
+        #expect(clampZero.revealedActionOffset(revealWidth: width) == 0)
+
+        var pullFurtherLeft = SwipeTracker()
+        pullFurtherLeft.move(dx: -50, dy: 0)
+        #expect(pullFurtherLeft.revealedActionOffset(revealWidth: width) == -(width + 50 * 0.3))
+        #expect(!pullFurtherLeft.shouldDismissRevealedActions(revealWidth: width))
+
+        var retreatLeft = SwipeTracker()
+        retreatLeft.move(dx: 40, dy: 0)
+        for _ in 0..<3 { retreatLeft.move(dx: -5, dy: 0) }
+        #expect(!retreatLeft.shouldDismissRevealedActions(revealWidth: width))
+    }
+
+    @Test func cardSwipeTargetRoutesRevealedCloseOnRowOrBlankSidebar() {
+        let panes = ["a": CGRect(x: 200, y: 40, width: 400, height: 500)]
+        #expect(CardSwipeTarget.at(CGPoint(x: 80, y: 100), popup: nil, panes: panes,
+                                   row: "dirty", headerHeight: 44, inSidebar: true,
+                                   revealedClose: "dirty") == .revealedClose("dirty"))
+        #expect(CardSwipeTarget.at(CGPoint(x: 80, y: 300), popup: nil, panes: panes,
+                                   row: nil, headerHeight: 44, inSidebar: true,
+                                   revealedClose: "dirty") == .revealedClose("dirty"))
+        #expect(CardSwipeTarget.at(CGPoint(x: 80, y: 60), popup: nil, panes: panes,
+                                   row: "other", headerHeight: 44, inSidebar: true,
+                                   revealedClose: "dirty") == .sidebar("other", hasPane: false))
+    }
+
     @Test func offsetResistsPastLimit() {
         var tracker = SwipeTracker()
         tracker.move(dx: 196, dy: 0)

@@ -12,8 +12,13 @@ extension WorkspaceWindowModel {
                     close: sidebarClose)
     }
 
-    /// Closes `entry`, asking first about an unsaved file. True when it closed straight
-    /// away; false when it asked (it closes once the person saves or discards) or can't close.
+    /// True when closing `entryID` from the sidebar must ask for confirmation first.
+    func needsCloseConfirmation(_ entryID: SmartEntry.ID) -> Bool {
+        unsavedEntries.contains(entryID)
+    }
+
+    /// Closes `entry`, asking first about an unsaved file (used by context-menu Close and
+    /// clean left swipes). True when it closed straight away; false when it asked or can't close.
     @discardableResult
     func closeFromSidebar(_ entry: SmartEntry, bySwipe: Bool) -> Bool {
         if entry.kind == .file, unsavedEntries.contains(entry.id), let url = entry.url,
@@ -40,6 +45,29 @@ extension WorkspaceWindowModel {
             withAnimation(Motion.layout) { close(entry, holdingSlot: false) }
         }
         return true
+    }
+
+    /// Saves an edited file and closes its sidebar entry (inline swipe-left "Save" button).
+    /// Returns false if saving failed so the entry stays open.
+    @discardableResult
+    func saveAndCloseFromSidebar(_ entry: SmartEntry) -> Bool {
+        endSwipeUndo()
+        if entry.kind == .file, let url = entry.url,
+           let buffer = unsavedBuffers.first(where: { $0.url == FileNode.canonical(url) }) {
+            guard save([buffer]) else { return false }
+        }
+        withAnimation(Motion.layout) { close(entry, holdingSlot: false) }
+        return true
+    }
+
+    /// Reverts an edited file and closes its sidebar entry (inline swipe-left "Discard" button).
+    func discardAndCloseFromSidebar(_ entry: SmartEntry) {
+        endSwipeUndo()
+        if entry.kind == .file, let url = entry.url,
+           let buffer = unsavedBuffers.first(where: { $0.url == FileNode.canonical(url) }) {
+            buffer.revert()
+        }
+        withAnimation(Motion.layout) { close(entry, holdingSlot: false) }
     }
 
     private func close(_ entry: SmartEntry, holdingSlot: Bool) {
