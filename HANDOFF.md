@@ -8,7 +8,7 @@ Keep this block current; the log below is append-only history.
 - **Pane title bars** — Drag an open pane by its header onto another pane to split or replace it. Verified a side-by-side pair becoming stacked in the signed app.
 - **Interaction fixes after 2b** — Repeated sidebar drags, dropping after closing all views, clicking after a drag and the editor-to-sidebar cursor transition verified in the bundle. Physical trackpad swipe after a drop remains a human check.
 - **Title bar** — Folder and Home windows share the continuous workspace background. The dark card fill uses a 4.5% white blend.
-- **Popup swipe** — The selected sidebar row carries its bold title into the popup transition with letter spacing calibrated against Home and Workspaces. The animation uses an accent highlight and white icon for sidebar focus, or the system unemphasized selection fill and accent icon for pane focus. Its highlight fades with swipe progress and returns on cancellation or dismissal. Verified with a scripted swipe on Home.
+- **Popup swipe** — The selected sidebar row carries its bold title into the popup transition with letter spacing calibrated against Home and Workspaces. The native-editor skill records the measurements and how to repeat them. The animation uses an accent highlight and white icon for sidebar focus, or the system unemphasized selection fill and accent icon for pane focus. Its highlight fades with swipe progress and returns on cancellation or dismissal. Verified with a scripted swipe on Home.
 - **Pane appearance** — Home, editors and popups use adaptive neutral surfaces on the system under-page background, with subtle pane shadows. Split and close animations use the 200 ms spring.
 - **Split rewrite** — All panes now share the popup card. A flat rendering surface animates stable view IDs into their split-tree rectangles. Nested close focuses its sibling. Verified in the signed app and with 72 tests.
 - **Toolchain** — macOS 27.2.1, Command Line Tools only (no Xcode, by decision), Swift 6.4.2, macOS SDK 27.2. Installed: git (`/usr/bin`), gh 2.103.3 (`/opt/homebrew/bin`), claude 2.1.329 and codex-cli 0.171.0 (`~/.local/bin`).
@@ -962,5 +962,19 @@ Verification (bundled app, `/tmp/prefolders/Alpha`, Tokens.swift given a few lin
 **Needs human check** — Physical-trackpad feel and nondefault sidebar sizes.
 
 **Note** — The correction applies to selected titles in both focus states.
+
+**Next** — Continue step 2c from FileBuffer.swift and WorkspaceWindowModel using the save and close acceptance check in Current state.
+
+## Step 2b follow-up · Preserve the title-spacing finding
+
+**Request** — Document the selected-title spacing finding for future reference.
+
+**Changed** — Added the measured widths, calibration scope and reproduction method under Sidebar swipes in `.agents/skills/native-editor/SKILL.md`.
+
+**Verification** — Compared the skill entry with the selected-title measurements above and the tracking modifier in SmartEntryRow. `git diff --check` passed.
+
+**Needs human check** — None for this documentation update.
+
+**Note** — The internal SwiftUI typography behavior remains unknown.
 
 **Next** — Continue step 2c from FileBuffer.swift and WorkspaceWindowModel using the save and close acceptance check in Current state.
