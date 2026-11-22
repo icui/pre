@@ -74,10 +74,52 @@ struct SmartEntrySidebar: View {
         // Escape closes a popup first; otherwise the sidebar lets go of the keys, as a view does.
         .onExitCommand { window.escape() }
         .overlay {
-            if separator == .gapLine, !list.recent.isEmpty {
-                SeparatorLineOverlay(line: lineGeometry.line)
+            ZStack {
+                SidebarBlankClick(action: window.escape)
+                    .allowsHitTesting(false)
+                if separator == .gapLine, !list.recent.isEmpty {
+                    SeparatorLineOverlay(line: lineGeometry.line)
+                }
             }
         }
+    }
+}
+
+/// Handle empty list clicks before the native list can take keyboard focus.
+private struct SidebarBlankClick: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> MonitorView { MonitorView() }
+    func updateNSView(_ view: MonitorView, context: Context) { view.action = action }
+
+    final class MonitorView: NSView {
+        var action: (() -> Void)?
+        nonisolated(unsafe) private var monitor: Any?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+                let consumed = MainActor.assumeIsolated {
+                    guard let self, let window = self.window, event.window === window,
+                          self.bounds.contains(self.convert(event.locationInWindow, from: nil)),
+                          !event.modifierFlags.contains(.control),
+                          let content = window.contentView, let parent = content.superview,
+                          let hit = content.hitTest(parent.convert(event.locationInWindow, from: nil)),
+                          !(hit is NSScroller),
+                          let table = hit.enclosingScrollView?.documentView as? NSTableView,
+                          table.row(at: table.convert(event.locationInWindow, from: nil)) == -1 else { return false }
+                    self.action?()
+                    return true
+                }
+                return consumed ? nil : event
+            }
+        }
+
+        deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
     }
 }
 

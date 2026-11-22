@@ -37,6 +37,13 @@ struct MainAreaTree: View {
         }
         let cards = panes.filter { $0.entryID != popup?.entry.id } + (popup.map { [popupCard($0, area: area)] } ?? [])
         ZStack(alignment: .topLeading) {
+            let main = controller.mainAreaFrame
+            Color.clear
+                .frame(width: main.width, height: main.height)
+                .contentShape(Rectangle())
+                .onTapGesture { model.escape() }
+                .position(x: main.midX, y: main.midY)
+                .zIndex(-3)
             if geometry.panes.isEmpty, !area.isEmpty {
                 MainArea(entry: nil, model: model)
                     .frame(width: area.size.width, height: area.size.height)
@@ -53,7 +60,7 @@ struct MainAreaTree: View {
                 Color.black.opacity(popup.isDragging ? 0 : 0.12 * popup.floatFraction)
                     .contentShape(.rect)
                     .allowsHitTesting(popup.isPresented)
-                    .onTapGesture { controller.dismissPopup() }
+                    .onTapGesture { model.escape() }
                     .zIndex(popup.isDragging ? -2 : 1)
             }
             ForEach(cards) { card in
@@ -189,7 +196,8 @@ private struct ViewLeaf: View {
                 .onDrop(of: popup == nil ? [.preSmartEntry] : [], delegate: ViewDropDelegate(view: view, size: proxy.size, model: model, controller: controller))
         }
         .background(FocusOnClick {
-            guard let view, controller.popup == nil || controller.popup?.isDismissing == true else { return false }
+            guard let view, entry?.kind != .home,
+                  controller.popup == nil || controller.popup?.isDismissing == true else { return false }
             model.focusView(view)
             return true
         } escape: { model.escape() })

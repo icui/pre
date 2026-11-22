@@ -31,6 +31,9 @@ struct MainArea: View {
         } else {
             ContentUnavailableView("No View Open", systemImage: "sidebar.left",
                                    description: Text("Choose an entry in the sidebar."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { model.escape() }
         }
     }
 }
@@ -69,6 +72,10 @@ struct HomeView: View {
                     .help(url.path)
                 }
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            Color.clear.contentShape(Rectangle()).onTapGesture { model.escape() }
         }
     }
 }

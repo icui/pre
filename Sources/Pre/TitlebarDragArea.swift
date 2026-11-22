@@ -16,7 +16,7 @@ struct TitlebarContent: View {
             let height = proxy.safeAreaInsets.top
             let main = controller.mainAreaFrame
             ZStack(alignment: .topLeading) {
-                DragStrip()
+                DragStrip(clearFocus: model.escape)
                     .frame(maxWidth: .infinity)
                     .frame(height: height)
                 if main.width > 0 {
@@ -33,16 +33,20 @@ struct TitlebarContent: View {
 }
 
 private struct DragStrip: NSViewRepresentable {
+    let clearFocus: () -> Void
+
     func makeNSView(context: Context) -> StripView { StripView() }
-    func updateNSView(_ view: StripView, context: Context) {}
+    func updateNSView(_ view: StripView, context: Context) { view.clearFocus = clearFocus }
 
     /// Drags the window; a double-click zooms or minimizes as set in System Settings.
     final class StripView: NSView {
+        var clearFocus: (() -> Void)?
         override var mouseDownCanMoveWindow: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
         override func mouseDown(with event: NSEvent) {
             guard let window else { return }
+            clearFocus?()
             if event.clickCount == 2 {
                 switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
                 case "Minimize": window.performMiniaturize(nil)
