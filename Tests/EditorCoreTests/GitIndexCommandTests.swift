@@ -260,4 +260,101 @@ import Testing
         #expect(!output.outcome.isSuccess && !GitBranch.failedAsUnmerged(output.stderrText))
         #expect(GitBranch.names(await git(GitBranch.listArguments, in: dir).stdout) == ["main"])
     }
+
+    private func commit(_ options: CommitOptions, _ message: String, in dir: URL, head: CommitHead? = nil) async throws -> CommitPlan {
+        let output = await git(["status", "--porcelain=v2", "-z", "--branch", "-uall"], in: dir)
+        let plan = GitCommit.plan(message: message, status: GitStatus(porcelain: output.stdout), options: options, head: head)
+        try #require(plan.blocker == nil, "\(plan.blocker ?? "")")
+        if let prepare = plan.prepare { #expect(await git(prepare, in: dir).outcome.isSuccess) }
+        let result = await git(plan.arguments, in: dir, stdin: GitCommit.message(message))
+        #expect(result.outcome.isSuccess, "\(result.stderrText)")
+        return plan
+    }
+
+    private func committedFiles(_ dir: URL) async -> [String] {
+        await git(["show", "--name-only", "--format=", "HEAD"], in: dir).stdoutText.split(separator: "\n").map(String.init)
+    }
+
+    @Test func commitScopesTakeInWhatTheySay() async throws {
+        let dir = try await makeRepo()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for name in ["s.txt", "u.txt"] { try write("0\n", name, in: dir) }
+        _ = await git(["add", "-A"], in: dir)
+        _ = await git(["commit", "-qm", "base"], in: dir)
+
+        // Automatic with something staged commits only that.
+        try write("1\n", "s.txt", in: dir)
+        try write("1\n", "u.txt", in: dir)
+        try write("new\n", "n.txt", in: dir)
+        _ = await git(["add", "--", "s.txt"], in: dir)
+        var plan = try await commit(CommitOptions(), "staged", in: dir)
+        #expect(plan.scope == .staged && plan.buttonTitle == "Commit" && plan.summary == "1 staged file, other changes left out")
+        #expect(await committedFiles(dir) == ["s.txt"])
+
+        // Automatic with nothing staged commits every tracked change, but not new files.
+        plan = try await commit(CommitOptions(), "tracked", in: dir)
+        #expect(plan.scope == .tracked && plan.buttonTitle == "Commit All" && plan.summary == "1 changed file, new files left out")
+        #expect(await committedFiles(dir) == ["u.txt"])
+        #expect(await status(dir) == ["n.txt": ".?"])
+
+        // Only new files left: automatic explains, All Including New Files commits them.
+        let parsed = GitStatus(porcelain: await git(["status", "--porcelain=v2", "-z", "-uall"], in: dir).stdout)
+        #expect(GitCommit.plan(message: "x", status: parsed, options: CommitOptions(), head: nil).blocker
+                == "Only new files changed. Stage them, or include new files.")
+        plan = try await commit(CommitOptions(scope: .all, signOff: true), "all", in: dir)
+        #expect(plan.summary == "1 file, including 1 new")
+        #expect(await committedFiles(dir) == ["n.txt"])
+        #expect(await git(["log", "-1", "--format=%B"], in: dir).stdoutText.contains("Signed-off-by: t <t@t>"))
+    }
+
+    @Test func amendsRewordsAndUndoes() async throws {
+        let dir = try await makeRepo()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try write("0\n", "a.txt", in: dir)
+        _ = await git(["add", "-A"], in: dir)
+        _ = await git(["commit", "-qm", "base"], in: dir)
+        let base = await git(["rev-parse", "HEAD"], in: dir).stdoutText.trimmingCharacters(in: .newlines)
+        try write("1\n", "a.txt", in: dir)
+        _ = await git(["add", "-A"], in: dir)
+        _ = await git(["commit", "-qm", "tpyo"], in: dir)
+        let head = CommitHead(shortHash: "abc1234", pushed: false)
+
+        // Amend with an unstaged edit around: automatic only rewords, it doesn't sweep the edit in.
+        try write("2\n", "a.txt", in: dir)
+        var plan = try await commit(CommitOptions(amend: true), "typo fixed", in: dir, head: head)
+        #expect(plan.buttonTitle == "Amend" && plan.summary == "Rewords abc1234" && plan.scope == .staged)
+        #expect(await git(["log", "--format=%s"], in: dir).stdoutText == "typo fixed\nbase\n")
+        #expect(await status(dir) == ["a.txt": ".M"])
+
+        // Amend with a staged forgotten file.
+        try write("f\n", "forgot.txt", in: dir)
+        _ = await git(["add", "--", "forgot.txt"], in: dir)
+        plan = try await commit(CommitOptions(amend: true), "typo fixed", in: dir, head: CommitHead(shortHash: "abc1234", pushed: true))
+        #expect(plan.summary.hasPrefix("Adds 1 file to abc1234. Already pushed"))
+        #expect(Set(await committedFiles(dir)) == ["a.txt", "forgot.txt"])
+
+        // Undo goes back to base with the commit's changes staged and the worktree untouched.
+        #expect(await git(GitCommit.undoArguments(previous: base), in: dir).outcome.isSuccess)
+        #expect(await git(["log", "--format=%s"], in: dir).stdoutText == "base\n")
+        #expect(await status(dir) == ["a.txt": "MM", "forgot.txt": "A."])
+    }
+
+    @Test func undoesTheFirstCommitAndReadsPushState() async throws {
+        let dir = try await makeRepo()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try write("0\n", "a.txt", in: dir)
+        _ = try await commit(CommitOptions(scope: .all), "first", in: dir)
+        #expect(await git(GitCommit.undoArguments(previous: nil), in: dir).outcome.isSuccess)
+        #expect(await status(dir) == ["a.txt": "A."])
+
+        var status = GitStatus(porcelain: Data())
+        status.tracking = "+0 -3"
+        #expect(status.headIsPushed)
+        status.tracking = "+1 -0"
+        #expect(!status.headIsPushed)
+        status.tracking = ""
+        #expect(!status.headIsPushed)
+        let amendNothing = GitCommit.plan(message: "x", status: status, options: CommitOptions(amend: true), head: nil)
+        #expect(amendNothing.blocker == "There is no commit to amend yet.")
+    }
 }

@@ -18,6 +18,14 @@ extension FileViewMode {
     }
 }
 
+/// A commit made from the commit box, remembered so it can be undone.
+struct MadeCommit: Equatable {
+    let hash: String
+    let previous: String?
+    let message: String
+    let amended: Bool
+}
+
 struct GitWorkspace: Equatable {
     let root: URL
     let status: GitStatus
@@ -62,6 +70,12 @@ struct GitWorkspace: Equatable {
     }
 
     var changes: SmartEntry { .changes(count: status.changes.count) }
+
+    /// The last commit, for Amend; nil before the first commit.
+    var head: CommitHead? {
+        guard status.oid != "(initial)", !status.oid.isEmpty else { return nil }
+        return CommitHead(shortHash: String(status.oid.prefix(7)), pushed: status.headIsPushed)
+    }
 
     /// The changes listed under a Changes group, in status order.
     func changes(in group: String) -> [GitChange] {
@@ -124,17 +138,55 @@ extension WorkspaceWindowModel {
         return output.outcome.isSuccess
     }
 
-    /// Commits what is staged with the typed message; the field clears only on success,
-    /// so a failed commit (a hook, missing identity) keeps the message.
+    /// Commits as the commit box's plan says; the field clears only on success, so a failed
+    /// commit (a hook, missing identity) keeps the message.
     func commit() {
-        guard let git, !isCommitting, GitCommit.blocker(message: commitMessage, status: git.status) == nil else { return }
+        guard let git, !isCommitting else { return }
         let message = commitMessage
+        let options = commitOptions
+        let plan = GitCommit.plan(message: message, status: git.status, options: options, head: git.head)
+        guard plan.blocker == nil else { return }
+        let previous = git.status.oid == "(initial)" ? nil : git.status.oid
         isCommitting = true
         Task {
-            if await runGitAction(GitCommit.arguments, stdin: GitCommit.message(message)), commitMessage == message {
-                commitMessage = ""
+            defer { isCommitting = false }
+            if let prepare = plan.prepare, await !runGitAction(prepare) { return }
+            guard await runGitAction(plan.arguments, stdin: GitCommit.message(message)) else { return }
+            let made = await gitCommand(["rev-parse", "HEAD"], at: git.root).stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+            lastCommit = MadeCommit(hash: made, previous: previous, message: message, amended: options.amend)
+            if commitMessage == message { commitMessage = "" }
+            commitOptions.amend = false
+            amendPrefill = nil
+        }
+    }
+
+    /// Checking Amend fills an empty field with the last commit's message; unchecking takes
+    /// it back out if it wasn't edited.
+    func setAmend(_ on: Bool) {
+        commitOptions.amend = on
+        if on {
+            guard let root = git?.root, GitCommit.isBlank(commitMessage) else { return }
+            Task {
+                let text = await gitCommand(["log", "-1", "--format=%B"], at: root).stdoutText
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard commitOptions.amend, GitCommit.isBlank(commitMessage) else { return }
+                commitMessage = text
+                amendPrefill = text
             }
-            isCommitting = false
+        } else {
+            if commitMessage == amendPrefill { commitMessage = "" }
+            amendPrefill = nil
+        }
+    }
+
+    /// Moves the branch back to before the commit Pre just made, keeping its changes staged.
+    /// A plain commit's message returns to the field; an amended one stays as it was.
+    func undoLastCommit() {
+        guard let made = lastCommit, git?.status.oid == made.hash else { return }
+        Task {
+            guard await runGitAction(GitCommit.undoArguments(previous: made.previous)) else { return }
+            if !made.amended && GitCommit.isBlank(commitMessage) { commitMessage = made.message }
+            lastCommit = nil
         }
     }
 
@@ -423,7 +475,7 @@ struct GitContent: View {
                                 .buttonStyle(.borderless)
                         }
                     }
-                    CommitBox(model: model, status: repo.status)
+                    CommitBox(model: model, repo: repo)
                     if repo.status.changes.isEmpty { Text("Working tree clean") }
                     ForEach(GitWorkspace.groups, id: \.self) { group in
                         let entries = repo.diffs(group)
@@ -530,36 +582,76 @@ struct GitContent: View {
     }
 }
 
-/// The commit message field and Commit button. Only staged changes are committed;
-/// ⌘Return commits from the field.
+/// The commit message field and the controls around it. The button's title and the line
+/// beside it always say what pressing it will do (`GitCommit.plan`). ⌘Return commits.
 private struct CommitBox: View {
     @ObservedObject var model: WorkspaceWindowModel
-    let status: GitStatus
+    let repo: GitWorkspace
 
     var body: some View {
-        let blocker = GitCommit.blocker(message: model.commitMessage, status: status)
+        let options = model.commitOptions
+        let plan = GitCommit.plan(message: model.commitMessage, status: repo.status, options: options, head: repo.head)
         VStack(alignment: .leading, spacing: 6) {
-            TextField("Commit message", text: $model.commitMessage, axis: .vertical)
+            TextField(options.amend ? "Message for the amended commit" : "Commit message",
+                      text: $model.commitMessage, axis: .vertical)
                 .lineLimit(1...8)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel("Commit message")
-            HStack {
-                Text(blocker == "Enter a commit message." ? stagedSummary : blocker ?? stagedSummary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Menu {
+                    Picker("Include", selection: $model.commitOptions.scope) {
+                        ForEach(CommitScope.allCases, id: \.self) { scope in
+                            Text(scope.title).tag(scope)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Text(options.scope == .automatic ? "Automatic: \(plan.scope == .staged ? "Staged" : "All")" : options.scope.title)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help(options.scope.help)
+                .accessibilityLabel("What to commit")
+                Toggle("Amend", isOn: Binding(get: { options.amend }, set: { model.setAmend($0) }))
+                    .toggleStyle(.checkbox)
+                    .disabled(repo.head == nil)
+                    .help("Replace the last commit with this message and anything staged")
                 Spacer()
-                Button("Commit") { model.commit() }
+                Menu {
+                    Toggle("Sign Off", isOn: $model.commitOptions.signOff)
+                    Toggle("Skip Hooks", isOn: $model.commitOptions.skipHooks)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Commit options")
+                .accessibilityLabel("Commit options")
+                Button(plan.buttonTitle) { model.commit() }
                     .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(blocker != nil || model.isCommitting)
-                    .help("Commit staged changes (⌘Return)")
+                    .disabled(plan.blocker != nil || model.isCommitting)
+                    .help("\(plan.buttonTitle) (⌘Return)")
             }
+            HStack(spacing: 4) {
+                if let made = model.lastCommit, made.hash == repo.status.oid, !options.amend {
+                    Text((made.amended ? "Amended " : "Committed ") + String(made.hash.prefix(7)) + ".")
+                    Button("Undo") { model.undoLastCommit() }
+                        .buttonStyle(.link)
+                        .foregroundStyle(.tint)
+                        .help("Move the branch back and keep the changes staged")
+                } else {
+                    Text(plan.blocker == "Enter a commit message." || plan.blocker == nil ? plan.summary : plan.blocker!)
+                }
+                if options.signOff || options.skipHooks {
+                    Text(["", options.signOff ? "Signed off" : nil, options.skipHooks ? "Hooks skipped" : nil]
+                        .compactMap { $0 }.joined(separator: " · "))
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
-    }
-
-    private var stagedSummary: String {
-        let count = status.changes.filter { !$0.conflicted && $0.index != "." && $0.index != "?" }.count
-        return count == 1 ? "1 staged file" : "\(count) staged files"
     }
 }
 

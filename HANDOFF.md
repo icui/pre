@@ -4,7 +4,7 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 7 delete branch. The branch menu in Changes has a Delete Branch submenu (every local branch except the current one). Each delete asks first and runs `git branch -d`; if Git refuses because the branch is not fully merged, a second sheet offers Delete Anyway (`-D`). Create and switch (`GitBranch`) and commit (`GitCommit`) landed just before. 199 tests passed.
+- **Last verified step** — Step 7 commit modes. The commit box has a scope menu (Automatic, Staged Only, All Tracked Changes, All Including New Files), an Amend checkbox, a ⋯ menu (Sign Off, Skip Hooks) and Undo after a commit. The button title (Commit, Commit All, Amend) and the caption come from `GitCommit.plan` in `EditorCore`. Delete branch, create and switch branches, and commit landed before. 202 tests passed.
 - **Next** — Finish PLAN.md step 7 with the source-control skill: explicit Fetch, Pull and Push buttons beside the branch menu in Changes (no terminal prompts; `GIT_TERMINAL_PROMPT=0`, plus `GIT_SSH_COMMAND` with `BatchMode=yes` if needed). Verify with a local bare remote and a second clone: push a commit, pull a commit made in the other clone, and push to a rejected (non-fast-forward or unreachable) remote and confirm Git's message shows and the UI stays usable. Record failed-auth and conflict behavior per PLAN.
 - **Swipe-to-hide** — A committed left swipe on a persistent entry now latches a Hide button (Remove for a reference folder) instead of hiding at once, like Save/Discard on unsaved files (`SidebarSwipeActions` in `EditorCore`). Step 7 remains Next.
 - **Sidebar opening** — Directional zoom committed in `1343f3e`; the stationary replacement fade was reverted. DESIGN.md §Interaction now recommends Core Animation for UI zoom-ins. `CoreAnimationCardOpener` opens panes with a subtle 92% → 100% zoom and up to 32 pt of slide along the clicked row’s direction on a quicker 0.14 s pane-opening spring; popups still grow from the row. Sidebar returns use 0.42 s for pane minimization and popup dismissal (including swipe release). A minimizing pane fades out over the first 45% of the return trip, reaching half its original width and height at fade-out. Normal-speed feel needs human judgment.
@@ -27,6 +27,22 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 7 · Commit modes · 2026-11-23
+
+**Request** — Add commit modes to the commit box (amend, auto add, auto stage and so on), based on the most common usage patterns, in one intuitive design.
+
+**Design** — Modelled on VS Code's smart commit, GitHub Desktop's undo, and the amend checkbox in Xcode, Fork, Tower and Sublime Merge. One button whose title and caption say exactly what it will do, including what is left out. Scope: Automatic (default: staged if anything is staged, else every tracked change; never sweeps in new files), Staged Only, All Tracked Changes (`commit --all`, "auto stage"), All Including New Files (`add --all` first, "auto add"). Amend fills an empty field with the last message (unchecking removes an unedited prefill). With Automatic it only adds staged files, so with nothing staged it rewords. The caption warns “Already pushed, so you’ll need to force push.” when the branch isn't ahead of its upstream. The ⋯ menu has Sign Off (`--signoff`) and Skip Hooks (`--no-verify`); active options are listed in the caption. After a commit, the caption reads “Committed abc1234. Undo”. Undo runs `reset --soft` to the previous HEAD (`update-ref -d HEAD` after a first commit), keeps the changes staged, and returns the message to the field (not after an amend). Options are kept for the window's session. DESIGN.md §Main area has a short **Committing** paragraph.
+
+**Changed** — `Sources/EditorCore/GitCommit.swift`: `CommitScope`, `CommitOptions`, `CommitHead`, `CommitPlan`, `GitCommit.plan(message:status:options:head:)`, `undoArguments(previous:)` and `GitStatus.headIsPushed`. `Sources/Pre/GitWorkspace.swift`: `commit()` follows the plan, plus `setAmend(_:)`, `undoLastCommit()`, `MadeCommit`, `GitWorkspace.head` and the new `CommitBox` layout. `Sources/Pre/WorkspaceWindow.swift`: `commitOptions`, `lastCommit` and `amendPrefill`.
+
+**Verification** — `scripts/test.sh`: 202 tests passed, including `commitScopesTakeInWhatTheySay`, `amendsRewordsAndUndoes` and `undoesTheFirstCommitAndReadsPushState`, all against real repos. In `build/Pre.app` with `/tmp/pre-cmodes`, with `u.txt` modified and `n.txt` new and nothing staged, the box showed “Automatic: All”, “Commit All” and “1 changed file, new files left out”. ⌘Return committed only `u.txt`. The caption showed “Committed cc57f6b. Undo”, and clicking Undo returned the branch to `base` with `u.txt` staged and “edit u” back in the field. After committing again, checking Amend filled “edit u” and the button became Amend. Replacing the text and pressing ⌘Return reworded the commit in place (`a95a65b edit u, reworded`). With an MM `u.txt`, the box read “Automatic: Staged” and “1 staged file, other changes left out”. Choosing All Including New Files showed “2 files, including 1 new”, and committing took `n.txt` plus the worktree `u.txt` (3), leaving the tree clean. Quit Pre and verified exit.
+
+**Needs human check** — The look of the controls row (scope menu, Amend, ⋯, button) and the accent Undo link (changed after the last capture). Whether Automatic should be the default for you. Sign Off, Skip Hooks and the pushed-amend warning were tested only in `EditorCore`, not in the app.
+
+**Note** — Once, `osascript … quit` returned but Pre kept running with no sheet. A second quit worked, and the cause is unknown. If a scripted quit hangs, retry the quit rather than waiting forever. Commit & Push belongs with the push work.
+
+**Next** — Fetch, Pull and Push; see Current state. Add Commit & Push to the ⋯ menu once push exists.
 
 ## Step 7 · Delete branch · 2026-11-23
 
@@ -231,15 +247,5 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Verification** — `scripts/build-app.sh` succeeded. In `open -n build/Pre.app --args -PreSidebarFixture minimal`, `swift scripts/pointer.swift click 62 90` then `swift scripts/pointer.swift click 62 62` replaced the pane; System Events reported Changes then pre.
 
 **Needs human check** — Normal-speed feel of the shorter spring.
-
-**Next** — Resume step 7 hunk staging as described in Current state.
-
-## Step 2 follow-up · Fade the replaced view in place · 2026-11-23
-
-**Request / changes** — Committed the previous sidebar zoom and design notes (`1343f3e`), then separated insertion and removal transitions for docked cards in `MainAreaTree.swift`. SwiftUI retains the outgoing card for an opacity-only ease-out over `Motion.layoutDuration`. Incoming CA motion and popup transitions are unchanged; no duplicate editor or delayed model mutation.
-
-**Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture minimal -PreAnimationScale 16 -PreSwipeDebug YES`; `swift scripts/pointer.swift click 62 90` (Changes), then `swift scripts/pointer.swift click 62 62` (Home). Crops (`screencapture -x -R 423,241,155,43`) before/during replacement retained the old header's 706 sampled edges at zero offset as mean contrast fell 0.529 → 0.494 → 0.068. System Events read Home after handoff. Quit Pre and verified exit.
-
-**Needs human check** — Normal-speed balance between the stationary fade and entering zoom.
 
 **Next** — Resume step 7 hunk staging as described in Current state.

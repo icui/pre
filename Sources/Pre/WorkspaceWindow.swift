@@ -30,6 +30,12 @@ final class WorkspaceWindowModel: ObservableObject {
     /// The message typed in the Changes view, kept while the view comes and goes.
     @Published var commitMessage = ""
     @Published var isCommitting = false
+    /// Scope, amend and the options menu; kept for the window's session.
+    @Published var commitOptions = CommitOptions()
+    /// The commit Pre just made, while it can still be undone.
+    @Published var lastCommit: MadeCommit?
+    /// The message the Amend checkbox filled in, so unchecking can take it back out.
+    var amendPrefill: String?
     var gitRevision = 0
     var gitRefresh: Task<Void, Never>?
 

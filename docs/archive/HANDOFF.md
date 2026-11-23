@@ -2396,3 +2396,13 @@ The human confirmed the row still snaps. Reviewed `git log -S'private struct Pop
 **Needs human check** — Whether the stronger directional cue feels right at normal speed.
 
 **Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Fade the replaced view in place · 2026-11-23
+
+**Request / changes** — Committed the previous sidebar zoom and design notes (`1343f3e`), then separated insertion and removal transitions for docked cards in `MainAreaTree.swift`. SwiftUI retains the outgoing card for an opacity-only ease-out over `Motion.layoutDuration`. Incoming CA motion and popup transitions are unchanged; no duplicate editor or delayed model mutation.
+
+**Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture minimal -PreAnimationScale 16 -PreSwipeDebug YES`; `swift scripts/pointer.swift click 62 90` (Changes), then `swift scripts/pointer.swift click 62 62` (Home). Crops (`screencapture -x -R 423,241,155,43`) before/during replacement retained the old header's 706 sampled edges at zero offset as mean contrast fell 0.529 → 0.494 → 0.068. System Events read Home after handoff. Quit Pre and verified exit.
+
+**Needs human check** — Normal-speed balance between the stationary fade and entering zoom.
+
+**Next** — Resume step 7 hunk staging as described in Current state.

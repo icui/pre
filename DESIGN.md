@@ -165,6 +165,8 @@ Everything that can be looked at: code editor, diff, chat, terminal, file explor
 
 When adding a new way to view a file, prefer adding a segment to the existing file pane. Unstaged and Staged changes follow this pattern, and a future Markdown preview should follow it too. A compact, symbol-only chooser on the trailing side of the pane header offers File and the available Unstaged and Staged modes. It follows Xcode's toolbar groups but stays mostly flat: a light capsule with a hairline edge and a faint shadow, with the selected symbol on a gray pill. Each segment has a tooltip and an accessibility label. Opening a Changes row selects the corresponding segment in the same file card, including in a popup. If the selected side becomes empty, keep it visible until the user leaves it. File › Compare with Last Commit opens the combined patch as a temporary Comparison segment.
 
+**Committing.** One commit button whose title and caption always say what it will do: what goes in, and what is left out. A scope menu defaults to Automatic: staged changes if any, otherwise every tracked change. Amend reuses the last message and warns when that commit is already pushed. Less common options (sign off, skip hooks) sit in a menu, and a commit made in Pre can be undone at once, keeping its changes staged.
+
 - **Views and splits.** Views tile the main area. Dragging an entry onto a view's drop zones replaces or splits it (see Smart entry interactions).
 - **Popups** share a container with the tiled views and float one layer above them. The same card moves between its popup frame and pane frame.
 - **Proposed.** Each view has a small header naming the entry and its state, and keeps its own Back and Forward history for the two-finger swipe inside the view body.

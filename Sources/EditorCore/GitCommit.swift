@@ -25,3 +25,145 @@ public enum GitCommit {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
+
+/// Which changes a commit takes in. `automatic` commits what is staged when anything is,
+/// and otherwise every tracked change, like a "smart commit".
+public enum CommitScope: String, CaseIterable, Sendable {
+    case automatic, staged, tracked, all
+
+    public var title: String {
+        switch self {
+        case .automatic: "Automatic"
+        case .staged: "Staged Only"
+        case .tracked: "All Tracked Changes"
+        case .all: "All Including New Files"
+        }
+    }
+
+    public var help: String {
+        switch self {
+        case .automatic: "Commit staged changes if there are any, otherwise every tracked change."
+        case .staged: "Commit only what is staged."
+        case .tracked: "Stage edits and deletions to tracked files, then commit."
+        case .all: "Stage every change, including new files, then commit."
+        }
+    }
+}
+
+public struct CommitOptions: Equatable, Sendable {
+    public var scope: CommitScope = .automatic
+    public var amend = false
+    public var signOff = false
+    public var skipHooks = false
+
+    public init(scope: CommitScope = .automatic, amend: Bool = false, signOff: Bool = false, skipHooks: Bool = false) {
+        self.scope = scope
+        self.amend = amend
+        self.signOff = signOff
+        self.skipHooks = skipHooks
+    }
+}
+
+/// The last commit, for amending and for the already-pushed warning.
+public struct CommitHead: Equatable, Sendable {
+    public let shortHash: String
+    public let pushed: Bool
+
+    public init(shortHash: String, pushed: Bool) {
+        self.shortHash = shortHash
+        self.pushed = pushed
+    }
+}
+
+/// Exactly what pressing the commit button will do, worked out from the status and options.
+public struct CommitPlan: Equatable, Sendable {
+    /// The resolved scope; never `automatic`.
+    public let scope: CommitScope
+    /// Run before the commit (`add --all` for new files); nil when not needed.
+    public let prepare: [String]?
+    public let arguments: [String]
+    /// Why the button is disabled, or nil.
+    public let blocker: String?
+    /// One line saying what will be committed.
+    public let summary: String
+    public let buttonTitle: String
+    /// How many files the commit takes in beyond what the amended commit already has.
+    public let fileCount: Int
+}
+
+extension GitCommit {
+    public static func plan(message: String, status: GitStatus, options: CommitOptions, head: CommitHead?) -> CommitPlan {
+        let changes = status.changes.filter { !$0.conflicted }
+        let staged = changes.filter { $0.index != "." }
+        let tracked = changes.filter { $0.index != "." || ($0.worktree != "." && $0.worktree != "?") }
+        let untracked = changes.filter { $0.worktree == "?" }
+        let amend = options.amend && head != nil
+
+        var scope = options.scope
+        if scope == .automatic {
+            // Amending only adds what is staged, so it never sweeps in edits by surprise.
+            scope = !staged.isEmpty || amend ? .staged : .tracked
+        }
+        let count = switch scope {
+        case .staged, .automatic: staged.count
+        case .tracked: tracked.count
+        case .all: tracked.count + untracked.count
+        }
+
+        var arguments = ["commit", "--quiet", "--cleanup=whitespace"]
+        if scope == .tracked { arguments.append("--all") }
+        if amend { arguments.append("--amend") }
+        if options.signOff { arguments.append("--signoff") }
+        if options.skipHooks { arguments.append("--no-verify") }
+        arguments += ["-F", "-"]
+
+        let blocker: String? = if status.changes.contains(where: \.conflicted) {
+            "Resolve conflicts before committing."
+        } else if options.amend && head == nil {
+            "There is no commit to amend yet."
+        } else if count == 0 && !amend {
+            switch scope {
+            case .staged where !changes.isEmpty: "Stage changes, or commit all changes."
+            case .tracked where !untracked.isEmpty: "Only new files changed. Stage them, or include new files."
+            default: "No changes to commit."
+            }
+        } else if isBlank(message) {
+            "Enter a commit message."
+        } else {
+            nil
+        }
+
+        let files = count == 1 ? "1 file" : "\(count) files"
+        var summary: String
+        if amend, let head {
+            summary = count == 0 ? "Rewords \(head.shortHash)" : "Adds \(files) to \(head.shortHash)"
+            if head.pushed { summary += ". Already pushed, so you’ll need to force push." }
+        } else {
+            // Say what is left out, so a partial commit is never a surprise.
+            let leftOut = changes.contains { $0.worktree != "." }
+            summary = switch scope {
+            case .tracked: (count == 1 ? "1 changed file" : "\(count) changed files") + (untracked.isEmpty ? "" : ", new files left out")
+            case .all: untracked.isEmpty ? files : "\(files), including \(untracked.count) new"
+            default: (count == 1 ? "1 staged file" : "\(count) staged files") + (leftOut ? ", other changes left out" : "")
+            }
+        }
+        let title = amend ? "Amend" : scope == .staged ? "Commit" : "Commit All"
+        return CommitPlan(scope: scope, prepare: scope == .all ? ["add", "--all"] : nil, arguments: arguments,
+                          blocker: blocker, summary: summary, buttonTitle: title, fileCount: count)
+    }
+
+    /// Moves the branch back to `previous` after a commit made in Pre, keeping its changes
+    /// staged. With no previous commit (the first commit), HEAD goes back to unborn.
+    public static func undoArguments(previous: String?) -> [String] {
+        previous.map { ["reset", "--soft", $0] } ?? ["update-ref", "-d", "HEAD"]
+    }
+}
+
+extension GitStatus {
+    /// True when the branch has an upstream and HEAD is not ahead of it, so the last
+    /// commit is already there.
+    public var headIsPushed: Bool {
+        guard let ahead = tracking.split(separator: " ").first, ahead.hasPrefix("+") else { return false }
+        return ahead == "+0"
+    }
+}
