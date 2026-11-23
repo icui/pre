@@ -159,7 +159,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// User pin/unpin overrides promoting dynamic entries to persistent or demoting persistent entries to dynamic.
     @Published var sidebarPins = SidebarPins() { didSet { if sidebarPins != oldValue { saveArea() } } }
     /// A reference folder removed by a sidebar close, so undo can put it back in its place.
-    var removedReference: (url: URL, index: Int, wasUnpinned: Bool)?
+    var removedReference: (url: URL, index: Int, wasUnpinned: Bool, orderIndex: Int?)?
     /// Where a drag hovers: the view and the zone of it that a drop would use.
     @Published var dropTarget: (view: MainAreaLayout.ViewID?, zone: DropZone)?
     /// Off while the sidebar shows a prototype fixture, so fixtures never overwrite saved layouts.
@@ -356,6 +356,17 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
+    @discardableResult
+    func reorderPersistent(_ draggedID: SmartEntry.ID, before targetID: SmartEntry.ID?,
+                           in allPersistentIDs: [SmartEntry.ID]) -> Bool {
+        var updated = sidebarPins
+        guard updated.reorderPersistent(draggedID, before: targetID, in: allPersistentIDs) else { return false }
+        withAnimation(Motion.layout) {
+            sidebarPins = updated
+        }
+        return true
+    }
+
     /// Any entry the sidebar can show, for the views and drops that name one by ID.
     func entry(id: SmartEntry.ID) -> SmartEntry? {
         guard var resolved = rawEntry(id: id) else { return nil }
@@ -519,7 +530,7 @@ final class WorkspaceWindowModel: ObservableObject {
                 recents.record(fileEntry(URL(filePath: String(leaf.entry.dropFirst(5)))))
             }
         }
-        let restoredPins = SidebarPins(pinned: file.pinned ?? [], unpinned: Set(file.unpinned ?? []))
+        let restoredPins = SidebarPins(pinned: file.pinned ?? [], unpinned: Set(file.unpinned ?? []), order: file.persistentOrder ?? [])
         for id in restoredPins.pinned where id.hasPrefix("file:") {
             if !recents.entries.contains(where: { $0.id == id }) {
                 recents.record(fileEntry(URL(filePath: String(id.dropFirst(5)))))
@@ -541,7 +552,8 @@ final class WorkspaceWindowModel: ObservableObject {
             try MainAreaStore.save(.init(state: area, recentFiles: recentFiles.entries.compactMap { $0.url?.path },
                                          hidden: Array(sidebarClose.hidden),
                                          pinned: sidebarPins.pinned,
-                                         unpinned: Array(sidebarPins.unpinned)),
+                                         unpinned: Array(sidebarPins.unpinned),
+                                         persistentOrder: sidebarPins.order),
                                    main: main, keepOutOfGit: Self.keepsDotPreOutOfGit)
         } catch {
             NSLog("Pre: couldn't save the main area: \(error)")

@@ -306,14 +306,17 @@ public enum MainAreaStore {
         public var pinned: [String]?
         /// Default-persistent entries unpinned to the dynamic section. Absent in older files.
         public var unpinned: [String]?
+        /// Custom user sort order for persistent entries. Absent when default order is kept.
+        public var persistentOrder: [String]?
 
         public init(state: MainAreaState, recentFiles: [String], hidden: [String] = [],
-                    pinned: [String] = [], unpinned: [String] = []) {
+                    pinned: [String] = [], unpinned: [String] = [], persistentOrder: [String] = []) {
             self.state = state
             self.recentFiles = recentFiles
             self.hidden = hidden.isEmpty ? nil : hidden.sorted()
             self.pinned = pinned.isEmpty ? nil : pinned
             self.unpinned = unpinned.isEmpty ? nil : unpinned.sorted()
+            self.persistentOrder = persistentOrder.isEmpty ? nil : persistentOrder
         }
     }
 
@@ -339,6 +342,8 @@ public enum MainAreaStore {
         if file.pinned?.isEmpty == true { file.pinned = nil }
         file.unpinned?.removeAll { !exists($0, fileManager: fileManager) }
         if file.unpinned?.isEmpty == true { file.unpinned = nil }
+        file.persistentOrder?.removeAll { !exists($0, fileManager: fileManager) }
+        if file.persistentOrder?.isEmpty == true { file.persistentOrder = nil }
         return file
     }
 
@@ -346,7 +351,7 @@ public enum MainAreaStore {
     public static func save(_ file: File, main: URL, keepOutOfGit: Bool = true) throws {
         let url = fileURL(main: main)
         if file.state.layout.isEmpty, file.recentFiles.isEmpty, file.hidden == nil,
-           file.pinned == nil, file.unpinned == nil,
+           file.pinned == nil, file.unpinned == nil, file.persistentOrder == nil,
            !FileManager.default.fileExists(atPath: url.path) { return }
         try PreFolder.prepare(main: main, keepOutOfGit: keepOutOfGit)
         let encoder = JSONEncoder()

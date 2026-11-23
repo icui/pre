@@ -4,7 +4,7 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2 follow-ups, plus the full old Current state).
 
-- **Last verified step** — Step 8 (Agent spike), borderless per-view Back/Forward history controls, and sidebar follow-ups (Git badges/diff peek, view-mode preservation, and hover pin/unpin to toggle entries between persistent and dynamic) are complete. `scripts/test.sh` (237 tests in 24 suites) and `scripts/build-app.sh` passed.
+- **Last verified step** — Step 8 (Agent spike), borderless per-view Back/Forward history controls, and sidebar follow-ups (Git badges/diff peek, view-mode preservation, button-only hover pin/unpin, and drag-to-sort for persistent entries) are complete. `scripts/test.sh --no-parallel` (240 tests in 24 suites) and `scripts/build-app.sh` passed.
 - **Next** — Begin PLAN.md step 9 (Settings): add layered, file-backed settings in `EditorCore` (built-in defaults → `~/Library/Application Support/Pre/settings.json` → main folder `.pre/settings.json`, plus per-language overrides like `"[swift]": {…}`) backed by a single schema (key, type, default, scope, one-line description). Migrate existing theme, `PATH` override and keep-`.pre/`-out-of-Git switches onto it, add editor keys for step 11 (font, tab width, insert spaces, wrap, line numbers), model on/off for step 16, and provider settings from step 8 (binary path, model, permission/sandbox mode, effort/profile). Update the SwiftUI `Settings` scene to edit the global file, show workspace overrides read-only with Open Workspace Settings, reload via folder watcher, and surface malformed-file errors without dropping valid keys. It works when `scripts/test.sh` covers layering, overrides, invalid keys/types and malformed files, and the app updates live on global/workspace edits.
 - **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
 - **Agent CLI policy** — **Never send automated prompts through the user's subscription-backed `claude`/`codex` CLIs** during development or tests (burns quota and may violate provider terms). Use offline `--help`/`--version`/schema inspection and fixture scripts/streams; leave live runs with real accounts to the human.
@@ -14,11 +14,11 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - **Open questions** — See DESIGN.md Open questions.
 
 **Needs human check (carried forward)**
-- Physical trackpad: swipe spring-back and sidebar toggle settle without bounce; swipe after a drop; Hide latch feels like Save/Discard; normal-speed opening/minimize feel; hovering, clicking, and starting a right-swipe on the full-height trailing Git status badge hit area vs. the row body; button-only hover pin/unpin icon swap and leading-icon pill click feel.
+- Physical trackpad: swipe spring-back and sidebar toggle settle without bounce; swipe after a drop; Hide latch feels like Save/Discard; normal-speed opening/minimize feel; hovering, clicking, and starting a right-swipe on the full-height trailing Git status badge hit area vs. the row body; button-only hover pin/unpin icon swap, leading-icon pill click feel, and persistent-entry drag-to-sort feel (reordering inside sidebar vs. dragging out to main area).
 - Proxy icon doesn't flash when collapsing the sidebar; window dragging by the title bar.
 - Disk sync against real agent or Git workflows; disk banner in light mode and narrow popups.
 - Marked text with an input method in a highlighted editor.
-- Light mode: Git colors, highlight colors (teal, orange) on real projects, selected-row file badge, clickable Git badge hover pill, and leading hover pin/unpin icon & pill, Settings window.
+- Light mode: Git colors, highlight colors (teal, orange) on real projects, selected-row file badge, clickable Git badge hover pill, leading hover pin/unpin icon & pill, persistent drag-sort insertion indicator, Settings window.
 - Changes: Fetch/Pull/Push icons and the Merging row; a real authenticated remote (HTTPS keychain, SSH key with passphrase).
 - Finder double-click launch shows no unexpected filesystem prompts.
 - Step 8 / 18: When ready on your own account at Step 18, optionally verify a live Claude `Edit` + `--resume` + host `can_use_tool` run (the spike recorded Claude `Read`, 429 rate-limit, missing-login, and `initialize`/SIGTERM live before the 5-hour Pro quota hit 100%, and used schema-matched supplements for `Edit` and `can_use_tool`).
@@ -26,6 +26,20 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Sidebar · Drag-to-sort persistent entries · 2026-11-23
+
+**Request** — Commit the sidebar pin/unpin changes (`5f7ac80`), then allow drag-to-sort for persistent sidebar items.
+
+**Changed** — `Sources/EditorCore/SidebarPins.swift`: added `order: [SmartEntry.ID]` to `SidebarPins` (`reorderPersistent(_:before:in:)`, `restoreOrderPosition(_:at:)`, updating `pin`/`unpin`/`rename`/`remove`/`prune`/`apply(to:)`) and `SidebarReorderTarget` (`resolve(draggedID:rows:pointerY:separatorY:)`). `Sources/EditorCore/MainAreaState.swift`: persisted optional `persistentOrder` in `MainAreaStore.File` with missing-path pruning and empty-save guard update. `Tests/EditorCoreTests/SidebarPinsTests.swift`: added 3 tests (11 total) covering persistent reordering across built-in/pinned/hidden entries, undone reference order restoration, `SidebarReorderTarget.resolve` slots/gaps/boundaries/no-ops, and `MainAreaStore` round-trip/pruning of `persistentOrder`. `Sources/Pre/WorkspaceWindow.swift`, `SidebarCloseUI.swift`: added `reorderPersistent(_:before:in:)`, persisted/restored `persistentOrder`, and preserved custom order index on reference-folder swipe-remove undo. `Sources/Pre/SwipeController.swift`: added isolated `ReorderState` (`draggedID`, `indicatorLocalY`), `beginRowDrag(entry:)` / `endRowDrag()`, and `reorderTarget(...)` resolving live `rowFrames` into overlay-local Y coordinates. `Sources/Pre/SmartEntrySidebar.swift`: added `SidebarReorderOverlay` (`NSDraggingDestination` active only while dragging a persistent sidebar row so clicks/hovers/swipes/main-area drops remain untouched, plus a 2 pt accent insertion bar with a 6 pt leading ring), returned `[.move, .copy]` from `EntryDragPointer` for persistent entries so in-sidebar drags show the move cursor while main-area drops keep `.copy`, and added `Move Up` / `Move Down` context-menu equivalents on persistent rows. `DESIGN.md` §2 & Open questions: documented persistent drag-to-sort and `Move Up` / `Move Down` equivalents.
+
+**Verification** — `scripts/test.sh --no-parallel`: 240 tests in 24 suites passed (7.532 s), including all 11 tests in `SidebarPinsTests` (`scripts/test.sh --filter SidebarPinsTests` passed in 0.003 s). Built `build/Pre.app` (`scripts/build-app.sh`, exit 0) and verified in `midTask` (`-PreSwipeDebug YES`): (1) dragging `swift build` above `Changes` drew the accent insertion indicator cleanly centered between `swift-syntax` and `Changes` (`build/screenshots/persistent-drag-sort.png`), reordered the sidebar and `Go` menu immediately (`pre, swift-syntax, swift build, Changes, Fix parser, zsh`); (2) dragging `pre` to the bottom of the persistent section moved it to the end (`reorder folder:/Users/me/pre before end`); (3) dragging persistent `Changes` onto dynamic `Tokens.swift` and dragging dynamic `Tokens.swift` onto the persistent section caused no reorder; (4) dragging persistent `Changes` into the main area `(500, 300)` opened `View: Changes` without disturbing sidebar order; (5) right-clicking `swift build` › `Move Up` moved it to the top of both the sidebar and `Go` menu. Quit Pre and verified exit (`pgrep -x Pre` empty).
+
+**Needs human check** — Drag-to-sort feel on a physical pointer/trackpad (sorting inside the persistent section vs. dragging out to split in the main area) and insertion indicator appearance in light mode.
+
+**Note** — Uncommitted per standing rule ("commit only when the human asks"). `5f7ac80` holds the prior pin/unpin commit. (Note: parallel `scripts/test.sh` intermittently hung on an unrelated `GitIndexCommandTests` git subprocess; `scripts/test.sh --no-parallel` and `--filter SidebarPinsTests` both completed cleanly.)
+
+**Next** — Step 9 (Settings); see Current state.
 
 ## Sidebar · Button-only hover for pin/unpin icon · 2026-11-23
 

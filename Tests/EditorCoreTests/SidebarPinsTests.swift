@@ -86,6 +86,10 @@ import Testing
         pins.pin(fileA.id, defaultPersistent: false)
         pins.pin(fileB.id, defaultPersistent: false)
         pins.unpin(reference.id, defaultPersistent: true)
+        let raw = [mainFolder, reference, changes, fileA, fileB]
+        let current = SidebarList(entries: pins.apply(to: raw)).persistent.map(\.id)
+        let moved = pins.reorderPersistent(fileA.id, before: mainFolder.id, in: current)
+        #expect(moved)
 
         let renamedA = "file:/workspace/app/Alpha.swift"
         let renamedRef = "folder:/workspace/lib2"
@@ -93,14 +97,107 @@ import Testing
         pins.rename(entry: reference.id, to: renamedRef)
         #expect(pins.pinned == [renamedA, fileB.id])
         #expect(pins.unpinned == [renamedRef])
+        #expect(pins.order.first == renamedA)
 
         // Renaming onto an already-pinned target deduplicates without crashing.
         pins.rename(entry: fileB.id, to: renamedA)
         #expect(pins.pinned == [renamedA])
+        #expect(pins.order.filter { $0 == renamedA }.count == 1)
 
         pins.remove(renamedA)
         pins.remove(renamedRef)
-        #expect(pins.isEmpty)
+        #expect(!pins.order.contains(renamedA))
+    }
+
+    @Test func reorderingPersistentEntriesAcrossBuiltInAndPinnedAndHidden() {
+        var pins = SidebarPins()
+        pins.pin(fileA.id, defaultPersistent: false)
+        let raw = [mainFolder, reference, changes, fileA, fileB]
+        let initial = SidebarList(entries: pins.apply(to: raw)).persistent.map(\.id)
+        #expect(initial == [mainFolder.id, reference.id, changes.id, fileA.id])
+
+        // No-op moves leave custom order empty and return false.
+        let noop1 = pins.reorderPersistent(mainFolder.id, before: reference.id, in: initial)
+        let noop2 = pins.reorderPersistent(fileA.id, before: nil, in: initial)
+        #expect(!noop1)
+        #expect(!noop2)
+        #expect(pins.order.isEmpty)
+
+        // Drag user-pinned fileA to the very top, ahead of mainFolder.
+        let movedTop = pins.reorderPersistent(fileA.id, before: mainFolder.id, in: initial)
+        #expect(movedTop)
+        let after1 = SidebarList(entries: pins.apply(to: raw)).persistent.map(\.id)
+        #expect(after1 == [fileA.id, mainFolder.id, reference.id, changes.id])
+
+        // Drag mainFolder to the end while reference is hidden: reference keeps its relative slot.
+        let movedEnd = pins.reorderPersistent(mainFolder.id, before: nil, in: after1)
+        #expect(movedEnd)
+        let after2 = SidebarList(entries: pins.apply(to: raw)).persistent.map(\.id)
+        #expect(after2 == [fileA.id, reference.id, changes.id, mainFolder.id])
+
+        // Pinning a new file appends it after the sorted persistent entries.
+        pins.pin(fileB.id, defaultPersistent: false)
+        let after3 = SidebarList(entries: pins.apply(to: raw)).persistent.map(\.id)
+        #expect(after3 == [fileA.id, reference.id, changes.id, mainFolder.id, fileB.id])
+
+        // Unpinning removes from custom order; re-pinning appends at the end.
+        pins.unpin(changes.id, defaultPersistent: true)
+        #expect(!pins.order.contains(changes.id))
+        pins.pin(changes.id, defaultPersistent: true)
+        let after4 = SidebarList(entries: pins.apply(to: raw)).persistent.map(\.id)
+        #expect(after4 == [fileA.id, reference.id, mainFolder.id, fileB.id, changes.id])
+    }
+
+    @Test func restoreOrderPositionPutsUndoneReferenceBackInPlace() throws {
+        var pins = SidebarPins()
+        let raw = [mainFolder, reference, changes]
+        let initial = [mainFolder.id, reference.id, changes.id]
+        let moved = pins.reorderPersistent(changes.id, before: mainFolder.id, in: initial)
+        #expect(moved)
+        // Order is now [changes, mainFolder, reference]
+        let savedIndex = try #require(pins.order.firstIndex(of: reference.id))
+        #expect(savedIndex == 2)
+
+        pins.remove(reference.id)
+        #expect(pins.order == [changes.id, mainFolder.id])
+
+        pins.restoreOrderPosition(reference.id, at: savedIndex)
+        let restored = SidebarList(entries: pins.apply(to: raw)).persistent.map(\.id)
+        #expect(restored == [changes.id, mainFolder.id, reference.id])
+    }
+
+    @Test func reorderTargetResolvesSlotsGapsBoundariesAndNoOps() {
+        // 3 persistent rows on a 32 pt pitch, content height 20 pt.
+        let rows: [SidebarReorderTarget.Row] = [
+            .init(id: "a", minY: 50, maxY: 70),
+            .init(id: "b", minY: 82, maxY: 102),
+            .init(id: "c", minY: 114, maxY: 134),
+        ]
+        // Separator between last persistent (maxY 134) and first dynamic (minY 160) -> 147.
+        let sepY = 147.0
+
+        // Dragging "c" above "a"'s midpoint -> slot 0 (before "a", lineY = 50 - 6 = 44).
+        #expect(SidebarReorderTarget.resolve(draggedID: "c", rows: rows, pointerY: 55, separatorY: sepY)
+                == .init(beforeID: "a", lineY: 44))
+        // Dragging "c" into the 12 pt gap between "a" and "b" (y = 76) -> before "b", lineY = 76.
+        #expect(SidebarReorderTarget.resolve(draggedID: "c", rows: rows, pointerY: 76, separatorY: sepY)
+                == .init(beforeID: "b", lineY: 76))
+        // Dragging "c" into its own no-op zone (below "b"'s midpoint or on "c" itself) -> nil.
+        #expect(SidebarReorderTarget.resolve(draggedID: "c", rows: rows, pointerY: 98, separatorY: sepY) == nil)
+        #expect(SidebarReorderTarget.resolve(draggedID: "c", rows: rows, pointerY: 124, separatorY: sepY) == nil)
+        #expect(SidebarReorderTarget.resolve(draggedID: "c", rows: rows, pointerY: 140, separatorY: sepY) == nil)
+
+        // Dragging "a" below "c"'s midpoint (still above separator) -> end (beforeID nil, lineY = 134 + 6 = 140).
+        #expect(SidebarReorderTarget.resolve(draggedID: "a", rows: rows, pointerY: 130, separatorY: sepY)
+                == .init(beforeID: nil, lineY: 140))
+        #expect(SidebarReorderTarget.resolve(draggedID: "a", rows: rows, pointerY: 145, separatorY: sepY)
+                == .init(beforeID: nil, lineY: 140))
+        // Past separator into dynamic section -> nil.
+        #expect(SidebarReorderTarget.resolve(draggedID: "a", rows: rows, pointerY: 150, separatorY: sepY) == nil)
+        // Far above first row -> nil.
+        #expect(SidebarReorderTarget.resolve(draggedID: "c", rows: rows, pointerY: 20, separatorY: sepY) == nil)
+        // Single row cannot reorder.
+        #expect(SidebarReorderTarget.resolve(draggedID: "a", rows: [rows[0]], pointerY: 60) == nil)
     }
 
     @Test func pinnedAndUnpinnedEntriesRespectSwipeActionsAndSidebarClose() {
@@ -137,7 +234,7 @@ import Testing
         #expect(restoredList.visiblePersistent.contains { $0.id == fileA.id })
     }
 
-    @Test func mainAreaStoreRoundTripsAndPrunesPins() throws {
+    @Test func mainAreaStoreRoundTripsAndPrunesPinsAndOrder() throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "pre-pins-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -151,19 +248,22 @@ import Testing
         let id2 = SmartEntry.file(file2, relativeTo: dir).id
         let missingFile = "file:/tmp/pre-missing-\(UUID().uuidString).swift"
         let missingFolder = "folder:/tmp/pre-missing-\(UUID().uuidString)"
+        let changesID = SmartEntry.changes(count: 0).id
 
-        // Saves even when layout and recentFiles are empty; preserves pinned order.
+        // Saves even when layout and recentFiles are empty; preserves pinned and persistent order.
         let stored = MainAreaStore.File(
             state: MainAreaState(),
             recentFiles: [],
             pinned: [id2, missingFile, id1],
-            unpinned: [SmartEntry.changes(count: 0).id, missingFolder]
+            unpinned: [changesID, missingFolder],
+            persistentOrder: [id1, missingFile, SmartEntry.folderID(dir), missingFolder, id2]
         )
         try MainAreaStore.save(stored, main: dir)
 
         let loaded = try #require(MainAreaStore.load(main: dir))
         #expect(loaded.pinned == [id2, id1])
-        #expect(loaded.unpinned == [SmartEntry.changes(count: 0).id])
+        #expect(loaded.unpinned == [changesID])
+        #expect(loaded.persistentOrder == [id1, SmartEntry.folderID(dir), id2])
     }
 
     @Test func separatorTracksBoundaryRowMovingAcrossSections() {

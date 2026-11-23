@@ -157,10 +157,20 @@ final class SwipeController: ObservableObject {
         weak var controller: SwipeController?
     }
 
+    /// Observed only by the sidebar's drag-reorder overlay so dragging a persistent entry never
+    /// rebuilds `WorkspaceWindow`, sidebar rows, `MainAreaTree`, or menu bar commands.
+    @MainActor
+    final class ReorderState: ObservableObject {
+        @Published var draggedID: SmartEntry.ID?
+        /// Local Y coordinate inside `SidebarReorderOverlay` for the active insertion line.
+        @Published var indicatorLocalY: CGFloat?
+    }
+
     let selectionState = SelectionState()
     let popupState = PopupState()
     let layoutState = LayoutState()
     let commandState = CommandState()
+    let reorderState = ReorderState()
 
     private var rowStates: [SmartEntry.ID: RowState] = [:]
     private var activeRowIDs: Set<SmartEntry.ID> = []
@@ -1079,11 +1089,67 @@ final class SwipeController: ObservableObject {
         }
     }
 
-    func beginRowDrag() {
+    func beginRowDrag(entry: SmartEntry) {
         cancelRevealedClose()
         clearAllSidebarHover()
         swallowingMomentum = false
         resetTracking()
+        reorderState.draggedID = entry.isPersistent ? entry.id : nil
+        reorderState.indicatorLocalY = nil
+    }
+
+    func endRowDrag() {
+        if reorderState.draggedID != nil { reorderState.draggedID = nil }
+        if reorderState.indicatorLocalY != nil { reorderState.indicatorLocalY = nil }
+        refreshHoverAfterLayout()
+    }
+
+    /// Resolves a persistent-entry drag pointer in `window` to an insertion slot and overlay-local Y.
+    func reorderTarget(
+        for draggedID: SmartEntry.ID,
+        at locationInWindow: CGPoint,
+        in window: NSWindow,
+        overlayView: NSView,
+        visiblePersistentIDs: [SmartEntry.ID],
+        firstDynamicID: SmartEntry.ID?
+    ) -> (slot: SidebarReorderTarget.Slot, localY: CGFloat)? {
+        guard let content = window.contentView else { return nil }
+        let frames = rowFrames
+        let rows: [SidebarReorderTarget.Row] = visiblePersistentIDs.compactMap { id in
+            guard let frame = frames[id] else { return nil }
+            return SidebarReorderTarget.Row(id: id, minY: Double(frame.minY), maxY: Double(frame.maxY))
+        }
+        guard rows.count >= 2 else { return nil }
+        let separatorY: Double?
+        if let firstDynamicID, let dynamicFrame = frames[firstDynamicID], let lastPersistent = rows.last {
+            separatorY = (lastPersistent.maxY + Double(dynamicFrame.minY)) / 2
+        } else {
+            separatorY = nil
+        }
+        let point = windowPoint(locationInWindow, in: window)
+        guard let resolved = SidebarReorderTarget.resolve(
+            draggedID: draggedID,
+            rows: rows,
+            pointerY: Double(point.y),
+            separatorY: separatorY
+        ) else { return nil }
+
+        // If the bottom-most persistent rows are scrolled offscreen, dropping after the last
+        // visible persistent row inserts before the first offscreen persistent row rather than at end.
+        let beforeID: SmartEntry.ID?
+        if let resolvedBefore = resolved.beforeID {
+            beforeID = resolvedBefore
+        } else if let lastVisibleID = rows.last?.id,
+                  let idx = visiblePersistentIDs.firstIndex(of: lastVisibleID),
+                  idx + 1 < visiblePersistentIDs.count {
+            beforeID = visiblePersistentIDs[idx + 1]
+        } else {
+            beforeID = nil
+        }
+
+        let contentY = content.isFlipped ? CGFloat(resolved.lineY) : content.bounds.height - CGFloat(resolved.lineY)
+        let localY = overlayView.convert(CGPoint(x: 0, y: contentY), from: content).y
+        return (SidebarReorderTarget.Slot(beforeID: beforeID, lineY: resolved.lineY), localY)
     }
 
     /// Temporarily hides the popup and scrim so the user can see and drop onto the views behind it.

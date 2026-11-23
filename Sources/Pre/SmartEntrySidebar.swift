@@ -16,9 +16,33 @@ struct SmartEntrySidebar: View {
 
     private var separator: SidebarSeparator { SidebarSeparator(rawValue: separatorName) ?? .gapLine }
 
+    private func persistentRow(_ entry: SmartEntry, selectedID: SmartEntry.ID?,
+                               visiblePersistentIDs: [SmartEntry.ID],
+                               allPersistentIDs: [SmartEntry.ID]) -> SidebarEntryRow {
+        let index = visiblePersistentIDs.firstIndex(of: entry.id)
+        let showReorder = visiblePersistentIDs.count > 1
+        let moveUp: (() -> Void)? = index.flatMap { i in
+            i > 0 ? {
+                window.reorderPersistent(entry.id, before: visiblePersistentIDs[i - 1], in: allPersistentIDs)
+            } : nil
+        }
+        let moveDown: (() -> Void)? = index.flatMap { i in
+            i + 1 < visiblePersistentIDs.count ? {
+                let target = i + 2 < visiblePersistentIDs.count ? visiblePersistentIDs[i + 2] : nil
+                window.reorderPersistent(entry.id, before: target, in: allPersistentIDs)
+            } : nil
+        }
+        return SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id,
+                               swipe: swipe, rowSwipe: swipe.rowState(for: entry.id),
+                               showReorderActions: showReorder, moveUp: moveUp, moveDown: moveDown)
+    }
+
     var body: some View {
         let selectedID = window.area.popup?.entry ?? window.selection
-        let lastPersistentID = list.visiblePersistent.last?.id
+        let visiblePersistent = list.visiblePersistent
+        let visiblePersistentIDs = visiblePersistent.map(\.id)
+        let allPersistentIDs = list.persistent.map(\.id)
+        let lastPersistentID = visiblePersistentIDs.last
         let firstRecentID = list.recent.first?.id
         let _ = lineGeometry.line.syncEdges(upperID: lastPersistentID, lowerID: firstRecentID)
         List(selection: $selection) {
@@ -27,12 +51,13 @@ struct SmartEntrySidebar: View {
                 // Two sections: the system's section spacing separates them. Rows keep one
                 // height; `.gapLine` draws its line in the gap from an overlay, since the list
                 // clips anything drawn inside its rows.
-                if !list.visiblePersistent.isEmpty {
+                if !visiblePersistent.isEmpty {
                     Section {
-                        ForEach(list.visiblePersistent) { entry in
+                        ForEach(visiblePersistent) { entry in
                             let isEdge = entry.id == lastPersistentID
-                            SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id,
-                                            swipe: swipe, rowSwipe: swipe.rowState(for: entry.id))
+                            persistentRow(entry, selectedID: selectedID,
+                                          visiblePersistentIDs: visiblePersistentIDs,
+                                          allPersistentIDs: allPersistentIDs)
                                 .onGeometryChange(for: CGFloat?.self) {
                                     isEdge ? $0.frame(in: .global).maxY : nil
                                 } action: { y in
@@ -59,10 +84,11 @@ struct SmartEntrySidebar: View {
                 }
             case .line:
                 // The native row separator: no extra space, so every row keeps one height.
-                ForEach(list.visiblePersistent) { entry in
+                ForEach(visiblePersistent) { entry in
                     let isLast = entry.id == lastPersistentID && !list.recent.isEmpty
-                    SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id,
-                                    swipe: swipe, rowSwipe: swipe.rowState(for: entry.id))
+                    persistentRow(entry, selectedID: selectedID,
+                                  visiblePersistentIDs: visiblePersistentIDs,
+                                  allPersistentIDs: allPersistentIDs)
                         .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                         .listRowSeparator(isLast ? .visible : .hidden, edges: .bottom)
                 }
@@ -94,7 +120,15 @@ struct SmartEntrySidebar: View {
                     .allowsHitTesting(false)
                 SidebarHoverTracker(swipe: swipe)
                     .allowsHitTesting(false)
-                if separator == .gapLine, !list.visiblePersistent.isEmpty, !list.recent.isEmpty {
+                SidebarReorderOverlay(
+                    swipe: swipe,
+                    reorderState: swipe.reorderState,
+                    visiblePersistentIDs: visiblePersistentIDs,
+                    firstDynamicID: firstRecentID
+                ) { draggedID, beforeID in
+                    window.reorderPersistent(draggedID, before: beforeID, in: allPersistentIDs)
+                }
+                if separator == .gapLine, !visiblePersistent.isEmpty, !list.recent.isEmpty {
                     SeparatorLineOverlay(line: lineGeometry.line)
                 }
             }
@@ -194,6 +228,152 @@ private struct SidebarHoverTracker: NSViewRepresentable {
     }
 }
 
+/// Accepts drag-to-sort drops over the sidebar's persistent section and draws a native-style
+/// accent insertion indicator. Inert (`hitTest` returns `nil`) unless a persistent sidebar row
+/// is actively being dragged, so clicks, hovers, swipes, and main-area drops stay untouched.
+private struct SidebarReorderOverlay: View {
+    let swipe: SwipeController
+    @ObservedObject var reorderState: SwipeController.ReorderState
+    let visiblePersistentIDs: [SmartEntry.ID]
+    let firstDynamicID: SmartEntry.ID?
+    let onReorder: (SmartEntry.ID, SmartEntry.ID?) -> Void
+
+    var body: some View {
+        ZStack {
+            DropRepresentable(
+                swipe: swipe,
+                visiblePersistentIDs: visiblePersistentIDs,
+                firstDynamicID: firstDynamicID,
+                onReorder: onReorder
+            )
+            GeometryReader { proxy in
+                if let y = reorderState.indicatorLocalY, y >= 0, y <= proxy.size.height {
+                    HStack(spacing: -1) {
+                        Circle()
+                            .strokeBorder(Color.accentColor, lineWidth: 1.5)
+                            .frame(width: 6, height: 6)
+                        Capsule()
+                            .fill(Color.accentColor)
+                            .frame(height: 2)
+                    }
+                    .padding(.horizontal, 10)
+                    .position(x: proxy.size.width / 2, y: y)
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    private struct DropRepresentable: NSViewRepresentable {
+        let swipe: SwipeController
+        let visiblePersistentIDs: [SmartEntry.ID]
+        let firstDynamicID: SmartEntry.ID?
+        let onReorder: (SmartEntry.ID, SmartEntry.ID?) -> Void
+
+        func makeNSView(context: Context) -> DropView {
+            let view = DropView()
+            view.swipe = swipe
+            return view
+        }
+
+        func updateNSView(_ view: DropView, context: Context) {
+            view.swipe = swipe
+            view.visiblePersistentIDs = visiblePersistentIDs
+            view.firstDynamicID = firstDynamicID
+            view.onReorder = onReorder
+        }
+    }
+
+    final class DropView: NSView {
+        weak var swipe: SwipeController?
+        var visiblePersistentIDs: [SmartEntry.ID] = []
+        var firstDynamicID: SmartEntry.ID?
+        var onReorder: ((SmartEntry.ID, SmartEntry.ID?) -> Void)?
+
+        override var isFlipped: Bool { true }
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            registerForDraggedTypes([.init(UTType.preSmartEntry.identifier)])
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard swipe?.reorderState.draggedID != nil, visiblePersistentIDs.count >= 2 else { return nil }
+            return super.hitTest(point)
+        }
+
+        private func draggedPersistentID(from sender: any NSDraggingInfo) -> SmartEntry.ID? {
+            guard let activeID = swipe?.reorderState.draggedID, visiblePersistentIDs.count >= 2 else { return nil }
+            let pasteboardID = sender.draggingPasteboard
+                .data(forType: .init(UTType.preSmartEntry.identifier))
+                .flatMap { String(data: $0, encoding: .utf8) }
+            if let pasteboardID, pasteboardID != activeID { return nil }
+            return activeID
+        }
+
+        private func updateIndicator(for sender: any NSDraggingInfo) -> NSDragOperation {
+            guard let swipe, let window, let draggedID = draggedPersistentID(from: sender),
+                  let resolved = swipe.reorderTarget(
+                      for: draggedID,
+                      at: sender.draggingLocation,
+                      in: window,
+                      overlayView: self,
+                      visiblePersistentIDs: visiblePersistentIDs,
+                      firstDynamicID: firstDynamicID
+                  )
+            else {
+                if swipe?.reorderState.indicatorLocalY != nil { swipe?.reorderState.indicatorLocalY = nil }
+                return []
+            }
+            if swipe.reorderState.indicatorLocalY != resolved.localY {
+                swipe.reorderState.indicatorLocalY = resolved.localY
+            }
+            return .move
+        }
+
+        override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+            updateIndicator(for: sender)
+        }
+
+        override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+            updateIndicator(for: sender)
+        }
+
+        override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+            if swipe?.reorderState.indicatorLocalY != nil { swipe?.reorderState.indicatorLocalY = nil }
+        }
+
+        override func draggingEnded(_ sender: any NSDraggingInfo) {
+            if swipe?.reorderState.indicatorLocalY != nil { swipe?.reorderState.indicatorLocalY = nil }
+        }
+
+        override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+            guard let swipe, let window, let draggedID = draggedPersistentID(from: sender),
+                  let resolved = swipe.reorderTarget(
+                      for: draggedID,
+                      at: sender.draggingLocation,
+                      in: window,
+                      overlayView: self,
+                      visiblePersistentIDs: visiblePersistentIDs,
+                      firstDynamicID: firstDynamicID
+                  )
+            else {
+                swipe?.reorderState.indicatorLocalY = nil
+                return false
+            }
+            swipe.reorderState.indicatorLocalY = nil
+            swipe.reorderState.draggedID = nil
+            if SwipeDebug.enabled {
+                SwipeDebug.log("reorder \(draggedID) before \(resolved.slot.beforeID ?? "end")")
+            }
+            onReorder?(draggedID, resolved.slot.beforeID)
+            return true
+        }
+    }
+}
+
 /// A smart entry as it sits in the sidebar: reports its frame for swipe hit-testing, follows
 /// the fingers during a left swipe (a right swipe turns it into the popup card), and offers the menu equivalent of the swipe.
 struct SidebarEntryRow: View {
@@ -201,6 +381,9 @@ struct SidebarEntryRow: View {
     let isSelected: Bool
     let swipe: SwipeController
     @ObservedObject var rowSwipe: SwipeController.RowState
+    var showReorderActions = false
+    var moveUp: (() -> Void)? = nil
+    var moveDown: (() -> Void)? = nil
     @StateObject private var badgeInteraction = BadgeInteractionState()
     @StateObject private var pinInteraction = PinInteractionState()
 
@@ -303,7 +486,9 @@ struct SidebarEntryRow: View {
             .overlay {
                 EntryDragPointer(entry: entry, isInteractionDisabled: isRevealed || isClosing,
                                  open: { open() },
-                                 beginDrag: swipe.beginRowDrag, sidebar: swipe)
+                                 beginDrag: { swipe.beginRowDrag(entry: entry) },
+                                 endDrag: { swipe.endRowDrag() },
+                                 sidebar: swipe)
                     .allowsHitTesting(!isClosing && !isRevealed)
             }
             .overlay(alignment: .leading) {
@@ -406,6 +591,12 @@ struct SidebarEntryRow: View {
                 Button("Open as Popup") { swipe.presentPopup(entry) }
                 if canTogglePin {
                     Button(entry.isPersistent ? "Unpin" : "Pin") { togglePin() }
+                }
+                if showReorderActions {
+                    Button("Move Up") { moveUp?() }
+                        .disabled(moveUp == nil)
+                    Button("Move Down") { moveDown?() }
+                        .disabled(moveDown == nil)
                 }
                 if entry.kind == .mainFolder, let url = entry.url {
                     let pre = PreFolder.url(main: url)
@@ -897,7 +1088,8 @@ struct EntryDragPointer: NSViewRepresentable {
         }
 
         func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-            context == .withinApplication ? .copy : []
+            guard context == .withinApplication else { return [] }
+            return row?.entry.isPersistent == true ? [.move, .copy] : .copy
         }
 
         func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {

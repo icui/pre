@@ -84,8 +84,9 @@ extension WorkspaceWindowModel {
         // A left swipe on a reference removes it from the window, not from disk.
         if entry.kind == .referenceFolder, let url = entry.url, let position = removeReference(url) {
             let wasUnpinned = sidebarPins.unpinned.contains(entry.id)
+            let orderIndex = sidebarPins.order.firstIndex(of: entry.id)
             sidebarPins.remove(entry.id)
-            removedReference = (FileNode.canonical(url), position, wasUnpinned)
+            removedReference = (FileNode.canonical(url), position, wasUnpinned, orderIndex)
         }
         fileModes.removeValue(forKey: entry.id)
         sidebarClose = close
@@ -118,6 +119,8 @@ extension WorkspaceWindowModel {
             restoreReference(removed.url, at: removed.index)
             if removed.wasUnpinned {
                 sidebarPins.unpin(record.entry.id, defaultPersistent: true)
+            } else if let orderIndex = removed.orderIndex {
+                sidebarPins.restoreOrderPosition(record.entry.id, at: orderIndex)
             }
         }
         removedReference = nil
