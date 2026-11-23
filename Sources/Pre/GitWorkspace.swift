@@ -44,6 +44,12 @@ struct GitWorkspace: Equatable {
 
     var changes: SmartEntry { .changes(count: status.changes.count) }
 
+    /// The changes listed under a Changes group, in status order.
+    func changes(in group: String) -> [GitChange] {
+        let titles = Set(diffs(group).map(\.title))
+        return status.changes.filter { titles.contains($0.path) }
+    }
+
     func diffs(_ group: String) -> [SmartEntry] {
         status.changes.compactMap { change in
             let matches = switch group {
@@ -78,6 +84,34 @@ extension WorkspaceWindowModel {
                          workingDirectory: folder, environmentAdditions: [
                             "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"
                          ], refreshStatus: false)
+    }
+
+    /// A Git command the user asked for. Unlike background reads it may take the index lock;
+    /// it refreshes status when done and reports Git's message if it fails.
+    func runGitAction(_ args: [String]) async {
+        guard let root = git?.root else { return }
+        let output = await runProcess("git", arguments: ["--literal-pathspecs", "--no-pager"] + args,
+                                      workingDirectory: root, environmentAdditions: [
+                                        "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"
+                                      ])
+        if output.outcome.isSuccess {
+            gitActionError = nil
+        } else {
+            let message = [output.stderrText, output.stdoutText]
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+            gitActionError = message ?? "git \(args.first ?? "") failed (\(output.outcome))."
+        }
+    }
+
+    func stage(_ changes: [GitChange]) {
+        guard !changes.isEmpty else { return }
+        Task { await runGitAction(GitIndexCommand.stage(changes)) }
+    }
+
+    func unstage(_ changes: [GitChange]) {
+        guard let git, !changes.isEmpty else { return }
+        Task { await runGitAction(GitIndexCommand.unstage(changes, hasHead: git.status.oid != "(initial)")) }
     }
 
     func refreshGit() {
@@ -209,25 +243,59 @@ struct GitContent: View {
                 List {
                     Text([repo.status.branch, repo.status.branch == "(detached)" ? String(repo.status.oid.prefix(8)) : "",
                           repo.status.tracking.replacingOccurrences(of: "+", with: "Ahead ").replacingOccurrences(of: "-", with: "Behind ")].filter { !$0.isEmpty }.joined(separator: "  "))
+                    if let error = model.gitActionError {
+                        HStack(alignment: .firstTextBaseline) {
+                            Label(error, systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.red)
+                                .textSelection(.enabled)
+                            Spacer()
+                            Button("Dismiss") { model.gitActionError = nil }
+                                .buttonStyle(.borderless)
+                        }
+                    }
                     if repo.status.changes.isEmpty { Text("Working tree clean") }
                     ForEach(GitWorkspace.groups, id: \.self) { group in
                         let entries = repo.diffs(group)
                         if !entries.isEmpty {
-                            Section(group) {
+                            let action = GitIndexAction(group: group)
+                            Section {
                                 ForEach(entries) { diff in
                                     let change = repo.status.changes.first { $0.path == diff.title }
-                                    Button { if change.map({ !model.openChanges(of: $0) }) ?? true { model.open(diff) } } label: {
-                                        HStack(spacing: 6) {
-                                            GitStatusLabel(code: repo.code(for: diff), compact: true)
-                                            Text(diff.title)
+                                    HStack {
+                                        Button { if change.map({ !model.openChanges(of: $0) }) ?? true { model.open(diff) } } label: {
+                                            HStack(spacing: 6) {
+                                                GitStatusLabel(code: repo.code(for: diff), compact: true)
+                                                Text(diff.title)
+                                            }
+                                        }
+                                        Spacer(minLength: 8)
+                                        if let change {
+                                            Button { action.run(on: [change], model: model) } label: {
+                                                Image(systemName: action.symbol)
+                                            }
+                                            .buttonStyle(.borderless)
+                                            .help(action.title)
+                                            .accessibilityLabel("\(action.title) \(diff.title)")
                                         }
                                     }
                                         .contextMenu {
+                                            if let change {
+                                                Button(action.title) { action.run(on: [change], model: model) }
+                                                Divider()
+                                            }
                                             Button("Open as Popup") {
                                                 if change.map({ !model.openChanges(of: $0, asPopup: true) }) ?? true { model.presentPopup(diff) }
                                             }
                                             Button("Open \(diff.detail ?? "") Diff") { model.open(diff) }
                                         }
+                                }
+                            } header: {
+                                HStack {
+                                    Text(group)
+                                    Spacer()
+                                    Button(action.allTitle) { action.run(on: repo.changes(in: group), model: model) }
+                                        .buttonStyle(.borderless)
+                                        .font(.caption)
                                 }
                             }
                         }
@@ -243,6 +311,42 @@ struct GitContent: View {
                 .id(entry.id)
             }
         }
+    }
+}
+
+/// What a Changes group's buttons do: staged files unstage, everything else stages
+/// (staging a conflicted file marks it resolved, as `git add` does).
+private enum GitIndexAction {
+    case stage, unstage, markResolved
+
+    init(group: String) {
+        self = switch group {
+        case "Staged": .unstage
+        case "Conflicts": .markResolved
+        default: .stage
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .stage: "Stage"
+        case .unstage: "Unstage"
+        case .markResolved: "Mark Resolved"
+        }
+    }
+
+    var allTitle: String {
+        switch self {
+        case .stage: "Stage All"
+        case .unstage: "Unstage All"
+        case .markResolved: "Mark All Resolved"
+        }
+    }
+
+    var symbol: String { self == .unstage ? "minus.circle" : "plus.circle" }
+
+    @MainActor func run(on changes: [GitChange], model: WorkspaceWindowModel) {
+        if self == .unstage { model.unstage(changes) } else { model.stage(changes) }
     }
 }
 

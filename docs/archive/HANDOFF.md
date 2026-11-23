@@ -1852,3 +1852,175 @@ The human confirmed the line in their own run. With the guesses removed, `script
 **Note** — Committed on `step-2e-swipe-close` and fast-forward merged into `main`.
 
 **Next** — Step 3: Disk sync (see Current state).
+
+## Step 5 · Bound tracker history and handle ECHILD · 2026-11-22
+
+**Request** — Fix the remaining minor Step 5 review items (`WorkspaceProcessTracker.statesByID` growing without bound, and `ECHILD` from `waitpid` reported as `.exited(0)`).
+
+**Changed**
+- `Sources/EditorCore/ProcessRunner.swift`: bounded `WorkspaceProcessTracker` finished-run state retention with `maxFinishedHistory` (default `64`, FIFO eviction, never evicting active runs), switched `runningIDs`/`hasRunningProcesses` to read `runsByID`, added `ProcessOutcome.exitStatusUnavailable(String)`, and routed `ECHILD` / missing `rawOutcome` through `markReapedLocked` -> `.exitStatusUnavailable` instead of `.exited(0)`.
+- `Sources/EditorCore/ShellEnvironment.swift`: handled `.exitStatusUnavailable` in `ShellEnvironment.capture` and `ToolResolver.resolve`.
+- `Tests/EditorCoreTests/ProcessRunnerTests.swift`: added `workspaceTrackerBoundsFinishedStateHistoryWithoutEvictingActiveRuns` and `reapingAlreadyReapedChildReportsExitStatusUnavailableInsteadOfSuccess`.
+
+**Verification** — `scripts/test.sh` passed all 179 tests in 19 suites (0.82 s); `swift build` succeeded with zero new warnings.
+
+**Note** — Commit `e36d767` ("Shell integration.") is still in git history without "Step 5" in its message; the follow-up fixes remain uncommitted in the working tree until the human asks to commit (at which point either amend `e36d767` or name Step 5 in the follow-up commit).
+
+**Next** — Begin PLAN.md step 5b as described in Current state.
+
+## Step 5b · Custom languages and themes · 2026-11-22
+
+**Request** — Continue planned step 5. The process runner was complete and Current state pointed to 5b.
+
+**Changes** — `EditorCore/SyntaxTheme.swift` decodes appearance pairs, resolves kind fallback and loads files independently. `Pre/SyntaxPreferences.swift` watches global syntax files and supplies one dynamic AppKit color per kind. WorkspaceWindowModel reloads language registries for its main folder and refreshes existing layout managers. Language diagnostics appear below the workspace, theme diagnostics in Settings. See `docs/syntax.md` for both formats.
+
+**Verification** — `scripts/test.sh` passed 181 tests. `scripts/build-app.sh` produced a signed bundle. In the bundled app, opened a temporary workspace with ⌘O, opened sample.md, then dropped a global language definition, a workspace Swift extension and an appearance-paired theme. Used `scripts/capture-window.sh /tmp/pre5after.png 245,85,480,120` and counted colored pixels in the editor. The fence changed from 0 to 2,970 purple pixels after the language arrived. Selecting the theme produced 3,755 magenta pixels in dark appearance and 3,270 green pixels in light appearance. Selecting Built-in in light appearance removed all green pixels. Restored the original dark appearance. A malformed workspace definition surfaced its filename and JSON error while highlighting stayed active. Edited and saved the buffer, renamed it to the custom extension, then to Swift. Its repeated custom tokens colored in both files. Removing the Swift extension definition reduced the measured purple pixels from 2,118 to 0. Removed the two temporary global definitions.
+
+**Needs human check** — Subjective palette legibility on real projects, carried forward.
+
+**Note** — Theme choice is global by filename. The main workspace's language definitions apply to its reference files too.
+
+**Next** — Begin PLAN.md step 6 with Git status and diff parsing in EditorCore, then verify the Changes view and sidebar badges against the scratch-repo cases in the plan.
+
+## Step 6 · Read-only Git status and diffs · 2026-11-22
+
+**Request** — Proceed to the next step in Current state.
+
+**Changed** — EditorCore/GitStatus.swift parses NUL-delimited porcelain v2 status and branch records, consuming the extra source path for renames. Pre/GitWorkspace.swift loads status and five recent commit subjects, groups conflicts separately, identifies detached HEAD by abbreviated object ID, and loads patches on demand. WorkspaceWindow, MainArea and the sidebar connect results to each main folder. Changes, commit and diff views initially replace the focused pane; the existing placement memory applies afterward.
+
+**Verified** — `scripts/test.sh` passed 182 tests, including a new fixture with mixed index/worktree state, detached HEAD, conflict, dash, leading space and newline paths. `scripts/build-app.sh` signed the bundle. Opened a scratch repo with ⌘O and Changes with ⌘2. Accessibility reported three changed files for four list rows. The two dual.txt buttons matched `git diff --cached -- dual.txt` and `git diff -- dual.txt`; the rename matched `git diff --cached -- old.txt new.txt`. Checked an untracked file beginning with a dash, the MM file badge, a recent commit and a diff popup. An external file creation updated the count without refocusing. Opening a plain folder showed only its folder entry. Opening a nested folder displayed the parent repo's branch, Ahead 0 Behind 0 and changes; creating a sibling file refreshed its list.
+
+**Note** — Refresh on open, window activation, disk events and tracked command completion. Git reads bypass the command-completion refresh to avoid recursion and suppress optional locks. Rendered patch previews stop at 512 KB; the process runner still buffers full output. Large-repo resource usage has not been measured. Step 5b formats and fallback remain documented in docs/syntax.md.
+
+**Next** — Begin step 7 with staging and unstaging from Changes and verify both sides of a partially staged file after each operation.
+
+## Step 6 follow-up · Commit sidebar labels
+
+**Request** — Remove Git hashes from the sidebar.
+
+**Changed** — GitWorkspace and SidebarFixtures supply subject-only commit rows, and SmartEntrySidebar drops the inline commit detail.
+
+**Verified** — Ran `scripts/build-app.sh`, opened the scratch repo in the signed bundle, and inspected the sidebar through Accessibility. The row read “Initial fixture”. Clicking it opened the matching commit and patch.
+
+**Next** — Begin PLAN.md step 7 with staging and unstaging in Changes.
+
+## Agent task completion · 2026-11-22
+
+The human requested that agents always quit Pre at task completion. Added the rule to AGENTS.md. Verified with `pgrep -x Pre` that Pre was closed.
+
+**Next** — Begin step 7 as described in Current state.
+
+## Step 6 follow-up · Standard Git colors · 2026-11-22
+
+**Request** — "check the git implementation and add standard git colors to sidebar, diff etc."
+
+**Changed** — `Sources/EditorCore/GitColors.swift`: `GitPatchColors.tones` gives each `git diff`/`git show` line git's default role (bold meta for file headers, cyan `@@ … @@` without the function context, green `+`, red `-`, yellow `commit <hash>`), tracking header vs hunk so a removed `-- x` line stays red. `GitStatusColors.columns` draws porcelain `XY` like `git status --short`: index column green, worktree red, unmerged pairs and `??` red, `.` blank. `Sources/Pre/GitWorkspace.swift`: `GitColors` (adaptive light/dark), `GitStatusLabel` (sidebar file badges, white on a selected row; compact single-side letters in Changes rows), and patches rendered as an `AttributedString`.
+
+**Verified** — `scripts/test.sh`: 185 tests passed (3 new in `GitColorsTests`). `scripts/build-app.sh`, opened a scratch repo (`MM dual.txt`, ` D gone.txt`, `?? -new.txt`) in dark mode: Changes showed green M under Staged, red M and D under Unstaged, red ?? under Untracked; the unstaged dual.txt diff showed bold headers, cyan hunk header, green `+d`; the `init` commit showed a yellow commit line. Removed-line red is covered by tests only. After the letter-color change, a staged rename showed a blue R, an unstaged edit a yellow M, a deletion a red D and the untracked file a green ??.
+
+**Note** — The human asked for M in yellow: status letters are colored by letter (M/T yellow, A/C/?? green, D red, R blue, unmerged red), not git's staged-green/unstaged-red columns. Not checked: light mode, sidebar file badges on screen (same `GitStatusLabel`), patches near the 512 KB limit (per-line attributed runs may be slow).
+
+**Next** — Unchanged: begin step 7 (staging and unstaging from Changes).
+
+## Step 6 follow-up · File changes toggle · 2026-11-22
+
+**Request** — "give every file view with changes a titlebar icon to toggle to changes view"
+
+**Changed** — `EntryCard` header (`Sources/Pre/PopupLayer.swift`) shows a ± button (`plusminus.circle`, "Show Changes"; `doc.text`, "Show File" while toggled) on any file view or popup whose file in the main folder Git reports as changed. `WorkspaceWindowModel.changesShown` / `hasGitChanges` / `showsChanges` / `toggleChanges`; toggles are pruned on each Git refresh once a file has no changes. `MainArea` swaps the editor for `FileChangesView` (`GitWorkspace.swift`): `git diff -M HEAD -- [original] path` (staged and unstaged together, renames followed), or `--no-index /dev/null path` for untracked files and repos without a commit. `GitWorkspace.change(for:)` looks a file up by absolute path; `PatchText` is shared with diff and commit views.
+
+**Verified** — `swift build`; `scripts/build-app.sh`. Scratch repo with `RM dual.txt -> moved.txt`: moved.txt's view showed the button; clicking it showed the rename header, `-b`/`+B` (staged) and `+d` (unstaged) in git colors; the button became a document icon. Committing externally (`git commit`) returned the view to the editor and removed the button. A clean file (DESIGN.md in this repo) showed no button.
+
+**Note** — No menu or keyboard equivalent for the toggle yet. The toggle swaps the text view out; the buffer (edits, undo) lives in the model, but switching with unsaved edits was not exercised. Driving: `osascript … quit` returns before Pre exits; wait (`while pgrep -x Pre; do sleep 0.3; done`) before rebuilding and `open`, or `open` reactivates the stale process.
+
+**Next** — Unchanged: begin step 7 (staging and unstaging from Changes).
+
+## Step 6 follow-up · Changes rows open files with changes showing · 2026-11-22
+
+**Request** — "clicking an item in the changes view should now open the corresponding file toggled to changes"
+
+**Changed** — `WorkspaceWindowModel.changedFileEntry` (respells the repository path under the main folder, comparing symlink-resolved paths so `/private/tmp` and `/tmp` agree) and `openChanges(of:asPopup:)` (marks the entry in `changesShown`, then `openFile` or records it and presents a popup). Changes rows in `GitWorkspace.swift` call it; the row context menu keeps "Open as Popup" (now the file with changes showing) and adds "Open Staged/Unstaged/… Diff" for the side-specific diff entry. Files outside the main folder (repo root above it) fall back to the diff entry.
+
+**Verified** — `scripts/build-app.sh`; scratch repo with ` M moved.txt` and `?? fresh.txt`. Clicking fresh.txt in Changes opened the fresh.txt file entry (sidebar row with green ??) showing its `+z` patch with the "Show File" icon; clicking that icon showed the editor with `z`.
+
+**Note** — Not exercised: the context-menu items and the outside-main-folder fallback. A Pre started by someone else between agent runs also yields a stale binary; compare `ps -o lstart= -p $(pgrep -x Pre)` with the binary's mtime when behavior looks old.
+
+**Next** — Unchanged: begin step 7 (staging and unstaging from Changes).
+
+
+## Step 6 follow-up · File explorer Git status notation · 2026-11-22
+
+**Request** — "make file explorer view show the same file changes notation as in sidebar"
+
+**Changed** — `Sources/Pre/GitWorkspace.swift`: added `GitWorkspace.badge(for:)` sharing a single parent-symlink-resolving path lookup with `change(for:)`; `Sources/Pre/WorkspaceWindow.swift`: `gitFiles` now calls `git.badge(for:)`. `Sources/Pre/FileExplorer.swift`: `FileExplorer` looks up `git?.badge(for: row.node.url)` for the main folder (never reference folders or prototype fixtures), and `FileExplorerRow` renders the trailing `GitStatusLabel` with `.isStaticText` accessibility (`Git status …`) and white emphasis when selected in the focused list (`keyResponderFrame` inside `listFrame` while `.controlActiveState == .key`, since default macOS `List` rows do not set `backgroundProminence = .increased`).
+
+**Verified** — `scripts/build-app.sh`. In `build/Pre.app` with scratch repo `/tmp/pre-explorer-git` (`MM dual.txt`, `R  old.txt -> moved.txt`, ` M sub/nested.txt`, `?? fresh.txt`, clean `clean.txt`): Accessibility reported `AXStaticText` `Git status MM`, `Git status .?`, `Git status R.`, and none for `clean.txt`; expanding `sub` showed `Git status .M` on `nested.txt`; modifying `clean.txt` externally updated it live to `Git status .M`; cropped captures confirmed aligned trailing badges, white `R` on the active blue selection highlight, and blue `R` on the gray highlight after Escape. Adding dirty Git repo `/tmp/pre-explorer-ref` as a reference folder showed `ref.txt` with no Git badge. Quit Pre and verified `pgrep -x Pre` exited cleanly.
+
+**Needs human check** — Explorer Git badges in light mode and inside a narrow popup.
+
+**Note** — Default-style SwiftUI `List` rows on macOS 27 draw an accent blue selection pill without setting `EnvironmentValues.backgroundProminence` to `.increased`; tracking focus via `window.keyResponderFrame` against `listFrame` with `controlActiveState == .key` gives accurate white-on-blue emphasis.
+
+**Next** — Unchanged: begin step 7 (staging and unstaging from Changes).
+
+
+## Popup motion feasibility assessment · 2026-11-22
+
+**Request** — Assess switching the shaky popup animation to Core Animation.
+
+**Assessment** — Reviewed PopupMotion, popupCard and PopupRowLabel in Sources/Pre/MainAreaTree.swift and Sources/Pre/PopupLayer.swift against the native-editor popup notes. The label and card can receive different progress during release. Explicit layer animation could avoid repeated card layout, with extra work for interruption and landing on live content. Source review only. Quit Pre with osascript and verified `pgrep -x Pre` returned no process.
+
+**Needs human check** — Identify whether the visible shake occurs during tracking, release or landing on a physical trackpad.
+
+**Next** — If popup work is prioritized, capture a Projects opening swipe and compare the card edge, title and first list row through release and landing; use the observed discontinuity to choose between synchronizing the label and prototyping layer motion. Otherwise resume step 7 above.
+
+## Popup row snap · revert assessment
+
+The human confirmed the row still snaps. Reviewed `git log -S'private struct PopupMotion'` and the before/after capture notes for 4639072. The original comparison predates bounce-free motion and changed two variables together. No app change or new capture.
+
+**Next** — If pursuing the snap, A/B only PopupMotion with the same swipe, the scale cap and current release timing; compare the row’s position relative to the card at landing. Confirm the preferred result on a physical trackpad.
+
+## Experiment · Core Animation popup opening (`experiment/popup-core-animation`) · 2026-11-22
+
+**Request** — Diagnose why the Files popup animation still wiggled at the end, try Core Animation consistently across popup types on a separate branch, then scope Core Animation strictly to opening a popup while keeping the original SwiftUI animation for expanding a popup to a view.
+
+**Changed**
+- `Sources/Pre/SwipeController.swift` — Added `Popup.isOpeningWithCA`, `Popup.MotionSpec`, `Motion.SpringParameters` (critically damped `bounce = 0` spring matching SwiftUI `Motion`, `initialVelocity` capped at `2π/duration`, `animation.duration = settlingDuration * 1.2`), and `finishOpeningAnimation(id:)`. Sidebar right-swipe (`track`) and sidebar `"Open as Popup"` (`presentPopup(fromPane: false)`) set `isOpeningWithCA = true`; opening from a docked pane (`fromPane: true`) leaves it `false`. User clicks, non-Escape keys, popup swipes, or drags during the opening tail hand off immediately to the live SwiftUI `EntryCard`.
+- `Sources/Pre/PopupLayer.swift` — Extracted shared `EntryCardContent` used by both the original SwiftUI `EntryCard` and the new `CoreAnimationPopupOpener` (`CoreAnimationPopupOpenerHost` wrapping `shadowLayer`, `clipView`, `contentScaleView` → `NSHostingView<AnyView>`, `borderLayer`). Every entry kind opens through `CoreAnimationPopupOpener` at fixed `target.size` with GPU scaling and hands off to `EntryCard` on completion (`onOpenFinished`).
+- `Sources/Pre/MainAreaTree.swift` — Kept `PopupMotion` and standard `EntryCard` for settled popups, expanding a popup to a view (`Motion.layout`), pane-to-popup transitions, and docked views. While `openingWithCA` is true (and `!reduceMotion`), hides the pre-warmed live `EntryCard` (`opacity(0)`, `deferNativeEditor: true`) at `target` beneath `CoreAnimationPopupOpener` and swaps with animations disabled on completion.
+- `Sources/Pre/MainArea.swift` — Forwarded optional `openWindowAction` into `MainArea`/`HomeView` for the nested host and added `deferNativeEditor` so `FileEditor`'s shared `NSScrollView` (`FillView`) stays owned by `CoreAnimationPopupOpener` until handoff.
+- `Sources/Pre/FileExplorer.swift` — Replaced `.onGeometryChange` `.global` frame reading with `WindowFrameReader` (window `contentView` coordinates) so focus/selection badge emphasis works inside both nested and direct hosts.
+
+**Verified**
+- `scripts/build-app.sh` succeeded cleanly (signed with "Pre Local Signing").
+- `scripts/test.sh` — 185 tests in 20 suites passed.
+- 60 fps 8× slow-motion (`-PreAnimationScale 8`) in `build/Pre.app`:
+  - Files popup open via `CoreAnimationPopupOpener`: smooth monotonic sub-pixel scaling (`+0.00..+0.04 px/frame`) across the spring tail with zero `NSTableView` row re-tiling jumps and zero `±1 px` oscillations; handoff to live `EntryCard` matched border/header/divider at `0.0 px` and list rows at `dy = 0 px` (`~0.16 pt` subpixel glyph anti-aliasing shift).
+  - Expand to view (`⌘↩`) at 8× slow-motion: 50 smooth distinct motion frames (`R: 1640 → 2178`, `B: 1216 → 1418`) driven by the original SwiftUI `Motion.layout` animation.
+- Restored `.pre/main-area.json`, removed `/tmp` capture/script artifacts, quit Pre and verified `pgrep -x Pre` returned no process.
+
+**Needs human check** — Physical trackpad test of `build/Pre.app` across Files, Changes, File Editor, and Home popups: opening swipe/release, mid-open `Esc`/cancel, handoff seam at rest, expanding a popup (`⌘↩` / button / right-swipe on popup), dismissing an already-open popup, and light/dark appearance. (Note: the 1× automated multi-entry sweep was skipped after an unrelated Zed process termination while driving synthetic events, so `FileEditor`/`Changes`/`HomeView` handoff on this narrowed revision still needs a quick human look.)
+
+**Note** — Keeping `CoreAnimationPopupOpener` strictly for sidebar-to-popup opening avoids wrapping docked panes in nested `NSHostingView`s and preserves the exact original SwiftUI `Motion.layout` expansion animation.
+
+**Next** — Human review of `build/Pre.app` on branch `experiment/popup-core-animation`; commit/merge if approved, or resume PLAN.md step 7 on `main`.
+
+## Experiment · Fast-swipe popup zoom fix (`experiment/popup-core-animation`) · 2026-11-22
+
+**Request** — Commit the Core Animation popup opening step first, then fix fast sidebar swipes sometimes losing their zoom animation so the zoom animation always plays.
+
+**Changed**
+- Committed `ea725e6` (`Experiment: Core Animation popup opening`).
+- `Sources/Pre/PopupLayer.swift` — Added `sourceFrame` to `PopupOpenPresentation` and fixed `CoreAnimationPopupOpenerHost.ContainerView`: kept `clipView.frame` in sync with `localFrame` instead of fighting AppKit's layer sync with `fullSize`, tracked `lastAppliedState` so `liveState(fallback:)` only reads `presentation()` when `isAnimating == true`, handled first-mount / pre-window transitions via `pendingAnimation` starting from `sourceFrame` (`fraction = 0`) upon `viewDidMoveToWindow()`, committed model values before adding `CAAnimation`s, and added explicit `onOpenFinished` fallback when no animation is needed.
+- `Sources/Pre/SwipeController.swift` — Rate-limited upward `popup.fraction` growth while tracking (`maxTrackingGrowthRate = 4.0` fractions/s, pull-backs uncapped) so a fast flick cannot teleport to `1.0` in a single event before release; kept flick speed in `finish` when `fraction < 1`; batched `isTracking = false`, `fraction = 1`, and `motion` into a single update; added `overrideFrom` to `Motion.springParameters(for:overrideFrom:)`.
+- `Sources/Pre/MainAreaTree.swift` — Passed `sourceFrame: popup.sourceFrame` into `PopupOpenPresentation` and keyed `CoreAnimationPopupOpener` with `.id(popup.id)`.
+
+**Verified**
+- `scripts/build-app.sh` succeeded cleanly (signed with "Pre Local Signing").
+- Reproduced the exact bug in `build/Pre.app` (`-PreSidebarFixture overflow -PreAnimationScale 8`) with a 1-step 300 pt flick (`swift scripts/swipe.swift 55 62 300 0 1`): before the fix, `start == end == (0, 0, 760, 560)` (`growingFrames=1`); after the fix, `53` smooth zoom frames (`R: 458 → 662 → 668 → … → 1582`).
+- Tested a 0 ms burst (`began` + `changed(dx=400)` + `ended` back-to-back): `pendingAnimation` fired in `viewDidMoveToWindow()` from `sourceFrame` (`sf=0.0 → ef=1.0`), producing `50` smooth zoom frames (`R: 458 → 1588`).
+- Quit Pre and verified `pgrep -x Pre` returned no process.
+
+**Outcome** — Human confirmed no issues on physical trackpad; committed and merged `experiment/popup-core-animation` into `main`, and folded the Core Animation/AppKit findings into `.agents/skills/native-editor/references/sidebar-swipes-popups.md`.
+
+**Note** — Never leave a layer-backed `NSView`'s `.frame` at `fullSize` while mutating `.layer.bounds`/`.layer.position` to a smaller rect: AppKit resyncs `layer` back to `view.frame` on window attachment/layout, erasing the starting geometry on fast gestures.
+
+**Next** — Resume PLAN.md step 7 (staging and unstaging from Changes).

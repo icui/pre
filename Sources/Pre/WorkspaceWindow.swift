@@ -26,6 +26,8 @@ final class WorkspaceWindowModel: ObservableObject {
     }
     private var repositoryWatcher: FolderWatcher?
     @Published var gitProblem = ""
+    /// Git's message from the last user-requested Git command that failed.
+    @Published var gitActionError: String?
     var gitRevision = 0
     var gitRefresh: Task<Void, Never>?
 
