@@ -514,7 +514,7 @@ struct SmartEntryBadge: View {
             Text(count, format: .number)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.8)) : AnyShapeStyle(.secondary))
-        case .git(let status): Text(status).font(.caption.monospaced())
+        case .git(let status): GitStatusLabel(code: status, emphasized: emphasized)
         case .modified:
             Text("M")
                 .font(.caption.weight(.semibold).monospaced())

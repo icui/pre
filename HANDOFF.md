@@ -4,7 +4,7 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 6, read-only Git status, file badges and subject-only commit entries, diff panes and popups. Signed app checked against scratch Git output and a non-repo. 182 tests passed.
+- **Last verified step** — Step 6, read-only Git status, file badges and subject-only commit entries, diff panes and popups. Signed app checked against scratch Git output and a non-repo. Follow-up: git's standard colors in badges, Changes rows and patches (185 tests).
 - **Next** — Begin PLAN.md step 7 with the source-control skill. Add staging and unstaging to Changes, starting with a file modified in both index and worktree. Verify the two diffs and badges refresh after each operation, then continue the remaining step 7 actions against a scratch repo and local bare remote.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill. Quit Pre at the end of every agent task.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
@@ -16,6 +16,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - Proxy icon no longer flashes when collapsing the sidebar with a folder open.
 - Disk sync with real agent or Git workflows against open buffers; the disk banner in light mode and in narrow popups.
 - Marked text with an input method in a highlighted editor (candidate window and selection).
+- Git colors in light mode (status letters, darkened cyan hunk headers and yellow commit line) and a sidebar file badge on a selected row (drawn white).
 - Highlight colors on real projects in both appearances, especially the new teal (types, keys, links) and orange (attributes, decorators, `$VARS`, markers).
 - Window dragging by the title bar (synthetic drags can't move windows).
 - Settings window (`⌘,`) in light mode, and confirming Finder double-click launch on `~/Applications/Pre.app` shows no unexpected filesystem prompts.
@@ -369,3 +370,16 @@ Older entries are in `docs/archive/HANDOFF.md`.
 The human requested that agents always quit Pre at task completion. Added the rule to AGENTS.md. Verified with `pgrep -x Pre` that Pre was closed.
 
 **Next** — Begin step 7 as described in Current state.
+
+## Step 6 follow-up · Standard Git colors · 2026-11-22
+
+**Request** — "check the git implementation and add standard git colors to sidebar, diff etc."
+
+**Changed** — `Sources/EditorCore/GitColors.swift`: `GitPatchColors.tones` gives each `git diff`/`git show` line git's default role (bold meta for file headers, cyan `@@ … @@` without the function context, green `+`, red `-`, yellow `commit <hash>`), tracking header vs hunk so a removed `-- x` line stays red. `GitStatusColors.columns` draws porcelain `XY` like `git status --short`: index column green, worktree red, unmerged pairs and `??` red, `.` blank. `Sources/Pre/GitWorkspace.swift`: `GitColors` (adaptive light/dark), `GitStatusLabel` (sidebar file badges, white on a selected row; compact single-side letters in Changes rows), and patches rendered as an `AttributedString`.
+
+**Verified** — `scripts/test.sh`: 185 tests passed (3 new in `GitColorsTests`). `scripts/build-app.sh`, opened a scratch repo (`MM dual.txt`, ` D gone.txt`, `?? -new.txt`) in dark mode: Changes showed green M under Staged, red M and D under Unstaged, red ?? under Untracked; the unstaged dual.txt diff showed bold headers, cyan hunk header, green `+d`; the `init` commit showed a yellow commit line. Removed-line red is covered by tests only. After the letter-color change, a staged rename showed a blue R, an unstaged edit a yellow M, a deletion a red D and the untracked file a green ??.
+
+**Note** — The human asked for M in yellow: status letters are colored by letter (M/T yellow, A/C/?? green, D red, R blue, unmerged red), not git's staged-green/unstaged-red columns. Not checked: light mode, sidebar file badges on screen (same `GitStatusLabel`), patches near the 512 KB limit (per-line attributed runs may be slow).
+
+**Next** — Unchanged: begin step 7 (staging and unstaging from Changes).
+

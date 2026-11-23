@@ -1,4 +1,5 @@
 import EditorCore
+import AppKit
 import SwiftUI
 
 struct GitWorkspace: Equatable {
@@ -34,6 +35,17 @@ struct GitWorkspace: Equatable {
     }
 
     static let groups = ["Conflicts", "Staged", "Unstaged", "Untracked"]
+
+    /// The status letters a diff row shows: just the column its group is about.
+    func code(for diff: SmartEntry) -> String {
+        guard let change = status.changes.first(where: { $0.path == diff.title }) else { return "" }
+        return switch diff.detail {
+        case "Conflicts": String([change.index, change.worktree])
+        case "Untracked": ".?"
+        case "Staged": String([change.index, "."])
+        default: String([".", change.worktree])
+        }
+    }
 }
 
 extension WorkspaceWindowModel {
@@ -117,7 +129,7 @@ extension WorkspaceWindowModel {
 }
 
 private final class PatchContent: ObservableObject {
-    @Published var text = ""
+    @Published var text = AttributedString()
 }
 
 struct GitContent: View {
@@ -137,7 +149,12 @@ struct GitContent: View {
                         if !entries.isEmpty {
                             Section(group) {
                                 ForEach(entries) { diff in
-                                    Button(diff.title) { model.open(diff) }
+                                    Button { model.open(diff) } label: {
+                                        HStack(spacing: 6) {
+                                            GitStatusLabel(code: repo.code(for: diff), compact: true)
+                                            Text(diff.title)
+                                        }
+                                    }
                                         .contextMenu { Button("Open as Popup") { model.presentPopup(diff) } }
                                 }
                             }
@@ -146,14 +163,77 @@ struct GitContent: View {
                 }
             } else {
                 ScrollView([.vertical, .horizontal]) {
-                    Text(verbatim: patch.text).font(.body.monospaced()).textSelection(.enabled).padding()
+                    Text(patch.text).font(.body.monospaced()).textSelection(.enabled).padding()
                 }
                 .task(id: model.gitRevision) {
                     let text = await model.patch(entry, in: repo)
-                    if !Task.isCancelled { patch.text = text }
+                    let colored = GitColors.patch(text)
+                    if !Task.isCancelled { patch.text = colored }
                 }
                 .id(entry.id)
             }
         }
+    }
+}
+
+/// Git's default terminal colors, adapted so each stays readable in light and dark mode.
+enum GitColors {
+    static let added = adaptive(light: .systemGreen, dark: .systemGreen)
+    static let removed = adaptive(light: .systemRed, dark: .systemRed)
+    static let fragment = adaptive(light: NSColor(srgbRed: 0, green: 0.52, blue: 0.62, alpha: 1), dark: .systemCyan)
+    static let commit = adaptive(light: NSColor(srgbRed: 0.62, green: 0.48, blue: 0, alpha: 1), dark: .systemYellow)
+    static let renamed = adaptive(light: .systemBlue, dark: .systemBlue)
+
+    private static func adaptive(light: NSColor, dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        })
+    }
+
+    static func color(_ tone: GitTone) -> Color? {
+        switch tone {
+        case .added: added
+        case .removed: removed
+        case .fragment: fragment
+        case .commit, .modified: commit
+        case .renamed: renamed
+        case .plain, .meta: nil
+        }
+    }
+
+    /// `git diff`/`git show` output colored the way git colors it in a terminal.
+    static func patch(_ text: String) -> AttributedString {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        let tones = GitPatchColors.tones(lines)
+        var result = AttributedString()
+        for (offset, (line, tone)) in zip(lines, tones).enumerated() {
+            var head = AttributedString(tone == .fragment ? String(line.prefix(GitPatchColors.fragmentLength(line))) : String(line))
+            if tone == .meta { head.inlinePresentationIntent = .stronglyEmphasized }
+            if let color = color(tone) { head.foregroundColor = color }
+            result += head
+            if tone == .fragment { result += AttributedString(String(line.dropFirst(GitPatchColors.fragmentLength(line)))) }
+            if offset < lines.count - 1 { result += AttributedString("\n") }
+        }
+        return result
+    }
+}
+
+/// A porcelain `XY` status code drawn like `git status --short`, colored by letter.
+struct GitStatusLabel: View {
+    let code: String
+    var emphasized = false
+
+    /// Drops blank columns, for rows that already say which side they show.
+    var compact = false
+
+    var body: some View {
+        let columns = GitStatusColors.columns(code).filter { !compact || $0.0 != " " }
+        HStack(spacing: 0) {
+            ForEach(columns.indices, id: \.self) { index in
+                Text(verbatim: String(columns[index].0))
+                    .foregroundStyle(emphasized ? Color.white : GitColors.color(columns[index].1) ?? .secondary)
+            }
+        }
+        .font(.caption.weight(.semibold).monospaced())
     }
 }
