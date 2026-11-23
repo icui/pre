@@ -56,6 +56,16 @@ final class WorkspaceWindowModel: ObservableObject {
         FileViewMode.defaultChanges(for: change(for: entry))
     }
 
+    /// Clickable Git badge shortcut target for a sidebar file entry, or `nil` when the file
+    /// has no Git changes or is already open in a Git view.
+    func gitBadgeShortcutMode(for entry: SmartEntry) -> FileViewMode? {
+        let isOpen = area.layout.view(containing: entry.id) != nil || area.popup?.entry == entry.id
+        return FileViewMode.badgeShortcutTarget(
+            for: change(for: entry),
+            currentMode: isOpen ? fileModes[entry.id] : nil
+        )
+    }
+
     var comparisonEntry: SmartEntry? {
         guard let id = area.activeEntry, let entry = entry(id: id),
               git?.status.oid != "(initial)", change(for: entry) != nil else { return nil }

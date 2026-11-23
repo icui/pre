@@ -52,6 +52,22 @@ import Testing
     #expect(FileViewMode.comparison.sidebarLabel == "Compare")
 }
 
+@Test func badgeShortcutTargetBecomesNilWhenAlreadyInGitView() {
+    let both = GitChange(path: "both", original: nil, index: "M", worktree: "M", conflicted: false)
+    let staged = GitChange(path: "staged", original: nil, index: "M", worktree: ".", conflicted: false)
+
+    #expect(FileViewMode.badgeShortcutTarget(for: both, currentMode: nil) == .unstaged)
+    #expect(FileViewMode.badgeShortcutTarget(for: both, currentMode: .file) == .unstaged)
+    #expect(FileViewMode.badgeShortcutTarget(for: staged, currentMode: .file) == .staged)
+    #expect(FileViewMode.badgeShortcutTarget(for: nil, currentMode: .file) == nil)
+
+    // Already in any Git view: badge is non-interactive.
+    #expect(FileViewMode.badgeShortcutTarget(for: both, currentMode: .unstaged) == nil)
+    #expect(FileViewMode.badgeShortcutTarget(for: both, currentMode: .staged) == nil)
+    #expect(FileViewMode.badgeShortcutTarget(for: both, currentMode: .comparison) == nil)
+    #expect(FileViewMode.badgeShortcutTarget(for: staged, currentMode: .staged) == nil)
+}
+
 @Test func fileViewModeAfterRowClickResetsFocusedAndClosedFiles() {
     // Closed files always open in the default file view, even if a stale mode was stored.
     #expect(FileViewMode.modeAfterRowClick(current: nil, isOpenInView: false, isFocusedView: false, isSplitting: false) == .file)

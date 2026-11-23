@@ -6,6 +6,14 @@ public enum FileViewMode: String, CaseIterable, Sendable {
     case staged = "Staged"
     case comparison = "Comparison"
 
+    /// True for Git-backed representations (diffs and comparisons), false for `.file`.
+    public var isGitView: Bool {
+        switch self {
+        case .file: false
+        case .unstaged, .staged, .comparison: true
+        }
+    }
+
     /// Short label shown on a file's sidebar row when it is in a non-default mode; nil for `.file`.
     public var sidebarLabel: String? {
         switch self {
@@ -24,6 +32,13 @@ public enum FileViewMode: String, CaseIterable, Sendable {
         if change.worktree != "." || change.conflicted { return .unstaged }
         if change.index != "." { return .staged }
         return nil
+    }
+
+    /// Clickable Git status badge shortcut target for a file row, or `nil` when the file has no
+    /// Git changes or is already showing a Git view.
+    public static func badgeShortcutTarget(for change: GitChange?, currentMode: Self?) -> Self? {
+        if let currentMode, currentMode.isGitView { return nil }
+        return defaultChanges(for: change)
     }
 
     /// View mode after clicking a file's sidebar row body (or invoking Open / Open to a side):

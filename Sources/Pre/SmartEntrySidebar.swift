@@ -164,7 +164,9 @@ struct SidebarEntryRow: View {
     }
 
     private func openChanges() {
-        guard let mode = window.defaultChangesMode(for: entry) else { return }
+        guard let mode = window.gitBadgeShortcutMode(for: entry) else { return }
+        badgeInteraction.isHovered = false
+        badgeInteraction.isPressed = false
         window.fileModes[entry.id] = mode
         swipe.preparePaneOpening(entry, in: window)
         window.open(entry)
@@ -189,7 +191,7 @@ struct SidebarEntryRow: View {
         let movingEmphasized = controlActiveState == .key && window.isSidebarFocused
         // Already showing in a view: a right swipe won't open a popup, so the icon fills in.
         let isInView = window.area.layout.view(containing: entry.id) != nil
-        let changesMode = window.defaultChangesMode(for: entry)
+        let changesMode = window.gitBadgeShortcutMode(for: entry)
         let gitBadge: (code: String, mode: FileViewMode)? = {
             guard let mode = changesMode, case .git(let code) = entry.badge else { return nil }
             return (code, mode)
