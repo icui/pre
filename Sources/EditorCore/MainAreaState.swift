@@ -218,6 +218,12 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         return place(entry.id, at: location)
     }
 
+    public mutating func navigate(in view: MainAreaLayout.ViewID, offset: Int) {
+        guard popup == nil, let previous = layout.entry(in: view),
+              let target = layout.navigate(in: view, offset: offset) else { return }
+        memory.remember(target, view: view, fallback: .replaced(entry: previous))
+    }
+
     private mutating func place(_ entry: String, at location: MainAreaLayout.Location?) -> MainAreaLayout.ViewID {
         var fallback: LocationMemory.Fallback?
         switch location {

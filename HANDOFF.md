@@ -4,7 +4,7 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2 follow-ups, plus the full old Current state).
 
-- **Last verified step** — Step 8 (Agent spike) + sidebar Git-badge follow-ups (clickable badges, view-mode icon indicator, click-to-reset to `.file`, non-interactive badge while in a Git view, right-swipe no-segment Git diff peek popup for closed and open files, and preserving view mode on minimize/replace while resetting on close) are complete. `scripts/test.sh` (228 tests in 23 suites) and `scripts/build-app.sh` passed.
+- **Last verified step** — Borderless per-view Back and Forward controls with immediate history navigation and native press-and-hold menus. Verified both menu jumps in the bundled app and passed 229 tests. Step 8 and the sidebar Git-badge follow-ups are complete.
 - **Next** — Begin PLAN.md step 9 (Settings): add layered, file-backed settings in `EditorCore` (built-in defaults → `~/Library/Application Support/Pre/settings.json` → main folder `.pre/settings.json`, plus per-language overrides like `"[swift]": {…}`) backed by a single schema (key, type, default, scope, one-line description). Migrate existing theme, `PATH` override and keep-`.pre/`-out-of-Git switches onto it, add editor keys for step 11 (font, tab width, insert spaces, wrap, line numbers), model on/off for step 16, and provider settings from step 8 (binary path, model, permission/sandbox mode, effort/profile). Update the SwiftUI `Settings` scene to edit the global file, show workspace overrides read-only with Open Workspace Settings, reload via folder watcher, and surface malformed-file errors without dropping valid keys. It works when `scripts/test.sh` covers layering, overrides, invalid keys/types and malformed files, and the app updates live on global/workspace edits.
 - **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
 - **Agent CLI policy** — **Never send automated prompts through the user's subscription-backed `claude`/`codex` CLIs** during development or tests (burns quota and may violate provider terms). Use offline `--help`/`--version`/schema inspection and fixture scripts/streams; leave live runs with real accounts to the human.
@@ -26,6 +26,28 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Main area · Borderless arrows and immediate history navigation · 2026-11-23
+
+**Request** — Remove the transition when going Back or Forward and simplify the buttons.
+
+**Changes** — HistoryButtons draws the native segmented control without its border or background. WorkspaceWindowModel.navigate disables animations for the pane and selection update, covering clicks, menu jumps and Go shortcuts.
+
+**Verification** — `scripts/build-app.sh` succeeded. In the midTask bundled app, clicked pre, swift-syntax and Changes. Clicked Back then Forward and held each arrow to jump two entries. AX reported swift-syntax, Changes, pre and Changes at the same pane origin immediately after each action. A single header crop confirmed two bare chevrons and the dimmed disabled state. Quit Pre and verified exit.
+
+**Next** — Begin step 9 (Settings) as specified in Current state.
+
+## Main area · Browser-style view history · 2026-11-23
+
+**Request** — Add Back and Forward buttons with press-and-hold lists.
+
+**Changes** — MainAreaLayout tracks replacements per pane and saves both directions with the layout. MainAreaState updates location memory on jumps. HistoryButtons uses a native momentary segmented control in the docked EntryCardContent header. WorkspaceCommands exposes the focused pane's actions under Go with ⌘[ and ⌘].
+
+**Verification** — `scripts/test.sh` passed 229 tests. `scripts/build-app.sh` built and signed Pre. In `open build/Pre.app --args -PreSidebarFixture midTask`, clicked pre, swift-syntax and Changes. Clicked Back and Forward to switch between the last two. Held Back and selected pre, then held Forward and selected Changes. AX confirmed the selected view after each jump and the disabled arrow at each end. ⌘[ returned to swift-syntax. Quit Pre and verified exit with `pgrep -x Pre`.
+
+**Note** — Each split has its own history. The list skips entries currently displayed in another pane and entries unavailable from the workspace. Opening a new destination after going back clears that pane’s forward list.
+
+**Next** — Begin step 9 (Settings) as specified in Current state.
 
 ## Sidebar · Right-swipe Git badge to peek diff popup & preserve mode on minimize · 2026-11-23
 

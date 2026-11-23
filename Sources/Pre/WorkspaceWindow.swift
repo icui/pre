@@ -414,6 +414,24 @@ final class WorkspaceWindowModel: ObservableObject {
         syncSelection()
     }
 
+    func destinations(in view: Int, forward: Bool) -> [(offset: Int, title: String)] {
+        guard area.popup == nil else { return [] }
+        return layout.destinations(in: view, forward: forward).enumerated().compactMap { index, id in
+            guard layout.view(containing: id) == nil, !sidebarClose.hidden.contains(id),
+                  let entry = entry(id: id) else { return nil }
+            return ((index + 1) * (forward ? 1 : -1), entry.title)
+        }
+    }
+
+    func navigate(in view: Int, offset: Int) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            area.navigate(in: view, offset: offset)
+            syncSelection()
+        }
+    }
+
     func syncSelection() {
         if selection != area.focusedEntry { selection = area.focusedEntry }
     }

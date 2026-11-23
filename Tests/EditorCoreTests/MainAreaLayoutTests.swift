@@ -3,6 +3,22 @@ import Testing
 @testable import EditorCore
 
 @Suite struct MainAreaLayoutTests {
+    @Test func historyJumpsAndBranchesWithinOnePane() {
+        var layout = MainAreaLayout()
+        let pane = layout.open("a")
+        layout.open("b")
+        layout.open("c")
+        let other = layout.open("d", at: .split(pane, .right))
+        #expect(layout.destinations(in: other, forward: false).isEmpty)
+        #expect(layout.navigate(in: pane, offset: -2) == "a")
+        #expect(layout.destinations(in: pane, forward: true) == ["b", "c"])
+        #expect(layout.navigate(in: pane, offset: 1) == "b")
+        layout.open("e")
+        #expect(layout.destinations(in: pane, forward: true).isEmpty)
+        #expect(layout.destinations(in: pane, forward: false) == ["b", "a"])
+        #expect(layout.entry(in: other) == "d")
+    }
+
     @Test func closingNestedFocusedPaneFocusesItsSibling() {
         var layout = MainAreaLayout()
         let first = layout.open("editor")

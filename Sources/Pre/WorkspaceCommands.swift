@@ -41,6 +41,16 @@ struct GoCommands: Commands {
 
     var body: some Commands {
         CommandMenu("Go") {
+            ForEach([false, true], id: \.self) { forward in
+                let view = window?.layout.focusedView
+                let next = view.flatMap { window?.destinations(in: $0, forward: forward).first?.offset }
+                Button(forward ? "Forward" : "Back") {
+                    if let view, let next { window?.navigate(in: view, offset: next) }
+                }
+                .keyboardShortcut(forward ? "]" : "[")
+                .disabled(next == nil)
+            }
+            Divider()
             // Finder's Home shortcut. Home is pinned only while the window has no folder.
             Button {
                 window?.showHome()

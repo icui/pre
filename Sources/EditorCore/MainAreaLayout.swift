@@ -39,6 +39,37 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     public private(set) var focusedView: ViewID?
     private var nextViewID: ViewID = 1
 
+    private struct History: Codable, Equatable, Sendable {
+        var back: [String] = []
+        var forward: [String] = []
+    }
+    // Optional so layouts saved before navigation history still decode.
+    private var histories: [ViewID: History]?
+
+    public func destinations(in view: ViewID, forward: Bool) -> [String] {
+        guard let history = histories?[view] else { return [] }
+        return (forward ? history.forward : history.back).reversed()
+    }
+
+    mutating func navigate(in view: ViewID, offset: Int) -> String? {
+        guard offset != 0, var history = histories?[view], var current = entry(in: view),
+              let root else { return nil }
+        let forward = offset > 0
+        let stack = forward ? \History.forward : \History.back
+        let opposite = forward ? \History.back : \History.forward
+        guard offset.magnitude <= history[keyPath: stack].count else { return nil }
+        let target = history[keyPath: stack][history[keyPath: stack].count - abs(offset)]
+        guard self.view(containing: target) == nil else { return nil }
+        for _ in 0..<abs(offset) {
+            history[keyPath: opposite].append(current)
+            current = history[keyPath: stack].removeLast()
+        }
+        histories?[view] = history
+        self.root = Self.replacing(root, view: view, entry: current)
+        focusedView = view
+        return current
+    }
+
     public init() {}
 
     public var isEmpty: Bool { root == nil }
@@ -66,6 +97,10 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
             }
         }
         root = root.map(renamed)
+        histories = histories?.mapValues { history in
+            History(back: history.back.map { $0 == old ? new : $0 },
+                    forward: history.forward.map { $0 == old ? new : $0 })
+        }
     }
 
     public mutating func focus(_ view: ViewID) {
@@ -97,6 +132,13 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
             focusedView = id
             return id
         }
+        if let previous = self.entry(in: target) {
+            var history = histories?[target] ?? History()
+            history.back.append(previous)
+            history.forward.removeAll()
+            if histories == nil { histories = [:] }
+            histories?[target] = history
+        }
         self.root = Self.replacing(root, view: target, entry: entry)
         focusedView = target
         return target
@@ -106,6 +148,7 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     /// leading view if the closed view had it.
     public mutating func close(_ view: ViewID) {
         guard let root, entry(in: view) != nil else { return }
+        histories?[view] = nil
         let wasFocused = focusedView == view
         var neighbor: ViewID?
         self.root = Self.removing(root, view: view, neighbor: &neighbor)

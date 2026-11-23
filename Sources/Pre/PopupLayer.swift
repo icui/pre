@@ -118,6 +118,9 @@ struct EntryCardContent: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
+                if !isPopup, let entry, let view = window.layout.view(containing: entry.id) {
+                    HistoryButtons(window: window, view: view).fixedSize()
+                }
                 title.overlay {
                     if let entry {
                         EntryDragPointer(entry: entry, beginDrag: beginDrag, endDrag: endDrag)

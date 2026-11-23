@@ -1,0 +1,55 @@
+import AppKit
+import SwiftUI
+
+/// AppKit tracks a segment click and a press-and-hold menu as distinct actions.
+struct HistoryButtons: NSViewRepresentable {
+    @ObservedObject var window: WorkspaceWindowModel
+    let view: Int
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl(labels: ["", ""], trackingMode: .momentary,
+                                         target: context.coordinator, action: #selector(Coordinator.step(_:)))
+        control.cell?.isBordered = false
+        control.controlSize = .small
+        for (index, name) in ["Back", "Forward"].enumerated() {
+            control.setImage(NSImage(systemSymbolName: index == 0 ? "chevron.left" : "chevron.right",
+                                     accessibilityDescription: name), forSegment: index)
+            control.setWidth(25, forSegment: index)
+            control.setToolTip(name + " (press and hold for history)", forSegment: index)
+            control.setShowsMenuIndicator(false, forSegment: index)
+        }
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.choose = { window.navigate(in: view, offset: $0) }
+        for index in 0..<2 {
+            let destinations = window.destinations(in: view, forward: index == 1)
+            coordinator.steps[index] = destinations.first?.offset
+            control.setEnabled(!destinations.isEmpty, forSegment: index)
+            let menu = NSMenu()
+            for destination in destinations {
+                let item = menu.addItem(withTitle: destination.title, action: #selector(Coordinator.jump(_:)),
+                                        keyEquivalent: "")
+                item.tag = destination.offset
+                item.target = coordinator
+            }
+            control.setMenu(destinations.isEmpty ? nil : menu, forSegment: index)
+        }
+    }
+
+    @MainActor final class Coordinator: NSObject {
+        var choose: ((Int) -> Void)?
+        var steps: [Int?] = [nil, nil]
+
+        @objc func step(_ sender: NSSegmentedControl) {
+            guard steps.indices.contains(sender.selectedSegment), let offset = steps[sender.selectedSegment] else { return }
+            choose?(offset)
+        }
+
+        @objc func jump(_ item: NSMenuItem) { choose?(item.tag) }
+    }
+}
