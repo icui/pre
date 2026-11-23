@@ -479,7 +479,7 @@ struct SmartEntryRow: View {
                 .contentTransition(.identity)
                 .font(.system(size: 17))
                 .frame(width: 24)
-                .foregroundStyle(emphasized ? Color.white : Color.accentColor)
+                .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
             HStack(spacing: 4) {
                 Text(entry.title)
                     .font(.body.weight(selected ? .bold : .regular))

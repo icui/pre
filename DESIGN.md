@@ -86,6 +86,8 @@ Everything the user can look at is a smart entry in one sidebar. A curated algor
 
 **Decided.** The sidebar holds only **smart entries**: rounded rectangles, like a Finder sidebar item in macOS 27. **Anything that can open in the main area is a smart entry**: files, folders, the file explorer, changes, diffs, chats, terminals, builds, commits, worktrees and future content types. Each entry carries its own state badge (unsaved, running, needs you, change count).
 
+Entry icons are all neutral gray, regardless of kind or the system accent color. The symbol shape identifies the kind. Color appears only for state, such as selection, focus, drop targets, badges and Git status, so a colored mark always means something needs attention or has changed.
+
 Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 
 ### 2. Smart entry interactions
