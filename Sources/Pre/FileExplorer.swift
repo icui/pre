@@ -8,6 +8,8 @@ import SwiftUI
 final class FileExplorerModel: ObservableObject {
     @Published var outline: FileOutline
     @Published var selection: URL?
+    /// Global frame of the explorer's list, used to tell whether it holds keyboard focus.
+    var listFrame: CGRect = .zero
 
     var root: URL { outline.root }
 
@@ -21,16 +23,34 @@ final class FileExplorerModel: ObservableObject {
 struct FileExplorer: View {
     @ObservedObject var model: FileExplorerModel
     @ObservedObject var window: WorkspaceWindowModel
+    @Environment(\.controlActiveState) private var controlActiveState
+
+    private var listHasKeyFocus: Bool {
+        guard controlActiveState == .key, let key = window.keyResponderFrame, !model.listFrame.isEmpty else {
+            return false
+        }
+        return model.listFrame.contains(CGPoint(x: key.midX, y: key.midY))
+    }
 
     var body: some View {
+        let git = window.fixture == nil && model.root == window.mainFolder ? window.git : nil
+        let isFocused = listHasKeyFocus
         List(selection: $model.selection) {
             ForEach(model.outline.rows) { row in
-                FileExplorerRow(row: row) { model.outline.toggle(row.node.url) }
-                    .tag(row.node.url)
-                    .listRowSeparator(.hidden)
+                FileExplorerRow(
+                    row: row,
+                    gitStatus: git?.badge(for: row.node.url),
+                    isSelected: model.selection == row.node.url,
+                    isListFocused: isFocused
+                ) {
+                    model.outline.toggle(row.node.url)
+                }
+                .tag(row.node.url)
+                .listRowSeparator(.hidden)
             }
         }
         .scrollContentBackground(.hidden)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.listFrame = $0 }
         // Double-click or Return: a folder opens or closes, a file opens in the main area.
         .contextMenu(forSelectionType: URL.self) { _ in
             EmptyView()
@@ -68,9 +88,14 @@ struct FileExplorer: View {
 
 struct FileExplorerRow: View {
     let row: FileOutline.Row
+    var gitStatus: String? = nil
+    var isSelected = false
+    var isListFocused = false
     let toggle: () -> Void
+    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
+        let emphasized = isSelected && (prominence == .increased || isListFocused)
         HStack(spacing: 4) {
             if row.node.isDirectory {
                 Button(action: toggle) {
@@ -87,6 +112,16 @@ struct FileExplorerRow: View {
                 Color.clear.frame(width: 16, height: 16)
             }
             Label(row.node.name, systemImage: row.node.isDirectory ? "folder" : "doc")
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if let gitStatus {
+                Spacer(minLength: 4)
+                GitStatusLabel(code: gitStatus, emphasized: emphasized)
+                    .fixedSize()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isStaticText)
+                    .accessibilityLabel(SmartEntry.Badge.git(gitStatus).accessibilityText)
+            }
         }
         .padding(.leading, CGFloat(row.depth) * 16)
     }

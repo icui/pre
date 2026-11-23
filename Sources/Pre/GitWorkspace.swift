@@ -23,7 +23,23 @@ struct GitWorkspace: Equatable {
 
     /// The change for a file in the main folder, if Git reports one.
     func change(for url: URL) -> GitChange? {
-        changesByPath[url.resolvingSymlinksInPath().path] ?? changesByPath[url.standardizedFileURL.path]
+        lookup(url, in: changesByPath)
+    }
+
+    /// The porcelain `XY` status code for a file in the main folder, if Git reports one.
+    func badge(for url: URL) -> String? {
+        lookup(url, in: badges)
+    }
+
+    private func lookup<Value>(_ url: URL, in table: [String: Value]) -> Value? {
+        guard !table.isEmpty else { return nil }
+        let standardized = url.standardizedFileURL
+        if let value = table[standardized.path] { return value }
+        // Resolve symlinks on the parent directory (e.g. /tmp -> /private/tmp) without
+        // following a symlink file itself to its target.
+        let parent = standardized.deletingLastPathComponent().resolvingSymlinksInPath()
+        let resolved = parent.appending(path: standardized.lastPathComponent, directoryHint: .notDirectory).standardizedFileURL.path
+        return table[resolved]
     }
 
     var changes: SmartEntry { .changes(count: status.changes.count) }

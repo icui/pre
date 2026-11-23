@@ -4,7 +4,7 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 6, read-only Git status, file badges and subject-only commit entries, diff panes and popups. Signed app checked against scratch Git output and a non-repo. Follow-up: git's standard colors in badges, Changes rows and patches (185 tests).
+- **Last verified step** — Step 6, read-only Git status, file badges and subject-only commit entries, diff panes and popups. Signed app checked against scratch Git output and a non-repo. Follow-ups: standard git colors, file changes titlebar toggle, Changes rows opening files toggled to changes, and Git status badges in the file explorer (185 tests).
 - **Next** — Begin PLAN.md step 7 with the source-control skill. Add staging and unstaging to Changes, starting with a file modified in both index and worktree. Verify the two diffs and badges refresh after each operation, then continue the remaining step 7 actions against a scratch repo and local bare remote.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill. Quit Pre at the end of every agent task.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
@@ -407,3 +407,17 @@ The human requested that agents always quit Pre at task completion. Added the ru
 
 **Next** — Unchanged: begin step 7 (staging and unstaging from Changes).
 
+
+## Step 6 follow-up · File explorer Git status notation · 2026-11-22
+
+**Request** — "make file explorer view show the same file changes notation as in sidebar"
+
+**Changed** — `Sources/Pre/GitWorkspace.swift`: added `GitWorkspace.badge(for:)` sharing a single parent-symlink-resolving path lookup with `change(for:)`; `Sources/Pre/WorkspaceWindow.swift`: `gitFiles` now calls `git.badge(for:)`. `Sources/Pre/FileExplorer.swift`: `FileExplorer` looks up `git?.badge(for: row.node.url)` for the main folder (never reference folders or prototype fixtures), and `FileExplorerRow` renders the trailing `GitStatusLabel` with `.isStaticText` accessibility (`Git status …`) and white emphasis when selected in the focused list (`keyResponderFrame` inside `listFrame` while `.controlActiveState == .key`, since default macOS `List` rows do not set `backgroundProminence = .increased`).
+
+**Verified** — `scripts/build-app.sh`. In `build/Pre.app` with scratch repo `/tmp/pre-explorer-git` (`MM dual.txt`, `R  old.txt -> moved.txt`, ` M sub/nested.txt`, `?? fresh.txt`, clean `clean.txt`): Accessibility reported `AXStaticText` `Git status MM`, `Git status .?`, `Git status R.`, and none for `clean.txt`; expanding `sub` showed `Git status .M` on `nested.txt`; modifying `clean.txt` externally updated it live to `Git status .M`; cropped captures confirmed aligned trailing badges, white `R` on the active blue selection highlight, and blue `R` on the gray highlight after Escape. Adding dirty Git repo `/tmp/pre-explorer-ref` as a reference folder showed `ref.txt` with no Git badge. Quit Pre and verified `pgrep -x Pre` exited cleanly.
+
+**Needs human check** — Explorer Git badges in light mode and inside a narrow popup.
+
+**Note** — Default-style SwiftUI `List` rows on macOS 27 draw an accent blue selection pill without setting `EnvironmentValues.backgroundProminence` to `.increased`; tracking focus via `window.keyResponderFrame` against `listFrame` with `controlActiveState == .key` gives accurate white-on-blue emphasis.
+
+**Next** — Unchanged: begin step 7 (staging and unstaging from Changes).

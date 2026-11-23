@@ -78,7 +78,7 @@ final class WorkspaceWindowModel: ObservableObject {
         guard let git, let mainFolder else { return recentFiles.entries }
         return recentFiles.entries.map { entry in
             var file = entry
-            if let url = file.url, containingFolder(of: url) == mainFolder, let badge = git.badges[url.resolvingSymlinksInPath().path] ?? git.badges[url.path] {
+            if let url = file.url, containingFolder(of: url) == mainFolder, let badge = git.badge(for: url) {
                 file.badge = .git(badge)
             }
             return file
