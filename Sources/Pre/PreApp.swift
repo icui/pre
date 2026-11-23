@@ -23,6 +23,10 @@ struct PreApp: App {
             GoCommands()
             PrototypeCommands()
         }
+
+        Settings {
+            SettingsView(store: .shared)
+        }
     }
 }
 

@@ -169,20 +169,72 @@ final class WindowCloseGuard: NSObject, NSWindowDelegate {
     }
 }
 
-/// Quitting asks once about every window's unsaved files.
+/// Quitting asks once about every window's unsaved files and defers termination until
+/// active workspace process groups finish cancelling so no child processes are orphaned.
 final class PreAppDelegate: NSObject, NSApplicationDelegate {
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    @MainActor private var isCancellingForQuit = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
-            let windows = WorkspaceRegistry.shared.windows
-            let unsaved = windows.flatMap { window in window.unsavedBuffers.map { (window, $0) } }
-            guard let alert = WorkspaceWindowModel.alert(for: unsaved.map(\.1), scope: .app) else { return .terminateNow }
-            switch WorkspaceWindowModel.decision(alert.runModal()) {
-            case .save:
-                for window in windows where !window.save(window.unsavedBuffers) { return .terminateCancel }
-                return .terminateNow
-            case .discard: return .terminateNow
-            case .cancel: return .terminateCancel
+            AppEnvironmentStore.shared.startIfNeeded()
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            AppEnvironmentStore.shared.cancelPendingProbes()
+            for run in WorkspaceRegistry.shared.allActiveRuns {
+                run.cancel()
             }
         }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated {
+            if isCancellingForQuit {
+                return .terminateLater
+            }
+            let windows = WorkspaceRegistry.shared.windows
+            let unsaved = windows.flatMap { window in window.unsavedBuffers.map { (window, $0) } }
+            if let alert = WorkspaceWindowModel.alert(for: unsaved.map(\.1), scope: .app) {
+                switch WorkspaceWindowModel.decision(alert.runModal()) {
+                case .save:
+                    for window in windows where !window.save(window.unsavedBuffers) { return .terminateCancel }
+                case .discard:
+                    break
+                case .cancel:
+                    return .terminateCancel
+                }
+            }
+
+            AppEnvironmentStore.shared.cancelPendingProbes()
+            let activeRuns = WorkspaceRegistry.shared.allActiveRuns
+            guard !activeRuns.isEmpty else { return .terminateNow }
+
+            isCancellingForQuit = true
+            Task { @MainActor in
+                let allCancelled = await ProcessRunner.cancelAndWait(activeRuns, timeout: 5.0)
+                if allCancelled {
+                    sender.reply(toApplicationShouldTerminate: true)
+                    return
+                }
+                self.isCancellingForQuit = false
+                let quitAnyway = Self.confirmQuitWithStuckProcesses()
+                sender.reply(toApplicationShouldTerminate: quitAnyway)
+            }
+            return .terminateLater
+        }
+    }
+
+    @MainActor
+    private static func confirmQuitWithStuckProcesses() -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Some background commands haven’t finished stopping."
+        alert.informativeText = "Pre is still cancelling running commands. You can keep waiting and try quitting again, or quit anyway."
+        alert.addButton(withTitle: "Keep Waiting")
+        let quitAnyway = alert.addButton(withTitle: "Quit Anyway")
+        quitAnyway.hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn
     }
 }

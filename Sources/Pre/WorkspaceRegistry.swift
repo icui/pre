@@ -13,9 +13,27 @@ final class WorkspaceRegistry: ObservableObject {
     @Published private(set) var recents: RecentFolders
     private var openFolders: [ObjectIdentifier: URL] = [:]
     private let models = NSHashTable<WorkspaceWindowModel>.weakObjects()
+    /// Cancelling runs handed off by recently closed windows, kept visible to app quit
+    /// until their process groups finish exiting (including any SIGKILL grace period).
+    private var drainingRuns: [ProcessRunID: ProcessRun] = [:]
 
     /// Every open window, for quitting with unsaved files.
     var windows: [WorkspaceWindowModel] { models.allObjects }
+
+    /// Every active run across open windows, recently closed windows still draining,
+    /// and app-level probes (login-shell capture and CLI version checks) on `ProcessRunner.shared`.
+    var allActiveRuns: [ProcessRun] {
+        var byID: [ProcessRunID: ProcessRun] = drainingRuns
+        for window in windows {
+            for run in window.processes.activeRuns {
+                byID[run.id] = run
+            }
+        }
+        for run in ProcessRunner.shared.activeRuns {
+            byID[run.id] = run
+        }
+        return Array(byID.values)
+    }
 
     private init() {
         var recents = RecentFolders(paths: UserDefaults.standard.stringArray(forKey: Self.recentsKey) ?? [])
@@ -33,8 +51,19 @@ final class WorkspaceRegistry: ObservableObject {
     }
 
     func windowClosed(_ window: WorkspaceWindowModel) {
+        trackDrainingRuns(window.processes.drainActiveRuns())
         models.remove(window)
         openFolders[ObjectIdentifier(window)] = nil
+    }
+
+    private func trackDrainingRuns(_ runs: [ProcessRun]) {
+        for run in runs {
+            drainingRuns[run.id] = run
+            Task { @MainActor [weak self] in
+                _ = await run.wait()
+                self?.drainingRuns.removeValue(forKey: run.id)
+            }
+        }
     }
 
     func noteRecent(_ url: URL) { update { $0.note(url) } }

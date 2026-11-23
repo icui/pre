@@ -4,9 +4,9 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 4c (extensible highlighting foundation: 24 `SyntaxKind`s with fallback, JSON `LanguageDefinition` with `extends`, `SyntaxRegistry`), done 2026-11-22 and not committed. Steps 1–4b are committed (step 4b as `3243ae8`); open human checks are listed below.
-- **Next** — Begin PLAN.md step 5 (Process runner) using `.agents/skills/process-runner/SKILL.md`: capture the user's login-shell environment once (with a user-editable `PATH` override in Settings) and add a shared runner in `EditorCore` for argument arrays, workspace directory, environment, incremental stdout/stderr, exit status and process-group cancellation. It works when `scripts/test.sh` cancels a fixture with a child process in a folder with spaces and `build/Pre.app` launched from Finder resolves `git`, `gh`, `claude` and `codex` versions.
-- **Custom languages and themes** — The token vocabulary (`SyntaxKind`), JSON format (`LanguageDefinition`) and `SyntaxRegistry` are in place (step 4c); loading user files and `SyntaxTheme` with live switching is scheduled as PLAN.md step 5b (after step 5).
+- **Last verified step** — Step 5 (Process runner: login-shell env capture with sentinel markers and `/dev/null` stdin, `PATH` override and CLI version status in native `Settings`, `posix_spawn` process-group runner and `WorkspaceProcessTracker` in `EditorCore`), committed as `e36d767` with subsequent review fixes in the working tree.
+- **Next** — Begin PLAN.md step 5b (Custom languages and themes): add `SyntaxTheme` in `EditorCore` mapping `SyntaxKind` names to hex or system colors (optional light/dark pairs) with `SyntaxKind.fallback` lookup, one dynamic `NSColor` per kind for live redraw switching, user language loading from `~/Library/Application Support/Pre/Languages/*.json` and `.pre/languages/*.json` (rebuilding `SyntaxRegistry` on folder-watcher changes), user themes from `~/Library/Application Support/Pre/Themes/*.json`, a theme picker in Settings, and readable error reporting for malformed files. It works when `scripts/test.sh` covers theme decoding/fallback/errors and `build/Pre.app` colors a dropped custom language (including Markdown fence) without rebuilding and switches themes live in both appearances. (Or skip to step 6 Read-only Git if the human prefers.)
+- **Review of step 5** — Deferred cancellation and fallback shell state fixed in the working tree. All 177 tests pass.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
 - **Toolchain** — macOS 27.2.1, Command Line Tools only, Swift 6.4.2, macOS SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here; see the native-editor skill. AFM3 findings live in the interface-intelligence skill.
@@ -19,6 +19,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - Marked text with an input method in a highlighted editor (candidate window and selection).
 - Highlight colors on real projects in both appearances, especially the new teal (types, keys, links) and orange (attributes, decorators, `$VARS`, markers).
 - Window dragging by the title bar (synthetic drags can't move windows).
+- Settings window (`⌘,`) in light mode, and confirming Finder double-click launch on `~/Applications/Pre.app` shows no unexpected filesystem prompts.
 
 ## Log
 
@@ -224,3 +225,91 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Note** — Not committed (commit only when asked). Step `5b` was added rather than renumbering steps 6–17 so existing cross-references in `PLAN.md`, `DESIGN.md` and skills remain intact.
 
 **Next** — Begin PLAN.md step 5 (Process runner) as in Current state.
+
+## Step 5 · Process runner (login-shell environment, Settings PATH override, posix_spawn runner) · 2026-11-22
+
+**Request** — Adopt the two VS Code / Zed login-shell safeguards (sentinel markers around `env -0` and `/dev/null` stdin) and proceed with PLAN.md step 5.
+
+**Changed**
+- `Sources/EditorCore/ProcessRunner.swift`: `ProcessRunID`, `ProcessStream`, `ProcessOutcome` (`exited`, `signaled`, `cancelled`, `failedToLaunch`), `ProcessRunState`, `ProcessRequest`, `ProcessEvent`, `ProcessOutput`, `LineStreamDecoder` (handles split multi-byte UTF-8, CRLF, partial final lines, invalid UTF-8 with U+FFFD), `ProcessRun`, `ProcessRunner`, and `WorkspaceProcessTracker`. Launches executables directly via `posix_spawn` with `POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT`, `posix_spawnattr_setpgroup(&attr, 0)`, and `posix_spawn_file_actions_addchdir` (macOS 26 replacement for `_np`), connecting stdin to `/dev/null` unless input is supplied (using `F_SETNOSIGPIPE` on stdin pipes). Streams stdout/stderr on a serial queue with non-blocking `DispatchSource.makeReadSource` and delivers ordered lines to `@MainActor` via `DispatchQueue.main.async` before `.finished`. Cancellation sends `SIGTERM` to `-pgid` and escalates to `SIGKILL` after `terminationGracePeriod`, keeping the grace timer armed if `kill(-pgid, 0)` still reports surviving children after the parent is reaped. `WorkspaceProcessTracker` tracks per-window runs and ignores late exits from superseded runs in a slot.
+- `Sources/EditorCore/ShellEnvironment.swift`: `ShellEnvironment.capture` strips transient `PWD`, `OLDPWD`, `SHLVL` and `_` (and `ProcessRunner.validateAndSpawn` sets `PWD` to `workingDirectory` unless overridden in `environmentAdditions`), runs `<shell> -l -i -c` with `/dev/null` stdin and unique start/end sentinel markers around `/usr/bin/env -0` (5 s timeout), stripping startup banners/MOTDs and falling back to inherited env + common bin directories (`~/.local/bin`, `/opt/homebrew/bin`, `/opt/homebrew/sbin`, `/usr/local/bin`, system dirs) on timeout or failure. `applyingPathOverride` expands `~`, prepends entries ahead of captured `PATH` (or expands `$PATH`/`${PATH}` in place) and deduplicates. `ToolResolver` resolves `git`, `gh`, `claude` and `codex` and probes `--version` concurrently.
+- `Sources/Pre/AppEnvironmentStore.swift`, `Sources/Pre/SettingsView.swift`, `Sources/Pre/PreApp.swift`, `Sources/Pre/UnsavedChangesUI.swift`, `Sources/Pre/WorkspaceWindow.swift`: captures login-shell environment once on launch (`PreAppDelegate.applicationDidFinishLaunching`), exposes a native SwiftUI `Settings` scene (`⌘,`) with capture status, editable `PATH Override` (`PrePathOverride` in `UserDefaults`), effective `PATH`, and live `git`/`gh`/`claude`/`codex` version & path rows; wires per-window `WorkspaceWindowModel.processes` (`startProcess` defaulting to `mainFolder`, cancelled on window close and app termination).
+- `.agents/skills/process-runner/SKILL.md`: folded in sentinel markers, `/dev/null` stdin, `posix_spawn_file_actions_addchdir`, `POSIX_SPAWN_CLOEXEC_DEFAULT`, serial-queue reaping/cancellation, and `DispatchQueue.main.async` FIFO ordering.
+- Review hardening: `ProcessRunController` retains itself (`selfRetain`) until `finishLocked` completes so discarded `ProcessRun` handles still deliver callbacks and reap children; `ShellEnvironment.resolveExecutable` resolves relative executables and relative `PATH` entries against `request.workingDirectory` (validated before resolution); `cancel()` resets `groupConfirmedDead = false` when signalling a live group after leader exit so pipe EOF cannot disarm `SIGKILL`; `PreAppDelegate.applicationShouldTerminate` returns `.terminateLater` and waits up to 5 s via an unstructured deadline-raced `ProcessRunner.cancelAndWait` (using `BoundedWaitGate` so a stuck `run.wait()` cannot block past the deadline; on timeout it resets `isCancellingForQuit` and presents a **Keep Waiting** / **Quit Anyway** warning alert) across `WorkspaceRegistry.shared.allActiveRuns` (which combines open windows, `drainingRuns` handed off by recently closed windows via `drainActiveRuns()`, and `ProcessRunner.shared.activeRuns` covering login-shell capture and CLI version probes, after `AppEnvironmentStore.shared.cancelPendingProbes()`); `WorkspaceWindowModel.startProcess` uses `ProcessRunner.start(_:environmentProvider:onEvent:)` and `runProcess` uses `ProcessRunner.startBuffered` registered in `processes` for its full lifetime so both await `AppEnvironmentStore.shared.environment()` and stay visible to window close and app quit.
+- `Tests/EditorCoreTests/ProcessRunnerTests.swift` and `Tests/EditorCoreTests/ShellEnvironmentTests.swift`: 22 new tests covering `LineStreamDecoder`, spaced directories, stdout/stderr streaming, partial tails, invalid UTF-8, verbatim arguments, closed/explicit stdin, non-zero exit, missing executable, discarded handles, relative executables and `PATH`, cancelling a parent + `SIGTERM`-ignoring child (including early leader exit with pipe-closing child), `WorkspaceProcessTracker` late-exit protection and `cancelAllAndWait`, deferred `environmentProvider`, noisy login-shell capture, timeout fallback, `PATH` override lookup order, executable resolution, and `ToolResolver`.
+
+**Verification**
+- `swift build` and `scripts/build-app.sh`: succeeded cleanly (zero warnings in new files), signed `build/Pre.app` with `Pre Local Signing`.
+- `scripts/test.sh`: 177 tests in 19 suites passed in 0.82 s, covering discarded `ProcessRun` handles, relative executables (`./sh` in `/bin`, `./scripts/test.sh`) and relative `PATH` entries, cancelling a parent + `SIGTERM`-trapping child in a spaced folder, cancelling after early leader exit when a descendant closes pipes on `SIGTERM`, `WorkspaceProcessTracker.cancelAllAndWait`, deferred async `environmentProvider` + pre-launch cancellation, noisy login-shell capture, and timeout fallback.
+- Finder launch check: opened `build/Pre.app` via `tell application "Finder" to open POSIX file ...`, verified inherited `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (`ps eww`), pressed `⌘,` to open `Pre Settings`, and confirmed via System Events + cropped capture (`build/screenshots/settings-final.png`) that login-shell capture succeeded (`Captured from /bin/zsh`) and resolved all four CLIs with zero filesystem permission prompts:
+  - `git`: `git version 2.54.0 (Apple Git-157)` at `/usr/bin/git`
+  - `gh`: `gh version 2.103.3 (2026-10-26)` at `/opt/homebrew/bin/gh`
+  - `claude`: `2.1.329 (Claude Code)` at `/Users/ccui/.local/bin/claude`
+  - `codex`: `codex-cli 0.171.0` at `/Users/ccui/.local/bin/codex`
+- Live deferred-quit check in `build/Pre.app`: launched with `open -n --env SHELL=/tmp/pre-slow-shell.sh build/Pre.app` (a fixture shell spawning a `SIGTERM`-ignoring child), verified `Pre`, shell and child were alive, sent `tell application "Pre" to quit`, and confirmed quit waited ~804 ms through the 500 ms `SIGTERM` → `SIGKILL` escalation and exited with all three processes dead.
+- Live `PATH Override` check in `Pre Settings`: pointed `PATH Override` at `/tmp/pre-override-bin` containing a fixture `codex` script and confirmed Settings updated `Effective PATH` and resolved `codex` to `codex-override 9.9.9` at `/tmp/pre-override-bin/codex`; cleared `PrePathOverride` and removed `/tmp/pre-override-bin` afterward.
+
+**Needs human check**
+- Check `Pre Settings` (`⌘,`) in light mode, and confirm double-clicking `Pre.app` from Finder shows no unexpected permission prompts.
+
+**Note**
+- **Lookup order**: Settings `PATH Override` entries (colon-separated, `~` expanded; prepended ahead of captured `PATH`, or substituting `$PATH`/`${PATH}` if present) → captured login-shell `PATH` (from `$SHELL` / `getpwuid` / `/bin/zsh` `-l -i -c`, or fallback `~/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin` + inherited `PATH` + `/usr/bin:/bin:/usr/sbin:/sbin`), deduplicated preserving first occurrence.
+- **Cancellation behavior**: `SIGTERM` to `-pgid`, escalating to `SIGKILL` to `-pgid` after `terminationGracePeriod` (default 2 s; 0.5 s for shell/tool probes), waiting until both parent is reaped and `kill(-pgid, 0)` returns `ESRCH` (with a 250 ms post-group-death pipe drain guard in case an escaped `setsid` grandchild holds stdout/stderr open).
+- **Permission prompts**: None observed when launching from Finder and probing `/bin/zsh`, `git`, `gh`, `claude` and `codex`.
+- Not committed (commit only when asked).
+
+**Next** — Begin PLAN.md step 5b (Custom languages and themes) as in Current state (or step 6 Read-only Git if preferred).
+
+## Step 5 review · 2026-11-22
+
+**Request** — Review last commit, `29d0bed`.
+
+**Verification** — `scripts/test.sh` passed all 167 tests. A standalone Swift probe compiled with ProcessRunner.swift and ShellEnvironment.swift discarded the handle from startRaw for /bin/sleep 0.1 and observed no completion callback within one second. Running ./sh with /bin as the request directory returned failedToLaunch. Inspection also found premature completion during cancellation after leader exit, asynchronous cancellation during app termination, and early workspace launches using the fallback environment.
+
+**Next** — When addressing the review, first add a regression test confirming that a discarded run handle still delivers completion.
+
+## Step 5 fix review · 2026-11-22
+
+**Request** — Check the uncommitted fixes to the shell integration review.
+
+**Verification** — `scripts/test.sh` passed 172 tests in 19 suites, including the five new runner tests. Inspected WorkspaceWindow.swift, WorkspaceRegistry.swift and UnsavedChangesUI.swift. Closing a window removes its runs from quit tracking before escalation completes, runProcess bypasses the tracker, and structured task cancellation does not bound run.wait() by the specified quit deadline. AppKit termination was reviewed by inspection.
+
+**Next** — Address workspace run ownership through teardown and verify that closing a window then immediately quitting still waits for its stubborn child to exit.
+
+## Step 5 shutdown fix review
+
+**Request** — Check the shutdown fixes.
+
+**Verification** — `scripts/test.sh` passed all 175 tests in 19 suites. The three added tests cover transferring cancelling runs, tracking buffered commands and releasing the wait at its deadline. Traced window close and quit through WorkspaceRegistry and PreAppDelegate. The delegate discards the timeout result and replies true even when cleanup is incomplete. The AppKit delegate path was inspected in source.
+
+**Next** — Handle a false cancellation result in PreAppDelegate and verify that a timed-out quit leaves Pre available to finish cleanup and retry.
+
+## Step 5 quit timeout recheck
+
+**Request** — Check the final shutdown fix again.
+
+**Verification** — `scripts/test.sh` passed 175 tests in 19 suites. Inspected PreAppDelegate.applicationShouldTerminate in Sources/Pre/UnsavedChangesUI.swift. A timeout clears the in-progress flag before declining termination, allowing another quit request to reevaluate active runs. The delegate interaction was verified by inspection.
+
+**Next** — Begin PLAN.md step 5b as described in Current state.
+
+## Step 5 commit review (`204da31`) · 2026-11-22
+
+**Request** — "check the last commit on the implementation of step 5".
+
+**Verification** — `scripts/test.sh`: 175 tests in 19 suites passed. `swift build` succeeded; its only Swift warnings are the existing ones in `WindowCloseGuard` (`UnsavedChangesUI.swift:149,153`), not in step 5 code. I read `ProcessRunner.swift`, `ShellEnvironment.swift`, `AppEnvironmentStore.swift` and the `Sources/Pre` diff. `/bin/zsh -l -i -c env` returns `PWD`, `OLDPWD` and `SHLVL`, and `env PWD=$HOME make` in the repo printed `PWD=/Users/ccui CURDIR=/Users/ccui/Documents/pre`.
+
+**Findings**
+- Bug: `ShellEnvironment.capture` keeps `PWD`/`OLDPWD`/`SHLVL` from the login shell (run in `~`), and `ProcessRequest.mergedEnvironment()` passes them to every child. Tools that read `$PWD` (Make's `$(PWD)`, Node `process.env.PWD`, scripts) see `~` instead of the workspace folder. Fix: drop `OLDPWD`/`SHLVL` at capture, and set `PWD` to the working directory (or remove it) in `validateAndSpawn`, with a test.
+- Gap: the login-shell capture and the `ToolResolver` probes use `ProcessRunner.shared` directly, so app quit doesn't track them. Quitting during a slow rc file leaves the shell's process group running.
+- Gap: nothing calls `startProcess`/`runProcess` yet, so the `.terminateLater` quit path has only been checked by reading the code. When cancellation times out, quit is declined with no message.
+- Minor: `WorkspaceProcessTracker.statesByID` never shrinks. `ECHILD` from `waitpid` is reported as `.exited(0)`. The commit message doesn't name the step.
+
+**Next** — Fix the `PWD` leak in `EditorCore`, adding a test where a child running in a spaced folder sees `PWD` equal to that folder. Then begin step 5b as described in Current state.
+
+## Step 5 · Deferred registration and shell fallback
+
+**Request** — Fix the two remaining review findings. ProcessRunController now starts deferred runs in the awaiting-launch state before publication. ShellEnvironment uses the same shell-state cleanup for capture and fallback. The timeout test supplies stale shell variables and verifies removal and HOME preservation.
+
+**Verification** — `scripts/test.sh --filter 'ProcessRunnerTests|ShellEnvironmentTests'` passed 22 tests. `scripts/test.sh` passed all 177. A standalone Swift probe compiled against temporary source copies inserted a 200 ms pause between registration and startDeferred and cancelled through activeRuns. The prior revision timed out with one registered run. The fix completed with no child PID and zero registered runs.
+
+**Next** — Begin PLAN.md step 5b as described in Current state.

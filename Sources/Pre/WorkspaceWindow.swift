@@ -107,6 +107,72 @@ final class WorkspaceWindowModel: ObservableObject {
         if isSidebarFocused != sidebarFocused { isSidebarFocused = sidebarFocused }
     }
     var closeGuard: WindowCloseGuard?
+    /// Processes owned by this window; its main folder is their default working directory.
+    let processes = WorkspaceProcessTracker()
+
+    /// Starts an external command scoped to this window's main folder. Awaits the one-time
+    /// login-shell environment capture before resolving the executable and spawning so early
+    /// startup commands always see the same environment as Settings.
+    @discardableResult
+    func startProcess(
+        _ executable: String,
+        arguments: [String] = [],
+        workingDirectory: URL? = nil,
+        environmentAdditions: [String: String] = [:],
+        stdin: Data? = nil,
+        slot: String? = nil,
+        cancelPreviousInSlot: Bool = false,
+        onEvent: @escaping @MainActor @Sendable (ProcessEvent) -> Void
+    ) -> ProcessRun {
+        let request = ProcessRequest(
+            executable: executable,
+            arguments: arguments,
+            workingDirectory: workingDirectory ?? mainFolder,
+            environment: nil,
+            environmentAdditions: environmentAdditions,
+            stdin: stdin
+        )
+        let run = ProcessRunner.shared.start(
+            request,
+            environmentProvider: { await AppEnvironmentStore.shared.environment() }
+        ) { [weak self] event in
+            if case .finished(let outcome) = event.kind {
+                self?.processes.finish(event.runID, outcome: outcome, slot: slot)
+            }
+            onEvent(event)
+        }
+        processes.register(run, slot: slot, cancelPreviousInSlot: cancelPreviousInSlot)
+        return run
+    }
+
+    /// Runs an external command to completion in this window's main folder after awaiting
+    /// the captured login-shell environment, tracked in `processes` for its full lifetime
+    /// so window close and app quit cancel it cleanly.
+    func runProcess(
+        _ executable: String,
+        arguments: [String] = [],
+        workingDirectory: URL? = nil,
+        environmentAdditions: [String: String] = [:],
+        stdin: Data? = nil,
+        timeout: TimeInterval? = nil
+    ) async -> ProcessOutput {
+        let request = ProcessRequest(
+            executable: executable,
+            arguments: arguments,
+            workingDirectory: workingDirectory ?? mainFolder,
+            environment: nil,
+            environmentAdditions: environmentAdditions,
+            stdin: stdin
+        )
+        let buffered = ProcessRunner.shared.startBuffered(
+            request,
+            environmentProvider: { await AppEnvironmentStore.shared.environment() }
+        )
+        processes.register(buffered.run)
+        let output = await buffered.wait(timeout: timeout)
+        processes.finish(buffered.run.id, outcome: output.outcome)
+        return output
+    }
 
     var openBuffers: [FileBuffer] { Array(buffers.values) }
 
