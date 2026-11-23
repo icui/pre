@@ -25,6 +25,80 @@ struct PopupRowLabel: View {
     }
 }
 
+private extension FileViewMode {
+    var symbol: String {
+        switch self {
+        case .file: "doc.text"
+        case .unstaged: "square.dashed"
+        case .staged: "checkmark.square"
+        case .comparison: "rectangle.split.2x1"
+        }
+    }
+}
+
+/// An Xcode-style mode chooser: a light capsule with a hairline edge and a faint shadow,
+/// holding plain symbols, with the selected one sitting on a flat gray capsule. Comparison is
+/// set apart by a thin separator, like Xcode's trailing editor-option button.
+private struct FileModePicker: View {
+    let modes: [FileViewMode]
+    @Binding var selection: FileViewMode
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(modes, id: \.self) { mode in
+                if mode == .comparison {
+                    Rectangle().fill(.separator).frame(width: 1, height: 16).padding(.horizontal, 2)
+                }
+                FileModeSegment(mode: mode, isSelected: mode == selection) { selection = mode }
+            }
+        }
+        .padding(2)
+        .background {
+            Capsule()
+                .fill(Color(nsColor: Self.capsuleFill))
+                .shadow(color: .black.opacity(0.06), radius: 1.5, y: 0.5)
+        }
+        .overlay { Capsule().strokeBorder(.separator.opacity(0.6), lineWidth: 0.5) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("File view")
+    }
+
+    /// White on the light header, a faint lift on the dark one, as in Xcode's toolbar groups.
+    private static let capsuleFill = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(white: 1, alpha: 0.07) : NSColor(white: 1, alpha: 0.9)
+    }
+}
+
+private struct FileModeSegment: View {
+    let mode: FileViewMode
+    let isSelected: Bool
+    let choose: () -> Void
+    @StateObject private var hover = HoverState()
+
+    private var title: String { mode == .comparison ? "Compare with Last Commit" : mode.rawValue }
+
+    var body: some View {
+        Button(action: choose) {
+            Image(systemName: mode.symbol)
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(isSelected ? .primary : .secondary)
+                .frame(width: 34, height: 24)
+                .background {
+                    Capsule().fill(isSelected ? AnyShapeStyle(.fill.secondary)
+                                   : hover.isHovering ? AnyShapeStyle(.fill.quaternary)
+                                   : AnyShapeStyle(.clear))
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.isHovering = $0 }
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
 /// Shared header, toolbar buttons, divider and `MainArea` used by both `EntryCard` and
 /// `CoreAnimationCardOpener` so every entry kind renders identically during open and at rest.
 struct EntryCardContent: View {
@@ -51,10 +125,9 @@ struct EntryCardContent: View {
                     let mode = window.fileModes[entry.id] ?? .file
                     let modes = mode.available(for: window.change(for: entry))
                     if modes.count > 1 {
-                        Picker("File view", selection: Binding(get: { mode }, set: { window.fileModes[entry.id] = $0 })) {
-                            ForEach(modes, id: \.self) { Text($0.rawValue).tag($0) }
-                        }
-                        .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+                        FileModePicker(modes: modes, selection: Binding(
+                            get: { mode }, set: { window.fileModes[entry.id] = $0 }
+                        )).fixedSize()
                     }
                 }
                 if let minimize {

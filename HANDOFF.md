@@ -4,7 +4,7 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 7b follow-up, one file card with File, Unstaged and Staged segments and File › Compare with Last Commit. Changes rows open the matching segment in panes and popups. Verified the last-hunk empty state in the bundled app. 190 tests passed. DESIGN.md now identifies the file pane’s segmented control as the preferred home for future file viewing modes.
+- **Last verified step** — Step 7b follow-up, one file card with File, Unstaged and Staged segments and File › Compare with Last Commit. Changes rows open the matching segment in panes and popups. Verified the last-hunk empty state in the bundled app. 190 tests passed. The file-mode chooser is a custom Xcode-style capsule (`FileModePicker` in `PopupLayer.swift`), verified in light and dark.
 - **Next** — Continue PLAN.md step 7 with the source-control skill. Add discard with confirmation in Changes. In a scratch repo with an `MM` file, verify Cancel keeps both diffs and confirming discard removes only the unstaged edits. Commit, branches and remote operations follow.
 - **Swipe-to-hide** — A committed left swipe on a persistent entry now latches a Hide button (Remove for a reference folder) instead of hiding at once, like Save/Discard on unsaved files (`SidebarSwipeActions` in `EditorCore`). Step 7 remains Next.
 - **Sidebar opening** — Directional zoom committed in `1343f3e`; the stationary replacement fade was reverted. DESIGN.md §Interaction now recommends Core Animation for UI zoom-ins. `CoreAnimationCardOpener` opens panes with a subtle 92% → 100% zoom and up to 32 pt of slide along the clicked row’s direction on a quicker 0.14 s pane-opening spring; popups still grow from the row. Sidebar returns use 0.42 s for pane minimization and popup dismissal (including swipe release). A minimizing pane fades out over the first 45% of the return trip, reaching half its original width and height at fade-out. Normal-speed feel needs human judgment.
@@ -27,6 +27,30 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 7b follow-up · Xcode-style flat file chooser · 2026-11-23
+
+**Request** — Make the File/Unstaged/Staged chooser look more like the latest Xcode toolbar groups, without much shadow; mostly but not fully flat.
+
+**Changed** — `FileModePicker` in `Sources/Pre/PopupLayer.swift` is now SwiftUI instead of `NSSegmentedControl`. It's a capsule (white in light mode, 7% white in dark mode) with a 0.5 pt separator edge and a 6% black shadow with a 1.5 pt radius. Each 34 × 24 pt symbol shows a gray `.fill.secondary` pill when selected and a quaternary fill on hover. A thin separator sets the temporary Comparison segment apart. Tooltips, accessibility labels and the selected trait remain. DESIGN.md wording updated.
+
+**Verification** — `swift build` and `scripts/build-app.sh` passed. In a scratch repo `/tmp/pre-seg` with an MM file, opened mm.txt. File › Compare with Last Commit showed four segments with the separator (dark crop `build/screenshots/seg-dark.png`). Relaunched with `-NSRequiresAquaSystemAppearance YES`. Clicking the Staged button through Accessibility selected its pill (`build/screenshots/seg-light.png`). Quit Pre and verified exit.
+
+**Needs human check** — Whether the dark-mode lift (7% white) and the light-mode shadow are the right strength, given that the white capsule sits on a white pane header in light mode.
+
+**Next** — Continue step 7 with discard confirmation and check Cancel and Discard against a partially staged file.
+
+## Step 7b follow-up · Native file-mode chooser · 2026-11-23
+
+**Request** — Use Xcode as a reference for a more native file segment.
+
+**Changed** — The shared pane and popup header in `Sources/Pre/PopupLayer.swift` uses a select-one AppKit segmented control with SF Symbols, per-segment tooltips and accessibility descriptions. The design reference is Apple’s [Xcode 27 editor-mode chooser at 1:40](https://developer.apple.com/videos/play/wwdc2026/258/?time=100). DESIGN.md records the presentation.
+
+**Verification** — `scripts/build-app.sh` produced the signed bundle. Opened a scratch MM file from Changes. System Events reported File, Unstaged and Staged at 90 × 24 pt with Unstaged selected. Clicking Staged selected its segment and showed the staged edit. File › Compare with Last Commit selected the temporary fourth segment at 120 × 24 pt. Clicking File returned the editable text area. Inspected one crop via `scripts/capture-window.sh /tmp/pre-picker-toolbar.png 892,48,185,42`. Quit Pre and verified exit.
+
+**Needs human check** — Whether the dashed and checked square icons communicate Unstaged and Staged at a glance.
+
+**Next** — Continue step 7 with discard confirmation and check Cancel and Discard against a partially staged file.
 
 ## Design · Future file viewing modes · 2026-11-23
 
