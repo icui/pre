@@ -6,10 +6,14 @@ import SwiftUI
 struct MainArea: View {
     let entry: SmartEntry?
     @ObservedObject var model: WorkspaceWindowModel
+    var openWindowAction: OpenWindowAction? = nil
+    /// Defers mounting `FileEditor`'s shared `NSScrollView` host while the Core Animation opener
+    /// owns that scroll view, so it hands straight over on completion without contention.
+    var deferNativeEditor: Bool = false
 
     var body: some View {
         if entry?.kind == .home || (entry == nil && model.mainFolder == nil) {
-            HomeView(model: model)
+            HomeView(model: model, openWindowAction: openWindowAction)
         } else if let entry, entry.kind == .mainFolder || entry.kind == .referenceFolder, let url = entry.url {
             let explorer = model.explorer(for: url)
             FileExplorer(model: explorer, window: model)
@@ -20,6 +24,8 @@ struct MainArea: View {
             let buffer = model.buffer(for: url)
             if let failure = buffer.failure {
                 FileErrorView(url: url, message: failure)
+            } else if deferNativeEditor {
+                Color.clear
             } else {
                 FileEditor(buffer: buffer, model: model)
                     .id(url)
@@ -46,8 +52,11 @@ struct MainArea: View {
 /// Go › Home brings it back.
 struct HomeView: View {
     @ObservedObject var model: WorkspaceWindowModel
+    var openWindowAction: OpenWindowAction? = nil
     @ObservedObject private var registry = WorkspaceRegistry.shared
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openWindow) private var envOpenWindow
+
+    private var openWindow: OpenWindowAction { openWindowAction ?? envOpenWindow }
 
     var body: some View {
         ContentUnavailableView {

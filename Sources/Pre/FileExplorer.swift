@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import EditorCore
 import SwiftUI
@@ -8,7 +9,8 @@ import SwiftUI
 final class FileExplorerModel: ObservableObject {
     @Published var outline: FileOutline
     @Published var selection: URL?
-    /// Global frame of the explorer's list, used to tell whether it holds keyboard focus.
+    /// Window-coordinate frame (top-left origin) of the explorer's list, used to tell whether
+    /// it holds keyboard focus.
     var listFrame: CGRect = .zero
 
     var root: URL { outline.root }
@@ -50,7 +52,9 @@ struct FileExplorer: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.listFrame = $0 }
+        .background {
+            WindowFrameReader { model.listFrame = $0 }
+        }
         // Double-click or Return: a folder opens or closes, a file opens in the main area.
         .contextMenu(forSelectionType: URL.self) { _ in
             EmptyView()
@@ -83,6 +87,44 @@ struct FileExplorer: View {
         guard let selection = model.selection else { return .ignored }
         model.selection = move(&model.outline, selection)
         return .handled
+    }
+}
+
+/// Reports this view's frame in window coordinates (top-left origin), even when hosted inside a
+/// nested `NSHostingView` where SwiftUI's `.global` space is local to that host.
+private struct WindowFrameReader: NSViewRepresentable {
+    let onFrame: (CGRect) -> Void
+
+    func makeNSView(context: Context) -> ReaderView {
+        let view = ReaderView()
+        view.onFrame = onFrame
+        return view
+    }
+
+    func updateNSView(_ view: ReaderView, context: Context) {
+        view.onFrame = onFrame
+        view.reportFrame()
+    }
+
+    final class ReaderView: NSView {
+        var onFrame: ((CGRect) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            reportFrame()
+        }
+
+        override func layout() {
+            super.layout()
+            reportFrame()
+        }
+
+        func reportFrame() {
+            guard let content = window?.contentView else { return }
+            var rect = convert(bounds, to: content)
+            if !content.isFlipped { rect.origin.y = content.bounds.height - rect.maxY }
+            onFrame?(rect)
+        }
     }
 }
 

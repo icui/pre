@@ -67,13 +67,15 @@ struct MainAreaTree: View {
             }
             ForEach(cards) { card in
                 let floating = card.view == nil ? popup : nil
+                let openingWithCA = !reduceMotion && floating?.isOpeningWithCA == true
                 let draggingThisPopup = floating?.isDragging == true
                 let allowBackgroundHits = popup == nil || popup?.isDismissing == true || popup?.isDragging == true
-                // The popup's transform is laid out on every animation frame from the interpolated
-                // fractions, as it is while the fingers drive it. Letting SwiftUI interpolate only the
-                // rendered frame and scale left the AppKit-backed list inside (the Projects explorer)
-                // a step behind, so it snapped when a release or button animation finished.
-                PopupMotion(fraction: floating?.fraction ?? 1, paneFraction: floating?.paneFraction ?? 1) { fraction, paneFraction in
+                // Standard SwiftUI card motion drives docked views, expanding a popup to a view,
+                // pane-to-popup transitions, and settled popups. While opening from a sidebar row
+                // via Core Animation (`openingWithCA`), hold the live SwiftUI card quietly at its
+                // resting target frame so it is pre-warmed for a zero-flash handoff.
+                PopupMotion(fraction: openingWithCA ? 1 : (floating?.fraction ?? 1),
+                            paneFraction: openingWithCA ? 0 : (floating?.paneFraction ?? 1)) { fraction, paneFraction in
                     let animated = floating.map { popup -> SwipeController.Popup in
                         var popup = popup
                         popup.fraction = fraction
@@ -84,15 +86,40 @@ struct MainAreaTree: View {
                     ViewLeaf(view: card.view, entry: floating?.entry ?? model.entry(id: card.entryID),
                              model: model, controller: controller, popup: animated,
                              fraction: reduceMotion ? 1 : min(max(animated?.fraction ?? 1, 0), 1),
-                             paneFraction: animated?.paneFraction ?? 1)
+                             paneFraction: animated?.paneFraction ?? 1,
+                             deferNativeEditor: openingWithCA)
                         .frame(width: frame.width, height: frame.height)
                         .position(x: frame.midX, y: frame.midY)
                 }
-                    .opacity(draggingThisPopup ? 0 : (reduceMotion ? min(floating?.fraction ?? 1, 1) : 1))
+                    .opacity((draggingThisPopup || openingWithCA) ? 0 : (reduceMotion ? min(floating?.fraction ?? 1, 1) : 1))
                     .allowsHitTesting(floating?.isPresented ?? allowBackgroundHits)
                     .transition(floating != nil ? .identity : (reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity)))
                     // Keep the focused destination above its neighbors as the popup lands; drop a dragged popup behind views so every drop zone underneath is reachable.
                     .zIndex(draggingThisPopup ? -1 : (floating != nil ? 2 : (card.view == model.layout.focusedView ? 0.5 : 0)))
+            }
+            if let popup, popup.isOpeningWithCA, !reduceMotion {
+                let target = controller.targetFrame(for: popup)
+                let visual = popupCard(popup, area: area).frame
+                let presentation = PopupOpenPresentation(
+                    popupID: popup.id,
+                    restingFrame: target,
+                    visualFrame: visual,
+                    fraction: min(max(popup.fraction, 0), 1),
+                    isTracking: popup.isTracking,
+                    isDismissing: popup.isDismissing,
+                    motion: popup.motion
+                )
+                CoreAnimationPopupOpener(
+                    entry: popup.entry,
+                    presentation: presentation,
+                    model: model,
+                    controller: controller
+                )
+                .frame(width: target.width, height: target.height)
+                .position(x: target.midX, y: target.midY)
+                .transaction { $0.animation = nil }
+                .allowsHitTesting(false)
+                .zIndex(2.5)
             }
             if let popup, !reduceMotion, popup.hasRowSource, popup.fraction < 1 {
                 PopupRowLabel(popup: popup, frame: popupCard(popup, area: area).frame, target: controller.targetFrame(for: popup))
@@ -201,6 +228,7 @@ private struct ViewLeaf: View {
     let popup: SwipeController.Popup?
     let fraction: Double
     let paneFraction: Double
+    var deferNativeEditor: Bool = false
 
     static let dropFill = Color.accentColor.opacity(0.22)
 
@@ -209,7 +237,9 @@ private struct ViewLeaf: View {
         GeometryReader { proxy in
             EntryCard(entry: entry, isPopup: isFloatingPopup, fraction: fraction,
                       paneFraction: isFloatingPopup ? paneFraction : 1,
-                      size: proxy.size, fullSize: popup.flatMap { $0.paneFraction == 0 ? controller.targetFrame(for: $0).size : nil } ?? proxy.size,
+                      size: proxy.size,
+                      fullSize: popup.flatMap { $0.paneFraction == 0 ? controller.targetFrame(for: $0).size : nil } ?? proxy.size,
+                      deferNativeEditor: deferNativeEditor,
                       close: { if let view { model.requestCloseView(view) } else { controller.dismissPopup() } },
                       minimize: (!isFloatingPopup && entry != nil) ? { if let entry { controller.minimizeView(entry) } } : nil,
                       expand: isFloatingPopup ? { controller.expandPopup() } : nil,

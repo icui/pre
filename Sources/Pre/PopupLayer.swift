@@ -1,4 +1,6 @@
+import AppKit
 import EditorCore
+import QuartzCore
 import SwiftUI
 
 /// Sidebar label drawn above the card during the beginning of an opening swipe.
@@ -21,73 +23,23 @@ struct PopupRowLabel: View {
             .opacity(1 - PopupHandoff.ramp(e, 0.05, 0.3))
             .allowsHitTesting(false)
     }
-
 }
 
-struct EntryCard: View {
+/// Shared header, toolbar buttons, divider and `MainArea` used by both `EntryCard` and
+/// `CoreAnimationPopupOpener` so every entry kind renders identically during open and at rest.
+struct EntryCardContent: View {
     let entry: SmartEntry?
     let isPopup: Bool
-    @EnvironmentObject private var window: WorkspaceWindowModel
-    /// 0 looks like the sidebar row, 1 is the open popup.
-    let fraction: Double
-    /// 0 when floating as a popup, 1 when docked as a pane.
-    var paneFraction: Double = 1
-    /// The card's current size.
-    let size: CGSize
-    /// The popup content is laid out once at its final size and scaled with the card, so it
-    /// reads as one object growing rather than a window being uncovered, and nothing reflows.
-    let fullSize: CGSize
+    @ObservedObject var window: WorkspaceWindowModel
+    var openWindowAction: OpenWindowAction? = nil
+    var deferNativeEditor: Bool = false
     let close: () -> Void
-    /// Views only: minimizes the view directly into the sidebar without closing its buffer.
     var minimize: (() -> Void)?
-    /// Popups only: turns the popup into a view.
     var expand: (() -> Void)?
     var beginDrag: () -> Void = {}
     var endDrag: () -> Void = {}
 
     var body: some View {
-        let radius = 6 + (PopupMetrics.cornerRadius - 6) * fraction
-        // Never scale content above 1: in a spring's overshoot only the surface grows, around
-        // content that stays put. AppKit lists (the Projects explorer) align row heights to
-        // pixels at the scale they last saw and don't re-tile as it settles back to 1, so
-        // scaling past 1 left rows a fraction of a point apart until they snapped at the end.
-        let rawScale = fullSize.width > 0 ? size.width / fullSize.width : 1
-        let scale = min(rawScale, 1)
-        // The card's surface and content arrive early, while the row's label (drawn above the
-        // card by `PopupRowLabel`) hands off to the header title.
-        let surface = PopupHandoff.ramp(fraction, 0, 0.25)
-        let contentOpacity = PopupHandoff.ramp(fraction, 0.1, 0.45)
-        let floatWeight = isPopup ? (1 - min(max(paneFraction, 0), 1)) : 0
-        RoundedRectangle(cornerRadius: radius)
-            .fill(Color(nsColor: .entryCardBackground).opacity(surface))
-            .overlay(alignment: .topLeading) {
-                content
-                    .frame(width: fullSize.width, height: fullSize.height)
-                    .scaleEffect(scale, anchor: .topLeading)
-                    .frame(width: size.width, height: size.height, alignment: rawScale > 1 ? .center : .topLeading)
-                    .opacity(contentOpacity)
-            }
-            .clipShape(.rect(cornerRadius: radius))
-            .overlay {
-                RoundedRectangle(cornerRadius: radius)
-                    .strokeBorder(.separator, lineWidth: 0.5)
-                    .opacity(surface)
-            }
-            .shadow(color: .black.opacity((0.10 + 0.12 * floatWeight) * fraction),
-                    radius: (3 + 13 * floatWeight) * fraction, y: (1 + 5 * floatWeight) * fraction)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("\(isPopup ? "Popup" : "View"): \(entry?.title ?? "View")")
-    }
-
-    private var title: some View {
-        Label(entry?.title ?? "View", systemImage: entry?.kind.symbolName ?? "rectangle")
-            .lineLimit(1)
-            .font(.headline)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-    }
-
-    private var content: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 title.overlay {
@@ -131,10 +83,559 @@ struct EntryCard: View {
             .padding(.horizontal, PopupMetrics.titleInset)
             .frame(height: PopupMetrics.headerHeight)
             Divider()
-            MainArea(entry: entry, model: window)
+            MainArea(entry: entry, model: window, openWindowAction: openWindowAction,
+                     deferNativeEditor: deferNativeEditor)
                 .id(entry?.id)
                 .transition(.opacity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var title: some View {
+        Label(entry?.title ?? "View", systemImage: entry?.kind.symbolName ?? "rectangle")
+            .lineLimit(1)
+            .font(.headline)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+    }
+}
+
+struct EntryCard: View {
+    let entry: SmartEntry?
+    let isPopup: Bool
+    @EnvironmentObject private var window: WorkspaceWindowModel
+    /// 0 looks like the sidebar row, 1 is the open popup.
+    let fraction: Double
+    /// 0 when floating as a popup, 1 when docked as a pane.
+    var paneFraction: Double = 1
+    /// The card's current size.
+    let size: CGSize
+    /// The popup content is laid out once at its final size and scaled with the card, so it
+    /// reads as one object growing rather than a window being uncovered, and nothing reflows.
+    let fullSize: CGSize
+    /// True while `CoreAnimationPopupOpener` owns the live `FileEditor` scroll view during open.
+    var deferNativeEditor: Bool = false
+    let close: () -> Void
+    /// Views only: minimizes the view directly into the sidebar without closing its buffer.
+    var minimize: (() -> Void)?
+    /// Popups only: turns the popup into a view.
+    var expand: (() -> Void)?
+    var beginDrag: () -> Void = {}
+    var endDrag: () -> Void = {}
+
+    var body: some View {
+        let radius = 6 + (PopupMetrics.cornerRadius - 6) * fraction
+        let rawScale = fullSize.width > 0 ? size.width / fullSize.width : 1
+        let scale = min(rawScale, 1)
+        let surface = PopupHandoff.ramp(fraction, 0, 0.25)
+        let contentOpacity = PopupHandoff.ramp(fraction, 0.1, 0.45)
+        let floatWeight = isPopup ? (1 - min(max(paneFraction, 0), 1)) : 0
+        RoundedRectangle(cornerRadius: radius)
+            .fill(Color(nsColor: .entryCardBackground).opacity(surface))
+            .overlay(alignment: .topLeading) {
+                EntryCardContent(
+                    entry: entry,
+                    isPopup: isPopup,
+                    window: window,
+                    deferNativeEditor: deferNativeEditor,
+                    close: close,
+                    minimize: minimize,
+                    expand: expand,
+                    beginDrag: beginDrag,
+                    endDrag: endDrag
+                )
+                .frame(width: fullSize.width, height: fullSize.height)
+                .scaleEffect(scale, anchor: .topLeading)
+                .frame(width: size.width, height: size.height, alignment: rawScale > 1 ? .center : .topLeading)
+                .opacity(contentOpacity)
+            }
+            .clipShape(.rect(cornerRadius: radius))
+            .overlay {
+                RoundedRectangle(cornerRadius: radius)
+                    .strokeBorder(.separator, lineWidth: 0.5)
+                    .opacity(surface)
+            }
+            .shadow(color: .black.opacity((0.10 + 0.12 * floatWeight) * fraction),
+                    radius: (3 + 13 * floatWeight) * fraction, y: (1 + 5 * floatWeight) * fraction)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("\(isPopup ? "Popup" : "View"): \(entry?.title ?? "View")")
+    }
+}
+
+/// Geometry and animation state for `CoreAnimationPopupOpener` while opening a popup from a
+/// sidebar row (`fraction: 0 <-> 1`). Once settled, control hands off to the live SwiftUI
+/// `EntryCard` so expanding to a docked view uses the standard SwiftUI layout animation.
+struct PopupOpenPresentation: Equatable {
+    var popupID: UUID
+    /// Resting target frame in window coordinates (top-left origin).
+    var restingFrame: CGRect
+    /// Current visual frame in window coordinates (top-left origin).
+    var visualFrame: CGRect
+    /// 0 at the sidebar row, 1 fully open.
+    var fraction: Double
+    /// True while fingers actively drive the opening swipe.
+    var isTracking: Bool
+    /// True if the opening popup is cancelled or dismissed mid-flight.
+    var isDismissing: Bool
+    /// Monotonic Core Animation command emitted by `SwipeController`.
+    var motion: SwipeController.Popup.MotionSpec
+}
+
+/// Drives opening a popup from a sidebar row purely in Core Animation (`CALayer` +
+/// `CASpringAnimation`) so AppKit-backed views (`FileExplorer` `List`, `FileEditor` `NSTextView`,
+/// `GitContent` `List`) lay out once at `target.size` and scale on the GPU with zero row
+/// re-tiling or spring-tail oscillation. Hands off cleanly to `EntryCard` upon settling.
+struct CoreAnimationPopupOpener: View {
+    let entry: SmartEntry
+    let presentation: PopupOpenPresentation
+    @ObservedObject var model: WorkspaceWindowModel
+    let controller: SwipeController
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        CoreAnimationPopupOpenerHost(
+            entryID: entry.id,
+            presentation: presentation,
+            rootView: EntryCardContent(
+                entry: entry,
+                isPopup: true,
+                window: model,
+                openWindowAction: openWindow,
+                close: { controller.dismissPopup() },
+                minimize: nil,
+                expand: { controller.expandPopup() }
+            )
+            .environmentObject(model),
+            onOpenFinished: { id in
+                controller.finishOpeningAnimation(id: id)
+            }
+        )
+    }
+}
+
+private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable {
+    let entryID: SmartEntry.ID
+    let presentation: PopupOpenPresentation
+    let rootView: Content
+    let onOpenFinished: (UUID) -> Void
+
+    func makeNSView(context: Context) -> ContainerView {
+        let view = ContainerView(rootView: AnyView(rootView))
+        view.onOpenFinished = onOpenFinished
+        view.update(entryID: entryID, rootView: AnyView(rootView), presentation: presentation)
+        return view
+    }
+
+    func updateNSView(_ view: ContainerView, context: Context) {
+        view.onOpenFinished = onOpenFinished
+        view.update(entryID: entryID, rootView: AnyView(rootView), presentation: presentation)
+    }
+
+    private final class FlippedView: NSView {
+        override var isFlipped: Bool { true }
+    }
+
+    private struct LayerState {
+        var localFrame: CGRect
+        var scale: CGFloat
+        var cornerRadius: CGFloat
+        var surface: CGFloat
+        var contentOpacity: CGFloat
+        var shadowOpacity: Float
+        var shadowRadius: CGFloat
+        var shadowOffsetY: CGFloat
+
+        static func make(for p: PopupOpenPresentation) -> LayerState {
+            let f = min(max(p.fraction, 0), 1)
+            let local = CGRect(
+                x: p.visualFrame.minX - p.restingFrame.minX,
+                y: p.visualFrame.minY - p.restingFrame.minY,
+                width: max(p.visualFrame.width, 0),
+                height: max(p.visualFrame.height, 0)
+            )
+            let rawScale = p.restingFrame.width > 0 ? local.width / p.restingFrame.width : 1
+            return LayerState(
+                localFrame: local,
+                scale: min(max(rawScale, 0.001), 1),
+                cornerRadius: 6 + (PopupMetrics.cornerRadius - 6) * f,
+                surface: PopupHandoff.ramp(f, 0, 0.25),
+                contentOpacity: PopupHandoff.ramp(f, 0.1, 0.45),
+                shadowOpacity: Float(0.22 * f),
+                shadowRadius: 16 * f,
+                shadowOffsetY: 6 * f
+            )
+        }
+    }
+
+    final class ContainerView: NSView {
+        override var isFlipped: Bool { true }
+        var onOpenFinished: ((UUID) -> Void)?
+
+        private let shadowLayer = CALayer()
+        private let clipView = FlippedView()
+        private let contentScaleView = FlippedView()
+        private let hostingView: NSHostingView<AnyView>
+        private let borderLayer = CALayer()
+
+        private var hasAppliedInitialState = false
+        private var lastEntryID: SmartEntry.ID?
+        private var lastPresentation: PopupOpenPresentation?
+        private var lastMotionID = 0
+        private var lastFullSize: CGSize = .zero
+        private var isAnimating = false
+        private var animationGeneration = 0
+
+        init(rootView: AnyView) {
+            hostingView = NSHostingView(rootView: rootView)
+            super.init(frame: .zero)
+            wantsLayer = true
+            clipsToBounds = false
+            layer?.masksToBounds = false
+
+            shadowLayer.isGeometryFlipped = true
+            shadowLayer.anchorPoint = .zero
+            shadowLayer.cornerCurve = .continuous
+            shadowLayer.masksToBounds = false
+            shadowLayer.shadowColor = NSColor.black.cgColor
+            layer?.addSublayer(shadowLayer)
+
+            clipView.wantsLayer = true
+            clipView.clipsToBounds = true
+            clipView.autoresizingMask = []
+            clipView.layer?.anchorPoint = .zero
+            clipView.layer?.cornerCurve = .continuous
+            clipView.layer?.masksToBounds = true
+            addSubview(clipView)
+
+            contentScaleView.wantsLayer = true
+            contentScaleView.clipsToBounds = false
+            contentScaleView.autoresizingMask = []
+            contentScaleView.layer?.anchorPoint = .zero
+            contentScaleView.layer?.position = .zero
+            clipView.addSubview(contentScaleView)
+
+            hostingView.autoresizingMask = [.width, .height]
+            contentScaleView.addSubview(hostingView)
+
+            borderLayer.isGeometryFlipped = true
+            borderLayer.anchorPoint = .zero
+            borderLayer.position = .zero
+            borderLayer.cornerCurve = .continuous
+            borderLayer.borderWidth = 0.5
+            borderLayer.backgroundColor = nil
+            borderLayer.zPosition = 1000
+            clipView.layer?.addSublayer(borderLayer)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            refreshAppearanceColors()
+        }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            refreshAppearanceColors()
+        }
+
+        func update(entryID: SmartEntry.ID, rootView: AnyView, presentation: PopupOpenPresentation) {
+            let skipRootUpdate = presentation.isTracking && hasAppliedInitialState && entryID == lastEntryID
+            if !skipRootUpdate {
+                hostingView.rootView = rootView
+            }
+            lastEntryID = entryID
+
+            let targetState = LayerState.make(for: presentation)
+            let previousFraction = lastPresentation?.fraction ?? presentation.fraction
+
+            let fullSize = presentation.restingFrame.size
+            if fullSize != lastFullSize, fullSize.width > 0, fullSize.height > 0 {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                let contentRect = CGRect(origin: .zero, size: fullSize)
+                contentScaleView.frame = contentRect
+                hostingView.frame = contentRect
+                if !isAnimating && !presentation.isTracking {
+                    clipView.frame = contentRect
+                }
+                CATransaction.commit()
+                lastFullSize = fullSize
+            }
+
+            if !hasAppliedInitialState {
+                hasAppliedInitialState = true
+                if fullSize.width > 0, fullSize.height > 0 {
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    clipView.frame = CGRect(origin: .zero, size: fullSize)
+                    CATransaction.commit()
+                }
+                applyImmediate(targetState)
+                lastPresentation = presentation
+                lastMotionID = presentation.motion.id
+                return
+            }
+
+            // Explicit animated transition (open release, Open as Popup, mid-open Esc/cancel).
+            if presentation.motion.id != lastMotionID,
+               let spring = Motion.springParameters(for: presentation.motion.kind) {
+                let startState = liveState(fallback: lastPresentation.map(LayerState.make(for:)) ?? targetState)
+                let startFraction = inferredFraction(from: startState, fallback: previousFraction)
+                animate(from: startState, to: targetState,
+                        startFraction: startFraction, endFraction: min(max(presentation.fraction, 0), 1),
+                        spring: spring, presentation: presentation)
+                lastPresentation = presentation
+                lastMotionID = presentation.motion.id
+                return
+            }
+
+            // Finger-tracking or direct update.
+            if presentation.isTracking && isAnimating {
+                cancelAnimations()
+            }
+            if !isAnimating {
+                applyImmediate(targetState)
+            }
+            lastPresentation = presentation
+            lastMotionID = presentation.motion.id
+        }
+
+        private func resolvedColors(surface: CGFloat) -> (background: CGColor, border: CGColor) {
+            var bg = NSColor.controlBackgroundColor.withAlphaComponent(surface).cgColor
+            var border = NSColor.separatorColor.cgColor
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                bg = NSColor.entryCardBackground.withAlphaComponent(surface).cgColor
+                border = NSColor.separatorColor.cgColor
+            }
+            return (bg, border)
+        }
+
+        private func refreshAppearanceColors() {
+            guard let presentation = lastPresentation else { return }
+            let state = LayerState.make(for: presentation)
+            let colors = resolvedColors(surface: state.surface)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            shadowLayer.backgroundColor = colors.background
+            borderLayer.borderColor = colors.border
+            CATransaction.commit()
+        }
+
+        private func cancelAnimations() {
+            animationGeneration += 1
+            isAnimating = false
+            shadowLayer.removeAllAnimations()
+            clipView.layer?.removeAllAnimations()
+            borderLayer.removeAllAnimations()
+            contentScaleView.layer?.removeAllAnimations()
+        }
+
+        private func liveState(fallback: LayerState) -> LayerState {
+            let shadowPres = shadowLayer.presentation() ?? shadowLayer
+            let clipPres = clipView.layer?.presentation() ?? clipView.layer
+            let contentPres = contentScaleView.layer?.presentation() ?? contentScaleView.layer
+
+            let pos = clipPres?.position ?? shadowPres.position
+            let size = clipPres?.bounds.size ?? shadowPres.bounds.size
+            let scaleX = (contentPres?.value(forKeyPath: "transform.scale.x") as? CGFloat) ?? fallback.scale
+            let bgAlpha = shadowPres.backgroundColor?.alpha ?? fallback.surface
+
+            return LayerState(
+                localFrame: CGRect(origin: pos, size: size),
+                scale: min(max(scaleX, 0.001), 1),
+                cornerRadius: shadowPres.cornerRadius,
+                surface: bgAlpha,
+                contentOpacity: CGFloat(contentPres?.opacity ?? Float(fallback.contentOpacity)),
+                shadowOpacity: shadowPres.shadowOpacity,
+                shadowRadius: shadowPres.shadowRadius,
+                shadowOffsetY: -shadowPres.shadowOffset.height
+            )
+        }
+
+        private func inferredFraction(from state: LayerState, fallback: Double) -> Double {
+            let span = PopupMetrics.cornerRadius - 6
+            guard span > 0, isAnimating else { return min(max(fallback, 0), 1) }
+            return min(max(Double((state.cornerRadius - 6) / span), 0), 1)
+        }
+
+        private func applyImmediate(_ state: LayerState) {
+            let colors = resolvedColors(surface: state.surface)
+            let sizeRect = CGRect(origin: .zero, size: state.localFrame.size)
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+
+            shadowLayer.position = state.localFrame.origin
+            shadowLayer.bounds = sizeRect
+            shadowLayer.cornerRadius = state.cornerRadius
+            shadowLayer.backgroundColor = colors.background
+            shadowLayer.shadowOpacity = state.shadowOpacity
+            shadowLayer.shadowRadius = state.shadowRadius
+            shadowLayer.shadowOffset = CGSize(width: 0, height: -state.shadowOffsetY)
+
+            clipView.layer?.position = state.localFrame.origin
+            clipView.layer?.bounds = sizeRect
+            clipView.layer?.cornerRadius = state.cornerRadius
+
+            borderLayer.bounds = sizeRect
+            borderLayer.cornerRadius = state.cornerRadius
+            borderLayer.borderColor = colors.border
+            borderLayer.opacity = Float(state.surface)
+
+            contentScaleView.layer?.transform = state.scale == 1
+                ? CATransform3DIdentity
+                : CATransform3DMakeScale(state.scale, state.scale, 1)
+            contentScaleView.layer?.opacity = Float(state.contentOpacity)
+
+            CATransaction.commit()
+        }
+
+        private func animate(
+            from start: LayerState,
+            to end: LayerState,
+            startFraction: Double,
+            endFraction: Double,
+            spring: Motion.SpringParameters,
+            presentation: PopupOpenPresentation
+        ) {
+            cancelAnimations()
+            animationGeneration += 1
+            let generation = animationGeneration
+            isAnimating = true
+
+            let endColors = resolvedColors(surface: end.surface)
+            let sampleAnim = spring.makeAnimation(keyPath: "position")
+            let totalDuration = sampleAnim.duration
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            CATransaction.setCompletionBlock { [weak self] in
+                guard let self, self.animationGeneration == generation else { return }
+                self.isAnimating = false
+                if endFraction >= 1, !presentation.isDismissing {
+                    self.onOpenFinished?(presentation.popupID)
+                }
+            }
+
+            func addSpring(_ layer: CALayer?, keyPath: String, from: Any, to: Any) {
+                guard let layer else { return }
+                let anim = spring.makeAnimation(keyPath: keyPath)
+                anim.fromValue = from
+                anim.toValue = to
+                layer.add(anim, forKey: keyPath)
+            }
+
+            if start.localFrame.origin != end.localFrame.origin {
+                let fromPos = NSValue(point: start.localFrame.origin)
+                let toPos = NSValue(point: end.localFrame.origin)
+                addSpring(shadowLayer, keyPath: "position", from: fromPos, to: toPos)
+                addSpring(clipView.layer, keyPath: "position", from: fromPos, to: toPos)
+            }
+            if start.localFrame.size != end.localFrame.size {
+                let fromSize = NSValue(size: start.localFrame.size)
+                let toSize = NSValue(size: end.localFrame.size)
+                addSpring(shadowLayer, keyPath: "bounds.size", from: fromSize, to: toSize)
+                addSpring(clipView.layer, keyPath: "bounds.size", from: fromSize, to: toSize)
+                addSpring(borderLayer, keyPath: "bounds.size", from: fromSize, to: toSize)
+            }
+            if abs(start.cornerRadius - end.cornerRadius) > 0.001 {
+                addSpring(shadowLayer, keyPath: "cornerRadius", from: start.cornerRadius, to: end.cornerRadius)
+                addSpring(clipView.layer, keyPath: "cornerRadius", from: start.cornerRadius, to: end.cornerRadius)
+                addSpring(borderLayer, keyPath: "cornerRadius", from: start.cornerRadius, to: end.cornerRadius)
+            }
+            if abs(start.scale - end.scale) > 0.0001 {
+                addSpring(contentScaleView.layer, keyPath: "transform.scale.x", from: start.scale, to: end.scale)
+                addSpring(contentScaleView.layer, keyPath: "transform.scale.y", from: start.scale, to: end.scale)
+            }
+            if abs(start.shadowOpacity - end.shadowOpacity) > 0.0001 {
+                addSpring(shadowLayer, keyPath: "shadowOpacity", from: start.shadowOpacity, to: end.shadowOpacity)
+            }
+            if abs(start.shadowRadius - end.shadowRadius) > 0.001 {
+                addSpring(shadowLayer, keyPath: "shadowRadius", from: start.shadowRadius, to: end.shadowRadius)
+            }
+            if abs(start.shadowOffsetY - end.shadowOffsetY) > 0.001 {
+                addSpring(shadowLayer, keyPath: "shadowOffset",
+                          from: NSValue(size: CGSize(width: 0, height: -start.shadowOffsetY)),
+                          to: NSValue(size: CGSize(width: 0, height: -end.shadowOffsetY)))
+            }
+
+            if abs(startFraction - endFraction) > 0.0001 {
+                let steps = 32
+                var keyTimes: [NSNumber] = []
+                var bgValues: [CGColor] = []
+                var borderOpacities: [Float] = []
+                var contentOpacities: [Float] = []
+                keyTimes.reserveCapacity(steps + 1)
+                bgValues.reserveCapacity(steps + 1)
+                borderOpacities.reserveCapacity(steps + 1)
+                contentOpacities.reserveCapacity(steps + 1)
+
+                effectiveAppearance.performAsCurrentDrawingAppearance {
+                    let baseBg = NSColor.entryCardBackground
+                    for i in 0...steps {
+                        let u = Double(i) / Double(steps)
+                        let p = i == steps ? 1.0 : spring.progress(at: u * totalDuration)
+                        let f = startFraction + (endFraction - startFraction) * p
+                        let surf = PopupHandoff.ramp(f, 0, 0.25)
+                        let cont = PopupHandoff.ramp(f, 0.1, 0.45)
+                        keyTimes.append(NSNumber(value: u))
+                        bgValues.append(baseBg.withAlphaComponent(surf).cgColor)
+                        borderOpacities.append(Float(surf))
+                        contentOpacities.append(Float(cont))
+                    }
+                }
+
+                if abs(start.surface - end.surface) > 0.001 || startFraction < 0.25 || endFraction < 0.25 {
+                    let bgAnim = CAKeyframeAnimation(keyPath: "backgroundColor")
+                    bgAnim.values = bgValues
+                    bgAnim.keyTimes = keyTimes
+                    bgAnim.duration = totalDuration
+                    shadowLayer.add(bgAnim, forKey: "backgroundColor")
+
+                    let borderAnim = CAKeyframeAnimation(keyPath: "opacity")
+                    borderAnim.values = borderOpacities
+                    borderAnim.keyTimes = keyTimes
+                    borderAnim.duration = totalDuration
+                    borderLayer.add(borderAnim, forKey: "opacity")
+                }
+
+                if abs(start.contentOpacity - end.contentOpacity) > 0.001 || startFraction < 0.45 || endFraction < 0.45 {
+                    let contentAnim = CAKeyframeAnimation(keyPath: "opacity")
+                    contentAnim.values = contentOpacities
+                    contentAnim.keyTimes = keyTimes
+                    contentAnim.duration = totalDuration
+                    contentScaleView.layer?.add(contentAnim, forKey: "opacity")
+                }
+            }
+
+            let endRect = CGRect(origin: .zero, size: end.localFrame.size)
+            shadowLayer.position = end.localFrame.origin
+            shadowLayer.bounds = endRect
+            shadowLayer.cornerRadius = end.cornerRadius
+            shadowLayer.backgroundColor = endColors.background
+            shadowLayer.shadowOpacity = end.shadowOpacity
+            shadowLayer.shadowRadius = end.shadowRadius
+            shadowLayer.shadowOffset = CGSize(width: 0, height: -end.shadowOffsetY)
+
+            clipView.layer?.position = end.localFrame.origin
+            clipView.layer?.bounds = endRect
+            clipView.layer?.cornerRadius = end.cornerRadius
+
+            borderLayer.bounds = endRect
+            borderLayer.cornerRadius = end.cornerRadius
+            borderLayer.borderColor = endColors.border
+            borderLayer.opacity = Float(end.surface)
+
+            contentScaleView.layer?.transform = end.scale == 1
+                ? CATransform3DIdentity
+                : CATransform3DMakeScale(end.scale, end.scale, 1)
+            contentScaleView.layer?.opacity = Float(end.contentOpacity)
+
+            CATransaction.commit()
         }
     }
 }

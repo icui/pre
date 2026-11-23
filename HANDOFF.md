@@ -6,6 +6,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 
 - **Last verified step** — Step 6, read-only Git status, file badges and subject-only commit entries, diff panes and popups. Signed app checked against scratch Git output and a non-repo. Follow-ups: standard git colors, file changes titlebar toggle, Changes rows opening files toggled to changes, and Git status badges in the file explorer (185 tests).
 - **Next** — Begin PLAN.md step 7 with the source-control skill. Add staging and unstaging to Changes, starting with a file modified in both index and worktree. Verify the two diffs and badges refresh after each operation, then continue the remaining step 7 actions against a scratch repo and local bare remote.
+- **Popup Core Animation branch** — Scoped Core Animation on branch `experiment/popup-core-animation` to opening a popup from a sidebar row (`CoreAnimationPopupOpener`, consistent across all entry kinds) and restored the original SwiftUI `EntryCard`/`PopupMotion`/`Motion.layout` path for settled popups, expanding to a view, and docked views. Verified smooth 8× slow-mo CA open + SwiftUI expand (`⌘↩`); needs physical trackpad check.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill. Quit Pre at the end of every agent task.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
 - **Toolchain** — macOS 27.2.1, Command Line Tools only, Swift 6.4.2, macOS SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here; see the native-editor skill. AFM3 findings live in the interface-intelligence skill.
@@ -421,3 +422,45 @@ The human requested that agents always quit Pre at task completion. Added the ru
 **Note** — Default-style SwiftUI `List` rows on macOS 27 draw an accent blue selection pill without setting `EnvironmentValues.backgroundProminence` to `.increased`; tracking focus via `window.keyResponderFrame` against `listFrame` with `controlActiveState == .key` gives accurate white-on-blue emphasis.
 
 **Next** — Unchanged: begin step 7 (staging and unstaging from Changes).
+
+
+## Popup motion feasibility assessment · 2026-11-22
+
+**Request** — Assess switching the shaky popup animation to Core Animation.
+
+**Assessment** — Reviewed PopupMotion, popupCard and PopupRowLabel in Sources/Pre/MainAreaTree.swift and Sources/Pre/PopupLayer.swift against the native-editor popup notes. The label and card can receive different progress during release. Explicit layer animation could avoid repeated card layout, with extra work for interruption and landing on live content. Source review only. Quit Pre with osascript and verified `pgrep -x Pre` returned no process.
+
+**Needs human check** — Identify whether the visible shake occurs during tracking, release or landing on a physical trackpad.
+
+**Next** — If popup work is prioritized, capture a Projects opening swipe and compare the card edge, title and first list row through release and landing; use the observed discontinuity to choose between synchronizing the label and prototyping layer motion. Otherwise resume step 7 above.
+
+## Popup row snap · revert assessment
+
+The human confirmed the row still snaps. Reviewed `git log -S'private struct PopupMotion'` and the before/after capture notes for 4639072. The original comparison predates bounce-free motion and changed two variables together. No app change or new capture.
+
+**Next** — If pursuing the snap, A/B only PopupMotion with the same swipe, the scale cap and current release timing; compare the row’s position relative to the card at landing. Confirm the preferred result on a physical trackpad.
+
+## Experiment · Core Animation popup opening (`experiment/popup-core-animation`) · 2026-11-22
+
+**Request** — Diagnose why the Files popup animation still wiggled at the end, try Core Animation consistently across popup types on a separate branch, then scope Core Animation strictly to opening a popup while keeping the original SwiftUI animation for expanding a popup to a view.
+
+**Changed**
+- `Sources/Pre/SwipeController.swift` — Added `Popup.isOpeningWithCA`, `Popup.MotionSpec`, `Motion.SpringParameters` (critically damped `bounce = 0` spring matching SwiftUI `Motion`, `initialVelocity` capped at `2π/duration`, `animation.duration = settlingDuration * 1.2`), and `finishOpeningAnimation(id:)`. Sidebar right-swipe (`track`) and sidebar `"Open as Popup"` (`presentPopup(fromPane: false)`) set `isOpeningWithCA = true`; opening from a docked pane (`fromPane: true`) leaves it `false`. User clicks, non-Escape keys, popup swipes, or drags during the opening tail hand off immediately to the live SwiftUI `EntryCard`.
+- `Sources/Pre/PopupLayer.swift` — Extracted shared `EntryCardContent` used by both the original SwiftUI `EntryCard` and the new `CoreAnimationPopupOpener` (`CoreAnimationPopupOpenerHost` wrapping `shadowLayer`, `clipView`, `contentScaleView` → `NSHostingView<AnyView>`, `borderLayer`). Every entry kind opens through `CoreAnimationPopupOpener` at fixed `target.size` with GPU scaling and hands off to `EntryCard` on completion (`onOpenFinished`).
+- `Sources/Pre/MainAreaTree.swift` — Kept `PopupMotion` and standard `EntryCard` for settled popups, expanding a popup to a view (`Motion.layout`), pane-to-popup transitions, and docked views. While `openingWithCA` is true (and `!reduceMotion`), hides the pre-warmed live `EntryCard` (`opacity(0)`, `deferNativeEditor: true`) at `target` beneath `CoreAnimationPopupOpener` and swaps with animations disabled on completion.
+- `Sources/Pre/MainArea.swift` — Forwarded optional `openWindowAction` into `MainArea`/`HomeView` for the nested host and added `deferNativeEditor` so `FileEditor`'s shared `NSScrollView` (`FillView`) stays owned by `CoreAnimationPopupOpener` until handoff.
+- `Sources/Pre/FileExplorer.swift` — Replaced `.onGeometryChange` `.global` frame reading with `WindowFrameReader` (window `contentView` coordinates) so focus/selection badge emphasis works inside both nested and direct hosts.
+
+**Verified**
+- `scripts/build-app.sh` succeeded cleanly (signed with "Pre Local Signing").
+- `scripts/test.sh` — 185 tests in 20 suites passed.
+- 60 fps 8× slow-motion (`-PreAnimationScale 8`) in `build/Pre.app`:
+  - Files popup open via `CoreAnimationPopupOpener`: smooth monotonic sub-pixel scaling (`+0.00..+0.04 px/frame`) across the spring tail with zero `NSTableView` row re-tiling jumps and zero `±1 px` oscillations; handoff to live `EntryCard` matched border/header/divider at `0.0 px` and list rows at `dy = 0 px` (`~0.16 pt` subpixel glyph anti-aliasing shift).
+  - Expand to view (`⌘↩`) at 8× slow-motion: 50 smooth distinct motion frames (`R: 1640 → 2178`, `B: 1216 → 1418`) driven by the original SwiftUI `Motion.layout` animation.
+- Restored `.pre/main-area.json`, removed `/tmp` capture/script artifacts, quit Pre and verified `pgrep -x Pre` returned no process.
+
+**Needs human check** — Physical trackpad test of `build/Pre.app` across Files, Changes, File Editor, and Home popups: opening swipe/release, mid-open `Esc`/cancel, handoff seam at rest, expanding a popup (`⌘↩` / button / right-swipe on popup), dismissing an already-open popup, and light/dark appearance. (Note: the 1× automated multi-entry sweep was skipped after an unrelated Zed process termination while driving synthetic events, so `FileEditor`/`Changes`/`HomeView` handoff on this narrowed revision still needs a quick human look.)
+
+**Note** — Keeping `CoreAnimationPopupOpener` strictly for sidebar-to-popup opening avoids wrapping docked panes in nested `NSHostingView`s and preserves the exact original SwiftUI `Motion.layout` expansion animation.
+
+**Next** — Human review of `build/Pre.app` on branch `experiment/popup-core-animation`; commit/merge if approved, or resume PLAN.md step 7 on `main`.

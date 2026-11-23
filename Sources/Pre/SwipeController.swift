@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import Combine
 import EditorCore
 import SwiftUI
@@ -56,6 +57,20 @@ final class SwipeController: ObservableObject {
         var isDismissing = false
         /// True while the user is dragging the popup's title bar onto the main area.
         var isDragging = false
+        /// True while opening from a sidebar row via Core Animation; clears once settled so the
+        /// settled popup and expanding to a view use the standard SwiftUI card and layout motion.
+        var isOpeningWithCA = false
+        /// Monotonic Core Animation command emitted whenever a spring or release animation starts.
+        struct MotionSpec: Equatable {
+            enum Kind: Equatable {
+                case none
+                case spring
+                case release(rate: Double, from: Double, to: Double)
+            }
+            var id: Int = 0
+            var kind: Kind = .none
+        }
+        var motion = MotionSpec()
         var isPresented: Bool { fraction >= 1 && !isTracking && !isDismissing && !isDragging }
         /// 0 at the sidebar row or docked in a pane, 1 when floating as a popup.
         var floatFraction: Double {
@@ -277,6 +292,12 @@ final class SwipeController: ObservableObject {
     private var swallowingMomentum = false
     private var wasPastCommit = false
     private var springGeneration = 0
+    private var popupMotionSequence = 0
+
+    private func nextPopupMotion(_ kind: Popup.MotionSpec.Kind) -> Popup.MotionSpec {
+        popupMotionSequence += 1
+        return Popup.MotionSpec(id: popupMotionSequence, kind: kind)
+    }
     /// Events held back while the axis is undecided. The list's scroll view takes over a
     /// whole gesture once it sees `began` (responsive scrolling), so `began` can't be let
     /// through until we know the gesture is vertical; then the held events are replayed.
@@ -466,19 +487,22 @@ final class SwipeController: ObservableObject {
         popupOpened(entry)
         var next = Popup(entry: entry, sourceFrame: row ?? .zero, hasRowSource: row != nil,
                          fraction: fromPane ? 1 : 0, paneFraction: fromPane ? 1 : 0,
-                         startedFromPane: fromPane, anchor: row.map(anchor(for:)))
+                         startedFromPane: fromPane, anchor: row.map(anchor(for:)),
+                         isOpeningWithCA: !fromPane)
         if row == nil { next.sourceFrame = targetFrame(for: next) }
         let id = next.id
         popup = next
         // Render once at the starting frame, then animate to the popup frame.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.popup?.id == id, self.popup?.isDismissing == false else { return }
+            let motion = self.nextPopupMotion(.spring)
             withAnimation(Motion.spring) {
                 if fromPane {
                     self.popup?.paneFraction = 0
                 } else {
                     self.popup?.fraction = 1
                 }
+                self.popup?.motion = motion
             }
         }
     }
@@ -502,7 +526,11 @@ final class SwipeController: ObservableObject {
         popup = next
         DispatchQueue.main.async { [weak self] in
             guard let self, self.popup?.id == id, self.popup?.isDismissing == true else { return }
-            withAnimation(Motion.spring) { self.popup?.fraction = 0 }
+            let motion = self.nextPopupMotion(.spring)
+            withAnimation(Motion.spring) {
+                self.popup?.fraction = 0
+                self.popup?.motion = motion
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + Motion.duration) { [weak self] in
             guard let self, let popup = self.popup, popup.id == id, popup.isDismissing else { return }
@@ -529,8 +557,13 @@ final class SwipeController: ObservableObject {
         let id = current.id
         popup = current
         popupDismissed(cancelled)
+        let kind: Popup.MotionSpec.Kind = rate == 0 ? .spring : .release(rate: rate, from: current.fraction, to: 0)
         let animation = rate == 0 ? Motion.spring : Motion.release(rate: rate, from: current.fraction, to: 0)
-        withAnimation(animation) { popup?.fraction = 0 }
+        let motion = nextPopupMotion(kind)
+        withAnimation(animation) {
+            popup?.fraction = 0
+            popup?.motion = motion
+        }
         // The animation's completion callback didn't fire reliably here; remove the card
         // after the spring's duration instead, unless it was replaced meanwhile.
         let delay = rate == 0 ? Motion.duration : Motion.releaseDuration
@@ -557,10 +590,23 @@ final class SwipeController: ObservableObject {
         popup = nil
     }
 
+    /// Hands a finished (or interacted-with) Core Animation opening popup over to the live SwiftUI
+    /// `EntryCard` on the same frame without triggering an implicit SwiftUI animation.
+    func finishOpeningAnimation(id: UUID) {
+        guard popup?.id == id, popup?.isOpeningWithCA == true else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            popup?.isOpeningWithCA = false
+        }
+    }
+
     // MARK: Swipe tracking
 
     private func installMonitor() {
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+        monitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.scrollWheel, .leftMouseDown, .rightMouseDown, .keyDown]
+        ) { [weak self] event in
             let consumed = MainActor.assumeIsolated { self?.handle(event) ?? false }
             return consumed ? nil : event
         }
@@ -568,6 +614,19 @@ final class SwipeController: ObservableObject {
 
     /// Returns true when the event belongs to a claimed horizontal swipe.
     private func handle(_ event: NSEvent) -> Bool {
+        if event.type != .scrollWheel {
+            guard let window, event.window === window,
+                  let popup, popup.isOpeningWithCA, popup.isPresented else { return false }
+            if event.type == .leftMouseDown || event.type == .rightMouseDown {
+                if targetFrame(for: popup).contains(windowPoint(event.locationInWindow, in: window)) {
+                    finishOpeningAnimation(id: popup.id)
+                }
+            } else if event.type == .keyDown, event.keyCode != 53 {
+                // Non-Escape keys (typing, arrows, ⌘↩) hand off immediately; Escape reverses via CA.
+                finishOpeningAnimation(id: popup.id)
+            }
+            return false
+        }
         if SwipeDebug.enabled {
             SwipeDebug.log("event window=\(event.window === window) eventWin=\(event.window?.windowNumber ?? -1) mine=\(window?.windowNumber ?? -1) precise=\(event.hasPreciseScrollingDeltas) phase=\(event.phase.rawValue) momentum=\(event.momentumPhase.rawValue) dx=\(event.scrollingDeltaX) dy=\(event.scrollingDeltaY) inverted=\(event.isDirectionInvertedFromDevice) loc=\(event.locationInWindow)")
         }
@@ -613,6 +672,9 @@ final class SwipeController: ObservableObject {
             }
             target = nextTarget
             guard target != nil else { return false }
+            if case .popup = nextTarget, let popup, popup.isOpeningWithCA, popup.isPresented {
+                finishOpeningAnimation(id: popup.id)
+            }
             gestureOrigin = point
             tracker = SwipeTracker()
             heldEvents = [event]
@@ -734,6 +796,7 @@ final class SwipeController: ObservableObject {
                 current.hasRowSource = false
             }
             current.startedFromPane = false
+            current.isOpeningWithCA = false
             current.isTracking = true
         }
         current.fraction = tracker.closingFraction
@@ -782,17 +845,25 @@ final class SwipeController: ObservableObject {
     /// Springs a popup back to fully open (from a partial dismiss or a committed pane-title swipe).
     private func reopenPopup(rate: Double = 0, paneRate: Double = 0) {
         popup?.isTracking = false
+        let kind: Popup.MotionSpec.Kind
         let animation: Animation
         if paneRate != 0 {
-            animation = Motion.release(rate: paneRate, from: popup?.paneFraction ?? 0, to: 0)
+            let from = popup?.paneFraction ?? 0
+            kind = .release(rate: paneRate, from: from, to: 0)
+            animation = Motion.release(rate: paneRate, from: from, to: 0)
         } else if rate != 0 {
-            animation = Motion.release(rate: rate, from: popup?.fraction ?? 1, to: 1)
+            let from = popup?.fraction ?? 1
+            kind = .release(rate: rate, from: from, to: 1)
+            animation = Motion.release(rate: rate, from: from, to: 1)
         } else {
+            kind = .spring
             animation = Motion.spring
         }
+        let motion = nextPopupMotion(kind)
         withAnimation(animation) {
             popup?.fraction = 1
             popup?.paneFraction = 0
+            popup?.motion = motion
         }
     }
 
@@ -819,7 +890,8 @@ final class SwipeController: ObservableObject {
             if popup == nil, let entry = entryLookup(id), let frame = rowFrames[id] {
                 popupOpened(entry)
                 popup = Popup(entry: entry, sourceFrame: frame, hasRowSource: true,
-                              fraction: 0, isTracking: true, anchor: anchor(for: frame))
+                              fraction: 0, isTracking: true, anchor: anchor(for: frame),
+                              isOpeningWithCA: true)
             }
             popup?.fraction = tracker.transformFraction
         }
@@ -867,8 +939,13 @@ final class SwipeController: ObservableObject {
         }
         if popup?.isTracking == true {
             if outcome == .openPopup {
+                let from = popup?.fraction ?? 0
                 popup?.isTracking = false
-                withAnimation(Motion.release(rate: rate, from: popup?.fraction ?? 0, to: 1)) { popup?.fraction = 1 }
+                let motion = nextPopupMotion(.release(rate: rate, from: from, to: 1))
+                withAnimation(Motion.release(rate: rate, from: from, to: 1)) {
+                    popup?.fraction = 1
+                    popup?.motion = motion
+                }
             } else {
                 dismissPopup(rate: min(rate, 0), cancelled: true)
             }
@@ -906,7 +983,8 @@ final class SwipeController: ObservableObject {
         cancelRevealedClose()
         swallowingMomentum = false
         resetTracking()
-        guard popup?.isPresented == true else { return }
+        guard let id = popup?.id, popup?.isPresented == true else { return }
+        if popup?.isOpeningWithCA == true { finishOpeningAnimation(id: id) }
         withAnimation(.easeInOut(duration: 0.14)) {
             popup?.isDragging = true
         }
@@ -994,6 +1072,53 @@ enum Motion {
         let maxVelocity = 2 * .pi / (releaseDuration / scale)
         let velocity = abs(distance) > 0.01 ? min(max(rate / distance, 0), maxVelocity) : 0
         return .interpolatingSpring(duration: releaseDuration, bounce: 0, initialVelocity: velocity / scale)
+    }
+
+    /// Critically damped (`bounce = 0`) Core Animation spring matching SwiftUI's `Motion` curves.
+    struct SpringParameters: Equatable {
+        let duration: Double
+        let mass: Double
+        let stiffness: Double
+        let damping: Double
+        let initialVelocity: Double
+
+        /// Closed-form progress in `[0, 1]` at elapsed time `t` for a critically damped spring.
+        func progress(at time: Double) -> Double {
+            guard time > 0, duration > 0 else { return 0 }
+            let omega = 2 * .pi / duration
+            let value = 1 - exp(-omega * time) * (1 + (omega - initialVelocity) * time)
+            return min(max(value, 0), 1)
+        }
+
+        func makeAnimation(keyPath: String) -> CASpringAnimation {
+            let animation = CASpringAnimation(keyPath: keyPath)
+            animation.mass = mass
+            animation.stiffness = stiffness
+            animation.damping = damping
+            animation.initialVelocity = initialVelocity
+            animation.duration = animation.settlingDuration * 1.2
+            return animation
+        }
+    }
+
+    static func springParameters(for kind: SwipeController.Popup.MotionSpec.Kind) -> SpringParameters? {
+        switch kind {
+        case .none:
+            return nil
+        case .spring:
+            let d = duration
+            let omega = 2 * .pi / d
+            return SpringParameters(duration: d, mass: 1, stiffness: omega * omega,
+                                    damping: 2 * omega, initialVelocity: 0)
+        case let .release(rate, from, to):
+            let d = releaseDuration
+            let omega = 2 * .pi / d
+            let distance = to - from
+            let maxVelocity = 2 * .pi / (d / scale)
+            let velocity = abs(distance) > 0.01 ? min(max(rate / distance, 0), maxVelocity) : 0
+            return SpringParameters(duration: d, mass: 1, stiffness: omega * omega,
+                                    damping: 2 * omega, initialVelocity: velocity / scale)
+        }
     }
 }
 
