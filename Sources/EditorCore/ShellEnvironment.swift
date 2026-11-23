@@ -115,6 +115,8 @@ public struct ShellEnvironment: Equatable, Sendable {
             reason = "Login shell exited with status \(code)"
         case .signaled(let sig):
             reason = "Login shell terminated by signal \(sig)"
+        case .exitStatusUnavailable(let message):
+            reason = message
         default:
             reason = "Could not parse environment from login shell output"
         }
@@ -413,6 +415,7 @@ public enum ToolResolver {
             case .signaled(let sig): detail = "Terminated by signal \(sig)"
             case .cancelled: detail = "Timed out"
             case .failedToLaunch(let message): detail = message
+            case .exitStatusUnavailable(let message): detail = message
             }
         }
         return ResolvedTool(name: spec.name, status: .versionUnavailable(path: url.path, detail: detail))

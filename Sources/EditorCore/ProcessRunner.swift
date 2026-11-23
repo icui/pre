@@ -25,6 +25,7 @@ public enum ProcessOutcome: Equatable, Sendable {
     case signaled(Int32)
     case cancelled
     case failedToLaunch(String)
+    case exitStatusUnavailable(String)
 
     public var isSuccess: Bool { self == .exited(0) }
     public var isCancelled: Bool { self == .cancelled }
@@ -533,20 +534,24 @@ private final class BoundedWaitGate: @unchecked Sendable {
 /// cannot overwrite a newer run's state and closing a window cancels all its live runs.
 @MainActor
 public final class WorkspaceProcessTracker {
+    private let maxFinishedHistory: Int
     private var runsByID: [ProcessRunID: ProcessRun] = [:]
     private var statesByID: [ProcessRunID: ProcessRunState] = [:]
+    private var finishedOrder: [ProcessRunID] = []
     private var activeSlotRun: [String: ProcessRunID] = [:]
     private var slotStates: [String: ProcessRunState] = [:]
 
-    public init() {}
+    public init(maxFinishedHistory: Int = 64) {
+        self.maxFinishedHistory = max(0, maxFinishedHistory)
+    }
 
     /// All currently running process IDs owned by this workspace.
     public var runningIDs: [ProcessRunID] {
-        statesByID.compactMap { $0.value.isRunning ? $0.key : nil }
+        Array(runsByID.keys)
     }
 
     public var hasRunningProcesses: Bool {
-        statesByID.values.contains { $0.isRunning }
+        !runsByID.isEmpty
     }
 
     public var activeRuns: [ProcessRun] {
@@ -577,13 +582,23 @@ public final class WorkspaceProcessTracker {
         }
         runsByID[run.id] = run
         statesByID[run.id] = .running
+        finishedOrder.removeAll { $0 == run.id }
     }
 
     /// Records a run's completion. Returns `false` if a newer run has already superseded this run's slot.
     @discardableResult
     public func finish(_ id: ProcessRunID, outcome: ProcessOutcome, slot: String? = nil) -> Bool {
+        let alreadyFinished = statesByID[id]?.isRunning == false
         runsByID.removeValue(forKey: id)
-        statesByID[id] = .finished(outcome)
+        if maxFinishedHistory > 0 {
+            statesByID[id] = .finished(outcome)
+            if !alreadyFinished {
+                finishedOrder.append(id)
+                pruneFinishedHistory()
+            }
+        } else {
+            statesByID.removeValue(forKey: id)
+        }
         if let slot {
             guard activeSlotRun[slot] == id else {
                 return false
@@ -591,6 +606,15 @@ public final class WorkspaceProcessTracker {
             slotStates[slot] = .finished(outcome)
         }
         return true
+    }
+
+    private func pruneFinishedHistory() {
+        guard finishedOrder.count > maxFinishedHistory else { return }
+        let overflow = finishedOrder.count - maxFinishedHistory
+        for evicted in finishedOrder.prefix(overflow) where runsByID[evicted] == nil {
+            statesByID.removeValue(forKey: evicted)
+        }
+        finishedOrder.removeFirst(overflow)
     }
 
     public func cancel(_ id: ProcessRunID) {
@@ -845,7 +869,7 @@ private func writeAllAndClose(fd: Int32, data: Data) {
     }
 }
 
-private final class ProcessRunController: @unchecked Sendable {
+internal final class ProcessRunController: @unchecked Sendable {
     private let id: ProcessRunID
     private let gracePeriod: TimeInterval
     private let queue: DispatchQueue
@@ -925,7 +949,7 @@ private final class ProcessRunController: @unchecked Sendable {
         }
     }
 
-    func startDeferred(
+    fileprivate func startDeferred(
         prepare: @escaping @Sendable () async -> ProcessRequest,
         launch: @escaping @Sendable (ProcessRequest) -> Result<SpawnedProcess, SpawnError>
     ) {
@@ -1093,43 +1117,42 @@ private final class ProcessRunController: @unchecked Sendable {
         while true {
             let result = Darwin.waitpid(pid, &status, WNOHANG)
             if result == pid {
-                processReaped = true
-                exitSource?.cancel()
-                exitSource = nil
-                rawOutcome = Self.decodeWaitStatus(status)
-
-                if cancellationRequested {
-                    if !Self.isProcessGroupAlive(pid) {
-                        groupConfirmedDead = true
-                        killTimer?.cancel()
-                        killTimer = nil
-                        groupPollTimer?.cancel()
-                        groupPollTimer = nil
-                        scheduleCancelledPipeDrainLocked()
-                    } else {
-                        startGroupPollLocked()
-                    }
-                } else {
-                    groupConfirmedDead = true
-                }
-                maybeCompleteLocked()
+                markReapedLocked(outcome: Self.decodeWaitStatus(status))
                 return
             } else if result == 0 {
                 return
             } else if errno == EINTR {
                 continue
             } else if errno == ECHILD {
-                processReaped = true
-                groupConfirmedDead = true
-                exitSource?.cancel()
-                exitSource = nil
-                rawOutcome = rawOutcome ?? .exited(0)
-                maybeCompleteLocked()
+                markReapedLocked(outcome: .exitStatusUnavailable("waitpid returned ECHILD"))
                 return
             } else {
                 return
             }
         }
+    }
+
+    private func markReapedLocked(outcome: ProcessOutcome) {
+        processReaped = true
+        exitSource?.cancel()
+        exitSource = nil
+        rawOutcome = rawOutcome ?? outcome
+
+        if cancellationRequested {
+            if !Self.isProcessGroupAlive(pid) {
+                groupConfirmedDead = true
+                killTimer?.cancel()
+                killTimer = nil
+                groupPollTimer?.cancel()
+                groupPollTimer = nil
+                scheduleCancelledPipeDrainLocked()
+            } else {
+                startGroupPollLocked()
+            }
+        } else {
+            groupConfirmedDead = true
+        }
+        maybeCompleteLocked()
     }
 
     private func scheduleKillEscalationLocked() {
@@ -1186,7 +1209,9 @@ private final class ProcessRunController: @unchecked Sendable {
 
     private func maybeCompleteLocked() {
         guard !completed, processReaped, groupConfirmedDead, stdoutFinished, stderrFinished else { return }
-        let outcome: ProcessOutcome = cancellationRequested ? .cancelled : (rawOutcome ?? .exited(0))
+        let outcome: ProcessOutcome = cancellationRequested
+            ? .cancelled
+            : (rawOutcome ?? .exitStatusUnavailable("Process exit status unavailable"))
         finishLocked(with: outcome)
     }
 

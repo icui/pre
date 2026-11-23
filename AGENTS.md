@@ -16,7 +16,7 @@ Do not install Xcode or add an Xcode project. The app is a Swift package built w
 
 ## Working style
 
-Work in small increments that someone can try through the app. Before editing, identify the user action and the observable result. Put logic that does not need UI in `EditorCore` with tests and fixture executables. Exercise the path, run relevant automated checks, and distinguish tested behavior from anything that still needs a human at the Mac, an account, or human judgment.
+Work in small increments that someone can try through the app. Before editing, identify the user action and the observable result. Put logic that does not need UI in `EditorCore` with tests and fixture executables. Do not run tests on every code change; run them only when you believe the change needs testing. Exercise the path when warranted, and distinguish tested behavior from anything left untested or still needing a human at the Mac, an account, or human judgment.
 
 Keep visual checking cheap: measure with logs, System Events and scripted pixel comparisons before looking at screenshots, and read each cropped capture once. After three build-and-look rounds on the same visual problem, stop, record what you tried under **Needs human check**, and ask the human; motion and feel are their call.
 

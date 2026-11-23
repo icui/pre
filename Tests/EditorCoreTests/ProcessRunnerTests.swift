@@ -557,6 +557,86 @@ import Testing
         #expect(finishedInTime)
         #expect(runner.activeRuns.isEmpty)
     }
+
+    @Test @MainActor func workspaceTrackerBoundsFinishedStateHistoryWithoutEvictingActiveRuns() async {
+        let tracker = WorkspaceProcessTracker(maxFinishedHistory: 2)
+        let active = ProcessRunner.shared.start(
+            ProcessRequest(executable: "/bin/sleep", arguments: ["5"], terminationGracePeriod: 0.1)
+        ) { _ in }
+        tracker.register(active)
+
+        let r1 = ProcessRunner.shared.start(ProcessRequest(executable: "/usr/bin/true")) { _ in }
+        let r2 = ProcessRunner.shared.start(ProcessRequest(executable: "/usr/bin/true")) { _ in }
+        let r3 = ProcessRunner.shared.start(ProcessRequest(executable: "/usr/bin/true")) { _ in }
+        tracker.register(r1)
+        tracker.register(r2)
+        tracker.register(r3)
+
+        let o1 = await r1.wait()
+        let o2 = await r2.wait()
+        let o3 = await r3.wait()
+
+        tracker.finish(r1.id, outcome: o1)
+        tracker.finish(r2.id, outcome: o2)
+        // Duplicate finish must not double-append or evict r1 prematurely.
+        tracker.finish(r2.id, outcome: o2)
+        #expect(tracker.state(for: r1.id) == .finished(.exited(0)))
+        #expect(tracker.state(for: r2.id) == .finished(.exited(0)))
+
+        // Third finished run evicts oldest (r1) while keeping r2, r3, and active.
+        tracker.finish(r3.id, outcome: o3)
+        #expect(tracker.state(for: r1.id) == nil)
+        #expect(tracker.state(for: r2.id) == .finished(.exited(0)))
+        #expect(tracker.state(for: r3.id) == .finished(.exited(0)))
+        #expect(tracker.state(for: active.id) == .running)
+        #expect(tracker.runningIDs == [active.id])
+        #expect(tracker.hasRunningProcesses)
+
+        await tracker.cancelAllAndWait()
+        tracker.finish(active.id, outcome: .cancelled)
+        #expect(!tracker.hasRunningProcesses)
+
+        // maxFinishedHistory == 0 removes finished IDs immediately.
+        let unbuffered = WorkspaceProcessTracker(maxFinishedHistory: 0)
+        let r4 = ProcessRunner.shared.start(ProcessRequest(executable: "/usr/bin/true")) { _ in }
+        unbuffered.register(r4)
+        let o4 = await r4.wait()
+        unbuffered.finish(r4.id, outcome: o4)
+        #expect(unbuffered.state(for: r4.id) == nil)
+    }
+
+    @Test func reapingAlreadyReapedChildReportsExitStatusUnavailableInsteadOfSuccess() async throws {
+        // Spawn a trivial child and reap it synchronously before attaching, so the controller's
+        // Darwin.waitpid(pid, ..., WNOHANG) genuinely hits ECHILD.
+        var childPID: pid_t = 0
+        var argv: [UnsafeMutablePointer<CChar>?] = [strdup("/usr/bin/true"), nil]
+        defer { for ptr in argv where ptr != nil { free(ptr) } }
+        let spawnResult = posix_spawn(&childPID, "/usr/bin/true", nil, nil, &argv, nil)
+        try #require(spawnResult == 0)
+
+        var status: Int32 = 0
+        while Darwin.waitpid(childPID, &status, 0) == -1 && errno == EINTR {}
+
+        var outFDs: [Int32] = [-1, -1]
+        var errFDs: [Int32] = [-1, -1]
+        try #require(Darwin.pipe(&outFDs) == 0)
+        try #require(Darwin.pipe(&errFDs) == 0)
+        Darwin.close(outFDs[1])
+        Darwin.close(errFDs[1])
+
+        let controller = ProcessRunController(
+            id: ProcessRunID(),
+            gracePeriod: 0.1,
+            onData: { _, _ in },
+            onFinished: { _ in }
+        )
+        controller.attach(pid: childPID, stdoutReadFD: outFDs[0], stderrReadFD: errFDs[0])
+
+        let outcome = await controller.wait()
+        #expect(outcome == .exitStatusUnavailable("waitpid returned ECHILD"))
+        #expect(!outcome.isSuccess)
+        #expect(outcome.exitCode == nil)
+    }
 }
 
 private final class LockedFlag: @unchecked Sendable {

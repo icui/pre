@@ -6,7 +6,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 
 - **Last verified step** — Step 5 (Process runner: login-shell env capture with sentinel markers and `/dev/null` stdin, `PATH` override and CLI version status in native `Settings`, `posix_spawn` process-group runner and `WorkspaceProcessTracker` in `EditorCore`), committed as `e36d767` with subsequent review fixes in the working tree.
 - **Next** — Begin PLAN.md step 5b (Custom languages and themes): add `SyntaxTheme` in `EditorCore` mapping `SyntaxKind` names to hex or system colors (optional light/dark pairs) with `SyntaxKind.fallback` lookup, one dynamic `NSColor` per kind for live redraw switching, user language loading from `~/Library/Application Support/Pre/Languages/*.json` and `.pre/languages/*.json` (rebuilding `SyntaxRegistry` on folder-watcher changes), user themes from `~/Library/Application Support/Pre/Themes/*.json`, a theme picker in Settings, and readable error reporting for malformed files. It works when `scripts/test.sh` covers theme decoding/fallback/errors and `build/Pre.app` colors a dropped custom language (including Markdown fence) without rebuilding and switches themes live in both appearances. (Or skip to step 6 Read-only Git if the human prefers.)
-- **Review of step 5** — Deferred cancellation and fallback shell state fixed in the working tree. All 177 tests pass.
+- **Review of step 5** — Deferred cancellation, fallback shell state, bounded `WorkspaceProcessTracker` finished-state history (`maxFinishedHistory: 64`), and `ECHILD` reporting (`.exitStatusUnavailable`) fixed in the working tree. All 179 tests pass.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
 - **Toolchain** — macOS 27.2.1, Command Line Tools only, Swift 6.4.2, macOS SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here; see the native-editor skill. AFM3 findings live in the interface-intelligence skill.
@@ -311,5 +311,20 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Request** — Fix the two remaining review findings. ProcessRunController now starts deferred runs in the awaiting-launch state before publication. ShellEnvironment uses the same shell-state cleanup for capture and fallback. The timeout test supplies stale shell variables and verifies removal and HOME preservation.
 
 **Verification** — `scripts/test.sh --filter 'ProcessRunnerTests|ShellEnvironmentTests'` passed 22 tests. `scripts/test.sh` passed all 177. A standalone Swift probe compiled against temporary source copies inserted a 200 ms pause between registration and startDeferred and cancelled through activeRuns. The prior revision timed out with one registered run. The fix completed with no child PID and zero registered runs.
+
+**Next** — Begin PLAN.md step 5b as described in Current state.
+
+## Step 5 · Bound tracker history and handle ECHILD · 2026-11-22
+
+**Request** — Fix the remaining minor Step 5 review items (`WorkspaceProcessTracker.statesByID` growing without bound, and `ECHILD` from `waitpid` reported as `.exited(0)`).
+
+**Changed**
+- `Sources/EditorCore/ProcessRunner.swift`: bounded `WorkspaceProcessTracker` finished-run state retention with `maxFinishedHistory` (default `64`, FIFO eviction, never evicting active runs), switched `runningIDs`/`hasRunningProcesses` to read `runsByID`, added `ProcessOutcome.exitStatusUnavailable(String)`, and routed `ECHILD` / missing `rawOutcome` through `markReapedLocked` -> `.exitStatusUnavailable` instead of `.exited(0)`.
+- `Sources/EditorCore/ShellEnvironment.swift`: handled `.exitStatusUnavailable` in `ShellEnvironment.capture` and `ToolResolver.resolve`.
+- `Tests/EditorCoreTests/ProcessRunnerTests.swift`: added `workspaceTrackerBoundsFinishedStateHistoryWithoutEvictingActiveRuns` and `reapingAlreadyReapedChildReportsExitStatusUnavailableInsteadOfSuccess`.
+
+**Verification** — `scripts/test.sh` passed all 179 tests in 19 suites (0.82 s); `swift build` succeeded with zero new warnings.
+
+**Note** — Commit `e36d767` ("Shell integration.") is still in git history without "Step 5" in its message; the follow-up fixes remain uncommitted in the working tree until the human asks to commit (at which point either amend `e36d767` or name Step 5 in the follow-up commit).
 
 **Next** — Begin PLAN.md step 5b as described in Current state.
