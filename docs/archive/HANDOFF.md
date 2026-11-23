@@ -2313,3 +2313,56 @@ The human confirmed the row still snaps. Reviewed `git log -S'private struct Pop
 **Needs human check** — None.
 
 **Next** — Begin PLAN.md step 5 (Process runner) as in Current state.
+
+## Step 2 follow-up · Record the zoom-in design rule · 2026-11-23
+
+**Request / changes** — Committed the verified sidebar-to-pane zoom (`f180aaa`), then documented a preference, not a requirement, for Core Animation on UI zoom-ins in `DESIGN.md` §Interaction. The design note is separate from the implementation commit.
+
+**Verification** — `git commit` reported eight files committed on `main`. The subsequent change is documentation only; no new runtime checks were needed.
+
+**Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Zoom from sidebar to main view · 2026-11-23
+
+**Request / changes** — Use Core Animation for the direct sidebar-to-view zoom. `SwipeController` captures the mounted row on sidebar open or selection; `MainAreaTree` supplies the final split rectangle to the shared opener in `PopupLayer.swift`. The docked pane takes over on settle or input. Existing panes are focused without replay; Reduce Motion skips the zoom.
+
+**Verification** — `scripts/build-app.sh` built and signed `build/Pre.app`. With `-PreSidebarFixture minimal -PreSwipeDebug YES -PreAnimationScale 5`, `swift scripts/pointer.swift click 62 90` opened Changes; the CA log recorded `(16,84,197.5,20)` → `(239.5,46,850.5,664)`. Right-click Home (`62 62`) → Open to the Right produced a distinct CA target `(669.75,46,420.25,664)`; System Events read both Changes and Home after handoff.
+
+**Needs human check** — Normal-speed motion and perceived continuity when opening a file into a pane.
+
+**Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Confirm hiding a persistent entry by swipe · 2026-11-23
+
+**Human request** — Swiping left on a persistent entry should confirm like an unsaved file does, with a button named Hide.
+
+**Changes** — `SidebarSwipeActions` (`Sources/EditorCore/SidebarClose.swift`) decides what a committed left swipe reveals: `.saveOrDiscard` for unsaved files, `.confirm("Hide")` for persistent entries, `.confirm("Remove")` for reference folders, nil (close at once) otherwise. `SwipeController` replaces `needsCloseConfirmation` with `swipeActions`, sizes the reveal per kind (`SwipeActionMetrics.revealWidth(_:)`), remembers `revealedActions`, and adds `performConfirmRevealedClose` (same close path and ⌘Z undo as before). `SidebarEntryRow` renders one 50 pt `Hide` (64 pt `Remove`) button. Follow-up: all swipe buttons (Save, Discard, Hide) restyled as neutral gray 6 pt rounded rectangles with primary text, like Calendar's Decline / Maybe / Accept; capture `build/screenshots/hide-calendar.png` confirmed the Hide look. Recent files still close immediately.
+
+**Verification** — `scripts/test.sh`: 188 tests passed (new `leftSwipeAsksBeforeHidingPersistentEntriesAndDiscardingEdits`). In `build/Pre.app -PreSidebarFixture minimal`: `swift scripts/swipe.swift 62 90 -120 0 12` on Changes → cropped capture shows the row latched with a red Hide button; AX press on the `Hide` button → Changes row gone, Edit menu reads "Undo Hide Changes"; ⌘Z → Changes back; swipe again then `swipe.swift 62 90 80 0 8` (right) → Hide button gone, row stays. Untested in app: the Remove label on a reference folder, and Save/Discard on a dirty file after the refactor (same code path, now keyed on `.saveOrDiscard`).
+
+**Needs human check** — Trackpad feel of the Hide reveal.
+
+**Next** — Unchanged: Step 7 hunk staging (see Current state).
+
+## Step 7a · Stage and unstage files in Changes · 2026-11-23
+
+**Request** — "take over the current implementation of next step": finish and verify the in-progress staging work from the previous session.
+
+**Changed**
+- `Sources/EditorCore/GitIndexCommand.swift`: arguments for staging (`add --all --`) and unstaging (`restore --staged --`, or `rm --cached -r` before the first commit), including both paths of a rename. Tests in `Tests/EditorCoreTests/GitIndexCommandTests.swift` run real Git on temp repos (partial staging, rename, deletion, untracked, dash and space paths, no HEAD).
+- `Sources/Pre/GitWorkspace.swift`: `runGitAction` (takes the index lock, no `GIT_OPTIONAL_LOCKS`, refreshes status through `runProcess`), `stage`/`unstage`, `GitWorkspace.changes(in:)`. In `GitContent`, each row has a ⊕/⊖ button and a context-menu item. Each group header has Stage All / Unstage All / Mark All Resolved (Conflicts stage via `git add`). A failed action shows Git's stderr in red with Dismiss (`WorkspaceWindowModel.gitActionError` in `WorkspaceWindow.swift`).
+
+**Verification**
+- `swift build` clean. `scripts/test.sh`: 187 tests in 21 suites passed.
+- `build/Pre.app` with `/tmp/pre stage` (`-dual.txt` `MM`, untracked `--` and `untracked.txt`), clicks via `scripts/pointer.swift`, checked with `git status --porcelain`: ⊖ on staged `-dual.txt` → ` M` (worktree `a b c` intact) and the Staged section disappeared. Untracked Stage All → `A  --`, `A  untracked.txt`. ⊖ on `--` → `?? --`. ⊕ on `-dual.txt` → `M `. With a stale `.git/index.lock`, ⊕ showed "fatal: Unable to create '…/index.lock': File exists. Another git process…" inline, the list stayed usable, and Dismiss cleared it. An open Staged diff for `-dual.txt` went from the `+b +c` hunk to "No differences." after unstaging.
+
+**Needs human check**
+- How the row buttons and header buttons look (placement, light mode), and whether clicks near them feel right in the List.
+
+**Note**
+- SwiftUI List rows in Changes don't expose button labels to System Events `entire contents`. Drive them by position (the buttons sit at the row's right edge, about x = window width − 34).
+- The Staged diff refresh was checked with an unstage from the shell because Changes was behind the diff view. In-app actions take the same `refreshGit` → `gitRevision` path.
+- Hunk staging is not done yet.
+- Not committed.
+
+**Next** — Hunk staging, as in Current state.

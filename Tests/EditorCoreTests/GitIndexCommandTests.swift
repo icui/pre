@@ -111,4 +111,56 @@ import Testing
         #expect(output.outcome.isSuccess, "\(output.stderrText)")
         #expect(await status(dir) == ["first.txt": ".?"])
     }
+
+    @Test func discardKeepsStagedHalfAndSkipsUntracked() async throws {
+        let dir = try await makeRepo()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let name = "-mm *.txt"
+        try write("a\n", name, in: dir)
+        _ = await git(["add", "--", name], in: dir)
+        _ = await git(["commit", "-qm", "init"], in: dir)
+        try write("a\nstaged\n", name, in: dir)
+        _ = await git(["add", "--", name], in: dir)
+        try write("a\nstaged\nunstaged\n", name, in: dir)
+        try write("u\n", "-new", in: dir)
+        #expect(await status(dir) == [name: "MM", "-new": ".?"])
+
+        let changes = [await change(name, in: dir), await change("-new", in: dir)]
+        #expect(GitDiscard.untracked(changes) == ["-new"])
+        let args = try #require(GitDiscard.restore(changes))
+        #expect(!args.contains("-new"))
+        let output = await git(args, in: dir)
+        #expect(output.outcome.isSuccess, "\(output.stderrText)")
+        #expect(await status(dir) == [name: "M.", "-new": ".?"])
+        #expect(try String(contentsOf: dir.appending(path: name), encoding: .utf8) == "a\nstaged\n")
+        #expect(GitDiscard.restore([await change("-new", in: dir)]) == nil)
+    }
+
+    @Test func discardsOneUnstagedHunk() async throws {
+        let dir = try await makeRepo()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let name = "two"
+        let base = (1...40).map(String.init).joined(separator: "\n") + "\n"
+        try write(base, name, in: dir)
+        _ = await git(["add", "--", name], in: dir)
+        _ = await git(["commit", "-qm", "base"], in: dir)
+        try write("first\n" + base + "last\n", name, in: dir)
+        let diff = await git(["diff", "--", name], in: dir)
+        let hunks = try #require(GitHunkPatch(diff.stdout))
+        try #require(hunks.hunks.count == 2)
+        let output = await git(GitDiscard.hunkArguments, in: dir, stdin: hunks.patch(for: 0))
+        #expect(output.outcome.isSuccess, "\(output.stderrText)")
+        #expect(try String(contentsOf: dir.appending(path: name), encoding: .utf8) == base + "last\n")
+    }
+
+    @Test func discardPromptDescribesWhatIsLost() {
+        let mm = GitChange(path: "dir/a.txt", original: nil, index: "M", worktree: "M", conflicted: false)
+        let new = GitChange(path: "b.txt", original: nil, index: "?", worktree: "?", conflicted: false)
+        let staged = GitChange(path: "c.txt", original: nil, index: "M", worktree: ".", conflicted: false)
+        #expect(GitDiscard.prompt(for: [mm])?.message == "Discard changes to “a.txt”?")
+        #expect(GitDiscard.prompt(for: [mm])?.information.contains("Staged changes are kept") == true)
+        #expect(GitDiscard.prompt(for: [new])?.confirmTitle == "Move to Trash")
+        #expect(GitDiscard.prompt(for: [mm, new, staged])?.message == "Discard changes to 2 files?")
+        #expect(GitDiscard.prompt(for: [staged]) == nil)
+    }
 }

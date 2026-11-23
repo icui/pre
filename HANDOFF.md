@@ -4,8 +4,8 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 7b follow-up, one file card with File, Unstaged and Staged segments and File › Compare with Last Commit. Changes rows open the matching segment in panes and popups. Verified the last-hunk empty state in the bundled app. 190 tests passed. The file-mode chooser is a custom Xcode-style capsule (`FileModePicker` in `PopupLayer.swift`), verified in light and dark.
-- **Next** — Continue PLAN.md step 7 with the source-control skill. Add discard with confirmation in Changes. In a scratch repo with an `MM` file, verify Cancel keeps both diffs and confirming discard removes only the unstaged edits. Commit, branches and remote operations follow.
+- **Last verified step** — Step 7 discard. Changes rows in Unstaged and Untracked have a discard button, a Discard Changes… menu item and a Discard All… header button, and unstaged diffs have Discard Hunk…. Each asks first in a sheet. Tracked files are restored from the index (`git restore --worktree`), so staged work survives; untracked files go to the Trash (`GitDiscard` in `EditorCore`). 193 tests passed.
+- **Next** — Continue PLAN.md step 7 with the source-control skill: commit from the Changes view (message field plus Commit, staged changes only). In a scratch repo with a staged and an unstaged file, verify the commit holds only the staged one, the field clears, and the new commit appears in the sidebar. Branches and fetch/pull/push follow.
 - **Swipe-to-hide** — A committed left swipe on a persistent entry now latches a Hide button (Remove for a reference folder) instead of hiding at once, like Save/Discard on unsaved files (`SidebarSwipeActions` in `EditorCore`). Step 7 remains Next.
 - **Sidebar opening** — Directional zoom committed in `1343f3e`; the stationary replacement fade was reverted. DESIGN.md §Interaction now recommends Core Animation for UI zoom-ins. `CoreAnimationCardOpener` opens panes with a subtle 92% → 100% zoom and up to 32 pt of slide along the clicked row’s direction on a quicker 0.14 s pane-opening spring; popups still grow from the row. Sidebar returns use 0.42 s for pane minimization and popup dismissal (including swipe release). A minimizing pane fades out over the first 45% of the return trip, reaching half its original width and height at fade-out. Normal-speed feel needs human judgment.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill. Quit Pre at the end of every agent task.
@@ -27,6 +27,20 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 7 · Discard with confirmation · 2026-11-23
+
+**Request** — Continue step 7: discard changes with confirmation.
+
+**Changed** — New `Sources/EditorCore/GitDiscard.swift`: `restore(_:)` builds `git restore --worktree --` for tracked unstaged files (both paths for a worktree rename, skipping conflicts and untracked), `untracked(_:)` lists files to trash, `hunkArguments` reverses one hunk with `git apply -R -`, and `prompt(for:)`/`hunkPrompt(file:)` give the alert text. `Sources/Pre/GitWorkspace.swift` adds `discard(_:)`, `discardHunk(_:file:)` and a warning sheet with a destructive confirm button. Cancel is the Return default so Return never destroys work. UI: an `arrow.uturn.backward.circle` button and a Discard Changes… menu item on Unstaged/Untracked rows, Discard All… in those headers, and Discard Hunk… beside Stage Hunk in unstaged diffs, including the file card's Unstaged segment. Untracked files go through `FileManager.trashItem`; failures show in the Changes error row.
+
+**Verification** — `scripts/test.sh`: 193 tests passed, including three new ones in `GitIndexCommandTests` (an MM file keeps its staged half and the untracked file is left alone, a single hunk is discarded, prompt text). In `build/Pre.app` with `/tmp/pre-discard` (`mm.txt` MM, `new.txt` untracked), the row's discard button showed “Discard changes to “mm.txt”?” / “Unstaged edits will be lost. Staged changes are kept.”. Cancel left `MM` with both diffs. Discard left `M ` with the file at its staged content, and the view refreshed. Untracked new.txt showed “Move to Trash” and left the status (listing `~/.Trash` isn't permitted from the terminal). Discard Hunk… in the Unstaged segment restored the file to its staged content. Quit Pre and verified exit.
+
+**Needs human check** — That Return in the discard sheet cancels (set in code, not exercised). Whether the uturn icon beside the stage button reads clearly. That an open, unmodified editor on a discarded file reloads through disk sync.
+
+**Note** — Discard never touches the index; Staged rows have no discard. Conflicted files are excluded.
+
+**Next** — Commit from the Changes view; see Current state.
 
 ## Sidebar · Neutral icons · 2026-11-23
 
@@ -219,56 +233,3 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Needs human check** — Whether the restored click movement feels subtle enough at normal speed.
 
 **Next** — Resume step 7 hunk staging as described in Current state.
-
-## Step 2 follow-up · Record the zoom-in design rule · 2026-11-23
-
-**Request / changes** — Committed the verified sidebar-to-pane zoom (`f180aaa`), then documented a preference, not a requirement, for Core Animation on UI zoom-ins in `DESIGN.md` §Interaction. The design note is separate from the implementation commit.
-
-**Verification** — `git commit` reported eight files committed on `main`. The subsequent change is documentation only; no new runtime checks were needed.
-
-**Next** — Resume step 7 hunk staging as described in Current state.
-
-## Step 2 follow-up · Zoom from sidebar to main view · 2026-11-23
-
-**Request / changes** — Use Core Animation for the direct sidebar-to-view zoom. `SwipeController` captures the mounted row on sidebar open or selection; `MainAreaTree` supplies the final split rectangle to the shared opener in `PopupLayer.swift`. The docked pane takes over on settle or input. Existing panes are focused without replay; Reduce Motion skips the zoom.
-
-**Verification** — `scripts/build-app.sh` built and signed `build/Pre.app`. With `-PreSidebarFixture minimal -PreSwipeDebug YES -PreAnimationScale 5`, `swift scripts/pointer.swift click 62 90` opened Changes; the CA log recorded `(16,84,197.5,20)` → `(239.5,46,850.5,664)`. Right-click Home (`62 62`) → Open to the Right produced a distinct CA target `(669.75,46,420.25,664)`; System Events read both Changes and Home after handoff.
-
-**Needs human check** — Normal-speed motion and perceived continuity when opening a file into a pane.
-
-**Next** — Resume step 7 hunk staging as described in Current state.
-
-## Step 2 follow-up · Confirm hiding a persistent entry by swipe · 2026-11-23
-
-**Human request** — Swiping left on a persistent entry should confirm like an unsaved file does, with a button named Hide.
-
-**Changes** — `SidebarSwipeActions` (`Sources/EditorCore/SidebarClose.swift`) decides what a committed left swipe reveals: `.saveOrDiscard` for unsaved files, `.confirm("Hide")` for persistent entries, `.confirm("Remove")` for reference folders, nil (close at once) otherwise. `SwipeController` replaces `needsCloseConfirmation` with `swipeActions`, sizes the reveal per kind (`SwipeActionMetrics.revealWidth(_:)`), remembers `revealedActions`, and adds `performConfirmRevealedClose` (same close path and ⌘Z undo as before). `SidebarEntryRow` renders one 50 pt `Hide` (64 pt `Remove`) button. Follow-up: all swipe buttons (Save, Discard, Hide) restyled as neutral gray 6 pt rounded rectangles with primary text, like Calendar's Decline / Maybe / Accept; capture `build/screenshots/hide-calendar.png` confirmed the Hide look. Recent files still close immediately.
-
-**Verification** — `scripts/test.sh`: 188 tests passed (new `leftSwipeAsksBeforeHidingPersistentEntriesAndDiscardingEdits`). In `build/Pre.app -PreSidebarFixture minimal`: `swift scripts/swipe.swift 62 90 -120 0 12` on Changes → cropped capture shows the row latched with a red Hide button; AX press on the `Hide` button → Changes row gone, Edit menu reads "Undo Hide Changes"; ⌘Z → Changes back; swipe again then `swipe.swift 62 90 80 0 8` (right) → Hide button gone, row stays. Untested in app: the Remove label on a reference folder, and Save/Discard on a dirty file after the refactor (same code path, now keyed on `.saveOrDiscard`).
-
-**Needs human check** — Trackpad feel of the Hide reveal.
-
-**Next** — Unchanged: Step 7 hunk staging (see Current state).
-
-## Step 7a · Stage and unstage files in Changes · 2026-11-23
-
-**Request** — "take over the current implementation of next step": finish and verify the in-progress staging work from the previous session.
-
-**Changed**
-- `Sources/EditorCore/GitIndexCommand.swift`: arguments for staging (`add --all --`) and unstaging (`restore --staged --`, or `rm --cached -r` before the first commit), including both paths of a rename. Tests in `Tests/EditorCoreTests/GitIndexCommandTests.swift` run real Git on temp repos (partial staging, rename, deletion, untracked, dash and space paths, no HEAD).
-- `Sources/Pre/GitWorkspace.swift`: `runGitAction` (takes the index lock, no `GIT_OPTIONAL_LOCKS`, refreshes status through `runProcess`), `stage`/`unstage`, `GitWorkspace.changes(in:)`. In `GitContent`, each row has a ⊕/⊖ button and a context-menu item. Each group header has Stage All / Unstage All / Mark All Resolved (Conflicts stage via `git add`). A failed action shows Git's stderr in red with Dismiss (`WorkspaceWindowModel.gitActionError` in `WorkspaceWindow.swift`).
-
-**Verification**
-- `swift build` clean. `scripts/test.sh`: 187 tests in 21 suites passed.
-- `build/Pre.app` with `/tmp/pre stage` (`-dual.txt` `MM`, untracked `--` and `untracked.txt`), clicks via `scripts/pointer.swift`, checked with `git status --porcelain`: ⊖ on staged `-dual.txt` → ` M` (worktree `a b c` intact) and the Staged section disappeared. Untracked Stage All → `A  --`, `A  untracked.txt`. ⊖ on `--` → `?? --`. ⊕ on `-dual.txt` → `M `. With a stale `.git/index.lock`, ⊕ showed "fatal: Unable to create '…/index.lock': File exists. Another git process…" inline, the list stayed usable, and Dismiss cleared it. An open Staged diff for `-dual.txt` went from the `+b +c` hunk to "No differences." after unstaging.
-
-**Needs human check**
-- How the row buttons and header buttons look (placement, light mode), and whether clicks near them feel right in the List.
-
-**Note**
-- SwiftUI List rows in Changes don't expose button labels to System Events `entire contents`. Drive them by position (the buttons sit at the row's right edge, about x = window width − 34).
-- The Staged diff refresh was checked with an unstage from the shell because Changes was behind the diff view. In-app actions take the same `refreshGit` → `gitRevision` path.
-- Hunk staging is not done yet.
-- Not committed.
-
-**Next** — Hunk staging, as in Current state.

@@ -129,6 +129,49 @@ extension WorkspaceWindowModel {
         Task { await runGitAction(GitIndexCommand.unstage(changes, hasHead: git.status.oid != "(initial)")) }
     }
 
+    /// Asks before throwing away worktree edits: tracked files go back to their staged
+    /// content and untracked files move to the Trash.
+    func discard(_ changes: [GitChange]) {
+        guard let root = git?.root, let prompt = GitDiscard.prompt(for: changes) else { return }
+        confirmDiscard(prompt) { [weak self] in
+            guard let self else { return }
+            Task {
+                if let args = GitDiscard.restore(changes) { await self.runGitAction(args) }
+                var failures: [String] = []
+                for path in GitDiscard.untracked(changes) {
+                    do { try FileManager.default.trashItem(at: root.appending(path: path), resultingItemURL: nil) }
+                    catch { failures.append(error.localizedDescription) }
+                }
+                if !failures.isEmpty { self.gitActionError = failures.joined(separator: "\n") }
+                self.refreshGit()
+            }
+        }
+    }
+
+    /// Asks, then reverses one unstaged hunk in the file on disk.
+    func discardHunk(_ patch: Data, file: String) {
+        confirmDiscard(GitDiscard.hunkPrompt(file: file)) { [weak self] in
+            Task { await self?.runGitAction(GitDiscard.hunkArguments, stdin: patch) }
+        }
+    }
+
+    private func confirmDiscard(_ prompt: GitDiscard.Prompt, confirmed: @escaping @MainActor () -> Void) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = prompt.message
+        alert.informativeText = prompt.information
+        let discard = alert.addButton(withTitle: prompt.confirmTitle)
+        discard.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        // Return should not destroy work; make Cancel the default button.
+        discard.keyEquivalent = ""
+        alert.buttons[1].keyEquivalent = "\r"
+        let handle: (NSApplication.ModalResponse) -> Void = { response in
+            if response == .alertFirstButtonReturn { MainActor.assumeIsolated { confirmed() } }
+        }
+        if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
+    }
+
     func refreshGit() {
         gitRefresh?.cancel()
         guard let mainFolder else { return }
@@ -298,11 +341,22 @@ struct GitContent: View {
                                             .buttonStyle(.borderless)
                                             .help(action.title)
                                             .accessibilityLabel("\(action.title) \(diff.title)")
+                                            if GitIndexAction.discardable(group) {
+                                                Button { model.discard([change]) } label: {
+                                                    Image(systemName: "arrow.uturn.backward.circle")
+                                                }
+                                                .buttonStyle(.borderless)
+                                                .help("Discard Changes…")
+                                                .accessibilityLabel("Discard Changes to \(diff.title)")
+                                            }
                                         }
                                     }
                                         .contextMenu {
                                             if let change {
                                                 Button(action.title) { action.run(on: [change], model: model) }
+                                                if GitIndexAction.discardable(group) {
+                                                    Button("Discard Changes…") { model.discard([change]) }
+                                                }
                                                 Divider()
                                             }
                                             Button("Open as Popup") {
@@ -314,6 +368,11 @@ struct GitContent: View {
                                 HStack {
                                     Text(group)
                                     Spacer()
+                                    if GitIndexAction.discardable(group) {
+                                        Button("Discard All…") { model.discard(repo.changes(in: group)) }
+                                            .buttonStyle(.borderless)
+                                            .font(.caption)
+                                    }
                                     Button(action.allTitle) { action.run(on: repo.changes(in: group), model: model) }
                                         .buttonStyle(.borderless)
                                         .font(.caption)
@@ -329,11 +388,16 @@ struct GitContent: View {
                             LazyVStack(alignment: .leading, spacing: 8) {
                                 Text(GitColors.patch(String(decoding: hunks.header, as: UTF8.self)))
                                 ForEach(hunks.hunks.indices, id: \.self) { index in
-                                    Button(entry.detail == "Staged" ? "Unstage Hunk" : "Stage Hunk") {
-                                        let reverse = entry.detail == "Staged" ? ["-R"] : []
-                                        Task {
-                                            await model.runGitAction(["apply", "--cached", "--whitespace=nowarn"] + reverse + ["-"],
-                                                                     stdin: hunks.patch(for: index))
+                                    HStack {
+                                        Button(entry.detail == "Staged" ? "Unstage Hunk" : "Stage Hunk") {
+                                            let reverse = entry.detail == "Staged" ? ["-R"] : []
+                                            Task {
+                                                await model.runGitAction(["apply", "--cached", "--whitespace=nowarn"] + reverse + ["-"],
+                                                                         stdin: hunks.patch(for: index))
+                                            }
+                                        }
+                                        if entry.detail == "Unstaged" {
+                                            Button("Discard Hunk…") { model.discardHunk(hunks.patch(for: index), file: entry.title) }
                                         }
                                     }
                                     Text(GitColors.patch(String(decoding: hunks.hunks[index], as: UTF8.self), insideFile: true))
@@ -388,6 +452,9 @@ private enum GitIndexAction {
         case .markResolved: "Mark All Resolved"
         }
     }
+
+    /// Groups whose worktree edits can be thrown away.
+    static func discardable(_ group: String) -> Bool { group == "Unstaged" || group == "Untracked" }
 
     var symbol: String { self == .unstage ? "minus.circle" : "plus.circle" }
 
