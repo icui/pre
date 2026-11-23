@@ -75,7 +75,7 @@ final class SwipeController: ObservableObject {
         struct MotionSpec: Equatable {
             enum Kind: Equatable {
                 case none
-                case spring
+                case spring, layout
                 case release(rate: Double, from: Double, to: Double)
             }
             var id: Int = 0
@@ -119,7 +119,17 @@ final class SwipeController: ObservableObject {
     struct PaneOpening {
         let id = UUID()
         let entry: SmartEntry
-        let source: CGRect
+        let rowCenter: CGPoint
+
+        func startFrame(for pane: CGRect) -> CGRect {
+            let scaled = pane.insetBy(dx: pane.width * 0.04, dy: pane.height * 0.04)
+            let dx = rowCenter.x - pane.midX, dy = rowCenter.y - pane.midY
+            let distance = hypot(dx, dy)
+            guard distance > 0 else { return scaled }
+            // Follow the row's bearing, but keep the zoom local even across a wide window.
+            let travel = min(distance, 32, min(pane.width, pane.height) * 0.08)
+            return scaled.offsetBy(dx: dx / distance * travel, dy: dy / distance * travel)
+        }
     }
 
     /// Transient card presentations, observed only by `MainAreaTree`.
@@ -274,7 +284,7 @@ final class SwipeController: ObservableObject {
         guard model.layout.view(containing: entry.id) == nil, popup == nil,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               !mainAreaFrame.isEmpty, let frame = rowFrames[entry.id], !frame.isEmpty else { return }
-        popupState.paneOpening = PaneOpening(entry: entry, source: frame)
+        popupState.paneOpening = PaneOpening(entry: entry, rowCenter: CGPoint(x: frame.midX, y: frame.midY))
     }
 
     func finishPaneOpening(id: UUID) {
@@ -1130,6 +1140,7 @@ enum Motion {
     static var spring: Animation { .spring(duration: duration, bounce: 0) }
     /// Split layout changes: quicker and without bounce, so panes settle crisply.
     static var layout: Animation { .spring(duration: layoutDuration, bounce: 0) }
+    static let paneInsertionScale: CGFloat = 0.94
     static var layoutDuration: Double { 0.2 * scale }
 
     /// Settling after a swipe lets go: shorter, and starting at the fingers' speed so a quick
@@ -1180,8 +1191,8 @@ enum Motion {
         switch kind {
         case .none:
             return nil
-        case .spring:
-            let d = duration
+        case .spring, .layout:
+            let d = kind == .layout ? layoutDuration : duration
             let omega = 2 * .pi / d
             return SpringParameters(duration: d, mass: 1, stiffness: omega * omega,
                                     damping: 2 * omega, initialVelocity: 0)

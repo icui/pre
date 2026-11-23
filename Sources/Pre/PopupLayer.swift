@@ -166,7 +166,7 @@ struct EntryCard: View {
 struct PopupOpenPresentation: Equatable {
     var isPane = false
     var popupID: UUID
-    /// Starting sidebar row frame in window coordinates (top-left origin).
+    /// Starting frame in window coordinates: the sidebar row for popups, an inset pane for views.
     var sourceFrame: CGRect
     /// Resting target frame in window coordinates (top-left origin).
     var restingFrame: CGRect

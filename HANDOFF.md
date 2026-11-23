@@ -7,7 +7,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - **Last verified step** — Step 7a, file-level staging and unstaging in Changes (row ⊕/⊖ buttons, row context menu, Stage All / Unstage All / Mark All Resolved per group, Git's message shown inline on failure). Step 6 (read-only Git) before it (187 tests).
 - **Next** — Continue PLAN.md step 7 with the source-control skill: hunk staging and unstaging (build a patch, `git apply --cached`, `-R` to unstage) from the Staged/Unstaged diff views, starting with a file modified in both index and worktree. It works when staging one of two hunks leaves `MM` with each diff showing one hunk. Then discard with confirmation, commit, branches, fetch/pull/push against a scratch repo and a local bare remote.
 - **Swipe-to-hide** — A committed left swipe on a persistent entry now latches a Hide button (Remove for a reference folder) instead of hiding at once, like Save/Discard on unsaved files (`SidebarSwipeActions` in `EditorCore`). Step 7 remains Next.
-- **Sidebar opening** — `CoreAnimationCardOpener` now zooms visible rows into either popups or their actual destination panes. Popup-to-pane expansion remains SwiftUI. Direct and split pane destinations verified; check normal-speed feel.
+- **Sidebar opening** — Committed in `f180aaa`; DESIGN.md §Interaction now recommends Core Animation for UI zoom-ins. `CoreAnimationCardOpener` opens panes with a subtle 92% → 100% zoom and up to 32 pt of slide along the clicked row’s direction on the layout spring; popups still grow from the row. Click geometry and handoff verified; normal-speed feel needs human judgment.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill. Quit Pre at the end of every agent task.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
 - **Toolchain** — macOS 27.2.1, Command Line Tools only, Swift 6.4.2, macOS SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here; see the native-editor skill. AFM3 findings live in the interface-intelligence skill.
@@ -27,6 +27,44 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 2 follow-up · Slide from the clicked entry’s direction · 2026-11-23
+
+**Request / changes** — Make the slide more obvious and directional. `SwipeController.PaneOpening` captures the visible row center before placement. `MainAreaTree` starts its CA pane opening toward that point by up to 32 pt (capped at 8% of the shorter pane dimension), preserving the 92% zoom and layout spring.
+
+**Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture overflow -PreSwipeDebug YES`; `swift scripts/pointer.swift click 62 90` then `swift scripts/pointer.swift click 62 575`. CA frames showed center displacements of (28.4 right, 14.7 down) and (29.9 right, 11.4 up), respectively, each 32 pt in total.
+
+**Needs human check** — Whether the stronger directional cue feels right at normal speed.
+
+**Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Add a short slide to the click zoom · 2026-11-23
+
+**Request / changes** — Layer a subtle zoom and slide onto the existing pane opening. `MainAreaTree.swift` starts the click animation at 92% instead of 94%, offset toward the leading edge by at most 8 pt (less in narrow splits). Same fade, CA layout spring and Reduce Motion behavior; no change to popup gestures.
+
+**Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture minimal -PreSwipeDebug YES`; `swift scripts/pointer.swift click 62 90`. Logged start `(265.52,72.56,782.46,610.88)` and end `(239.5,46,850.5,664)`: center moved 8 pt right, 0 vertically. System Events read Changes after handoff.
+
+**Needs human check** — Normal-speed feel of the combined zoom and slide.
+
+**Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Soften sidebar click-to-pane motion · 2026-11-23
+
+**Request / changes** — Keep Core Animation for opening panes but restore the earlier subtle movement. `MainAreaTree.swift` uses a centered starting rectangle at the original 94% insertion scale. `SwipeController.swift` supplies the bounce-free layout spring (0.2 s parameter), not the popup spring. Popup gesture geometry and Reduce Motion handling are unchanged.
+
+**Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture minimal -PreSwipeDebug YES`; `swift scripts/pointer.swift click 62 90`. The CA log showed 799.47 × 624.16 → 850.5 × 664 with no center displacement, and System Events reported Changes after handoff.
+
+**Needs human check** — Whether the restored click movement feels subtle enough at normal speed.
+
+**Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Record the zoom-in design rule · 2026-11-23
+
+**Request / changes** — Committed the verified sidebar-to-pane zoom (`f180aaa`), then documented a preference, not a requirement, for Core Animation on UI zoom-ins in `DESIGN.md` §Interaction. The design note is separate from the implementation commit.
+
+**Verification** — `git commit` reported eight files committed on `main`. The subsequent change is documentation only; no new runtime checks were needed.
+
+**Next** — Resume step 7 hunk staging as described in Current state.
 
 ## Step 2 follow-up · Zoom from sidebar to main view · 2026-11-23
 

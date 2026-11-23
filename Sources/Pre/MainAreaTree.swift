@@ -17,6 +17,7 @@ struct MainAreaTree: View {
     @ObservedObject var popupState: SwipeController.PopupState
     @ObservedObject var layoutState: SwipeController.LayoutState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     @StateObject private var sizes = DividerSizes()
 
     /// Avoid `CGRect.null` (`inf, inf`) before `mainAreaFrame` is measured or in tiny windows.
@@ -95,7 +96,7 @@ struct MainAreaTree: View {
                 }
                     .opacity((draggingThisPopup || openingWithCA || openingPane) ? 0 : (reduceMotion ? min(floating?.fraction ?? 1, 1) : 1))
                     .allowsHitTesting(floating?.isPresented ?? allowBackgroundHits)
-                    .transition(floating != nil || openingPane ? .identity : (reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity)))
+                    .transition(floating != nil || openingPane ? .identity : (reduceMotion ? .opacity : .scale(scale: Motion.paneInsertionScale).combined(with: .opacity)))
                     // Keep the focused destination above its neighbors as the popup lands; drop a dragged popup behind views so every drop zone underneath is reachable.
                     .zIndex(draggingThisPopup ? -1 : (floating != nil ? 2 : (card.view == model.layout.focusedView ? 0.5 : 0)))
             }
@@ -127,10 +128,11 @@ struct MainAreaTree: View {
             }
             if let opening, let pane = panes.first(where: { $0.entryID == opening.entry.id }) {
                 let target = pane.frame
+                let start = opening.startFrame(for: target)
                 CoreAnimationCardOpener(entry: opening.entry, presentation: PopupOpenPresentation(
-                    isPane: true, popupID: opening.id, sourceFrame: opening.source, restingFrame: target,
+                    isPane: true, popupID: opening.id, sourceFrame: start, restingFrame: target,
                     visualFrame: target, fraction: 1, isTracking: false, isDismissing: false,
-                    motion: .init(id: 1, kind: .spring)
+                    motion: .init(id: 1, kind: .layout)
                 ), model: model, controller: controller)
                 .id(opening.id)
                 .frame(width: target.width, height: target.height)

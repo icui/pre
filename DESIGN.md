@@ -191,6 +191,7 @@ Rules:
 
 - Two-finger swipes on sidebar entries, title bars and the popup backdrop follow the rules in §2. Swipes inside a view body navigate back and forward. Motion follows the fingers and can be cancelled midway.
 - Gestures respect the system's settings and Reduce Motion.
+- Prefer Core Animation for transitions that zoom in on UI, such as a sidebar row growing into a pane. When practical, lay out the content at its final size and animate the layer transform so text and controls don’t reflow during the zoom.
 - Every gesture also has a mouse, keyboard and menu equivalent.
 - Shortcuts follow Mac and Xcode conventions.
 - Row actions appear on hover, in context menus and from keyboard focus, not as permanent buttons.
