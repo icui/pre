@@ -69,7 +69,7 @@ extension WorkspaceWindowModel {
                 while let hash = fields.next(), let subject = fields.next() {
                     let sha = String(decoding: hash, as: UTF8.self)
                     commits.append(.init(id: "git-commit/" + sha, kind: .commit,
-                                         title: String(decoding: subject, as: UTF8.self), detail: String(sha.prefix(8))))
+                                         title: subject.isEmpty ? "Untitled commit" : String(decoding: subject, as: UTF8.self)))
                 }
             }
             guard !Task.isCancelled else { return }

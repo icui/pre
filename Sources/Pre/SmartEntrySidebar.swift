@@ -492,7 +492,6 @@ struct SmartEntryRow: View {
     private var inlineDetail: String? {
         switch entry.kind {
         case .terminal: entry.detail.map { "· \($0)" }
-        case .commit: entry.detail
         default: nil
         }
     }

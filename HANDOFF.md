@@ -4,7 +4,7 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 6, read-only Git status, file and commit badges/entries, diff panes and popups. Signed app checked against scratch Git output and a non-repo. 182 tests passed.
+- **Last verified step** — Step 6, read-only Git status, file badges and subject-only commit entries, diff panes and popups. Signed app checked against scratch Git output and a non-repo. 182 tests passed.
 - **Next** — Begin PLAN.md step 7 with the source-control skill. Add staging and unstaging to Changes, starting with a file modified in both index and worktree. Verify the two diffs and badges refresh after each operation, then continue the remaining step 7 actions against a scratch repo and local bare remote.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
@@ -353,3 +353,13 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Note** — Refresh on open, window activation, disk events and tracked command completion. Git reads bypass the command-completion refresh to avoid recursion and suppress optional locks. Rendered patch previews stop at 512 KB; the process runner still buffers full output. Large-repo resource usage has not been measured. Step 5b formats and fallback remain documented in docs/syntax.md.
 
 **Next** — Begin step 7 with staging and unstaging from Changes and verify both sides of a partially staged file after each operation.
+
+## Step 6 follow-up · Commit sidebar labels
+
+**Request** — Remove Git hashes from the sidebar.
+
+**Changed** — GitWorkspace and SidebarFixtures supply subject-only commit rows, and SmartEntrySidebar drops the inline commit detail.
+
+**Verified** — Ran `scripts/build-app.sh`, opened the scratch repo in the signed bundle, and inspected the sidebar through Accessibility. The row read “Initial fixture”. Clicking it opened the matching commit and patch.
+
+**Next** — Begin PLAN.md step 7 with staging and unstaging in Changes.
