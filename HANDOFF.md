@@ -7,7 +7,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - **Last verified step** — Step 7a, file-level staging and unstaging in Changes (row ⊕/⊖ buttons, row context menu, Stage All / Unstage All / Mark All Resolved per group, Git's message shown inline on failure). Step 6 (read-only Git) before it (187 tests).
 - **Next** — Continue PLAN.md step 7 with the source-control skill: hunk staging and unstaging (build a patch, `git apply --cached`, `-R` to unstage) from the Staged/Unstaged diff views, starting with a file modified in both index and worktree. It works when staging one of two hunks leaves `MM` with each diff showing one hunk. Then discard with confirmation, commit, branches, fetch/pull/push against a scratch repo and a local bare remote.
 - **Swipe-to-hide** — A committed left swipe on a persistent entry now latches a Hide button (Remove for a reference folder) instead of hiding at once, like Save/Discard on unsaved files (`SidebarSwipeActions` in `EditorCore`). Step 7 remains Next.
-- **Sidebar opening** — Committed in `f180aaa`; DESIGN.md §Interaction now recommends Core Animation for UI zoom-ins. `CoreAnimationCardOpener` opens panes with a subtle 92% → 100% zoom and up to 32 pt of slide along the clicked row’s direction on the layout spring; popups still grow from the row. Click geometry and handoff verified; normal-speed feel needs human judgment.
+- **Sidebar opening** — Directional zoom committed in `1343f3e`; the stationary replacement fade was reverted. DESIGN.md §Interaction now recommends Core Animation for UI zoom-ins. `CoreAnimationCardOpener` opens panes with a subtle 92% → 100% zoom and up to 32 pt of slide along the clicked row’s direction on a quicker 0.14 s pane-opening spring; popups still grow from the row. Click geometry and handoff verified; normal-speed feel needs human judgment.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill. Quit Pre at the end of every agent task.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
 - **Toolchain** — macOS 27.2.1, Command Line Tools only, Swift 6.4.2, macOS SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here; see the native-editor skill. AFM3 findings live in the interface-intelligence skill.
@@ -27,6 +27,26 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 2 follow-up · Revert the replacement fade and shorten pane opening · 2026-11-23
+
+**Request / changes** — Restored the transition from `1343f3e` in `MainAreaTree.swift`. Direct sidebar opens now use `Motion.paneOpenDuration` (0.14 s rather than 0.20 s) for the CA zoom/slide and its accompanying layout change. Popup, swipe and unrelated layout timings are unchanged.
+
+**Verification** — `scripts/build-app.sh` succeeded. In `open -n build/Pre.app --args -PreSidebarFixture minimal`, `swift scripts/pointer.swift click 62 90` then `swift scripts/pointer.swift click 62 62` replaced the pane; System Events reported Changes then pre.
+
+**Needs human check** — Normal-speed feel of the shorter spring.
+
+**Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Fade the replaced view in place · 2026-11-23
+
+**Request / changes** — Committed the previous sidebar zoom and design notes (`1343f3e`), then separated insertion and removal transitions for docked cards in `MainAreaTree.swift`. SwiftUI retains the outgoing card for an opacity-only ease-out over `Motion.layoutDuration`. Incoming CA motion and popup transitions are unchanged; no duplicate editor or delayed model mutation.
+
+**Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture minimal -PreAnimationScale 16 -PreSwipeDebug YES`; `swift scripts/pointer.swift click 62 90` (Changes), then `swift scripts/pointer.swift click 62 62` (Home). Crops (`screencapture -x -R 423,241,155,43`) before/during replacement retained the old header's 706 sampled edges at zero offset as mean contrast fell 0.529 → 0.494 → 0.068. System Events read Home after handoff. Quit Pre and verified exit.
+
+**Needs human check** — Normal-speed balance between the stationary fade and entering zoom.
+
+**Next** — Resume step 7 hunk staging as described in Current state.
 
 ## Step 2 follow-up · Slide from the clicked entry’s direction · 2026-11-23
 
@@ -287,69 +307,3 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Needs human check** — None.
 
 **Next** — Begin PLAN.md step 5 (Process runner) as in Current state.
-
-## Step 4c · Extensible highlighting foundation (token kinds, JSON format, registry) · 2026-11-22
-
-**Request** — Implement items 1–3 of the highlighting/theming extensibility refinement (finer `SyntaxKind`s with fallback, JSON `LanguageDefinition` used by built-ins with `extends` and readable errors, and `SyntaxRegistry` replacing static constants) and add a `PLAN.md` step for loading user languages and themes (4–6) after step 5.
-
-**Changed**
-- `Sources/EditorCore/SyntaxKind.swift`: 24 dotted token kinds (`comment`, `string`, `number`, `keyword`, `constant`, `type`, `builtin`, `attribute`, `macro`, `variable`, `symbol`, `key`, `section`, `markup.tag`, `markup.attribute`, `markup.entity`, `markup.heading`, `markup.code`, `markup.link`, `markup.marker`, `diff.header`, `diff.range`, `diff.inserted`, `diff.deleted`) with `fallback`, `root` and `resolve(in:)`. All 24 map cleanly to the 8 root kinds so existing colors are unchanged.
-- `Sources/EditorCore/LanguageDefinition.swift`: Codable JSON format (`id`, `name`, `extends`, `extensions`, `fileNames`, `aliases`, `interpreters`, `lineComments`, `blockComments`, `strings`, `words`, `prefixes`, `wordCharacters`, `wordStartCharacters`, `options`) with `merged(onto:inheritMatching:)` (reassigned words override their prior kind) and `compile()` returning `LanguageDefinition.Problem` instead of crashing (validating empty patterns, unknown kinds, prefix ASCII/length, escape length and the `< 256` rule limit).
-- `Sources/EditorCore/SyntaxLanguage.swift`: `SyntaxLanguage` wraps its resolved `LanguageDefinition`; `SyntaxRegistry` (`SyntaxRegistry.builtIn` plus `init(adding:)`) replaces static lookup tables, resolves `extends` in dependency order (reporting cycles and failed bases cleanly), gives user languages precedence in detection, normalizes leading dots on extensions and case-folded IDs in `named(_:)`, and exposes skipped-definition `problems`.
-- `Sources/EditorCore/SyntaxScanner.swift`, `SyntaxHighlighter.swift`, `SyntaxCatalog.swift`: scanners emit all 24 specific kinds; `SyntaxHighlighter` holds its `SyntaxRegistry` and feeds it into `Markup` (`<script>`/`<style>`) and `Markdown` fences (`ScanState.embed` widened to `UInt16` with bounds checks); fixed `classify` returning `(SyntaxKind, Int)?` so `words` of kind `.macro` never advance past word end; added non-ASCII comment/string starter support; converted all 49 built-ins in `SyntaxCatalog` to `LanguageDefinition` values (fixing `on` staying `.keyword` in SQL/C#/Dart/GraphQL and removing `module`/`require` overlap in TypeScript).
-- `Sources/Pre/FileBuffer.swift`: `FileBuffer` holds `syntaxRegistry` (default `.builtIn`), passes it to `SyntaxLayoutManager` / `SyntaxHighlighter(language:registry:)`, and colors via `SyntaxKind.root` so appearance is unchanged.
-- `Tests/EditorCoreTests/SyntaxLanguageTests.swift`: updated assertions for specific kinds and added tests for `SyntaxKind` fallback/Codable/resolution, all 49 built-ins surviving JSON round-trip with identical tokens and zero duplicate-word collisions, `extends` (including the proposal's JSON example and out-of-order chained `extends`), user overrides feeding HTML `<script>` and Markdown fences, and all 12 invalid-definition error cases.
-- `PLAN.md` and `.agents/skills/native-editor/references/text-saving-disk.md`: added step `5b. Custom languages and themes` right after step 5, updated step 4 Done summary, and updated highlighting notes.
-
-**Verification**
-- `swift build`: succeeded cleanly with zero warnings in `EditorCore` and `FileBuffer.swift`.
-- `scripts/test.sh`: 155 tests in 17 suites passed in 0.51 s (2 MB Swift scan in 0.27 s debug).
-- `scripts/build-app.sh`: built and signed `build/Pre.app` (`Pre Local Signing`). Opened `/tmp/PreExtDemo/sample.md` (Markdown heading, inline code, link, and embedded Swift fence with `@MainActor`, `let`, `String?`, `nil`, `// note`, `42`): cropped capture confirmed purple (`# Heading`, `let`, `nil`), red (`` `code` ``), teal (`(https://example.com)`, `String`), orange (```` ```swift ````, `@MainActor`), gray (`// note`) and blue (`42`).
-
-**Needs human check** — None beyond the carried-forward color judgment check.
-
-**Note** — Not committed (commit only when asked). Step `5b` was added rather than renumbering steps 6–17 so existing cross-references in `PLAN.md`, `DESIGN.md` and skills remain intact.
-
-**Next** — Begin PLAN.md step 5 (Process runner) as in Current state.
-
-## Step 5 · Process runner (login-shell environment, Settings PATH override, posix_spawn runner) · 2026-11-22
-
-**Request** — Adopt the two VS Code / Zed login-shell safeguards (sentinel markers around `env -0` and `/dev/null` stdin) and proceed with PLAN.md step 5.
-
-**Changed**
-- `Sources/EditorCore/ProcessRunner.swift`: `ProcessRunID`, `ProcessStream`, `ProcessOutcome` (`exited`, `signaled`, `cancelled`, `failedToLaunch`), `ProcessRunState`, `ProcessRequest`, `ProcessEvent`, `ProcessOutput`, `LineStreamDecoder` (handles split multi-byte UTF-8, CRLF, partial final lines, invalid UTF-8 with U+FFFD), `ProcessRun`, `ProcessRunner`, and `WorkspaceProcessTracker`. Launches executables directly via `posix_spawn` with `POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT`, `posix_spawnattr_setpgroup(&attr, 0)`, and `posix_spawn_file_actions_addchdir` (macOS 26 replacement for `_np`), connecting stdin to `/dev/null` unless input is supplied (using `F_SETNOSIGPIPE` on stdin pipes). Streams stdout/stderr on a serial queue with non-blocking `DispatchSource.makeReadSource` and delivers ordered lines to `@MainActor` via `DispatchQueue.main.async` before `.finished`. Cancellation sends `SIGTERM` to `-pgid` and escalates to `SIGKILL` after `terminationGracePeriod`, keeping the grace timer armed if `kill(-pgid, 0)` still reports surviving children after the parent is reaped. `WorkspaceProcessTracker` tracks per-window runs and ignores late exits from superseded runs in a slot.
-- `Sources/EditorCore/ShellEnvironment.swift`: `ShellEnvironment.capture` strips transient `PWD`, `OLDPWD`, `SHLVL` and `_` (and `ProcessRunner.validateAndSpawn` sets `PWD` to `workingDirectory` unless overridden in `environmentAdditions`), runs `<shell> -l -i -c` with `/dev/null` stdin and unique start/end sentinel markers around `/usr/bin/env -0` (5 s timeout), stripping startup banners/MOTDs and falling back to inherited env + common bin directories (`~/.local/bin`, `/opt/homebrew/bin`, `/opt/homebrew/sbin`, `/usr/local/bin`, system dirs) on timeout or failure. `applyingPathOverride` expands `~`, prepends entries ahead of captured `PATH` (or expands `$PATH`/`${PATH}` in place) and deduplicates. `ToolResolver` resolves `git`, `gh`, `claude` and `codex` and probes `--version` concurrently.
-- `Sources/Pre/AppEnvironmentStore.swift`, `Sources/Pre/SettingsView.swift`, `Sources/Pre/PreApp.swift`, `Sources/Pre/UnsavedChangesUI.swift`, `Sources/Pre/WorkspaceWindow.swift`: captures login-shell environment once on launch (`PreAppDelegate.applicationDidFinishLaunching`), exposes a native SwiftUI `Settings` scene (`⌘,`) with capture status, editable `PATH Override` (`PrePathOverride` in `UserDefaults`), effective `PATH`, and live `git`/`gh`/`claude`/`codex` version & path rows; wires per-window `WorkspaceWindowModel.processes` (`startProcess` defaulting to `mainFolder`, cancelled on window close and app termination).
-- `.agents/skills/process-runner/SKILL.md`: folded in sentinel markers, `/dev/null` stdin, `posix_spawn_file_actions_addchdir`, `POSIX_SPAWN_CLOEXEC_DEFAULT`, serial-queue reaping/cancellation, and `DispatchQueue.main.async` FIFO ordering.
-- Review hardening: `ProcessRunController` retains itself (`selfRetain`) until `finishLocked` completes so discarded `ProcessRun` handles still deliver callbacks and reap children; `ShellEnvironment.resolveExecutable` resolves relative executables and relative `PATH` entries against `request.workingDirectory` (validated before resolution); `cancel()` resets `groupConfirmedDead = false` when signalling a live group after leader exit so pipe EOF cannot disarm `SIGKILL`; `PreAppDelegate.applicationShouldTerminate` returns `.terminateLater` and waits up to 5 s via an unstructured deadline-raced `ProcessRunner.cancelAndWait` (using `BoundedWaitGate` so a stuck `run.wait()` cannot block past the deadline; on timeout it resets `isCancellingForQuit` and presents a **Keep Waiting** / **Quit Anyway** warning alert) across `WorkspaceRegistry.shared.allActiveRuns` (which combines open windows, `drainingRuns` handed off by recently closed windows via `drainActiveRuns()`, and `ProcessRunner.shared.activeRuns` covering login-shell capture and CLI version probes, after `AppEnvironmentStore.shared.cancelPendingProbes()`); `WorkspaceWindowModel.startProcess` uses `ProcessRunner.start(_:environmentProvider:onEvent:)` and `runProcess` uses `ProcessRunner.startBuffered` registered in `processes` for its full lifetime so both await `AppEnvironmentStore.shared.environment()` and stay visible to window close and app quit.
-- `Tests/EditorCoreTests/ProcessRunnerTests.swift` and `Tests/EditorCoreTests/ShellEnvironmentTests.swift`: 22 new tests covering `LineStreamDecoder`, spaced directories, stdout/stderr streaming, partial tails, invalid UTF-8, verbatim arguments, closed/explicit stdin, non-zero exit, missing executable, discarded handles, relative executables and `PATH`, cancelling a parent + `SIGTERM`-ignoring child (including early leader exit with pipe-closing child), `WorkspaceProcessTracker` late-exit protection and `cancelAllAndWait`, deferred `environmentProvider`, noisy login-shell capture, timeout fallback, `PATH` override lookup order, executable resolution, and `ToolResolver`.
-
-**Verification**
-- `swift build` and `scripts/build-app.sh`: succeeded cleanly (zero warnings in new files), signed `build/Pre.app` with `Pre Local Signing`.
-- `scripts/test.sh`: 177 tests in 19 suites passed in 0.82 s, covering discarded `ProcessRun` handles, relative executables (`./sh` in `/bin`, `./scripts/test.sh`) and relative `PATH` entries, cancelling a parent + `SIGTERM`-trapping child in a spaced folder, cancelling after early leader exit when a descendant closes pipes on `SIGTERM`, `WorkspaceProcessTracker.cancelAllAndWait`, deferred async `environmentProvider` + pre-launch cancellation, noisy login-shell capture, and timeout fallback.
-- Finder launch check: opened `build/Pre.app` via `tell application "Finder" to open POSIX file ...`, verified inherited `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (`ps eww`), pressed `⌘,` to open `Pre Settings`, and confirmed via System Events + cropped capture (`build/screenshots/settings-final.png`) that login-shell capture succeeded (`Captured from /bin/zsh`) and resolved all four CLIs with zero filesystem permission prompts:
-  - `git`: `git version 2.54.0 (Apple Git-157)` at `/usr/bin/git`
-  - `gh`: `gh version 2.103.3 (2026-10-26)` at `/opt/homebrew/bin/gh`
-  - `claude`: `2.1.329 (Claude Code)` at `/Users/ccui/.local/bin/claude`
-  - `codex`: `codex-cli 0.171.0` at `/Users/ccui/.local/bin/codex`
-- Live deferred-quit check in `build/Pre.app`: launched with `open -n --env SHELL=/tmp/pre-slow-shell.sh build/Pre.app` (a fixture shell spawning a `SIGTERM`-ignoring child), verified `Pre`, shell and child were alive, sent `tell application "Pre" to quit`, and confirmed quit waited ~804 ms through the 500 ms `SIGTERM` → `SIGKILL` escalation and exited with all three processes dead.
-- Live `PATH Override` check in `Pre Settings`: pointed `PATH Override` at `/tmp/pre-override-bin` containing a fixture `codex` script and confirmed Settings updated `Effective PATH` and resolved `codex` to `codex-override 9.9.9` at `/tmp/pre-override-bin/codex`; cleared `PrePathOverride` and removed `/tmp/pre-override-bin` afterward.
-
-**Needs human check**
-- Check `Pre Settings` (`⌘,`) in light mode, and confirm double-clicking `Pre.app` from Finder shows no unexpected permission prompts.
-
-**Note**
-- **Lookup order**: Settings `PATH Override` entries (colon-separated, `~` expanded; prepended ahead of captured `PATH`, or substituting `$PATH`/`${PATH}` if present) → captured login-shell `PATH` (from `$SHELL` / `getpwuid` / `/bin/zsh` `-l -i -c`, or fallback `~/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin` + inherited `PATH` + `/usr/bin:/bin:/usr/sbin:/sbin`), deduplicated preserving first occurrence.
-- **Cancellation behavior**: `SIGTERM` to `-pgid`, escalating to `SIGKILL` to `-pgid` after `terminationGracePeriod` (default 2 s; 0.5 s for shell/tool probes), waiting until both parent is reaped and `kill(-pgid, 0)` returns `ESRCH` (with a 250 ms post-group-death pipe drain guard in case an escaped `setsid` grandchild holds stdout/stderr open).
-- **Permission prompts**: None observed when launching from Finder and probing `/bin/zsh`, `git`, `gh`, `claude` and `codex`.
-- Not committed (commit only when asked).
-
-**Next** — Begin PLAN.md step 5b (Custom languages and themes) as in Current state (or step 6 Read-only Git if preferred).
-
-## Step 5 review · 2026-11-22
-
-**Request** — Review last commit, `29d0bed`.
-
-**Verification** — `scripts/test.sh` passed all 167 tests. A standalone Swift probe compiled with ProcessRunner.swift and ShellEnvironment.swift discarded the handle from startRaw for /bin/sleep 0.1 and observed no completion callback within one second. Running ./sh with /bin as the request directory returned failedToLaunch. Inspection also found premature completion during cancellation after leader exit, asynchronous cancellation during app termination, and early workspace launches using the fallback environment.
-
-**Next** — When addressing the review, first add a regression test confirming that a discarded run handle still delivers completion.

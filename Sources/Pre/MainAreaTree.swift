@@ -132,7 +132,7 @@ struct MainAreaTree: View {
                 CoreAnimationCardOpener(entry: opening.entry, presentation: PopupOpenPresentation(
                     isPane: true, popupID: opening.id, sourceFrame: start, restingFrame: target,
                     visualFrame: target, fraction: 1, isTracking: false, isDismissing: false,
-                    motion: .init(id: 1, kind: .layout)
+                    motion: .init(id: 1, kind: .paneOpen)
                 ), model: model, controller: controller)
                 .id(opening.id)
                 .frame(width: target.width, height: target.height)
@@ -170,7 +170,7 @@ struct MainAreaTree: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .coordinateSpace(name: "splitArea")
-        .animation(reduceMotion ? nil : Motion.layout, value: model.layout.root)
+        .animation(reduceMotion ? nil : (opening == nil ? Motion.layout : Motion.paneOpen), value: model.layout.root)
         .onChange(of: Dictionary(panes.map { ($0.entryID, $0.frame) }, uniquingKeysWith: { first, _ in first }), initial: true) { _, frames in
 
             controller.paneFrames = frames

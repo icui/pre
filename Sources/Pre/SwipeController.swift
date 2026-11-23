@@ -75,7 +75,7 @@ final class SwipeController: ObservableObject {
         struct MotionSpec: Equatable {
             enum Kind: Equatable {
                 case none
-                case spring, layout
+                case spring, paneOpen
                 case release(rate: Double, from: Double, to: Double)
             }
             var id: Int = 0
@@ -1142,6 +1142,8 @@ enum Motion {
     static var layout: Animation { .spring(duration: layoutDuration, bounce: 0) }
     static let paneInsertionScale: CGFloat = 0.94
     static var layoutDuration: Double { 0.2 * scale }
+    static var paneOpenDuration: Double { 0.14 * scale }
+    static var paneOpen: Animation { .spring(duration: paneOpenDuration, bounce: 0) }
 
     /// Settling after a swipe lets go: shorter, and starting at the fingers' speed so a quick
     /// swipe carries straight through instead of slowing down and restarting.
@@ -1191,8 +1193,8 @@ enum Motion {
         switch kind {
         case .none:
             return nil
-        case .spring, .layout:
-            let d = kind == .layout ? layoutDuration : duration
+        case .spring, .paneOpen:
+            let d = kind == .paneOpen ? paneOpenDuration : duration
             let omega = 2 * .pi / d
             return SpringParameters(duration: d, mass: 1, stiffness: omega * omega,
                                     damping: 2 * omega, initialVelocity: 0)
