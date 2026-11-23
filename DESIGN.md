@@ -161,6 +161,8 @@ Rules:
 
 Everything that can be looked at: code editor, diff, chat, terminal, file explorer, Changes, and future content types.
 
+When adding a new way to view a file, prefer adding a segment to the existing file pane. Unstaged and Staged changes follow this pattern, and a future Markdown preview should follow it too. The file pane header offers File and the available Unstaged and Staged segments. Opening a Changes row selects the corresponding segment in the same file card, including in a popup. If the selected side becomes empty, keep it visible until the user leaves it. File › Compare with Last Commit opens the combined patch as a temporary Comparison segment.
+
 - **Views and splits.** Views tile the main area. Dragging an entry onto a view's drop zones replaces or splits it (see Smart entry interactions).
 - **Popups** share a container with the tiled views and float one layer above them. The same card moves between its popup frame and pane frame.
 - **Proposed.** Each view has a small header naming the entry and its state, and keeps its own Back and Forward history for the two-finger swipe inside the view body.

@@ -2,6 +2,22 @@ import EditorCore
 import AppKit
 import SwiftUI
 
+extension SmartEntry {
+    static func gitDiff(group: String, path: String) -> SmartEntry {
+        SmartEntry(id: "git-diff/" + group + "/" + path, kind: .diff, title: path, detail: group)
+    }
+}
+
+extension FileViewMode {
+    var emptyMessage: String {
+        switch self {
+        case .staged: "No staged changes."
+        case .unstaged: "No unstaged changes."
+        default: "No differences."
+        }
+    }
+}
+
 struct GitWorkspace: Equatable {
     let root: URL
     let status: GitStatus
@@ -59,8 +75,7 @@ struct GitWorkspace: Equatable {
             default: !change.conflicted && change.worktree != "." && change.worktree != "?"
             }
             guard matches else { return nil }
-            return SmartEntry(id: "git-diff/" + group + "/" + change.path, kind: .diff,
-                              title: change.path, detail: group)
+            return SmartEntry.gitDiff(group: group, path: change.path)
         }
     }
 
@@ -88,12 +103,12 @@ extension WorkspaceWindowModel {
 
     /// A Git command the user asked for. Unlike background reads it may take the index lock;
     /// it refreshes status when done and reports Git's message if it fails.
-    func runGitAction(_ args: [String]) async {
+    func runGitAction(_ args: [String], stdin: Data? = nil) async {
         guard let root = git?.root else { return }
         let output = await runProcess("git", arguments: ["--literal-pathspecs", "--no-pager"] + args,
                                       workingDirectory: root, environmentAdditions: [
                                         "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"
-                                      ])
+                                      ], stdin: stdin)
         if output.outcome.isSuccess {
             gitActionError = nil
         } else {
@@ -161,21 +176,28 @@ extension WorkspaceWindowModel {
         return SmartEntry(id: id, kind: .diff, title: String(parts[2]), detail: String(parts[1]))
     }
 
-    func patch(_ entry: SmartEntry, in repo: GitWorkspace) async -> String {
+    func patch(_ entry: SmartEntry, in repo: GitWorkspace) async -> (String, GitHunkPatch?) {
         let args: [String]
         let options = ["--no-color", "--no-ext-diff", "--no-textconv"]
         if entry.kind == .commit {
             args = ["show"] + options + [String(entry.id.dropFirst("git-commit/".count)), "--"]
         } else if entry.detail == "Untracked" {
-            guard repo.status.changes.contains(where: { $0.path == entry.title && $0.worktree == "?" }) else { return "No differences." }
+            guard repo.status.changes.contains(where: { $0.path == entry.title && $0.worktree == "?" }) else { return ("No differences.", nil) }
             args = ["diff", "--no-index"] + options + ["--", "/dev/null", entry.title]
         } else {
             let staged = entry.detail == "Staged"
             let change = repo.status.changes.first { $0.path == entry.title }
             let original = (staged ? change?.index : change?.worktree) == "R" ? change?.original : nil
-            args = ["diff"] + options + (staged ? ["--cached"] : []) + ["--"] + [original, entry.title].compactMap { $0 }
+            args = ["diff", "--src-prefix=a/", "--dst-prefix=b/", "--no-relative", "--unified=3"] + options + (staged ? ["--cached"] : []) + ["--"] + [original, entry.title].compactMap { $0 }
         }
-        return await render(args, in: repo, noIndex: entry.detail == "Untracked")
+        let output = await gitCommand(args, at: repo.root)
+        let actionable = entry.kind == .diff && ["Staged", "Unstaged"].contains(entry.detail)
+        let hunks = actionable && output.outcome.isSuccess && output.stdout.count <= 512_000
+            ? GitHunkPatch(output.stdout) : nil
+        if output.outcome.isSuccess && output.stdout.isEmpty && entry.kind == .diff {
+            return ((entry.detail == "Staged" ? FileViewMode.staged : .unstaged).emptyMessage, nil)
+        }
+        return (render(output, noIndex: entry.detail == "Untracked"), hunks)
     }
 
     /// Everything that changed in a file since the last commit, staged or not, as one patch.
@@ -185,11 +207,10 @@ extension WorkspaceWindowModel {
         let args = noIndex
             ? ["diff", "--no-index"] + options + ["--", "/dev/null", change.path]
             : ["diff", "-M"] + options + ["HEAD", "--"] + [change.original, change.path].compactMap { $0 }
-        return await render(args, in: repo, noIndex: noIndex)
+        return render(await gitCommand(args, at: repo.root), noIndex: noIndex)
     }
 
-    private func render(_ args: [String], in repo: GitWorkspace, noIndex: Bool) async -> String {
-        let output = await gitCommand(args, at: repo.root)
+    private func render(_ output: ProcessOutput, noIndex: Bool) -> String {
         if !output.outcome.isSuccess && !(noIndex && output.outcome == .exited(1)) {
             return output.stderrText
         }
@@ -230,6 +251,7 @@ struct PatchText: View {
 
 private final class PatchContent: ObservableObject {
     @Published var text = AttributedString()
+    @Published var hunks: GitHunkPatch?
 }
 
 struct GitContent: View {
@@ -262,7 +284,7 @@ struct GitContent: View {
                                 ForEach(entries) { diff in
                                     let change = repo.status.changes.first { $0.path == diff.title }
                                     HStack {
-                                        Button { if change.map({ !model.openChanges(of: $0) }) ?? true { model.open(diff) } } label: {
+                                        Button { if change.map({ !model.openChanges(of: $0, group: group) }) ?? true { model.open(diff) } } label: {
                                             HStack(spacing: 6) {
                                                 GitStatusLabel(code: repo.code(for: diff), compact: true)
                                                 Text(diff.title)
@@ -284,9 +306,8 @@ struct GitContent: View {
                                                 Divider()
                                             }
                                             Button("Open as Popup") {
-                                                if change.map({ !model.openChanges(of: $0, asPopup: true) }) ?? true { model.presentPopup(diff) }
+                                                if change.map({ !model.openChanges(of: $0, group: group, asPopup: true) }) ?? true { model.presentPopup(diff) }
                                             }
-                                            Button("Open \(diff.detail ?? "") Diff") { model.open(diff) }
                                         }
                                 }
                             } header: {
@@ -302,11 +323,36 @@ struct GitContent: View {
                     }
                 }
             } else {
-                PatchText(text: patch.text)
+                Group {
+                    if let hunks = patch.hunks {
+                        ScrollView([.vertical, .horizontal]) {
+                            LazyVStack(alignment: .leading, spacing: 8) {
+                                Text(GitColors.patch(String(decoding: hunks.header, as: UTF8.self)))
+                                ForEach(hunks.hunks.indices, id: \.self) { index in
+                                    Button(entry.detail == "Staged" ? "Unstage Hunk" : "Stage Hunk") {
+                                        let reverse = entry.detail == "Staged" ? ["-R"] : []
+                                        Task {
+                                            await model.runGitAction(["apply", "--cached", "--whitespace=nowarn"] + reverse + ["-"],
+                                                                     stdin: hunks.patch(for: index))
+                                        }
+                                    }
+                                    Text(GitColors.patch(String(decoding: hunks.hunks[index], as: UTF8.self), insideFile: true))
+                                }
+                            }
+                            .font(.body.monospaced()).textSelection(.enabled).padding()
+                        }
+                    } else {
+                        PatchText(text: patch.text)
+                    }
+                    if let error = model.gitActionError {
+                        Text(error).foregroundStyle(.red).textSelection(.enabled)
+                    }
+                }
                 .task(id: model.gitRevision) {
-                    let text = await model.patch(entry, in: repo)
-                    let colored = GitColors.patch(text)
-                    if !Task.isCancelled { patch.text = colored }
+                    let (text, hunks) = await model.patch(entry, in: repo)
+                    guard !Task.isCancelled else { return }
+                    patch.hunks = hunks
+                    patch.text = hunks == nil ? GitColors.patch(text) : AttributedString()
                 }
                 .id(entry.id)
             }
@@ -376,9 +422,9 @@ enum GitColors {
     }
 
     /// `git diff`/`git show` output colored the way git colors it in a terminal.
-    static func patch(_ text: String) -> AttributedString {
+    static func patch(_ text: String, insideFile: Bool = false) -> AttributedString {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-        let tones = GitPatchColors.tones(lines)
+        let tones = GitPatchColors.tones(lines, insideFile: insideFile)
         var result = AttributedString()
         for (offset, (line, tone)) in zip(lines, tones).enumerated() {
             var head = AttributedString(tone == .fragment ? String(line.prefix(GitPatchColors.fragmentLength(line))) : String(line))

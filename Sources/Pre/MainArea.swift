@@ -18,8 +18,19 @@ struct MainArea: View {
             let explorer = model.explorer(for: url)
             FileExplorer(model: explorer, window: model)
                 .id(explorer.root)
-        } else if let entry, entry.kind == .file, let url = entry.url, model.showsChanges(entry) {
-            FileChangesView(url: url, model: model)
+        } else if let entry, entry.kind == .file, let mode = model.fileModes[entry.id], mode != .file {
+            if let change = model.change(for: entry), let url = entry.url {
+                if mode == .comparison {
+                    FileChangesView(url: url, model: model).id(entry.id)
+                } else {
+                    let group = mode == .staged ? "Staged" :
+                        (change.conflicted ? "Conflicts" : change.worktree == "?" ? "Untracked" : "Unstaged")
+                    let diff = SmartEntry.gitDiff(group: group, path: change.path)
+                    GitContent(entry: diff, model: model).id(diff.id)
+                }
+            } else {
+                Text(mode.emptyMessage).foregroundStyle(.secondary)
+            }
         } else if let entry, entry.kind == .file, let url = entry.url {
             let buffer = model.buffer(for: url)
             if let failure = buffer.failure {
@@ -31,7 +42,7 @@ struct MainArea: View {
                     .id(url)
             }
         } else if let entry, model.fixture == nil, [.changes, .diff, .commit].contains(entry.kind) {
-            GitContent(entry: entry, model: model)
+            GitContent(entry: entry, model: model).id(entry.id)
         } else if let entry {
             ContentUnavailableView {
                 Label(entry.title, systemImage: entry.kind.symbolName)

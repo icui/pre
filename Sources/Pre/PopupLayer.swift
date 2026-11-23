@@ -47,14 +47,15 @@ struct EntryCardContent: View {
                         EntryDragPointer(entry: entry, beginDrag: beginDrag, endDrag: endDrag)
                     }
                 }
-                if let entry, window.hasGitChanges(entry) {
-                    let showing = window.showsChanges(entry)
-                    Button { window.toggleChanges(entry) } label: {
-                        Image(systemName: showing ? "doc.text" : "plusminus.circle")
+                if let entry, entry.kind == .file {
+                    let mode = window.fileModes[entry.id] ?? .file
+                    let modes = mode.available(for: window.change(for: entry))
+                    if modes.count > 1 {
+                        Picker("File view", selection: Binding(get: { mode }, set: { window.fileModes[entry.id] = $0 })) {
+                            ForEach(modes, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
                     }
-                    .buttonStyle(FlatToolbarButtonStyle())
-                    .help(showing ? "Show File" : "Show Changes")
-                    .accessibilityLabel(showing ? "Show File" : "Show Changes")
                 }
                 if let minimize {
                     Button(action: minimize) {

@@ -3,13 +3,13 @@ import Testing
 @testable import EditorCore
 
 @Suite struct GitIndexCommandTests {
-    private func git(_ args: [String], in dir: URL) async -> ProcessOutput {
+    private func git(_ args: [String], in dir: URL, stdin: Data? = nil) async -> ProcessOutput {
         let request = ProcessRequest(executable: "/usr/bin/git", arguments: ["--literal-pathspecs"] + args,
                                      workingDirectory: dir,
                                      environmentAdditions: ["GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C",
                                                             "GIT_CONFIG_GLOBAL": "/dev/null",
                                                             "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
-                                                            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"])
+                                                            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"], stdin: stdin)
         return await ProcessRunner.shared.startBuffered(request).wait()
     }
 
@@ -73,6 +73,32 @@ import Testing
         #expect(output.outcome.isSuccess, "\(output.stderrText)")
         let staged = await status(dir)
         #expect(staged["new.txt"] == "R." && staged["-untracked"] == "A.")
+    }
+
+    @Test func appliesOneHunkInEitherDirectionWithoutChangingWorktreeBytes() async throws {
+        let dir = try await makeRepo()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let name = "-two hunks"
+        let base = (1...40).map(String.init).joined(separator: "\r\n")
+        try write(base, name, in: dir)
+        _ = await git(["add", "--", name], in: dir)
+        _ = await git(["commit", "-qm", "base"], in: dir)
+        let edited = "first" + base + "last"
+        try write(edited, name, in: dir)
+        let diff = await git(["diff", "--", name], in: dir)
+        let partial = try #require(GitHunkPatch(diff.stdout))
+        try #require(partial.hunks.count == 2)
+        let stage = await git(["apply", "--cached", "-"], in: dir, stdin: partial.patch(for: 1))
+        #expect(stage.outcome.isSuccess)
+        #expect(await status(dir)[name] == "MM")
+        let index = await git(["show", ":" + name], in: dir)
+        #expect(index.stdout == Data((base + "last").utf8))
+        let cached = await git(["diff", "--cached", "--", name], in: dir)
+        let staged = try #require(GitHunkPatch(cached.stdout))
+        let undo = await git(["apply", "--cached", "-R", "-"], in: dir, stdin: staged.patch(for: 0))
+        #expect(undo.outcome.isSuccess)
+        #expect(await status(dir)[name] == ".M")
+        #expect(try Data(contentsOf: dir.appending(path: name)) == Data(edited.utf8))
     }
 
     @Test func unstagesBeforeTheFirstCommit() async throws {

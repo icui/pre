@@ -13,9 +13,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var git: GitWorkspace? {
         didSet {
             gitRevision += 1
-            let stale = changesShown.filter { id in entry(id: id).map { !hasGitChanges($0) } ?? true }
-            if !stale.isEmpty { changesShown.subtract(stale) }
             guard oldValue?.root != git?.root else { return }
+            fileModes.removeAll()
             repositoryWatcher?.stop()
             repositoryWatcher = nil
             if let root = git?.root, let mainFolder,
@@ -31,19 +30,18 @@ final class WorkspaceWindowModel: ObservableObject {
     var gitRevision = 0
     var gitRefresh: Task<Void, Never>?
 
-    /// File entries showing their changes instead of their editor.
-    @Published var changesShown: Set<SmartEntry.ID> = []
+    @Published var fileModes: [SmartEntry.ID: FileViewMode] = [:]
 
-    /// A file in the main folder that Git reports as changed.
-    func hasGitChanges(_ entry: SmartEntry) -> Bool {
-        guard fixture == nil, entry.kind == .file, let url = entry.url, let git, let mainFolder,
-              containingFolder(of: url) == mainFolder else { return false }
-        return git.change(for: url) != nil
+    func change(for entry: SmartEntry) -> GitChange? {
+        guard fixture == nil, entry.kind == .file, let url = entry.url, let mainFolder,
+              containingFolder(of: url) == mainFolder else { return nil }
+        return git?.change(for: url)
     }
 
-    /// Changes stay shown only while the file still has some; then the editor comes back.
-    func showsChanges(_ entry: SmartEntry) -> Bool {
-        changesShown.contains(entry.id) && hasGitChanges(entry)
+    var comparisonEntry: SmartEntry? {
+        guard let id = area.activeEntry, let entry = entry(id: id),
+              git?.status.oid != "(initial)", change(for: entry) != nil else { return nil }
+        return entry
     }
 
     /// A changed file's entry, spelled under the main folder as the explorer spells it, or nil
@@ -59,9 +57,9 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     /// Changes rows: opens the file with its changes showing (as a view, or as a popup).
-    func openChanges(of change: GitChange, asPopup: Bool = false) -> Bool {
+    func openChanges(of change: GitChange, group: String, asPopup: Bool = false) -> Bool {
         guard let entry = changedFileEntry(change), let url = entry.url else { return false }
-        changesShown.insert(entry.id)
+        fileModes[entry.id] = group == "Staged" ? .staged : .unstaged
         if asPopup {
             sidebarClose.unhide(entry.id)
             recentFiles.record(entry)
@@ -70,10 +68,6 @@ final class WorkspaceWindowModel: ObservableObject {
             openFile(url, relativeTo: mainFolder)
         }
         return true
-    }
-
-    func toggleChanges(_ entry: SmartEntry) {
-        if showsChanges(entry) { changesShown.remove(entry.id) } else { changesShown.insert(entry.id) }
     }
 
     var gitFiles: [SmartEntry] {

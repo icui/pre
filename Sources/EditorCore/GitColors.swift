@@ -24,9 +24,9 @@ public enum GitPatchColors {
     /// The tone of each line of `git diff` or `git show` output, in order.
     /// Tracks whether a line is inside a file header or a hunk, so a removed line
     /// reading `-- x` (shown as `--- x`) stays removed rather than becoming a header.
-    public static func tones<S: StringProtocol>(_ lines: [S]) -> [GitTone] {
+    public static func tones<S: StringProtocol>(_ lines: [S], insideFile: Bool = false) -> [GitTone] {
         var inHunk = false
-        var seenDiff = false
+        var seenDiff = insideFile
         return lines.map { line in
             if line.hasPrefix("diff ") {
                 inHunk = false

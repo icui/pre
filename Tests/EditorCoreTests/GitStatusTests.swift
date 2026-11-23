@@ -16,3 +16,13 @@ import Testing
     #expect(status.changes[2].conflicted)
     #expect(status.changes[3].worktree == "?")
 }
+
+@Test func fileModesKeepTheSelectedSideAfterItsLastHunkMoves() {
+    let unstaged = GitChange(path: "file", original: nil, index: ".", worktree: "M", conflicted: false)
+    let staged = GitChange(path: "file", original: nil, index: "M", worktree: ".", conflicted: false)
+    #expect(FileViewMode.file.available(for: unstaged) == [.file, .unstaged])
+    #expect(FileViewMode.file.available(for: staged) == [.file, .staged])
+    #expect(FileViewMode.unstaged.available(for: staged) == [.file, .unstaged, .staged])
+    #expect(FileViewMode.staged.available(for: nil) == [.file, .staged])
+    #expect(FileViewMode.file.available(for: nil) == [.file])
+}

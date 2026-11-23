@@ -117,6 +117,10 @@ struct CloseAndSaveCommands: Commands {
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(swipeCommands?.isPopupPresented != true)
             Divider()
+            Button("Compare with Last Commit") {
+                if let entry = window?.comparisonEntry { window?.fileModes[entry.id] = .comparison }
+            }
+            .disabled(window?.comparisonEntry == nil)
             Button("Save") { window?.saveActive() }
                 .keyboardShortcut("s")
                 .disabled(window == nil)
