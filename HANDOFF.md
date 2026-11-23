@@ -6,7 +6,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 
 - **Last verified step** — Step 6, read-only Git status, file badges and subject-only commit entries, diff panes and popups. Signed app checked against scratch Git output and a non-repo. 182 tests passed.
 - **Next** — Begin PLAN.md step 7 with the source-control skill. Add staging and unstaging to Changes, starting with a file modified in both index and worktree. Verify the two diffs and badges refresh after each operation, then continue the remaining step 7 actions against a scratch repo and local bare remote.
-- **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill.
+- **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill. Quit Pre at the end of every agent task.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
 - **Toolchain** — macOS 27.2.1, Command Line Tools only, Swift 6.4.2, macOS SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here; see the native-editor skill. AFM3 findings live in the interface-intelligence skill.
 - **Open questions** — The open questions in DESIGN.md (status bar and toolbar, per-entry first-open location, close confirmation, persistent entry order, Just type confirmation UI, terminal scope, and others). Split proportions are session-only; saving them in `.pre/main-area.json` has no step yet.
@@ -363,3 +363,9 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Verified** — Ran `scripts/build-app.sh`, opened the scratch repo in the signed bundle, and inspected the sidebar through Accessibility. The row read “Initial fixture”. Clicking it opened the matching commit and patch.
 
 **Next** — Begin PLAN.md step 7 with staging and unstaging in Changes.
+
+## Agent task completion · 2026-11-22
+
+The human requested that agents always quit Pre at task completion. Added the rule to AGENTS.md. Verified with `pgrep -x Pre` that Pre was closed.
+
+**Next** — Begin step 7 as described in Current state.

@@ -13,6 +13,7 @@ Do not install Xcode or add an Xcode project. The app is a Swift package built w
 - `scripts/build-app.sh` to assemble and sign `build/Pre.app`; `scripts/install.sh [app args]` to install to `~/Applications` and launch it.
 - Check UI behavior in the bundled app, never with `swift run`. For a quick look: `open build/Pre.app --args -PreSidebarFixture overflow` (fixtures: `midTask`, `overflow`, `minimal`; `workspace`, the default, shows the window's real entries; also in the Prototype menu), then `scripts/capture-window.sh build/screenshots/name.png [x,y,w,h]` (crop to the area you changed) and `swift scripts/scroll-sidebar.swift -300` to scroll the sidebar to its end. To open a folder without clicking: ⌘O, then ⇧⌘G, type the path and press Return twice (see the native-editor skill). Add `-NSQuitAlwaysKeepsWindows YES` to check window restoration.
 - If the human's Pre is running when you need the app, quit it first (`osascript -e 'tell application "Pre" to quit'`; it prompts on unsaved work). The human has given standing permission, so don't ask.
+- At the end of every agent task, quit Pre if it is running and verify it has exited before reporting completion.
 
 ## Working style
 
