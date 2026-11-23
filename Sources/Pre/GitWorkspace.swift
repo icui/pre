@@ -199,13 +199,19 @@ struct GitContent: View {
                         if !entries.isEmpty {
                             Section(group) {
                                 ForEach(entries) { diff in
-                                    Button { model.open(diff) } label: {
+                                    let change = repo.status.changes.first { $0.path == diff.title }
+                                    Button { if change.map({ !model.openChanges(of: $0) }) ?? true { model.open(diff) } } label: {
                                         HStack(spacing: 6) {
                                             GitStatusLabel(code: repo.code(for: diff), compact: true)
                                             Text(diff.title)
                                         }
                                     }
-                                        .contextMenu { Button("Open as Popup") { model.presentPopup(diff) } }
+                                        .contextMenu {
+                                            Button("Open as Popup") {
+                                                if change.map({ !model.openChanges(of: $0, asPopup: true) }) ?? true { model.presentPopup(diff) }
+                                            }
+                                            Button("Open \(diff.detail ?? "") Diff") { model.open(diff) }
+                                        }
                                 }
                             }
                         }

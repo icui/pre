@@ -395,3 +395,15 @@ The human requested that agents always quit Pre at task completion. Added the ru
 
 **Next** — Unchanged: begin step 7 (staging and unstaging from Changes).
 
+## Step 6 follow-up · Changes rows open files with changes showing · 2026-11-22
+
+**Request** — "clicking an item in the changes view should now open the corresponding file toggled to changes"
+
+**Changed** — `WorkspaceWindowModel.changedFileEntry` (respells the repository path under the main folder, comparing symlink-resolved paths so `/private/tmp` and `/tmp` agree) and `openChanges(of:asPopup:)` (marks the entry in `changesShown`, then `openFile` or records it and presents a popup). Changes rows in `GitWorkspace.swift` call it; the row context menu keeps "Open as Popup" (now the file with changes showing) and adds "Open Staged/Unstaged/… Diff" for the side-specific diff entry. Files outside the main folder (repo root above it) fall back to the diff entry.
+
+**Verified** — `scripts/build-app.sh`; scratch repo with ` M moved.txt` and `?? fresh.txt`. Clicking fresh.txt in Changes opened the fresh.txt file entry (sidebar row with green ??) showing its `+z` patch with the "Show File" icon; clicking that icon showed the editor with `z`.
+
+**Note** — Not exercised: the context-menu items and the outside-main-folder fallback. A Pre started by someone else between agent runs also yields a stale binary; compare `ps -o lstart= -p $(pgrep -x Pre)` with the binary's mtime when behavior looks old.
+
+**Next** — Unchanged: begin step 7 (staging and unstaging from Changes).
+

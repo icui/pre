@@ -44,6 +44,32 @@ final class WorkspaceWindowModel: ObservableObject {
         changesShown.contains(entry.id) && hasGitChanges(entry)
     }
 
+    /// A changed file's entry, spelled under the main folder as the explorer spells it, or nil
+    /// when the repository root is above the main folder and the file lies outside it.
+    func changedFileEntry(_ change: GitChange) -> SmartEntry? {
+        guard let git, let mainFolder else { return nil }
+        let root = git.root.resolvingSymlinksInPath().path
+        let main = mainFolder.resolvingSymlinksInPath().path
+        let full = root + "/" + change.path
+        guard full.hasPrefix(main + "/") else { return nil }
+        let url = mainFolder.appending(path: String(full.dropFirst(main.count + 1)), directoryHint: .notDirectory)
+        return SmartEntry.file(url, relativeTo: mainFolder)
+    }
+
+    /// Changes rows: opens the file with its changes showing (as a view, or as a popup).
+    func openChanges(of change: GitChange, asPopup: Bool = false) -> Bool {
+        guard let entry = changedFileEntry(change), let url = entry.url else { return false }
+        changesShown.insert(entry.id)
+        if asPopup {
+            sidebarClose.unhide(entry.id)
+            recentFiles.record(entry)
+            presentPopup(entry)
+        } else {
+            openFile(url, relativeTo: mainFolder)
+        }
+        return true
+    }
+
     func toggleChanges(_ entry: SmartEntry) {
         if showsChanges(entry) { changesShown.remove(entry.id) } else { changesShown.insert(entry.id) }
     }
