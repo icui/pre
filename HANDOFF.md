@@ -4,8 +4,8 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 7 commit. The Changes view has a Commit message field and a Commit button (⌘Return) that commit staged changes only (`GitCommit` in `EditorCore`, message on stdin). The button is disabled with a reason when nothing is staged or a conflict remains. The field clears on success and keeps the text if Git fails (the message shows in the error row). Discard with confirmation landed in `1386c38`. 196 tests passed.
-- **Next** — Continue PLAN.md step 7 with the source-control skill: create and switch branches from the Changes view (the branch line becomes a menu with the local branches plus New Branch…). In a scratch repo, create `feature`, switch back to `main`, and check `git branch --show-current` and the branch line after each, then check that a switch blocked by local changes shows Git's message. Fetch/pull/push against a local bare remote follow.
+- **Last verified step** — Step 7 branches. The branch line in Changes is now a menu: local branches (current one checked) to switch to, and New Branch… (a sheet with a name field) that creates the branch at HEAD and switches to it (`GitBranch` in `EditorCore`). A refused switch or a bad name shows Git's message in the error row. Commit from Changes landed just before this (`GitCommit`). 198 tests passed.
+- **Next** — Finish PLAN.md step 7 with the source-control skill: explicit Fetch, Pull and Push buttons beside the branch menu in Changes (no terminal prompts; `GIT_TERMINAL_PROMPT=0`, plus `GIT_SSH_COMMAND` with `BatchMode=yes` if needed). Verify with a local bare remote and a second clone: push a commit, pull a commit made in the other clone, and push to a rejected (non-fast-forward or unreachable) remote and confirm Git's message shows and the UI stays usable. Record failed-auth and conflict behavior per PLAN.
 - **Swipe-to-hide** — A committed left swipe on a persistent entry now latches a Hide button (Remove for a reference folder) instead of hiding at once, like Save/Discard on unsaved files (`SidebarSwipeActions` in `EditorCore`). Step 7 remains Next.
 - **Sidebar opening** — Directional zoom committed in `1343f3e`; the stationary replacement fade was reverted. DESIGN.md §Interaction now recommends Core Animation for UI zoom-ins. `CoreAnimationCardOpener` opens panes with a subtle 92% → 100% zoom and up to 32 pt of slide along the clicked row’s direction on a quicker 0.14 s pane-opening spring; popups still grow from the row. Sidebar returns use 0.42 s for pane minimization and popup dismissal (including swipe release). A minimizing pane fades out over the first 45% of the return trip, reaching half its original width and height at fade-out. Normal-speed feel needs human judgment.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill. Quit Pre at the end of every agent task.
@@ -27,6 +27,20 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 7 · Create and switch branches · 2026-11-23
+
+**Request** — "yes" to starting branches after commit.
+
+**Changed** — New `Sources/EditorCore/GitBranch.swift`: `listArguments`/`names(_:)` (NUL-separated `for-each-ref`), `switchArguments(_:)` (`switch --no-guess -- <name>`) and `createArguments(_:)` (`switch --create`, nil for blank or dash-led names). In `Sources/Pre/GitWorkspace.swift`, `GitWorkspace.branches` is filled during `refreshGit`, `switchBranch(_:)` runs the switch, `newBranch()` shows an NSAlert sheet with a text field (Create/Cancel), and the Changes view's branch line is a borderless `Menu` with checked branch toggles, a divider and New Branch…. Ahead/behind text sits beside it in secondary color. New `scripts/ax-menu.swift` drives such menus.
+
+**Verification** — `scripts/test.sh`: 198 tests passed, with two new ones (create `feature/x`, list, a switch blocked by a local edit, switch back; dash-led names rejected). In `build/Pre.app` with `/tmp/pre-branch`, the menu listed `main ✓` and New Branch…. Creating `feature` made `git branch --show-current` print `feature` and the menu showed `feature ✓`. Choosing `main` switched back. With `a.txt` committed differently on `feature` and edited locally on `main`, choosing `feature` showed Git's "would be overwritten by checkout … Aborting" in the error row, stayed on `main` and kept ` M a.txt`. Naming a branch `bad name` showed "fatal: 'bad name' is not a valid branch name" and created nothing. I quit Pre and checked that it exited. (A Pre the human launched during the session was quit under standing permission, so the new build could be checked.)
+
+**Needs human check** — The look of the branch menu (icon plus chevron) above the commit box. Return in the New Branch sheet creating the branch (driven with Return here, so likely fine) and Esc cancelling. Switching with many branches (no search or scrolling yet).
+
+**Note** — Only local branches are listed; checking out a remote-only branch waits for fetch/pull/push. No delete or rename. Detached HEAD shows `(detached) <oid>` in the menu label and nothing checked.
+
+**Next** — Fetch, pull and push; see Current state.
 
 ## Step 7 · Commit from Changes · 2026-11-23
 
@@ -225,15 +239,5 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture overflow -PreSwipeDebug YES`; `swift scripts/pointer.swift click 62 90` then `swift scripts/pointer.swift click 62 575`. CA frames showed center displacements of (28.4 right, 14.7 down) and (29.9 right, 11.4 up), respectively, each 32 pt in total.
 
 **Needs human check** — Whether the stronger directional cue feels right at normal speed.
-
-**Next** — Resume step 7 hunk staging as described in Current state.
-
-## Step 2 follow-up · Add a short slide to the click zoom · 2026-11-23
-
-**Request / changes** — Layer a subtle zoom and slide onto the existing pane opening. `MainAreaTree.swift` starts the click animation at 92% instead of 94%, offset toward the leading edge by at most 8 pt (less in narrow splits). Same fade, CA layout spring and Reduce Motion behavior; no change to popup gestures.
-
-**Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture minimal -PreSwipeDebug YES`; `swift scripts/pointer.swift click 62 90`. Logged start `(265.52,72.56,782.46,610.88)` and end `(239.5,46,850.5,664)`: center moved 8 pt right, 0 vertically. System Events read Changes after handoff.
-
-**Needs human check** — Normal-speed feel of the combined zoom and slide.
 
 **Next** — Resume step 7 hunk staging as described in Current state.

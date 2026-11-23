@@ -2376,3 +2376,13 @@ The human confirmed the row still snaps. Reviewed `git log -S'private struct Pop
 **Needs human check** — Whether the restored click movement feels subtle enough at normal speed.
 
 **Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Add a short slide to the click zoom · 2026-11-23
+
+**Request / changes** — Layer a subtle zoom and slide onto the existing pane opening. `MainAreaTree.swift` starts the click animation at 92% instead of 94%, offset toward the leading edge by at most 8 pt (less in narrow splits). Same fade, CA layout spring and Reduce Motion behavior; no change to popup gestures.
+
+**Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture minimal -PreSwipeDebug YES`; `swift scripts/pointer.swift click 62 90`. Logged start `(265.52,72.56,782.46,610.88)` and end `(239.5,46,850.5,664)`: center moved 8 pt right, 0 vertically. System Events read Changes after handoff.
+
+**Needs human check** — Normal-speed feel of the combined zoom and slide.
+
+**Next** — Resume step 7 hunk staging as described in Current state.

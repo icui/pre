@@ -22,15 +22,18 @@ struct GitWorkspace: Equatable {
     let root: URL
     let status: GitStatus
     let commits: [SmartEntry]
+    /// Local branch names.
+    let branches: [String]
 
     let badges: [String: String]
     /// Changed files by absolute path.
     let changesByPath: [String: GitChange]
 
-    init(root: URL, status: GitStatus, commits: [SmartEntry]) {
+    init(root: URL, status: GitStatus, commits: [SmartEntry], branches: [String] = []) {
         self.root = root
         self.status = status
         self.commits = commits
+        self.branches = branches
         self.changesByPath = Dictionary(status.changes.map {
             (root.appending(path: $0.path).standardizedFileURL.path, $0)
         }, uniquingKeysWith: { first, _ in first })
@@ -145,6 +148,36 @@ extension WorkspaceWindowModel {
         Task { await runGitAction(GitIndexCommand.unstage(changes, hasHead: git.status.oid != "(initial)")) }
     }
 
+    func switchBranch(_ name: String) {
+        guard name != git?.status.branch else { return }
+        Task { await runGitAction(GitBranch.switchArguments(name)) }
+    }
+
+    /// Asks for a name, then creates the branch at HEAD and switches to it.
+    func newBranch() {
+        let alert = NSAlert()
+        alert.messageText = "New Branch"
+        alert.informativeText = "The branch starts at the current commit. Your changes come along."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.placeholderString = "Branch name"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Create")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        alert.window.initialFirstResponder = field
+        let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard let args = GitBranch.createArguments(field.stringValue) else {
+                    self.gitActionError = "“\(field.stringValue)” is not a valid branch name."
+                    return
+                }
+                Task { await self.runGitAction(args) }
+            }
+        }
+        if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
+    }
+
     /// Asks before throwing away worktree edits: tracked files go back to their staged
     /// content and untracked files move to the Trash.
     func discard(_ changes: [GitChange]) {
@@ -216,9 +249,11 @@ extension WorkspaceWindowModel {
                                          title: subject.isEmpty ? "Untitled commit" : String(decoding: subject, as: UTF8.self)))
                 }
             }
+            let refs = await gitCommand(GitBranch.listArguments, at: root)
+            let branches = refs.outcome.isSuccess ? GitBranch.names(refs.stdout) : []
             guard !Task.isCancelled else { return }
             gitProblem = ""
-            git = GitWorkspace(root: root, status: status, commits: commits)
+            git = GitWorkspace(root: root, status: status, commits: commits, branches: branches)
         }
     }
 
@@ -322,8 +357,26 @@ struct GitContent: View {
         if let repo = model.git {
             if entry.kind == .changes {
                 List {
-                    Text([repo.status.branch, repo.status.branch == "(detached)" ? String(repo.status.oid.prefix(8)) : "",
-                          repo.status.tracking.replacingOccurrences(of: "+", with: "Ahead ").replacingOccurrences(of: "-", with: "Behind ")].filter { !$0.isEmpty }.joined(separator: "  "))
+                    HStack {
+                        Menu {
+                            ForEach(repo.branches, id: \.self) { name in
+                                Toggle(name, isOn: Binding(get: { name == repo.status.branch },
+                                                           set: { _ in model.switchBranch(name) }))
+                            }
+                            if !repo.branches.isEmpty { Divider() }
+                            Button("New Branch…") { model.newBranch() }
+                        } label: {
+                            Label([repo.status.branch, repo.status.branch == "(detached)" ? String(repo.status.oid.prefix(8)) : ""]
+                                    .filter { !$0.isEmpty }.joined(separator: " "),
+                                  systemImage: "arrow.triangle.branch")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .help("Switch or create a branch")
+                        Text(repo.status.tracking.replacingOccurrences(of: "+", with: "Ahead ").replacingOccurrences(of: "-", with: "Behind "))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
                     if let error = model.gitActionError {
                         HStack(alignment: .firstTextBaseline) {
                             Label(error, systemImage: "exclamationmark.triangle")

@@ -204,4 +204,35 @@ import Testing
         #expect(result.outcome.isSuccess)
         #expect(await status(dir).isEmpty)
     }
+
+    @Test func createsListsAndSwitchesBranches() async throws {
+        let dir = try await makeRepo()
+        try write("a\n", "a.txt", in: dir)
+        _ = await git(["add", "--", "a.txt"], in: dir)
+        _ = await git(["commit", "-q", "-m", "base"], in: dir)
+        _ = await git(["branch", "-M", "main"], in: dir)
+
+        let create = await git(GitBranch.createArguments(" feature/x ")!, in: dir)
+        #expect(create.outcome.isSuccess)
+        #expect(await git(["branch", "--show-current"], in: dir).stdoutText == "feature/x\n")
+        #expect(GitBranch.names(await git(GitBranch.listArguments, in: dir).stdout) == ["feature/x", "main"])
+
+        // A change that the other branch would overwrite blocks the switch with Git's message.
+        try write("on feature\n", "a.txt", in: dir)
+        _ = await git(["commit", "-q", "-am", "feature"], in: dir)
+        try write("local\n", "a.txt", in: dir)
+        let blocked = await git(GitBranch.switchArguments("main"), in: dir)
+        #expect(!blocked.outcome.isSuccess)
+        #expect(blocked.stderrText.contains("would be overwritten"))
+
+        _ = await git(["checkout", "--", "a.txt"], in: dir)
+        #expect(await git(GitBranch.switchArguments("main"), in: dir).outcome.isSuccess)
+        #expect(await git(["branch", "--show-current"], in: dir).stdoutText == "main\n")
+    }
+
+    @Test func rejectsBranchNamesGitWouldReadAsOptions() {
+        #expect(GitBranch.createArguments("  ") == nil)
+        #expect(GitBranch.createArguments("-f") == nil)
+        #expect(GitBranch.switchArguments("-f") == ["switch", "--no-guess", "--", "-f"])
+    }
 }
