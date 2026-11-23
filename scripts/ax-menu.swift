@@ -1,5 +1,6 @@
 import AppKit
-// usage: axmenu <item title or "-">  — opens the branch menu button, lists items, presses one.
+// usage: axmenu <item title or "-"> [menu button label]  — opens the first menu button (or the one
+// whose title or description is the label), lists items, presses one.
 let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "dev.ccui.pre").first!.processIdentifier
 let app = AXUIElementCreateApplication(pid)
 func attr(_ e: AXUIElement, _ a: String) -> AnyObject? { var v: AnyObject?; AXUIElementCopyAttributeValue(e, a as CFString, &v); return v }
@@ -9,7 +10,9 @@ func find(_ e: AXUIElement, _ pred: (AXUIElement) -> Bool) -> AXUIElement? {
     return nil
 }
 let win = (attr(app, kAXWindowsAttribute) as! [AXUIElement])[0]
-guard let button = find(win, { attr($0, kAXRoleAttribute) as? String == "AXMenuButton" }) else { print("no menu button"); exit(1) }
+let label = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : nil
+guard let button = find(win, { attr($0, kAXRoleAttribute) as? String == "AXMenuButton"
+    && (label == nil || attr($0, kAXTitleAttribute) as? String == label || attr($0, kAXDescriptionAttribute) as? String == label) }) else { print("no menu button"); exit(1) }
 print("button:", attr(button, kAXTitleAttribute) as? String ?? "")
 AXUIElementPerformAction(button, kAXPressAction as CFString)
 usleep(500_000)

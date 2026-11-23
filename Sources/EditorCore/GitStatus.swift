@@ -12,6 +12,8 @@ public struct GitStatus: Equatable, Sendable {
     public var branch = ""
     public var oid = ""
     public var tracking = ""
+    /// The upstream branch, such as `origin/main`; empty when none is set.
+    public var upstream = ""
     public var changes: [GitChange] = []
 
     public init(porcelain: Data) {
@@ -25,6 +27,7 @@ public struct GitStatus: Equatable, Sendable {
                 case "branch.head": branch = String(header[2])
                 case "branch.oid": oid = String(header[2])
                 case "branch.ab": tracking = String(header[2])
+                case "branch.upstream": upstream = String(header[2])
                 default: break
                 }
                 continue
@@ -48,5 +51,16 @@ public struct GitStatus: Equatable, Sendable {
             changes.append(.init(path: String(fields[count]), original: original, index: index,
                                  worktree: worktree, conflicted: count == 10))
         }
+    }
+}
+
+extension GitStatus {
+    /// Commits HEAD has that its upstream lacks.
+    public var ahead: Int { trackingCount("+") }
+    /// Commits the upstream has that HEAD lacks.
+    public var behind: Int { trackingCount("-") }
+
+    private func trackingCount(_ sign: Character) -> Int {
+        tracking.split(separator: " ").first { $0.first == sign }.flatMap { Int($0.dropFirst()) } ?? 0
     }
 }

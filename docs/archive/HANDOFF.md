@@ -2406,3 +2406,23 @@ The human confirmed the row still snaps. Reviewed `git log -S'private struct Pop
 **Needs human check** — Normal-speed balance between the stationary fade and entering zoom.
 
 **Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Faster pane minimization with an early fade · 2026-11-23
+
+**Request / changes** — `SwipeController.minimizeView` uses the 0.20 s layout spring and matching cleanup rather than the 0.42 s popup spring. `MainAreaTree` fades the entire minimizing card using its interpolated fraction; opacity reaches zero after 45% of the geometry change. Opening, popup gestures and the no-row fallback are unchanged.
+
+**Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture minimal`; `swift scripts/pointer.swift click 62 90`, AX press on “Minimize to Sidebar”, then repeat the sidebar click. System Events reported the Changes pane gone after minimize and back after reopening.
+
+**Needs human check** — Normal-speed feel of the shorter exit and earlier fade.
+
+**Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Revert the replacement fade and shorten pane opening · 2026-11-23
+
+**Request / changes** — Restored the transition from `1343f3e` in `MainAreaTree.swift`. Direct sidebar opens now use `Motion.paneOpenDuration` (0.14 s rather than 0.20 s) for the CA zoom/slide and its accompanying layout change. Popup, swipe and unrelated layout timings are unchanged.
+
+**Verification** — `scripts/build-app.sh` succeeded. In `open -n build/Pre.app --args -PreSidebarFixture minimal`, `swift scripts/pointer.swift click 62 90` then `swift scripts/pointer.swift click 62 62` replaced the pane; System Events reported Changes then pre.
+
+**Needs human check** — Normal-speed feel of the shorter spring.
+
+**Next** — Resume step 7 hunk staging as described in Current state.

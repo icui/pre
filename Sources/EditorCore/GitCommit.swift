@@ -92,7 +92,11 @@ public struct CommitPlan: Equatable, Sendable {
 }
 
 extension GitCommit {
-    public static func plan(message: String, status: GitStatus, options: CommitOptions, head: CommitHead?) -> CommitPlan {
+    /// `operation` is a merge or rebase Git stopped in: committing concludes a merge (even
+    /// with nothing new staged) but would only add a stray commit to a rebase.
+    public static func plan(message: String, status: GitStatus, options: CommitOptions, head: CommitHead?,
+                            operation: GitOperation? = nil) -> CommitPlan {
+        let merging = operation == .merge
         let changes = status.changes.filter { !$0.conflicted }
         let staged = changes.filter { $0.index != "." }
         let tracked = changes.filter { $0.index != "." || ($0.worktree != "." && $0.worktree != "?") }
@@ -119,9 +123,11 @@ extension GitCommit {
 
         let blocker: String? = if status.changes.contains(where: \.conflicted) {
             "Resolve conflicts before committing."
+        } else if operation == .rebase {
+            "Continue or abort the rebase."
         } else if options.amend && head == nil {
             "There is no commit to amend yet."
-        } else if count == 0 && !amend {
+        } else if count == 0 && !amend && !merging {
             switch scope {
             case .staged where !changes.isEmpty: "Stage changes, or commit all changes."
             case .tracked where !untracked.isEmpty: "Only new files changed. Stage them, or include new files."
@@ -135,7 +141,9 @@ extension GitCommit {
 
         let files = count == 1 ? "1 file" : "\(count) files"
         var summary: String
-        if amend, let head {
+        if merging && !amend {
+            summary = count == 0 ? "Concludes the merge" : "Concludes the merge with \(files)"
+        } else if amend, let head {
             summary = count == 0 ? "Rewords \(head.shortHash)" : "Adds \(files) to \(head.shortHash)"
             if head.pushed { summary += ". Already pushed, so you’ll need to force push." }
         } else {
@@ -147,7 +155,7 @@ extension GitCommit {
             default: (count == 1 ? "1 staged file" : "\(count) staged files") + (leftOut ? ", other changes left out" : "")
             }
         }
-        let title = amend ? "Amend" : scope == .staged ? "Commit" : "Commit All"
+        let title = amend ? "Amend" : merging ? "Commit Merge" : scope == .staged ? "Commit" : "Commit All"
         return CommitPlan(scope: scope, prepare: scope == .all ? ["add", "--all"] : nil, arguments: arguments,
                           blocker: blocker, summary: summary, buttonTitle: title, fileCount: count)
     }

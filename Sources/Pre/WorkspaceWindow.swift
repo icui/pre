@@ -36,6 +36,10 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var lastCommit: MadeCommit?
     /// The message the Amend checkbox filled in, so unchecking can take it back out.
     var amendPrefill: String?
+    /// The merge message filled in when a pull stopped on a conflict.
+    var mergePrefill: String?
+    /// "Fetching…", "Pulling…" or "Pushing…" while one runs; one remote command at a time.
+    @Published var remoteAction: String?
     var gitRevision = 0
     var gitRefresh: Task<Void, Never>?
 

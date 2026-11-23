@@ -32,16 +32,23 @@ struct GitWorkspace: Equatable {
     let commits: [SmartEntry]
     /// Local branch names.
     let branches: [String]
+    /// Remote names, for publishing a branch that has no upstream yet.
+    let remotes: [String]
+    /// A merge or rebase Git stopped in the middle of.
+    let operation: GitOperation?
 
     let badges: [String: String]
     /// Changed files by absolute path.
     let changesByPath: [String: GitChange]
 
-    init(root: URL, status: GitStatus, commits: [SmartEntry], branches: [String] = []) {
+    init(root: URL, status: GitStatus, commits: [SmartEntry], branches: [String] = [],
+         remotes: [String] = [], operation: GitOperation? = nil) {
         self.root = root
         self.status = status
         self.commits = commits
         self.branches = branches
+        self.remotes = remotes
+        self.operation = operation
         self.changesByPath = Dictionary(status.changes.map {
             (root.appending(path: $0.path).standardizedFileURL.path, $0)
         }, uniquingKeysWith: { first, _ in first })
@@ -70,6 +77,14 @@ struct GitWorkspace: Equatable {
     }
 
     var changes: SmartEntry { .changes(count: status.changes.count) }
+
+    var pushArguments: [String]? { GitRemote.pushArguments(status: status, remotes: remotes) }
+
+    /// Where Push sends the branch, for its help text.
+    var pushTarget: String? {
+        guard pushArguments != nil else { return nil }
+        return status.upstream.isEmpty ? GitRemote.publishRemote(remotes).map { "\($0)/\(status.branch)" } : status.upstream
+    }
 
     /// The last commit, for Amend; nil before the first commit.
     var head: CommitHead? {
@@ -121,12 +136,13 @@ extension WorkspaceWindowModel {
     /// A Git command the user asked for. Unlike background reads it may take the index lock;
     /// it refreshes status when done and reports Git's message if it fails.
     @discardableResult
-    func runGitAction(_ args: [String], stdin: Data? = nil) async -> Bool {
+    func runGitAction(_ args: [String], stdin: Data? = nil, environment: [String: String] = [:]) async -> Bool {
         guard let root = git?.root else { return false }
+        // No editor can open without a terminal; `true` accepts Git's prepared message.
         let output = await runProcess("git", arguments: ["--literal-pathspecs", "--no-pager"] + args,
                                       workingDirectory: root, environmentAdditions: [
-                                        "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"
-                                      ], stdin: stdin)
+                                        "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", "GIT_EDITOR": "true"
+                                      ].merging(environment) { $1 }, stdin: stdin)
         if output.outcome.isSuccess {
             gitActionError = nil
         } else {
@@ -140,11 +156,12 @@ extension WorkspaceWindowModel {
 
     /// Commits as the commit box's plan says; the field clears only on success, so a failed
     /// commit (a hook, missing identity) keeps the message.
-    func commit() {
+    func commit(thenPush: Bool = false) {
         guard let git, !isCommitting else { return }
         let message = commitMessage
         let options = commitOptions
-        let plan = GitCommit.plan(message: message, status: git.status, options: options, head: git.head)
+        let plan = GitCommit.plan(message: message, status: git.status, options: options, head: git.head,
+                                  operation: git.operation)
         guard plan.blocker == nil else { return }
         let previous = git.status.oid == "(initial)" ? nil : git.status.oid
         isCommitting = true
@@ -157,7 +174,92 @@ extension WorkspaceWindowModel {
             if commitMessage == message { commitMessage = "" }
             commitOptions.amend = false
             amendPrefill = nil
+            mergePrefill = nil
+            if thenPush { await pushNow() }
         }
+    }
+
+    /// The environment for commands that reach a remote: SSH in batch mode on top of the
+    /// user's own SSH command, so a passphrase or host-key question fails instead of hanging.
+    private func remoteEnvironment() async -> [String: String] {
+        guard let root = git?.root else { return [:] }
+        let configured = await gitCommand(["config", "--get", "core.sshCommand"], at: root).stdoutText
+        let inherited = await AppEnvironmentStore.shared.environment()["GIT_SSH_COMMAND"]
+        return ["GIT_SSH_COMMAND": GitRemote.sshCommand(configured: configured.isEmpty ? inherited : configured)]
+    }
+
+    /// Runs one remote command at a time, showing `title` while it runs.
+    @discardableResult
+    private func runRemote(_ title: String, _ args: [String]) async -> Bool {
+        remoteAction = title
+        defer { remoteAction = nil }
+        return await runGitAction(args, environment: await remoteEnvironment())
+    }
+
+    func fetch() {
+        guard remoteAction == nil else { return }
+        Task { await runRemote("Fetching…", GitRemote.fetchArguments) }
+    }
+
+    /// Pulls with the user's `pull.rebase`/`pull.ff` choice, or merges when they made none.
+    /// A conflict leaves Git mid-merge or mid-rebase, which the Changes view shows.
+    func pull() {
+        guard remoteAction == nil, let root = git?.root else { return }
+        remoteAction = "Pulling…"
+        Task {
+            let configured = await gitCommand(GitRemote.pullConfigArguments, at: root).outcome.isSuccess
+            await runRemote("Pulling…", GitRemote.pullArguments(reconcileConfigured: configured))
+        }
+    }
+
+    func push() {
+        guard remoteAction == nil else { return }
+        Task { await pushNow() }
+    }
+
+    /// Pushes; when the remote has commits this branch lacks, offers Pull or Force Push.
+    private func pushNow() async {
+        guard let git, let args = git.pushArguments else { return }
+        if await runRemote("Pushing…", args) { return }
+        guard GitRemote.rejectedAsBehind(gitActionError ?? ""),
+              let force = GitRemote.pushArguments(status: git.status, remotes: git.remotes, force: true) else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "The remote has commits that “\(git.status.branch)” doesn’t have."
+        alert.informativeText = "Pull to bring them in, then push again. Force pushing replaces them with your branch, and they are lost from \(git.status.upstream)."
+        alert.addButton(withTitle: "Pull")
+        let forceButton = alert.addButton(withTitle: "Force Push")
+        forceButton.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                switch response {
+                case .alertFirstButtonReturn: self.gitActionError = nil; self.pull()
+                case .alertSecondButtonReturn: Task { await self.runRemote("Force pushing…", force) }
+                default: break
+                }
+            }
+        }
+        if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
+    }
+
+    func abortOperation() {
+        guard let operation = git?.operation else { return }
+        confirmDestructive(message: operation == .merge ? "Abort the merge?" : "Abort the rebase?",
+                           information: "The branch goes back to where it was before, and conflict resolutions are lost.",
+                           confirmTitle: "Abort") { [weak self] in
+            Task {
+                guard let self, await self.runGitAction(operation.abortArguments) else { return }
+                if self.commitMessage == self.mergePrefill { self.commitMessage = "" }
+                self.mergePrefill = nil
+            }
+        }
+    }
+
+    func continueOperation() {
+        guard let args = git?.operation?.continueArguments else { return }
+        Task { await runGitAction(args) }
     }
 
     /// Checking Amend fills an empty field with the last commit's message; unchecking takes
@@ -182,7 +284,7 @@ extension WorkspaceWindowModel {
     /// Moves the branch back to before the commit Pre just made, keeping its changes staged.
     /// A plain commit's message returns to the field; an amended one stays as it was.
     func undoLastCommit() {
-        guard let made = lastCommit, git?.status.oid == made.hash else { return }
+        guard let made = lastCommit, git?.status.oid == made.hash, git?.operation == nil else { return }
         Task {
             guard await runGitAction(GitCommit.undoArguments(previous: made.previous)) else { return }
             if !made.amended && GitCommit.isBlank(commitMessage) { commitMessage = made.message }
@@ -331,9 +433,27 @@ extension WorkspaceWindowModel {
             }
             let refs = await gitCommand(GitBranch.listArguments, at: root)
             let branches = refs.outcome.isSuccess ? GitBranch.names(refs.stdout) : []
+            let remotes = GitRemote.remotes(await gitCommand(["remote"], at: root).stdoutText)
+            let paths = await gitCommand(GitOperation.probeArguments, at: root).stdoutText
+                .split(separator: "\n").map(String.init)
+            let operation = GitOperation.inProgress(paths: paths) {
+                FileManager.default.fileExists(atPath: $0.hasPrefix("/") ? $0 : root.appending(path: $0).path)
+            }
+            var mergeMessage: String?
+            if operation == .merge, git?.operation != .merge, GitCommit.isBlank(commitMessage),
+               let file = paths.first.map({ $0.hasPrefix("/") ? URL(filePath: $0) : root.appending(path: $0) }),
+               let text = try? String(contentsOf: file.deletingLastPathComponent().appending(path: "MERGE_MSG"), encoding: .utf8) {
+                mergeMessage = GitOperation.mergeMessage(text)
+            }
             guard !Task.isCancelled else { return }
             gitProblem = ""
-            git = GitWorkspace(root: root, status: status, commits: commits, branches: branches)
+            git = GitWorkspace(root: root, status: status, commits: commits, branches: branches,
+                               remotes: remotes, operation: operation)
+            // Fill in Git's merge message once, when a merge stops on a conflict.
+            if let mergeMessage, GitCommit.isBlank(commitMessage) {
+                commitMessage = mergeMessage
+                mergePrefill = mergeMessage
+            }
         }
     }
 
@@ -461,9 +581,25 @@ struct GitContent: View {
                         .menuStyle(.borderlessButton)
                         .fixedSize()
                         .help("Switch, create or delete a branch")
-                        Text(repo.status.tracking.replacingOccurrences(of: "+", with: "Ahead ").replacingOccurrences(of: "-", with: "Behind "))
-                            .foregroundStyle(.secondary)
                         Spacer()
+                        RemoteButtons(model: model, repo: repo)
+                    }
+                    if let operation = repo.operation {
+                        HStack {
+                            Label(operation == .merge ? "Merging" : "Rebasing", systemImage: "arrow.triangle.merge")
+                            Text(repo.status.changes.contains(where: \.conflicted)
+                                 ? "Resolve conflicts, then \(operation == .merge ? "commit" : "continue")."
+                                 : operation == .merge ? "Commit to finish the merge." : "Continue to the next commit.")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if operation.continueArguments != nil {
+                                Button("Continue") { model.continueOperation() }
+                                    .disabled(repo.status.changes.contains(where: \.conflicted))
+                                    .help("Commit the resolved changes and go on with the rebase")
+                            }
+                            Button("Abort…") { model.abortOperation() }
+                                .help(operation == .merge ? "Go back to before the merge" : "Go back to before the rebase")
+                        }
                     }
                     if let error = model.gitActionError {
                         HStack(alignment: .firstTextBaseline) {
@@ -582,6 +718,53 @@ struct GitContent: View {
     }
 }
 
+/// Fetch, Pull and Push beside the branch menu. Pull and Push carry the behind and ahead
+/// counts; one remote command runs at a time.
+private struct RemoteButtons: View {
+    @ObservedObject var model: WorkspaceWindowModel
+    let repo: GitWorkspace
+
+    var body: some View {
+        let busy = model.remoteAction != nil
+        let upstream = repo.status.upstream
+        HStack(spacing: 10) {
+            if let action = model.remoteAction {
+                ProgressView().controlSize(.small)
+                Text(action).foregroundStyle(.secondary)
+            }
+            Button { model.fetch() } label: {
+                Image(systemName: "arrow.triangle.2.circlepath")
+            }
+            .disabled(busy || repo.remotes.isEmpty)
+            .help(repo.remotes.isEmpty ? "No remotes to fetch from" : "Fetch from all remotes")
+            .accessibilityLabel("Fetch")
+            Button { model.pull() } label: {
+                count(repo.status.behind, systemImage: "arrow.down")
+            }
+            .disabled(busy || upstream.isEmpty)
+            .help(upstream.isEmpty ? "This branch has no upstream to pull from"
+                  : "Pull from \(upstream)" + (repo.status.behind > 0 ? " (\(repo.status.behind) behind)" : ""))
+            .accessibilityLabel("Pull")
+            Button { model.push() } label: {
+                count(repo.status.ahead, systemImage: "arrow.up")
+            }
+            .disabled(busy || repo.pushArguments == nil)
+            .help(repo.pushTarget.map { upstream.isEmpty ? "Publish this branch to \($0)" : "Push to \($0)"
+                    + (repo.status.ahead > 0 ? " (\(repo.status.ahead) ahead)" : "") }
+                  ?? (repo.remotes.isEmpty ? "No remote to push to" : "Choose a remote: none is named origin"))
+            .accessibilityLabel("Push")
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private func count(_ n: Int, systemImage: String) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: systemImage)
+            if n > 0 { Text("\(n)").monospacedDigit() }
+        }
+    }
+}
+
 /// The commit message field and the controls around it. The button's title and the line
 /// beside it always say what pressing it will do (`GitCommit.plan`). ⌘Return commits.
 private struct CommitBox: View {
@@ -590,7 +773,8 @@ private struct CommitBox: View {
 
     var body: some View {
         let options = model.commitOptions
-        let plan = GitCommit.plan(message: model.commitMessage, status: repo.status, options: options, head: repo.head)
+        let plan = GitCommit.plan(message: model.commitMessage, status: repo.status, options: options, head: repo.head,
+                                  operation: repo.operation)
         VStack(alignment: .leading, spacing: 6) {
             TextField(options.amend ? "Message for the amended commit" : "Commit message",
                       text: $model.commitMessage, axis: .vertical)
@@ -620,6 +804,10 @@ private struct CommitBox: View {
                 Menu {
                     Toggle("Sign Off", isOn: $model.commitOptions.signOff)
                     Toggle("Skip Hooks", isOn: $model.commitOptions.skipHooks)
+                    Divider()
+                    Button(plan.buttonTitle + " & Push") { model.commit(thenPush: true) }
+                        .disabled(plan.blocker != nil || model.isCommitting || repo.pushArguments == nil
+                                  || model.remoteAction != nil)
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -634,7 +822,7 @@ private struct CommitBox: View {
                     .help("\(plan.buttonTitle) (⌘Return)")
             }
             HStack(spacing: 4) {
-                if let made = model.lastCommit, made.hash == repo.status.oid, !options.amend {
+                if let made = model.lastCommit, made.hash == repo.status.oid, !options.amend, repo.operation == nil {
                     Text((made.amended ? "Amended " : "Committed ") + String(made.hash.prefix(7)) + ".")
                     Button("Undo") { model.undoLastCommit() }
                         .buttonStyle(.link)

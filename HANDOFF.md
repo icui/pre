@@ -4,9 +4,9 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 7 commit modes. The commit box has a scope menu (Automatic, Staged Only, All Tracked Changes, All Including New Files), an Amend checkbox, a ⋯ menu (Sign Off, Skip Hooks) and Undo after a commit. The button title (Commit, Commit All, Amend) and the caption come from `GitCommit.plan` in `EditorCore`. Delete branch, create and switch branches, and commit landed before. 202 tests passed.
-- **Next** — Finish PLAN.md step 7 with the source-control skill: explicit Fetch, Pull and Push buttons beside the branch menu in Changes (no terminal prompts; `GIT_TERMINAL_PROMPT=0`, plus `GIT_SSH_COMMAND` with `BatchMode=yes` if needed). Verify with a local bare remote and a second clone: push a commit, pull a commit made in the other clone, and push to a rejected (non-fast-forward or unreachable) remote and confirm Git's message shows and the UI stays usable. Record failed-auth and conflict behavior per PLAN.
-- **Swipe-to-hide** — A committed left swipe on a persistent entry now latches a Hide button (Remove for a reference folder) instead of hiding at once, like Save/Discard on unsaved files (`SidebarSwipeActions` in `EditorCore`). Step 7 remains Next.
+- **Last verified step** — Step 7 is complete with Fetch, Pull and Push beside the branch menu in Changes (`GitRemote`, `GitOperation` in `EditorCore`). Pull and Push show the behind and ahead counts. A rejected push offers Pull or Force Push (with lease). A conflicted pull shows Merging or Rebasing with Abort, and Commit Merge. ⋯ › Commit & Push. 207 tests passed.
+- **Next** — Begin PLAN.md step 8 (agent spike) with the agent-sessions and process-runner skills: run the installed `claude` and `codex` CLIs headless and record their event streams as fixtures (start, follow-up/resume, tool use, edits, permission requests, missing login, cancellation). Then define the common event model from those fixtures in `EditorCore` with tests. It works when `scripts/test.sh` replays each fixture through the model. Record the CLI versions and flags in HANDOFF.
+- **Swipe-to-hide** — A committed left swipe on a persistent entry now latches a Hide button (Remove for a reference folder) instead of hiding at once, like Save/Discard on unsaved files (`SidebarSwipeActions` in `EditorCore`).
 - **Sidebar opening** — Directional zoom committed in `1343f3e`; the stationary replacement fade was reverted. DESIGN.md §Interaction now recommends Core Animation for UI zoom-ins. `CoreAnimationCardOpener` opens panes with a subtle 92% → 100% zoom and up to 32 pt of slide along the clicked row’s direction on a quicker 0.14 s pane-opening spring; popups still grow from the row. Sidebar returns use 0.42 s for pane minimization and popup dismissal (including swipe release). A minimizing pane fades out over the first 45% of the return trip, reaching half its original width and height at fade-out. Normal-speed feel needs human judgment.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill. Quit Pre at the end of every agent task.
 - **Decisions to keep** — Sidebar icons are all gray; color means state only (selection, focus, badges, Git status). No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
@@ -21,12 +21,47 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - Git colors in light mode (status letters, darkened cyan hunk headers and yellow commit line) and a sidebar file badge on a selected row (drawn white).
 - Highlight colors on real projects in both appearances, especially the new teal (types, keys, links) and orange (attributes, decorators, `$VARS`, markers).
 - Physical trackpad: left swipe on a persistent row (Changes, the main folder, a reference) latches a gray Hide (Remove) button and feels like the Save/Discard reveal.
+- Changes view: the look of the Fetch/Pull/Push icons with counts at the right of the branch row, and the Merging row with its bordered Abort… button. A real authenticated remote (GitHub over HTTPS with the keychain, and an SSH key with a passphrase).
 - Window dragging by the title bar (synthetic drags can't move windows).
 - Settings window (`⌘,`) in light mode, and confirming Finder double-click launch on `~/Applications/Pre.app` shows no unexpected filesystem prompts.
 
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 7 · Fetch, pull and push · 2026-11-23
+
+**Request** — "proceed step 7" (Next: explicit Fetch, Pull and Push, then Commit & Push).
+
+**Design** — Three borderless icon buttons at the right of the branch row: Fetch (`fetch --all --prune`), Pull (↓ with the behind count) and Push (↑ with the ahead count). Help text names the upstream, or says where a branch without one will be published. Only one remote command runs at a time, and a spinner with "Pushing…" shows while it does. Pull merges (`--no-rebase`) unless the user set `pull.rebase`/`pull.ff`, in which case Git decides. A push rejected because the remote is ahead opens a sheet with Pull, Force Push (`--force-with-lease`, destructive) and Cancel. While Git is mid-merge or mid-rebase, a row reads "Merging · Resolve conflicts, then commit." with Abort… (confirmed), plus Continue for a rebase. The commit field fills with `MERGE_MSG`, and the button becomes Commit Merge, which works even if the resolution staged nothing new. Committing during a rebase is blocked, and Undo is hidden during either. The ⋯ menu has "<Commit title> & Push".
+
+**Changed** — New `Sources/EditorCore/GitRemote.swift` (`GitRemote` arguments, `rejectedAsBehind`, `sshCommand`, `remotes`, and `GitOperation` probe, abort, continue and `mergeMessage`). `GitStatus` gains `upstream`, `ahead` and `behind`. `GitCommit.plan` takes `operation:`. `Sources/Pre/GitWorkspace.swift`: `GitWorkspace.remotes`, `operation`, `pushArguments` and `pushTarget`. Also `fetch()`, `pull()`, `push()`, `pushNow()` (the rejection sheet), `abortOperation()`, `continueOperation()` and `commit(thenPush:)`. `runGitAction` sets `GIT_EDITOR=true` and takes extra environment. Refresh reads `git remote` and the merge/rebase state. There is a new `RemoteButtons` view and an operation row. `WorkspaceWindow.swift`: `remoteAction` and `mergePrefill`. New `scripts/ax-press.swift`; `scripts/ax-menu.swift` takes an optional menu label. New `Tests/EditorCoreTests/GitRemoteTests.swift`.
+
+**Verification** — `scripts/test.sh`: 207 tests passed. The 5 new ones run against a bare remote and two clones: publish, then push and pull from the other clone; a rejected push followed by a conflicting pull that ends in a merge commit with nothing new staged, then a push; with `pull.rebase=true`, a conflicting rebase is aborted and a force push with lease goes through; an unreachable remote; argument choice. In `build/Pre.app` with `/tmp/pre-remote/{remote.git,a,b}`, driven with `scripts/ax-press.swift`:
+- Push sent `base` (the upstream had been configured before the remote branch existed).
+- After a commit and push from `b`, Fetch showed ↓ 1, and Pull fast-forwarded `f.txt` to "from b".
+- After a conflicting push from `b`, I typed "a edit" and chose ⋯ › Commit All & Push. It committed, the push was rejected, and the sheet showed Pull / Force Push / Cancel. Pull stopped on `UU f.txt`. The view showed "Merging · Resolve conflicts, then commit." with Abort… and the field filled with "Merge branch 'main' of /tmp/pre-remote/remote". Commit Merge was disabled until Mark Resolved, then made merge `f879e96`, and Push sent it.
+- After a shell amend, Push → Force Push put `d81d26c` on the remote.
+- A new branch `feature` with no upstream: Push gave `feature...origin/feature`.
+- With origin pointing at a missing path, Fetch and Push showed "fatal: '/tmp/pre-remote/gone.git' does not appear to be a git repository…", and the buttons stayed enabled.
+
+Quit Pre and verified exit.
+
+**Failed authentication and conflicts (PLAN note)** — Nothing ever prompts.
+- HTTPS to a missing GitHub repo failed within about 1 s with "fatal: could not read Username for 'https://github.com': terminal prompts disabled".
+- SSH authenticated with the agent key and showed GitHub's "ERROR: Repository not found."
+- An unknown host key under BatchMode fails at once with "Host key verification failed." (shell check with `UserKnownHostsFile=/dev/null`).
+- Conflicts surface in the Conflicts group with the merge or rebase row described above.
+
+**Needs human check** — See Current state (the look of the remote buttons and the Merging row, and real authenticated remotes). The Rebasing row and Continue were tested only in `EditorCore`, not in the app.
+
+**Note**
+- Before the fixes, the conflict error row showed only the fetch report, because Git prints CONFLICT to stdout; `pull --quiet` fixed it. Before the fixes, Undo was also offered mid-merge.
+- There is no Stop for a hung network command yet, and remote-only branches still can't be checked out from the branch menu.
+- A `scripts/test.sh --filter "A|B"` run once sat idle for 10 minutes with no git child running; the full run and a single-suite filter both finished in about 1 s. If a filtered run stalls, kill it and run the suites one at a time.
+- PLAN.md still lists steps 5–7 under Remaining; they are all done.
+
+**Next** — Step 8; see Current state.
 
 ## Step 7 · Commit modes · 2026-11-23
 
@@ -227,25 +262,5 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Verification** — `scripts/build-app.sh` built and signed the app. In `open -n build/Pre.app --args -PreSidebarFixture minimal`, clicked Changes with `swift scripts/pointer.swift click 62 90`, pressed “Minimize to Sidebar” through Accessibility, then clicked the same row again. System Events reported the pane gone and then Changes back.
 
 **Needs human check** — Normal-speed feel of the reduced zoom.
-
-**Next** — Resume step 7 hunk staging as described in Current state.
-
-## Step 2 follow-up · Faster pane minimization with an early fade · 2026-11-23
-
-**Request / changes** — `SwipeController.minimizeView` uses the 0.20 s layout spring and matching cleanup rather than the 0.42 s popup spring. `MainAreaTree` fades the entire minimizing card using its interpolated fraction; opacity reaches zero after 45% of the geometry change. Opening, popup gestures and the no-row fallback are unchanged.
-
-**Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture minimal`; `swift scripts/pointer.swift click 62 90`, AX press on “Minimize to Sidebar”, then repeat the sidebar click. System Events reported the Changes pane gone after minimize and back after reopening.
-
-**Needs human check** — Normal-speed feel of the shorter exit and earlier fade.
-
-**Next** — Resume step 7 hunk staging as described in Current state.
-
-## Step 2 follow-up · Revert the replacement fade and shorten pane opening · 2026-11-23
-
-**Request / changes** — Restored the transition from `1343f3e` in `MainAreaTree.swift`. Direct sidebar opens now use `Motion.paneOpenDuration` (0.14 s rather than 0.20 s) for the CA zoom/slide and its accompanying layout change. Popup, swipe and unrelated layout timings are unchanged.
-
-**Verification** — `scripts/build-app.sh` succeeded. In `open -n build/Pre.app --args -PreSidebarFixture minimal`, `swift scripts/pointer.swift click 62 90` then `swift scripts/pointer.swift click 62 62` replaced the pane; System Events reported Changes then pre.
-
-**Needs human check** — Normal-speed feel of the shorter spring.
 
 **Next** — Resume step 7 hunk staging as described in Current state.
