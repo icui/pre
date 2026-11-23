@@ -51,3 +51,26 @@ import Testing
     #expect(FileViewMode.staged.sidebarLabel == "Staged")
     #expect(FileViewMode.comparison.sidebarLabel == "Compare")
 }
+
+@Test func fileViewModeAfterRowClickResetsFocusedAndClosedFiles() {
+    // Closed files always open in the default file view, even if a stale mode was stored.
+    #expect(FileViewMode.modeAfterRowClick(current: nil, isOpenInView: false, isFocusedView: false, isSplitting: false) == .file)
+    #expect(FileViewMode.modeAfterRowClick(current: .unstaged, isOpenInView: false, isFocusedView: false, isSplitting: false) == .file)
+    #expect(FileViewMode.modeAfterRowClick(current: .staged, isOpenInView: false, isFocusedView: false, isSplitting: true) == .file)
+
+    // Clicking an open, unfocused view focuses it while preserving its current mode.
+    #expect(FileViewMode.modeAfterRowClick(current: nil, isOpenInView: true, isFocusedView: false, isSplitting: false) == .file)
+    #expect(FileViewMode.modeAfterRowClick(current: .unstaged, isOpenInView: true, isFocusedView: false, isSplitting: false) == .unstaged)
+    #expect(FileViewMode.modeAfterRowClick(current: .staged, isOpenInView: true, isFocusedView: false, isSplitting: false) == .staged)
+    #expect(FileViewMode.modeAfterRowClick(current: .comparison, isOpenInView: true, isFocusedView: false, isSplitting: false) == .comparison)
+
+    // Clicking an already-focused view without splitting resets it to the default file view.
+    #expect(FileViewMode.modeAfterRowClick(current: .file, isOpenInView: true, isFocusedView: true, isSplitting: false) == .file)
+    #expect(FileViewMode.modeAfterRowClick(current: .unstaged, isOpenInView: true, isFocusedView: true, isSplitting: false) == .file)
+    #expect(FileViewMode.modeAfterRowClick(current: .staged, isOpenInView: true, isFocusedView: true, isSplitting: false) == .file)
+    #expect(FileViewMode.modeAfterRowClick(current: .comparison, isOpenInView: true, isFocusedView: true, isSplitting: false) == .file)
+
+    // Splitting an open view preserves its current mode.
+    #expect(FileViewMode.modeAfterRowClick(current: .unstaged, isOpenInView: true, isFocusedView: true, isSplitting: true) == .unstaged)
+    #expect(FileViewMode.modeAfterRowClick(current: .staged, isOpenInView: true, isFocusedView: false, isSplitting: true) == .staged)
+}

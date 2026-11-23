@@ -148,6 +148,17 @@ struct SidebarEntryRow: View {
     @StateObject private var badgeInteraction = BadgeInteractionState()
 
     private func open(splitting edge: MainAreaLayout.Edge? = nil) {
+        if entry.kind == .file {
+            let isOpen = window.area.layout.view(containing: entry.id) != nil || window.area.popup?.entry == entry.id
+            let next = FileViewMode.modeAfterRowClick(
+                current: window.fileModes[entry.id],
+                isOpenInView: isOpen,
+                isFocusedView: window.area.focusedEntry == entry.id,
+                isSplitting: edge != nil
+            )
+            let updated: FileViewMode? = next == .file ? nil : next
+            if window.fileModes[entry.id] != updated { window.fileModes[entry.id] = updated }
+        }
         swipe.preparePaneOpening(entry, in: window)
         window.open(entry, splitting: edge)
     }

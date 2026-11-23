@@ -397,7 +397,15 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     func syncSelection() {
+        pruneFileModes()
         if selection != area.focusedEntry { selection = area.focusedEntry }
+    }
+
+    private func pruneFileModes() {
+        let active = fileModes.filter { id, _ in
+            area.layout.view(containing: id) != nil || area.popup?.entry == id
+        }
+        if active != fileModes { fileModes = active }
     }
 
     var mainFolder: URL? { folders.main }
@@ -431,6 +439,7 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     private func restoreArea(main: URL) {
+        fileModes.removeAll()
         // Whatever showed before the folder (Home) gives way to its saved layout, or to nothing.
         guard let file = MainAreaStore.load(main: main) else { area = MainAreaState(); return }
         var state = file.state
@@ -558,6 +567,7 @@ final class WorkspaceWindowModel: ObservableObject {
             let renamed = SmartEntry.file(moved, relativeTo: containingFolder(of: moved))
             recentFiles.replace(entry.id, with: renamed)
             area.rename(entry: entry.id, to: renamed.id)
+            if let mode = fileModes.removeValue(forKey: entry.id) { fileModes[renamed.id] = mode }
             if selection == entry.id { selection = renamed.id }
             if unsavedEntries.remove(entry.id) != nil { unsavedEntries.insert(renamed.id) }
         }
@@ -741,6 +751,7 @@ struct WorkspaceWindow: View {
             model.persistsArea = sourceName == SidebarSource.workspace
             model.resetSidebarCloseForSourceChange()
             model.area = MainAreaState()
+            model.fileModes.removeAll()
             model.selection = nil
             refreshEntries()
         }

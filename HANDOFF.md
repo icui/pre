@@ -4,7 +4,7 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2 follow-ups, plus the full old Current state).
 
-- **Last verified step** — Step 8 (Agent spike) is complete: recorded/sanitized CLI fixtures in `Tests/EditorCoreTests/Fixtures/AgentSpike/` and provider-neutral `AgentEvent` model + parsers (`ClaudeStreamEventParser`, `CodexExecEventParser`, `CodexAppServerEventParser`) in `EditorCore`. `swift build` and `scripts/test.sh` (223 tests in 23 suites) passed.
+- **Last verified step** — Step 8 (Agent spike) + sidebar Git-badge follow-ups (clickable badges, view-mode icon indicator, click-to-reset to `.file` and stale-mode pruning) are complete. `scripts/test.sh` (226 tests in 23 suites) and `scripts/build-app.sh` passed.
 - **Next** — Begin PLAN.md step 9 (Settings): add layered, file-backed settings in `EditorCore` (built-in defaults → `~/Library/Application Support/Pre/settings.json` → main folder `.pre/settings.json`, plus per-language overrides like `"[swift]": {…}`) backed by a single schema (key, type, default, scope, one-line description). Migrate existing theme, `PATH` override and keep-`.pre/`-out-of-Git switches onto it, add editor keys for step 11 (font, tab width, insert spaces, wrap, line numbers), model on/off for step 16, and provider settings from step 8 (binary path, model, permission/sandbox mode, effort/profile). Update the SwiftUI `Settings` scene to edit the global file, show workspace overrides read-only with Open Workspace Settings, reload via folder watcher, and surface malformed-file errors without dropping valid keys. It works when `scripts/test.sh` covers layering, overrides, invalid keys/types and malformed files, and the app updates live on global/workspace edits.
 - **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
 - **Agent CLI policy** — **Never send automated prompts through the user's subscription-backed `claude`/`codex` CLIs** during development or tests (burns quota and may violate provider terms). Use offline `--help`/`--version`/schema inspection and fixture scripts/streams; leave live runs with real accounts to the human.
@@ -26,6 +26,20 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Sidebar · Click to reset file view mode · 2026-11-23
+
+**Request** — Commit the sidebar view-mode icon indicator (`0b3100f`), then implement clicking a file's sidebar row to reset its view mode to the default File view.
+
+**Changed** — `Sources/EditorCore/FileViewMode.swift`: added `FileViewMode.modeAfterRowClick(current:isOpenInView:isFocusedView:isSplitting:)` (closed files always open in `.file`, clicking an already-focused view without splitting resets to `.file`, focusing an unfocused open view or splitting preserves its mode). `Tests/EditorCoreTests/GitStatusTests.swift`: added `fileViewModeAfterRowClickResetsFocusedAndClosedFiles()`. `Sources/Pre/SmartEntrySidebar.swift`: `SidebarEntryRow.open(splitting:)` applies `modeAfterRowClick` for file entries before `preparePaneOpening` and `window.open` (while `openChanges()` continues jumping directly to `defaultChangesMode(for:)`). `Sources/Pre/WorkspaceWindow.swift`: `syncSelection()` prunes `fileModes` for entries no longer in `area.layout` or `area.popup`; `restoreArea` and fixture-source switches clear `fileModes`; `followRenames` migrates renamed file mode keys. `DESIGN.md` §2: recorded the mode icon and click-to-reset rule under **Badge shortcuts**.
+
+**Verification** — `scripts/test.sh`: 226 tests in 23 suites passed (including `fileViewModeAfterRowClickResetsFocusedAndClosedFiles`). Built `build/Pre.app` (`scripts/build-app.sh`) and ran automated AX + pointer assertions in a scratch Git repo (`/tmp/pre-reset-mode` with `MM both.txt` and `M  staged.txt`): (A) clicking `both.txt`'s badge opened Unstaged (`Stage Hunk` visible, sidebar label includes `Unstaged`) and clicking its focused row body reset to `.file`; (B) clicking the badge on already-focused `.file` jumped straight back to Unstaged; (C) replacing `both.txt` with `staged.txt` cleared `both.txt`'s mode indicator and reopening `both.txt` via row body opened `.file` while clearing `staged.txt`'s mode; (D) in a split view (`both.txt` Unstaged unfocused | `staged.txt` Staged focused), the 1st click on `both.txt` focused it while preserving Unstaged and the 2nd click reset it to `.file` while `staged.txt` kept Staged. Quit Pre and verified exit.
+
+**Needs human check** — Feel of single-click reset on a focused row vs. two-click focus-then-reset in a split layout.
+
+**Note** — Uncommitted per standing rule ("commit only when the human asks"). `0b3100f` holds the prior view-mode icon indicator commit.
+
+**Next** — Step 9 (Settings); see Current state.
 
 ## Sidebar · Non-default file view mode indicator · 2026-11-23
 
