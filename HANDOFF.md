@@ -383,3 +383,15 @@ The human requested that agents always quit Pre at task completion. Added the ru
 
 **Next** — Unchanged: begin step 7 (staging and unstaging from Changes).
 
+## Step 6 follow-up · File changes toggle · 2026-11-22
+
+**Request** — "give every file view with changes a titlebar icon to toggle to changes view"
+
+**Changed** — `EntryCard` header (`Sources/Pre/PopupLayer.swift`) shows a ± button (`plusminus.circle`, "Show Changes"; `doc.text`, "Show File" while toggled) on any file view or popup whose file in the main folder Git reports as changed. `WorkspaceWindowModel.changesShown` / `hasGitChanges` / `showsChanges` / `toggleChanges`; toggles are pruned on each Git refresh once a file has no changes. `MainArea` swaps the editor for `FileChangesView` (`GitWorkspace.swift`): `git diff -M HEAD -- [original] path` (staged and unstaged together, renames followed), or `--no-index /dev/null path` for untracked files and repos without a commit. `GitWorkspace.change(for:)` looks a file up by absolute path; `PatchText` is shared with diff and commit views.
+
+**Verified** — `swift build`; `scripts/build-app.sh`. Scratch repo with `RM dual.txt -> moved.txt`: moved.txt's view showed the button; clicking it showed the rename header, `-b`/`+B` (staged) and `+d` (unstaged) in git colors; the button became a document icon. Committing externally (`git commit`) returned the view to the editor and removed the button. A clean file (DESIGN.md in this repo) showed no button.
+
+**Note** — No menu or keyboard equivalent for the toggle yet. The toggle swaps the text view out; the buffer (edits, undo) lives in the model, but switching with unsaved edits was not exercised. Driving: `osascript … quit` returns before Pre exits; wait (`while pgrep -x Pre; do sleep 0.3; done`) before rebuilding and `open`, or `open` reactivates the stale process.
+
+**Next** — Unchanged: begin step 7 (staging and unstaging from Changes).
+

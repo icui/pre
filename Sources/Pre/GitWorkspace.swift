@@ -8,14 +8,22 @@ struct GitWorkspace: Equatable {
     let commits: [SmartEntry]
 
     let badges: [String: String]
+    /// Changed files by absolute path.
+    let changesByPath: [String: GitChange]
 
     init(root: URL, status: GitStatus, commits: [SmartEntry]) {
         self.root = root
         self.status = status
         self.commits = commits
-        self.badges = Dictionary(status.changes.map {
-            (root.appending(path: $0.path).standardizedFileURL.path, String([$0.index, $0.worktree]))
+        self.changesByPath = Dictionary(status.changes.map {
+            (root.appending(path: $0.path).standardizedFileURL.path, $0)
         }, uniquingKeysWith: { first, _ in first })
+        self.badges = changesByPath.mapValues { String([$0.index, $0.worktree]) }
+    }
+
+    /// The change for a file in the main folder, if Git reports one.
+    func change(for url: URL) -> GitChange? {
+        changesByPath[url.resolvingSymlinksInPath().path] ?? changesByPath[url.standardizedFileURL.path]
     }
 
     var changes: SmartEntry { .changes(count: status.changes.count) }
@@ -117,14 +125,56 @@ extension WorkspaceWindowModel {
             let original = (staged ? change?.index : change?.worktree) == "R" ? change?.original : nil
             args = ["diff"] + options + (staged ? ["--cached"] : []) + ["--"] + [original, entry.title].compactMap { $0 }
         }
+        return await render(args, in: repo, noIndex: entry.detail == "Untracked")
+    }
+
+    /// Everything that changed in a file since the last commit, staged or not, as one patch.
+    func filePatch(_ change: GitChange, in repo: GitWorkspace) async -> String {
+        let options = ["--no-color", "--no-ext-diff", "--no-textconv"]
+        let noIndex = change.worktree == "?" || repo.status.oid == "(initial)"
+        let args = noIndex
+            ? ["diff", "--no-index"] + options + ["--", "/dev/null", change.path]
+            : ["diff", "-M"] + options + ["HEAD", "--"] + [change.original, change.path].compactMap { $0 }
+        return await render(args, in: repo, noIndex: noIndex)
+    }
+
+    private func render(_ args: [String], in repo: GitWorkspace, noIndex: Bool) async -> String {
         let output = await gitCommand(args, at: repo.root)
-        if !output.outcome.isSuccess && !(entry.detail == "Untracked" && output.outcome == .exited(1)) {
+        if !output.outcome.isSuccess && !(noIndex && output.outcome == .exited(1)) {
             return output.stderrText
         }
         if output.stdout.count > 512_000 {
             return String(decoding: output.stdout.prefix(512_000), as: UTF8.self) + "\n… Preview limited to 512 KB."
         }
         return output.stdout.isEmpty ? "No differences." : output.stdoutText
+    }
+}
+
+/// A file's changes since the last commit, shown in place of its editor.
+struct FileChangesView: View {
+    let url: URL
+    @ObservedObject var model: WorkspaceWindowModel
+    @StateObject private var patch = PatchContent()
+
+    var body: some View {
+        PatchText(text: patch.text)
+            .task(id: model.gitRevision) {
+                guard let repo = model.git, let change = repo.change(for: url) else { return }
+                let text = GitColors.patch(await model.filePatch(change, in: repo))
+                if !Task.isCancelled { patch.text = text }
+            }
+            .id(url)
+    }
+}
+
+struct PatchText: View {
+    let text: AttributedString
+
+    var body: some View {
+        ScrollView([.vertical, .horizontal]) {
+            Text(text).font(.body.monospaced()).textSelection(.enabled).padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -162,9 +212,7 @@ struct GitContent: View {
                     }
                 }
             } else {
-                ScrollView([.vertical, .horizontal]) {
-                    Text(patch.text).font(.body.monospaced()).textSelection(.enabled).padding()
-                }
+                PatchText(text: patch.text)
                 .task(id: model.gitRevision) {
                     let text = await model.patch(entry, in: repo)
                     let colored = GitColors.patch(text)

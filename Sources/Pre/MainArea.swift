@@ -14,6 +14,8 @@ struct MainArea: View {
             let explorer = model.explorer(for: url)
             FileExplorer(model: explorer, window: model)
                 .id(explorer.root)
+        } else if let entry, entry.kind == .file, let url = entry.url, model.showsChanges(entry) {
+            FileChangesView(url: url, model: model)
         } else if let entry, entry.kind == .file, let url = entry.url {
             let buffer = model.buffer(for: url)
             if let failure = buffer.failure {

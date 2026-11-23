@@ -13,6 +13,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var git: GitWorkspace? {
         didSet {
             gitRevision += 1
+            let stale = changesShown.filter { id in entry(id: id).map { !hasGitChanges($0) } ?? true }
+            if !stale.isEmpty { changesShown.subtract(stale) }
             guard oldValue?.root != git?.root else { return }
             repositoryWatcher?.stop()
             repositoryWatcher = nil
@@ -26,6 +28,25 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var gitProblem = ""
     var gitRevision = 0
     var gitRefresh: Task<Void, Never>?
+
+    /// File entries showing their changes instead of their editor.
+    @Published var changesShown: Set<SmartEntry.ID> = []
+
+    /// A file in the main folder that Git reports as changed.
+    func hasGitChanges(_ entry: SmartEntry) -> Bool {
+        guard fixture == nil, entry.kind == .file, let url = entry.url, let git, let mainFolder,
+              containingFolder(of: url) == mainFolder else { return false }
+        return git.change(for: url) != nil
+    }
+
+    /// Changes stay shown only while the file still has some; then the editor comes back.
+    func showsChanges(_ entry: SmartEntry) -> Bool {
+        changesShown.contains(entry.id) && hasGitChanges(entry)
+    }
+
+    func toggleChanges(_ entry: SmartEntry) {
+        if showsChanges(entry) { changesShown.remove(entry.id) } else { changesShown.insert(entry.id) }
+    }
 
     var gitFiles: [SmartEntry] {
         guard let git, let mainFolder else { return recentFiles.entries }

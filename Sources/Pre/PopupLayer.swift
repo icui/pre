@@ -95,6 +95,15 @@ struct EntryCard: View {
                         EntryDragPointer(entry: entry, beginDrag: beginDrag, endDrag: endDrag)
                     }
                 }
+                if let entry, window.hasGitChanges(entry) {
+                    let showing = window.showsChanges(entry)
+                    Button { window.toggleChanges(entry) } label: {
+                        Image(systemName: showing ? "doc.text" : "plusminus.circle")
+                    }
+                    .buttonStyle(FlatToolbarButtonStyle())
+                    .help(showing ? "Show File" : "Show Changes")
+                    .accessibilityLabel(showing ? "Show File" : "Show Changes")
+                }
                 if let minimize {
                     Button(action: minimize) {
                         Image(systemName: "minus")
