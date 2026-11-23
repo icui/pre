@@ -53,3 +53,19 @@ public struct SidebarClose: Equatable, Sendable {
         if last?.entry.id == id { last = nil }
     }
 }
+
+/// What a committed left swipe on a sidebar row reveals instead of closing it straight
+/// away: Save and Discard for an unsaved file, or one button confirming that a persistent
+/// entry leaves the sidebar. Nil closes the row immediately (an ordinary recent file).
+public enum SidebarSwipeActions: Equatable, Sendable {
+    case saveOrDiscard
+    /// One button with this title ("Hide", or "Remove" for a reference folder).
+    case confirm(String)
+
+    public static func `for`(_ entry: SmartEntry, isUnsaved: Bool) -> Self? {
+        if isUnsaved { return .saveOrDiscard }
+        if entry.kind == .referenceFolder { return .confirm("Remove") }
+        if entry.isPersistent { return .confirm("Hide") }
+        return nil
+    }
+}

@@ -6,6 +6,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 
 - **Last verified step** — Step 7a, file-level staging and unstaging in Changes (row ⊕/⊖ buttons, row context menu, Stage All / Unstage All / Mark All Resolved per group, Git's message shown inline on failure). Step 6 (read-only Git) before it (187 tests).
 - **Next** — Continue PLAN.md step 7 with the source-control skill: hunk staging and unstaging (build a patch, `git apply --cached`, `-R` to unstage) from the Staged/Unstaged diff views, starting with a file modified in both index and worktree. It works when staging one of two hunks leaves `MM` with each diff showing one hunk. Then discard with confirmation, commit, branches, fetch/pull/push against a scratch repo and a local bare remote.
+- **Swipe-to-hide** — A committed left swipe on a persistent entry now latches a Hide button (Remove for a reference folder) instead of hiding at once, like Save/Discard on unsaved files (`SidebarSwipeActions` in `EditorCore`). Step 7 remains Next.
 - **Popup opening** — Core Animation sidebar-to-popup opening (`CoreAnimationPopupOpener`) with fast-swipe zoom fix confirmed by human and merged to `main` (settled popups and expanding to a view remain on SwiftUI `EntryCard`/`Motion.layout`).
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill. Quit Pre at the end of every agent task.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
@@ -19,12 +20,25 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - Marked text with an input method in a highlighted editor (candidate window and selection).
 - Git colors in light mode (status letters, darkened cyan hunk headers and yellow commit line) and a sidebar file badge on a selected row (drawn white).
 - Highlight colors on real projects in both appearances, especially the new teal (types, keys, links) and orange (attributes, decorators, `$VARS`, markers).
+- Physical trackpad: left swipe on a persistent row (Changes, the main folder, a reference) latches a gray Hide (Remove) button and feels like the Save/Discard reveal.
 - Window dragging by the title bar (synthetic drags can't move windows).
 - Settings window (`⌘,`) in light mode, and confirming Finder double-click launch on `~/Applications/Pre.app` shows no unexpected filesystem prompts.
 
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 2 follow-up · Confirm hiding a persistent entry by swipe · 2026-11-23
+
+**Human request** — Swiping left on a persistent entry should confirm like an unsaved file does, with a button named Hide.
+
+**Changes** — `SidebarSwipeActions` (`Sources/EditorCore/SidebarClose.swift`) decides what a committed left swipe reveals: `.saveOrDiscard` for unsaved files, `.confirm("Hide")` for persistent entries, `.confirm("Remove")` for reference folders, nil (close at once) otherwise. `SwipeController` replaces `needsCloseConfirmation` with `swipeActions`, sizes the reveal per kind (`SwipeActionMetrics.revealWidth(_:)`), remembers `revealedActions`, and adds `performConfirmRevealedClose` (same close path and ⌘Z undo as before). `SidebarEntryRow` renders one 50 pt `Hide` (64 pt `Remove`) button. Follow-up: all swipe buttons (Save, Discard, Hide) restyled as neutral gray 6 pt rounded rectangles with primary text, like Calendar's Decline / Maybe / Accept; capture `build/screenshots/hide-calendar.png` confirmed the Hide look. Recent files still close immediately.
+
+**Verification** — `scripts/test.sh`: 188 tests passed (new `leftSwipeAsksBeforeHidingPersistentEntriesAndDiscardingEdits`). In `build/Pre.app -PreSidebarFixture minimal`: `swift scripts/swipe.swift 62 90 -120 0 12` on Changes → cropped capture shows the row latched with a red Hide button; AX press on the `Hide` button → Changes row gone, Edit menu reads "Undo Hide Changes"; ⌘Z → Changes back; swipe again then `swipe.swift 62 90 80 0 8` (right) → Hide button gone, row stays. Untested in app: the Remove label on a reference folder, and Save/Discard on a dirty file after the refactor (same code path, now keyed on `.saveOrDiscard`).
+
+**Needs human check** — Trackpad feel of the Hide reveal.
+
+**Next** — Unchanged: Step 7 hunk staging (see Current state).
 
 ## Step 7a · Stage and unstage files in Changes · 2026-11-23
 

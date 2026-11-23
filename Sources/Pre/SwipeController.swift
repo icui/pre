@@ -9,10 +9,21 @@ enum SwipeActionMetrics {
     static let saveWidth: Double = 46
     static let discardWidth: Double = 58
     static let buttonHeight: Double = 24
+    static let cornerRadius: Double = 6
     static let buttonGap: Double = 5
     static let leadingGap: Double = 6
-    static let buttonsWidth: Double = saveWidth + buttonGap + discardWidth
-    static let revealWidth: Double = leadingGap + buttonsWidth
+    static let hideWidth: Double = 50
+    static let removeWidth: Double = 64
+
+    /// The width of the buttons alone, then with the gap that separates them from the row.
+    static func buttonsWidth(_ actions: SidebarSwipeActions) -> Double {
+        switch actions {
+        case .saveOrDiscard: saveWidth + buttonGap + discardWidth
+        case let .confirm(title): title == "Remove" ? removeWidth : hideWidth
+        }
+    }
+
+    static func revealWidth(_ actions: SidebarSwipeActions) -> Double { leadingGap + buttonsWidth(actions) }
 }
 
 /// Per-window handling of two-finger swipes on sidebar entries, and the popup they open.
@@ -259,14 +270,17 @@ final class SwipeController: ObservableObject {
     var popupOpened: (SmartEntry) -> Void = { _ in }
     var popupDismissed: (_ cancelled: Bool) -> Void = { _ in }
     var popupExpanded: () -> Void = {}
-    /// True when closing this entry requires saving or discarding first: a left swipe reveals
-    /// inline Save and Discard buttons instead of closing immediately.
-    var needsCloseConfirmation: (SmartEntry.ID) -> Bool = { _ in false }
+    /// What a committed left swipe reveals instead of closing immediately: inline Save and
+    /// Discard buttons on an edited file, or a Hide (Remove) button on a persistent entry.
+    var swipeActions: (SmartEntry.ID) -> SidebarSwipeActions? = { _ in nil }
     /// A committed left swipe on a clean sidebar row: closes and collapses immediately.
     var closeEntry: (SmartEntry) -> Bool = { _ in false }
     /// Inline Save / Discard actions for a dirty sidebar entry.
     var saveAndCloseEntry: (SmartEntry) -> Bool = { _ in false }
     var discardAndCloseEntry: (SmartEntry) -> Void = { _ in }
+    /// The actions latched open on `revealedCloseID`.
+    private(set) var revealedActions: SidebarSwipeActions?
+    private var revealedWidth: Double { revealedActions.map(SwipeActionMetrics.revealWidth) ?? 0 }
     /// Refreshes whether the sidebar outline owns keyboard focus once the sidebar table mounts.
     var refreshSidebarFocus: () -> Void = {}
 
@@ -363,6 +377,18 @@ final class SwipeController: ObservableObject {
         }
     }
 
+    /// The Hide (Remove) button on a persistent entry.
+    func performConfirmRevealedClose(_ entry: SmartEntry) {
+        guard revealedCloseID == entry.id else { return }
+        uninstallRevealMonitors()
+        var closed = false
+        withAnimation(Motion.layout) {
+            closed = closeEntry(entry)
+            if closed { beginClosingRow(entry.id) }
+        }
+        if !closed { cancelRevealedClose() }
+    }
+
     func performDiscardRevealedClose(_ entry: SmartEntry) {
         guard revealedCloseID == entry.id else { return }
         discardAndCloseEntry(entry)
@@ -381,15 +407,16 @@ final class SwipeController: ObservableObject {
         return true
     }
 
-    private func openRevealedClose(_ id: SmartEntry.ID) {
+    private func openRevealedClose(_ id: SmartEntry.ID, actions: SidebarSwipeActions) {
         springGeneration += 1
+        revealedActions = actions
         revealedCloseID = id
         swipingID = id
         leftSwipingID = id
         syncRowStates()
         installRevealMonitors()
         withAnimation(Motion.spring) {
-            offset = -SwipeActionMetrics.revealWidth
+            offset = -revealedWidth
             progress = 1
             syncRowStates()
         }
@@ -747,11 +774,11 @@ final class SwipeController: ObservableObject {
                     }
                 case .revealedClose:
                     if !phase.contains(.cancelled)
-                        && current.shouldDismissRevealedActions(revealWidth: SwipeActionMetrics.revealWidth) {
+                        && current.shouldDismissRevealedActions(revealWidth: revealedWidth) {
                         cancelRevealedClose()
                     } else if revealedCloseID != nil {
                         withAnimation(Motion.spring) {
-                            offset = -SwipeActionMetrics.revealWidth
+                            offset = -revealedWidth
                             progress = 1
                             syncRowStates()
                         }
@@ -840,9 +867,9 @@ final class SwipeController: ObservableObject {
         springGeneration += 1
         swipingID = id
         leftSwipingID = id
-        let nextOffset = tracker.revealedActionOffset(revealWidth: SwipeActionMetrics.revealWidth)
+        let nextOffset = tracker.revealedActionOffset(revealWidth: revealedWidth)
         offset = nextOffset
-        progress = min(abs(nextOffset) / SwipeActionMetrics.revealWidth, 1)
+        progress = min(abs(nextOffset) / revealedWidth, 1)
         syncRowStates()
     }
 
@@ -915,10 +942,10 @@ final class SwipeController: ObservableObject {
                 : target
             lastTrackTime = time
         }
-        let needsConfirm = needsCloseConfirmation(id)
-        let nextOffset = needsConfirm
-            ? tracker.leftRevealOffset(revealWidth: SwipeActionMetrics.revealWidth)
-            : min(tracker.displayOffset, 0)
+        let actions = swipeActions(id)
+        let revealWidth = actions.map(SwipeActionMetrics.revealWidth)
+        let nextOffset = revealWidth.map { tracker.leftRevealOffset(revealWidth: $0) }
+            ?? min(tracker.displayOffset, 0)
         springGeneration += 1
         swipingID = id
         if nextOffset < 0 {
@@ -928,7 +955,7 @@ final class SwipeController: ObservableObject {
         }
         offset = nextOffset
         progress = nextOffset < 0
-            ? (needsConfirm ? min(abs(nextOffset) / SwipeActionMetrics.revealWidth, 1) : tracker.commitProgress)
+            ? (revealWidth.map { min(abs(nextOffset) / $0, 1) } ?? tracker.commitProgress)
             : 0
         syncRowStates()
 
@@ -946,8 +973,8 @@ final class SwipeController: ObservableObject {
         // A committed left swipe closes a clean entry immediately (gliding left as its row
         // collapses), or latches open inline Save / Discard buttons on an edited file.
         if outcome == .close, popup?.isTracking != true, let entry = entryLookup(id) {
-            if needsCloseConfirmation(id) {
-                openRevealedClose(id)
+            if let actions = swipeActions(id) {
+                openRevealedClose(id, actions: actions)
                 return
             }
             var closed = false

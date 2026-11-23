@@ -690,7 +690,7 @@ struct WorkspaceWindow: View {
                 .onChange(of: model.area.layout.root) { swipe.endPopupIfShownInLayout(model.area.layout) }
                 // Saving or reverting a file elsewhere (e.g. ⌘S) cancels its revealed Save / Discard actions.
                 .onChange(of: model.unsavedEntries) {
-                    if let id = swipe.revealedCloseID, !model.needsCloseConfirmation(id) {
+                    if let id = swipe.revealedCloseID, model.swipeActions(id) != swipe.revealedActions {
                         swipe.cancelRevealedClose()
                     }
                 }
@@ -795,7 +795,7 @@ struct WorkspaceWindow: View {
         model.presentPopup = { [weak swipe] in swipe?.presentPopup($0) }
         model.isSidebarResponder = { [weak swipe] in swipe?.isSidebarResponder($0) ?? false }
         swipe.refreshSidebarFocus = { [weak model] in model?.refreshKeyResponder() }
-        swipe.needsCloseConfirmation = { [weak model] in model?.needsCloseConfirmation($0) ?? false }
+        swipe.swipeActions = { [weak model] in model?.swipeActions($0) }
         swipe.closeEntry = { [weak model] in model?.closeFromSidebar($0, bySwipe: true) ?? false }
         swipe.saveAndCloseEntry = { [weak model] in model?.saveAndCloseFromSidebar($0) ?? false }
         swipe.discardAndCloseEntry = { [weak model] in model?.discardAndCloseFromSidebar($0) }

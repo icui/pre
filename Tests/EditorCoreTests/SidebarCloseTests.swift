@@ -258,4 +258,13 @@ import Testing
         #expect(sep.upper == nil)
         #expect(sep.y == 245.25)
     }
+
+    @Test func leftSwipeAsksBeforeHidingPersistentEntriesAndDiscardingEdits() {
+        let reference = SmartEntry.referenceFolder(URL(fileURLWithPath: "/tmp/ref"))
+        #expect(SidebarSwipeActions.for(file("A.swift"), isUnsaved: false) == nil)
+        #expect(SidebarSwipeActions.for(file("A.swift"), isUnsaved: true) == .saveOrDiscard)
+        #expect(SidebarSwipeActions.for(folder, isUnsaved: false) == .confirm("Hide"))
+        #expect(SidebarSwipeActions.for(changes, isUnsaved: false) == .confirm("Hide"))
+        #expect(SidebarSwipeActions.for(reference, isUnsaved: false) == .confirm("Remove"))
+    }
 }

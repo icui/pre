@@ -158,7 +158,9 @@ struct SidebarEntryRow: View {
         let isRevealed = rowSwipe.isRevealed
         let isClosing = rowSwipe.isClosing
         let isLeftSwiping = rowSwipe.isLeftSwiping
-        let showDirtyActions = (window.needsCloseConfirmation(entry.id) || isRevealed) && isLeftSwiping && !isClosing
+        let swipeActions = window.swipeActions(entry.id) ?? (isRevealed ? swipe.revealedActions : nil)
+        let shownActions = isLeftSwiping && !isClosing ? swipeActions : nil
+        let showDirtyActions = shownActions != nil
         let isMovingHighlight = isSelected && !popupSelected && isLeftSwiping
         let movingEmphasized = controlActiveState == .key && window.isSidebarFocused
         // Already showing in a view: a right swipe won't open a popup, so the icon fills in.
@@ -206,28 +208,37 @@ struct SidebarEntryRow: View {
                     .allowsHitTesting(!isClosing && !isRevealed)
             }
             .overlay(alignment: .trailing) {
-                if showDirtyActions {
-                    // Slide Save + Discard in alongside the row from just past the sidebar divider
-                    // so neither button is clipped on the left or overlaps the entry pill.
-                    let revealProgress = min(1, max(0, -offset / SwipeActionMetrics.revealWidth))
+                if let shownActions {
+                    // Slide the buttons in alongside the row from just past the sidebar divider
+                    // so none is clipped on the left or overlaps the entry pill.
+                    let revealWidth = SwipeActionMetrics.revealWidth(shownActions)
+                    let revealProgress = min(1, max(0, -offset / revealWidth))
                     let offscreenPad = max(0, Self.trailingGutter - SwipeActionMetrics.leadingGap) * (1 - revealProgress)
-                    let buttonOffset = SwipeActionMetrics.revealWidth + offset + offscreenPad
-                    GlassEffectContainer(spacing: SwipeActionMetrics.buttonGap) {
+                    let buttonOffset = revealWidth + offset + offscreenPad
+                    Group {
                         HStack(spacing: SwipeActionMetrics.buttonGap) {
-                            SwipeActionButton(entryID: entry.id, title: "Save",
-                                              width: SwipeActionMetrics.saveWidth, tint: .accentColor,
-                                              isInteractive: isRevealed, swipe: swipe) {
-                                swipe.performSaveRevealedClose(entry)
-                            }
-                            SwipeActionButton(entryID: entry.id, title: "Discard",
-                                              width: SwipeActionMetrics.discardWidth,
-                                              tint: Color(nsColor: .systemRed),
-                                              isInteractive: isRevealed, swipe: swipe) {
-                                swipe.performDiscardRevealedClose(entry)
+                            switch shownActions {
+                            case .saveOrDiscard:
+                                SwipeActionButton(entryID: entry.id, title: "Save",
+                                                  width: SwipeActionMetrics.saveWidth,
+                                                  isInteractive: isRevealed, swipe: swipe) {
+                                    swipe.performSaveRevealedClose(entry)
+                                }
+                                SwipeActionButton(entryID: entry.id, title: "Discard",
+                                                  width: SwipeActionMetrics.discardWidth,
+                                                  isInteractive: isRevealed, swipe: swipe) {
+                                    swipe.performDiscardRevealedClose(entry)
+                                }
+                            case let .confirm(title):
+                                SwipeActionButton(entryID: entry.id, title: title,
+                                                  width: SwipeActionMetrics.buttonsWidth(shownActions),
+                                                  isInteractive: isRevealed, swipe: swipe) {
+                                    swipe.performConfirmRevealedClose(entry)
+                                }
                             }
                         }
                     }
-                    .frame(width: SwipeActionMetrics.buttonsWidth, height: 32, alignment: .trailing)
+                    .frame(width: SwipeActionMetrics.buttonsWidth(shownActions), height: 32, alignment: .trailing)
                     .padding(.trailing, -6.5)
                     .padding(.vertical, -6)
                     .offset(x: buttonOffset)
@@ -258,14 +269,13 @@ struct SidebarEntryRow: View {
     }
 }
 
-/// Trailing Save / Discard pill button revealed when swiping left on an edited file.
+/// A trailing button (Save, Discard, Hide or Remove) revealed by a left swipe on a sidebar row.
 /// Uses an AppKit hit view so clicks don't let the sidebar `List` flash a selection highlight
 /// on an unselected row, while reporting exact hit bounds for outside-click dismissal.
 struct SwipeActionButton: View {
     let entryID: SmartEntry.ID
     let title: String
     let width: Double
-    let tint: Color
     let isInteractive: Bool
     let swipe: SwipeController
     let action: () -> Void
@@ -278,10 +288,12 @@ struct SwipeActionButton: View {
     var body: some View {
         Text(title)
             .font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle(Color.white)
+            .foregroundStyle(.primary)
             .frame(width: width, height: SwipeActionMetrics.buttonHeight)
-            .glassEffect(.regular.tint(tint.opacity(press.isPressed ? 0.72 : 1)), in: .capsule)
-            .contentShape(Capsule())
+            // Neutral push buttons like Calendar's Decline / Maybe / Accept.
+            .background(Color.primary.opacity(press.isPressed ? 0.2 : 0.12),
+                        in: RoundedRectangle(cornerRadius: SwipeActionMetrics.cornerRadius))
+            .contentShape(RoundedRectangle(cornerRadius: SwipeActionMetrics.cornerRadius))
             .overlay {
                 HitRepresentable(entryID: entryID, title: title, isInteractive: isInteractive,
                                  swipe: swipe, press: press, action: action)

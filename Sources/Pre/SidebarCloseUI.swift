@@ -12,9 +12,10 @@ extension WorkspaceWindowModel {
                     close: sidebarClose)
     }
 
-    /// True when closing `entryID` from the sidebar must ask for confirmation first.
-    func needsCloseConfirmation(_ entryID: SmartEntry.ID) -> Bool {
-        unsavedEntries.contains(entryID)
+    /// What a left swipe on `entryID` reveals instead of closing it straight away.
+    func swipeActions(_ entryID: SmartEntry.ID) -> SidebarSwipeActions? {
+        guard let entry = entry(id: entryID) else { return nil }
+        return SidebarSwipeActions.for(entry, isUnsaved: unsavedEntries.contains(entryID))
     }
 
     /// Closes `entry`, asking first about an unsaved file (used by context-menu Close and
