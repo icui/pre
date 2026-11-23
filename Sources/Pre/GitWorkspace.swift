@@ -153,6 +153,27 @@ extension WorkspaceWindowModel {
         Task { await runGitAction(GitBranch.switchArguments(name)) }
     }
 
+    /// Asks, then deletes a local branch with `git branch -d`. If Git refuses because the
+    /// branch has unmerged commits, asks again before forcing with `-D`.
+    func deleteBranch(_ name: String) {
+        guard name != git?.status.branch else { return }
+        confirmDestructive(message: "Delete branch “\(name)”?",
+                           information: "Git deletes it only if its commits are merged into the current branch or its upstream.",
+                           confirmTitle: "Delete") { [weak self] in
+            Task {
+                // On failure runGitAction leaves Git's stderr in gitActionError.
+                guard let self, await !self.runGitAction(GitBranch.deleteArguments(name)),
+                      GitBranch.failedAsUnmerged(self.gitActionError ?? "") else { return }
+                self.gitActionError = nil
+                self.confirmDestructive(message: "“\(name)” has commits that aren’t merged.",
+                                        information: "Deleting it anyway can lose those commits.",
+                                        confirmTitle: "Delete Anyway") { [weak self] in
+                    Task { await self?.runGitAction(GitBranch.deleteArguments(name, force: true)) }
+                }
+            }
+        }
+    }
+
     /// Asks for a name, then creates the branch at HEAD and switches to it.
     func newBranch() {
         let alert = NSAlert()
@@ -182,7 +203,7 @@ extension WorkspaceWindowModel {
     /// content and untracked files move to the Trash.
     func discard(_ changes: [GitChange]) {
         guard let root = git?.root, let prompt = GitDiscard.prompt(for: changes) else { return }
-        confirmDiscard(prompt) { [weak self] in
+        confirmDestructive(prompt) { [weak self] in
             guard let self else { return }
             Task {
                 if let args = GitDiscard.restore(changes) { await self.runGitAction(args) }
@@ -199,17 +220,24 @@ extension WorkspaceWindowModel {
 
     /// Asks, then reverses one unstaged hunk in the file on disk.
     func discardHunk(_ patch: Data, file: String) {
-        confirmDiscard(GitDiscard.hunkPrompt(file: file)) { [weak self] in
+        confirmDestructive(GitDiscard.hunkPrompt(file: file)) { [weak self] in
             Task { await self?.runGitAction(GitDiscard.hunkArguments, stdin: patch) }
         }
     }
 
-    private func confirmDiscard(_ prompt: GitDiscard.Prompt, confirmed: @escaping @MainActor () -> Void) {
+    private func confirmDestructive(_ prompt: GitDiscard.Prompt, confirmed: @escaping @MainActor () -> Void) {
+        confirmDestructive(message: prompt.message, information: prompt.information,
+                           confirmTitle: prompt.confirmTitle, confirmed: confirmed)
+    }
+
+    /// A warning sheet whose destructive button is not the Return default.
+    private func confirmDestructive(message: String, information: String, confirmTitle: String,
+                                    confirmed: @escaping @MainActor () -> Void) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = prompt.message
-        alert.informativeText = prompt.information
-        let discard = alert.addButton(withTitle: prompt.confirmTitle)
+        alert.messageText = message
+        alert.informativeText = information
+        let discard = alert.addButton(withTitle: confirmTitle)
         discard.hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         // Return should not destroy work; make Cancel the default button.
@@ -365,6 +393,14 @@ struct GitContent: View {
                             }
                             if !repo.branches.isEmpty { Divider() }
                             Button("New Branch…") { model.newBranch() }
+                            let others = repo.branches.filter { $0 != repo.status.branch }
+                            if !others.isEmpty {
+                                Menu("Delete Branch") {
+                                    ForEach(others, id: \.self) { name in
+                                        Button(name + "…") { model.deleteBranch(name) }
+                                    }
+                                }
+                            }
                         } label: {
                             Label([repo.status.branch, repo.status.branch == "(detached)" ? String(repo.status.oid.prefix(8)) : ""]
                                     .filter { !$0.isEmpty }.joined(separator: " "),
@@ -372,7 +408,7 @@ struct GitContent: View {
                         }
                         .menuStyle(.borderlessButton)
                         .fixedSize()
-                        .help("Switch or create a branch")
+                        .help("Switch, create or delete a branch")
                         Text(repo.status.tracking.replacingOccurrences(of: "+", with: "Ahead ").replacingOccurrences(of: "-", with: "Behind "))
                             .foregroundStyle(.secondary)
                         Spacer()

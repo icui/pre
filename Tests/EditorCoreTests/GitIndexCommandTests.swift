@@ -235,4 +235,29 @@ import Testing
         #expect(GitBranch.createArguments("-f") == nil)
         #expect(GitBranch.switchArguments("-f") == ["switch", "--no-guess", "--", "-f"])
     }
+
+    @Test func listsAndDeletesBranchesRefusingUnmergedUntilForced() async throws {
+        let dir = try await makeRepo()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        _ = await git(["commit", "-q", "--allow-empty", "-m", "init"], in: dir)
+        _ = await git(["branch", "-M", "main"], in: dir)
+        _ = await git(["branch", "merged"], in: dir)
+        _ = await git(["branch", "work"], in: dir)
+        _ = await git(["tag", "work"], in: dir)   // short refname would be "heads/work"
+        _ = await git(["checkout", "-q", "work"], in: dir)
+        _ = await git(["commit", "-q", "--allow-empty", "-m", "only on work"], in: dir)
+        _ = await git(["checkout", "-q", "main"], in: dir)
+
+        #expect(GitBranch.names(await git(GitBranch.listArguments, in: dir).stdout) == ["main", "merged", "work"])
+
+        var output = await git(GitBranch.deleteArguments("merged"), in: dir)
+        #expect(output.outcome.isSuccess, "\(output.stderrText)")
+        output = await git(GitBranch.deleteArguments("work"), in: dir)
+        #expect(!output.outcome.isSuccess && GitBranch.failedAsUnmerged(output.stderrText))
+        output = await git(GitBranch.deleteArguments("work", force: true), in: dir)
+        #expect(output.outcome.isSuccess, "\(output.stderrText)")
+        output = await git(GitBranch.deleteArguments("main"), in: dir)
+        #expect(!output.outcome.isSuccess && !GitBranch.failedAsUnmerged(output.stderrText))
+        #expect(GitBranch.names(await git(GitBranch.listArguments, in: dir).stdout) == ["main"])
+    }
 }

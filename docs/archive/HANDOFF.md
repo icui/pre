@@ -2386,3 +2386,13 @@ The human confirmed the row still snaps. Reviewed `git log -S'private struct Pop
 **Needs human check** — Normal-speed feel of the combined zoom and slide.
 
 **Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Slide from the clicked entry’s direction · 2026-11-23
+
+**Request / changes** — Make the slide more obvious and directional. `SwipeController.PaneOpening` captures the visible row center before placement. `MainAreaTree` starts its CA pane opening toward that point by up to 32 pt (capped at 8% of the shorter pane dimension), preserving the 92% zoom and layout spring.
+
+**Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture overflow -PreSwipeDebug YES`; `swift scripts/pointer.swift click 62 90` then `swift scripts/pointer.swift click 62 575`. CA frames showed center displacements of (28.4 right, 14.7 down) and (29.9 right, 11.4 up), respectively, each 32 pt in total.
+
+**Needs human check** — Whether the stronger directional cue feels right at normal speed.
+
+**Next** — Resume step 7 hunk staging as described in Current state.

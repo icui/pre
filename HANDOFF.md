@@ -4,7 +4,7 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 7 branches. The branch line in Changes is now a menu: local branches (current one checked) to switch to, and New Branch… (a sheet with a name field) that creates the branch at HEAD and switches to it (`GitBranch` in `EditorCore`). A refused switch or a bad name shows Git's message in the error row. Commit from Changes landed just before this (`GitCommit`). 198 tests passed.
+- **Last verified step** — Step 7 delete branch. The branch menu in Changes has a Delete Branch submenu (every local branch except the current one). Each delete asks first and runs `git branch -d`; if Git refuses because the branch is not fully merged, a second sheet offers Delete Anyway (`-D`). Create and switch (`GitBranch`) and commit (`GitCommit`) landed just before. 199 tests passed.
 - **Next** — Finish PLAN.md step 7 with the source-control skill: explicit Fetch, Pull and Push buttons beside the branch menu in Changes (no terminal prompts; `GIT_TERMINAL_PROMPT=0`, plus `GIT_SSH_COMMAND` with `BatchMode=yes` if needed). Verify with a local bare remote and a second clone: push a commit, pull a commit made in the other clone, and push to a rejected (non-fast-forward or unreachable) remote and confirm Git's message shows and the UI stays usable. Record failed-auth and conflict behavior per PLAN.
 - **Swipe-to-hide** — A committed left swipe on a persistent entry now latches a Hide button (Remove for a reference folder) instead of hiding at once, like Save/Discard on unsaved files (`SidebarSwipeActions` in `EditorCore`). Step 7 remains Next.
 - **Sidebar opening** — Directional zoom committed in `1343f3e`; the stationary replacement fade was reverted. DESIGN.md §Interaction now recommends Core Animation for UI zoom-ins. `CoreAnimationCardOpener` opens panes with a subtle 92% → 100% zoom and up to 32 pt of slide along the clicked row’s direction on a quicker 0.14 s pane-opening spring; popups still grow from the row. Sidebar returns use 0.42 s for pane minimization and popup dismissal (including swipe release). A minimizing pane fades out over the first 45% of the return trip, reaching half its original width and height at fade-out. Normal-speed feel needs human judgment.
@@ -27,6 +27,18 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 7 · Delete branch · 2026-11-23
+
+**Request** — Add deleting branches (it wasn't in PLAN step 7; now added there).
+
+**Changed** — `Sources/EditorCore/GitBranch.swift`: `deleteArguments(_:force:)` (`branch -d|-D -- name`) and `failedAsUnmerged(_:)`. `listArguments` now uses `%(refname:lstrip=2)`, because `refname:short` gave `heads/work` when a tag shared the branch name, which broke switching to or deleting it. `Sources/Pre/GitWorkspace.swift`: `deleteBranch(_:)` and a Delete Branch submenu in the branch menu. The discard confirmation sheet became the shared `confirmDestructive`, with Cancel as the Return default. The Delete Anyway prompt clears the refused-delete error first so nothing stale shows after Cancel.
+
+**Verification** — `scripts/test.sh`: 199 tests passed, including `listsAndDeletesBranchesRefusingUnmergedUntilForced` (a tag sharing a branch name, a merged delete, an unmerged refusal then `-D`, and the current branch refused for another reason). In `build/Pre.app` with `/tmp/pre-branches` (`main` current, `merged`, unmerged `work` plus a `work` tag), branch menu › Delete Branch › work: Cancel kept it. Delete showed “work” has commits that aren’t merged / Delete Anyway, and Cancel kept it with no error row. Repeating with Delete Anyway removed it. Deleting merged took one confirmation. `git branch` ended with only `main`. Quit Pre and verified exit.
+
+**Needs human check** — Whether a submenu is the right place for delete, versus a context menu on each branch.
+
+**Next** — Fetch, Pull and Push; see Current state.
 
 ## Step 7 · Create and switch branches · 2026-11-23
 
@@ -229,15 +241,5 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture minimal -PreAnimationScale 16 -PreSwipeDebug YES`; `swift scripts/pointer.swift click 62 90` (Changes), then `swift scripts/pointer.swift click 62 62` (Home). Crops (`screencapture -x -R 423,241,155,43`) before/during replacement retained the old header's 706 sampled edges at zero offset as mean contrast fell 0.529 → 0.494 → 0.068. System Events read Home after handoff. Quit Pre and verified exit.
 
 **Needs human check** — Normal-speed balance between the stationary fade and entering zoom.
-
-**Next** — Resume step 7 hunk staging as described in Current state.
-
-## Step 2 follow-up · Slide from the clicked entry’s direction · 2026-11-23
-
-**Request / changes** — Make the slide more obvious and directional. `SwipeController.PaneOpening` captures the visible row center before placement. `MainAreaTree` starts its CA pane opening toward that point by up to 32 pt (capped at 8% of the shorter pane dimension), preserving the 92% zoom and layout spring.
-
-**Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture overflow -PreSwipeDebug YES`; `swift scripts/pointer.swift click 62 90` then `swift scripts/pointer.swift click 62 575`. CA frames showed center displacements of (28.4 right, 14.7 down) and (29.9 right, 11.4 up), respectively, each 32 pt in total.
-
-**Needs human check** — Whether the stronger directional cue feels right at normal speed.
 
 **Next** — Resume step 7 hunk staging as described in Current state.

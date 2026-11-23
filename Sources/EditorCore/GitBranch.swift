@@ -2,8 +2,9 @@ import Foundation
 
 /// Listing, creating and switching local branches. Run with `--literal-pathspecs`.
 public enum GitBranch {
-    /// Lists local branch names, NUL-terminated so any name parses.
-    public static let listArguments = ["for-each-ref", "--format=%(refname:short)%00", "refs/heads/"]
+    /// Lists local branch names, NUL-terminated so any name parses. `lstrip=2` rather than
+    /// `short`, which turns a branch into `heads/x` when a tag shares its name.
+    public static let listArguments = ["for-each-ref", "--format=%(refname:lstrip=2)%00", "refs/heads/"]
 
     /// Branch names from `listArguments` output, sorted as Git lists them.
     public static func names(_ output: Data) -> [String] {
@@ -24,5 +25,17 @@ public enum GitBranch {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, !name.hasPrefix("-") else { return nil }
         return ["switch", "--create", name]
+    }
+
+    /// `git branch -d`, which refuses a branch whose commits aren't merged into HEAD or its
+    /// upstream. `force` uses `-D`, only after the user confirms a second time.
+    public static func deleteArguments(_ name: String, force: Bool = false) -> [String] {
+        ["branch", force ? "-D" : "-d", "--", name]
+    }
+
+    /// Whether `git branch -d` failed only because the branch has unmerged commits
+    /// (stderr read with `LC_ALL=C`).
+    public static func failedAsUnmerged(_ stderr: String) -> Bool {
+        stderr.contains("is not fully merged")
     }
 }
