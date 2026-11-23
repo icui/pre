@@ -10,6 +10,34 @@ final class WorkspaceWindowModel: ObservableObject {
     /// The main folder (the scene's value, restored with the window) and reference folders.
     @Published private(set) var folders = WindowFolders() { didSet { updateWatcher() } }
     /// Watches the main and reference folders, so explorers, entries and buffers follow disk.
+    @Published var git: GitWorkspace? {
+        didSet {
+            gitRevision += 1
+            guard oldValue?.root != git?.root else { return }
+            repositoryWatcher?.stop()
+            repositoryWatcher = nil
+            if let root = git?.root, let mainFolder,
+               root.resolvingSymlinksInPath().path != mainFolder.resolvingSymlinksInPath().path {
+                repositoryWatcher = FolderWatcher(folders: [root]) { [weak self] _ in self?.refreshGit() }
+            }
+        }
+    }
+    private var repositoryWatcher: FolderWatcher?
+    @Published var gitProblem = ""
+    var gitRevision = 0
+    var gitRefresh: Task<Void, Never>?
+
+    var gitFiles: [SmartEntry] {
+        guard let git, let mainFolder else { return recentFiles.entries }
+        return recentFiles.entries.map { entry in
+            var file = entry
+            if let url = file.url, containingFolder(of: url) == mainFolder, let badge = git.badges[url.resolvingSymlinksInPath().path] ?? git.badges[url.path] {
+                file.badge = .git(badge)
+            }
+            return file
+        }
+    }
+
     private var watcher: FolderWatcher?
     private var registry = SyntaxRegistry.builtIn
     @Published private(set) var languageProblems: [String] = []
@@ -164,6 +192,7 @@ final class WorkspaceWindowModel: ObservableObject {
         ) { [weak self] event in
             if case .finished(let outcome) = event.kind {
                 self?.processes.finish(event.runID, outcome: outcome, slot: slot)
+                self?.refreshGit()
             }
             onEvent(event)
         }
@@ -180,6 +209,7 @@ final class WorkspaceWindowModel: ObservableObject {
         workingDirectory: URL? = nil,
         environmentAdditions: [String: String] = [:],
         stdin: Data? = nil,
+        refreshStatus: Bool = true,
         timeout: TimeInterval? = nil
     ) async -> ProcessOutput {
         let request = ProcessRequest(
@@ -197,6 +227,7 @@ final class WorkspaceWindowModel: ObservableObject {
         processes.register(buffered.run)
         let output = await buffered.wait(timeout: timeout)
         processes.finish(buffered.run.id, outcome: output.outcome)
+        if refreshStatus { refreshGit() }
         return output
     }
 
@@ -233,6 +264,7 @@ final class WorkspaceWindowModel: ObservableObject {
     func entry(id: SmartEntry.ID) -> SmartEntry? {
         if let found = fixture?.entries.first(where: { $0.id == id }) { return found }
         if let found = (folders.entries + recentFiles.entries).first(where: { $0.id == id }) { return found }
+        if let entry = gitEntry(id) { return entry }
         return id == SmartEntry.homeID ? .home(pinned: false) : nil
     }
 
@@ -330,6 +362,7 @@ final class WorkspaceWindowModel: ObservableObject {
         // Follows the setting for an existing `.pre/`; a new one gets it when first written.
         try? PreFolder.applyGitSetting(main: main, keepOutOfGit: Self.keepsDotPreOutOfGit)
         window?.representedURL = main
+        refreshGit()
         restoreArea(main: main)
         let mainID = SmartEntry.folderID(main)
         let defaultSelection = sidebarClose.hidden.contains(mainID) ? nil : mainID
@@ -424,6 +457,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Files and folders changed on disk (by this app, an agent, Git, a task or Terminal).
     func diskChanged(_ events: [DiskEvent]) {
+        if let mainFolder, events.contains(where: { DiskChanges.url($0.url, isAtOrUnder: mainFolder) }) { refreshGit() }
         if let workspaceLanguages, SyntaxPreferences.affects(workspaceLanguages, events) { reloadLanguages() }
         let fileManager = FileManager.default
         let changes = DiskChanges(events) { fileManager.fileExists(atPath: $0.path) }
@@ -518,13 +552,13 @@ enum SidebarSource {
     static let workspace = "workspace"
 
     static func entries(for name: String, folders: WindowFolders, recentFiles: [SmartEntry] = [],
-                        unsaved: Set<SmartEntry.ID> = []) -> [SmartEntry] {
+                        unsaved: Set<SmartEntry.ID> = [], git: GitWorkspace? = nil) -> [SmartEntry] {
         if let fixture = SidebarFixture(rawValue: name) { return fixture.entries }
-        return folders.entries + recentFiles.map { entry in
+        return folders.entries + (git.map { [$0.changes] } ?? []) + recentFiles.map { entry in
             var entry = entry
             if unsaved.contains(entry.id) { entry.badge = .unsaved }
             return entry
-        }
+        } + (git?.commits ?? [])
     }
 }
 
@@ -577,7 +611,7 @@ struct WorkspaceWindow: View {
 
     private var list: SidebarList { model.sidebarList(source: sourceName) }
 
-    var body: some View {
+    private var workspaceSplit: some View {
         NavigationSplitView(columnVisibility: $model.columnVisibility) {
             SidebarColumn(list: list, model: model, swipe: swipe, swipeSelection: swipe.selectionState)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 360)
@@ -612,7 +646,12 @@ struct WorkspaceWindow: View {
                     }
                 }
         }
+    }
+
+    private var configuredSplit: some View {
+        workspaceSplit
         .safeAreaInset(edge: .bottom) {
+            if !model.gitProblem.isEmpty { Text(model.gitProblem) }
             if !model.languageProblems.isEmpty {
                 ScrollView { Text(model.languageProblems.joined(separator: "\n")).textSelection(.enabled) }
                     .frame(maxHeight: 68)
@@ -630,6 +669,10 @@ struct WorkspaceWindow: View {
                 model.selectionChanged(to: entry)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+            if let window = note.object as? NSWindow, window === model.window { model.refreshGit() }
+        }
+        .onChange(of: model.git?.changes) { refreshEntries() }
         .onChange(of: sourceName) {
             model.persistsArea = sourceName == SidebarSource.workspace
             model.resetSidebarCloseForSourceChange()
@@ -643,6 +686,10 @@ struct WorkspaceWindow: View {
             WorkspaceRegistry.shared.window(model, holds: model.mainFolder)
             refreshEntries()
         }
+    }
+
+    var body: some View {
+        configuredSplit
         // Popups float over the whole window so the transform can start at a sidebar row.
         // The title bar band (drag strip and unified input box) goes above the content and
         // popups and below the toolbar's own items.
@@ -672,6 +719,7 @@ struct WorkspaceWindow: View {
             model.refreshKeyResponder()
         }
         .onDisappear {
+            model.gitRefresh?.cancel()
             WorkspaceRegistry.shared.windowClosed(model)
         }
     }
@@ -690,7 +738,7 @@ struct WorkspaceWindow: View {
         // Keep hidden persistent entries in the Go menu so the user can bring them back.
         model.persistentEntries = SidebarSource.entries(for: sourceName, folders: model.folders,
                                                         recentFiles: model.recentFiles.entries,
-                                                        unsaved: model.unsavedEntries).filter(\.isPersistent)
+                                                        unsaved: model.unsavedEntries, git: model.git).filter(\.isPersistent)
         swipe.entryLookup = { [weak model] in model?.entry(id: $0) }
         swipe.popupOpened = { [weak model] in model?.popupOpened($0) }
         swipe.popupDismissed = { [weak model] in model?.popupDismissed(cancelled: $0) }

@@ -4,8 +4,8 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 5b, custom languages and themes. Global and workspace language files reload open buffers and Markdown fences. Settings remembers the theme filename. Formats, precedence and fallback are in `docs/syntax.md`. Signed app verified in both appearances. No commit requested.
-- **Next** — Begin PLAN.md step 6, read-only Git status and diffs. Start with the source-control skill and EditorCore parsing fixtures. Wire Changes, file badges and recent commits into the workspace and compare against Git in a scratch repo with staged, unstaged, renamed and untracked files. Confirm Git entries disappear in a non-repo folder.
+- **Last verified step** — Step 6, read-only Git status, file and commit badges/entries, diff panes and popups. Signed app checked against scratch Git output and a non-repo. 182 tests passed.
+- **Next** — Begin PLAN.md step 7 with the source-control skill. Add staging and unstaging to Changes, starting with a file modified in both index and worktree. Verify the two diffs and badges refresh after each operation, then continue the remaining step 7 actions against a scratch repo and local bare remote.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
 - **Toolchain** — macOS 27.2.1, Command Line Tools only, Swift 6.4.2, macOS SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here; see the native-editor skill. AFM3 findings live in the interface-intelligence skill.
@@ -341,3 +341,15 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Note** — Theme choice is global by filename. The main workspace's language definitions apply to its reference files too.
 
 **Next** — Begin PLAN.md step 6 with Git status and diff parsing in EditorCore, then verify the Changes view and sidebar badges against the scratch-repo cases in the plan.
+
+## Step 6 · Read-only Git status and diffs · 2026-11-22
+
+**Request** — Proceed to the next step in Current state.
+
+**Changed** — EditorCore/GitStatus.swift parses NUL-delimited porcelain v2 status and branch records, consuming the extra source path for renames. Pre/GitWorkspace.swift loads status and five recent commit subjects, groups conflicts separately, identifies detached HEAD by abbreviated object ID, and loads patches on demand. WorkspaceWindow, MainArea and the sidebar connect results to each main folder. Changes, commit and diff views initially replace the focused pane; the existing placement memory applies afterward.
+
+**Verified** — `scripts/test.sh` passed 182 tests, including a new fixture with mixed index/worktree state, detached HEAD, conflict, dash, leading space and newline paths. `scripts/build-app.sh` signed the bundle. Opened a scratch repo with ⌘O and Changes with ⌘2. Accessibility reported three changed files for four list rows. The two dual.txt buttons matched `git diff --cached -- dual.txt` and `git diff -- dual.txt`; the rename matched `git diff --cached -- old.txt new.txt`. Checked an untracked file beginning with a dash, the MM file badge, a recent commit and a diff popup. An external file creation updated the count without refocusing. Opening a plain folder showed only its folder entry. Opening a nested folder displayed the parent repo's branch, Ahead 0 Behind 0 and changes; creating a sibling file refreshed its list.
+
+**Note** — Refresh on open, window activation, disk events and tracked command completion. Git reads bypass the command-completion refresh to avoid recursion and suppress optional locks. Rendered patch previews stop at 512 KB; the process runner still buffers full output. Large-repo resource usage has not been measured. Step 5b formats and fallback remain documented in docs/syntax.md.
+
+**Next** — Begin step 7 with staging and unstaging from Changes and verify both sides of a partially staged file after each operation.

@@ -22,6 +22,8 @@ struct MainArea: View {
                 FileEditor(buffer: buffer, model: model)
                     .id(url)
             }
+        } else if let entry, model.fixture == nil, [.changes, .diff, .commit].contains(entry.kind) {
+            GitContent(entry: entry, model: model)
         } else if let entry {
             ContentUnavailableView {
                 Label(entry.title, systemImage: entry.kind.symbolName)

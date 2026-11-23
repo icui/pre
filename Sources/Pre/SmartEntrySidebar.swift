@@ -515,6 +515,7 @@ struct SmartEntryBadge: View {
             Text(count, format: .number)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.8)) : AnyShapeStyle(.secondary))
+        case .git(let status): Text(status).font(.caption.monospaced())
         case .modified:
             Text("M")
                 .font(.caption.weight(.semibold).monospaced())
@@ -540,6 +541,7 @@ extension SmartEntry.Badge {
     var accessibilityText: String {
         switch self {
         case .count(let count): "\(count) changes"
+        case .git(let status): "Git status " + status
         case .modified: "modified"
         case .unsaved: "unsaved"
         case .running: "running"

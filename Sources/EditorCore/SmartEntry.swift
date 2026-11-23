@@ -11,6 +11,7 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
     /// The state shown at the trailing edge of the row.
     public enum Badge: Hashable, Sendable {
         case count(Int)
+        case git(String)
         case modified
         case unsaved
         case running

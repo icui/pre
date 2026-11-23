@@ -8,7 +8,7 @@ extension WorkspaceWindowModel {
     /// The sidebar's rows for `source` (a `SidebarSource` name), after sidebar closes.
     func sidebarList(source: String) -> SidebarList {
         SidebarList(entries: SidebarSource.entries(for: source, folders: folders,
-                                                   recentFiles: recentFiles.entries, unsaved: unsavedEntries),
+                                                   recentFiles: gitFiles, unsaved: unsavedEntries, git: git),
                     close: sidebarClose)
     }
 
@@ -70,7 +70,7 @@ extension WorkspaceWindowModel {
     private func isVisibleInSidebar(_ id: SmartEntry.ID) -> Bool {
         guard !sidebarClose.hidden.contains(id) else { return false }
         if let fixture { return fixture.entries.contains { $0.id == id } }
-        return folders.entries.contains { $0.id == id } || recentFiles.index(of: id) != nil
+        return gitEntry(id) != nil || folders.entries.contains { $0.id == id } || recentFiles.index(of: id) != nil
     }
 
     private func close(_ entry: SmartEntry) {
