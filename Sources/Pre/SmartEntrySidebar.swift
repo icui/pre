@@ -92,7 +92,7 @@ struct SmartEntrySidebar: View {
             ZStack {
                 SidebarBlankClick(action: window.escape)
                     .allowsHitTesting(false)
-                SidebarBadgeHoverTracker(swipe: swipe)
+                SidebarHoverTracker(swipe: swipe)
                     .allowsHitTesting(false)
                 if separator == .gapLine, !list.visiblePersistent.isEmpty, !list.recent.isEmpty {
                     SeparatorLineOverlay(line: lineGeometry.line)
@@ -140,9 +140,9 @@ private struct SidebarBlankClick: NSViewRepresentable {
     }
 }
 
-/// Tracks pointer motion across the full sidebar width so Git badge hover spans the
-/// selection pill's trailing margin (past SwiftUI's row hosting view `visibleRect` clip).
-private struct SidebarBadgeHoverTracker: NSViewRepresentable {
+/// Tracks pointer motion across the full sidebar width so leading pin/unpin button hover
+/// and trailing Git badge hover span the full selection pill past SwiftUI's cell host clip.
+private struct SidebarHoverTracker: NSViewRepresentable {
     let swipe: SwipeController
 
     func makeNSView(context: Context) -> TrackerView {
@@ -175,21 +175,21 @@ private struct SidebarBadgeHoverTracker: NSViewRepresentable {
 
         override func mouseEntered(with event: NSEvent) {
             guard let window else { return }
-            swipe?.updateGitBadgeHover(at: event.locationInWindow, in: window)
+            swipe?.updateSidebarHover(at: event.locationInWindow, in: window)
         }
 
         override func mouseMoved(with event: NSEvent) {
             guard let window else { return }
-            swipe?.updateGitBadgeHover(at: event.locationInWindow, in: window)
+            swipe?.updateSidebarHover(at: event.locationInWindow, in: window)
         }
 
         override func mouseExited(with event: NSEvent) {
-            swipe?.clearAllGitBadgeHover()
+            swipe?.clearAllSidebarHover()
         }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if window == nil { swipe?.clearAllGitBadgeHover() }
+            if window == nil { swipe?.clearAllSidebarHover() }
         }
     }
 }
@@ -202,6 +202,7 @@ struct SidebarEntryRow: View {
     let swipe: SwipeController
     @ObservedObject var rowSwipe: SwipeController.RowState
     @StateObject private var badgeInteraction = BadgeInteractionState()
+    @StateObject private var pinInteraction = PinInteractionState()
 
     private func open(splitting edge: MainAreaLayout.Edge? = nil) {
         if entry.kind == .file {
@@ -225,6 +226,15 @@ struct SidebarEntryRow: View {
         swipe.preparePaneOpening(entry, in: window)
         window.open(entry)
     }
+
+    private func togglePin() {
+        swipe.cancelRevealedClose()
+        pinInteraction.isHovered = false
+        pinInteraction.isPressed = false
+        swipe.clearAllSidebarHover()
+        window.togglePin(entry)
+        swipe.refreshHoverAfterLayout()
+    }
     @EnvironmentObject private var window: WorkspaceWindowModel
     @Environment(\.controlActiveState) private var controlActiveState
 
@@ -245,6 +255,8 @@ struct SidebarEntryRow: View {
         let movingEmphasized = controlActiveState == .key && window.isSidebarFocused
         // Already showing in a view: a right swipe won't open a popup, so the icon fills in.
         let isInView = window.area.layout.view(containing: entry.id) != nil
+        let canTogglePin = window.canTogglePin(entry)
+        let isPinInteractive = canTogglePin && !isClosing && !isRevealed && !isLeftSwiping && window.area.popup == nil
         let changesMode = window.gitBadgeShortcutMode(for: entry)
         let gitBadge: (code: String, mode: FileViewMode)? = {
             guard let mode = changesMode, case .git(let code) = entry.badge else { return nil }
@@ -253,7 +265,8 @@ struct SidebarEntryRow: View {
         SmartEntryRow(entry: entry, isSelected: isSelected,
                       selectionIsEmphasized: popupSelected ? false : (isMovingHighlight ? movingEmphasized : nil),
                       isInView: isInView,
-                      badgeInteraction: gitBadge != nil ? badgeInteraction : nil)
+                      badgeInteraction: gitBadge != nil ? badgeInteraction : nil,
+                      pinInteraction: canTogglePin ? pinInteraction : nil)
             .accessibilityValue(isInView ? "open in a view" : "")
             .background {
                 // Selection pill that moves with the row during a left swipe (and while Save /
@@ -292,6 +305,28 @@ struct SidebarEntryRow: View {
                                  open: { open() },
                                  beginDrag: swipe.beginRowDrag, sidebar: swipe)
                     .allowsHitTesting(!isClosing && !isRevealed)
+            }
+            .overlay(alignment: .leading) {
+                if canTogglePin {
+                    // Full-height leading hit target covering the selection pill's leading margin
+                    // and the 24 pt icon slot, stopping cleanly before the title text.
+                    Color.clear
+                        .frame(width: 33, height: 32)
+                        .overlay {
+                            PinButtonHitRepresentable(
+                                entryID: entry.id,
+                                title: entry.isPersistent ? "Unpin \(entry.title)" : "Pin \(entry.title)",
+                                tooltip: entry.isPersistent ? "Unpin" : "Pin",
+                                isInteractive: isPinInteractive,
+                                swipe: swipe,
+                                interaction: pinInteraction,
+                                action: { togglePin() }
+                            )
+                        }
+                        .padding(.leading, -6.5)
+                        .padding(.vertical, -6)
+                        .allowsHitTesting(isPinInteractive)
+                }
             }
             .overlay(alignment: .trailing) {
                 if let gitBadge {
@@ -369,6 +404,9 @@ struct SidebarEntryRow: View {
                 }
                 Divider()
                 Button("Open as Popup") { swipe.presentPopup(entry) }
+                if canTogglePin {
+                    Button(entry.isPersistent ? "Unpin" : "Pin") { togglePin() }
+                }
                 if entry.kind == .mainFolder, let url = entry.url {
                     let pre = PreFolder.url(main: url)
                     Divider()
@@ -489,6 +527,160 @@ struct SwipeActionButton: View {
     }
 }
 
+/// Shared press-tracking interface for sidebar row hit views whose bounds extend into
+/// the selection pill's leading or trailing margin past SwiftUI's cell host `hitTest` clip.
+@MainActor
+protocol SidebarOverflowPressView: NSView {
+    func beginPress()
+    func updatePress(at locationInWindow: CGPoint)
+    func endPress(at locationInWindow: CGPoint)
+    func resetInteraction(async: Bool)
+}
+
+/// Hover and press state for a sidebar row's leading hover pin/unpin button.
+@MainActor
+final class PinInteractionState: ObservableObject {
+    @Published var isHovered = false
+    @Published var isPressed = false
+}
+
+/// Leading hit view over a sidebar row's icon: swaps the icon to pin/unpin with a subtle pill
+/// when hovering the button directly, provides a tooltip and AXButton, and toggles persistence
+/// without flashing `NSTableView` selection or stealing editor focus.
+struct PinButtonHitRepresentable: NSViewRepresentable {
+    let entryID: SmartEntry.ID
+    let title: String
+    let tooltip: String
+    let isInteractive: Bool
+    let swipe: SwipeController
+    let interaction: PinInteractionState
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> HitView {
+        let view = HitView()
+        view.swipe = swipe
+        swipe.pinButtonViews.add(view)
+        return view
+    }
+
+    func updateNSView(_ view: HitView, context: Context) {
+        view.swipe = swipe
+        swipe.pinButtonViews.add(view)
+        view.entryID = entryID
+        view.isInteractive = isInteractive
+        view.interaction = interaction
+        view.action = action
+        view.toolTip = isInteractive ? tooltip : nil
+        view.setAccessibilityLabel(title)
+        view.setAccessibilityTitle(title)
+        if !isInteractive { view.resetInteraction(async: true) }
+    }
+
+    static func dismantleNSView(_ view: HitView, coordinator: ()) {
+        view.isInteractive = false
+        view.resetInteraction(async: true)
+    }
+
+    final class HitView: NSView, SidebarOverflowPressView {
+        var entryID: SmartEntry.ID = ""
+        var isInteractive = false
+        weak var swipe: SwipeController?
+        weak var interaction: PinInteractionState?
+        var action: (() -> Void)?
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            setAccessibilityElement(true)
+            setAccessibilityRole(.button)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { resetInteraction(async: true) }
+        }
+
+        func setHovered(_ hovered: Bool) {
+            guard let interaction else { return }
+            let target = hovered && isInteractive
+            if interaction.isHovered != target { interaction.isHovered = target }
+        }
+
+        func resetInteraction(async: Bool) {
+            guard let interaction, interaction.isHovered || interaction.isPressed else { return }
+            if async {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        if interaction.isHovered { interaction.isHovered = false }
+                        if interaction.isPressed { interaction.isPressed = false }
+                    }
+                }
+            } else {
+                if interaction.isHovered { interaction.isHovered = false }
+                if interaction.isPressed { interaction.isPressed = false }
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard isInteractive else { return nil }
+            if let event = NSApp.currentEvent {
+                switch event.type {
+                case .rightMouseDown, .rightMouseUp, .rightMouseDragged, .otherMouseDown, .scrollWheel:
+                    return nil
+                case .leftMouseDown, .leftMouseUp, .leftMouseDragged:
+                    if !event.modifierFlags.intersection([.control, .shift, .command, .option]).isEmpty {
+                        return nil
+                    }
+                default:
+                    break
+                }
+            }
+            return super.hitTest(point)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            beginPress()
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            updatePress(at: event.locationInWindow)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            endPress(at: event.locationInWindow)
+        }
+
+        func beginPress() {
+            guard isInteractive, let interaction else { return }
+            if !interaction.isPressed { interaction.isPressed = true }
+        }
+
+        func updatePress(at locationInWindow: CGPoint) {
+            guard isInteractive, let interaction else { return }
+            let inside = bounds.contains(convert(locationInWindow, from: nil))
+            if interaction.isPressed != inside { interaction.isPressed = inside }
+        }
+
+        func endPress(at locationInWindow: CGPoint) {
+            let wasPressed = interaction?.isPressed ?? false
+            if interaction?.isPressed == true { interaction?.isPressed = false }
+            guard isInteractive, wasPressed,
+                  bounds.contains(convert(locationInWindow, from: nil)) else {
+                if let window { swipe?.updateSidebarHover(at: locationInWindow, in: window) }
+                return
+            }
+            action?()
+        }
+
+        override func accessibilityPerformPress() -> Bool {
+            guard isInteractive else { return false }
+            action?()
+            return true
+        }
+    }
+}
+
 /// Hover and press state for an interactive trailing badge on a sidebar row.
 @MainActor
 final class BadgeInteractionState: ObservableObject {
@@ -533,7 +725,7 @@ struct GitBadgeHitRepresentable: NSViewRepresentable {
         view.resetInteraction(async: true)
     }
 
-    final class HitView: NSView {
+    final class HitView: NSView, SidebarOverflowPressView {
         var entryID: SmartEntry.ID = ""
         var mode: FileViewMode = .unstaged
         var isInteractive = false
@@ -592,14 +784,11 @@ struct GitBadgeHitRepresentable: NSViewRepresentable {
         }
 
         override func mouseDown(with event: NSEvent) {
-            guard isInteractive, let interaction else { return }
-            if !interaction.isPressed { interaction.isPressed = true }
+            beginPress()
         }
 
         override func mouseDragged(with event: NSEvent) {
-            guard isInteractive, let interaction else { return }
-            let inside = bounds.contains(convert(event.locationInWindow, from: nil))
-            if interaction.isPressed != inside { interaction.isPressed = inside }
+            updatePress(at: event.locationInWindow)
         }
 
         override func mouseUp(with event: NSEvent) {
@@ -730,17 +919,25 @@ struct SmartEntryRow: View {
     var isInView = false
     /// Hover/press state when the trailing Git status badge is clickable.
     var badgeInteraction: BadgeInteractionState? = nil
+    /// Hover/press state when the leading icon swaps to pin/unpin on button hover.
+    var pinInteraction: PinInteractionState? = nil
 
     var body: some View {
         let selected = isSelected ?? ((window.area.popup?.entry ?? window.selection) == entry.id)
         let emphasized = selected && (selectionIsEmphasized ?? (prominence == .increased))
         HStack(spacing: 5) {
-            Image(systemName: entry.kind.symbolName)
-                .symbolVariant(isInView ? .fill : .none)
-                .contentTransition(.identity)
-                .font(.system(size: 17))
-                .frame(width: 24)
-                .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
+            if let pinInteraction {
+                LeadingEntryIcon(symbolName: entry.kind.symbolName, isInView: isInView,
+                                 isPersistent: entry.isPersistent, emphasized: emphasized,
+                                 interaction: pinInteraction)
+            } else {
+                Image(systemName: entry.kind.symbolName)
+                    .symbolVariant(isInView ? .fill : .none)
+                    .contentTransition(.identity)
+                    .font(.system(size: 17))
+                    .frame(width: 24)
+                    .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
+            }
             HStack(spacing: 5) {
                 Text(entry.title)
                     .font(.body.weight(selected ? .bold : .regular))
@@ -796,6 +993,55 @@ struct SmartEntryRow: View {
         if let detail = entry.detail { parts.append(detail) }
         if let badge = entry.badge { parts.append(badge.accessibilityText) }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// Leading sidebar icon that keeps the row's exact intrinsic metrics while swapping to
+/// `pin` / `pin.slash` inside a subtle pill when hovering or pressing the button itself.
+private struct LeadingEntryIcon: View {
+    let symbolName: String
+    let isInView: Bool
+    let isPersistent: Bool
+    let emphasized: Bool
+    @ObservedObject var interaction: PinInteractionState
+
+    private var showsPin: Bool {
+        interaction.isHovered || interaction.isPressed
+    }
+
+    var body: some View {
+        // Keep the entry's 17 pt kind icon as the layout anchor so swapping to the 14 pt pin
+        // glyph never shifts row height or text baseline.
+        Image(systemName: symbolName)
+            .symbolVariant(isInView ? .fill : .none)
+            .contentTransition(.identity)
+            .font(.system(size: 17))
+            .frame(width: 24)
+            .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
+            .opacity(showsPin ? 0 : 1)
+            .overlay {
+                if showsPin {
+                    Image(systemName: isPersistent ? "pin.slash" : "pin")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
+                }
+            }
+            .background {
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(pillFill)
+                    .frame(width: 24, height: 24)
+            }
+    }
+
+    private var pillFill: Color {
+        if emphasized {
+            if interaction.isPressed { return .white.opacity(0.32) }
+            if interaction.isHovered { return .white.opacity(0.20) }
+            return .clear
+        }
+        if interaction.isPressed { return .primary.opacity(0.16) }
+        if interaction.isHovered { return .primary.opacity(0.08) }
+        return .clear
     }
 }
 

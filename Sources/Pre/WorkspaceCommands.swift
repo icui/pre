@@ -33,6 +33,24 @@ struct FolderCommands: Commands {
     }
 }
 
+/// View › Pin in Sidebar / Unpin from Sidebar for the selected sidebar entry.
+struct SidebarPinCommands: Commands {
+    @FocusedObject private var window: WorkspaceWindowModel?
+
+    var body: some Commands {
+        CommandGroup(after: .sidebar) {
+            let entry = window?.selectedEntry
+            let canToggle = entry.map { window?.canTogglePin($0) ?? false } ?? false
+            Button(entry?.isPersistent == true ? "Unpin from Sidebar" : "Pin in Sidebar") {
+                guard let window, let entry else { return }
+                _ = window.dismissRevealedClose()
+                window.togglePin(entry)
+            }
+            .disabled(!canToggle)
+        }
+    }
+}
+
 /// The Go menu lists the focused window's persistent entries, hidden or not, so the menu bar
 /// is a stable map of the app (DESIGN.md §2). Finder's Go menu mirrors its sidebar the same
 /// way; ⌘1… follow Xcode's navigator shortcuts.

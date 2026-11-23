@@ -4,7 +4,7 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2 follow-ups, plus the full old Current state).
 
-- **Last verified step** — Borderless per-view Back and Forward controls with immediate history navigation and native press-and-hold menus. Verified both menu jumps in the bundled app and passed 229 tests. Step 8 and the sidebar Git-badge follow-ups are complete.
+- **Last verified step** — Step 8 (Agent spike), borderless per-view Back/Forward history controls, and sidebar follow-ups (Git badges/diff peek, view-mode preservation, and hover pin/unpin to toggle entries between persistent and dynamic) are complete. `scripts/test.sh` (237 tests in 24 suites) and `scripts/build-app.sh` passed.
 - **Next** — Begin PLAN.md step 9 (Settings): add layered, file-backed settings in `EditorCore` (built-in defaults → `~/Library/Application Support/Pre/settings.json` → main folder `.pre/settings.json`, plus per-language overrides like `"[swift]": {…}`) backed by a single schema (key, type, default, scope, one-line description). Migrate existing theme, `PATH` override and keep-`.pre/`-out-of-Git switches onto it, add editor keys for step 11 (font, tab width, insert spaces, wrap, line numbers), model on/off for step 16, and provider settings from step 8 (binary path, model, permission/sandbox mode, effort/profile). Update the SwiftUI `Settings` scene to edit the global file, show workspace overrides read-only with Open Workspace Settings, reload via folder watcher, and surface malformed-file errors without dropping valid keys. It works when `scripts/test.sh` covers layering, overrides, invalid keys/types and malformed files, and the app updates live on global/workspace edits.
 - **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
 - **Agent CLI policy** — **Never send automated prompts through the user's subscription-backed `claude`/`codex` CLIs** during development or tests (burns quota and may violate provider terms). Use offline `--help`/`--version`/schema inspection and fixture scripts/streams; leave live runs with real accounts to the human.
@@ -14,11 +14,11 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - **Open questions** — See DESIGN.md Open questions.
 
 **Needs human check (carried forward)**
-- Physical trackpad: swipe spring-back and sidebar toggle settle without bounce; swipe after a drop; Hide latch feels like Save/Discard; normal-speed opening/minimize feel; hovering, clicking, and starting a right-swipe on the full-height trailing Git status badge hit area vs. the row body.
+- Physical trackpad: swipe spring-back and sidebar toggle settle without bounce; swipe after a drop; Hide latch feels like Save/Discard; normal-speed opening/minimize feel; hovering, clicking, and starting a right-swipe on the full-height trailing Git status badge hit area vs. the row body; button-only hover pin/unpin icon swap and leading-icon pill click feel.
 - Proxy icon doesn't flash when collapsing the sidebar; window dragging by the title bar.
 - Disk sync against real agent or Git workflows; disk banner in light mode and narrow popups.
 - Marked text with an input method in a highlighted editor.
-- Light mode: Git colors, highlight colors (teal, orange) on real projects, selected-row file badge and clickable Git badge hover pill, Settings window.
+- Light mode: Git colors, highlight colors (teal, orange) on real projects, selected-row file badge, clickable Git badge hover pill, and leading hover pin/unpin icon & pill, Settings window.
 - Changes: Fetch/Pull/Push icons and the Merging row; a real authenticated remote (HTTPS keychain, SSH key with passphrase).
 - Finder double-click launch shows no unexpected filesystem prompts.
 - Step 8 / 18: When ready on your own account at Step 18, optionally verify a live Claude `Edit` + `--resume` + host `can_use_tool` run (the spike recorded Claude `Read`, 429 rate-limit, missing-login, and `initialize`/SIGTERM live before the 5-hour Pro quota hit 100%, and used schema-matched supplements for `Edit` and `can_use_tool`).
@@ -26,6 +26,34 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Sidebar · Button-only hover for pin/unpin icon · 2026-11-23
+
+**Request** — Change the pin button visibility from hover anywhere on the entry to hover on the button only.
+
+**Changed** — `Sources/Pre/SmartEntrySidebar.swift`: collapsed `PinInteractionState` to `isHovered` + `isPressed`, simplified `PinButtonHitRepresentable.HitView` (`setHovered(_:)`, syncing hover via `SwipeController.updateSidebarHover` on drag-cancel `endPress`), and updated `LeadingEntryIcon` so `showsPin` activates only on button hover or press (`interaction.isHovered || interaction.isPressed`). `Sources/Pre/SwipeController.swift`: removed whole-row pin hover tracking (`hoveredRowPinView`, `hoveredRowID`, `pinButtonView(for:in:)`, and `insets` parameter on `clippedWindowFrame`), tracking only `hoveredPinView` inside `updateSidebarHover`/`clearAllSidebarHover`. `DESIGN.md` §2: updated **Pin and unpin** to describe button-only hover.
+
+**Verification** — Built `build/Pre.app` (`scripts/build-app.sh`, exit 0). Launched `build/Pre.app --args -PreSidebarFixture midTask -PreSwipeDebug YES` and verified via AX + pointer moves on `Tokens.swift` (`Pin Tokens.swift` frame `(9.5, 283.0, 33.0, 32.0)`): hovering title `(82.5, 299)` and 2 pt right of button `(44.5, 299)` kept pin hover `nil`; hovering button center `(26.0, 299)` and leading margin `(11.5, 299)` set `pin hover -> file.Tokens.swift`; returning to title cleared `pin hover -> nil`; drag-canceling from button to title cleared hover without pinning; clicking button pinned `Tokens.swift` (`Unpin Tokens.swift`) and refreshed hover onto `Lexer.swift` after layout. Quit Pre and verified exit (`pgrep -x Pre` empty).
+
+**Needs human check** — Button-only hover pin/unpin feel and hit-area ergonomics on a physical pointer.
+
+**Note** — Uncommitted per standing rule ("commit only when the human asks").
+
+**Next** — Step 9 (Settings); see Current state.
+
+## Sidebar · Pin/unpin entries to toggle persistent/dynamic · 2026-11-23
+
+**Request** — Add a pin/unpin action to sidebar entries to make them persistent or dynamic, swapping the left icon to pin/unpin on whole-row hover (with a hover pill directly over the icon; clicking the icon toggles while clicking the title still opens) and allowing any persistent entry to be unpinned except Home when no folder is open.
+
+**Changed** — `Sources/EditorCore/SidebarPins.swift`: added `SidebarPins` (`pinned` in stable pin order, `unpinned` set for demoted built-in persistent entries, `canToggle(_:hasMainFolder:)`, `isPersistent(_:hasMainFolder:)`, `pin`, `unpin`, `toggle`, `rename`, `remove`, `prune`, `apply(to:)`). `Sources/EditorCore/MainAreaState.swift`: persisted optional `pinned` (order-preserving) and `unpinned` arrays in `MainAreaStore.File` with missing-path pruning and empty-save guard update. `Tests/EditorCoreTests/SidebarPinsTests.swift`: added 8 tests covering pin order stability, unpinning/re-pinning built-ins, locked sole-Home rule, rename/dedup/remove, `SidebarSwipeActions`/`SidebarClose` behavior on pinned/unpinned entries, `MainAreaStore` round-trip/pruning, and `SidebarSeparatorPosition` cross-section boundary moves. `Sources/Pre/WorkspaceWindow.swift`, `SidebarCloseUI.swift`: added `@Published var sidebarPins` persisted via `saveArea()`/`restoreArea(main:)` (with `isRestoringArea` guard), applied `sidebarPins` consistently across `sidebarList(source:)`, `entry(id:)`, and `Go` menu `persistentEntries` (keeping unpinned built-ins reachable in `Go`), handled rename/delete/reference-undo migration, and reset `sidebarPins` on fixture source changes. `Sources/Pre/SmartEntrySidebar.swift`, `SwipeController.swift`: added `PinInteractionState`, `LeadingEntryIcon` (invisible 17 pt anchor + overlaid 14 pt `pin`/`pin.slash` inside a 24×24 `cornerRadius: 5` pill so row height never shifts), `PinButtonHitRepresentable` (`33×32 pt` full-height leading hit target covering the `-6.5 pt` leading pill margin through the icon slot with `AXButton` + `"Pin"`/`"Unpin"` tooltip, no focus/selection steal), generalized `SidebarHoverTracker` + `SwipeController.updateSidebarHover`/`clearAllSidebarHover`/`refreshHoverAfterLayout` and shared `SidebarOverflowPressView` for both leading pin buttons and trailing Git badges, and added `"Pin"`/`"Unpin"` to the row context menu. `Sources/Pre/WorkspaceCommands.swift`, `PreApp.swift`: added `SidebarPinCommands` (`View › Pin in Sidebar` / `Unpin from Sidebar`). `DESIGN.md` §2–§3: documented pin/unpin interaction and `Go` menu reachability.
+
+**Verification** — `scripts/test.sh`: 237 tests in 24 suites passed (1.282 s), including all 8 tests in `SidebarPinsTests`. Built `build/Pre.app` (`scripts/build-app.sh`) and ran automated AX + pointer verification: (1) all 11 rows in `midTask` expose `33×32 pt` `Pin`/`Unpin` AX buttons at exact `32 pt` row pitch (`x = 9.5`, zero height change); (2) `-PreSwipeDebug` confirmed whole-row hover over `Tokens.swift` title `(100, 299)` sets `row=file.Tokens.swift icon=nil`, icon hover `(28, 299)` and leading-margin hover `(12, 299)` set `icon=file.Tokens.swift`; (3) cropped screenshot `build/screenshots/pin-icon-hover.png` confirmed clean centering and pill proportions on `Tokens.swift`; (4) clicking leading margin `(12, 299)` pinned `Tokens.swift` to persistent without opening it; clicking icon `(28, 126)` unpinned `Changes` to dynamic; right-click context menu `Pin` pinned `Lexer.swift` after `Tokens.swift`; clicking `Lexer.swift` title + `View › Unpin from Sidebar` returned it to dynamic; `Go` menu listed persistent entries in order plus unpinned `Changes`; (5) in `minimal` fixture (no main folder), `Home` has no `Unpin` button and `View › Unpin from Sidebar` is disabled while `Changes` exposes `Unpin Changes`. Quit Pre and verified exit (`pgrep -x Pre` empty).
+
+**Needs human check** — Whole-row hover pin/unpin icon swap feel and leading-icon hover pill appearance in light mode and on accent-selected rows.
+
+**Note** — Uncommitted per standing rule ("commit only when the human asks").
+
+**Next** — Step 9 (Settings); see Current state.
 
 ## Main area · Borderless arrows and immediate history navigation · 2026-11-23
 

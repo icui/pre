@@ -5,11 +5,11 @@ import SwiftUI
 /// Closing entries from the sidebar (left swipe, or Close/Hide in the context menu) and
 /// undoing it with ⌘Z. The state is `SidebarClose`.
 extension WorkspaceWindowModel {
-    /// The sidebar's rows for `source` (a `SidebarSource` name), after sidebar closes.
+    /// The sidebar's rows for `source` (a `SidebarSource` name), after pin overrides and sidebar closes.
     func sidebarList(source: String) -> SidebarList {
-        SidebarList(entries: SidebarSource.entries(for: source, folders: folders,
-                                                   recentFiles: gitFiles, unsaved: unsavedEntries, git: git),
-                    close: sidebarClose)
+        let raw = SidebarSource.entries(for: source, folders: folders,
+                                        recentFiles: gitFiles, unsaved: unsavedEntries, git: git)
+        return SidebarList(entries: sidebarPins.apply(to: raw), close: sidebarClose)
     }
 
     /// What a left swipe on `entryID` reveals instead of closing it straight away.
@@ -83,7 +83,9 @@ extension WorkspaceWindowModel {
         removedReference = nil
         // A left swipe on a reference removes it from the window, not from disk.
         if entry.kind == .referenceFolder, let url = entry.url, let position = removeReference(url) {
-            removedReference = (FileNode.canonical(url), position)
+            let wasUnpinned = sidebarPins.unpinned.contains(entry.id)
+            sidebarPins.remove(entry.id)
+            removedReference = (FileNode.canonical(url), position, wasUnpinned)
         }
         fileModes.removeValue(forKey: entry.id)
         sidebarClose = close
@@ -114,6 +116,9 @@ extension WorkspaceWindowModel {
         clearClosingRow(record.entry.id)
         if record.entry.kind == .referenceFolder, let removed = removedReference {
             restoreReference(removed.url, at: removed.index)
+            if removed.wasUnpinned {
+                sidebarPins.unpin(record.entry.id, defaultPersistent: true)
+            }
         }
         removedReference = nil
         withAnimation(Motion.layout) {
@@ -128,6 +133,7 @@ extension WorkspaceWindowModel {
 
     func resetSidebarCloseForSourceChange() {
         sidebarClose = SidebarClose()
+        sidebarPins = SidebarPins()
         removedReference = nil
     }
 }

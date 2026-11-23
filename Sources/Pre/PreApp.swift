@@ -19,6 +19,7 @@ struct PreApp: App {
             CloseAndSaveCommands()
             UndoCommands()
             SidebarCommands()
+            SidebarPinCommands()
             FindCommands()
             GoCommands()
             PrototypeCommands()

@@ -302,11 +302,18 @@ public enum MainAreaStore {
         public var recentFiles: [String]
         /// Entries hidden from the sidebar with a left swipe or Hide. Absent in older files.
         public var hidden: [String]?
+        /// Default-dynamic entries pinned to the persistent section, in pin order. Absent in older files.
+        public var pinned: [String]?
+        /// Default-persistent entries unpinned to the dynamic section. Absent in older files.
+        public var unpinned: [String]?
 
-        public init(state: MainAreaState, recentFiles: [String], hidden: [String] = []) {
+        public init(state: MainAreaState, recentFiles: [String], hidden: [String] = [],
+                    pinned: [String] = [], unpinned: [String] = []) {
             self.state = state
             self.recentFiles = recentFiles
             self.hidden = hidden.isEmpty ? nil : hidden.sorted()
+            self.pinned = pinned.isEmpty ? nil : pinned
+            self.unpinned = unpinned.isEmpty ? nil : unpinned.sorted()
         }
     }
 
@@ -328,13 +335,19 @@ public enum MainAreaStore {
         file.recentFiles.removeAll { !fileManager.fileExists(atPath: $0) }
         file.hidden?.removeAll { !exists($0, fileManager: fileManager) }
         if file.hidden?.isEmpty == true { file.hidden = nil }
+        file.pinned?.removeAll { !exists($0, fileManager: fileManager) }
+        if file.pinned?.isEmpty == true { file.pinned = nil }
+        file.unpinned?.removeAll { !exists($0, fileManager: fileManager) }
+        if file.unpinned?.isEmpty == true { file.unpinned = nil }
         return file
     }
 
     /// Writes nothing, and creates no `.pre/`, for an empty state that was never saved.
     public static func save(_ file: File, main: URL, keepOutOfGit: Bool = true) throws {
         let url = fileURL(main: main)
-        if file.state.layout.isEmpty, file.recentFiles.isEmpty, file.hidden == nil, !FileManager.default.fileExists(atPath: url.path) { return }
+        if file.state.layout.isEmpty, file.recentFiles.isEmpty, file.hidden == nil,
+           file.pinned == nil, file.unpinned == nil,
+           !FileManager.default.fileExists(atPath: url.path) { return }
         try PreFolder.prepare(main: main, keepOutOfGit: keepOutOfGit)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]

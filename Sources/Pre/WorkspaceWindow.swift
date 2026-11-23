@@ -156,12 +156,15 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var recentFiles = RecentFiles()
     /// Entries closed or hidden from the sidebar, and the latest close for undo.
     @Published var sidebarClose = SidebarClose() { didSet { if sidebarClose.hidden != oldValue.hidden { saveArea() } } }
+    /// User pin/unpin overrides promoting dynamic entries to persistent or demoting persistent entries to dynamic.
+    @Published var sidebarPins = SidebarPins() { didSet { if sidebarPins != oldValue { saveArea() } } }
     /// A reference folder removed by a sidebar close, so undo can put it back in its place.
-    var removedReference: (url: URL, index: Int)?
+    var removedReference: (url: URL, index: Int, wasUnpinned: Bool)?
     /// Where a drag hovers: the view and the zone of it that a drop would use.
     @Published var dropTarget: (view: MainAreaLayout.ViewID?, zone: DropZone)?
     /// Off while the sidebar shows a prototype fixture, so fixtures never overwrite saved layouts.
     var persistsArea = true
+    private var isRestoringArea = false
     /// One buffer per open file, kept so edits survive switching entries.
     private var buffers: [URL: FileBuffer] = [:]
     /// File entries with unsaved edits: their sidebar rows show the unsaved badge.
@@ -330,12 +333,34 @@ final class WorkspaceWindowModel: ObservableObject {
         saveArea()
     }
 
-    /// Any entry the sidebar can show, for the views and drops that name one by ID.
-    func entry(id: SmartEntry.ID) -> SmartEntry? {
+    private func rawEntry(id: SmartEntry.ID) -> SmartEntry? {
         if let found = fixture?.entries.first(where: { $0.id == id }) { return found }
         if let found = (folders.entries + recentFiles.entries).first(where: { $0.id == id }) { return found }
         if let entry = gitEntry(id) { return entry }
-        return id == SmartEntry.homeID ? .home(pinned: false) : nil
+        return id == SmartEntry.homeID ? .home(pinned: folders.main == nil) : nil
+    }
+
+    var hasMainFolderInSidebar: Bool {
+        fixture?.entries.contains { $0.kind == .mainFolder } ?? (folders.main != nil)
+    }
+
+    func canTogglePin(_ entry: SmartEntry) -> Bool {
+        SidebarPins.canToggle(entry, hasMainFolder: hasMainFolderInSidebar)
+    }
+
+    func togglePin(_ entry: SmartEntry) {
+        guard canTogglePin(entry) else { return }
+        let defaultPersistent = rawEntry(id: entry.id)?.isPersistent ?? false
+        withAnimation(Motion.layout) {
+            sidebarPins.toggle(entry.id, defaultPersistent: defaultPersistent)
+        }
+    }
+
+    /// Any entry the sidebar can show, for the views and drops that name one by ID.
+    func entry(id: SmartEntry.ID) -> SmartEntry? {
+        guard var resolved = rawEntry(id: id) else { return nil }
+        resolved.isPersistent = sidebarPins.isPersistent(resolved, hasMainFolder: hasMainFolderInSidebar)
+        return resolved
     }
 
     var selectedEntry: SmartEntry? { selection.flatMap(entry(id:)) }
@@ -467,9 +492,15 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     private func restoreArea(main: URL) {
+        isRestoringArea = true
+        defer { isRestoringArea = false }
         fileModes.removeAll()
         // Whatever showed before the folder (Home) gives way to its saved layout, or to nothing.
-        guard let file = MainAreaStore.load(main: main) else { area = MainAreaState(); return }
+        guard let file = MainAreaStore.load(main: main) else {
+            sidebarPins = SidebarPins()
+            area = MainAreaState()
+            return
+        }
         var state = file.state
         // A reference removed since the layout was saved, or an entry kind Pre no longer has
         // (the old Workspaces entry), leaves nothing to show.
@@ -488,17 +519,29 @@ final class WorkspaceWindowModel: ObservableObject {
                 recents.record(fileEntry(URL(filePath: String(leaf.entry.dropFirst(5)))))
             }
         }
+        let restoredPins = SidebarPins(pinned: file.pinned ?? [], unpinned: Set(file.unpinned ?? []))
+        for id in restoredPins.pinned where id.hasPrefix("file:") {
+            if !recents.entries.contains(where: { $0.id == id }) {
+                recents.record(fileEntry(URL(filePath: String(id.dropFirst(5)))))
+            }
+        }
         recentFiles = recents
-        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.homeID }) { folders.isHomeShown = true }
+        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.homeID })
+            || restoredPins.pinned.contains(SmartEntry.homeID) {
+            folders.isHomeShown = true
+        }
+        sidebarPins = restoredPins
         sidebarClose = SidebarClose(hidden: Set(file.hidden ?? []))
         area = state
     }
 
     private func saveArea() {
-        guard persistsArea, let main = folders.main else { return }
+        guard !isRestoringArea, persistsArea, let main = folders.main else { return }
         do {
             try MainAreaStore.save(.init(state: area, recentFiles: recentFiles.entries.compactMap { $0.url?.path },
-                                         hidden: Array(sidebarClose.hidden)),
+                                         hidden: Array(sidebarClose.hidden),
+                                         pinned: sidebarPins.pinned,
+                                         unpinned: Array(sidebarPins.unpinned)),
                                    main: main, keepOutOfGit: Self.keepsDotPreOutOfGit)
         } catch {
             NSLog("Pre: couldn't save the main area: \(error)")
@@ -534,7 +577,7 @@ final class WorkspaceWindowModel: ObservableObject {
     func showHome() {
         if folders.main != nil { folders.isHomeShown = true }
         sidebarClose.unhide(SmartEntry.homeID)
-        open(.home(pinned: folders.main == nil))
+        open(entry(id: SmartEntry.homeID) ?? .home(pinned: folders.main == nil))
     }
 
     /// On unless turned off (`-PreKeepDotPreOutOfGit NO` until the Settings switch, step 9).
@@ -581,6 +624,7 @@ final class WorkspaceWindowModel: ObservableObject {
         let id = SmartEntry.file(url, relativeTo: nil).id
         area.remove(id)
         fileModes.removeValue(forKey: id)
+        sidebarPins.remove(id)
         recentFiles.remove(id)
         buffers[url] = nil
         unsavedEntries.remove(id)
@@ -596,6 +640,7 @@ final class WorkspaceWindowModel: ObservableObject {
             let renamed = SmartEntry.file(moved, relativeTo: containingFolder(of: moved))
             recentFiles.replace(entry.id, with: renamed)
             area.rename(entry: entry.id, to: renamed.id)
+            sidebarPins.rename(entry: entry.id, to: renamed.id)
             if let mode = fileModes.removeValue(forKey: entry.id) { fileModes[renamed.id] = mode }
             if selection == entry.id { selection = renamed.id }
             if unsavedEntries.remove(entry.id) != nil { unsavedEntries.insert(renamed.id) }
@@ -616,6 +661,7 @@ final class WorkspaceWindowModel: ObservableObject {
             let shown = area.layout.view(containing: entry.id) != nil || area.popup?.entry == entry.id
             if shown || buffers[url]?.isDirty == true { continue }
             fileModes.removeValue(forKey: entry.id)
+            sidebarPins.remove(entry.id)
             recentFiles.remove(entry.id)
             buffers[url] = nil
             if selection == entry.id { selection = area.focusedEntry }
@@ -777,6 +823,8 @@ struct WorkspaceWindow: View {
             if let window = note.object as? NSWindow, window === model.window { model.refreshGit() }
         }
         .onChange(of: model.git?.changes) { refreshEntries() }
+        .onChange(of: model.sidebarPins) { refreshEntries() }
+        .onChange(of: model.recentFiles) { refreshEntries() }
         .onChange(of: sourceName) {
             model.persistsArea = sourceName == SidebarSource.workspace
             model.resetSidebarCloseForSourceChange()
@@ -840,10 +888,17 @@ struct WorkspaceWindow: View {
 
     private func refreshEntries() {
         model.fixture = SidebarFixture(rawValue: sourceName)
-        // Keep hidden persistent entries in the Go menu so the user can bring them back.
-        model.persistentEntries = SidebarSource.entries(for: sourceName, folders: model.folders,
-                                                        recentFiles: model.recentFiles.entries,
-                                                        unsaved: model.unsavedEntries, git: model.git).filter(\.isPersistent)
+        // Keep persistent entries (including user-pinned and hidden ones) and unpinned
+        // built-in persistent entries reachable from the Go menu.
+        let raw = SidebarSource.entries(for: sourceName, folders: model.folders,
+                                        recentFiles: model.recentFiles.entries,
+                                        unsaved: model.unsavedEntries, git: model.git)
+        let applied = model.sidebarPins.apply(to: raw)
+        let currentlyPersistent = applied.filter(\.isPersistent)
+        let currentlyPersistentIDs = Set(currentlyPersistent.map(\.id))
+        let unpinnedBuiltIns = raw.filter { $0.isPersistent && !currentlyPersistentIDs.contains($0.id) }
+            .compactMap { model.entry(id: $0.id) }
+        model.persistentEntries = currentlyPersistent + unpinnedBuiltIns
         swipe.entryLookup = { [weak model] in model?.entry(id: $0) }
         swipe.popupOpened = { [weak model] entry, keepsView in model?.popupOpened(entry, keepsView: keepsView) }
         swipe.popupDismissed = { [weak model] in model?.popupDismissed(cancelled: $0) }
