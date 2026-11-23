@@ -102,6 +102,7 @@ struct MainAreaTree: View {
                 let visual = popupCard(popup, area: area).frame
                 let presentation = PopupOpenPresentation(
                     popupID: popup.id,
+                    sourceFrame: popup.sourceFrame,
                     restingFrame: target,
                     visualFrame: visual,
                     fraction: min(max(popup.fraction, 0), 1),
@@ -115,6 +116,7 @@ struct MainAreaTree: View {
                     model: model,
                     controller: controller
                 )
+                .id(popup.id)
                 .frame(width: target.width, height: target.height)
                 .position(x: target.midX, y: target.midY)
                 .transaction { $0.animation = nil }

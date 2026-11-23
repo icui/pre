@@ -6,7 +6,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 
 - **Last verified step** — Step 6, read-only Git status, file badges and subject-only commit entries, diff panes and popups. Signed app checked against scratch Git output and a non-repo. Follow-ups: standard git colors, file changes titlebar toggle, Changes rows opening files toggled to changes, and Git status badges in the file explorer (185 tests).
 - **Next** — Begin PLAN.md step 7 with the source-control skill. Add staging and unstaging to Changes, starting with a file modified in both index and worktree. Verify the two diffs and badges refresh after each operation, then continue the remaining step 7 actions against a scratch repo and local bare remote.
-- **Popup Core Animation branch** — Scoped Core Animation on branch `experiment/popup-core-animation` to opening a popup from a sidebar row (`CoreAnimationPopupOpener`, consistent across all entry kinds) and restored the original SwiftUI `EntryCard`/`PopupMotion`/`Motion.layout` path for settled popups, expanding to a view, and docked views. Verified smooth 8× slow-mo CA open + SwiftUI expand (`⌘↩`); needs physical trackpad check.
+- **Popup Core Animation branch** — Committed `ea725e6` (`CoreAnimationPopupOpener` for opening only; SwiftUI `Motion.layout` for expanding) on `experiment/popup-core-animation`, plus uncommitted fast-swipe fix ensuring zoom animation always plays even on 1-frame/0 ms flicks. Needs physical trackpad check.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill. Quit Pre at the end of every agent task.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
 - **Toolchain** — macOS 27.2.1, Command Line Tools only, Swift 6.4.2, macOS SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here; see the native-editor skill. AFM3 findings live in the interface-intelligence skill.
@@ -464,3 +464,25 @@ The human confirmed the row still snaps. Reviewed `git log -S'private struct Pop
 **Note** — Keeping `CoreAnimationPopupOpener` strictly for sidebar-to-popup opening avoids wrapping docked panes in nested `NSHostingView`s and preserves the exact original SwiftUI `Motion.layout` expansion animation.
 
 **Next** — Human review of `build/Pre.app` on branch `experiment/popup-core-animation`; commit/merge if approved, or resume PLAN.md step 7 on `main`.
+
+## Experiment · Fast-swipe popup zoom fix (`experiment/popup-core-animation`) · 2026-11-22
+
+**Request** — Commit the Core Animation popup opening step first, then fix fast sidebar swipes sometimes losing their zoom animation so the zoom animation always plays.
+
+**Changed**
+- Committed `ea725e6` (`Experiment: Core Animation popup opening`).
+- `Sources/Pre/PopupLayer.swift` — Added `sourceFrame` to `PopupOpenPresentation` and fixed `CoreAnimationPopupOpenerHost.ContainerView`: kept `clipView.frame` in sync with `localFrame` instead of fighting AppKit's layer sync with `fullSize`, tracked `lastAppliedState` so `liveState(fallback:)` only reads `presentation()` when `isAnimating == true`, handled first-mount / pre-window transitions via `pendingAnimation` starting from `sourceFrame` (`fraction = 0`) upon `viewDidMoveToWindow()`, committed model values before adding `CAAnimation`s, and added explicit `onOpenFinished` fallback when no animation is needed.
+- `Sources/Pre/SwipeController.swift` — Rate-limited upward `popup.fraction` growth while tracking (`maxTrackingGrowthRate = 4.0` fractions/s, pull-backs uncapped) so a fast flick cannot teleport to `1.0` in a single event before release; kept flick speed in `finish` when `fraction < 1`; batched `isTracking = false`, `fraction = 1`, and `motion` into a single update; added `overrideFrom` to `Motion.springParameters(for:overrideFrom:)`.
+- `Sources/Pre/MainAreaTree.swift` — Passed `sourceFrame: popup.sourceFrame` into `PopupOpenPresentation` and keyed `CoreAnimationPopupOpener` with `.id(popup.id)`.
+
+**Verified**
+- `scripts/build-app.sh` succeeded cleanly (signed with "Pre Local Signing").
+- Reproduced the exact bug in `build/Pre.app` (`-PreSidebarFixture overflow -PreAnimationScale 8`) with a 1-step 300 pt flick (`swift scripts/swipe.swift 55 62 300 0 1`): before the fix, `start == end == (0, 0, 760, 560)` (`growingFrames=1`); after the fix, `53` smooth zoom frames (`R: 458 → 662 → 668 → … → 1582`).
+- Tested a 0 ms burst (`began` + `changed(dx=400)` + `ended` back-to-back): `pendingAnimation` fired in `viewDidMoveToWindow()` from `sourceFrame` (`sf=0.0 → ef=1.0`), producing `50` smooth zoom frames (`R: 458 → 1588`).
+- Quit Pre and verified `pgrep -x Pre` returned no process.
+
+**Needs human check** — Physical trackpad fast flicks, slow drags, and pull-back cancels from the sidebar in `build/Pre.app` to verify zoom always plays and feels natural.
+
+**Note** — Never leave a layer-backed `NSView`'s `.frame` at `fullSize` while mutating `.layer.bounds`/`.layer.position` to a smaller rect: AppKit resyncs `layer` back to `view.frame` on window attachment/layout, erasing the starting geometry on fast gestures.
+
+**Next** — Try fast and slow sidebar swipes in `build/Pre.app`; commit this fix on `experiment/popup-core-animation` if approved.

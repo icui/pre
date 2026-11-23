@@ -288,6 +288,7 @@ final class SwipeController: ObservableObject {
     private var tracker: SwipeTracker?
     private var target: CardSwipeTarget?
     private var gestureOrigin: CGPoint?
+    private var lastTrackTime: TimeInterval?
     var paneFrames: [String: CGRect] = [:]
     private var swallowingMomentum = false
     private var wasPastCommit = false
@@ -676,6 +677,7 @@ final class SwipeController: ObservableObject {
                 finishOpeningAnimation(id: popup.id)
             }
             gestureOrigin = point
+            lastTrackTime = event.timestamp
             tracker = SwipeTracker()
             heldEvents = [event]
             heldScrollView = scrollView(at: event.locationInWindow, in: window)
@@ -711,7 +713,7 @@ final class SwipeController: ObservableObject {
                     trackPaneTitle(current, id: id)
                 case let .sidebar(id, hasPane):
                     if !hasPane || current.travelX <= 0 || swipingID != nil {
-                        track(current, id: id, canOpen: !hasPane)
+                        track(current, id: id, canOpen: !hasPane, time: event.timestamp)
                     }
                 }
                 return true
@@ -725,6 +727,7 @@ final class SwipeController: ObservableObject {
                 let speed = current.releaseSpeed(at: event.timestamp)
                 self.target = nil
                 gestureOrigin = nil
+                lastTrackTime = nil
                 tracker = nil
                 wasPastCommit = false
                 switch target {
@@ -754,7 +757,13 @@ final class SwipeController: ObservableObject {
                         }
                     }
                 case let .sidebar(id, _):
-                    finish(outcome, id: id, rate: current.transformRate(speed: speed))
+                    let rate: Double
+                    if outcome == .openPopup, let currentFraction = popup?.fraction, currentFraction < 1 {
+                        rate = max(speed / current.configuration.transformDistance, 0)
+                    } else {
+                        rate = current.transformRate(speed: speed)
+                    }
+                    finish(outcome, id: id, rate: rate)
                 }
                 return true
             }
@@ -885,7 +894,12 @@ final class SwipeController: ObservableObject {
     /// Right: the entry grows out of its row toward the popup frame with the fingers.
     /// Left: the row (with its selection highlight) slides to reveal the close hint — or, for
     /// edited files, inline Save and Discard buttons.
-    private func track(_ tracker: SwipeTracker, id: SmartEntry.ID, canOpen: Bool) {
+    /// Maximum upward transform growth rate while fingers are down (fractions per second).
+    /// Deliberate drags track 1:1, while very fast flicks cannot teleport straight to `1.0` in
+    /// one event before release, guaranteeing a visible Core Animation zoom from the row.
+    private static let maxTrackingGrowthRate: Double = 4.0
+
+    private func track(_ tracker: SwipeTracker, id: SmartEntry.ID, canOpen: Bool, time: TimeInterval) {
         if canOpen && (tracker.travelX > 0 || popup != nil) {
             if popup == nil, let entry = entryLookup(id), let frame = rowFrames[id] {
                 popupOpened(entry)
@@ -893,7 +907,13 @@ final class SwipeController: ObservableObject {
                               fraction: 0, isTracking: true, anchor: anchor(for: frame),
                               isOpeningWithCA: true)
             }
-            popup?.fraction = tracker.transformFraction
+            let dt = max(min(time - (lastTrackTime ?? time), 0.05), 1.0 / 120.0)
+            let target = tracker.transformFraction
+            let current = popup?.fraction ?? 0
+            popup?.fraction = target > current
+                ? min(target, current + dt * Self.maxTrackingGrowthRate)
+                : target
+            lastTrackTime = time
         }
         let needsConfirm = needsCloseConfirmation(id)
         let nextOffset = needsConfirm
@@ -940,9 +960,9 @@ final class SwipeController: ObservableObject {
         if popup?.isTracking == true {
             if outcome == .openPopup {
                 let from = popup?.fraction ?? 0
-                popup?.isTracking = false
                 let motion = nextPopupMotion(.release(rate: rate, from: from, to: 1))
                 withAnimation(Motion.release(rate: rate, from: from, to: 1)) {
+                    popup?.isTracking = false
                     popup?.fraction = 1
                     popup?.motion = motion
                 }
@@ -1005,6 +1025,7 @@ final class SwipeController: ObservableObject {
         tracker = nil
         target = nil
         gestureOrigin = nil
+        lastTrackTime = nil
         heldEvents = []
         heldScrollView = nil
         wasPastCommit = false
@@ -1101,7 +1122,10 @@ enum Motion {
         }
     }
 
-    static func springParameters(for kind: SwipeController.Popup.MotionSpec.Kind) -> SpringParameters? {
+    static func springParameters(
+        for kind: SwipeController.Popup.MotionSpec.Kind,
+        overrideFrom: Double? = nil
+    ) -> SpringParameters? {
         switch kind {
         case .none:
             return nil
@@ -1113,7 +1137,7 @@ enum Motion {
         case let .release(rate, from, to):
             let d = releaseDuration
             let omega = 2 * .pi / d
-            let distance = to - from
+            let distance = to - (overrideFrom ?? from)
             let maxVelocity = 2 * .pi / (d / scale)
             let velocity = abs(distance) > 0.01 ? min(max(rate / distance, 0), maxVelocity) : 0
             return SpringParameters(duration: d, mass: 1, stiffness: omega * omega,

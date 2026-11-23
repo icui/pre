@@ -167,6 +167,8 @@ struct EntryCard: View {
 /// `EntryCard` so expanding to a docked view uses the standard SwiftUI layout animation.
 struct PopupOpenPresentation: Equatable {
     var popupID: UUID
+    /// Starting sidebar row frame in window coordinates (top-left origin).
+    var sourceFrame: CGRect
     /// Resting target frame in window coordinates (top-left origin).
     var restingFrame: CGRect
     /// Current visual frame in window coordinates (top-left origin).
@@ -246,14 +248,18 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
         var shadowOffsetY: CGFloat
 
         static func make(for p: PopupOpenPresentation) -> LayerState {
-            let f = min(max(p.fraction, 0), 1)
+            make(visualFrame: p.visualFrame, restingFrame: p.restingFrame, fraction: p.fraction)
+        }
+
+        static func make(visualFrame: CGRect, restingFrame: CGRect, fraction: Double) -> LayerState {
+            let f = min(max(fraction, 0), 1)
             let local = CGRect(
-                x: p.visualFrame.minX - p.restingFrame.minX,
-                y: p.visualFrame.minY - p.restingFrame.minY,
-                width: max(p.visualFrame.width, 0),
-                height: max(p.visualFrame.height, 0)
+                x: visualFrame.minX - restingFrame.minX,
+                y: visualFrame.minY - restingFrame.minY,
+                width: max(visualFrame.width, 0),
+                height: max(visualFrame.height, 0)
             )
-            let rawScale = p.restingFrame.width > 0 ? local.width / p.restingFrame.width : 1
+            let rawScale = restingFrame.width > 0 ? local.width / restingFrame.width : 1
             return LayerState(
                 localFrame: local,
                 scale: min(max(rawScale, 0.001), 1),
@@ -277,6 +283,15 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
         private let hostingView: NSHostingView<AnyView>
         private let borderLayer = CALayer()
 
+        private struct PendingAnimation {
+            let start: LayerState
+            let end: LayerState
+            let startFraction: Double
+            let endFraction: Double
+            let spring: Motion.SpringParameters
+            let presentation: PopupOpenPresentation
+        }
+
         private var hasAppliedInitialState = false
         private var lastEntryID: SmartEntry.ID?
         private var lastPresentation: PopupOpenPresentation?
@@ -284,6 +299,8 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
         private var lastFullSize: CGSize = .zero
         private var isAnimating = false
         private var animationGeneration = 0
+        private var pendingAnimation: PendingAnimation?
+        private var lastAppliedState: LayerState?
 
         init(rootView: AnyView) {
             hostingView = NSHostingView(rootView: rootView)
@@ -335,6 +352,12 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             refreshAppearanceColors()
+            if window != nil, let pending = pendingAnimation {
+                pendingAnimation = nil
+                animate(from: pending.start, to: pending.end,
+                        startFraction: pending.startFraction, endFraction: pending.endFraction,
+                        spring: pending.spring, presentation: pending.presentation)
+            }
         }
 
         override func viewDidChangeEffectiveAppearance() {
@@ -359,22 +382,55 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
                 let contentRect = CGRect(origin: .zero, size: fullSize)
                 contentScaleView.frame = contentRect
                 hostingView.frame = contentRect
-                if !isAnimating && !presentation.isTracking {
-                    clipView.frame = contentRect
-                }
                 CATransaction.commit()
                 lastFullSize = fullSize
             }
 
+            // Reset if SwiftUI ever reuses this host for a different popup instance.
+            if let lastID = lastPresentation?.popupID, lastID != presentation.popupID {
+                cancelAnimations()
+                pendingAnimation = nil
+                hasAppliedInitialState = false
+                lastMotionID = 0
+            }
+
             if !hasAppliedInitialState {
                 hasAppliedInitialState = true
-                if fullSize.width > 0, fullSize.height > 0 {
-                    CATransaction.begin()
-                    CATransaction.setDisableActions(true)
-                    clipView.frame = CGRect(origin: .zero, size: fullSize)
-                    CATransaction.commit()
+                // A fast trackpad flick (or coalesced `presentPopup`) can finish before SwiftUI
+                // mounts this view. Because nothing has been shown on screen yet, start the zoom
+                // cleanly from `sourceFrame` (`fraction = 0`) instead of popping in at full size.
+                if !presentation.isTracking,
+                   presentation.motion.kind != .none,
+                   let spring = Motion.springParameters(for: presentation.motion.kind, overrideFrom: 0) {
+                    let startState = LayerState.make(
+                        visualFrame: presentation.sourceFrame,
+                        restingFrame: presentation.restingFrame,
+                        fraction: 0
+                    )
+                    applyImmediate(startState)
+                    let endFraction = min(max(presentation.fraction, 0), 1)
+                    if window != nil {
+                        animate(from: startState, to: targetState,
+                                startFraction: 0, endFraction: endFraction,
+                                spring: spring, presentation: presentation)
+                    } else {
+                        pendingAnimation = PendingAnimation(
+                            start: startState, end: targetState,
+                            startFraction: 0, endFraction: endFraction,
+                            spring: spring, presentation: presentation
+                        )
+                    }
+                    lastPresentation = presentation
+                    lastMotionID = presentation.motion.id
+                    return
                 }
                 applyImmediate(targetState)
+                if !presentation.isTracking, !presentation.isDismissing, presentation.fraction >= 1 {
+                    let popupID = presentation.popupID
+                    DispatchQueue.main.async { [weak self] in
+                        self?.onOpenFinished?(popupID)
+                    }
+                }
                 lastPresentation = presentation
                 lastMotionID = presentation.motion.id
                 return
@@ -382,12 +438,37 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
 
             // Explicit animated transition (open release, Open as Popup, mid-open Esc/cancel).
             if presentation.motion.id != lastMotionID,
-               let spring = Motion.springParameters(for: presentation.motion.kind) {
-                let startState = liveState(fallback: lastPresentation.map(LayerState.make(for:)) ?? targetState)
-                let startFraction = inferredFraction(from: startState, fallback: previousFraction)
-                animate(from: startState, to: targetState,
-                        startFraction: startFraction, endFraction: min(max(presentation.fraction, 0), 1),
-                        spring: spring, presentation: presentation)
+               let spring = Motion.springParameters(
+                   for: presentation.motion.kind,
+                   overrideFrom: window == nil ? 0 : nil
+               ) {
+                let startState: LayerState
+                let startFraction: Double
+                if window == nil {
+                    startState = LayerState.make(
+                        visualFrame: presentation.sourceFrame,
+                        restingFrame: presentation.restingFrame,
+                        fraction: 0
+                    )
+                    startFraction = 0
+                    applyImmediate(startState)
+                } else {
+                    startState = liveState(fallback: lastAppliedState ?? lastPresentation.map(LayerState.make(for:)) ?? targetState)
+                    startFraction = inferredFraction(from: startState, fallback: previousFraction)
+                }
+                let endFraction = min(max(presentation.fraction, 0), 1)
+                if window != nil {
+                    pendingAnimation = nil
+                    animate(from: startState, to: targetState,
+                            startFraction: startFraction, endFraction: endFraction,
+                            spring: spring, presentation: presentation)
+                } else {
+                    pendingAnimation = PendingAnimation(
+                        start: startState, end: targetState,
+                        startFraction: startFraction, endFraction: endFraction,
+                        spring: spring, presentation: presentation
+                    )
+                }
                 lastPresentation = presentation
                 lastMotionID = presentation.motion.id
                 return
@@ -428,6 +509,7 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
         private func cancelAnimations() {
             animationGeneration += 1
             isAnimating = false
+            pendingAnimation = nil
             shadowLayer.removeAllAnimations()
             clipView.layer?.removeAllAnimations()
             borderLayer.removeAllAnimations()
@@ -435,6 +517,7 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
         }
 
         private func liveState(fallback: LayerState) -> LayerState {
+            guard isAnimating else { return fallback }
             let shadowPres = shadowLayer.presentation() ?? shadowLayer
             let clipPres = clipView.layer?.presentation() ?? clipView.layer
             let contentPres = contentScaleView.layer?.presentation() ?? contentScaleView.layer
@@ -477,6 +560,9 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
             shadowLayer.shadowRadius = state.shadowRadius
             shadowLayer.shadowOffset = CGSize(width: 0, height: -state.shadowOffsetY)
 
+            if clipView.frame != state.localFrame {
+                clipView.frame = state.localFrame
+            }
             clipView.layer?.position = state.localFrame.origin
             clipView.layer?.bounds = sizeRect
             clipView.layer?.cornerRadius = state.cornerRadius
@@ -492,6 +578,7 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
             contentScaleView.layer?.opacity = Float(state.contentOpacity)
 
             CATransaction.commit()
+            lastAppliedState = state
         }
 
         private func animate(
@@ -521,12 +608,40 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
                 }
             }
 
+            let endRect = CGRect(origin: .zero, size: end.localFrame.size)
+            shadowLayer.position = end.localFrame.origin
+            shadowLayer.bounds = endRect
+            shadowLayer.cornerRadius = end.cornerRadius
+            shadowLayer.backgroundColor = endColors.background
+            shadowLayer.shadowOpacity = end.shadowOpacity
+            shadowLayer.shadowRadius = end.shadowRadius
+            shadowLayer.shadowOffset = CGSize(width: 0, height: -end.shadowOffsetY)
+
+            if clipView.frame != end.localFrame {
+                clipView.frame = end.localFrame
+            }
+            clipView.layer?.position = end.localFrame.origin
+            clipView.layer?.bounds = endRect
+            clipView.layer?.cornerRadius = end.cornerRadius
+
+            borderLayer.bounds = endRect
+            borderLayer.cornerRadius = end.cornerRadius
+            borderLayer.borderColor = endColors.border
+            borderLayer.opacity = Float(end.surface)
+
+            contentScaleView.layer?.transform = end.scale == 1
+                ? CATransform3DIdentity
+                : CATransform3DMakeScale(end.scale, end.scale, 1)
+            contentScaleView.layer?.opacity = Float(end.contentOpacity)
+
+            var addedAnimation = false
             func addSpring(_ layer: CALayer?, keyPath: String, from: Any, to: Any) {
                 guard let layer else { return }
                 let anim = spring.makeAnimation(keyPath: keyPath)
                 anim.fromValue = from
                 anim.toValue = to
                 layer.add(anim, forKey: keyPath)
+                addedAnimation = true
             }
 
             if start.localFrame.origin != end.localFrame.origin {
@@ -595,6 +710,7 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
                     bgAnim.keyTimes = keyTimes
                     bgAnim.duration = totalDuration
                     shadowLayer.add(bgAnim, forKey: "backgroundColor")
+                    addedAnimation = true
 
                     let borderAnim = CAKeyframeAnimation(keyPath: "opacity")
                     borderAnim.values = borderOpacities
@@ -609,33 +725,22 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
                     contentAnim.keyTimes = keyTimes
                     contentAnim.duration = totalDuration
                     contentScaleView.layer?.add(contentAnim, forKey: "opacity")
+                    addedAnimation = true
                 }
             }
 
-            let endRect = CGRect(origin: .zero, size: end.localFrame.size)
-            shadowLayer.position = end.localFrame.origin
-            shadowLayer.bounds = endRect
-            shadowLayer.cornerRadius = end.cornerRadius
-            shadowLayer.backgroundColor = endColors.background
-            shadowLayer.shadowOpacity = end.shadowOpacity
-            shadowLayer.shadowRadius = end.shadowRadius
-            shadowLayer.shadowOffset = CGSize(width: 0, height: -end.shadowOffsetY)
-
-            clipView.layer?.position = end.localFrame.origin
-            clipView.layer?.bounds = endRect
-            clipView.layer?.cornerRadius = end.cornerRadius
-
-            borderLayer.bounds = endRect
-            borderLayer.cornerRadius = end.cornerRadius
-            borderLayer.borderColor = endColors.border
-            borderLayer.opacity = Float(end.surface)
-
-            contentScaleView.layer?.transform = end.scale == 1
-                ? CATransform3DIdentity
-                : CATransform3DMakeScale(end.scale, end.scale, 1)
-            contentScaleView.layer?.opacity = Float(end.contentOpacity)
-
             CATransaction.commit()
+            lastAppliedState = end
+            if !addedAnimation {
+                isAnimating = false
+                if endFraction >= 1, !presentation.isDismissing {
+                    let popupID = presentation.popupID
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.animationGeneration == generation else { return }
+                        self.onOpenFinished?(popupID)
+                    }
+                }
+            }
         }
     }
 }
