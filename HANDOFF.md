@@ -6,14 +6,14 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 
 - **Last verified step** — Step 6, read-only Git status, file badges and subject-only commit entries, diff panes and popups. Signed app checked against scratch Git output and a non-repo. Follow-ups: standard git colors, file changes titlebar toggle, Changes rows opening files toggled to changes, and Git status badges in the file explorer (185 tests).
 - **Next** — Begin PLAN.md step 7 with the source-control skill. Add staging and unstaging to Changes, starting with a file modified in both index and worktree. Verify the two diffs and badges refresh after each operation, then continue the remaining step 7 actions against a scratch repo and local bare remote.
-- **Popup Core Animation branch** — Committed `ea725e6` (`CoreAnimationPopupOpener` for opening only; SwiftUI `Motion.layout` for expanding) on `experiment/popup-core-animation`, plus uncommitted fast-swipe fix ensuring zoom animation always plays even on 1-frame/0 ms flicks. Needs physical trackpad check.
+- **Popup opening** — Core Animation sidebar-to-popup opening (`CoreAnimationPopupOpener`) with fast-swipe zoom fix confirmed by human and merged to `main` (settled popups and expanding to a view remain on SwiftUI `EntryCard`/`Motion.layout`).
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill. Quit Pre at the end of every agent task.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
 - **Toolchain** — macOS 27.2.1, Command Line Tools only, Swift 6.4.2, macOS SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here; see the native-editor skill. AFM3 findings live in the interface-intelligence skill.
 - **Open questions** — The open questions in DESIGN.md (status bar and toolbar, per-entry first-open location, close confirmation, persistent entry order, Just type confirmation UI, terminal scope, and others). Split proportions are session-only; saving them in `.pre/main-area.json` has no step yet.
 
 **Needs human check (carried forward)**
-- Physical trackpad: popups open, dismiss and expand, and left-swipe spring-back and the sidebar toggle all settle without a bounce and still feel quick; the Projects popup list doesn't jump at rest; a swipe after a drop still works.
+- Physical trackpad: left-swipe spring-back and the sidebar toggle settle without a bounce and still feel quick; a swipe after a drop still works (popup opening, fast-swipe zoom and expanding confirmed smooth on `main`).
 - Proxy icon no longer flashes when collapsing the sidebar with a folder open.
 - Disk sync with real agent or Git workflows against open buffers; the disk banner in light mode and in narrow popups.
 - Marked text with an input method in a highlighted editor (candidate window and selection).
@@ -481,8 +481,8 @@ The human confirmed the row still snaps. Reviewed `git log -S'private struct Pop
 - Tested a 0 ms burst (`began` + `changed(dx=400)` + `ended` back-to-back): `pendingAnimation` fired in `viewDidMoveToWindow()` from `sourceFrame` (`sf=0.0 → ef=1.0`), producing `50` smooth zoom frames (`R: 458 → 1588`).
 - Quit Pre and verified `pgrep -x Pre` returned no process.
 
-**Needs human check** — Physical trackpad fast flicks, slow drags, and pull-back cancels from the sidebar in `build/Pre.app` to verify zoom always plays and feels natural.
+**Outcome** — Human confirmed no issues on physical trackpad; committed and merged `experiment/popup-core-animation` into `main`, and folded the Core Animation/AppKit findings into `.agents/skills/native-editor/references/sidebar-swipes-popups.md`.
 
 **Note** — Never leave a layer-backed `NSView`'s `.frame` at `fullSize` while mutating `.layer.bounds`/`.layer.position` to a smaller rect: AppKit resyncs `layer` back to `view.frame` on window attachment/layout, erasing the starting geometry on fast gestures.
 
-**Next** — Try fast and slow sidebar swipes in `build/Pre.app`; commit this fix on `experiment/popup-core-animation` if approved.
+**Next** — Resume PLAN.md step 7 (staging and unstaging from Changes).
