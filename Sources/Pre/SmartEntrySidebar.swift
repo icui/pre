@@ -145,10 +145,18 @@ struct SidebarEntryRow: View {
     let isSelected: Bool
     let swipe: SwipeController
     @ObservedObject var rowSwipe: SwipeController.RowState
+    @StateObject private var badgeInteraction = BadgeInteractionState()
 
     private func open(splitting edge: MainAreaLayout.Edge? = nil) {
         swipe.preparePaneOpening(entry, in: window)
         window.open(entry, splitting: edge)
+    }
+
+    private func openChanges() {
+        guard let mode = window.defaultChangesMode(for: entry) else { return }
+        window.fileModes[entry.id] = mode
+        swipe.preparePaneOpening(entry, in: window)
+        window.open(entry)
     }
     @EnvironmentObject private var window: WorkspaceWindowModel
     @Environment(\.controlActiveState) private var controlActiveState
@@ -170,9 +178,15 @@ struct SidebarEntryRow: View {
         let movingEmphasized = controlActiveState == .key && window.isSidebarFocused
         // Already showing in a view: a right swipe won't open a popup, so the icon fills in.
         let isInView = window.area.layout.view(containing: entry.id) != nil
+        let changesMode = window.defaultChangesMode(for: entry)
+        let gitBadge: (code: String, mode: FileViewMode)? = {
+            guard let mode = changesMode, case .git(let code) = entry.badge else { return nil }
+            return (code, mode)
+        }()
         SmartEntryRow(entry: entry, isSelected: isSelected,
                       selectionIsEmphasized: popupSelected ? false : (isMovingHighlight ? movingEmphasized : nil),
-                      isInView: isInView)
+                      isInView: isInView,
+                      badgeInteraction: gitBadge != nil ? badgeInteraction : nil)
             .accessibilityValue(isInView ? "open in a view" : "")
             .background {
                 // Selection pill that moves with the row during a left swipe (and while Save /
@@ -211,6 +225,26 @@ struct SidebarEntryRow: View {
                                  open: { open() },
                                  beginDrag: swipe.beginRowDrag, sidebar: swipe)
                     .allowsHitTesting(!isClosing && !isRevealed)
+            }
+            .overlay(alignment: .trailing) {
+                if let gitBadge {
+                    let isBadgeInteractive = !isClosing && !isRevealed && !isLeftSwiping
+                    GitStatusLabel(code: gitBadge.code)
+                        .hidden()
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 4)
+                        .overlay {
+                            GitBadgeHitRepresentable(
+                                title: "\(gitBadge.mode.showChangesTitle) for \(entry.title)",
+                                tooltip: gitBadge.mode.showChangesTitle,
+                                isInteractive: isBadgeInteractive,
+                                interaction: badgeInteraction,
+                                action: { openChanges() }
+                            )
+                        }
+                        .padding(.trailing, -4)
+                        .allowsHitTesting(isBadgeInteractive)
+                }
             }
             .overlay(alignment: .trailing) {
                 if let shownActions {
@@ -252,6 +286,9 @@ struct SidebarEntryRow: View {
             }
             .contextMenu {
                 Button("Open") { open() }
+                if let changesMode {
+                    Button(changesMode.showChangesTitle) { openChanges() }
+                }
                 ForEach(SplitSides.all, id: \.title) { side in
                     Button(side.title) { open(splitting: side.edge) }
                 }
@@ -377,6 +414,140 @@ struct SwipeActionButton: View {
     }
 }
 
+/// Hover and press state for an interactive trailing badge on a sidebar row.
+@MainActor
+final class BadgeInteractionState: ObservableObject {
+    @Published var isHovered = false
+    @Published var isPressed = false
+}
+
+/// Trailing hit view over a file row's Git status badge: tracks hover/press for the pill
+/// background, provides a tooltip and AXButton, and opens the file's changes without flashing
+/// `NSTableView` selection or blocking right-clicks, modifier clicks, or swipes.
+private struct GitBadgeHitRepresentable: NSViewRepresentable {
+    let title: String
+    let tooltip: String
+    let isInteractive: Bool
+    let interaction: BadgeInteractionState
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> HitView { HitView() }
+
+    func updateNSView(_ view: HitView, context: Context) {
+        view.isInteractive = isInteractive
+        view.interaction = interaction
+        view.action = action
+        view.toolTip = isInteractive ? tooltip : nil
+        view.setAccessibilityLabel(title)
+        view.setAccessibilityTitle(title)
+        if !isInteractive { view.resetInteraction(async: true) }
+    }
+
+    static func dismantleNSView(_ view: HitView, coordinator: ()) {
+        view.resetInteraction(async: true)
+    }
+
+    final class HitView: NSView {
+        var isInteractive = false
+        weak var interaction: BadgeInteractionState?
+        var action: (() -> Void)?
+        private var trackingArea: NSTrackingArea?
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            setAccessibilityElement(true)
+            setAccessibilityRole(.button)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let trackingArea { removeTrackingArea(trackingArea) }
+            let area = NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self
+            )
+            addTrackingArea(area)
+            trackingArea = area
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { resetInteraction(async: true) }
+        }
+
+        func resetInteraction(async: Bool) {
+            guard let interaction, interaction.isHovered || interaction.isPressed else { return }
+            if async {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        if interaction.isHovered { interaction.isHovered = false }
+                        if interaction.isPressed { interaction.isPressed = false }
+                    }
+                }
+            } else {
+                if interaction.isHovered { interaction.isHovered = false }
+                if interaction.isPressed { interaction.isPressed = false }
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard isInteractive else { return nil }
+            if let event = NSApp.currentEvent {
+                switch event.type {
+                case .rightMouseDown, .rightMouseUp, .rightMouseDragged, .otherMouseDown, .scrollWheel:
+                    return nil
+                case .leftMouseDown, .leftMouseUp, .leftMouseDragged:
+                    if !event.modifierFlags.intersection([.control, .shift, .command, .option]).isEmpty {
+                        return nil
+                    }
+                default:
+                    break
+                }
+            }
+            return super.hitTest(point)
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            guard isInteractive, let interaction else { return }
+            if !interaction.isHovered { interaction.isHovered = true }
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            guard let interaction else { return }
+            if interaction.isHovered { interaction.isHovered = false }
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard isInteractive, let interaction else { return }
+            if !interaction.isPressed { interaction.isPressed = true }
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard isInteractive, let interaction else { return }
+            let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+            if interaction.isPressed != inside { interaction.isPressed = inside }
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            let wasPressed = interaction?.isPressed ?? false
+            if interaction?.isPressed == true { interaction?.isPressed = false }
+            guard isInteractive, wasPressed,
+                  bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+            if let list = enclosingScrollView?.documentView { window?.makeFirstResponder(list) }
+            action?()
+        }
+
+        override func accessibilityPerformPress() -> Bool {
+            guard isInteractive else { return false }
+            action?()
+            return true
+        }
+    }
+}
+
 /// Keep a press pending until AppKit distinguishes a click from a drag. The list
 /// otherwise starts tracking selection and can sweep through rows on the way out.
 struct EntryDragPointer: NSViewRepresentable {
@@ -469,6 +640,8 @@ struct SmartEntryRow: View {
     var selectionIsEmphasized: Bool?
     /// Shown in a view: the icon uses its filled variant.
     var isInView = false
+    /// Hover/press state when the trailing Git status badge is clickable.
+    var badgeInteraction: BadgeInteractionState? = nil
 
     var body: some View {
         let selected = isSelected ?? ((window.area.popup?.entry ?? window.selection) == entry.id)
@@ -497,7 +670,7 @@ struct SmartEntryRow: View {
             }
             Spacer(minLength: 4)
             if let badge = entry.badge {
-                SmartEntryBadge(badge: badge, emphasized: emphasized)
+                SmartEntryBadge(badge: badge, emphasized: emphasized, interaction: badgeInteraction)
             }
         }
         .help(entry.detail.map { "\(entry.title) — \($0)" } ?? entry.title)
@@ -524,6 +697,7 @@ struct SmartEntryRow: View {
 struct SmartEntryBadge: View {
     let badge: SmartEntry.Badge
     var emphasized = false
+    var interaction: BadgeInteractionState? = nil
 
     var body: some View {
         switch badge {
@@ -531,7 +705,12 @@ struct SmartEntryBadge: View {
             Text(count, format: .number)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.8)) : AnyShapeStyle(.secondary))
-        case .git(let status): GitStatusLabel(code: status, emphasized: emphasized)
+        case .git(let status):
+            if let interaction {
+                InteractiveGitBadge(code: status, emphasized: emphasized, interaction: interaction)
+            } else {
+                GitStatusLabel(code: status, emphasized: emphasized)
+            }
         case .modified:
             Text("M")
                 .font(.caption.weight(.semibold).monospaced())
@@ -553,11 +732,38 @@ struct SmartEntryBadge: View {
     }
 }
 
+private struct InteractiveGitBadge: View {
+    let code: String
+    let emphasized: Bool
+    @ObservedObject var interaction: BadgeInteractionState
+
+    var body: some View {
+        GitStatusLabel(code: code, emphasized: emphasized)
+            .background {
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(fill)
+                    .padding(.horizontal, -4)
+                    .padding(.vertical, -4)
+            }
+    }
+
+    private var fill: Color {
+        if emphasized {
+            if interaction.isPressed { return .white.opacity(0.32) }
+            if interaction.isHovered { return .white.opacity(0.20) }
+            return .clear
+        }
+        if interaction.isPressed { return .primary.opacity(0.16) }
+        if interaction.isHovered { return .primary.opacity(0.08) }
+        return .clear
+    }
+}
+
 extension SmartEntry.Badge {
     var accessibilityText: String {
         switch self {
         case .count(let count): "\(count) changes"
-        case .git(let status): "Git status " + status
+        case .git(let status): GitStatusColors.badge(for: status).accessibilityDescription
         case .modified: "modified"
         case .unsaved: "unsaved"
         case .running: "running"

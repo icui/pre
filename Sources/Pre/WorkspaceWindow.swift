@@ -51,6 +51,11 @@ final class WorkspaceWindowModel: ObservableObject {
         return git?.change(for: url)
     }
 
+    /// The single predictable diff mode for jumping straight to a file's changes.
+    func defaultChangesMode(for entry: SmartEntry) -> FileViewMode? {
+        FileViewMode.defaultChanges(for: change(for: entry))
+    }
+
     var comparisonEntry: SmartEntry? {
         guard let id = area.activeEntry, let entry = entry(id: id),
               git?.status.oid != "(initial)", change(for: entry) != nil else { return nil }

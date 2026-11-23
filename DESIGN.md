@@ -113,6 +113,7 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 - **Undo a sidebar close.** Closing a sidebar entry collapses its row immediately. ⌘Z undoes the latest sidebar close (when no text view holds focus).
 - **Closed by swipe means "not now".** A view closed by a left swipe is not added to recently closed views. Closing a view any other way is.
 - **Equivalents.** Every gesture has a context-menu, keyboard and menu equivalent (Open, Open as Popup, Expand to View, Minimize to Sidebar, Close or Hide), per the design goals. Drag has a menu equivalent for "split to the left/right/top/bottom of the focused view".
+- **Badge shortcuts.** A sidebar row isn’t restricted to a single click target: clicking a state badge can jump straight to that state, with hover feedback and a context-menu and accessibility equivalent. For a file with Git changes, clicking its status badge opens the file card directly to one predictable diff mode: Unstaged whenever unstaged, untracked or conflicted changes exist (including `MM`), otherwise Staged.
 
 ### 3. Persistent smart entries
 

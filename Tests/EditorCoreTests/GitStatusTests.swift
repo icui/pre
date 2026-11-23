@@ -26,3 +26,21 @@ import Testing
     #expect(FileViewMode.staged.available(for: nil) == [.file, .staged])
     #expect(FileViewMode.file.available(for: nil) == [.file])
 }
+
+@Test func defaultChangesModePicksOnePredictableSide() {
+    let unstaged = GitChange(path: "a", original: nil, index: ".", worktree: "M", conflicted: false)
+    let untracked = GitChange(path: "b", original: nil, index: ".", worktree: "?", conflicted: false)
+    let conflict = GitChange(path: "c", original: nil, index: "U", worktree: "U", conflicted: true)
+    let both = GitChange(path: "d", original: nil, index: "M", worktree: "M", conflicted: false)
+    let staged = GitChange(path: "e", original: nil, index: "M", worktree: ".", conflicted: false)
+    let renamed = GitChange(path: "f", original: "old", index: "R", worktree: ".", conflicted: false)
+    let clean = GitChange(path: "g", original: nil, index: ".", worktree: ".", conflicted: false)
+    #expect(FileViewMode.defaultChanges(for: nil) == nil)
+    #expect(FileViewMode.defaultChanges(for: clean) == nil)
+    #expect(FileViewMode.defaultChanges(for: unstaged) == .unstaged)
+    #expect(FileViewMode.defaultChanges(for: untracked) == .unstaged)
+    #expect(FileViewMode.defaultChanges(for: conflict) == .unstaged)
+    #expect(FileViewMode.defaultChanges(for: both) == .unstaged)
+    #expect(FileViewMode.defaultChanges(for: staged) == .staged)
+    #expect(FileViewMode.defaultChanges(for: renamed) == .staged)
+}

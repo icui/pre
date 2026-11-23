@@ -6,6 +6,16 @@ public enum FileViewMode: String, CaseIterable, Sendable {
     case staged = "Staged"
     case comparison = "Comparison"
 
+    /// The single predictable diff mode for jumping straight to a file's changes:
+    /// Unstaged whenever unstaged, untracked or conflicted changes exist (including `MM`),
+    /// otherwise Staged. Nil when the file has no Git changes.
+    public static func defaultChanges(for change: GitChange?) -> Self? {
+        guard let change else { return nil }
+        if change.worktree != "." || change.conflicted { return .unstaged }
+        if change.index != "." { return .staged }
+        return nil
+    }
+
     public func available(for change: GitChange?) -> [Self] {
         Self.allCases.filter { mode in
             if mode == self || mode == .file { return true }

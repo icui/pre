@@ -15,19 +15,20 @@ import Testing
 }
 
 @Test func fragmentColorStopsBeforeFunctionContext() {
-    #expect(GitPatchColors.fragmentLength("@@ -1,2 +1,2 @@ func f()") == 15)
+    #expect(GitPatchColors.fragmentLength("@@ -1,2 +1,2 @@ func") == 15)
     #expect(GitPatchColors.fragmentLength("@@ broken") == 9)
 }
 
-@Test func statusColumnsColorByLetter() {
-    func render(_ code: String) -> [String] {
-        GitStatusColors.columns(code).map { "\($0.0)\($0.1)" }
-    }
-    #expect(render("M.") == ["Mmodified", " plain"])
-    #expect(render(".M") == [" plain", "Mmodified"])
-    #expect(render("AD") == ["Aadded", "Dremoved"])
-    #expect(render(".?") == ["?added", "?added"])
-    #expect(render("UU") == ["Uremoved", "Uremoved"])
-    #expect(render("AA") == ["Aremoved", "Aremoved"])
-    #expect(render("R.") == ["Rrenamed", " plain"])
+@Test func statusBadgesUseSingleLetterWithStagingAnnotation() {
+    #expect(GitStatusColors.badge(for: ".M") == GitStatusBadge(letter: "M", tone: .modified, staging: .unstaged))
+    #expect(GitStatusColors.badge(for: "M.") == GitStatusBadge(letter: "M", tone: .modified, staging: .staged))
+    #expect(GitStatusColors.badge(for: "MM") == GitStatusBadge(letter: "M", tone: .modified, staging: .partial))
+    #expect(GitStatusColors.badge(for: "AD") == GitStatusBadge(letter: "D", tone: .removed, staging: .partial))
+    #expect(GitStatusColors.badge(for: ".?") == GitStatusBadge(letter: "?", tone: .added, staging: .unstaged))
+    #expect(GitStatusColors.badge(for: "UU") == GitStatusBadge(letter: "U", tone: .removed, staging: .unstaged))
+    #expect(GitStatusColors.badge(for: "AA") == GitStatusBadge(letter: "U", tone: .removed, staging: .unstaged))
+    #expect(GitStatusColors.badge(for: "R.") == GitStatusBadge(letter: "R", tone: .renamed, staging: .staged))
+    #expect(GitStatusColors.badge(for: ".M").accessibilityDescription == "modified")
+    #expect(GitStatusColors.badge(for: "M.").accessibilityDescription == "staged modified")
+    #expect(GitStatusColors.badge(for: "MM").accessibilityDescription == "partially staged modified")
 }

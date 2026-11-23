@@ -16,6 +16,13 @@ extension FileViewMode {
         default: "No differences."
         }
     }
+
+    var showChangesTitle: String {
+        switch self {
+        case .staged: "Show Staged Changes"
+        default: "Show Unstaged Changes"
+        }
+    }
 }
 
 /// A commit made from the commit box, remembered so it can be undone.
@@ -924,22 +931,35 @@ enum GitColors {
     }
 }
 
-/// A porcelain `XY` status code drawn like `git status --short`, colored by letter.
+/// A single right-aligned status letter with a leading staging annotation (`✓` when staged,
+/// half-filled circle when partially staged), colored by letter.
 struct GitStatusLabel: View {
     let code: String
     var emphasized = false
 
-    /// Drops blank columns, for rows that already say which side they show.
+    /// Drops staging annotations, for rows in Changes that already group by side.
     var compact = false
 
     var body: some View {
-        let columns = GitStatusColors.columns(code).filter { !compact || $0.0 != " " }
-        HStack(spacing: 0) {
-            ForEach(columns.indices, id: \.self) { index in
-                Text(verbatim: String(columns[index].0))
-                    .foregroundStyle(emphasized ? Color.white : GitColors.color(columns[index].1) ?? .secondary)
+        let badge = GitStatusColors.badge(for: code)
+        let color = emphasized ? Color.white : (GitColors.color(badge.tone) ?? .secondary)
+        HStack(spacing: 2) {
+            if !compact {
+                switch badge.staging {
+                case .staged:
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 8.5, weight: .bold))
+                case .partial:
+                    Image(systemName: "circle.lefthalf.filled")
+                        .font(.system(size: 8.5, weight: .semibold))
+                case .unstaged:
+                    EmptyView()
+                }
             }
+            Text(verbatim: String(badge.letter))
+                .font(.caption.weight(.semibold).monospaced())
+                .frame(minWidth: 11, alignment: .center)
         }
-        .font(.caption.weight(.semibold).monospaced())
+        .foregroundStyle(color)
     }
 }

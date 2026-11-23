@@ -58,16 +58,69 @@ public enum GitPatchColors {
     }
 }
 
+public enum GitStagingState: Equatable, Sendable {
+    /// Only unstaged, untracked, or conflicted changes.
+    case unstaged
+    /// All changes in the file are staged.
+    case staged
+    /// Both staged (index) and unstaged (worktree) changes exist (e.g. `MM`, `AM`).
+    case partial
+}
+
+/// Single-letter Git status badge with an explicit staging annotation instead of
+/// `git status --short`'s two-column horizontal offset.
+public struct GitStatusBadge: Equatable, Sendable {
+    public let letter: Character
+    public let tone: GitTone
+    public let staging: GitStagingState
+
+    public var accessibilityDescription: String {
+        let status: String
+        switch letter {
+        case "M": status = "modified"
+        case "T": status = "type changed"
+        case "A": status = "added"
+        case "C": status = "copied"
+        case "D": status = "deleted"
+        case "R": status = "renamed"
+        case "?": status = "untracked"
+        case "U": status = "conflicted"
+        default: status = String(letter)
+        }
+        switch staging {
+        case .unstaged: return status
+        case .staged: return "staged \(status)"
+        case .partial: return "partially staged \(status)"
+        }
+    }
+}
+
 public enum GitStatusColors {
-    /// The two `git status --short` columns of a porcelain `XY` code, colored by letter the
-    /// way editors color file status: M yellow, A, C and untracked green, D red, R blue,
-    /// unmerged pairs red. `.` (unchanged) is a blank.
-    public static func columns(_ code: String) -> [(Character, GitTone)] {
+    /// Maps a porcelain `XY` status code to one colored status letter plus its staging state:
+    /// M/T yellow, A/C/? green, D red, R blue, conflicts `U` red.
+    public static func badge(for code: String) -> GitStatusBadge {
         let chars = Array(code)
-        guard chars.count == 2 else { return chars.map { ($0, tone(of: $0)) } }
-        if isUnmerged(chars[0], chars[1]) { return chars.map { ($0, .removed) } }
-        if chars[1] == "?" { return [("?", .added), ("?", .added)] }
-        return chars.map { $0 == "." ? (" ", .plain) : ($0, tone(of: $0)) }
+        guard chars.count == 2 else {
+            let letter = chars.first ?? " "
+            return GitStatusBadge(letter: letter, tone: tone(of: letter), staging: .unstaged)
+        }
+        let index = chars[0], worktree = chars[1]
+        if isUnmerged(index, worktree) {
+            return GitStatusBadge(letter: "U", tone: .removed, staging: .unstaged)
+        }
+        if worktree == "?" {
+            return GitStatusBadge(letter: "?", tone: .added, staging: .unstaged)
+        }
+        if index != "." && worktree != "." {
+            return GitStatusBadge(letter: worktree, tone: tone(of: worktree), staging: .partial)
+        }
+        if index != "." {
+            return GitStatusBadge(letter: index, tone: tone(of: index), staging: .staged)
+        }
+        if worktree != "." {
+            return GitStatusBadge(letter: worktree, tone: tone(of: worktree), staging: .unstaged)
+        }
+        return GitStatusBadge(letter: " ", tone: .plain, staging: .unstaged)
     }
 
     static func tone(of letter: Character) -> GitTone {

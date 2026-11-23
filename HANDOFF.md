@@ -18,7 +18,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - Proxy icon doesn't flash when collapsing the sidebar; window dragging by the title bar.
 - Disk sync against real agent or Git workflows; disk banner in light mode and narrow popups.
 - Marked text with an input method in a highlighted editor.
-- Light mode: Git colors, highlight colors (teal, orange) on real projects, selected-row file badge, Settings window.
+- Light mode: Git colors, highlight colors (teal, orange) on real projects, selected-row file badge and clickable Git badge hover pill, Settings window.
 - Changes: Fetch/Pull/Push icons and the Merging row; a real authenticated remote (HTTPS keychain, SSH key with passphrase).
 - Finder double-click launch shows no unexpected filesystem prompts.
 - Step 8 / 18: When ready on your own account at Step 18, optionally verify a live Claude `Edit` + `--resume` + host `can_use_tool` run (the spike recorded Claude `Read`, 429 rate-limit, missing-login, and `initialize`/SIGTERM live before the 5-hour Pro quota hit 100%, and used schema-matched supplements for `Edit` and `can_use_tool`).
@@ -27,6 +27,19 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 
 Older entries are in `docs/archive/HANDOFF.md`.
 
+## Sidebar · Clickable Git status badge & staged annotations · 2026-11-23
+
+**Request** — Ask whether making a file sidebar entry's Git status icon clickable to jump straight to its changes is a good idea; confirm `DESIGN.md` doesn't restrict rows to a single target (and document badge shortcuts there), implement with one predictable target, and replace the two-column offset for staged vs. unstaged with a single right-aligned letter plus a leading staging annotation (`✓` for staged, half-filled circle for partially staged).
+
+**Changed** — `DESIGN.md` §2: documented **Badge shortcuts**. `Sources/EditorCore/FileViewMode.swift`: `FileViewMode.defaultChanges(for:)` returns `.unstaged` whenever unstaged, untracked, or conflicted changes exist (including `MM`), else `.staged`, else `nil`. `Tests/EditorCoreTests/GitStatusTests.swift`: `defaultChangesModePicksOnePredictableSide()`. `Sources/EditorCore/GitColors.swift` & `Tests/EditorCoreTests/GitColorsTests.swift`: replaced `GitStatusColors.columns(_:)` with `GitStatusColors.badge(for:)`, `GitStatusBadge` (with natural `accessibilityDescription`), and `GitStagingState` (`.unstaged`, `.staged`, `.partial`). `Sources/Pre/GitWorkspace.swift`: `FileViewMode.showChangesTitle` and updated `GitStatusLabel` (single right-aligned letter in an 11 pt column with leading `checkmark` for staged and `circle.lefthalf.filled` for partially staged; `compact: true` omits the annotation inside Changes groups). `Sources/Pre/WorkspaceWindow.swift`: `defaultChangesMode(for:)`. `Sources/Pre/SmartEntrySidebar.swift`: `BadgeInteractionState`, `InteractiveGitBadge`, `GitBadgeHitRepresentable` (`AXButton`, tooltip, tracking area, passthrough for right-clicks/modifier clicks/swipes), `"Show Unstaged/Staged Changes"` context menu item, and natural VoiceOver badge text. `.agents/skills/source-control/SKILL.md`: recorded the single-letter + staging annotation convention.
+
+**Verification** — `scripts/test.sh`: 224 tests in 23 suites passed (including `defaultChangesModePicksOnePredictableSide` and `statusBadgesUseSingleLetterWithStagingAnnotation`). Built `build/Pre.app` (`scripts/build-app.sh`) and verified against a 6-file scratch repo (`unstaged.txt`, `staged.txt`, `both.txt`, `new.txt`, `added.txt`, `clean.txt`): all status letters (`M`, `?`, `A`) share the exact right edge (`x = 217` on all badge buttons) with `✓` on staged and `◐` on partially staged, hover pills center cleanly on both single-letter and annotated badges (unselected and accent-selected), pointer clicks open Staged for `staged.txt` and Unstaged for `unstaged.txt` and `both.txt`, and right-clicks on badges open the row context menu with `"Show Unstaged/Staged Changes"`. Quit Pre and verified exit.
+
+**Needs human check** — Hover/press pill and `✓`/`◐` badge look in light mode and on a physical pointer; whether `FileExplorer` rows should also make their Git status badge clickable.
+
+**Note** — Clicking the row body continues to preserve `fileModes[entry.id]`; only clicking the Git status badge (or the context menu item) switches to `defaultChangesMode(for:)`. Updating `GitStatusLabel` automatically applies the new single-letter + staging annotation to `FileExplorer` rows too.
+
+**Next** — Step 9 (Settings); see Current state.
 ## Step 8 · Agent spike · 2026-11-23
 
 **Request** — Proceed with PLAN.md step 8 (agent spike: fixtures and common event model in `EditorCore`, no UI). User also noted their subscriptions are at limit and instructed not to send automated questions directly through subscription CLIs (may violate terms).
