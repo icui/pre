@@ -27,6 +27,19 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 
 Older entries are in `docs/archive/HANDOFF.md`.
 
+## Sidebar · Non-default file view mode indicator · 2026-11-23
+
+**Request** — Commit the clickable Git badge step (`f92f147`), then implement only a compact sidebar indicator showing a file entry's current view mode when it isn't the default `.file` mode, using the view mode's icon instead of a text tag.
+
+**Changed** — `Sources/EditorCore/FileViewMode.swift`: added `FileViewMode.sidebarLabel` (`nil` for `.file`, `"Unstaged"`, `"Staged"`, `"Compare"`, used for tooltips and VoiceOver). `Tests/EditorCoreTests/GitStatusTests.swift`: added `fileViewModeSidebarLabelOmitsDefaultFileMode()`. `Sources/Pre/PopupLayer.swift`: made `FileViewMode.symbol` internal (`square.dashed`, `checkmark.square`, `rectangle.split.2x1`). `Sources/Pre/SmartEntrySidebar.swift`: `SmartEntryRow` shows the 11 pt secondary `FileViewMode.symbol` icon right after the filename whenever `window.fileModes[entry.id]` is non-default (fixed width so long filenames middle-truncate gently instead of hiding the icon), and includes the mode label in `.help(...)` and `accessibilityLabel`.
+
+**Verification** — `scripts/test.sh`: 225 tests in 23 suites passed. Built `build/Pre.app` (`scripts/build-app.sh`) and verified in a scratch repo (`both.txt`, `staged.txt`, `SmartEntrySidebar.swift`, `clean.txt`): confirmed `checkmark.square` beside `staged.txt`, `square.dashed` beside `SmartEn…bar.swift` and `both.txt`, no icon on `clean.txt`, matching AX labels, and indicator disappearing when switching back to `File`. Quit Pre and verified exit.
+
+**Needs human check** — Icon size/weight and spacing in light mode and on accent-selected rows; whether clicking the row should later reset to `.file` on first/second click.
+
+**Note** — Click behavior and `fileModes` retention on close were intentionally left unchanged for now.
+
+**Next** — Step 9 (Settings); see Current state.
 ## Sidebar · Clickable Git status badge & staged annotations · 2026-11-23
 
 **Request** — Ask whether making a file sidebar entry's Git status icon clickable to jump straight to its changes is a good idea; confirm `DESIGN.md` doesn't restrict rows to a single target (and document badge shortcuts there), implement with one predictable target, and replace the two-column offset for staged vs. unstaged with a single right-aligned letter plus a leading staging annotation (`✓` for staged, half-filled circle for partially staged).

@@ -653,13 +653,19 @@ struct SmartEntryRow: View {
                 .font(.system(size: 17))
                 .frame(width: 24)
                 .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 Text(entry.title)
                     .font(.body.weight(selected ? .bold : .regular))
                     .foregroundStyle(emphasized ? Color.white : Color(nsColor: .labelColor))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .layoutPriority(1)
+                    .layoutPriority(nonDefaultFileMode == nil ? 1 : 0)
+                if let mode = nonDefaultFileMode {
+                    Image(systemName: mode.symbol)
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(.secondary))
+                        .fixedSize()
+                }
                 if let inlineDetail {
                     Text(inlineDetail)
                         .font(.body)
@@ -673,9 +679,14 @@ struct SmartEntryRow: View {
                 SmartEntryBadge(badge: badge, emphasized: emphasized, interaction: badgeInteraction)
             }
         }
-        .help(entry.detail.map { "\(entry.title) — \($0)" } ?? entry.title)
+        .help(helpText)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
+    }
+
+    private var nonDefaultFileMode: FileViewMode? {
+        guard entry.kind == .file, let mode = window.fileModes[entry.id], mode != .file else { return nil }
+        return mode
     }
 
     /// Only kinds whose title is ambiguous without it show detail inline; the rest show it on hover.
@@ -686,8 +697,14 @@ struct SmartEntryRow: View {
         }
     }
 
+    private var helpText: String {
+        let base = entry.detail.map { "\(entry.title) — \($0)" } ?? entry.title
+        return nonDefaultFileMode?.sidebarLabel.map { "\(base) (\($0))" } ?? base
+    }
+
     private var accessibilityLabel: String {
         var parts = [entry.title]
+        if let mode = nonDefaultFileMode?.sidebarLabel { parts.append(mode) }
         if let detail = entry.detail { parts.append(detail) }
         if let badge = entry.badge { parts.append(badge.accessibilityText) }
         return parts.joined(separator: ", ")

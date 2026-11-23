@@ -6,6 +6,16 @@ public enum FileViewMode: String, CaseIterable, Sendable {
     case staged = "Staged"
     case comparison = "Comparison"
 
+    /// Short label shown on a file's sidebar row when it is in a non-default mode; nil for `.file`.
+    public var sidebarLabel: String? {
+        switch self {
+        case .file: nil
+        case .unstaged: "Unstaged"
+        case .staged: "Staged"
+        case .comparison: "Compare"
+        }
+    }
+
     /// The single predictable diff mode for jumping straight to a file's changes:
     /// Unstaged whenever unstaged, untracked or conflicted changes exist (including `MM`),
     /// otherwise Staged. Nil when the file has no Git changes.

@@ -44,3 +44,10 @@ import Testing
     #expect(FileViewMode.defaultChanges(for: staged) == .staged)
     #expect(FileViewMode.defaultChanges(for: renamed) == .staged)
 }
+
+@Test func fileViewModeSidebarLabelOmitsDefaultFileMode() {
+    #expect(FileViewMode.file.sidebarLabel == nil)
+    #expect(FileViewMode.unstaged.sidebarLabel == "Unstaged")
+    #expect(FileViewMode.staged.sidebarLabel == "Staged")
+    #expect(FileViewMode.comparison.sidebarLabel == "Compare")
+}

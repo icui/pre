@@ -25,7 +25,7 @@ struct PopupRowLabel: View {
     }
 }
 
-private extension FileViewMode {
+extension FileViewMode {
     var symbol: String {
         switch self {
         case .file: "doc.text"
