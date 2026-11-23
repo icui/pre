@@ -270,8 +270,12 @@ final class SwipeController: ObservableObject {
     let sidebarRows = NSHashTable<EntryDragPointer.PointerView>.weakObjects()
     /// Mounted hit views for the inline Save / Discard buttons so outside-click detection is exact.
     let revealedActionViews = NSHashTable<SwipeActionButton.HitView>.weakObjects()
-    /// Mounted hit views for interactive Git status badges so right-swipes on a badge open a diff peek.
+    /// Mounted hit views for interactive Git status badges so right-swipes on a badge open a diff peek
+    /// and clicks in the row pill's trailing margin past SwiftUI's cell host reach the badge.
     let gitBadgeViews = NSHashTable<GitBadgeHitRepresentable.HitView>.weakObjects()
+    nonisolated(unsafe) private var badgePressMonitor: Any?
+    private weak var trackedBadgeView: GitBadgeHitRepresentable.HitView?
+    private weak var hoveredBadgeView: GitBadgeHitRepresentable.HitView?
     /// Cached sidebar `NSTableView` so focus checks are O(1) and focus refresh only runs once per mount.
     private weak var sidebarTable: NSView?
 
@@ -359,6 +363,7 @@ final class SwipeController: ObservableObject {
     deinit {
         if let monitor { NSEvent.removeMonitor(monitor) }
         if let revealMonitor { NSEvent.removeMonitor(revealMonitor) }
+        if let badgePressMonitor { NSEvent.removeMonitor(badgePressMonitor) }
         if let resignKeyObserver { NotificationCenter.default.removeObserver(resignKeyObserver) }
     }
 
@@ -682,15 +687,19 @@ final class SwipeController: ObservableObject {
             finishPaneOpening(id: opening.id)
         }
         if event.type != .scrollWheel {
-            guard let window, event.window === window,
-                  let popup, popup.isOpeningWithCA, popup.isPresented else { return false }
-            if event.type == .leftMouseDown || event.type == .rightMouseDown {
-                if targetFrame(for: popup).contains(windowPoint(event.locationInWindow, in: window)) {
+            guard let window, event.window === window else { return false }
+            if let popup, popup.isOpeningWithCA, popup.isPresented {
+                if event.type == .leftMouseDown || event.type == .rightMouseDown {
+                    if targetFrame(for: popup).contains(windowPoint(event.locationInWindow, in: window)) {
+                        finishOpeningAnimation(id: popup.id)
+                    }
+                } else if event.type == .keyDown, event.keyCode != 53 {
+                    // Non-Escape keys (typing, arrows, ⌘↩) hand off immediately; Escape reverses via CA.
                     finishOpeningAnimation(id: popup.id)
                 }
-            } else if event.type == .keyDown, event.keyCode != 53 {
-                // Non-Escape keys (typing, arrows, ⌘↩) hand off immediately; Escape reverses via CA.
-                finishOpeningAnimation(id: popup.id)
+            }
+            if event.type == .leftMouseDown, beginOverflowGitBadgePress(for: event, in: window) {
+                return true
             }
             return false
         }
@@ -764,6 +773,7 @@ final class SwipeController: ObservableObject {
                 heldEvents.append(event)
                 return true
             case .vertical:
+                clearAllGitBadgeHover()
                 if case .revealedClose = target { cancelRevealedClose() }
                 heldEvents.append(event)
                 releaseHeldEvents()
@@ -1123,21 +1133,119 @@ final class SwipeController: ObservableObject {
         }
     }
 
-    private func gitBadgeHit(at locationInWindow: CGPoint, in window: NSWindow) -> (entry: SmartEntry.ID, mode: FileViewMode)? {
+    private func gitBadgeView(at locationInWindow: CGPoint, in window: NSWindow) -> GitBadgeHitRepresentable.HitView? {
         guard let content = window.contentView else { return nil }
         let point = windowPoint(locationInWindow, in: window)
         for view in gitBadgeViews.allObjects where view.window === window && view.isInteractive && !view.visibleRect.isEmpty {
             var frame = view.convert(view.bounds, to: content)
             if !content.isFlipped { frame.origin.y = content.bounds.height - frame.maxY }
-            // Slightly generous hit margin around the badge so two-finger trackpad swipes start reliably.
-            if frame.insetBy(dx: -8, dy: -6).contains(point) {
-                return (view.entryID, view.mode)
+            if let clip = view.enclosingScrollView?.contentView {
+                var clipRect = clip.bounds
+                let insets = clip.contentInsets
+                clipRect.origin.x += insets.left
+                clipRect.size.width -= (insets.left + insets.right)
+                clipRect.origin.y += (clip.isFlipped ? insets.top : insets.bottom)
+                clipRect.size.height -= (insets.top + insets.bottom)
+                var visible = clip.convert(clipRect, to: content)
+                if !content.isFlipped { visible.origin.y = content.bounds.height - visible.maxY }
+                frame = frame.intersection(visible)
+            }
+            // The hit view spans the full row height and symmetric horizontal margins out to the
+            // selection pill's trailing edge, so hover, click, and right-swipe share one rect.
+            if frame.contains(point) {
+                return view
             }
         }
         return nil
     }
 
+    func updateGitBadgeHover(at locationInWindow: CGPoint, in window: NSWindow) {
+        guard window.isKeyWindow, window.attachedSheet == nil,
+              let content = window.contentView, let parent = content.superview
+        else {
+            clearAllGitBadgeHover()
+            return
+        }
+        let next: GitBadgeHitRepresentable.HitView?
+        if let candidate = gitBadgeView(at: locationInWindow, in: window),
+           let hit = content.hitTest(parent.convert(locationInWindow, from: nil)),
+           !(hit is NSScroller),
+           (hit === candidate || hit.isDescendant(of: candidate) || isSidebarResponder(hit)) {
+            next = candidate
+        } else {
+            next = nil
+        }
+        if hoveredBadgeView !== next {
+            hoveredBadgeView?.setHovered(false)
+            hoveredBadgeView = next
+            next?.setHovered(true)
+            if SwipeDebug.enabled {
+                let p = windowPoint(locationInWindow, in: window)
+                SwipeDebug.log("badge hover -> \(next?.entryID ?? "nil") at (\(String(format: "%.1f", p.x)),\(String(format: "%.1f", p.y)))")
+            }
+        }
+    }
+
+    func clearAllGitBadgeHover() {
+        if let hoveredBadgeView {
+            hoveredBadgeView.setHovered(false)
+            self.hoveredBadgeView = nil
+            if SwipeDebug.enabled { SwipeDebug.log("badge hover -> nil (cleared)") }
+        }
+    }
+
+    private func gitBadgeHit(at locationInWindow: CGPoint, in window: NSWindow) -> (entry: SmartEntry.ID, mode: FileViewMode)? {
+        gitBadgeView(at: locationInWindow, in: window).map { ($0.entryID, $0.mode) }
+    }
+
+    /// SwiftUI's sidebar `List` cell host clips AppKit `hitTest(_:)` at the row content's
+    /// trailing inset (~6.5 pt short of the selection pill's right edge). Route plain left-clicks
+    /// inside that trailing margin to the badge view so clicks match its full hover/swipe bounds.
+    private func beginOverflowGitBadgePress(for event: NSEvent, in window: NSWindow) -> Bool {
+        guard event.modifierFlags.intersection([.control, .shift, .command, .option]).isEmpty,
+              let badgeView = gitBadgeView(at: event.locationInWindow, in: window),
+              let content = window.contentView, let parent = content.superview,
+              let hit = content.hitTest(parent.convert(event.locationInWindow, from: nil))
+        else { return false }
+        if hit === badgeView || hit.isDescendant(of: badgeView) { return false }
+        guard !(hit is NSScroller), isSidebarResponder(hit) else { return false }
+
+        endOverflowGitBadgePress(cancel: true)
+        trackedBadgeView = badgeView
+        badgeView.beginPress()
+        badgePressMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDragged, .leftMouseUp]
+        ) { [weak self] next in
+            let consumed = MainActor.assumeIsolated { () -> Bool in
+                guard let self, let view = self.trackedBadgeView else { return false }
+                if next.type == .leftMouseDragged {
+                    view.updatePress(at: next.locationInWindow)
+                    return true
+                }
+                if next.type == .leftMouseUp {
+                    let location = next.locationInWindow
+                    self.endOverflowGitBadgePress(cancel: false)
+                    view.endPress(at: location)
+                    return true
+                }
+                return false
+            }
+            return consumed ? nil : next
+        }
+        return true
+    }
+
+    private func endOverflowGitBadgePress(cancel: Bool) {
+        if let badgePressMonitor {
+            NSEvent.removeMonitor(badgePressMonitor)
+            self.badgePressMonitor = nil
+        }
+        if cancel { trackedBadgeView?.resetInteraction(async: false) }
+        trackedBadgeView = nil
+    }
+
     private func clearGitBadgeHover(for entryID: SmartEntry.ID) {
+        if hoveredBadgeView?.entryID == entryID { hoveredBadgeView = nil }
         for view in gitBadgeViews.allObjects where view.entryID == entryID {
             view.resetInteraction(async: false)
         }

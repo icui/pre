@@ -92,6 +92,8 @@ struct SmartEntrySidebar: View {
             ZStack {
                 SidebarBlankClick(action: window.escape)
                     .allowsHitTesting(false)
+                SidebarBadgeHoverTracker(swipe: swipe)
+                    .allowsHitTesting(false)
                 if separator == .gapLine, !list.visiblePersistent.isEmpty, !list.recent.isEmpty {
                     SeparatorLineOverlay(line: lineGeometry.line)
                 }
@@ -135,6 +137,60 @@ private struct SidebarBlankClick: NSViewRepresentable {
         }
 
         deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+    }
+}
+
+/// Tracks pointer motion across the full sidebar width so Git badge hover spans the
+/// selection pill's trailing margin (past SwiftUI's row hosting view `visibleRect` clip).
+private struct SidebarBadgeHoverTracker: NSViewRepresentable {
+    let swipe: SwipeController
+
+    func makeNSView(context: Context) -> TrackerView {
+        let view = TrackerView()
+        view.swipe = swipe
+        return view
+    }
+
+    func updateNSView(_ view: TrackerView, context: Context) {
+        view.swipe = swipe
+    }
+
+    final class TrackerView: NSView {
+        weak var swipe: SwipeController?
+        private var trackingArea: NSTrackingArea?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let trackingArea { removeTrackingArea(trackingArea) }
+            let area = NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+                owner: self
+            )
+            addTrackingArea(area)
+            trackingArea = area
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            guard let window else { return }
+            swipe?.updateGitBadgeHover(at: event.locationInWindow, in: window)
+        }
+
+        override func mouseMoved(with event: NSEvent) {
+            guard let window else { return }
+            swipe?.updateGitBadgeHover(at: event.locationInWindow, in: window)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            swipe?.clearAllGitBadgeHover()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { swipe?.clearAllGitBadgeHover() }
+        }
     }
 }
 
@@ -240,10 +296,13 @@ struct SidebarEntryRow: View {
             .overlay(alignment: .trailing) {
                 if let gitBadge {
                     let isBadgeInteractive = !isClosing && !isRevealed && !isLeftSwiping
+                    // Generous symmetric full-height (`32 pt`) hit/hover target (±12 pt horizontally,
+                    // ~35×32 pt for single-letter `M`) reaching close to the sidebar divider while
+                    // keeping `InteractiveGitBadge`'s visual hover pill compact (±4 pt).
                     GitStatusLabel(code: gitBadge.code)
                         .hidden()
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 32)
                         .overlay {
                             GitBadgeHitRepresentable(
                                 entryID: entry.id,
@@ -256,7 +315,8 @@ struct SidebarEntryRow: View {
                                 action: { openChanges() }
                             )
                         }
-                        .padding(.trailing, -4)
+                        .padding(.trailing, -12)
+                        .padding(.vertical, -6)
                         .allowsHitTesting(isBadgeInteractive)
                 }
             }
@@ -479,7 +539,6 @@ struct GitBadgeHitRepresentable: NSViewRepresentable {
         var isInteractive = false
         weak var interaction: BadgeInteractionState?
         var action: (() -> Void)?
-        private var trackingArea: NSTrackingArea?
 
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
@@ -489,21 +548,15 @@ struct GitBadgeHitRepresentable: NSViewRepresentable {
 
         required init?(coder: NSCoder) { nil }
 
-        override func updateTrackingAreas() {
-            super.updateTrackingAreas()
-            if let trackingArea { removeTrackingArea(trackingArea) }
-            let area = NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-            addTrackingArea(area)
-            trackingArea = area
-        }
-
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if window == nil { resetInteraction(async: true) }
+        }
+
+        func setHovered(_ hovered: Bool) {
+            guard let interaction else { return }
+            let target = hovered && isInteractive
+            if interaction.isHovered != target { interaction.isHovered = target }
         }
 
         func resetInteraction(async: Bool) {
@@ -538,16 +591,6 @@ struct GitBadgeHitRepresentable: NSViewRepresentable {
             return super.hitTest(point)
         }
 
-        override func mouseEntered(with event: NSEvent) {
-            guard isInteractive, let interaction else { return }
-            if !interaction.isHovered { interaction.isHovered = true }
-        }
-
-        override func mouseExited(with event: NSEvent) {
-            guard let interaction else { return }
-            if interaction.isHovered { interaction.isHovered = false }
-        }
-
         override func mouseDown(with event: NSEvent) {
             guard isInteractive, let interaction else { return }
             if !interaction.isPressed { interaction.isPressed = true }
@@ -560,10 +603,27 @@ struct GitBadgeHitRepresentable: NSViewRepresentable {
         }
 
         override func mouseUp(with event: NSEvent) {
+            endPress(at: event.locationInWindow)
+        }
+
+        /// Press tracking used when a click lands in the trailing margin past SwiftUI's row
+        /// hosting view `hitTest` bounds (still inside the sidebar selection pill).
+        func beginPress() {
+            guard isInteractive, let interaction else { return }
+            if !interaction.isPressed { interaction.isPressed = true }
+        }
+
+        func updatePress(at locationInWindow: CGPoint) {
+            guard isInteractive, let interaction else { return }
+            let inside = bounds.contains(convert(locationInWindow, from: nil))
+            if interaction.isPressed != inside { interaction.isPressed = inside }
+        }
+
+        func endPress(at locationInWindow: CGPoint) {
             let wasPressed = interaction?.isPressed ?? false
             if interaction?.isPressed == true { interaction?.isPressed = false }
             guard isInteractive, wasPressed,
-                  bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+                  bounds.contains(convert(locationInWindow, from: nil)) else { return }
             if let list = enclosingScrollView?.documentView { window?.makeFirstResponder(list) }
             action?()
         }
