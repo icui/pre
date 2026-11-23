@@ -47,7 +47,7 @@ Everything the user can look at is a smart entry in one sidebar. A curated algor
 
 **Decided.** The interface model is Apple's on-device Foundation Model, version 3 (AFM3), used locally through the Foundation Models framework. No workspace content leaves the Mac for these decisions. Coding agents (Claude Code, Codex) are separate and keep their own providers.
 
-- **Where it is used.** Only two places: the unified input box's **intent preview** in its popover sheet (always confirmed by the user before anything happens), and an **optional smart boost** to the order of non-persistent entries. Deterministic search and command matching in the unified input box never wait on it.
+- **Where it is used.** Only three places: the unified input box's **intent preview** in its popover sheet (always confirmed by the user before anything happens), **find in files** (proposing a search from a question, which the user edits and runs, and optionally reordering result files), and an **optional smart boost** to the order of non-persistent entries. Deterministic search and command matching in the unified input box never wait on it.
 - **Model variant.** The system picks the AFM3 variant; Pre doesn't choose a size. Behavior that depends on the variant or on macOS 27 is gated, and the deployment target stays macOS 26.
 - **Model unavailable.** The model can be off even on a supported Mac (Apple Intelligence disabled, region or language unsupported, still downloading, low power). Ranking then uses the curated algorithm alone, and the **intent preview is omitted** from the input box's popover sheet (with a short note when the query doesn't match deterministic results) until the model is back. Editing is never blocked.
 

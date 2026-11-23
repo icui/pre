@@ -2426,3 +2426,53 @@ The human confirmed the row still snaps. Reviewed `git log -S'private struct Pop
 **Needs human check** — Normal-speed feel of the shorter spring.
 
 **Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Try 50% minimize shrink · 2026-11-23
+
+**Request / changes** — `MainAreaTree.popupCard` now sizes a minimizing pane independently of its slide toward the row. It reaches half width and height at the existing fade cutoff. Duration stays 420 ms.
+
+**Verification** — `scripts/build-app.sh` built and signed the bundle; `git diff --check` passed. Numerically checked scale at start, halfway to fade-out, at fade-out, and at the row (100%, 75%, 50%, 50%). Normal-speed feel not visually checked.
+
+**Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Tune visible minimize shrink to 30% · 2026-11-23
+
+**Request / changes** — Adjusted the minimize inset in `Sources/Pre/MainAreaTree.swift` so each dimension reaches 70% of its starting value at fade-out. The 420 ms duration and slide toward the row are unchanged.
+
+**Verification** — `scripts/build-app.sh` built and signed the app; `git diff --check` passed. Shrink verified from the interpolation, not visually.
+
+**Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Increase pane minimize shrink · 2026-11-23
+
+**Request / changes** — Doubled the minimizing pane’s inset in `MainAreaTree.popupCard`: by the existing fade cutoff, width and height have decreased by 14.4% instead of 7.2%. No timing, slide or popup changes.
+
+**Verification** — `scripts/build-app.sh` built and signed the bundle; `git diff --check` passed. Normal-speed feel not visually checked; Pre verified exited.
+
+**Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Restore 420 ms sidebar returns · 2026-11-23
+
+**Request / changes** — `SwipeController.minimizeView` and `dismissPopup` use the 420 ms spring duration and matching cleanup. Swipe dismissal retains release velocity using the same duration for SwiftUI and Core Animation. Opening stays at its previous speed; the pane minimize fade and geometry are unchanged.
+
+**Verification** — `scripts/build-app.sh` built and signed `build/Pre.app`; `git diff --check` passed. No visual timing check; Pre verified exited.
+
+**Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Match pane minimize timing to opening · 2026-11-23
+
+**Request / changes** — `SwipeController.minimizeView` now uses `Motion.paneOpen` and schedules cleanup with `Motion.paneOpenDuration`. Timing changes from 200 ms to 140 ms; shrink, fade and popup dismissal are unchanged.
+
+**Verification** — `scripts/build-app.sh` built and signed the bundle. No new visual check for this timing-only adjustment; Pre verified exited.
+
+**Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 2 follow-up · Reduce the visible shrink on minimize · 2026-11-23
+
+**Request / changes** — `MainAreaTree.popupCard` keeps the row center as the direct minimize destination but interpolates size toward 84% of the pane instead of the row’s dimensions. At the existing fade cutoff (45% travel), the pane is still 92.8% of its original size. Timing, slide, popup gestures and Reduce Motion are unchanged.
+
+**Verification** — `scripts/build-app.sh` built and signed the app. In `open -n build/Pre.app --args -PreSidebarFixture minimal`, clicked Changes with `swift scripts/pointer.swift click 62 90`, pressed “Minimize to Sidebar” through Accessibility, then clicked the same row again. System Events reported the pane gone and then Changes back.
+
+**Needs human check** — Normal-speed feel of the reduced zoom.
+
+**Next** — Resume step 7 hunk staging as described in Current state.

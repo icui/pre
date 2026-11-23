@@ -2,11 +2,12 @@
 
 ## Current state
 
-Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
+Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2 follow-ups, plus the full old Current state).
 
-- **Last verified step** — Step 7 (Git actions) is complete: Fetch, Pull and Push with ahead/behind counts, rejected-push sheet, Merging/Rebasing with Abort and Commit Merge, ⋯ › Commit & Push. 207 tests passed.
-- **Next** — Begin PLAN.md step 8 (agent spike, fixtures and event model only; no UI) with the agent-sessions and process-runner skills: run the installed `claude` and `codex` CLIs headless and record their event streams as fixtures (start, follow-up/resume, tool use, edits, permission requests, missing login, cancellation). Then define the common event model from those fixtures in `EditorCore` with tests. It works when `scripts/test.sh` replays each fixture through the model. Record the CLI versions, flags, sign-in method and the settings each provider needs (for steps 9 and 13) in HANDOFF.
+- **Last verified step** — Step 8 (Agent spike) is complete: recorded/sanitized CLI fixtures in `Tests/EditorCoreTests/Fixtures/AgentSpike/` and provider-neutral `AgentEvent` model + parsers (`ClaudeStreamEventParser`, `CodexExecEventParser`, `CodexAppServerEventParser`) in `EditorCore`. `swift build` and `scripts/test.sh` (223 tests in 23 suites) passed.
+- **Next** — Begin PLAN.md step 9 (Settings): add layered, file-backed settings in `EditorCore` (built-in defaults → `~/Library/Application Support/Pre/settings.json` → main folder `.pre/settings.json`, plus per-language overrides like `"[swift]": {…}`) backed by a single schema (key, type, default, scope, one-line description). Migrate existing theme, `PATH` override and keep-`.pre/`-out-of-Git switches onto it, add editor keys for step 11 (font, tab width, insert spaces, wrap, line numbers), model on/off for step 16, and provider settings from step 8 (binary path, model, permission/sandbox mode, effort/profile). Update the SwiftUI `Settings` scene to edit the global file, show workspace overrides read-only with Open Workspace Settings, reload via folder watcher, and surface malformed-file errors without dropping valid keys. It works when `scripts/test.sh` covers layering, overrides, invalid keys/types and malformed files, and the app updates live on global/workspace edits.
 - **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
+- **Agent CLI policy** — **Never send automated prompts through the user's subscription-backed `claude`/`codex` CLIs** during development or tests (burns quota and may violate provider terms). Use offline `--help`/`--version`/schema inspection and fixture scripts/streams; leave live runs with real accounts to the human.
 - **Verification budget** — Numbers before pictures, cropped captures, and hand a visual problem to the human after three build-and-look rounds (native-editor skill). Quit Pre at the end of every agent task.
 - **Decisions to keep** — Sidebar icons gray; color means state only. Every spring has bounce 0; card content never scales above 1; UI zoom-ins use Core Animation (`CoreAnimationCardOpener`). Left swipe on a persistent entry latches Hide (Remove for a reference). Input box in the main area's title bar (⌘K, Esc returns focus through `WorkspaceWindowModel.escape()`). One window per main folder, references in `.pre/references.json`. Bundle ID `dev.ccui.pre`, identity "Pre Local Signing", target macOS 26 (gate 27 APIs with `#available`).
 - **Toolchain** — macOS 27.2.1, Command Line Tools, Swift 6.4.2, SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here (native-editor skill).
@@ -20,10 +21,49 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - Light mode: Git colors, highlight colors (teal, orange) on real projects, selected-row file badge, Settings window.
 - Changes: Fetch/Pull/Push icons and the Merging row; a real authenticated remote (HTTPS keychain, SSH key with passphrase).
 - Finder double-click launch shows no unexpected filesystem prompts.
+- Step 8 / 18: When ready on your own account at Step 18, optionally verify a live Claude `Edit` + `--resume` + host `can_use_tool` run (the spike recorded Claude `Read`, 429 rate-limit, missing-login, and `initialize`/SIGTERM live before the 5-hour Pro quota hit 100%, and used schema-matched supplements for `Edit` and `can_use_tool`).
 
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 8 · Agent spike · 2026-11-23
+
+**Request** — Proceed with PLAN.md step 8 (agent spike: fixtures and common event model in `EditorCore`, no UI). User also noted their subscriptions are at limit and instructed not to send automated questions directly through subscription CLIs (may violate terms).
+
+**CLI versions, flags, session IDs, approvals and sign-in**
+- **Claude Code `2.1.329`** (`/Users/ccui/.local/bin/claude`):
+  - Flags: `-p --output-format stream-json --verbose [--include-partial-messages] --permission-mode <manual|acceptEdits|plan|dontAsk|auto> [--model <m>] [--effort <low|medium|high|xhigh|max>] [--add-dir <dir> ...] [--resume <session_id>]`. One-shot passes `--permission-prompts none -- <prompt>`; interactive bidirectional mode adds `--input-format stream-json --permission-prompts host` (never pass `--dangerously-skip-permissions` by default).
+  - Session ID: `session_id` UUID from `{"type":"system","subtype":"init",...}`; follow-ups use `--resume <session_id>`.
+  - Approvals: bidirectional `--input-format stream-json --permission-prompts host` speaks `control_request` (`initialize`, `can_use_tool`) and `control_response` (`behavior: "allow"|"deny"`). One-shot `--permission-prompts none` auto-denies prompting tools and lists them in `result.permission_denials`.
+  - Auth & Step 13 sign-in: `claude auth status` prints JSON (`"loggedIn": true|false`, exit 0/1). Sign in via `claude auth login` in a Step 13 terminal. Signed-out runs emit `assistant` `error: "authentication_failed"` and `result.is_error: true`.
+  - Cancellation: `SIGTERM` exits `143` (`128+15`); treat exit `130`/`143` without a `result` event as `.cancelled`.
+- **Codex CLI `0.171.0`** (`/Users/ccui/.local/bin/codex`):
+  - Stable flags: `codex exec --json --sandbox <read-only|workspace-write|danger-full-access> --skip-git-repo-check [--model <m>] [--profile <p>] [--add-dir <dir> ...] -- <prompt>`. Follow-ups: `codex exec resume --json --skip-git-repo-check [--model <m>] -- <thread_id> <prompt>` (`exec resume` inherits sandbox/profile/dirs). Never pass `--dangerously-bypass-approvals-and-sandbox` by default.
+  - Session ID: `thread_id` UUID from `{"type":"thread.started",...}`.
+  - Approvals: `codex exec` never prompts (even with `-c approval_policy="on-request"`, out-of-sandbox writes fail immediately). Interactive approvals require `codex app-server --stdio` (JSON-RPC 2.0, `[experimental]`, schema inspected offline via `codex app-server generate-json-schema`), which emits `item/commandExecution/requestApproval` and `item/fileChange/requestApproval` (answered with `{"decision":"accept"|"acceptForSession"|"decline"|"cancel"}`), `serverRequest/resolved`, and streaming `item/agentMessage/delta`.
+  - Auth & Step 13 sign-in: `codex login status` prints `Logged in using ChatGPT` (exit 0) or `Not logged in` (exit 1). Probe it before launching `codex exec` because unauthenticated `codex exec` retries 401 across WS + HTTPS for ~15s before `turn.failed`. Sign in via `codex login` in a Step 13 terminal.
+  - Cancellation: `SIGTERM` exits with signal `-15`.
+- **Provider settings list for Step 9**:
+  - Shared/per-provider (global + optional workspace override): `agent.defaultProvider` (`claude`|`codex`); `agent.claude.binary` (optional path override), `agent.claude.model`, `agent.claude.permissionMode` (`manual`|`acceptEdits`|`plan`|`dontAsk`|`auto`), `agent.claude.interactiveApprovals` (bool), `agent.claude.effort`; `agent.codex.binary`, `agent.codex.model`, `agent.codex.sandbox` (`read-only`|`workspace-write`|`danger-full-access`), `agent.codex.profile`, `agent.codex.approvalPolicy` (`untrusted`|`on-request`|`never`, for app-server mode). Workspace reference folders map to `--add-dir` automatically (plus optional extra dirs setting if needed).
+
+**Changed**
+- `Sources/EditorCore/AgentEvents.swift`: `AgentProvider`, `AgentAuthState`, `AgentAuthProbe` (`parseClaudeStatus`, `parseCodexStatus`), `AgentUsage`, `AgentToolActivity`, `AgentFileEdit`, `AgentApprovalRequest`, `AgentApprovalDecision`, `AgentPermissionDenial`, `AgentFailureKind`, `AgentEvent`, `AgentBadgeState`, and `AgentRunState` reducer.
+- `Sources/EditorCore/AgentStreamParser.swift`: `AgentStreamParser` protocol, `AgentStreamDecoder` (reusing `LineStreamDecoder` for arbitrary byte chunks), and shared JSON helpers.
+- `Sources/EditorCore/ClaudeEventParser.swift`: `ClaudePermissionMode`, `ClaudeLaunchOptions`, `ClaudeControlCodec`, `ClaudeStreamEventParser`.
+- `Sources/EditorCore/CodexEventParser.swift`: `CodexSandboxMode`, `CodexApprovalPolicy`, `CodexLaunchOptions`, `CodexAppServerCodec`, `CodexExecEventParser`, `CodexAppServerEventParser`.
+- `Package.swift`: added `resources: [.copy("Fixtures")]` to `EditorCoreTests`.
+- `Tests/EditorCoreTests/Fixtures/AgentSpike/`: sanitized fixtures (all 7 Codex fixtures live-recorded; Claude missing-login, `Read` + 429 rate-limit, and `initialize`/SIGTERM live-recorded; Claude `Edit` and `can_use_tool`/`permission_denials` schema-matched supplements documented in `README.md`).
+- `Tests/EditorCoreTests/AgentEventModelTests.swift`: 16 tests replaying every fixture, fragmented byte chunks (7/11/13 bytes splitting JSON and multibyte UTF-8 + CRLF/no trailing newline), stderr, malformed lines, missing binary, cancellation, auth probes, launch args, and control codecs.
+- `.agents/skills/agent-sessions/SKILL.md`: folded verified CLI findings and the policy against automated prompts on subscription CLIs into the skill.
+
+**Verification** — `scripts/test.sh`: 223 tests in 23 suites passed (1.310 s), including all 16 tests in `"Agent spike fixtures and common event model"`. `swift build` succeeded. Verified Pre is not running.
+
+**Needs human check** — See Current state (optional live check of Claude `Edit`/`--resume`/`can_use_tool` at Step 18 on the human's own account).
+
+**Note** — `codex exec` represents `file_change.changes[].kind` as a string (`"add"|"update"|"delete"`), whereas `codex app-server` represents it as an object `{"type":"...","move_path":...}` with an inline `diff`; both are normalized to `AgentFileEdit`. Keep automated tests strictly on fixtures/mock executables going forward.
+
+**Next** — Step 9 (Settings); see Current state.
 
 ## Plan · Core editor before agents · 2026-11-23
 
@@ -220,53 +260,3 @@ Quit Pre and verified exit.
 **Note** — Whole-file staging and the combined file preview retain their prior behavior.
 
 **Next** — Implement discard with confirmation and check Cancel and Discard against an MM file with independent staged and unstaged edits.
-
-## Step 2 follow-up · Try 50% minimize shrink · 2026-11-23
-
-**Request / changes** — `MainAreaTree.popupCard` now sizes a minimizing pane independently of its slide toward the row. It reaches half width and height at the existing fade cutoff. Duration stays 420 ms.
-
-**Verification** — `scripts/build-app.sh` built and signed the bundle; `git diff --check` passed. Numerically checked scale at start, halfway to fade-out, at fade-out, and at the row (100%, 75%, 50%, 50%). Normal-speed feel not visually checked.
-
-**Next** — Resume step 7 hunk staging as described in Current state.
-
-## Step 2 follow-up · Tune visible minimize shrink to 30% · 2026-11-23
-
-**Request / changes** — Adjusted the minimize inset in `Sources/Pre/MainAreaTree.swift` so each dimension reaches 70% of its starting value at fade-out. The 420 ms duration and slide toward the row are unchanged.
-
-**Verification** — `scripts/build-app.sh` built and signed the app; `git diff --check` passed. Shrink verified from the interpolation, not visually.
-
-**Next** — Resume step 7 hunk staging as described in Current state.
-
-## Step 2 follow-up · Increase pane minimize shrink · 2026-11-23
-
-**Request / changes** — Doubled the minimizing pane’s inset in `MainAreaTree.popupCard`: by the existing fade cutoff, width and height have decreased by 14.4% instead of 7.2%. No timing, slide or popup changes.
-
-**Verification** — `scripts/build-app.sh` built and signed the bundle; `git diff --check` passed. Normal-speed feel not visually checked; Pre verified exited.
-
-**Next** — Resume step 7 hunk staging as described in Current state.
-
-## Step 2 follow-up · Restore 420 ms sidebar returns · 2026-11-23
-
-**Request / changes** — `SwipeController.minimizeView` and `dismissPopup` use the 420 ms spring duration and matching cleanup. Swipe dismissal retains release velocity using the same duration for SwiftUI and Core Animation. Opening stays at its previous speed; the pane minimize fade and geometry are unchanged.
-
-**Verification** — `scripts/build-app.sh` built and signed `build/Pre.app`; `git diff --check` passed. No visual timing check; Pre verified exited.
-
-**Next** — Resume step 7 hunk staging as described in Current state.
-
-## Step 2 follow-up · Match pane minimize timing to opening · 2026-11-23
-
-**Request / changes** — `SwipeController.minimizeView` now uses `Motion.paneOpen` and schedules cleanup with `Motion.paneOpenDuration`. Timing changes from 200 ms to 140 ms; shrink, fade and popup dismissal are unchanged.
-
-**Verification** — `scripts/build-app.sh` built and signed the bundle. No new visual check for this timing-only adjustment; Pre verified exited.
-
-**Next** — Resume step 7 hunk staging as described in Current state.
-
-## Step 2 follow-up · Reduce the visible shrink on minimize · 2026-11-23
-
-**Request / changes** — `MainAreaTree.popupCard` keeps the row center as the direct minimize destination but interpolates size toward 84% of the pane instead of the row’s dimensions. At the existing fade cutoff (45% travel), the pane is still 92.8% of its original size. Timing, slide, popup gestures and Reduce Motion are unchanged.
-
-**Verification** — `scripts/build-app.sh` built and signed the app. In `open -n build/Pre.app --args -PreSidebarFixture minimal`, clicked Changes with `swift scripts/pointer.swift click 62 90`, pressed “Minimize to Sidebar” through Accessibility, then clicked the same row again. System Events reported the pane gone and then Changes back.
-
-**Needs human check** — Normal-speed feel of the reduced zoom.
-
-**Next** — Resume step 7 hunk staging as described in Current state.

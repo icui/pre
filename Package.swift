@@ -17,6 +17,10 @@ let package = Package(
             dependencies: ["EditorCore"],
             path: "Sources/Pre"
         ),
-        .testTarget(name: "EditorCoreTests", dependencies: ["EditorCore"])
+        .testTarget(
+            name: "EditorCoreTests",
+            dependencies: ["EditorCore"],
+            resources: [.copy("Fixtures")]
+        )
     ]
 )

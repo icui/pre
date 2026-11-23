@@ -1,0 +1,28 @@
+# Agent spike recorded fixtures
+
+Recorded on 2026-11-23 against:
+- Claude Code `2.1.329` (`/Users/developer/.local/bin/claude`)
+- Codex CLI `0.171.0` (`/Users/developer/.local/bin/codex`)
+
+Personal identifiers (home directory, temp paths, email, org) were scrubbed.
+
+## Codex (`codex-cli 0.171.0`) — all live-recorded
+
+- `codex-start-edit.jsonl`: `codex exec --json --sandbox workspace-write --skip-git-repo-check ...` (thread start, agent message, `command_execution`, `file_change` update on `hello.txt`, final message, `turn.completed`).
+- `codex-resume.jsonl`: `codex exec resume <thread_id> --json --skip-git-repo-check ...` (follow-up reusing the thread ID).
+- `codex-tool-fail.jsonl`: `codex exec --json --sandbox workspace-write --skip-git-repo-check ...` (`command_execution` exiting 1 with `status: "failed"`).
+- `codex-sandbox-denied.jsonl`: `codex exec --json --sandbox read-only --skip-git-repo-check ...` (read-only sandbox blocking a write without prompting).
+- `codex-missing-login.jsonl` & `codex-missing-login.stderr`: `codex exec --json` with an empty `CODEX_HOME` (WebSocket + HTTPS 401 retries, `turn.failed` 401 Unauthorized, stderr logs).
+- `codex-cancel.jsonl`: `codex exec --json` killed with `SIGTERM` (`-15`) mid-`command_execution`.
+- `codex-appserver-approval.jsonl`: `codex app-server --stdio` JSON-RPC 2.0 session with `approvalPolicy: "untrusted"`, capturing live `item/commandExecution/requestApproval`, host `"accept"` response, `serverRequest/resolved`, `item/agentMessage/delta`, and `turn/completed`.
+
+## Claude Code (`2.1.329`)
+
+### Live-recorded
+- `claude-missing-login.jsonl`: `claude -p --output-format stream-json --verbose` with an empty `CLAUDE_CONFIG_DIR` (`system:init`, `assistant` `error: "authentication_failed"`, `result` `is_error: true`).
+- `claude-tool-and-rate-limit.jsonl`: `claude -p --output-format stream-json --verbose --include-partial-messages --permission-mode acceptEdits` (`system:init`, `system:status`, `stream_event` deltas, `assistant` `tool_use` `Read`, `user` `tool_result`, `rate_limit_event` warning + rejected, `assistant` 429 `rate_limit`, `result` `is_error: true` with usage/cost). The account's 5-hour Pro window started at 99% and hit 100% after the first `Read` call.
+- `claude-init-cancel.jsonl`: `claude -p --input-format stream-json --output-format stream-json --verbose --permission-mode manual --permission-prompts host` receiving `control_request: initialize`, emitting `control_response: success`, then killed with `SIGTERM` (exit 143).
+
+### Schema-matched supplements (to be re-recorded live once the 5-hour Pro quota resets or at Step 18)
+- `claude-edit-and-resume.jsonl`: Matches the 2.1.329 `stream-json` envelope for `text_delta`, `Edit` tool use + result, and `result` `is_error: false`.
+- `claude-permission-request.jsonl`: Matches the 2.1.329 `stream-json` envelope for `control_request` (`can_use_tool`), rejected `tool_result`, and `result.permission_denials`.
