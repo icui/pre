@@ -163,4 +163,45 @@ import Testing
         #expect(GitDiscard.prompt(for: [mm, new, staged])?.message == "Discard changes to 2 files?")
         #expect(GitDiscard.prompt(for: [staged]) == nil)
     }
+
+    @Test func commitTakesOnlyStagedChangesAndKeepsTheMessageAsTyped() async throws {
+        let dir = try await makeRepo()
+        try write("a\n", "staged.txt", in: dir)
+        try write("b\n", "unstaged.txt", in: dir)
+        _ = await git(["add", "--", "staged.txt", "unstaged.txt"], in: dir)
+        _ = await git(["commit", "-q", "-m", "base"], in: dir)
+        try write("a2\n", "staged.txt", in: dir)
+        try write("b2\n", "unstaged.txt", in: dir)
+        _ = await git(["add", "--", "staged.txt"], in: dir)
+
+        let statusOutput = await git(["status", "--porcelain=v2", "-z", "-uall"], in: dir)
+        let parsed = GitStatus(porcelain: statusOutput.stdout)
+        let message = "-n #12 Fix\n\nBody line\n"
+        #expect(GitCommit.blocker(message: message, status: parsed) == nil)
+        #expect(GitCommit.blocker(message: " \n ", status: parsed) == "Enter a commit message.")
+
+        let result = await git(GitCommit.arguments, in: dir, stdin: GitCommit.message(message))
+        #expect(result.outcome.isSuccess)
+        #expect(await status(dir) == ["unstaged.txt": ".M"])
+        let files = await git(["show", "--name-only", "--format=", "HEAD"], in: dir)
+        #expect(files.stdoutText == "staged.txt\n")
+        let body = await git(["log", "-1", "--format=%B"], in: dir)
+        #expect(body.stdoutText.trimmingCharacters(in: .newlines) == "-n #12 Fix\n\nBody line")
+    }
+
+    @Test func commitIsBlockedWithoutStagedChangesOrWithConflicts() {
+        let unstaged = GitStatus(porcelain: Data("1 .M N... 100644 100644 100644 0 0 a.txt\0? b.txt\0".utf8))
+        #expect(GitCommit.blocker(message: "x", status: unstaged) == "Stage changes to commit.")
+        let conflict = GitStatus(porcelain: Data("u UU N... 100644 100644 100644 100644 0 0 0 c.txt\01 M. N... 100644 100644 100644 0 0 a.txt\0".utf8))
+        #expect(GitCommit.blocker(message: "x", status: conflict) == "Resolve conflicts before committing.")
+    }
+
+    @Test func firstCommitWorks() async throws {
+        let dir = try await makeRepo()
+        try write("a\n", "a.txt", in: dir)
+        _ = await git(["add", "--", "a.txt"], in: dir)
+        let result = await git(GitCommit.arguments, in: dir, stdin: GitCommit.message("Initial"))
+        #expect(result.outcome.isSuccess)
+        #expect(await status(dir).isEmpty)
+    }
 }

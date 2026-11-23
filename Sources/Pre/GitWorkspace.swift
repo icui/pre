@@ -103,8 +103,9 @@ extension WorkspaceWindowModel {
 
     /// A Git command the user asked for. Unlike background reads it may take the index lock;
     /// it refreshes status when done and reports Git's message if it fails.
-    func runGitAction(_ args: [String], stdin: Data? = nil) async {
-        guard let root = git?.root else { return }
+    @discardableResult
+    func runGitAction(_ args: [String], stdin: Data? = nil) async -> Bool {
+        guard let root = git?.root else { return false }
         let output = await runProcess("git", arguments: ["--literal-pathspecs", "--no-pager"] + args,
                                       workingDirectory: root, environmentAdditions: [
                                         "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"
@@ -116,6 +117,21 @@ extension WorkspaceWindowModel {
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .first { !$0.isEmpty }
             gitActionError = message ?? "git \(args.first ?? "") failed (\(output.outcome))."
+        }
+        return output.outcome.isSuccess
+    }
+
+    /// Commits what is staged with the typed message; the field clears only on success,
+    /// so a failed commit (a hook, missing identity) keeps the message.
+    func commit() {
+        guard let git, !isCommitting, GitCommit.blocker(message: commitMessage, status: git.status) == nil else { return }
+        let message = commitMessage
+        isCommitting = true
+        Task {
+            if await runGitAction(GitCommit.arguments, stdin: GitCommit.message(message)), commitMessage == message {
+                commitMessage = ""
+            }
+            isCommitting = false
         }
     }
 
@@ -318,6 +334,7 @@ struct GitContent: View {
                                 .buttonStyle(.borderless)
                         }
                     }
+                    CommitBox(model: model, status: repo.status)
                     if repo.status.changes.isEmpty { Text("Working tree clean") }
                     ForEach(GitWorkspace.groups, id: \.self) { group in
                         let entries = repo.diffs(group)
@@ -421,6 +438,39 @@ struct GitContent: View {
                 .id(entry.id)
             }
         }
+    }
+}
+
+/// The commit message field and Commit button. Only staged changes are committed;
+/// ⌘Return commits from the field.
+private struct CommitBox: View {
+    @ObservedObject var model: WorkspaceWindowModel
+    let status: GitStatus
+
+    var body: some View {
+        let blocker = GitCommit.blocker(message: model.commitMessage, status: status)
+        VStack(alignment: .leading, spacing: 6) {
+            TextField("Commit message", text: $model.commitMessage, axis: .vertical)
+                .lineLimit(1...8)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Commit message")
+            HStack {
+                Text(blocker == "Enter a commit message." ? stagedSummary : blocker ?? stagedSummary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Commit") { model.commit() }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(blocker != nil || model.isCommitting)
+                    .help("Commit staged changes (⌘Return)")
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var stagedSummary: String {
+        let count = status.changes.filter { !$0.conflicted && $0.index != "." && $0.index != "?" }.count
+        return count == 1 ? "1 staged file" : "\(count) staged files"
     }
 }
 

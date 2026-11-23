@@ -4,8 +4,8 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 7 discard. Changes rows in Unstaged and Untracked have a discard button, a Discard Changes… menu item and a Discard All… header button, and unstaged diffs have Discard Hunk…. Each asks first in a sheet. Tracked files are restored from the index (`git restore --worktree`), so staged work survives; untracked files go to the Trash (`GitDiscard` in `EditorCore`). 193 tests passed.
-- **Next** — Continue PLAN.md step 7 with the source-control skill: commit from the Changes view (message field plus Commit, staged changes only). In a scratch repo with a staged and an unstaged file, verify the commit holds only the staged one, the field clears, and the new commit appears in the sidebar. Branches and fetch/pull/push follow.
+- **Last verified step** — Step 7 commit. The Changes view has a Commit message field and a Commit button (⌘Return) that commit staged changes only (`GitCommit` in `EditorCore`, message on stdin). The button is disabled with a reason when nothing is staged or a conflict remains. The field clears on success and keeps the text if Git fails (the message shows in the error row). Discard with confirmation landed in `1386c38`. 196 tests passed.
+- **Next** — Continue PLAN.md step 7 with the source-control skill: create and switch branches from the Changes view (the branch line becomes a menu with the local branches plus New Branch…). In a scratch repo, create `feature`, switch back to `main`, and check `git branch --show-current` and the branch line after each, then check that a switch blocked by local changes shows Git's message. Fetch/pull/push against a local bare remote follow.
 - **Swipe-to-hide** — A committed left swipe on a persistent entry now latches a Hide button (Remove for a reference folder) instead of hiding at once, like Save/Discard on unsaved files (`SidebarSwipeActions` in `EditorCore`). Step 7 remains Next.
 - **Sidebar opening** — Directional zoom committed in `1343f3e`; the stationary replacement fade was reverted. DESIGN.md §Interaction now recommends Core Animation for UI zoom-ins. `CoreAnimationCardOpener` opens panes with a subtle 92% → 100% zoom and up to 32 pt of slide along the clicked row’s direction on a quicker 0.14 s pane-opening spring; popups still grow from the row. Sidebar returns use 0.42 s for pane minimization and popup dismissal (including swipe release). A minimizing pane fades out over the first 45% of the return trip, reaching half its original width and height at fade-out. Normal-speed feel needs human judgment.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill. Quit Pre at the end of every agent task.
@@ -27,6 +27,20 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 7 · Commit from Changes · 2026-11-23
+
+**Request** — Proceed on step 7 (Next: commit from the Changes view).
+
+**Changed** — New `Sources/EditorCore/GitCommit.swift`: `arguments` (`commit --quiet --cleanup=whitespace -F -`), `message(_:)`, `blocker(message:status:)` (conflicts, nothing staged, blank message) and `isBlank(_:)`. In `Sources/Pre/GitWorkspace.swift`, `runGitAction` now returns success, `commit()` runs the commit and clears `commitMessage` only if it succeeded and the text didn't change in the meantime. `CommitBox` (a vertical text field up to 8 lines, a caption with the staged count or the blocker, and a Commit button with ⌘Return) sits under the branch line. `WorkspaceWindow.swift` holds `commitMessage`/`isCommitting` on the model, so the draft survives the view closing.
+
+**Verification** — `scripts/test.sh`: 196 tests passed, including three new ones in `GitIndexCommandTests` (only staged files are committed and the message `-n #12 Fix` plus a body is kept as typed; blockers for unstaged-only and conflicted status; first commit). In `build/Pre.app` with `/tmp/pre-commit` (`staged.txt` staged, `unstaged.txt` unstaged), I opened Changes, typed `-n Commit staged only` and pressed ⌘Return. `git show --name-only HEAD` listed only `staged.txt`, `unstaged.txt` stayed ` M`, the field cleared to its placeholder, the caption read “Stage changes to commit.”, the badge went 2 → 1, and the sidebar listed the new commit above `base`. Then, with a pre-commit hook that exits 1 and `unstaged.txt` staged, typing `Second` and pressing ⌘Return showed “hook says no” in the error row, kept `Second` in the field and made no commit. I quit Pre and checked that it exited.
+
+**Needs human check** — The commit box's look and placement above the groups. Multi-line entry (Return in the field, ⌥Return for a newline) wasn't exercised. ⌘Return when two Changes views are open (a pane and a popup) wasn't exercised.
+
+**Note** — Messages aren't comment-stripped, so `#` lines are kept. No amend, sign-off or AI-prefilled message yet (prefill belongs to step 17 and stays user-confirmed).
+
+**Next** — Branches; see Current state.
 
 ## Step 7 · Discard with confirmation · 2026-11-23
 
@@ -221,15 +235,5 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture minimal -PreSwipeDebug YES`; `swift scripts/pointer.swift click 62 90`. Logged start `(265.52,72.56,782.46,610.88)` and end `(239.5,46,850.5,664)`: center moved 8 pt right, 0 vertically. System Events read Changes after handoff.
 
 **Needs human check** — Normal-speed feel of the combined zoom and slide.
-
-**Next** — Resume step 7 hunk staging as described in Current state.
-
-## Step 2 follow-up · Soften sidebar click-to-pane motion · 2026-11-23
-
-**Request / changes** — Keep Core Animation for opening panes but restore the earlier subtle movement. `MainAreaTree.swift` uses a centered starting rectangle at the original 94% insertion scale. `SwipeController.swift` supplies the bounce-free layout spring (0.2 s parameter), not the popup spring. Popup gesture geometry and Reduce Motion handling are unchanged.
-
-**Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture minimal -PreSwipeDebug YES`; `swift scripts/pointer.swift click 62 90`. The CA log showed 799.47 × 624.16 → 850.5 × 664 with no center displacement, and System Events reported Changes after handoff.
-
-**Needs human check** — Whether the restored click movement feels subtle enough at normal speed.
 
 **Next** — Resume step 7 hunk staging as described in Current state.

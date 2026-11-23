@@ -27,6 +27,9 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var gitProblem = ""
     /// Git's message from the last user-requested Git command that failed.
     @Published var gitActionError: String?
+    /// The message typed in the Changes view, kept while the view comes and goes.
+    @Published var commitMessage = ""
+    @Published var isCommitting = false
     var gitRevision = 0
     var gitRefresh: Task<Void, Never>?
 

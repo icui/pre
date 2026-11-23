@@ -2366,3 +2366,13 @@ The human confirmed the row still snaps. Reviewed `git log -S'private struct Pop
 - Not committed.
 
 **Next** — Hunk staging, as in Current state.
+
+## Step 2 follow-up · Soften sidebar click-to-pane motion · 2026-11-23
+
+**Request / changes** — Keep Core Animation for opening panes but restore the earlier subtle movement. `MainAreaTree.swift` uses a centered starting rectangle at the original 94% insertion scale. `SwipeController.swift` supplies the bounce-free layout spring (0.2 s parameter), not the popup spring. Popup gesture geometry and Reduce Motion handling are unchanged.
+
+**Verification** — `scripts/build-app.sh`; `open -n build/Pre.app --args -PreSidebarFixture minimal -PreSwipeDebug YES`; `swift scripts/pointer.swift click 62 90`. The CA log showed 799.47 × 624.16 → 850.5 × 664 with no center displacement, and System Events reported Changes after handoff.
+
+**Needs human check** — Whether the restored click movement feels subtle enough at normal speed.
+
+**Next** — Resume step 7 hunk staging as described in Current state.
