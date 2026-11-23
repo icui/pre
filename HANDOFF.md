@@ -4,9 +4,8 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 5 (Process runner: login-shell env capture with sentinel markers and `/dev/null` stdin, `PATH` override and CLI version status in native `Settings`, `posix_spawn` process-group runner and `WorkspaceProcessTracker` in `EditorCore`), committed as `e36d767` with subsequent review fixes in the working tree.
-- **Next** — Begin PLAN.md step 5b (Custom languages and themes): add `SyntaxTheme` in `EditorCore` mapping `SyntaxKind` names to hex or system colors (optional light/dark pairs) with `SyntaxKind.fallback` lookup, one dynamic `NSColor` per kind for live redraw switching, user language loading from `~/Library/Application Support/Pre/Languages/*.json` and `.pre/languages/*.json` (rebuilding `SyntaxRegistry` on folder-watcher changes), user themes from `~/Library/Application Support/Pre/Themes/*.json`, a theme picker in Settings, and readable error reporting for malformed files. It works when `scripts/test.sh` covers theme decoding/fallback/errors and `build/Pre.app` colors a dropped custom language (including Markdown fence) without rebuilding and switches themes live in both appearances. (Or skip to step 6 Read-only Git if the human prefers.)
-- **Review of step 5** — Deferred cancellation, fallback shell state, bounded `WorkspaceProcessTracker` finished-state history (`maxFinishedHistory: 64`), and `ECHILD` reporting (`.exitStatusUnavailable`) fixed in the working tree. All 179 tests pass.
+- **Last verified step** — Step 5b, custom languages and themes. Global and workspace language files reload open buffers and Markdown fences. Settings remembers the theme filename. Formats, precedence and fallback are in `docs/syntax.md`. Signed app verified in both appearances. No commit requested.
+- **Next** — Begin PLAN.md step 6, read-only Git status and diffs. Start with the source-control skill and EditorCore parsing fixtures. Wire Changes, file badges and recent commits into the workspace and compare against Git in a scratch repo with staged, unstaged, renamed and untracked files. Confirm Git entries disappear in a non-repo folder.
 - **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill.
 - **Decisions to keep** — No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
 - **Toolchain** — macOS 27.2.1, Command Line Tools only, Swift 6.4.2, macOS SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here; see the native-editor skill. AFM3 findings live in the interface-intelligence skill.
@@ -328,3 +327,17 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Note** — Commit `e36d767` ("Shell integration.") is still in git history without "Step 5" in its message; the follow-up fixes remain uncommitted in the working tree until the human asks to commit (at which point either amend `e36d767` or name Step 5 in the follow-up commit).
 
 **Next** — Begin PLAN.md step 5b as described in Current state.
+
+## Step 5b · Custom languages and themes · 2026-11-22
+
+**Request** — Continue planned step 5. The process runner was complete and Current state pointed to 5b.
+
+**Changes** — `EditorCore/SyntaxTheme.swift` decodes appearance pairs, resolves kind fallback and loads files independently. `Pre/SyntaxPreferences.swift` watches global syntax files and supplies one dynamic AppKit color per kind. WorkspaceWindowModel reloads language registries for its main folder and refreshes existing layout managers. Language diagnostics appear below the workspace, theme diagnostics in Settings. See `docs/syntax.md` for both formats.
+
+**Verification** — `scripts/test.sh` passed 181 tests. `scripts/build-app.sh` produced a signed bundle. In the bundled app, opened a temporary workspace with ⌘O, opened sample.md, then dropped a global language definition, a workspace Swift extension and an appearance-paired theme. Used `scripts/capture-window.sh /tmp/pre5after.png 245,85,480,120` and counted colored pixels in the editor. The fence changed from 0 to 2,970 purple pixels after the language arrived. Selecting the theme produced 3,755 magenta pixels in dark appearance and 3,270 green pixels in light appearance. Selecting Built-in in light appearance removed all green pixels. Restored the original dark appearance. A malformed workspace definition surfaced its filename and JSON error while highlighting stayed active. Edited and saved the buffer, renamed it to the custom extension, then to Swift. Its repeated custom tokens colored in both files. Removing the Swift extension definition reduced the measured purple pixels from 2,118 to 0. Removed the two temporary global definitions.
+
+**Needs human check** — Subjective palette legibility on real projects, carried forward.
+
+**Note** — Theme choice is global by filename. The main workspace's language definitions apply to its reference files too.
+
+**Next** — Begin PLAN.md step 6 with Git status and diff parsing in EditorCore, then verify the Changes view and sidebar badges against the scratch-repo cases in the plan.

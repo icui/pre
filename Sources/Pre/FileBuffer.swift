@@ -188,6 +188,10 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     /// The file was renamed or moved on disk; the buffer, its edits and undo follow it.
     func moved(to url: URL) {
         self.url = url
+        refreshLanguage()
+    }
+
+    func refreshLanguage() {
         if let manager = storage.layoutManagers.first as? SyntaxLayoutManager {
             manager.setLanguage(language, registry: syntaxRegistry)
             manager.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: storage.length))
@@ -280,7 +284,7 @@ private final class SyntaxLayoutManager: NSLayoutManager {
                 let (range, tokens) = highlighter.highlight(storage.mutableString, range: characters)
                 removeTemporaryAttribute(.foregroundColor, forCharacterRange: range)
                 for token in tokens {
-                    addTemporaryAttribute(.foregroundColor, value: token.kind.color, forCharacterRange: token.range)
+                    addTemporaryAttribute(.foregroundColor, value: SyntaxColors.byKind[token.kind]!, forCharacterRange: token.range)
                 }
                 colored.insert(integersIn: range.location..<NSMaxRange(range))
             }
@@ -289,10 +293,10 @@ private final class SyntaxLayoutManager: NSLayoutManager {
     }
 }
 
-private extension SyntaxKind {
+extension SyntaxKind {
     /// Dynamic system colors, so a light/dark switch recolors without rescanning.
-    /// Specific kinds inherit their root's color until themes are added.
-    var color: NSColor {
+    /// Used when the active theme has no matching color.
+    var defaultColor: NSColor {
         switch root {
         case .comment: .secondaryLabelColor
         case .string: .systemRed

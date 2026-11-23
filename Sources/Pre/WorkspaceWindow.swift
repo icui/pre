@@ -11,6 +11,32 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published private(set) var folders = WindowFolders() { didSet { updateWatcher() } }
     /// Watches the main and reference folders, so explorers, entries and buffers follow disk.
     private var watcher: FolderWatcher?
+    private var registry = SyntaxRegistry.builtIn
+    @Published private(set) var languageProblems: [String] = []
+    private var subscriptions = Set<AnyCancellable>()
+    private var workspaceLanguages: URL? { mainFolder?.appending(path: ".pre/languages") }
+
+    init() {
+        let preferences = SyntaxPreferences.shared
+        preferences.languagesChanged.sink { [weak self] in self?.reloadLanguages() }.store(in: &subscriptions)
+        preferences.themeChanged.sink { [weak self] in
+            for buffer in self?.openBuffers ?? [] {
+                buffer.storage.layoutManagers.first?.firstTextView?.needsDisplay = true
+            }
+        }.store(in: &subscriptions)
+        reloadLanguages()
+    }
+
+    private func reloadLanguages() {
+        let directories = [SyntaxPreferences.languages, workspaceLanguages].compactMap { $0 }
+        let result = SyntaxFiles<LanguageDefinition>(in: directories)
+        registry = SyntaxRegistry(adding: result.files.map(\.value))
+        languageProblems = result.problems + registry.problems.map(\.message)
+        for buffer in openBuffers {
+            buffer.syntaxRegistry = registry
+            buffer.refreshLanguage()
+        }
+    }
     private var watchedFolders: [URL] = []
     @Published var selection: SmartEntry.ID?
     @Published var columnVisibility = NavigationSplitViewVisibility.all {
@@ -180,6 +206,7 @@ final class WorkspaceWindowModel: ObservableObject {
         let url = FileNode.canonical(url)
         if let buffer = buffers[url] { return buffer }
         let buffer = FileBuffer(url: url)
+        buffer.syntaxRegistry = registry
         buffer.dirtyChanged = { [weak self] in self?.bufferDirtyChanged($0) }
         buffer.escape = { [weak self] in self?.escape() }
         buffers[url] = buffer
@@ -390,12 +417,14 @@ final class WorkspaceWindowModel: ObservableObject {
         let wanted = ([folders.main].compactMap { $0 } + folders.references).map(FileNode.canonical)
         guard wanted != watchedFolders else { return }
         watchedFolders = wanted
+        reloadLanguages()
         watcher?.stop()
         watcher = FolderWatcher(folders: wanted) { [weak self] events in self?.diskChanged(events) }
     }
 
     /// Files and folders changed on disk (by this app, an agent, Git, a task or Terminal).
     func diskChanged(_ events: [DiskEvent]) {
+        if let workspaceLanguages, SyntaxPreferences.affects(workspaceLanguages, events) { reloadLanguages() }
         let fileManager = FileManager.default
         let changes = DiskChanges(events) { fileManager.fileExists(atPath: $0.path) }
         guard !changes.isEmpty else { return }
@@ -582,6 +611,12 @@ struct WorkspaceWindow: View {
                         swipe.cancelRevealedClose()
                     }
                 }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if !model.languageProblems.isEmpty {
+                ScrollView { Text(model.languageProblems.joined(separator: "\n")).textSelection(.enabled) }
+                    .frame(maxHeight: 68)
+            }
         }
         .navigationTitle(model.mainFolder?.lastPathComponent ?? "Pre")
         // The input box shows the title while idle; the window keeps it for the Window menu.

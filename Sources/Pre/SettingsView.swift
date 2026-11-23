@@ -5,8 +5,22 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var store: AppEnvironmentStore
 
+    @ObservedObject private var syntax = SyntaxPreferences.shared
+
     var body: some View {
         Form {
+            Section("Syntax Highlighting") {
+                Picker("Theme", selection: $syntax.selection) {
+                    Text("Built-in").tag("")
+                    ForEach(syntax.choices.keys.sorted(), id: \.self) { Text($0).tag($0) }
+                    if !syntax.selection.isEmpty && syntax.choices[syntax.selection] == nil {
+                        Text("\(syntax.selection) (unavailable)").tag(syntax.selection)
+                    }
+                }
+                if !syntax.problems.isEmpty {
+                    ScrollView { Text(syntax.problems.joined(separator: "\n")).textSelection(.enabled) }.frame(maxHeight: 64)
+                }
+            }
             environmentSection
             toolsSection
         }
