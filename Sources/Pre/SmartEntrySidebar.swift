@@ -145,6 +145,11 @@ struct SidebarEntryRow: View {
     let isSelected: Bool
     let swipe: SwipeController
     @ObservedObject var rowSwipe: SwipeController.RowState
+
+    private func open(splitting edge: MainAreaLayout.Edge? = nil) {
+        swipe.preparePaneOpening(entry, in: window)
+        window.open(entry, splitting: edge)
+    }
     @EnvironmentObject private var window: WorkspaceWindowModel
     @Environment(\.controlActiveState) private var controlActiveState
 
@@ -203,7 +208,7 @@ struct SidebarEntryRow: View {
             .contentShape(Rectangle())
             .overlay {
                 EntryDragPointer(entry: entry, isInteractionDisabled: isRevealed || isClosing,
-                                 open: { window.open(entry) },
+                                 open: { open() },
                                  beginDrag: swipe.beginRowDrag, sidebar: swipe)
                     .allowsHitTesting(!isClosing && !isRevealed)
             }
@@ -246,9 +251,9 @@ struct SidebarEntryRow: View {
                 }
             }
             .contextMenu {
-                Button("Open") { window.open(entry) }
+                Button("Open") { open() }
                 ForEach(SplitSides.all, id: \.title) { side in
-                    Button(side.title) { window.open(entry, splitting: side.edge) }
+                    Button(side.title) { open(splitting: side.edge) }
                 }
                 Divider()
                 Button("Open as Popup") { swipe.presentPopup(entry) }

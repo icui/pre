@@ -116,10 +116,17 @@ final class SwipeController: ObservableObject {
         @Published var leftSwipingID: SmartEntry.ID?
     }
 
-    /// Observed only by `MainAreaTree` for floating popup rendering.
+    struct PaneOpening {
+        let id = UUID()
+        let entry: SmartEntry
+        let source: CGRect
+    }
+
+    /// Transient card presentations, observed only by `MainAreaTree`.
     @MainActor
     final class PopupState: ObservableObject {
         @Published var popup: Popup?
+        @Published var paneOpening: PaneOpening?
     }
 
     /// Observed only by views that position content over the main area (`MainAreaTree`, `TitlebarContent`).
@@ -263,6 +270,20 @@ final class SwipeController: ObservableObject {
         }
         return frames
     }
+    func preparePaneOpening(_ entry: SmartEntry, in model: WorkspaceWindowModel) {
+        guard model.layout.view(containing: entry.id) == nil, popup == nil,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              !mainAreaFrame.isEmpty, let frame = rowFrames[entry.id], !frame.isEmpty else { return }
+        popupState.paneOpening = PaneOpening(entry: entry, source: frame)
+    }
+
+    func finishPaneOpening(id: UUID) {
+        guard popupState.paneOpening?.id == id else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { popupState.paneOpening = nil }
+    }
+
     var entryLookup: (SmartEntry.ID) -> SmartEntry? = { _ in nil }
     /// The main area's one-place rule: a popup takes its entry out of its view. Dismissing
     /// it closes it (`false`); a swipe let go before it opened cancels it (`true`), which puts
@@ -642,6 +663,9 @@ final class SwipeController: ObservableObject {
 
     /// Returns true when the event belongs to a claimed horizontal swipe.
     private func handle(_ event: NSEvent) -> Bool {
+        if let opening = popupState.paneOpening, event.window === window {
+            finishPaneOpening(id: opening.id)
+        }
         if event.type != .scrollWheel {
             guard let window, event.window === window,
                   let popup, popup.isOpeningWithCA, popup.isPresented else { return false }

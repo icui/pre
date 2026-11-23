@@ -2024,3 +2024,49 @@ The human confirmed the row still snaps. Reviewed `git log -S'private struct Pop
 **Note** — Never leave a layer-backed `NSView`'s `.frame` at `fullSize` while mutating `.layer.bounds`/`.layer.position` to a smaller rect: AppKit resyncs `layer` back to `view.frame` on window attachment/layout, erasing the starting geometry on fast gestures.
 
 **Next** — Resume PLAN.md step 7 (staging and unstaging from Changes).
+
+## Step 5 fix review · 2026-11-22
+
+**Request** — Check the uncommitted fixes to the shell integration review.
+
+**Verification** — `scripts/test.sh` passed 172 tests in 19 suites, including the five new runner tests. Inspected WorkspaceWindow.swift, WorkspaceRegistry.swift and UnsavedChangesUI.swift. Closing a window removes its runs from quit tracking before escalation completes, runProcess bypasses the tracker, and structured task cancellation does not bound run.wait() by the specified quit deadline. AppKit termination was reviewed by inspection.
+
+**Next** — Address workspace run ownership through teardown and verify that closing a window then immediately quitting still waits for its stubborn child to exit.
+
+## Step 5 shutdown fix review
+
+**Request** — Check the shutdown fixes.
+
+**Verification** — `scripts/test.sh` passed all 175 tests in 19 suites. The three added tests cover transferring cancelling runs, tracking buffered commands and releasing the wait at its deadline. Traced window close and quit through WorkspaceRegistry and PreAppDelegate. The delegate discards the timeout result and replies true even when cleanup is incomplete. The AppKit delegate path was inspected in source.
+
+**Next** — Handle a false cancellation result in PreAppDelegate and verify that a timed-out quit leaves Pre available to finish cleanup and retry.
+
+## Step 5 quit timeout recheck
+
+**Request** — Check the final shutdown fix again.
+
+**Verification** — `scripts/test.sh` passed 175 tests in 19 suites. Inspected PreAppDelegate.applicationShouldTerminate in Sources/Pre/UnsavedChangesUI.swift. A timeout clears the in-progress flag before declining termination, allowing another quit request to reevaluate active runs. The delegate interaction was verified by inspection.
+
+**Next** — Begin PLAN.md step 5b as described in Current state.
+
+## Step 5 commit review (`204da31`) · 2026-11-22
+
+**Request** — "check the last commit on the implementation of step 5".
+
+**Verification** — `scripts/test.sh`: 175 tests in 19 suites passed. `swift build` succeeded; its only Swift warnings are the existing ones in `WindowCloseGuard` (`UnsavedChangesUI.swift:149,153`), not in step 5 code. I read `ProcessRunner.swift`, `ShellEnvironment.swift`, `AppEnvironmentStore.swift` and the `Sources/Pre` diff. `/bin/zsh -l -i -c env` returns `PWD`, `OLDPWD` and `SHLVL`, and `env PWD=$HOME make` in the repo printed `PWD=/Users/ccui CURDIR=/Users/ccui/Documents/pre`.
+
+**Findings**
+- Bug: `ShellEnvironment.capture` keeps `PWD`/`OLDPWD`/`SHLVL` from the login shell (run in `~`), and `ProcessRequest.mergedEnvironment()` passes them to every child. Tools that read `$PWD` (Make's `$(PWD)`, Node `process.env.PWD`, scripts) see `~` instead of the workspace folder. Fix: drop `OLDPWD`/`SHLVL` at capture, and set `PWD` to the working directory (or remove it) in `validateAndSpawn`, with a test.
+- Gap: the login-shell capture and the `ToolResolver` probes use `ProcessRunner.shared` directly, so app quit doesn't track them. Quitting during a slow rc file leaves the shell's process group running.
+- Gap: nothing calls `startProcess`/`runProcess` yet, so the `.terminateLater` quit path has only been checked by reading the code. When cancellation times out, quit is declined with no message.
+- Minor: `WorkspaceProcessTracker.statesByID` never shrinks. `ECHILD` from `waitpid` is reported as `.exited(0)`. The commit message doesn't name the step.
+
+**Next** — Fix the `PWD` leak in `EditorCore`, adding a test where a child running in a spaced folder sees `PWD` equal to that folder. Then begin step 5b as described in Current state.
+
+## Step 5 · Deferred registration and shell fallback
+
+**Request** — Fix the two remaining review findings. ProcessRunController now starts deferred runs in the awaiting-launch state before publication. ShellEnvironment uses the same shell-state cleanup for capture and fallback. The timeout test supplies stale shell variables and verifies removal and HOME preservation.
+
+**Verification** — `scripts/test.sh --filter 'ProcessRunnerTests|ShellEnvironmentTests'` passed 22 tests. `scripts/test.sh` passed all 177. A standalone Swift probe compiled against temporary source copies inserted a 200 ms pause between registration and startDeferred and cancelled through activeRuns. The prior revision timed out with one registered run. The fix completed with no child PID and zero registered runs.
+
+**Next** — Begin PLAN.md step 5b as described in Current state.

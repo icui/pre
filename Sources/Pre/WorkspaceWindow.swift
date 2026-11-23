@@ -639,6 +639,9 @@ private struct SidebarColumn: View {
             // Ignore the List echoing nil back while a left swipe temporarily hides the native pill.
             if value == nil, let swiping = swipeSelection.leftSwipingID, model.selection == swiping { return }
             if swipe.revealedCloseID != nil { swipe.cancelRevealedClose() }
+            if value != model.selection, let value, let entry = list.entry(id: value) {
+                swipe.preparePaneOpening(entry, in: model)
+            }
             model.selection = value
         }
     }

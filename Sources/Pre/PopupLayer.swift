@@ -26,7 +26,7 @@ struct PopupRowLabel: View {
 }
 
 /// Shared header, toolbar buttons, divider and `MainArea` used by both `EntryCard` and
-/// `CoreAnimationPopupOpener` so every entry kind renders identically during open and at rest.
+/// `CoreAnimationCardOpener` so every entry kind renders identically during open and at rest.
 struct EntryCardContent: View {
     let entry: SmartEntry?
     let isPopup: Bool
@@ -113,7 +113,7 @@ struct EntryCard: View {
     /// The popup content is laid out once at its final size and scaled with the card, so it
     /// reads as one object growing rather than a window being uncovered, and nothing reflows.
     let fullSize: CGSize
-    /// True while `CoreAnimationPopupOpener` owns the live `FileEditor` scroll view during open.
+    /// True while `CoreAnimationCardOpener` owns the live `FileEditor` scroll view during open.
     var deferNativeEditor: Bool = false
     let close: () -> Void
     /// Views only: minimizes the view directly into the sidebar without closing its buffer.
@@ -162,10 +162,9 @@ struct EntryCard: View {
     }
 }
 
-/// Geometry and animation state for `CoreAnimationPopupOpener` while opening a popup from a
-/// sidebar row (`fraction: 0 <-> 1`). Once settled, control hands off to the live SwiftUI
-/// `EntryCard` so expanding to a docked view uses the standard SwiftUI layout animation.
+/// The final-size host is shared by interactive popup openings and one-shot pane openings.
 struct PopupOpenPresentation: Equatable {
+    var isPane = false
     var popupID: UUID
     /// Starting sidebar row frame in window coordinates (top-left origin).
     var sourceFrame: CGRect
@@ -183,11 +182,11 @@ struct PopupOpenPresentation: Equatable {
     var motion: SwipeController.Popup.MotionSpec
 }
 
-/// Drives opening a popup from a sidebar row purely in Core Animation (`CALayer` +
+/// Drives opening a card from a sidebar row purely in Core Animation (`CALayer` +
 /// `CASpringAnimation`) so AppKit-backed views (`FileExplorer` `List`, `FileEditor` `NSTextView`,
 /// `GitContent` `List`) lay out once at `target.size` and scale on the GPU with zero row
 /// re-tiling or spring-tail oscillation. Hands off cleanly to `EntryCard` upon settling.
-struct CoreAnimationPopupOpener: View {
+struct CoreAnimationCardOpener: View {
     let entry: SmartEntry
     let presentation: PopupOpenPresentation
     @ObservedObject var model: WorkspaceWindowModel
@@ -200,16 +199,21 @@ struct CoreAnimationPopupOpener: View {
             presentation: presentation,
             rootView: EntryCardContent(
                 entry: entry,
-                isPopup: true,
+                isPopup: !presentation.isPane,
                 window: model,
                 openWindowAction: openWindow,
-                close: { controller.dismissPopup() },
-                minimize: nil,
-                expand: { controller.expandPopup() }
+                close: {
+                    if presentation.isPane, let view = model.layout.view(containing: entry.id) {
+                        model.requestCloseView(view)
+                    } else { controller.dismissPopup() }
+                },
+                minimize: presentation.isPane ? { controller.minimizeView(entry) } : nil,
+                expand: presentation.isPane ? nil : { controller.expandPopup() }
             )
             .environmentObject(model),
             onOpenFinished: { id in
-                controller.finishOpeningAnimation(id: id)
+                if presentation.isPane { controller.finishPaneOpening(id: id) }
+                else { controller.finishOpeningAnimation(id: id) }
             }
         )
     }
@@ -248,7 +252,13 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
         var shadowOffsetY: CGFloat
 
         static func make(for p: PopupOpenPresentation) -> LayerState {
-            make(visualFrame: p.visualFrame, restingFrame: p.restingFrame, fraction: p.fraction)
+            var state = make(visualFrame: p.visualFrame, restingFrame: p.restingFrame, fraction: p.fraction)
+            if p.isPane {
+                state.shadowRadius = 3
+                state.shadowOffsetY = 1
+                state.shadowOpacity = 0.10
+            }
+            return state
         }
 
         static func make(visualFrame: CGRect, restingFrame: CGRect, fraction: Double) -> LayerState {
@@ -594,6 +604,9 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
             let generation = animationGeneration
             isAnimating = true
 
+            if presentation.isPane && SwipeDebug.enabled {
+                SwipeDebug.log("CA pane open: \(presentation.sourceFrame) → \(presentation.restingFrame)")
+            }
             let endColors = resolvedColors(surface: end.surface)
             let sampleAnim = spring.makeAnimation(keyPath: "position")
             let totalDuration = sampleAnim.duration
