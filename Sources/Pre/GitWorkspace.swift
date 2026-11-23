@@ -23,6 +23,13 @@ extension FileViewMode {
         default: "Show Unstaged Changes"
         }
     }
+
+    var peekChangesTitle: String {
+        switch self {
+        case .staged: "Peek Staged Changes"
+        default: "Peek Unstaged Changes"
+        }
+    }
 }
 
 /// A commit made from the commit box, remembered so it can be undone.

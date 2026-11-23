@@ -85,6 +85,7 @@ extension WorkspaceWindowModel {
         if entry.kind == .referenceFolder, let url = entry.url, let position = removeReference(url) {
             removedReference = (FileNode.canonical(url), position)
         }
+        fileModes.removeValue(forKey: entry.id)
         sidebarClose = close
         recentFiles = recents
         self.area = area

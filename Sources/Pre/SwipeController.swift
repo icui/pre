@@ -71,6 +71,10 @@ final class SwipeController: ObservableObject {
         /// True while opening from a sidebar row via Core Animation; clears once settled so the
         /// settled popup and expanding to a view use the standard SwiftUI card and layout motion.
         var isOpeningWithCA = false
+        /// Non-nil when peeking a file's Git diff without mutating `WorkspaceWindowModel.fileModes`.
+        var peekMode: FileViewMode? = nil
+        /// True when peeking over an already-open view without removing that view from the layout.
+        var keepsView = false
         /// Monotonic Core Animation command emitted whenever a spring or release animation starts.
         struct MotionSpec: Equatable {
             enum Kind: Equatable {
@@ -266,6 +270,8 @@ final class SwipeController: ObservableObject {
     let sidebarRows = NSHashTable<EntryDragPointer.PointerView>.weakObjects()
     /// Mounted hit views for the inline Save / Discard buttons so outside-click detection is exact.
     let revealedActionViews = NSHashTable<SwipeActionButton.HitView>.weakObjects()
+    /// Mounted hit views for interactive Git status badges so right-swipes on a badge open a diff peek.
+    let gitBadgeViews = NSHashTable<GitBadgeHitRepresentable.HitView>.weakObjects()
     /// Cached sidebar `NSTableView` so focus checks are O(1) and focus refresh only runs once per mount.
     private weak var sidebarTable: NSView?
 
@@ -298,9 +304,9 @@ final class SwipeController: ObservableObject {
     /// The main area's one-place rule: a popup takes its entry out of its view. Dismissing
     /// it closes it (`false`); a swipe let go before it opened cancels it (`true`), which puts
     /// the entry back. Expanding turns it into a view.
-    var popupOpened: (SmartEntry) -> Void = { _ in }
+    var popupOpened: (SmartEntry, _ keepsView: Bool) -> Void = { _, _ in }
     var popupDismissed: (_ cancelled: Bool) -> Void = { _ in }
-    var popupExpanded: () -> Void = {}
+    var popupExpanded: (_ peekMode: FileViewMode?) -> Void = { _ in }
     /// What a committed left swipe reveals instead of closing immediately: inline Save and
     /// Discard buttons on an edited file, or a Hide (Remove) button on a persistent entry.
     var swipeActions: (SmartEntry.ID) -> SidebarSwipeActions? = { _ in nil }
@@ -536,18 +542,21 @@ final class SwipeController: ObservableObject {
         CGPoint(x: currentPointerX(fallback: pane.maxX), y: pane.minY + PopupMetrics.headerHeight / 2)
     }
 
-    /// Opens `entry` as a popup: floats from its pane if open in one, else grows out of its sidebar row.
-    func presentPopup(_ entry: SmartEntry, from frame: CGRect? = nil) {
+    /// Opens `entry` as a popup: floats from its pane if open in one, else grows out of its
+    /// sidebar row. When `peekMode` is non-nil, always grows out of the sidebar row as a diff peek
+    /// without disturbing an already-open file view.
+    func presentPopup(_ entry: SmartEntry, from frame: CGRect? = nil, peekMode: FileViewMode? = nil) {
         cancelRevealedClose()
-        if let open = popup, open.entry.id == entry.id, !open.isDismissing { return }
+        if let open = popup, open.entry.id == entry.id, open.peekMode == peekMode, !open.isDismissing { return }
         let row = frame ?? rowFrames[entry.id]
-        let fromPane = paneFrames[entry.id] != nil
-        if let open = popup, !open.isDismissing, open.entry.id != entry.id { popupDismissed(false) }
-        popupOpened(entry)
+        let fromPane = peekMode == nil && paneFrames[entry.id] != nil
+        let keepsView = peekMode != nil && paneFrames[entry.id] != nil
+        if let open = popup, !open.isDismissing { popupDismissed(false) }
+        popupOpened(entry, keepsView)
         var next = Popup(entry: entry, sourceFrame: row ?? .zero, hasRowSource: row != nil,
                          fraction: fromPane ? 1 : 0, paneFraction: fromPane ? 1 : 0,
                          startedFromPane: fromPane, anchor: row.map(anchor(for:)),
-                         isOpeningWithCA: !fromPane)
+                         isOpeningWithCA: !fromPane, peekMode: peekMode, keepsView: keepsView)
         if row == nil { next.sourceFrame = targetFrame(for: next) }
         let id = next.id
         popup = next
@@ -572,7 +581,7 @@ final class SwipeController: ObservableObject {
         let pane = paneFrames[entry.id]
         let row = rowFrames[entry.id]
         if let open = popup, !open.isDismissing { popupDismissed(false) }
-        popupOpened(entry)
+        popupOpened(entry, false)
         popupDismissed(false)
         guard let pane, let row else {
             popup = nil
@@ -634,14 +643,14 @@ final class SwipeController: ObservableObject {
     }
 
     func endPopupIfShownInLayout(_ layout: MainAreaLayout) {
-        if let popup, layout.view(containing: popup.entry.id) != nil {
+        if let popup, !popup.keepsView, layout.view(containing: popup.entry.id) != nil {
             self.popup = nil
         }
     }
 
     func expandPopup() {
-        guard popup?.isPresented == true else { return }
-        popupExpanded()
+        guard let current = popup, current.isPresented else { return }
+        popupExpanded(current.peekMode)
         popup = nil
     }
 
@@ -717,7 +726,8 @@ final class SwipeController: ObservableObject {
                                                 row: rowID(at: event.locationInWindow, in: window),
                                                 headerHeight: PopupMetrics.headerHeight,
                                                 inSidebar: inSidebar,
-                                                revealedClose: revealedCloseID)
+                                                revealedClose: revealedCloseID,
+                                                gitBadge: gitBadgeHit(at: event.locationInWindow, in: window))
             if revealedCloseID != nil {
                 if case .revealedClose = nextTarget {
                     clearTransientGesture()
@@ -768,9 +778,10 @@ final class SwipeController: ObservableObject {
                     trackRevealedClose(current, id: id)
                 case let .paneTitle(id):
                     trackPaneTitle(current, id: id)
-                case let .sidebar(id, hasPane):
-                    if !hasPane || current.travelX <= 0 || swipingID != nil {
-                        track(current, id: id, canOpen: !hasPane, time: event.timestamp)
+                case let .sidebar(id, hasPane, peekMode):
+                    let canOpen = !hasPane || peekMode != nil
+                    if canOpen || current.travelX <= 0 || swipingID != nil {
+                        track(current, id: id, canOpen: canOpen, peekMode: peekMode, time: event.timestamp)
                     }
                 }
                 return true
@@ -813,7 +824,7 @@ final class SwipeController: ObservableObject {
                             syncRowStates()
                         }
                     }
-                case let .sidebar(id, _):
+                case let .sidebar(id, _, _):
                     let rate: Double
                     if outcome == .openPopup, let currentFraction = popup?.fraction, currentFraction < 1 {
                         rate = max(speed / current.configuration.transformDistance, 0)
@@ -878,7 +889,7 @@ final class SwipeController: ObservableObject {
         if popup == nil {
             guard tracker.travelX < 0, let pane = paneFrames[id], let entry = entryLookup(id) else { return }
             let row = rowFrames[id]
-            popupOpened(entry)
+            popupOpened(entry, false)
             var next = Popup(entry: entry, sourceFrame: row ?? .zero, hasRowSource: row != nil,
                              fraction: 1, isTracking: true, paneFraction: tracker.closingFraction,
                              startedFromPane: true, anchor: paneAnchor(for: pane), anchorEdge: .trailing)
@@ -956,13 +967,16 @@ final class SwipeController: ObservableObject {
     /// one event before release, guaranteeing a visible Core Animation zoom from the row.
     private static let maxTrackingGrowthRate: Double = 4.0
 
-    private func track(_ tracker: SwipeTracker, id: SmartEntry.ID, canOpen: Bool, time: TimeInterval) {
+    private func track(_ tracker: SwipeTracker, id: SmartEntry.ID, canOpen: Bool,
+                       peekMode: FileViewMode?, time: TimeInterval) {
         if canOpen && (tracker.travelX > 0 || popup != nil) {
             if popup == nil, let entry = entryLookup(id), let frame = rowFrames[id] {
-                popupOpened(entry)
+                let keepsView = peekMode != nil && paneFrames[id] != nil
+                if peekMode != nil { clearGitBadgeHover(for: id) }
+                popupOpened(entry, keepsView)
                 popup = Popup(entry: entry, sourceFrame: frame, hasRowSource: true,
                               fraction: 0, isTracking: true, anchor: anchor(for: frame),
-                              isOpeningWithCA: true)
+                              isOpeningWithCA: true, peekMode: peekMode, keepsView: keepsView)
             }
             let dt = max(min(time - (lastTrackTime ?? time), 0.05), 1.0 / 120.0)
             let target = tracker.transformFraction
@@ -1106,6 +1120,26 @@ final class SwipeController: ObservableObject {
                 leftSwipingID = nil
                 syncRowStates()
             }
+        }
+    }
+
+    private func gitBadgeHit(at locationInWindow: CGPoint, in window: NSWindow) -> (entry: SmartEntry.ID, mode: FileViewMode)? {
+        guard let content = window.contentView else { return nil }
+        let point = windowPoint(locationInWindow, in: window)
+        for view in gitBadgeViews.allObjects where view.window === window && view.isInteractive && !view.visibleRect.isEmpty {
+            var frame = view.convert(view.bounds, to: content)
+            if !content.isFlipped { frame.origin.y = content.bounds.height - frame.maxY }
+            // Slightly generous hit margin around the badge so two-finger trackpad swipes start reliably.
+            if frame.insetBy(dx: -8, dy: -6).contains(point) {
+                return (view.entryID, view.mode)
+            }
+        }
+        return nil
+    }
+
+    private func clearGitBadgeHover(for entryID: SmartEntry.ID) {
+        for view in gitBadgeViews.allObjects where view.entryID == entryID {
+            view.resetInteraction(async: false)
         }
     }
 

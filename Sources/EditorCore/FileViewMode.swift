@@ -35,22 +35,21 @@ public enum FileViewMode: String, CaseIterable, Sendable {
     }
 
     /// Clickable Git status badge shortcut target for a file row, or `nil` when the file has no
-    /// Git changes or is already showing a Git view.
+    /// Git changes or is already showing (or minimized in) a Git view.
     public static func badgeShortcutTarget(for change: GitChange?, currentMode: Self?) -> Self? {
         if let currentMode, currentMode.isGitView { return nil }
         return defaultChanges(for: change)
     }
 
     /// View mode after clicking a file's sidebar row body (or invoking Open / Open to a side):
-    /// closed files always open in `.file`, clicking an already-focused view without splitting
-    /// resets it to `.file`, and focusing an unfocused open view or splitting preserves its mode.
+    /// clicking an already-focused view without splitting resets it to `.file`; otherwise the
+    /// current mode is preserved (closed entries have `current == nil` -> `.file`, while
+    /// minimized, replaced, or unfocused split views keep their mode).
     public static func modeAfterRowClick(
         current: Self?,
-        isOpenInView: Bool,
         isFocusedView: Bool,
         isSplitting: Bool
     ) -> Self {
-        guard isOpenInView else { return .file }
         if isFocusedView, !isSplitting { return .file }
         return current ?? .file
     }

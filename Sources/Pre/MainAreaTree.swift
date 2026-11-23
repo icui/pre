@@ -37,10 +37,10 @@ struct MainAreaTree: View {
         let geometry = SplitGeometry(root: model.layout.root, size: area.size, fractions: sizes.fractions)
         let popup = popupState.popup
         let panes = geometry.panes.map {
-            Card(entryID: $0.entry, view: $0.id, frame: $0.frame.offsetBy(dx: area.minX, dy: area.minY))
+            Card(id: $0.entry, entryID: $0.entry, view: $0.id, frame: $0.frame.offsetBy(dx: area.minX, dy: area.minY))
         }
         let opening = reduceMotion || popup != nil ? nil : popupState.paneOpening
-        let cards = panes.filter { $0.entryID != popup?.entry.id } + (popup.map { [popupCard($0, area: area)] } ?? [])
+        let cards = panes.filter { popup?.keepsView == true || $0.entryID != popup?.entry.id } + (popup.map { [popupCard($0, area: area)] } ?? [])
         ZStack(alignment: .topLeading) {
             let main = layoutState.mainAreaFrame
             Color.clear
@@ -119,6 +119,7 @@ struct MainAreaTree: View {
                 CoreAnimationCardOpener(
                     entry: popup.entry,
                     presentation: presentation,
+                    peekMode: popup.peekMode,
                     model: model,
                     controller: controller
                 )
@@ -187,20 +188,21 @@ struct MainAreaTree: View {
     }
 
     private struct Card: Identifiable {
+        let id: String
         let entryID: SmartEntry.ID
         let view: MainAreaLayout.ViewID?
         let frame: CGRect
-        var id: SmartEntry.ID { entryID }
     }
 
     private func popupCard(_ popup: SwipeController.Popup, area: CGRect) -> Card {
+        let cardID = popup.keepsView ? "peek:\(popup.entry.id)" : popup.entry.id
         let target = controller.targetFrame(for: popup)
         if reduceMotion {
             // Under Reduce Motion, avoid teleporting a pane mid-swipe before the gesture commits.
             if popup.startedFromPane, popup.isTracking, let pane = projectedPaneFrame(in: area) {
-                return Card(entryID: popup.entry.id, view: nil, frame: pane)
+                return Card(id: cardID, entryID: popup.entry.id, view: nil, frame: pane)
             }
-            return Card(entryID: popup.entry.id, view: nil, frame: target)
+            return Card(id: cardID, entryID: popup.entry.id, view: nil, frame: target)
         }
         let source = popup.sourceFrame
         var frame = interpolate(source, target, popup.fraction)
@@ -215,7 +217,7 @@ struct MainAreaTree: View {
         if popup.paneFraction > 0, let pane = projectedPaneFrame(in: area) {
             frame = interpolate(target, pane, popup.paneFraction)
         }
-        return Card(entryID: popup.entry.id, view: nil, frame: frame)
+        return Card(id: cardID, entryID: popup.entry.id, view: nil, frame: frame)
     }
 
     private func projectedPaneFrame(in area: CGRect) -> CGRect? {
@@ -277,6 +279,7 @@ private struct ViewLeaf: View {
                       size: proxy.size,
                       fullSize: popup.flatMap { $0.paneFraction == 0 ? controller.targetFrame(for: $0).size : nil } ?? proxy.size,
                       deferNativeEditor: deferNativeEditor,
+                      peekMode: popup?.peekMode,
                       close: { if let view { model.requestCloseView(view) } else { controller.dismissPopup() } },
                       minimize: (!isFloatingPopup && entry != nil) ? { if let entry { controller.minimizeView(entry) } } : nil,
                       expand: isFloatingPopup ? { controller.expandPopup() } : nil,
@@ -388,7 +391,8 @@ private struct ViewDropDelegate: DropDelegate {
         let zone = zone(info)
         model.dropTarget = nil
         if let id = draggedEntry {
-            model.drop(entryID: id, on: view, zone: zone)
+            let mode = controller.popup?.entry.id == id ? controller.popup?.peekMode : nil
+            model.drop(entryID: id, on: view, zone: zone, committingMode: mode)
             if controller.popup?.entry.id == id { controller.clearPopup() }
             return true
         }
@@ -399,7 +403,8 @@ private struct ViewDropDelegate: DropDelegate {
         provider.loadDataRepresentation(forTypeIdentifier: UTType.preSmartEntry.identifier) { data, _ in
             guard let data, let id = String(data: data, encoding: .utf8) else { return }
             DispatchQueue.main.async {
-                model.drop(entryID: id, on: view, zone: zone)
+                let mode = controller.popup?.entry.id == id ? controller.popup?.peekMode : nil
+                model.drop(entryID: id, on: view, zone: zone, committingMode: mode)
                 if controller.popup?.entry.id == id { controller.clearPopup() }
             }
         }

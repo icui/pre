@@ -116,6 +116,9 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         /// while the popup was open, closing it restores the first exactly (same view IDs).
         var layoutBefore: MainAreaLayout?
         var layoutAfter: MainAreaLayout?
+        /// True when peeking a read-only representation (such as a Git diff) over an
+        /// already-open view without taking that view out of the layout.
+        public var keepsView = false
         /// It left a view to become the popup; expanding it goes back there.
         public var cameFromView: Bool { layoutBefore != nil }
     }
@@ -129,13 +132,14 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     /// What keyboard commands such as Save act on: the popup, else the focused view's entry.
     public var activeEntry: String? { popup?.entry ?? layout.focusedEntry }
 
-    /// Shows `entry` as the popup, closing any other popup. An entry shown in a view leaves
-    /// it: the split collapses and focus moves to its sibling.
-    public mutating func openPopup(_ entry: SmartEntry) {
-        if popup?.entry == entry.id { return }
+    /// Shows `entry` as the popup, closing any other popup. Unless `keepsView` is true (a
+    /// read-only peek such as a Git diff), an entry shown in a view leaves it: the split
+    /// collapses and focus moves to its sibling.
+    public mutating func openPopup(_ entry: SmartEntry, keepsView: Bool = false) {
+        if popup?.entry == entry.id && popup?.keepsView == keepsView { return }
         popup = nil
-        var next = Popup(entry: entry.id, kind: entry.kind)
-        if let view = layout.view(containing: entry.id) {
+        var next = Popup(entry: entry.id, kind: entry.kind, keepsView: keepsView)
+        if !keepsView, let view = layout.view(containing: entry.id) {
             next.layoutBefore = layout
             layout.close(view)
             next.layoutAfter = layout
@@ -160,6 +164,10 @@ public struct MainAreaState: Equatable, Sendable, Codable {
             layout = before
             layout.focus(view)
             return view
+        }
+        if let existing = layout.view(containing: current.entry) {
+            layout.focus(existing)
+            return existing
         }
         let location = memory.location(for: current.entry, in: layout)
             ?? DefaultLocation.location(for: current.kind, in: layout)

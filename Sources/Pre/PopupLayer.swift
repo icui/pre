@@ -107,6 +107,8 @@ struct EntryCardContent: View {
     @ObservedObject var window: WorkspaceWindowModel
     var openWindowAction: OpenWindowAction? = nil
     var deferNativeEditor: Bool = false
+    /// Non-nil when peeking a file's Git diff in a popup (omits the mode picker and leaves `fileModes` unchanged).
+    var peekMode: FileViewMode? = nil
     let close: () -> Void
     var minimize: (() -> Void)?
     var expand: (() -> Void)?
@@ -121,12 +123,13 @@ struct EntryCardContent: View {
                         EntryDragPointer(entry: entry, beginDrag: beginDrag, endDrag: endDrag)
                     }
                 }
-                if let entry, entry.kind == .file {
+                if let entry, entry.kind == .file, peekMode == nil {
                     let mode = window.fileModes[entry.id] ?? .file
                     let modes = mode.available(for: window.change(for: entry))
                     if modes.count > 1 {
                         FileModePicker(modes: modes, selection: Binding(
-                            get: { mode }, set: { window.fileModes[entry.id] = $0 }
+                            get: { mode },
+                            set: { window.fileModes[entry.id] = $0 }
                         )).fixedSize()
                     }
                 }
@@ -158,7 +161,7 @@ struct EntryCardContent: View {
             .frame(height: PopupMetrics.headerHeight)
             Divider()
             MainArea(entry: entry, model: window, openWindowAction: openWindowAction,
-                     deferNativeEditor: deferNativeEditor)
+                     deferNativeEditor: deferNativeEditor, fileModeOverride: peekMode)
                 .id(entry?.id)
                 .transition(.opacity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -189,6 +192,7 @@ struct EntryCard: View {
     let fullSize: CGSize
     /// True while `CoreAnimationCardOpener` owns the live `FileEditor` scroll view during open.
     var deferNativeEditor: Bool = false
+    var peekMode: FileViewMode? = nil
     let close: () -> Void
     /// Views only: minimizes the view directly into the sidebar without closing its buffer.
     var minimize: (() -> Void)?
@@ -212,6 +216,7 @@ struct EntryCard: View {
                     isPopup: isPopup,
                     window: window,
                     deferNativeEditor: deferNativeEditor,
+                    peekMode: peekMode,
                     close: close,
                     minimize: minimize,
                     expand: expand,
@@ -263,6 +268,7 @@ struct PopupOpenPresentation: Equatable {
 struct CoreAnimationCardOpener: View {
     let entry: SmartEntry
     let presentation: PopupOpenPresentation
+    var peekMode: FileViewMode? = nil
     @ObservedObject var model: WorkspaceWindowModel
     let controller: SwipeController
     @Environment(\.openWindow) private var openWindow
@@ -276,6 +282,7 @@ struct CoreAnimationCardOpener: View {
                 isPopup: !presentation.isPane,
                 window: model,
                 openWindowAction: openWindow,
+                peekMode: peekMode,
                 close: {
                     if presentation.isPane, let view = model.layout.view(containing: entry.id) {
                         model.requestCloseView(view)

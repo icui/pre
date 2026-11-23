@@ -57,12 +57,11 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     /// Clickable Git badge shortcut target for a sidebar file entry, or `nil` when the file
-    /// has no Git changes or is already open in a Git view.
+    /// has no Git changes or is already in a Git view (open or minimized).
     func gitBadgeShortcutMode(for entry: SmartEntry) -> FileViewMode? {
-        let isOpen = area.layout.view(containing: entry.id) != nil || area.popup?.entry == entry.id
-        return FileViewMode.badgeShortcutTarget(
+        FileViewMode.badgeShortcutTarget(
             for: change(for: entry),
-            currentMode: isOpen ? fileModes[entry.id] : nil
+            currentMode: fileModes[entry.id]
         )
     }
 
@@ -372,8 +371,12 @@ final class WorkspaceWindowModel: ObservableObject {
         syncSelection()
     }
 
-    func drop(entryID: SmartEntry.ID, on view: MainAreaLayout.ViewID?, zone: DropZone) {
+    func drop(entryID: SmartEntry.ID, on view: MainAreaLayout.ViewID?, zone: DropZone,
+              committingMode: FileViewMode? = nil) {
         guard let entry = entry(id: entryID) else { return }
+        if let mode = committingMode {
+            fileModes[entryID] = mode == .file ? nil : mode
+        }
         if let view {
             area.open(entry, at: zone.location(in: view))
         } else {
@@ -382,10 +385,10 @@ final class WorkspaceWindowModel: ObservableObject {
         syncSelection()
     }
 
-    /// A popup opened: the entry leaves its view, if it has one (one place at a time). The
-    /// sidebar selection stays on it, as the row becomes the popup.
-    func popupOpened(_ entry: SmartEntry) {
-        area.openPopup(entry)
+    /// A popup opened: the entry leaves its view unless `keepsView` is true (a read-only Git
+    /// diff peek over an open file). The sidebar selection stays on it as the row becomes the popup.
+    func popupOpened(_ entry: SmartEntry, keepsView: Bool = false) {
+        area.openPopup(entry, keepsView: keepsView)
     }
 
     /// The popup was dismissed: it just closes, and the selection follows the focused view.
@@ -395,27 +398,24 @@ final class WorkspaceWindowModel: ObservableObject {
         syncSelection()
     }
 
-    func expandPopup() {
+    func expandPopup(committingMode: FileViewMode? = nil) {
+        let entryID = area.popup?.entry
         guard area.expandPopup() != nil else { return }
+        if let entryID, let mode = committingMode {
+            fileModes[entryID] = mode == .file ? nil : mode
+        }
         syncSelection()
     }
 
     func closeView(_ view: MainAreaLayout.ViewID? = nil) {
         guard let view = view ?? area.layout.focusedView else { return }
+        if let id = area.layout.entry(in: view) { fileModes.removeValue(forKey: id) }
         area.close(view)
         syncSelection()
     }
 
     func syncSelection() {
-        pruneFileModes()
         if selection != area.focusedEntry { selection = area.focusedEntry }
-    }
-
-    private func pruneFileModes() {
-        let active = fileModes.filter { id, _ in
-            area.layout.view(containing: id) != nil || area.popup?.entry == id
-        }
-        if active != fileModes { fileModes = active }
     }
 
     var mainFolder: URL? { folders.main }
@@ -562,6 +562,7 @@ final class WorkspaceWindowModel: ObservableObject {
         let url = FileNode.canonical(url)
         let id = SmartEntry.file(url, relativeTo: nil).id
         area.remove(id)
+        fileModes.removeValue(forKey: id)
         recentFiles.remove(id)
         buffers[url] = nil
         unsavedEntries.remove(id)
@@ -596,6 +597,7 @@ final class WorkspaceWindowModel: ObservableObject {
             guard let url = entry.url, !FileManager.default.fileExists(atPath: url.path) else { continue }
             let shown = area.layout.view(containing: entry.id) != nil || area.popup?.entry == entry.id
             if shown || buffers[url]?.isDirty == true { continue }
+            fileModes.removeValue(forKey: entry.id)
             recentFiles.remove(entry.id)
             buffers[url] = nil
             if selection == entry.id { selection = area.focusedEntry }
@@ -811,7 +813,7 @@ struct WorkspaceWindow: View {
 
     private func popupEntryChanged() {
         guard model.area.popup == nil, let popup = swipe.popup else { return }
-        if model.area.layout.view(containing: popup.entry.id) != nil {
+        if !popup.keepsView, model.area.layout.view(containing: popup.entry.id) != nil {
             swipe.clearPopup()
         } else if !popup.isDismissing {
             swipe.dismissPopup()
@@ -825,9 +827,9 @@ struct WorkspaceWindow: View {
                                                         recentFiles: model.recentFiles.entries,
                                                         unsaved: model.unsavedEntries, git: model.git).filter(\.isPersistent)
         swipe.entryLookup = { [weak model] in model?.entry(id: $0) }
-        swipe.popupOpened = { [weak model] in model?.popupOpened($0) }
+        swipe.popupOpened = { [weak model] entry, keepsView in model?.popupOpened(entry, keepsView: keepsView) }
         swipe.popupDismissed = { [weak model] in model?.popupDismissed(cancelled: $0) }
-        swipe.popupExpanded = { [weak model] in model?.expandPopup() }
+        swipe.popupExpanded = { [weak model] mode in model?.expandPopup(committingMode: mode) }
         model.presentPopup = { [weak swipe] in swipe?.presentPopup($0) }
         model.isSidebarResponder = { [weak swipe] in swipe?.isSidebarResponder($0) ?? false }
         swipe.refreshSidebarFocus = { [weak model] in model?.refreshKeyResponder() }

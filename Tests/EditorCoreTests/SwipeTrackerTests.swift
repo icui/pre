@@ -25,6 +25,16 @@ import Testing
         #expect(target(30, 150, showingPopup: false) == .sidebar("left", hasPane: true))
         #expect(target(30, 150, showingPopup: false, row: "sidebarOnly") == .sidebar("sidebarOnly", hasPane: false))
         #expect(CardSwipeTarget.at(CGPoint(x: 30, y: 400), popup: nil, panes: panes, row: nil, headerHeight: 44) == nil)
+        // Starting on a Git status badge carries its peek mode for both open and closed rows.
+        #expect(CardSwipeTarget.at(CGPoint(x: 55, y: 150), popup: nil, panes: panes, row: "left",
+                                   headerHeight: 44, gitBadge: (entry: "left", mode: .unstaged))
+                == .sidebar("left", hasPane: true, peekMode: .unstaged))
+        #expect(CardSwipeTarget.at(CGPoint(x: 55, y: 200), popup: nil, panes: panes, row: nil,
+                                   headerHeight: 44, gitBadge: (entry: "sidebarOnly", mode: .staged))
+                == .sidebar("sidebarOnly", hasPane: false, peekMode: .staged))
+        // An open popup still takes priority over sidebar Git badges.
+        #expect(CardSwipeTarget.at(CGPoint(x: 55, y: 150), popup: popup, panes: panes, row: "left",
+                                   headerHeight: 44, gitBadge: (entry: "left", mode: .unstaged)) == .popup)
     }
 
     @Test func mostlyVerticalMovementIsLeftToTheList() {

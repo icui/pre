@@ -96,6 +96,37 @@ import Testing
         #expect(state.layout.focusedEntry == "b")
     }
 
+    @Test func peekPopupKeepsOpenViewAndExpandingFocusesIt() {
+        var state = MainAreaState()
+        let a = state.open(file("a"))
+        let b = state.open(file("b"), at: .split(a, .right))
+        state.focus(a)
+        let before = state.layout
+
+        state.openPopup(file("b"), keepsView: true)
+        #expect(state.popup?.entry == "b")
+        #expect(state.popup?.keepsView == true)
+        #expect(state.layout == before)
+
+        // Dismissing or cancelling leaves the open split untouched.
+        state.closePopup()
+        #expect(state.popup == nil)
+        #expect(state.layout == before)
+
+        state.openPopup(file("b"), keepsView: true)
+        state.cancelPopup()
+        #expect(state.popup == nil)
+        #expect(state.layout == before)
+
+        // Expanding focuses the existing open view instead of adding a duplicate pane.
+        state.openPopup(file("b"), keepsView: true)
+        let expanded = state.expandPopup()
+        #expect(expanded == b)
+        #expect(state.popup == nil)
+        #expect(state.layout.leaves.map(\.entry) == ["a", "b"])
+        #expect(state.layout.focusedView == b)
+    }
+
     @Test func anEntryNotInAViewLeavesTheLayoutAlone() {
         var state = MainAreaState()
         let a = state.open(file("a"))

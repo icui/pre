@@ -149,10 +149,8 @@ struct SidebarEntryRow: View {
 
     private func open(splitting edge: MainAreaLayout.Edge? = nil) {
         if entry.kind == .file {
-            let isOpen = window.area.layout.view(containing: entry.id) != nil || window.area.popup?.entry == entry.id
             let next = FileViewMode.modeAfterRowClick(
                 current: window.fileModes[entry.id],
-                isOpenInView: isOpen,
                 isFocusedView: window.area.focusedEntry == entry.id,
                 isSplitting: edge != nil
             )
@@ -248,9 +246,12 @@ struct SidebarEntryRow: View {
                         .padding(.vertical, 4)
                         .overlay {
                             GitBadgeHitRepresentable(
+                                entryID: entry.id,
+                                mode: gitBadge.mode,
                                 title: "\(gitBadge.mode.showChangesTitle) for \(entry.title)",
                                 tooltip: gitBadge.mode.showChangesTitle,
                                 isInteractive: isBadgeInteractive,
+                                swipe: swipe,
                                 interaction: badgeInteraction,
                                 action: { openChanges() }
                             )
@@ -301,6 +302,7 @@ struct SidebarEntryRow: View {
                 Button("Open") { open() }
                 if let changesMode {
                     Button(changesMode.showChangesTitle) { openChanges() }
+                    Button(changesMode.peekChangesTitle) { swipe.presentPopup(entry, peekMode: changesMode) }
                 }
                 ForEach(SplitSides.all, id: \.title) { side in
                     Button(side.title) { open(splitting: side.edge) }
@@ -437,16 +439,26 @@ final class BadgeInteractionState: ObservableObject {
 /// Trailing hit view over a file row's Git status badge: tracks hover/press for the pill
 /// background, provides a tooltip and AXButton, and opens the file's changes without flashing
 /// `NSTableView` selection or blocking right-clicks, modifier clicks, or swipes.
-private struct GitBadgeHitRepresentable: NSViewRepresentable {
+struct GitBadgeHitRepresentable: NSViewRepresentable {
+    let entryID: SmartEntry.ID
+    let mode: FileViewMode
     let title: String
     let tooltip: String
     let isInteractive: Bool
+    let swipe: SwipeController
     let interaction: BadgeInteractionState
     let action: () -> Void
 
-    func makeNSView(context: Context) -> HitView { HitView() }
+    func makeNSView(context: Context) -> HitView {
+        let view = HitView()
+        swipe.gitBadgeViews.add(view)
+        return view
+    }
 
     func updateNSView(_ view: HitView, context: Context) {
+        swipe.gitBadgeViews.add(view)
+        view.entryID = entryID
+        view.mode = mode
         view.isInteractive = isInteractive
         view.interaction = interaction
         view.action = action
@@ -457,10 +469,13 @@ private struct GitBadgeHitRepresentable: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: HitView, coordinator: ()) {
+        view.isInteractive = false
         view.resetInteraction(async: true)
     }
 
     final class HitView: NSView {
+        var entryID: SmartEntry.ID = ""
+        var mode: FileViewMode = .unstaged
         var isInteractive = false
         weak var interaction: BadgeInteractionState?
         var action: (() -> Void)?

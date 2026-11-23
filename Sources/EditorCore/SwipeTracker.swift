@@ -165,14 +165,15 @@ public struct SwipeTracker: Sendable, Equatable {
 
 /// Resolve once at touch-down so crossing a card edge cannot change the gesture.
 public enum CardSwipeTarget: Equatable, Sendable {
-    case popup, paneTitle(String), sidebar(String, hasPane: Bool)
+    case popup, paneTitle(String), sidebar(String, hasPane: Bool, peekMode: FileViewMode? = nil)
     /// A row currently showing trailing Save / Discard swipe actions (swipe right cancels).
     case revealedClose(String)
 
     public static func at(_ point: CGPoint, popup: CGRect?, panes: [String: CGRect],
                           row: String?, headerHeight: CGFloat,
                           inSidebar: Bool = false,
-                          revealedClose: String? = nil) -> Self? {
+                          revealedClose: String? = nil,
+                          gitBadge: (entry: String, mode: FileViewMode)? = nil) -> Self? {
         if let popup {
             return !popup.contains(point) || point.y < popup.minY + headerHeight ? .popup : nil
         }
@@ -181,6 +182,9 @@ public enum CardSwipeTarget: Equatable, Sendable {
         }
         if let pane = panes.first(where: { $0.value.contains(point) && point.y < $0.value.minY + headerHeight }) {
             return .paneTitle(pane.key)
+        }
+        if let gitBadge {
+            return .sidebar(gitBadge.entry, hasPane: panes[gitBadge.entry] != nil, peekMode: gitBadge.mode)
         }
         return row.map { .sidebar($0, hasPane: panes[$0] != nil) }
     }

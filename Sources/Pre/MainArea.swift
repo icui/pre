@@ -10,6 +10,8 @@ struct MainArea: View {
     /// Defers mounting `FileEditor`'s shared `NSScrollView` host while the Core Animation opener
     /// owns that scroll view, so it hands straight over on completion without contention.
     var deferNativeEditor: Bool = false
+    /// Popup-scoped view mode when peeking a file's Git diff without altering `model.fileModes`.
+    var fileModeOverride: FileViewMode? = nil
 
     var body: some View {
         if entry?.kind == .home || (entry == nil && model.mainFolder == nil) {
@@ -18,7 +20,7 @@ struct MainArea: View {
             let explorer = model.explorer(for: url)
             FileExplorer(model: explorer, window: model)
                 .id(explorer.root)
-        } else if let entry, entry.kind == .file, let mode = model.fileModes[entry.id], mode != .file {
+        } else if let entry, entry.kind == .file, let mode = fileModeOverride ?? model.fileModes[entry.id], mode != .file {
             if let change = model.change(for: entry), let url = entry.url {
                 if mode == .comparison {
                     FileChangesView(url: url, model: model).id(entry.id)
