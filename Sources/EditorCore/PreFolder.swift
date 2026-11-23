@@ -8,7 +8,7 @@ public enum PreFolder {
     public static let name = ".pre"
     /// Written by Pre; removed only when it still has exactly this content.
     public static let gitignoreContents = "# Written by Pre: this folder is personal state, so Git ignores it.\n*\n"
-    /// User default; false lets `.pre/` be committed (the Settings switch, PLAN step 16).
+    /// User default; false lets `.pre/` be committed (the Settings switch, PLAN step 9).
     public static let keepOutOfGitKey = "PreKeepDotPreOutOfGit"
 
     public static func url(main: URL) -> URL {

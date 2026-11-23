@@ -4,31 +4,36 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2e, plus the full old Current state).
 
-- **Last verified step** — Step 7 is complete with Fetch, Pull and Push beside the branch menu in Changes (`GitRemote`, `GitOperation` in `EditorCore`). Pull and Push show the behind and ahead counts. A rejected push offers Pull or Force Push (with lease). A conflicted pull shows Merging or Rebasing with Abort, and Commit Merge. ⋯ › Commit & Push. 207 tests passed.
-- **Next** — Begin PLAN.md step 8 (agent spike) with the agent-sessions and process-runner skills: run the installed `claude` and `codex` CLIs headless and record their event streams as fixtures (start, follow-up/resume, tool use, edits, permission requests, missing login, cancellation). Then define the common event model from those fixtures in `EditorCore` with tests. It works when `scripts/test.sh` replays each fixture through the model. Record the CLI versions and flags in HANDOFF.
-- **Swipe-to-hide** — A committed left swipe on a persistent entry now latches a Hide button (Remove for a reference folder) instead of hiding at once, like Save/Discard on unsaved files (`SidebarSwipeActions` in `EditorCore`).
-- **Sidebar opening** — Directional zoom committed in `1343f3e`; the stationary replacement fade was reverted. DESIGN.md §Interaction now recommends Core Animation for UI zoom-ins. `CoreAnimationCardOpener` opens panes with a subtle 92% → 100% zoom and up to 32 pt of slide along the clicked row’s direction on a quicker 0.14 s pane-opening spring; popups still grow from the row. Sidebar returns use 0.42 s for pane minimization and popup dismissal (including swipe release). A minimizing pane fades out over the first 45% of the return trip, reaching half its original width and height at fade-out. Normal-speed feel needs human judgment.
-- **Plan additions** — PLAN step 18, merge conflict resolution (a conflict view with ours/theirs/both per region), added at the human's request at low priority; it doesn't change Next. The private GitHub repo is `icui/pre` (`origin`, SSH).
-- **Verification budget** — Check UI with numbers before pictures, crop captures (`scripts/capture-window.sh out.png x,y,w,h`), and hand a visual problem to the human after three build-and-look rounds. See the native-editor skill. Quit Pre at the end of every agent task.
-- **Decisions to keep** — Sidebar icons are all gray; color means state only (selection, focus, badges, Git status). No animation overshoots: every spring has bounce 0 (human's decision). The unified input box sits in the main area's title bar, with ⌘K to focus it and Esc to return focus. Esc and blank clicks go through `WorkspaceWindowModel.escape()`. Card content is never scaled above 1. Windows are one per main folder, with reference folders in `.pre/references.json`. Bundle ID `dev.ccui.pre`, signing identity "Pre Local Signing", deployment target macOS 26 (gate macOS 27 APIs with `#available`).
-- **Toolchain** — macOS 27.2.1, Command Line Tools only, Swift 6.4.2, macOS SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here; see the native-editor skill. AFM3 findings live in the interface-intelligence skill.
-- **Open questions** — The open questions in DESIGN.md (status bar and toolbar, per-entry first-open location, close confirmation, persistent entry order, Just type confirmation UI, terminal scope, and others). Split proportions are session-only; saving them in `.pre/main-area.json` has no step yet.
+- **Last verified step** — Step 7 (Git actions) is complete: Fetch, Pull and Push with ahead/behind counts, rejected-push sheet, Merging/Rebasing with Abort and Commit Merge, ⋯ › Commit & Push. 207 tests passed.
+- **Next** — Begin PLAN.md step 8 (agent spike, fixtures and event model only; no UI) with the agent-sessions and process-runner skills: run the installed `claude` and `codex` CLIs headless and record their event streams as fixtures (start, follow-up/resume, tool use, edits, permission requests, missing login, cancellation). Then define the common event model from those fixtures in `EditorCore` with tests. It works when `scripts/test.sh` replays each fixture through the model. Record the CLI versions, flags, sign-in method and the settings each provider needs (for steps 9 and 13) in HANDOFF.
+- **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
+- **Verification budget** — Numbers before pictures, cropped captures, and hand a visual problem to the human after three build-and-look rounds (native-editor skill). Quit Pre at the end of every agent task.
+- **Decisions to keep** — Sidebar icons gray; color means state only. Every spring has bounce 0; card content never scales above 1; UI zoom-ins use Core Animation (`CoreAnimationCardOpener`). Left swipe on a persistent entry latches Hide (Remove for a reference). Input box in the main area's title bar (⌘K, Esc returns focus through `WorkspaceWindowModel.escape()`). One window per main folder, references in `.pre/references.json`. Bundle ID `dev.ccui.pre`, identity "Pre Local Signing", target macOS 26 (gate 27 APIs with `#available`).
+- **Toolchain** — macOS 27.2.1, Command Line Tools, Swift 6.4.2, SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here (native-editor skill).
+- **Open questions** — See DESIGN.md Open questions.
 
 **Needs human check (carried forward)**
-- Physical trackpad: left-swipe spring-back and the sidebar toggle settle without a bounce and still feel quick; a swipe after a drop still works (popup opening, fast-swipe zoom and expanding confirmed smooth on `main`).
-- Proxy icon no longer flashes when collapsing the sidebar with a folder open.
-- Disk sync with real agent or Git workflows against open buffers; the disk banner in light mode and in narrow popups.
-- Marked text with an input method in a highlighted editor (candidate window and selection).
-- Git colors in light mode (status letters, darkened cyan hunk headers and yellow commit line) and a sidebar file badge on a selected row (drawn white).
-- Highlight colors on real projects in both appearances, especially the new teal (types, keys, links) and orange (attributes, decorators, `$VARS`, markers).
-- Physical trackpad: left swipe on a persistent row (Changes, the main folder, a reference) latches a gray Hide (Remove) button and feels like the Save/Discard reveal.
-- Changes view: the look of the Fetch/Pull/Push icons with counts at the right of the branch row, and the Merging row with its bordered Abort… button. A real authenticated remote (GitHub over HTTPS with the keychain, and an SSH key with a passphrase).
-- Window dragging by the title bar (synthetic drags can't move windows).
-- Settings window (`⌘,`) in light mode, and confirming Finder double-click launch on `~/Applications/Pre.app` shows no unexpected filesystem prompts.
+- Physical trackpad: swipe spring-back and sidebar toggle settle without bounce; swipe after a drop; Hide latch feels like Save/Discard; normal-speed opening/minimize feel.
+- Proxy icon doesn't flash when collapsing the sidebar; window dragging by the title bar.
+- Disk sync against real agent or Git workflows; disk banner in light mode and narrow popups.
+- Marked text with an input method in a highlighted editor.
+- Light mode: Git colors, highlight colors (teal, orange) on real projects, selected-row file badge, Settings window.
+- Changes: Fetch/Pull/Push icons and the Merging row; a real authenticated remote (HTTPS keychain, SSH key with passphrase).
+- Finder double-click launch shows no unexpected filesystem prompts.
 
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Plan · Core editor before agents · 2026-11-23
+
+**Request** — Finish core editor functions before agents so the agent design sees a complete editor: settings, commands, terminal, build tasks and worktrees. Then: "proceed with the recommendation", and add AFM integration before the remote agents and in find in files.
+
+**Changed** — `PLAN.md`: steps 5–7 moved to `docs/archive/PLAN-completed-steps.md`. The remaining steps were renumbered 8–23 (see Current state › Plan order). Old step 8 is split into the spike (8) and the chat UI (17). Old step 17 is split into deterministic ⌘K and Just type (10) and AFM3 (16). Project-wide search left the non-goals (replace stays out). The Foundation now lists three model uses. `DESIGN.md`: model uses include find-in-files search proposals (a new row in the Intelligence table), worktrees open in their own window, and the terminal embeds SwiftTerm. Step references were updated in `PreFolder.swift`, `WorkspaceWindow.swift`, `UnifiedInputBox.swift` (comments only) and the interface-intelligence skill.
+
+**Verification** — Documentation only; no build or tests run.
+
+**Note** — Decisions from this conversation: SwiftTerm becomes the first bundled dependency (confirm it builds with the Command Line Tools at the start of step 13). Each worktree opens in its own window. Settings are layered JSON files (defaults, then global, then `.pre/settings.json`), and the Settings scene edits the global file. Find-in-files AFM3 only proposes a search for the user to edit and run, and may reorder result files. It never waits on the model or invents results.
 
 ## Step 7 · Fetch, pull and push · 2026-11-23
 

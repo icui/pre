@@ -495,7 +495,7 @@ final class WorkspaceWindowModel: ObservableObject {
         open(.home(pinned: folders.main == nil))
     }
 
-    /// On unless turned off (`-PreKeepDotPreOutOfGit NO` until the Settings switch, step 16).
+    /// On unless turned off (`-PreKeepDotPreOutOfGit NO` until the Settings switch, step 9).
     static var keepsDotPreOutOfGit: Bool {
         // `bool(forKey:)`, not `as? Bool`: a launch argument arrives as the string "NO".
         let defaults = UserDefaults.standard

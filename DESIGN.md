@@ -15,7 +15,7 @@ In agentic work, a developer spends less time typing and more time **directing**
 - What does the code say?
 - What should happen next, and which tool should do it?
 
-Everything the user can look at is a smart entry in one sidebar. A curated algorithm decides what shows up and in what order. An on-device model helps in two places only: interpreting free-form intent in the unified input box's popover sheet (its intent preview), and optionally boosting the sidebar ranking.
+Everything the user can look at is a smart entry in one sidebar. A curated algorithm decides what shows up and in what order. An on-device model helps in three places only: interpreting free-form intent in the unified input box's popover sheet (its intent preview), turning a question into a proposed search in find in files, and optionally boosting the sidebar ranking.
 
 ## Planning, project management and review
 
@@ -120,7 +120,7 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 
 - **Folders**: the window's **main folder**, named after the folder, then one entry per **reference folder**. Click one to open its file explorer.
 - **Changes**: the workspace's Git changes.
-- **Worktrees** (Proposed): the Git worktrees of the main folder's repository, so separate lines of work (a branch, an isolated agent run) can be reached without leaving the window.
+- **Worktrees** (Proposed): the Git worktrees of the main folder's repository, so separate lines of work (a branch, an isolated agent run) are listed in one place. Opening one opens its own window with the worktree as main folder (decided 2026-11-23).
 - **Active chats**: agent conversations in progress.
 - **Terminal sessions**: running terminals.
 - **Running builds**: builds and tasks in progress.
@@ -182,6 +182,7 @@ When adding a new way to view a file, prefer adding a segment to the existing fi
 | Non-persistent entries: which turn up, in what order | Curated algorithm | Optional smart boost (reorder only) | Curated algorithm alone |
 | Unified input box matches | Curated algorithm | None | Same |
 | Input box intent preview | AFM3, then user confirmation | Classifies intent and target | Intent preview section is omitted |
+| Find in files | Plain search, run by the user | Proposes a search from a question (user edits and runs it); may reorder result files | Plain search only |
 | Where an entry opens | Default per entry type, then remembered location | None | Same |
 
 Rules:
@@ -206,7 +207,7 @@ Rules:
 
 Two kinds of AI, kept apart:
 
-- **Interface intelligence**: AFM3 on the device. It powers the unified input box's intent preview and can boost sidebar ranking. It never edits files, runs commands or answers approvals; anything it proposes runs only after the user confirms.
+- **Interface intelligence**: AFM3 on the device. It powers the unified input box's intent preview and find-in-files search proposals, and can boost sidebar ranking. It never edits files, runs commands or answers approvals; anything it proposes runs only after the user confirms.
 - **Coding agents**: installed CLIs (Claude Code, Codex) that do the work.
 
 Agent concepts (**Proposed**):
@@ -260,11 +261,11 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 2. **Opening.** The default first-open location for each entry type, what a click does when the entry is already open (focus it?), and what happens when the remembered location no longer exists.
 3. **Closing live work.** What the confirmation offers for each kind (for an unsaved file: save, discard, cancel; for a running build: stop or keep running in the background?).
 4. **Sidebar order.** Whether a divider separates persistent and non-persistent entries, how many non-persistent entries show, and whether entries can be pinned or reordered by hand.
-5. **Worktrees.** Whether opening one switches this window or opens another, where an agent's isolated result lives and how it comes back (see Guidance from the version 1 review), and what happens to uncommitted edits.
+5. **Worktrees.** A worktree opens in its own window (decided 2026-11-23). Still open: whether an agent's isolated run uses one, how its result comes back (see Guidance from the version 1 review), and what happens to uncommitted edits.
 6. **Unified input popover, intent preview and Just type.** How the popover sheet lays out deterministic matches alongside the intent preview, how confirmation works, and how it picks a target chat. Whether typing in the sidebar goes to the box (replacing the list's type-select) or stays with the list.
 7. **Menu bar.** Which menu holds the persistent entries and how hidden ones are marked.
 8. **Narrow windows.** How splits give way in a half-width or tiled window, and whether remembered locations fall back when space runs out.
-9. **Terminal archive** details; default autonomy and built-in profiles; parallel-agent isolation; terminal scope (PLAN.md step 13).
+9. **Terminal archive** details; default autonomy and built-in profiles; parallel-agent isolation; terminal scope (PLAN.md step 13; SwiftTerm embedding agreed 2026-11-23).
 
 ## Guidance from the version 1 review
 

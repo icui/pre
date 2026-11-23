@@ -4,7 +4,7 @@ import SwiftUI
 /// The single place to search, create and run, centered in the main area's title bar.
 /// While idle it shows the window title centered, as VS Code's command center does, so the
 /// title bar names the window only once; focused, it shows what it accepts. Its popover
-/// sheet comes in step 5.
+/// sheet comes in PLAN step 10.
 struct UnifiedInputBox: View {
     @Binding var text: String
     let title: String
