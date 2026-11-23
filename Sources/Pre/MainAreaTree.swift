@@ -19,6 +19,7 @@ struct MainAreaTree: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @StateObject private var sizes = DividerSizes()
+    private static let minimizeFadeEndFraction = 0.55
 
     /// Avoid `CGRect.null` (`inf, inf`) before `mainAreaFrame` is measured or in tiny windows.
     private var innerArea: CGRect {
@@ -91,6 +92,8 @@ struct MainAreaTree: View {
                              fraction: reduceMotion ? 1 : min(max(animated?.fraction ?? 1, 0), 1),
                              paneFraction: animated?.paneFraction ?? 1,
                              deferNativeEditor: openingWithCA || openingPane)
+                        // Fade the whole minimizing pane before it reaches the sidebar row.
+                        .opacity(floating?.fixedTarget != nil ? PopupHandoff.ramp(fraction, Self.minimizeFadeEndFraction, 1) : 1)
                         .frame(width: frame.width, height: frame.height)
                         .position(x: frame.midX, y: frame.midY)
                 }
@@ -199,7 +202,16 @@ struct MainAreaTree: View {
             }
             return Card(entryID: popup.entry.id, view: nil, frame: target)
         }
-        var frame = interpolate(popup.sourceFrame, target, popup.fraction)
+        let source = popup.sourceFrame
+        var frame = interpolate(source, target, popup.fraction)
+        if popup.fixedTarget != nil {
+            // Keep sliding toward the row, but finish the shrink when the pane becomes invisible.
+            let progress = min(max((1 - popup.fraction) / (1 - Self.minimizeFadeEndFraction), 0), 1)
+            let scale = 1 - 0.5 * progress
+            let size = CGSize(width: target.width * scale, height: target.height * scale)
+            frame = CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2,
+                           width: size.width, height: size.height)
+        }
         if popup.paneFraction > 0, let pane = projectedPaneFrame(in: area) {
             frame = interpolate(target, pane, popup.paneFraction)
         }

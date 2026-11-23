@@ -76,7 +76,7 @@ final class SwipeController: ObservableObject {
             enum Kind: Equatable {
                 case none
                 case spring, paneOpen
-                case release(rate: Double, from: Double, to: Double)
+                case release(rate: Double, from: Double, to: Double, duration: Double = Motion.releaseDuration)
             }
             var id: Int = 0
             var kind: Kind = .none
@@ -585,15 +585,11 @@ final class SwipeController: ObservableObject {
         popup = next
         DispatchQueue.main.async { [weak self] in
             guard let self, self.popup?.id == id, self.popup?.isDismissing == true else { return }
-            let motion = self.nextPopupMotion(.spring)
-            withAnimation(Motion.spring) {
-                self.popup?.fraction = 0
-                self.popup?.motion = motion
+            withAnimation(Motion.spring) { self.popup?.fraction = 0 }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Motion.duration) { [weak self] in
+                guard let self, self.popup?.id == id, self.popup?.isDismissing == true else { return }
+                self.popup = nil
             }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.duration) { [weak self] in
-            guard let self, let popup = self.popup, popup.id == id, popup.isDismissing else { return }
-            self.popup = nil
         }
     }
 
@@ -616,8 +612,9 @@ final class SwipeController: ObservableObject {
         let id = current.id
         popup = current
         popupDismissed(cancelled)
-        let kind: Popup.MotionSpec.Kind = rate == 0 ? .spring : .release(rate: rate, from: current.fraction, to: 0)
-        let animation = rate == 0 ? Motion.spring : Motion.release(rate: rate, from: current.fraction, to: 0)
+        let duration = Motion.duration
+        let kind: Popup.MotionSpec.Kind = rate == 0 ? .spring : .release(rate: rate, from: current.fraction, to: 0, duration: duration)
+        let animation = rate == 0 ? Motion.spring : Motion.release(rate: rate, from: current.fraction, to: 0, duration: duration)
         let motion = nextPopupMotion(kind)
         withAnimation(animation) {
             popup?.fraction = 0
@@ -625,8 +622,7 @@ final class SwipeController: ObservableObject {
         }
         // The animation's completion callback didn't fire reliably here; remove the card
         // after the spring's duration instead, unless it was replaced meanwhile.
-        let delay = rate == 0 ? Motion.duration : Motion.releaseDuration
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
             guard let self, let popup = self.popup, popup.id == id, popup.isDismissing else { return }
             self.popup = nil
         }
@@ -1149,14 +1145,14 @@ enum Motion {
     /// swipe carries straight through instead of slowing down and restarting.
     static var releaseDuration: Double { 0.3 * scale }
     /// Critically damped (no bounce), so it never passes its target.
-    static func release(rate: Double, from: Double, to: Double) -> Animation {
+    static func release(rate: Double, from: Double, to: Double, duration: Double = releaseDuration) -> Animation {
         let distance = to - from
         // SwiftUI's initial velocity is in units of the remaining distance per second.
         // A critically damped spring still passes its target if it starts faster than its
         // natural frequency, 2π / duration, so cap the velocity there.
-        let maxVelocity = 2 * .pi / (releaseDuration / scale)
+        let maxVelocity = 2 * .pi / (duration / scale)
         let velocity = abs(distance) > 0.01 ? min(max(rate / distance, 0), maxVelocity) : 0
-        return .interpolatingSpring(duration: releaseDuration, bounce: 0, initialVelocity: velocity / scale)
+        return .interpolatingSpring(duration: duration, bounce: 0, initialVelocity: velocity / scale)
     }
 
     /// Critically damped (`bounce = 0`) Core Animation spring matching SwiftUI's `Motion` curves.
@@ -1198,8 +1194,7 @@ enum Motion {
             let omega = 2 * .pi / d
             return SpringParameters(duration: d, mass: 1, stiffness: omega * omega,
                                     damping: 2 * omega, initialVelocity: 0)
-        case let .release(rate, from, to):
-            let d = releaseDuration
+        case let .release(rate, from, to, d):
             let omega = 2 * .pi / d
             let distance = to - (overrideFrom ?? from)
             let maxVelocity = 2 * .pi / (d / scale)
