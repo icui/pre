@@ -1,0 +1,74 @@
+import Foundation
+import Testing
+@testable import EditorCore
+
+@Suite struct TerminalSessionsTests {
+    private let folder = URL(filePath: "/Users/someone/My Project", directoryHint: .isDirectory)
+
+    @Test func launchUsesTheLoginShellInTheFolderWithTerminalVariables() {
+        let launch = TerminalLaunch.shell(
+            environment: ["SHELL": "/opt/homebrew/bin/fish", "PATH": "/opt/homebrew/bin:/usr/bin",
+                          "SHLVL": "2", "_": "/usr/bin/env", "TERM": "dumb", "LANG": "fr_FR.UTF-8"],
+            workingDirectory: folder)
+        #expect(launch.executable == "/opt/homebrew/bin/fish")
+        #expect(launch.execName == "-fish")
+        #expect(launch.arguments.isEmpty)
+        #expect(launch.workingDirectory == "/Users/someone/My Project")
+        let env = Dictionary(uniqueKeysWithValues: launch.environment.map { pair -> (String, String) in
+            let parts = pair.split(separator: "=", maxSplits: 1)
+            return (String(parts[0]), parts.count > 1 ? String(parts[1]) : "")
+        })
+        #expect(env["TERM"] == "xterm-256color")
+        #expect(env["COLORTERM"] == "truecolor")
+        #expect(env["TERM_PROGRAM"] == "Pre")
+        #expect(env["PATH"] == "/opt/homebrew/bin:/usr/bin")
+        #expect(env["PWD"] == "/Users/someone/My Project")
+        #expect(env["LANG"] == "fr_FR.UTF-8")
+        #expect(env["SHLVL"] == nil && env["_"] == nil)
+        #expect(launch.environment == launch.environment.sorted())
+    }
+
+    @Test func launchFallsBackToZshAndAUTF8Locale() {
+        let launch = TerminalLaunch.shell(environment: ["SHELL": ""], workingDirectory: folder)
+        #expect(launch.executable == "/bin/zsh")
+        #expect(launch.execName == "-zsh")
+        #expect(launch.environment.contains("LANG=en_US.UTF-8"))
+        #expect(launch.environment.contains("SHELL=/bin/zsh"))
+    }
+
+    @Test func sessionsAreNumberedPersistentEntriesWithTheFolderAsDetail() {
+        var sessions = TerminalSessions()
+        let first = sessions.add(shell: "/bin/zsh", workingDirectory: URL(filePath: NSHomeDirectory() + "/pre"))
+        let second = sessions.add(shell: "/bin/zsh", workingDirectory: folder)
+        #expect(first.title == "zsh" && second.title == "zsh 2")
+        #expect(first.id != second.id && TerminalSessions.isTerminalID(first.id))
+        #expect(!TerminalSessions.isTerminalID("file:/x"))
+        let entry = sessions.entries[0]
+        #expect(entry.kind == .terminal && entry.isPersistent && entry.badge == nil)
+        #expect(entry.detail == "~/pre")
+        // A closed title is reused; IDs never are.
+        sessions.remove(first.id)
+        let third = sessions.add(shell: "zsh", workingDirectory: folder)
+        #expect(third.title == "zsh")
+        #expect(third.id != first.id)
+    }
+
+    @Test func busyTerminalsShowRunningAndConfirmBeforeClosing() {
+        var sessions = TerminalSessions()
+        let session = sessions.add(shell: "/bin/zsh", workingDirectory: folder)
+        #expect(SidebarSwipeActions.for(session.entry, isUnsaved: false, isBusy: false) == nil)
+        let changed = sessions.setState(.busy, for: session.id)
+        let changedAgain = sessions.setState(.busy, for: session.id)
+        #expect(changed && !changedAgain)
+        let busy = sessions.entries[0]
+        #expect(busy.badge == .running)
+        #expect(sessions.busy.map(\.id) == [session.id])
+        #expect(SidebarSwipeActions.for(busy, isUnsaved: false, isBusy: true) == .confirm("Terminate"))
+    }
+
+    @Test func foregroundGroupDecidesBusy() {
+        #expect(TerminalSession.State.from(foregroundGroup: 100, shellPid: 100) == .idle)
+        #expect(TerminalSession.State.from(foregroundGroup: 140, shellPid: 100) == .busy)
+        #expect(TerminalSession.State.from(foregroundGroup: -1, shellPid: 100) == .idle)
+    }
+}

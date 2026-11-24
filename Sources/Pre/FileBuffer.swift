@@ -1341,7 +1341,7 @@ struct TextEditorView: NSViewRepresentable {
 }
 
 /// Keeps its content at its bounds, and takes the content over when it joins a window.
-private final class FillView: NSView, PopupOccludableView {
+final class FillView: NSView, PopupOccludableView {
     let content: NSView
     var isOccludedByPopup: Bool { isOccluded }
     var isOccluded: Bool = false {

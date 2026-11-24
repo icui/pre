@@ -14,12 +14,13 @@ enum SwipeActionMetrics {
     static let leadingGap: Double = 6
     static let hideWidth: Double = 50
     static let removeWidth: Double = 64
+    static let terminateWidth: Double = 76
 
     /// The width of the buttons alone, then with the gap that separates them from the row.
     static func buttonsWidth(_ actions: SidebarSwipeActions) -> Double {
         switch actions {
         case .saveOrDiscard: saveWidth + buttonGap + discardWidth
-        case let .confirm(title): title == "Remove" ? removeWidth : hideWidth
+        case let .confirm(title): title == "Remove" ? removeWidth : title == "Terminate" ? terminateWidth : hideWidth
         }
     }
 

@@ -82,8 +82,10 @@ public enum SidebarSwipeActions: Equatable, Sendable {
     /// One button with this title ("Hide", or "Remove" for a reference folder).
     case confirm(String)
 
-    public static func `for`(_ entry: SmartEntry, isUnsaved: Bool) -> Self? {
+    /// `isBusy`: a terminal running a command. An idle terminal closes without asking.
+    public static func `for`(_ entry: SmartEntry, isUnsaved: Bool, isBusy: Bool = false) -> Self? {
         if isUnsaved { return .saveOrDiscard }
+        if entry.kind == .terminal { return isBusy ? .confirm("Terminate") : nil }
         if entry.kind == .referenceFolder { return .confirm("Remove") }
         if entry.isPersistent { return .confirm("Hide") }
         return nil

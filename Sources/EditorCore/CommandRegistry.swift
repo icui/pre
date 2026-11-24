@@ -8,6 +8,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     case close, undo, redo, toggleComment, indent, outdent, toggleWordWrap
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
     case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch
+    case newTerminal
 
     public var descriptor: (title: String, category: String, shortcut: String?) {
         switch self {
@@ -57,6 +58,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .pull: ("Pull", "Git", nil)
         case .push: ("Push", "Git", nil)
         case .newBranch: ("New Branch…", "Git", nil)
+        case .newTerminal: ("New Terminal", "File", "ctrl+shift+`")
         }
     }
 

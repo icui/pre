@@ -47,6 +47,8 @@ struct MainArea: View {
             GitContent(entry: entry, model: model).id(entry.id)
         } else if let entry, entry.kind == .settings {
             SettingsView(window: model, store: .shared)
+        } else if let entry, entry.kind == .terminal, let controller = model.terminalControllers[entry.id] {
+            TerminalHostView(controller: controller)
         } else if let entry, entry.kind == .find {
             FindInFilesView(window: model, state: model.findViewState, deferAutoFocus: deferNativeEditor)
         } else if let entry {

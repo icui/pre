@@ -44,6 +44,10 @@ final class WorkspaceWindowModel: ObservableObject {
     var gitRefresh: Task<Void, Never>?
 
     @Published var fileModes: [SmartEntry.ID: FileViewMode] = [:]
+    /// Running terminals, listed as persistent terminal-session entries (PLAN step 13).
+    @Published var terminals = TerminalSessions()
+    /// Each terminal's view and PTY, kept for the session's lifetime.
+    var terminalControllers: [SmartEntry.ID: TerminalController] = [:]
 
     func change(for entry: SmartEntry) -> GitChange? {
         guard fixture == nil, entry.kind == .file, let url = entry.url, let mainFolder,
@@ -494,6 +498,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let found = fixture?.entries.first(where: { $0.id == id }) { return found }
         if let found = (folders.entries + recentFiles.entries).first(where: { $0.id == id }) { return found }
         if let entry = gitEntry(id) { return entry }
+        if let session = terminals.session(id) { return session.entry }
         if id == SmartEntry.homeID { return .home(pinned: folders.main == nil) }
         if id == SmartEntry.settingsID { return .settings(pinned: false) }
         if id == SmartEntry.findID { return .find(pinned: false) }
@@ -1254,9 +1259,10 @@ enum SidebarSource {
     static let workspace = "workspace"
 
     static func entries(for name: String, folders: WindowFolders, recentFiles: [SmartEntry] = [],
-                        unsaved: Set<SmartEntry.ID> = [], git: GitWorkspace? = nil) -> [SmartEntry] {
+                        unsaved: Set<SmartEntry.ID> = [], git: GitWorkspace? = nil,
+                        terminals: [SmartEntry] = []) -> [SmartEntry] {
         if let fixture = SidebarFixture(rawValue: name) { return fixture.entries }
-        return folders.entries + (git.map { [$0.changes] } ?? []) + recentFiles.map { entry in
+        return folders.entries + (git.map { [$0.changes] } ?? []) + terminals + recentFiles.map { entry in
             var entry = entry
             if unsaved.contains(entry.id) { entry.badge = .unsaved }
             return entry
@@ -1407,6 +1413,7 @@ struct WorkspaceWindow: View {
             WorkspaceRegistry.shared.window(model, holds: model.mainFolder)
             refreshEntries()
         }
+        .onChange(of: model.terminals) { refreshEntries() }
     }
 
     var body: some View {
@@ -1447,6 +1454,7 @@ struct WorkspaceWindow: View {
         .onDisappear {
             model.gitRefresh?.cancel()
             model.findViewState.cancelSearch()
+            model.closeAllTerminals()
             WorkspaceRegistry.shared.windowClosed(model)
         }
     }
@@ -1466,7 +1474,8 @@ struct WorkspaceWindow: View {
         // built-in persistent entries reachable from the Go menu.
         let raw = SidebarSource.entries(for: sourceName, folders: model.folders,
                                         recentFiles: model.recentFiles.entries,
-                                        unsaved: model.unsavedEntries, git: model.git)
+                                        unsaved: model.unsavedEntries, git: model.git,
+                                        terminals: model.terminals.entries)
         let applied = model.sidebarPins.apply(to: raw)
         let currentlyPersistent = applied.filter(\.isPersistent)
         let currentlyPersistentIDs = Set(currentlyPersistent.map(\.id))

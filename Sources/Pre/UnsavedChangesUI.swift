@@ -79,12 +79,25 @@ extension WorkspaceWindowModel {
     /// has saved or discarded (a cancel never calls it).
     func confirmWindowClose(proceed: @escaping () -> Void) -> Bool {
         let unsaved = unsavedBuffers
-        guard !unsaved.isEmpty else { return true }
+        let busy = busyTerminals.map(\.id)
+        guard !unsaved.isEmpty || !busy.isEmpty else { return true }
+        // Then running terminal commands, once the files are dealt with.
+        let confirmTerminals = { [weak self] in
+            guard let self else { return }
+            // The unsaved-changes sheet is still attached while its handler runs.
+            DispatchQueue.main.async {
+                self.confirmTerminate(busy, scope: .window, terminate: proceed)
+            }
+        }
+        guard !unsaved.isEmpty else {
+            confirmTerminate(busy, scope: .window, terminate: proceed)
+            return false
+        }
         ask(about: unsaved, scope: .window) { [weak self] decision in
             guard let self else { return }
             switch decision {
-            case .save: if self.save(unsaved) { proceed() }
-            case .discard: proceed()
+            case .save: if self.save(unsaved) { busy.isEmpty ? proceed() : confirmTerminals() }
+            case .discard: busy.isEmpty ? proceed() : confirmTerminals()
             case .cancel: break
             }
         }
@@ -183,6 +196,7 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated {
             AppEnvironmentStore.shared.cancelPendingProbes()
+            for window in WorkspaceRegistry.shared.windows { window.closeAllTerminals() }
             for run in WorkspaceRegistry.shared.allActiveRuns {
                 run.cancel()
             }
@@ -206,6 +220,13 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
                     return .terminateCancel
                 }
             }
+
+            let busy = windows.flatMap(\.busyTerminals).map(\.title)
+            if !busy.isEmpty,
+               WorkspaceWindowModel.terminateAlert(for: busy, scope: .app).runModal() != .alertFirstButtonReturn {
+                return .terminateCancel
+            }
+            for window in windows { window.closeAllTerminals() }
 
             AppEnvironmentStore.shared.cancelPendingProbes()
             let activeRuns = WorkspaceRegistry.shared.allActiveRuns

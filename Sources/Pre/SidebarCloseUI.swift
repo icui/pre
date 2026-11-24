@@ -8,20 +8,33 @@ extension WorkspaceWindowModel {
     /// The sidebar's rows for `source` (a `SidebarSource` name), after pin overrides and sidebar closes.
     func sidebarList(source: String) -> SidebarList {
         let raw = SidebarSource.entries(for: source, folders: folders,
-                                        recentFiles: gitFiles, unsaved: unsavedEntries, git: git)
+                                        recentFiles: gitFiles, unsaved: unsavedEntries, git: git,
+                                        terminals: terminals.entries)
         return SidebarList(entries: sidebarPins.apply(to: raw), close: sidebarClose)
     }
 
     /// What a left swipe on `entryID` reveals instead of closing it straight away.
     func swipeActions(_ entryID: SmartEntry.ID) -> SidebarSwipeActions? {
         guard let entry = entry(id: entryID) else { return nil }
-        return SidebarSwipeActions.for(entry, isUnsaved: unsavedEntries.contains(entryID))
+        return SidebarSwipeActions.for(entry, isUnsaved: unsavedEntries.contains(entryID),
+                                       isBusy: terminals.session(entryID)?.state == .busy)
     }
 
     /// Closes `entry`, asking first about an unsaved file (used by context-menu Close and
     /// clean left swipes). True when it closed straight away; false when it asked or can't close.
     @discardableResult
     func closeFromSidebar(_ entry: SmartEntry, bySwipe: Bool) -> Bool {
+        if entry.kind == .terminal {
+            // A swipe has already confirmed (or the terminal is idle); the context menu asks.
+            if !bySwipe, terminals.session(entry.id)?.state == .busy {
+                confirmTerminate([entry.id], scope: .view) { [weak self] in
+                    withAnimation(Motion.layout) { self?.closeTerminal(entry.id) }
+                }
+                return false
+            }
+            if bySwipe { closeTerminal(entry.id) } else { withAnimation(Motion.layout) { closeTerminal(entry.id) } }
+            return true
+        }
         if entry.kind == .file, unsavedEntries.contains(entry.id), let url = entry.url,
            let buffer = unsavedBuffers.first(where: { $0.url == FileNode.canonical(url) }) {
             ask(about: [buffer], scope: .view) { [weak self] decision in

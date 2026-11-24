@@ -613,7 +613,8 @@ struct SidebarEntryRow: View {
                 Divider()
                 // The left swipe's equivalent: a reference leaves the window, any other
                 // persistent entry is hidden, and the rest are closed. ⌘Z undoes it.
-                Button(entry.kind == .referenceFolder ? "Remove Reference" : entry.isPersistent ? "Hide" : "Close") {
+                Button(entry.kind == .referenceFolder ? "Remove Reference"
+                       : entry.kind == .terminal ? "Close Terminal" : entry.isPersistent ? "Hide" : "Close") {
                     window.closeFromSidebar(entry, bySwipe: false)
                 }
             }
