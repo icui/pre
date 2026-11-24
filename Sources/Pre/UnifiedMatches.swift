@@ -105,7 +105,28 @@ extension WorkspaceWindowModel {
                 ranked.append((score + bonus, match))
             }
         }
-        for command in menus { add(command) }
+        var commandItems = menus
+        let findID = CommandInvocation(EditorCommand.find.rawValue)
+        let findInFilesID = CommandInvocation(EditorCommand.findInFiles.rawValue)
+        if activeEditorBuffer != nil, !commandItems.contains(where: { $0.id == findID }) {
+            commandItems.append(UnifiedMatch(id: findID,
+                                             title: EditorCommand.find.descriptor.title,
+                                             category: "Edit › Find") { [weak self] in
+                guard let self, let buffer = self.activeEditorBuffer else { NSSound.beep(); return }
+                buffer.presentFindBar(showReplace: false)
+            })
+        }
+        if mainFolder != nil, !commandItems.contains(where: { $0.id == findInFilesID }) {
+            commandItems.append(UnifiedMatch(id: findInFilesID,
+                                             title: EditorCommand.findInFiles.descriptor.title,
+                                             category: "Edit › Find") { [weak self] in
+                self?.showFindInFiles()
+            })
+        }
+        for command in commandItems {
+            let bonus = !query.isEmpty && (command.id == findID || command.id == findInFilesID) ? 6 : 0
+            add(command, bonus: bonus)
+        }
         if !query.isEmpty, let repo = git {
             for group in GitWorkspace.groups {
                 for change in repo.changes(in: group) {
@@ -149,7 +170,42 @@ extension WorkspaceWindowModel {
             if $0.1.title != $1.1.title { return $0.1.title < $1.1.title }
             return $0.1.category < $1.1.category
         }
-        var result = ranked.map(\.1)
+
+        let activeBuffer = activeEditorBuffer
+        let findActions = CommandRegistry.findActions(
+            for: query,
+            commandsOnly: commandsOnly,
+            canFindInPage: activeBuffer != nil,
+            canFindInFiles: mainFolder != nil
+        )
+        func makeFindMatch(_ action: UnifiedFindAction) -> UnifiedMatch? {
+            switch action.command {
+            case .find:
+                guard let buffer = activeBuffer else { return nil }
+                return UnifiedMatch(id: action.invocation,
+                                    title: action.title,
+                                    category: "\(buffer.url.lastPathComponent) · Find in Page") { [weak self] in
+                    guard let self, let target = self.activeEditorBuffer else { NSSound.beep(); return }
+                    target.presentFindBar(showReplace: false, query: action.query)
+                }
+            case .findInFiles:
+                guard let root = mainFolder else { return nil }
+                let scope = folders.references.isEmpty
+                    ? root.lastPathComponent
+                    : "\(root.lastPathComponent) +\(folders.references.count)"
+                return UnifiedMatch(id: action.invocation,
+                                    title: action.title,
+                                    category: "\(scope) · Find in Files") { [weak self] in
+                    self?.showFindInFiles(query: action.query)
+                }
+            default:
+                return nil
+            }
+        }
+
+        var result = findActions.filter(\.isExplicit).compactMap(makeFindMatch)
+        result += ranked.map(\.1)
+        result += findActions.filter { !$0.isExplicit }.compactMap(makeFindMatch)
         if !commandsOnly, let root = mainFolder, let url = CommandRegistry.newFile(query, under: root) {
             result.append(UnifiedMatch(id: CommandInvocation("file.create", ["relativePath": query]), title: "Create " + query, category: "File") {
                 guard CommandRegistry.newFile(query, under: root) == url else { NSSound.beep(); return }

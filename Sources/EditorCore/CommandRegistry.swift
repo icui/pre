@@ -30,7 +30,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .home: ("Home", "Go", "cmd+shift+h")
         case .unifiedInput: ("Search, Create, Run…", "Go", "cmd+k")
         case .goToLine: ("Go to Line…", "Go", "cmd+l")
-        case .find: ("Find…", "Edit", "cmd+f")
+        case .find: ("Find in Page…", "Edit", "cmd+f")
         case .findAndReplace: ("Find and Replace…", "Edit", "cmd+opt+f")
         case .findInFiles: ("Find in Files…", "Edit", "cmd+shift+f")
         case .findNext: ("Find Next", "Edit", "cmd+g")
@@ -66,9 +66,35 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .newFile, .newFolder: ["folderPath", "name"]
         case .renameFile: ["path", "newName"]
         case .duplicateFile, .moveToTrash, .revealInFinder: ["path"]
-        case .findInFiles: ["query"]
+        case .find, .findInFiles: ["query"]
         default: []
         }
+    }
+}
+
+/// Parameterized Find in Page / Find in Files action derived from unified-input text.
+public struct UnifiedFindAction: Equatable, Sendable {
+    public let command: EditorCommand
+    public let query: String
+    public let title: String
+    public let isExplicit: Bool
+
+    public init(command: EditorCommand, query: String, isExplicit: Bool) {
+        self.command = command
+        self.query = query
+        self.isExplicit = isExplicit
+        switch command {
+        case .find:
+            self.title = "Find “\(query)” in Page"
+        case .findInFiles:
+            self.title = "Find “\(query)” in Files"
+        default:
+            self.title = "\(command.descriptor.title) \(query)"
+        }
+    }
+
+    public var invocation: CommandInvocation {
+        CommandInvocation(command.rawValue, ["query": query])
     }
 }
 
@@ -131,6 +157,47 @@ public struct CommandRegistry: Sendable {
               FileManager.default.fileExists(atPath: parent.path, isDirectory: &directory), directory.boolValue,
               !FileManager.default.fileExists(atPath: url.path) else { return nil }
         return url
+    }
+
+    /// Builds deterministic Find in Page / Find in Files actions for unified-input text.
+    /// Explicit prefixes (`"find in page <term>"`, `"find in files <term>"`, with or without `/`)
+    /// produce a top-ranked action for `<term>`. Non-command text also offers fallback search
+    /// actions when an active editor or open workspace folder is available.
+    public static func findActions(
+        for query: String,
+        commandsOnly: Bool,
+        canFindInPage: Bool,
+        canFindInFiles: Bool
+    ) -> [UnifiedFindAction] {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return [] }
+        let lower = trimmed.lowercased()
+        var actions: [UnifiedFindAction] = []
+
+        let prefixes: [(prefix: String, command: EditorCommand, available: Bool)] = [
+            ("find in page ", .find, canFindInPage),
+            ("find in files ", .findInFiles, canFindInFiles),
+        ]
+        for item in prefixes {
+            if lower.hasPrefix(item.prefix) {
+                let term = String(trimmed.dropFirst(item.prefix.count))
+                    .trimmingCharacters(in: .whitespaces)
+                if !term.isEmpty, item.available {
+                    actions.append(UnifiedFindAction(command: item.command, query: term, isExplicit: true))
+                }
+                break
+            }
+        }
+
+        if !commandsOnly {
+            if canFindInPage, !actions.contains(where: { $0.command == .find }) {
+                actions.append(UnifiedFindAction(command: .find, query: trimmed, isExplicit: false))
+            }
+            if canFindInFiles, !actions.contains(where: { $0.command == .findInFiles }) {
+                actions.append(UnifiedFindAction(command: .findInFiles, query: trimmed, isExplicit: false))
+            }
+        }
+        return actions
     }
 
     /// Ordered subsequence match. Reward exact names, consecutive letters and path boundaries.

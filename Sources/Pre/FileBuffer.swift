@@ -492,18 +492,22 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
 
     // MARK: - In-Page Find & Replace
 
-    /// Opens or refocuses the modern in-page Find & Replace bar (`⌘F` / `⌥⌘F`).
-    func presentFindBar(showReplace: Bool = false) {
+    /// Opens or refocuses the modern in-page Find & Replace bar (`⌘F` / `⌥⌘F`), optionally
+    /// seeding a query directly (for example from the unified input bar).
+    func presentFindBar(showReplace: Bool = false, query: String? = nil) {
         guard failure == nil else { return }
         _ = editorView
         let wasPresented = findState.isPresented
         let wasFindFocused = findState.isFindFieldFocused(textView?.window?.firstResponder)
 
-        if !wasPresented {
+        if !wasPresented || query != nil {
             findState.searchAnchor = textView?.selectedRange().location ?? 0
         }
 
-        if let selected = selectedSingleLineText, (!wasPresented || !wasFindFocused) {
+        if let query {
+            findState.queryText = query
+            Self.writeFindPasteboard(query)
+        } else if let selected = selectedSingleLineText, (!wasPresented || !wasFindFocused) {
             findState.queryText = selected
             Self.writeFindPasteboard(selected)
         } else if !wasPresented, let shared = Self.readFindPasteboard(), !shared.isEmpty {
@@ -515,9 +519,9 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
             findState.showReplace = true
         }
 
-        updateFindMatches(jumpToNearest: !wasPresented)
+        updateFindMatches(jumpToNearest: !wasPresented || query != nil)
 
-        if showReplace && wasPresented && wasFindFocused && !findState.queryText.isEmpty {
+        if showReplace && wasPresented && wasFindFocused && !findState.queryText.isEmpty && query == nil {
             findState.replaceFocusRequest += 1
         } else {
             findState.findFocusRequest += 1

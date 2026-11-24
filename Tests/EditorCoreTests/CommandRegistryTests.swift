@@ -66,4 +66,50 @@ struct CommandRegistryTests {
         #expect(custom.shortcuts[.moveToTrash] == "cmd+delete")
         #expect(custom.problems.isEmpty)
     }
+
+    @Test func findCommandsAndUnifiedFindActions() throws {
+        #expect(EditorCommand.find.descriptor.title == "Find in Page…")
+        #expect(EditorCommand.find.arguments == ["query"])
+        #expect(EditorCommand.findInFiles.descriptor.title == "Find in Files…")
+        #expect(EditorCommand.findInFiles.arguments == ["query"])
+        #expect(CommandRegistry.score("find in page", in: EditorCommand.find.descriptor.title) != nil)
+        #expect(CommandRegistry.score("find in files", in: EditorCommand.findInFiles.descriptor.title) != nil)
+
+        // Empty query produces no parameterized actions.
+        #expect(CommandRegistry.findActions(for: "   ", commandsOnly: false, canFindInPage: true, canFindInFiles: true).isEmpty)
+
+        // Free-form text offers both fallback Find actions when both are available.
+        let general = CommandRegistry.findActions(for: "presentFindBar", commandsOnly: false, canFindInPage: true, canFindInFiles: true)
+        #expect(general == [
+            UnifiedFindAction(command: .find, query: "presentFindBar", isExplicit: false),
+            UnifiedFindAction(command: .findInFiles, query: "presentFindBar", isExplicit: false),
+        ])
+        #expect(general[0].title == "Find “presentFindBar” in Page")
+        #expect(general[0].invocation == CommandInvocation("find", ["query": "presentFindBar"]))
+        #expect(general[1].title == "Find “presentFindBar” in Files")
+        #expect(general[1].invocation == CommandInvocation("findInFiles", ["query": "presentFindBar"]))
+
+        // Availability gating: no active editor leaves only Find in Files; Home leaves none.
+        let filesOnly = CommandRegistry.findActions(for: "TODO", commandsOnly: false, canFindInPage: false, canFindInFiles: true)
+        #expect(filesOnly == [UnifiedFindAction(command: .findInFiles, query: "TODO", isExplicit: false)])
+        #expect(CommandRegistry.findActions(for: "TODO", commandsOnly: false, canFindInPage: false, canFindInFiles: false).isEmpty)
+
+        // Commands-only mode (`/`) suppresses general fallback actions unless explicitly prefixed.
+        #expect(CommandRegistry.findActions(for: "TODO", commandsOnly: true, canFindInPage: true, canFindInFiles: true).isEmpty)
+        let explicitPage = CommandRegistry.findActions(for: "Find in Page   foo ", commandsOnly: true, canFindInPage: true, canFindInFiles: true)
+        #expect(explicitPage == [UnifiedFindAction(command: .find, query: "foo", isExplicit: true)])
+        let explicitFiles = CommandRegistry.findActions(for: "find in files bar baz", commandsOnly: true, canFindInPage: true, canFindInFiles: true)
+        #expect(explicitFiles == [UnifiedFindAction(command: .findInFiles, query: "bar baz", isExplicit: true)])
+
+        // Non-command explicit prefix keeps the other scope as a fallback without duplicating the explicit scope.
+        let mixed = CommandRegistry.findActions(for: "find in page foo", commandsOnly: false, canFindInPage: true, canFindInFiles: true)
+        #expect(mixed == [
+            UnifiedFindAction(command: .find, query: "foo", isExplicit: true),
+            UnifiedFindAction(command: .findInFiles, query: "find in page foo", isExplicit: false),
+        ])
+
+        // Explicit prefix without a search term or when unavailable produces no explicit action.
+        #expect(CommandRegistry.findActions(for: "find in page", commandsOnly: true, canFindInPage: true, canFindInFiles: true).isEmpty)
+        #expect(CommandRegistry.findActions(for: "find in page foo", commandsOnly: true, canFindInPage: false, canFindInFiles: true).isEmpty)
+    }
 }
