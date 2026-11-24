@@ -149,10 +149,6 @@ struct MainAreaTree: View {
                 .onDisappear { controller.finishPaneOpening(id: opening.id) }
                 .zIndex(1)
             }
-            if let popup, !reduceMotion, popup.hasRowSource, popup.fraction < 1 {
-                PopupRowLabel(popup: popup, frame: popupCard(popup, area: area).frame, target: controller.targetFrame(for: popup))
-                    .zIndex(3)
-            }
             ForEach(geometry.dividers) { divider in
                 Color.clear
                     .frame(width: divider.frame.width, height: divider.frame.height)

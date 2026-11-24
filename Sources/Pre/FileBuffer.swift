@@ -13,10 +13,11 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     private var hasBuiltScrollView = false
     /// Created once and reused by every `TextEditorView` for this buffer, so scroll position,
     /// selection, undo history and the find bar persist.
-    private(set) lazy var scrollView: NSScrollView = {
+    private(set) lazy var editorView: EditorContainer = {
         hasBuiltScrollView = true
-        return makeScrollView()
+        return makeEditorView()
     }()
+    private var scrollView: NSScrollView { editorView.scrollView }
     /// Per buffer, not the window's: ⌘Z never reaches into another file, and Don't Save can
     /// clear this file's history alone.
     let undoManager = UndoManager()
@@ -49,6 +50,9 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     private(set) var syntaxPalette: [SyntaxKind: NSColor] = SyntaxColors.defaultPalette
     /// Per-window, per-language resolved editor settings.
     @Published private(set) var editorSettings = EditorSettings()
+    /// Line starts for the gutter, kept current on every edit.
+    private(set) var lineIndex = LineIndex()
+    private var gutter: LineNumberGutter? { hasBuiltScrollView ? editorView.gutter : nil }
 
     init(url: URL) {
         self.url = url
@@ -64,6 +68,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         } catch {
             failure = error.localizedDescription
         }
+        lineIndex = LineIndex(storage.mutableString)
         storage.delegate = self
     }
 
@@ -72,6 +77,9 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         guard editedMask.contains(.editedCharacters) else { return }
         MainActor.assumeIsolated {
             (storage.layoutManagers.first as? SyntaxLayoutManager)?.edited(at: editedRange.location)
+            lineIndex.apply(editedRange: editedRange, changeInLength: delta, in: storage.mutableString)
+            gutter?.updateThickness()
+            gutter?.needsDisplay = true
             updateDirty()
         }
     }
@@ -236,6 +244,9 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         textView.defaultParagraphStyle = paragraph
         textView.typingAttributes = attrs
         applyWordWrap(newSettings.wordWrap, textView: textView, scrollView: scrollView)
+        editorView.showsGutter = newSettings.lineNumbers
+        gutter?.updateThickness()
+        gutter?.needsDisplay = true
         textView.needsDisplay = true
 
         if UserDefaults.standard.bool(forKey: "PreSettingsDebug") {
@@ -249,6 +260,11 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
                   Double(font.pointSize),
                   newSettings.lineNumbers ? "true" : "false")
         }
+    }
+
+    /// Redraws the gutter so the current line's number follows the insertion point.
+    nonisolated func textViewDidChangeSelection(_ notification: Notification) {
+        MainActor.assumeIsolated { gutter?.needsDisplay = true }
     }
 
     nonisolated func undoManager(for view: NSTextView) -> UndoManager? {
@@ -323,7 +339,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         textView.layoutManager?.ensureLayout(for: container)
     }
 
-    private func makeScrollView() -> NSScrollView {
+    private func makeEditorView() -> EditorContainer {
         // TextKit 1 on purpose: predictable performance on large files and plain attribute
         // handling for syntax highlighting later. `NSTextView(frame:)` would pick TextKit 2.
         let layoutManager = SyntaxLayoutManager()
@@ -379,7 +395,10 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         scroll.hasHorizontalScroller = true
         scroll.documentView = textView
         applyWordWrap(editorSettings.wordWrap, textView: textView, scrollView: scroll)
-        return scroll
+        let gutter = LineNumberGutter(scrollView: scroll, textView: textView) { [unowned self] in self.lineIndex }
+        let editor = EditorContainer(scrollView: scroll, gutter: gutter)
+        editor.showsGutter = editorSettings.lineNumbers
+        return editor
     }
 }
 
@@ -559,7 +578,7 @@ struct TextEditorView: NSViewRepresentable {
     let buffer: FileBuffer
 
     func makeNSView(context: Context) -> NSView {
-        FillView(content: buffer.scrollView)
+        FillView(content: buffer.editorView)
     }
 
     func updateNSView(_ container: NSView, context: Context) {}
