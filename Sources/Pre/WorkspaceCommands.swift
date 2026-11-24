@@ -211,35 +211,78 @@ struct GoCommands: Commands {
     }
 }
 
-/// Edit › Find. SwiftUI's default Edit menu has no Find items, so ⌘F did nothing. These send
-/// the standard text-finder action down the responder chain to the focused text view
-/// (`usesFindBar`), and are disabled when none handles it.
+/// Edit › Find. Routes in-page Find & Replace commands to the active `FileBuffer`'s modern
+/// `EditorFindBar`, falling back to `NSTextFinder` if another responder handles it.
 struct FindCommands: Commands {
     @FocusedObject private var window: WorkspaceWindowModel?
     var body: some Commands {
         CommandGroup(after: .textEditing) {
             Menu("Find") {
-                finder(.find, .showFindInterface)
+                Button(EditorCommand.find.descriptor.title) {
+                    if let buffer = window?.activeEditorBuffer {
+                        buffer.presentFindBar(showReplace: false)
+                    } else {
+                        sendTextFinder(.showFindInterface)
+                    }
+                }
+                .commandShortcut(.find, window?.commands ?? CommandRegistry())
+                .disabled(window?.activeEditorBuffer == nil)
+
+                Button(EditorCommand.findAndReplace.descriptor.title) {
+                    if let buffer = window?.activeEditorBuffer {
+                        buffer.presentFindBar(showReplace: true)
+                    } else {
+                        sendTextFinder(.showReplaceInterface)
+                    }
+                }
+                .commandShortcut(.findAndReplace, window?.commands ?? CommandRegistry())
+                .disabled(window?.activeEditorBuffer == nil)
+
                 Button(EditorCommand.findInFiles.descriptor.title) {
                     window?.showFindInFiles()
                 }
                 .commandShortcut(.findInFiles, window?.commands ?? CommandRegistry())
                 .disabled(window?.mainFolder == nil)
+
                 Divider()
-                finder(.findNext, .nextMatch)
-                finder(.findPrevious, .previousMatch)
-                finder(.findSelection, .setSearchString)
+
+                Button(EditorCommand.findNext.descriptor.title) {
+                    if let buffer = window?.activeEditorBuffer {
+                        buffer.findNext()
+                    } else {
+                        sendTextFinder(.nextMatch)
+                    }
+                }
+                .commandShortcut(.findNext, window?.commands ?? CommandRegistry())
+                .disabled(window?.activeEditorBuffer == nil)
+
+                Button(EditorCommand.findPrevious.descriptor.title) {
+                    if let buffer = window?.activeEditorBuffer {
+                        buffer.findPrevious()
+                    } else {
+                        sendTextFinder(.previousMatch)
+                    }
+                }
+                .commandShortcut(.findPrevious, window?.commands ?? CommandRegistry())
+                .disabled(window?.activeEditorBuffer == nil)
+
+                Button(EditorCommand.findSelection.descriptor.title) {
+                    if let buffer = window?.activeEditorBuffer {
+                        buffer.useSelectionForFind()
+                    } else {
+                        sendTextFinder(.setSearchString)
+                    }
+                }
+                .commandShortcut(.findSelection, window?.commands ?? CommandRegistry())
+                .disabled(window?.activeEditorBuffer == nil)
             }
         }
     }
 
-    private func finder(_ command: EditorCommand, _ action: NSTextFinder.Action) -> some View {
-        Button(command.descriptor.title) {
-            let item = NSMenuItem()
-            item.tag = action.rawValue
-            NSApp.sendAction(#selector(NSResponder.performTextFinderAction(_:)), to: nil, from: item)
-        }
-        .commandShortcut(command, window?.commands ?? CommandRegistry())
+    private func sendTextFinder(_ action: NSTextFinder.Action) {
+        let item = NSMenuItem()
+        item.tag = action.rawValue
+        NSApp.sendAction(#selector(NSResponder.performTextFinderAction(_:)), to: nil, from: item)
     }
 }
 

@@ -60,6 +60,11 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     private(set) var lineIndex = LineIndex()
     private var gutter: LineNumberGutter? { hasBuiltScrollView ? editorView.gutter : nil }
     private var bracketHighlightRanges: [NSRange] = []
+    /// Per-buffer in-page Find & Replace state (`⌘F` / `⌥⌘F`), owned here so queries and
+    /// match highlights persist when switching views or popping out.
+    let findState = EditorFindState()
+    private var isUpdatingFindSelection = false
+    private var deferredFindRefreshTask: Task<Void, Never>?
     /// Deferred Go to Line / history / Find jump waiting for this buffer's text view to join a window.
     private struct PendingJump {
         let line: Int
@@ -117,6 +122,9 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
             gutter?.updateThickness()
             gutter?.needsDisplay = true
             updateDirty()
+            if findState.isPresented && !findState.queryText.isEmpty {
+                refreshFindMatchesAfterEdit()
+            }
         }
     }
 
@@ -473,6 +481,295 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         return true
     }
 
+    // MARK: - In-Page Find & Replace
+
+    /// Opens or refocuses the modern in-page Find & Replace bar (`⌘F` / `⌥⌘F`).
+    func presentFindBar(showReplace: Bool = false) {
+        guard failure == nil else { return }
+        _ = editorView
+        let wasPresented = findState.isPresented
+        let wasFindFocused = findState.isFindFieldFocused(textView?.window?.firstResponder)
+
+        if !wasPresented {
+            findState.searchAnchor = textView?.selectedRange().location ?? 0
+        }
+
+        if let selected = selectedSingleLineText, (!wasPresented || !wasFindFocused) {
+            findState.queryText = selected
+            Self.writeFindPasteboard(selected)
+        } else if !wasPresented, let shared = Self.readFindPasteboard(), !shared.isEmpty {
+            findState.queryText = shared
+        }
+
+        findState.isPresented = true
+        if showReplace {
+            findState.showReplace = true
+        }
+
+        updateFindMatches(jumpToNearest: !wasPresented)
+
+        if showReplace && wasPresented && wasFindFocused && !findState.queryText.isEmpty {
+            findState.replaceFocusRequest += 1
+        } else {
+            findState.findFocusRequest += 1
+        }
+    }
+
+    /// Closes the in-page Find & Replace bar, clearing match highlights and optionally
+    /// returning keyboard focus to the editor text view.
+    func closeFindBar(restoreEditorFocus: Bool = true) {
+        deferredFindRefreshTask?.cancel()
+        deferredFindRefreshTask = nil
+        guard findState.isPresented else { return }
+        findState.isPresented = false
+        syncFindHighlightsToLayoutManager()
+        if restoreEditorFocus, let textView, let window = textView.window {
+            window.makeFirstResponder(textView)
+        }
+    }
+
+    /// Called when the user edits the Find query text.
+    func findQueryChanged() {
+        Self.writeFindPasteboard(findState.queryText)
+        updateFindMatches(jumpToNearest: true)
+    }
+
+    /// Recomputes in-page matches for `findState.queryText` and updates editor highlights.
+    func updateFindMatches(jumpToNearest: Bool) {
+        deferredFindRefreshTask?.cancel()
+        deferredFindRefreshTask = nil
+        guard failure == nil else { return }
+
+        let pattern = findState.queryText
+        guard !pattern.isEmpty else {
+            findState.updateResults(matches: [], wasTruncated: false, activeIndex: nil, error: nil)
+            syncFindHighlightsToLayoutManager()
+            return
+        }
+
+        do {
+            let result = try DocumentSearch.findMatches(
+                pattern: pattern,
+                in: storage.mutableString,
+                options: findState.options
+            )
+            let selection = textView?.selectedRange() ?? NSRange(location: 0, length: 0)
+            let activeIndex: Int?
+            if jumpToNearest {
+                activeIndex = DocumentSearch.nearestMatchIndex(in: result.ranges, from: findState.searchAnchor)
+            } else {
+                activeIndex = DocumentSearch.exactMatchIndex(in: result.ranges, selection: selection)
+                    ?? DocumentSearch.nearestMatchIndex(in: result.ranges, from: selection.location)
+            }
+            findState.updateResults(
+                matches: result.ranges,
+                wasTruncated: result.wasTruncated,
+                activeIndex: activeIndex,
+                error: nil
+            )
+            if jumpToNearest, let activeIndex, result.ranges.indices.contains(activeIndex) {
+                selectAndScrollToMatch(result.ranges[activeIndex], showIndicator: false)
+            } else {
+                syncFindHighlightsToLayoutManager()
+            }
+        } catch let error as SearchError {
+            findState.updateResults(matches: [], wasTruncated: false, activeIndex: nil, error: error.message)
+            syncFindHighlightsToLayoutManager()
+        } catch {
+            findState.updateResults(matches: [], wasTruncated: false, activeIndex: nil, error: error.localizedDescription)
+            syncFindHighlightsToLayoutManager()
+        }
+    }
+
+    /// Steps to the next match (`⌘G` / Return in Find field), wrapping around the end of the file.
+    func findNext() {
+        stepFind(forward: true)
+    }
+
+    /// Steps to the previous match (`⇧⌘G` / Shift-Return in Find field), wrapping around the top.
+    func findPrevious() {
+        stepFind(forward: false)
+    }
+
+    /// `Edit › Find › Use Selection for Find` (`⌘E`).
+    func useSelectionForFind() {
+        guard failure == nil, let textView else { NSSound.beep(); return }
+        let range = textView.selectedRange()
+        guard range.length > 0, NSMaxRange(range) <= storage.length else { NSSound.beep(); return }
+        let selected = storage.mutableString.substring(with: range)
+        findState.queryText = selected
+        findState.searchAnchor = range.location
+        Self.writeFindPasteboard(selected)
+        updateFindMatches(jumpToNearest: false)
+        if let exact = DocumentSearch.exactMatchIndex(in: findState.matches, selection: range) {
+            findState.activeMatchIndex = exact
+            syncFindHighlightsToLayoutManager()
+        }
+    }
+
+    /// Replaces the currently selected match (or selects the next match if the caret isn't on one),
+    /// then advances to the following match. Undoable as a single step.
+    func replaceCurrentMatch() {
+        guard failure == nil, let textView, !findState.queryText.isEmpty else { NSSound.beep(); return }
+        ensureMatchesLoaded()
+        guard !findState.matches.isEmpty else { NSSound.beep(); return }
+
+        let selection = textView.selectedRange()
+        guard let currentIndex = DocumentSearch.exactMatchIndex(in: findState.matches, selection: selection) else {
+            findNext()
+            return
+        }
+
+        do {
+            guard let edit = try DocumentSearch.replaceMatch(
+                at: currentIndex,
+                in: findState.matches,
+                text: storage.mutableString,
+                pattern: findState.queryText,
+                replacement: findState.replacementText,
+                options: findState.options
+            ) else {
+                NSSound.beep()
+                return
+            }
+            findState.searchAnchor = edit.range.location + (edit.replacement as NSString).length
+            guard applyEdit(edit, actionName: "Replace") else { return }
+            updateFindMatches(jumpToNearest: true)
+        } catch {
+            NSSound.beep()
+        }
+    }
+
+    /// Replaces every match in the document in one atomic undoable edit.
+    func replaceAllMatches() {
+        guard failure == nil, textView != nil, !findState.queryText.isEmpty else { NSSound.beep(); return }
+        do {
+            guard let result = try DocumentSearch.replaceAll(
+                in: storage.mutableString,
+                pattern: findState.queryText,
+                replacement: findState.replacementText,
+                options: findState.options
+            ) else {
+                NSSound.beep()
+                return
+            }
+            findState.searchAnchor = result.edit.selection.location
+            guard applyEdit(result.edit, actionName: "Replace All") else { return }
+            updateFindMatches(jumpToNearest: false)
+        } catch {
+            NSSound.beep()
+        }
+    }
+
+    private func stepFind(forward: Bool) {
+        guard failure == nil else { return }
+        _ = editorView
+        guard let textView else { return }
+
+        if findState.queryText.isEmpty, let shared = Self.readFindPasteboard(), !shared.isEmpty {
+            findState.queryText = shared
+        }
+        guard !findState.queryText.isEmpty else {
+            presentFindBar(showReplace: false)
+            return
+        }
+
+        ensureMatchesLoaded()
+        guard !findState.matches.isEmpty else {
+            NSSound.beep()
+            return
+        }
+
+        let selection = textView.selectedRange()
+        let nextIndex = forward
+            ? DocumentSearch.nextMatchIndex(in: findState.matches, currentSelection: selection)
+            : DocumentSearch.previousMatchIndex(in: findState.matches, currentSelection: selection)
+        guard let nextIndex, findState.matches.indices.contains(nextIndex) else {
+            NSSound.beep()
+            return
+        }
+        let target = findState.matches[nextIndex]
+        findState.activeMatchIndex = nextIndex
+        findState.searchAnchor = target.location
+        selectAndScrollToMatch(target, showIndicator: true)
+    }
+
+    private func ensureMatchesLoaded() {
+        if findState.matches.isEmpty && findState.errorMessage == nil && !findState.queryText.isEmpty {
+            updateFindMatches(jumpToNearest: false)
+        } else if !findState.isPresented && !findState.queryText.isEmpty {
+            // Re-scan when stepping via ⌘G while the bar is hidden so edits since last search stay accurate.
+            updateFindMatches(jumpToNearest: false)
+        }
+    }
+
+    private func refreshFindMatchesAfterEdit() {
+        if storage.length <= 200_000 {
+            updateFindMatches(jumpToNearest: false)
+            return
+        }
+        // On huge files (e.g. 50k lines), clear stale ranges immediately and debounce re-scan
+        // so typing stays responsive.
+        if hasBuiltScrollView, let manager = storage.layoutManagers.first as? SyntaxLayoutManager {
+            manager.setFindMatches([], activeIndex: nil)
+        }
+        deferredFindRefreshTask?.cancel()
+        deferredFindRefreshTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(70))
+            guard !Task.isCancelled, let self, self.findState.isPresented else { return }
+            self.updateFindMatches(jumpToNearest: false)
+        }
+    }
+
+    private func selectAndScrollToMatch(_ range: NSRange, showIndicator: Bool) {
+        guard let textView else { return }
+        let clampedLoc = max(0, min(storage.length, range.location))
+        let clampedLen = max(0, min(storage.length - clampedLoc, range.length))
+        let target = NSRange(location: clampedLoc, length: clampedLen)
+        isUpdatingFindSelection = true
+        textView.setSelectedRange(target)
+        isUpdatingFindSelection = false
+        scrollOffsetIntoView(target.location, in: textView)
+        textView.scrollRangeToVisible(target)
+        gutter?.needsDisplay = true
+        updateBracketHighlight()
+        syncFindHighlightsToLayoutManager()
+        if showIndicator && target.length > 0 {
+            textView.showFindIndicator(for: target)
+        }
+    }
+
+    private func syncFindStateToSelection() {
+        guard findState.isPresented, !isUpdatingFindSelection, let textView else { return }
+        let selection = textView.selectedRange()
+        findState.searchAnchor = selection.location
+        let exact = DocumentSearch.exactMatchIndex(in: findState.matches, selection: selection)
+        if findState.activeMatchIndex != exact {
+            findState.activeMatchIndex = exact
+            syncFindHighlightsToLayoutManager()
+        }
+    }
+
+    private func syncFindHighlightsToLayoutManager() {
+        guard hasBuiltScrollView, let manager = storage.layoutManagers.first as? SyntaxLayoutManager else { return }
+        if findState.isPresented && !findState.matches.isEmpty {
+            manager.setFindMatches(findState.matches, activeIndex: findState.activeMatchIndex)
+        } else {
+            manager.setFindMatches([], activeIndex: nil)
+        }
+    }
+
+    private static func readFindPasteboard() -> String? {
+        NSPasteboard(name: .find).string(forType: .string)
+    }
+
+    private static func writeFindPasteboard(_ string: String) {
+        guard !string.isEmpty else { return }
+        let pasteboard = NSPasteboard(name: .find)
+        pasteboard.clearContents()
+        pasteboard.setString(string, forType: .string)
+    }
+
     // MARK: - Matching Bracket Highlight
 
     private func updateBracketHighlight() {
@@ -517,6 +814,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         MainActor.assumeIsolated {
             gutter?.needsDisplay = true
             updateBracketHighlight()
+            syncFindStateToSelection()
             let pos = currentLineAndColumn
             selectionChanged?(self, pos.line, pos.column)
         }
@@ -640,8 +938,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         textView.insertionPointColor = .textColor
         textView.allowsUndo = true
         textView.delegate = self
-        textView.usesFindBar = true
-        textView.isIncrementalSearchingEnabled = true
+        textView.usesFindBar = false
         textView.isContinuousSpellCheckingEnabled = false
         textView.isGrammarCheckingEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
@@ -680,6 +977,90 @@ private final class SyntaxLayoutManager: NSLayoutManager {
     private var highlighter: SyntaxHighlighter?
     private var colored = IndexSet()
     var palette: [SyntaxKind: NSColor] = SyntaxColors.defaultPalette
+    private var findMatches: [NSRange] = []
+    private var activeFindMatchIndex: Int?
+
+    @MainActor
+    func setFindMatches(_ matches: [NSRange], activeIndex: Int?) {
+        findMatches = matches
+        activeFindMatchIndex = activeIndex
+        if let view = firstTextView {
+            view.setNeedsDisplay(view.visibleRect)
+        }
+    }
+
+    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        let textLength = textStorage?.length ?? 0
+        var passiveRects: [NSRect] = []
+        var activeRects: [NSRect] = []
+
+        if !findMatches.isEmpty, glyphsToShow.length > 0, let container = textContainers.first, textLength > 0 {
+            let visibleChars = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+            let visibleStart = visibleChars.location
+            let visibleEnd = NSMaxRange(visibleChars)
+
+            var low = 0
+            var high = findMatches.count
+            while low < high {
+                let mid = (low + high) / 2
+                if NSMaxRange(findMatches[mid]) <= visibleStart {
+                    low = mid + 1
+                } else {
+                    high = mid
+                }
+            }
+
+            var index = low
+            while index < findMatches.count {
+                let match = findMatches[index]
+                if match.location >= visibleEnd { break }
+                if match.location >= 0, match.length > 0, NSMaxRange(match) <= textLength {
+                    let clipped = NSIntersectionRange(match, visibleChars)
+                    if clipped.length > 0 {
+                        let glyphRange = glyphRange(forCharacterRange: clipped, actualCharacterRange: nil)
+                        let isActive = index == activeFindMatchIndex
+                        enumerateEnclosingRects(
+                            forGlyphRange: glyphRange,
+                            withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                            in: container
+                        ) { rect, _ in
+                            let shifted = rect.offsetBy(dx: origin.x, dy: origin.y)
+                            if isActive {
+                                activeRects.append(shifted)
+                            } else {
+                                passiveRects.append(shifted)
+                            }
+                        }
+                    }
+                }
+                index += 1
+            }
+        }
+
+        if !passiveRects.isEmpty {
+            NSColor.findHighlightColor.withAlphaComponent(0.24).setFill()
+            for rect in passiveRects {
+                NSBezierPath(roundedRect: rect.insetBy(dx: -1, dy: 0), xRadius: 2.5, yRadius: 2.5).fill()
+            }
+        }
+
+        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+
+        if !activeRects.isEmpty {
+            let textView = firstTextView
+            let editorFocused = MainActor.assumeIsolated { textView?.window?.firstResponder === textView }
+            let fillColor = NSColor.findHighlightColor.withAlphaComponent(editorFocused ? 0.30 : 0.48)
+            let strokeColor = NSColor.findHighlightColor.withAlphaComponent(0.85)
+            for rect in activeRects {
+                let path = NSBezierPath(roundedRect: rect.insetBy(dx: -1, dy: 0), xRadius: 2.5, yRadius: 2.5)
+                fillColor.setFill()
+                path.fill()
+                strokeColor.setStroke()
+                path.lineWidth = 1
+                path.stroke()
+            }
+        }
+    }
 
     func setLanguage(_ language: SyntaxLanguage?, registry: SyntaxRegistry) {
         highlighter = language.map { SyntaxHighlighter(language: $0, registry: registry) }
@@ -830,6 +1211,10 @@ private final class EditorTextView: NSTextView {
     /// completions (NSTextView's default). The input method takes Escape while text is marked.
     override func cancelOperation(_ sender: Any?) {
         if hasMarkedText() { return super.cancelOperation(sender) }
+        if let buffer = delegate as? FileBuffer, buffer.findState.isPresented {
+            buffer.closeFindBar(restoreEditorFocus: true)
+            return
+        }
         if let escape = (delegate as? FileBuffer)?.escape { escape() } else { window?.makeFirstResponder(nil) }
     }
 

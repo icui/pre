@@ -4,7 +4,7 @@ import Foundation
 public enum EditorCommand: String, CaseIterable, Sendable {
     case settings, openFolder, addReference, save, saveAll, closeWindow, expandPopup
     case newFile, newFolder, renameFile, duplicateFile, moveToTrash, revealInFinder
-    case compare, previousCursorPosition, nextCursorPosition, home, unifiedInput, goToLine, find, findInFiles, findNext, findPrevious, findSelection
+    case compare, previousCursorPosition, nextCursorPosition, home, unifiedInput, goToLine, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
     case close, undo, redo, toggleComment, indent, outdent, toggleWordWrap
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
     case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch
@@ -31,6 +31,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .unifiedInput: ("Search, Create, Run…", "Go", "cmd+k")
         case .goToLine: ("Go to Line…", "Go", "cmd+l")
         case .find: ("Find…", "Edit", "cmd+f")
+        case .findAndReplace: ("Find and Replace…", "Edit", "cmd+opt+f")
         case .findInFiles: ("Find in Files…", "Edit", "cmd+shift+f")
         case .findNext: ("Find Next", "Edit", "cmd+g")
         case .findPrevious: ("Find Previous", "Edit", "cmd+shift+g")

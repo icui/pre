@@ -110,16 +110,27 @@ struct HomeView: View {
     }
 }
 
-/// A file's text with, when the file on disk has moved on, a banner saying so and offering
-/// choices that keep both versions recoverable.
+/// A file's text with optional disk-sync banner and in-page Find & Replace bar above the editor
+/// (spanning full card width, including over the line-number gutter).
 struct FileEditor: View {
     @ObservedObject var buffer: FileBuffer
+    @ObservedObject var findState: EditorFindState
     @ObservedObject var model: WorkspaceWindowModel
+
+    init(buffer: FileBuffer, model: WorkspaceWindowModel) {
+        self.buffer = buffer
+        self.findState = buffer.findState
+        self.model = model
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             if buffer.diskState != .inSync {
                 DiskBanner(buffer: buffer, model: model)
+                Divider()
+            }
+            if findState.isPresented {
+                EditorFindBar(buffer: buffer, state: findState)
                 Divider()
             }
             TextEditorView(buffer: buffer)

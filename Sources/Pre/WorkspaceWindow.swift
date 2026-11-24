@@ -628,10 +628,16 @@ final class WorkspaceWindowModel: ObservableObject {
     /// The editable file buffer for editor commands (Go to Line, Toggle Comment, Indent, Outdent,
     /// Toggle Word Wrap): focused text view first, else the active entry when showing a readable file.
     var activeEditorBuffer: FileBuffer? {
-        if let responder = window?.firstResponder as? NSTextView,
-           let buffer = openBuffers.first(where: { $0.textView === responder }),
-           buffer.failure == nil {
-            return buffer
+        if let responder = window?.firstResponder {
+            if let textView = responder as? NSTextView,
+               let buffer = openBuffers.first(where: { $0.textView === textView }),
+               buffer.failure == nil {
+                return buffer
+            }
+            if let buffer = openBuffers.first(where: { $0.findState.ownsFirstResponder(responder) }),
+               buffer.failure == nil {
+                return buffer
+            }
         }
         guard let entry = area.activeEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url,
               (fileModes[entry.id] ?? .file) == .file else { return nil }

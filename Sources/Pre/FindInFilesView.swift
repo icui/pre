@@ -747,7 +747,7 @@ private final class FindHoverState: ObservableObject {
     @Published var isHovering = false
 }
 
-private struct FindOptionButton: View {
+struct FindOptionButton: View {
     let label: String
     let help: String
     @Binding var isOn: Bool
@@ -1002,7 +1002,7 @@ private struct FindMatchRow: View {
 
 // MARK: - AppKit NSTextField Wrapper (instant focus, select-all, Esc & arrow handling)
 
-private final class OccludableTextField: NSTextField, PopupOccludableView {
+final class OccludableTextField: NSTextField, PopupOccludableView {
     var isOccludedByPopup: Bool = false {
         didSet {
             guard oldValue != isOccludedByPopup else { return }
@@ -1026,7 +1026,7 @@ private final class OccludableTextField: NSTextField, PopupOccludableView {
     }
 }
 
-private struct FindSearchField: NSViewRepresentable {
+struct FindSearchField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
     let focusRequest: Int
@@ -1034,9 +1034,13 @@ private struct FindSearchField: NSViewRepresentable {
     let accessibilityID: String
     let onTextChanged: () -> Void
     let onSubmit: () -> Void
+    var onShiftSubmit: (() -> Void)? = nil
     let onEscape: () -> Void
     var onMoveDown: (() -> Void)? = nil
     var onMoveUp: (() -> Void)? = nil
+    var onTab: (() -> Void)? = nil
+    var onBacktab: (() -> Void)? = nil
+    var onRegisterField: ((NSTextField) -> Void)? = nil
     @Environment(\.isOccludedByPopup) private var isOccluded
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
@@ -1056,6 +1060,7 @@ private struct FindSearchField: NSViewRepresentable {
         field.setAccessibilityIdentifier(accessibilityID)
         field.stringValue = text
         context.coordinator.field = field
+        onRegisterField?(field)
         return field
     }
 
@@ -1064,6 +1069,7 @@ private struct FindSearchField: NSViewRepresentable {
             occludable.isOccludedByPopup = isOccluded
         }
         context.coordinator.parent = self
+        onRegisterField?(field)
         if field.placeholderString != placeholder {
             field.placeholderString = placeholder
         }
@@ -1108,8 +1114,25 @@ private struct FindSearchField: NSViewRepresentable {
                 return true
             case #selector(NSResponder.insertNewline(_:)),
                  #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
-                parent.onSubmit()
+                let shift = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
+                if shift, let onShiftSubmit = parent.onShiftSubmit {
+                    onShiftSubmit()
+                } else {
+                    parent.onSubmit()
+                }
                 return true
+            case #selector(NSResponder.insertTab(_:)):
+                if let onTab = parent.onTab {
+                    onTab()
+                    return true
+                }
+                return false
+            case #selector(NSResponder.insertBacktab(_:)):
+                if let onBacktab = parent.onBacktab {
+                    onBacktab()
+                    return true
+                }
+                return false
             case #selector(NSResponder.moveDown(_:)):
                 if let onMoveDown = parent.onMoveDown {
                     onMoveDown()
