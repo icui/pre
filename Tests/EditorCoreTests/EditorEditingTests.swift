@@ -337,7 +337,7 @@ import Testing
     @Test func step11DefaultShortcutsHaveNoConflictsAndSupportArrows() {
         let defaults = CommandRegistry()
         #expect(defaults.problems.isEmpty)
-        #expect(defaults.shortcuts[.goToLine] == "cmd+l")
+        #expect(defaults.shortcuts[.goToLine] == nil)
         #expect(defaults.shortcuts[.toggleComment] == "cmd+/")
         #expect(defaults.shortcuts[.indent] == "cmd+]")
         #expect(defaults.shortcuts[.outdent] == "cmd+[")

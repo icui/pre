@@ -2921,3 +2921,28 @@ Quit Pre and verified exit.
 **Note** — Removed the redundant outer `ScrollView` around macOS `Form { ... }.formStyle(.grouped)` so the grouped form fills the card edge-to-edge without nested scroll views.
 
 **Next** — Step 10 (Command system and deterministic unified input); see Current state.
+
+## Popup opening · Remove flying row title · 2026-11-23
+
+**Request** — The popup opening animation showed a third title (besides the list row and the popup header) that moved between them; remove it.
+
+**Changed** — Removed `PopupRowLabel` (`Sources/Pre/PopupLayer.swift`) and its overlay in `Sources/Pre/MainAreaTree.swift`. It drew a sidebar-style copy of the source row that slid from the row to the card header while fading. The card header, which fades in with the card, is now the only moving title. `Popup.hasRowSource` is still set but no longer drives any rendering.
+
+**Verified** — `swift build` and `scripts/build-app.sh` succeeded. Not captured mid-animation (motion is a human call).
+
+**Needs human check** — Open a file popup from the explorer list and from the sidebar (swipe and Open as Popup): only the list row and the card header title should appear.
+
+## Popup opening · Editor content clipped mid-zoom · 2026-11-23
+
+**Request** — While a file popup zooms open, the editor text stopped partway across the card.
+
+**Cause** — `CoreAnimationCardOpener` clipped by shrinking the NSView `clipView` frame to the scaled card size, while the full-size content inside was only scaled by a layer transform. AppKit doesn't see the transform, so the text view's visible rect was cut to the small frame in unscaled points. Only the leading `scale × width` of the editor was drawn.
+
+**Changed** — `Sources/Pre/PopupLayer.swift`: `clipView` now stays at the full resting size. The rounded clip is a `maskLayer` (position, bounds and corner radius animated), and the content's offset is part of `contentScaleView`'s transform (translation plus scale, animated through `transform.translation.*` and `transform.scale.*`). `borderLayer` moves with the card's origin. Rule: never clip AppKit content that is scaled down on the GPU with an NSView frame; use a layer mask.
+
+**Verified** — `swift build`, `scripts/build-app.sh`. Ran `open build/Pre.app --args -PreSidebarFixture midTask -PreAnimationScale 8`, selected GitColors.swift with a CGEvent click, chose Workspace → Open as Popup, and ran `screencapture -R` 0.5 s later (`build/screenshots/popup-open-mid3.png`). Mid-zoom, the card was still overlapping the sidebar, and the editor lines ran to its right edge. Quit Pre and verified exit.
+
+**Note** — Seen in both captures and not changed: the first column of editor text ("p" of `public`) sits under the card's left edge mid-zoom. The row's help tooltip can also show over the card.
+
+**Needs human check** — Swipe-open a file popup at normal speed and confirm the text fills the card throughout, and that pane opening still looks right.
+

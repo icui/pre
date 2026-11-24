@@ -342,6 +342,17 @@ extension NSEvent {
     }
 }
 
+extension NSEvent {
+    /// Just type: sends typed text to the window's input box, keeping the original event for
+    /// the input method. False when this isn't typed text or the window has no input box.
+    @MainActor func forwardToUnifiedInput() -> Bool {
+        guard type == .keyDown, isUnifiedInputText,
+              let responder = window?.nextResponder as? InputTextField.FocusReportingTextField.TypingResponder else { return false }
+        responder.keyDown(with: self)
+        return true
+    }
+}
+
 extension View {
     /// A selectable patch has no insertion point. Pass its text events to the same
     /// window responder used by Home, keeping the original event for the input method.

@@ -63,7 +63,17 @@ struct QuickOpenFile: Sendable {
 }
 
 extension WorkspaceWindowModel {
+    /// A bare line number (`42`, `42:7`) puts Go to Line first while a file is open, so ⌘L,
+    /// a number and Return works like Xcode's Go to Line; other matches follow.
     func matches(for text: String, menus: [UnifiedMatch], files: [QuickOpenFile]) -> [UnifiedMatch] {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        let others = rankedMatches(for: text, menus: menus, files: files)
+        guard activeEditorBuffer != nil, trimmed.first?.isNumber == true,
+              GoToLineTarget.parse(trimmed) != nil else { return others }
+        return rankedMatches(for: ":" + trimmed, menus: menus, files: files) + others
+    }
+
+    private func rankedMatches(for text: String, menus: [UnifiedMatch], files: [QuickOpenFile]) -> [UnifiedMatch] {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         if trimmed.hasPrefix("$") {
             let command = trimmed.dropFirst().trimmingCharacters(in: .whitespaces)

@@ -48,11 +48,19 @@ struct CommandRegistryTests {
     }
 
     @Test func conflictAndInvalidBindings() {
-        let registry = CommandRegistry(overrides: .object(["home": .string("cmd+k"), "save": .string("f"), "typo": .null]))
+        let registry = CommandRegistry(overrides: .object(["home": .string("cmd+l"), "save": .string("f"), "typo": .null]))
         #expect(registry.shortcuts[.home] == nil)
         #expect(registry.shortcuts[.unifiedInput] == nil)
         #expect(registry.shortcuts[.save] == "cmd+s")
         #expect(registry.problems.count == 3)
+    }
+
+    @Test func inputBoxIsCommandLAndTerminalKeepsCommandK() {
+        let registry = CommandRegistry()
+        #expect(registry.shortcuts[.unifiedInput] == "cmd+l")
+        #expect(registry.shortcuts[.goToLine] == nil)
+        #expect(registry.shortcuts[.clearTerminal] == "cmd+k")
+        #expect(registry.shortcuts[.clearTerminalScrollback] == "cmd+opt+k")
     }
 
     @Test func fileOperationCommandsAreRegisteredWithoutDefaultConflicts() {

@@ -1,3 +1,4 @@
+import AppKit
 import EditorCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -104,6 +105,9 @@ struct SmartEntrySidebar: View {
         .onChange(of: lastPersistentID) { lineGeometry.line.dropStaleUpperIfUnreported() }
         .onChange(of: firstRecentID) { lineGeometry.line.dropStaleLowerIfUnreported() }
         .onKeyPress { press in
+            // Just type: typed text goes to the input box instead of the list's type-to-select,
+            // which would select (and open) a matching row.
+            if NSApp.currentEvent?.forwardToUnifiedInput() == true { return .handled }
             // Prevent the outline view from moving selection while a popup is presented,
             // while still letting Escape and command shortcuts through.
             guard window.area.popup != nil,

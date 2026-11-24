@@ -24,6 +24,7 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         view = PreTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
         super.init()
         view.processDelegate = self
+        view.sessionID = id
         view.setAccessibilityLabel("Terminal \(title)")
         view.setAccessibilityRoleDescription("terminal")
     }
@@ -79,6 +80,25 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         }
     }
 
+    /// Edit › Clear Screen (⌘K, as in Terminal): drops the scrollback and clears the screen.
+    /// At a prompt the shell redraws it (⌃L keeps what was typed); a running program gets a
+    /// cleared screen locally, as Terminal does, and redraws on its next update.
+    func clearScreen() {
+        let terminal = view.getTerminal()
+        terminal.clearScrollback()
+        if state == .idle, view.process.running {
+            view.send([0x0c])
+        } else {
+            view.feed(text: "\u{1b}[H\u{1b}[2J")
+        }
+    }
+
+    /// Edit › Clear Scrollback (⌥⌘K): keeps the screen, drops the lines above it.
+    func clearScrollback() {
+        view.getTerminal().clearScrollback()
+        view.needsDisplay = true
+    }
+
     // MARK: LocalProcessTerminalViewDelegate
 
     func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
@@ -96,6 +116,7 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
 /// SwiftTerm's view with Pre's appearance: the system text colors and monospaced font,
 /// following light and dark mode.
 final class PreTerminalView: LocalProcessTerminalView {
+    var sessionID: SmartEntry.ID?
     override init(frame: CGRect) {
         super.init(frame: frame)
         font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)

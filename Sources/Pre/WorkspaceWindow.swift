@@ -341,6 +341,8 @@ final class WorkspaceWindowModel: ObservableObject {
     /// True while the sidebar's outline view holds keyboard focus (so a moving selection pill
     /// knows whether to draw emphasized accent blue or unemphasized gray).
     @Published private(set) var isSidebarFocused = false
+    /// The terminal with keyboard focus, for Edit › Clear Screen and the ⌘K alias.
+    @Published private(set) var focusedTerminalID: SmartEntry.ID?
 
     func refreshKeyResponder() {
         if let window { keyResponderChanged(in: window, isRefresh: true) }
@@ -356,6 +358,8 @@ final class WorkspaceWindowModel: ObservableObject {
             _ = dismissRevealedClose()
         }
         lastFirstResponder = responder
+        let terminalID = (responder as? PreTerminalView)?.sessionID
+        if focusedTerminalID != terminalID { focusedTerminalID = terminalID }
         guard let view = responder as? NSView, view !== window.contentView, let content = window.contentView else {
             if keyResponderFrame != nil { keyResponderFrame = nil }
             if isSidebarFocused { isSidebarFocused = false }

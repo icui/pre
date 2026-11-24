@@ -135,6 +135,8 @@ struct FileExplorer: View {
             if let node = nodes.first(where: { urls.contains($0.url) }) { activate(node) }
         }
         .overlay { folderStatus(folder) }
+        // Just type: typed text goes to the input box, not the list's type-to-select.
+        .forwardReadOnlyTyping()
         .accessibilityLabel("Files in \(folder.lastPathComponent)")
     }
 
@@ -210,6 +212,7 @@ struct FileExplorer: View {
         }
         .onKeyPress(.rightArrow) { moveSelection { $0.moveRight(from: $1) } }
         .onKeyPress(.leftArrow) { moveSelection { $0.moveLeft(from: $1) } }
+        .forwardReadOnlyTyping()
         // Escape closes the popup this may be in, or gives the keys back to the window.
         .onExitCommand { window.escape() }
         .overlay {

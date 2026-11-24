@@ -8,7 +8,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     case close, undo, redo, toggleComment, indent, outdent, toggleWordWrap
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
     case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch
-    case newTerminal
+    case newTerminal, clearTerminal, clearTerminalScrollback
 
     public var descriptor: (title: String, category: String, shortcut: String?) {
         switch self {
@@ -29,8 +29,8 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .previousCursorPosition: ("Previous Cursor Position", "Go", "cmd+ctrl+left")
         case .nextCursorPosition: ("Next Cursor Position", "Go", "cmd+ctrl+right")
         case .home: ("Home", "Go", "cmd+shift+h")
-        case .unifiedInput: ("Search, Create, Run…", "Go", "cmd+k")
-        case .goToLine: ("Go to Line…", "Go", "cmd+l")
+        case .unifiedInput: ("Search, Create, Run…", "Go", "cmd+l")
+        case .goToLine: ("Go to Line…", "Go", nil)
         case .find: ("Find in Page…", "Edit", "cmd+f")
         case .findAndReplace: ("Find and Replace…", "Edit", "cmd+opt+f")
         case .findInFiles: ("Find in Files…", "Edit", "cmd+shift+f")
@@ -59,6 +59,8 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .push: ("Push", "Git", nil)
         case .newBranch: ("New Branch…", "Git", nil)
         case .newTerminal: ("New Terminal", "File", "ctrl+shift+`")
+        case .clearTerminal: ("Clear Screen", "Edit", "cmd+k")
+        case .clearTerminalScrollback: ("Clear Scrollback", "Edit", "cmd+opt+k")
         }
     }
 

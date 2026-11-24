@@ -83,6 +83,8 @@ extension WorkspaceWindowModel {
         focusTerminal(id)
     }
 
+    var focusedTerminal: TerminalController? { focusedTerminalID.flatMap { terminalControllers[$0] } }
+
     /// Gives the terminal keyboard focus once its view is in the window.
     func focusTerminal(_ id: SmartEntry.ID, attempt: Int = 0) {
         guard let view = terminalControllers[id]?.view else { return }

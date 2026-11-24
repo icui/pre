@@ -144,6 +144,20 @@ struct EditorCommands: Commands {
             }
             .commandShortcut(.outdent, window?.commands ?? CommandRegistry())
             .disabled(window?.activeEditorBuffer == nil)
+
+            Divider()
+            // Terminal's ⌘K; disabled outside a terminal.
+            Button(EditorCommand.clearTerminal.descriptor.title) {
+                window?.focusedTerminal?.clearScreen()
+            }
+            .commandShortcut(.clearTerminal, window?.commands ?? CommandRegistry())
+            .disabled(window?.focusedTerminal == nil)
+
+            Button(EditorCommand.clearTerminalScrollback.descriptor.title) {
+                window?.focusedTerminal?.clearScrollback()
+            }
+            .commandShortcut(.clearTerminalScrollback, window?.commands ?? CommandRegistry())
+            .disabled(window?.focusedTerminal == nil)
         }
 
         CommandGroup(after: .sidebar) {
@@ -157,7 +171,7 @@ struct EditorCommands: Commands {
     }
 }
 
-/// The Go menu lists Previous/Next Cursor Position (⌃⌘← ⌃⌘→), Go to Line (⌘L), Home,
+/// The Go menu lists Previous/Next Cursor Position (⌃⌘← ⌃⌘→), Go to Line, Home,
 /// the unified input box, and the focused window's persistent entries (hidden or not) so
 /// the menu bar is a stable map of the app (DESIGN.md §2).
 struct GoCommands: Commands {

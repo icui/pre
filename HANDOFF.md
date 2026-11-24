@@ -2,38 +2,53 @@
 
 ## Current state
 
-Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 8 and sidebar badge/mode work).
+About 3 KB: what the next agent needs today. Durable findings go in `.agents/skills`, decided design in DESIGN.md, history in the log and `docs/archive/HANDOFF.md`.
 
-- **View toolbars** — Monochrome secondary-label icons, neutral hover/press fills, primary selected segments and system disabled colors. See DESIGN.md.
-- **Explorer** — The Finder-style icon menu beside New File and New Folder defaults to Columns for each folder explorer. Icons, List and Outline share its window-owned model. Step 12 and its Find follow-ups are complete (details in the log).
-- **Popup placement** — Popups open by origin (`SwipeController.Popup.Origin`): sidebar rows grow from the row; keyboard/menu opens center on the main area in the upper third; opens from inside a view (Find results, Changes/explorer "Open as Popup") go beside the source view, level with the click; both fade in with a 96% zoom and no travel, and a Find in Files match opens in Find-in-page mode (same query/options, match active; no `showFindIndicator` flash, human's choice 2026-11-24).
-- **Terminal (13a–13b done)** — SwiftTerm 1.18.0 vendored in `Vendor/SwiftTerm` (upstream needs Xcode; one local fix, see its README). File › New Terminal (`⌃⇧\``, ⌘K) opens the login shell in the main folder as a persistent `terminal:N` entry (running badge while a job holds the foreground; `exit` removes it). `$ <command>` in ⌘K and `runInTerminal(_:)`/`runInTerminal(executable:arguments:)` run a command terminal that stays Exited with its code and a Rerun header button/context item. Close: idle or exited immediate, busy asks (swipe, menu, window, quit). Not restored with the window.
-- **Next** — Step 13c, terminal archive: when a terminal closes (exit, close, window close), save its title, command, shell, last working directory (poll the shell's cwd with `proc_pidinfo`, since zsh sends no OSC 7 here), times, exit code and capped scrollback (`getBufferAsData`) to a per-workspace archive in `.pre/` with retention in settings. Human's reference idea (2026-11-24): recently closed terminals appear in the sidebar's dynamic list as archive entries; clicking one opens a read-only view of its history with a header button that starts a new terminal matching its environment and working directory; also searchable from ⌘K. Works when a closed terminal reappears as a dynamic entry, its history shows read-only after relaunch, and the header button opens a shell in the same folder.
-- **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, layout/file ops, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
-- **Agent CLI policy** — **Never send automated prompts through the user's subscription-backed `claude`/`codex` CLIs** during development or tests (burns quota and may violate provider terms). Use offline `--help`/`--version`/schema inspection and fixture scripts/streams; leave live runs with real accounts to the human.
-- **Verification budget** — Numbers before pictures, cropped captures, and hand a visual problem to the human after three build-and-look rounds (native-editor skill). Quit Pre at the end of every agent task.
-- **Decisions to keep** — Sidebar icons gray; color means state only. Every spring has bounce 0; card content never scales above 1; UI zoom-ins use Core Animation (`CoreAnimationCardOpener`). Left swipe on a persistent entry latches Hide (Remove for a reference). Input box in the main area's title bar (`⌘K`, `:` for Go to Line, Esc returns focus through `WorkspaceWindowModel.escape()`). One window per main folder, references in `.pre/references.json`, layout/splits in `.pre/main-area.json` (v1, optional `state.layout.fractions`). Editor uses TextKit 1 (`NSLayoutManager.allowsNonContiguousLayout = true`) with side-by-side `LineNumberGutter`. Bundle ID `dev.ccui.pre`, identity "Pre Local Signing", target macOS 26 (gate 27 APIs with `#available`).
-- **Toolchain** — macOS 27.2.1, Command Line Tools, Swift 6.4.2, SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here (native-editor skill).
-- **Open questions** — See DESIGN.md Open questions.
+- **Done** — Steps 1–12 with Find follow-ups, toolbar/explorer polish, and step 13 parts 1–2 (terminal; commits are titled "Step 13a/13b", before PLAN gained a step 13b). Plan order: core editor (9–15), then AFM3 (16), then agents (17–20). Private repo `icui/pre` (`origin`, SSH).
+- **Terminal** — SwiftTerm 1.18.0 vendored in `Vendor/SwiftTerm` (upstream needs Xcode; one local fix, see its README). File › New Terminal (`⌃⇧\``, input box) opens the login shell in the main folder as a persistent `terminal:N` entry. `$ <command>` in the input box and `runInTerminal` run command terminals that stay Exited with Rerun. Busy terminals confirm before closing. Not restored with the window.
+- **Next** — PLAN step 13b, keyboard shortcut scopes and configuration (human's request 2026-11-24, before the rest of step 13). Start from `CommandRegistry` (`EditorCore`) and `commands.keybindings` in `SettingsSchema.swift`. Works when ⌘K can be bound outside terminals without conflicting with Clear Screen, a binding scoped to the editor does nothing in a terminal, and Settings records a shortcut and shows conflicts in place.
+- **Then** — Step 13 part 3, terminal archive. On close, save the title, command, shell, last cwd (poll `proc_pidinfo`; zsh sends no OSC 7 here), times, exit code and capped scrollback (`getBufferAsData`) to `.pre/`, with retention in settings. Human's reference idea: closed terminals appear as dynamic sidebar entries and in the input box; one opens a read-only history whose header button starts a new terminal in the same folder. Don't persist the environment (may hold secrets).
+- **Agent CLI policy** — Never send automated prompts through the user's `claude`/`codex` CLIs. Use `--help`/`--version`, schemas and fixtures; live runs are the human's.
+- **Verification budget** — Numbers before pictures, cropped captures, three build-and-look rounds then ask (native-editor skill). Quit Pre before `open build/Pre.app` and at the end of every task.
+- **Decisions to keep** — Sidebar icons gray; color means state only. Springs have bounce 0; card content never scales above 1; zoom-ins use Core Animation. Popups open by origin (row, command → upper third, in-view → beside the source) with a fade and 96% zoom. Left swipe latches Hide (Remove for a reference, Terminate for a busy terminal). Input box in the title bar (Just type, ⌘L fallback; ⌘K is terminal Clear Screen only; `:` or a bare number for Go to Line; `$` run; Esc via `WorkspaceWindowModel.escape()`). One window per main folder; `.pre/references.json`, `.pre/main-area.json` (v1). Editor is TextKit 1 with `LineNumberGutter`. Bundle ID `dev.ccui.pre`, identity "Pre Local Signing", target macOS 26.
+- **Toolchain** — macOS 27.2.1, Command Line Tools, Swift 6.4.2, SDK 27.2. No `@State`, `@Entry`, `#Preview`, SwiftPM plugins or Metal (native-editor skill).
+- **Open questions** — DESIGN.md Open questions.
 
-**Needs human check (carried forward)**
-- Popup origins: fade + 96% zoom (no travel) for ⌘, / ⇧⌘F / Find results; Find in Files matches opening with the in-page Find bar (focus stays in text); whether command/view popups should fade out in place instead of shrinking into their row.
-- Step 12 / In-page Find: Find in Page (`⌘F` / `⌥⌘F`) visual polish, light-mode highlight contrast, Replace / Replace All undo feel, and narrow-split ergonomics alongside Find in Files popup/split visual polish in light and dark mode (yellow match highlight contrast, `Aa`/`ab`/`.*` capsule pills, collapsible filter bar, uniform hover row height); `find.openResultIn` default Popup vs. Main Area/Split ergonomics (`⇧⌘F`, `↑`/`↓`, `Return`, `⌥Return`, `⌘Return`, `⌃⌘←`); confirm no I-beam cursor flashes across thin gaps on popups over an open editor.
-- Step 11b: `NSAlert` sheet feel for New File / New Folder / Rename (and Trash confirmation on unsaved files) in light & dark mode; Reveal in Finder opening Finder cleanly; explorer header New File / New Folder icons in light mode; `⌘Z`/`⇧⌘Z` coordination between text edits, file operations, and sidebar close.
-- Step 11: matching-bracket highlight contrast in light and dark mode; Return/Tab/Shift-Tab feel with hardware keyboard and IME marked text; `⌃⌘←`/`⌃⌘→` vs. view-history buttons; line-number gutter with word wrap in popups mid-zoom and light mode.
-- Step 10: hardware dead keys and marked-text composition when starting from Home or a selectable read-only patch; keyboard navigation with VoiceOver.
-- Popup opening shows no extra flying row title (explorer list and sidebar sources).
-- Physical trackpad: swipe spring-back and sidebar toggle settle without bounce; swipe after a drop; Hide latch feels like Save/Discard; normal-speed opening/minimize feel; hovering, clicking, and starting a right-swipe on the full-height trailing Git status badge hit area vs. the row body; button-only hover pin/unpin icon swap, leading-icon pill click feel, and persistent-entry drag-to-sort feel (reordering inside sidebar vs. dragging out to main area).
-- Proxy icon doesn't flash when collapsing the sidebar; window dragging by the title bar.
-- Disk sync against real agent or Git workflows; disk banner in light mode and narrow popups.
-- Light mode: Git colors, highlight colors (teal, orange) on real projects, selected-row file badge, clickable Git badge hover pill, leading hover pin/unpin icon & pill, persistent drag-sort insertion indicator, in-window two-column Settings popup & docked view.
-- Changes: Fetch/Pull/Push icons and the Merging row; a real authenticated remote (HTTPS keychain, SSH key with passphrase).
-- Finder double-click launch shows no unexpected filesystem prompts.
-- Step 8 / 18: When ready on your own account at Step 18, optionally verify a live Claude `Edit` + `--resume` + host `can_use_tool` run.
+**Needs human check (carried forward; details in the log entries)**
+- Terminal: typing, IME, `vim`/`top`, resize, copy, VoiceOver, light mode, no left inset, caret after exit.
+- Find (step 12): in-page bar and Find in Files polish in light/dark mode, `find.openResultIn` ergonomics, popup open/close motion.
+- Editing (steps 10–11b): sheets, bracket highlight, Return/Tab with IME and dead keys, undo across text, file operations and sidebar close.
+- Physical trackpad: swipe spring-back, Hide latch, Git badge hit area, pin/unpin hover, drag-to-sort, title-bar dragging.
+- Light mode: Git and highlight colors, sidebar badges, Settings.
+- Real remotes (HTTPS keychain, SSH passphrase), Finder launch prompts, disk sync with real agents and Git, and an optional live Claude run at step 18.
 
 ## Log
 
-## Step 13b · Command terminals and run-in-terminal API · 2026-11-24
+## Just type only, and lists no longer swallow typing · 2026-11-24
+
+**Request** — The human prefers dropping ⌘K for the input box: the habit should be Just type, with ⌘L as the one fallback. They reported that typing in a newly opened project opened a file instead of reaching the input box, reproducible in this repo (a sidebar with many dynamic entries).
+
+**Changes** — Removed `ShortcutAliases.swift` (the ⌘K key monitor). ⌘K is now only Edit › Clear Screen, enabled while a terminal has focus. Cause of the bug: the sidebar's SwiftUI `List` (an `NSOutlineView`) did type-to-select, so with the sidebar focused, typing "sk" selected the first `SKILL.md` row and opened it. The explorer's lists did the same. Added `NSEvent.forwardToUnifiedInput()` (`UnifiedInputBox.swift`), called first in the sidebar's existing `onKeyPress` (`SmartEntrySidebar.swift`), and `.forwardReadOnlyTyping()` on the explorer's column/list and outline lists (`FileExplorer.swift`). Updated DESIGN.md, PLAN.md (row 13b and Foundation), the native-editor skill and toolchain reference.
+
+**Verification** — `swift build` and `scripts/build-app.sh`; no `EditorCore` changes, so tests weren't rerun (322 passed before). In the app on this repo: on the build with only the explorer fix, focusing the sidebar outline through Accessibility and typing `sk` opened `SKILL.md` (reproduced). After the sidebar fix, the same steps put `sk` in the input box (System Events focused element `AXTextField` with value `sk`). Clicking a file row in the explorer (focus `AXOutline` "Files in pre") and typing `sk` also went to the box. Opening `/tmp/pre fresh` and `/tmp/pre term test` and typing straight away went to the box. Quit Pre and verified exit (no unsaved prompt).
+
+**Needs human check** — Opening a project from Home or Finder and typing straight away. Whether losing type-to-select in the sidebar and explorer is acceptable (arrow keys still move).
+
+**Note** — A test click once landed in an open `SKILL.md` editor and typed `sk` into the buffer. ⌘Z restored it, nothing was saved, and `git status` is clean for that file. Confirm the focused element is a list before typing into the app.
+
+## Shortcuts · ⌘L for the input box, ⌘K clears terminals · 2026-11-24
+
+**Request** — The human asked whether ⌘K must stay the input-box shortcut, since it conflicts with Terminal's ⌘K, then suggested ⌘L. They approved my recommendation: ⌘L focuses the box everywhere, ⌘K stays an alias except in a terminal (Clear Screen), and Go to Line loses ⌘L, with a bare number ranking Go to Line first. They also asked whether shortcuts have scopes or priorities. They don't (one global shortcut per command in `commands.keybindings`), so PLAN gains step 13b for scoped keybindings and configuration, to come next.
+
+**Changes** — `EditorCommand.unifiedInput` is `cmd+l`; `goToLine` has no shortcut. New `clearTerminal` (Edit › Clear Screen, `cmd+k`) and `clearTerminalScrollback` (`cmd+opt+k`), enabled while a terminal has focus (`WorkspaceWindowModel.focusedTerminalID`, set from the first responder). `TerminalController.clearScreen()` drops the scrollback and sends ⌃L to an idle shell so it redraws its prompt (a busy program gets a local clear, as in Terminal). `ShortcutAliases.swift` is a local key monitor: ⌘K outside a terminal focuses the box unless the person bound `cmd+k` elsewhere. `UnifiedMatches.matches` puts Go to Line first for `42` or `42:7` while a file is open. Updated DESIGN.md (input box), PLAN.md (new row 13b and ⌘K mentions), the native-editor skill and toolchain reference. Renamed the earlier log headings to "Step 13 part 1/2".
+
+**Verification** — `scripts/test.sh`: 322 tests in 35 suites passed, including a new `inputBoxIsCommandLAndTerminalKeepsCommandK` and updated default-shortcut tests. In the app (`/tmp/pre term test`): with a terminal focused after `seq 1 300`, ⌘K cleared it with the prompt redrawn at the top and the box stayed unfocused (System Events `focused` false). ⌘L from the terminal focused the box. Opening `a.txt` returned focus to the editor; ⌘K focused the box, and typing `3` and Return moved the caret to line 3. Quit Pre and verified exit. Earlier, a running Pre (the human's or a leftover) was quit before launching the build.
+
+**Needs human check** — Whether ⌘L feels right as the box shortcut. ⌘K clear while `vim` or `top` runs.
+
+**Note** — The ⌘K test "box focused after ⌘K" was confirmed only from the editor, where the box started unfocused. Esc from the box with no earlier responder left it focused. The registry still treats `clearTerminal` as global, so a user binding on ⌘K conflicts with it until step 13b adds scopes.
+
+## Step 13 part 2 · Command terminals and run-in-terminal API · 2026-11-24
 
 **Request** — The human asked to commit 13a (`c063965`), described a terminal-archive idea, then said to proceed with the plan and treat that idea as reference only. So this entry does the plan's next part. The idea is carried in Next for 13c.
 
@@ -45,7 +60,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 
 **Note** — The first relaunch reopened a window without a folder; reopen the test folder with File › Open Recent before driving ⌘K. Once, `open build/Pre.app` brought forward a Pre the human had launched, and my ⌘K text went into its Find popup. Nothing changed; it was closed and Pre quit. Always quit Pre before `open`.
 
-## Step 13a · Terminal smart entries · 2026-11-24
+## Step 13 part 1 · Terminal smart entries · 2026-11-24
 
 **Request** — Proceed to the next plan step (13, Terminal smart entries and archive). This entry covers the first increment: embed SwiftTerm and run terminals as sidebar entries. `$` commands, Exited/Rerun, the archive and the run-in-terminal API remain.
 
@@ -447,26 +462,3 @@ Older entries are in `docs/archive/HANDOFF.md`.
 
 **Next** — Begin step 11 with Go to Line (the line index can back it).
 
-## Popup opening · Editor content clipped mid-zoom · 2026-11-23
-
-**Request** — While a file popup zooms open, the editor text stopped partway across the card.
-
-**Cause** — `CoreAnimationCardOpener` clipped by shrinking the NSView `clipView` frame to the scaled card size, while the full-size content inside was only scaled by a layer transform. AppKit doesn't see the transform, so the text view's visible rect was cut to the small frame in unscaled points. Only the leading `scale × width` of the editor was drawn.
-
-**Changed** — `Sources/Pre/PopupLayer.swift`: `clipView` now stays at the full resting size. The rounded clip is a `maskLayer` (position, bounds and corner radius animated), and the content's offset is part of `contentScaleView`'s transform (translation plus scale, animated through `transform.translation.*` and `transform.scale.*`). `borderLayer` moves with the card's origin. Rule: never clip AppKit content that is scaled down on the GPU with an NSView frame; use a layer mask.
-
-**Verified** — `swift build`, `scripts/build-app.sh`. Ran `open build/Pre.app --args -PreSidebarFixture midTask -PreAnimationScale 8`, selected GitColors.swift with a CGEvent click, chose Workspace → Open as Popup, and ran `screencapture -R` 0.5 s later (`build/screenshots/popup-open-mid3.png`). Mid-zoom, the card was still overlapping the sidebar, and the editor lines ran to its right edge. Quit Pre and verified exit.
-
-**Note** — Seen in both captures and not changed: the first column of editor text ("p" of `public`) sits under the card's left edge mid-zoom. The row's help tooltip can also show over the card.
-
-**Needs human check** — Swipe-open a file popup at normal speed and confirm the text fills the card throughout, and that pane opening still looks right.
-
-## Popup opening · Remove flying row title · 2026-11-23
-
-**Request** — The popup opening animation showed a third title (besides the list row and the popup header) that moved between them; remove it.
-
-**Changed** — Removed `PopupRowLabel` (`Sources/Pre/PopupLayer.swift`) and its overlay in `Sources/Pre/MainAreaTree.swift`. It drew a sidebar-style copy of the source row that slid from the row to the card header while fading. The card header, which fades in with the card, is now the only moving title. `Popup.hasRowSource` is still set but no longer drives any rendering.
-
-**Verified** — `swift build` and `scripts/build-app.sh` succeeded. Not captured mid-animation (motion is a human call).
-
-**Needs human check** — Open a file popup from the explorer list and from the sidebar (swipe and Open as Popup): only the list row and the card header title should appear.
