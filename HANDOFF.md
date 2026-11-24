@@ -4,10 +4,9 @@
 
 About 3 KB: what the next agent needs today. Durable findings go in `.agents/skills`, decided design in DESIGN.md, history in the log and `docs/archive/HANDOFF.md`.
 
-- **Done** — Steps 1–12 with Find follow-ups, toolbar/explorer polish, and step 13 parts 1–2 (terminal; commits are titled "Step 13a/13b", before PLAN gained a step 13b). Plan order: core editor (9–15), then AFM3 (16), then agents (17–20). Private repo `icui/pre` (`origin`, SSH).
+- **Done** — Steps 1–12 with Find follow-ups, toolbar/explorer polish, and step 13 parts 1–2 (terminal; commits are titled "Step 13a/13b", before PLAN gained a step 13b). PLAN 13b (scoped keyboard shortcuts and Settings) is complete. Plan order: core editor (9–15), then AFM3 (16), then agents (17–20). Private repo `icui/pre` (`origin`, SSH).
 - **Terminal** — SwiftTerm 1.18.0 vendored in `Vendor/SwiftTerm` (upstream needs Xcode; one local fix, see its README). File › Show Terminal (⌘J, ⌃`: last-used terminal, a new one if none, back to where it came from when pressed in a terminal) and New Terminal (`⌃⇧\``) open the login shell in the main folder as a persistent `terminal:N` entry. While none runs, a persistent Terminal entry (`SmartEntry.terminalLauncher`, id `terminal`) starts one. `$ <command>` in the input box and `runInTerminal` run command terminals that stay Exited with Rerun. Busy terminals confirm before closing. Not restored with the window.
-- **Next** — Finish PLAN step 13b with the Keyboard Shortcuts pane in Settings (scoped bindings are done, see the log). Replace the plain-text rows in `SettingsView.swift` (`CommandBindingRow`) with a searchable list (command or key), a shortcut recorder, a scope picker, what a binding shadows and conflicts in place (`CommandRegistry.shadowed`, `problems`), Reset, and Open JSON; write through `KeybindingEntry.setting`. Decide terminal pass-through keys and Option as Meta (a setting on `PreTerminalView.optionAsMetaKey`). Works when recording ⌘J for Toggle Comment in the Text Editor scope updates the Edit menu only while an editor has focus, and a clash shows next to both rows.
-- **Then** — Step 13 part 3, terminal archive. On close, save the title, command, shell, last cwd (poll `proc_pidinfo`; zsh sends no OSC 7 here), times, exit code and capped scrollback (`getBufferAsData`) to `.pre/`, with retention in settings. Human's reference idea: closed terminals appear as dynamic sidebar entries and in the input box; one opens a read-only history whose header button starts a new terminal in the same folder. Don't persist the environment (may hold secrets).
+- **Next** — Implement step 13 part 3, terminal archive. On close, save the title, command, shell, last cwd (poll `proc_pidinfo`; zsh sends no OSC 7 here), times, exit code and capped scrollback (`getBufferAsData`) to `.pre/`, with retention in settings. Human's reference idea: closed terminals appear as dynamic sidebar entries and in the input box; one opens a read-only history whose header button starts a new terminal in the same folder. Don't persist the environment (may hold secrets).
 - **Agent CLI policy** — Never send automated prompts through the user's `claude`/`codex` CLIs. Use `--help`/`--version`, schemas and fixtures; live runs are the human's.
 - **Verification budget** — Numbers before pictures, cropped captures, three build-and-look rounds then ask (native-editor skill). Quit Pre before `open build/Pre.app` and at the end of every task.
 - **Decisions to keep** — Sidebar icons gray; color means state only. Springs have bounce 0; card content never scales above 1; zoom-ins use Core Animation. Popups open by origin (row, command → upper third, in-view → beside the source) with a fade and 96% zoom. Left swipe latches Hide (Remove for a reference, Terminate for a busy terminal). Input box in the title bar (Just type, ⌘L fallback; ⌘K is terminal Clear Screen only; `:` or a bare number for Go to Line; `$` run; Esc via `WorkspaceWindowModel.escape()`). One window per main folder; `.pre/references.json`, `.pre/main-area.json` (v1). Editor is TextKit 1 with `LineNumberGutter`. Bundle ID `dev.ccui.pre`, identity "Pre Local Signing", target macOS 26.
@@ -23,6 +22,18 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - Real remotes (HTTPS keychain, SSH passphrase), Finder launch prompts, disk sync with real agents and Git, and an optional live Claude run at step 18.
 
 ## Log
+
+## Step 13b · Keyboard Shortcuts settings · 2026-11-24
+
+**Request** — Proceed with implementation of 13b. Completed the existing Keyboard pane and terminal Option setting, including recorder lifecycle, scoped menu priority, structured conflict lookup, removal of conflicting keys, and global settings edit restrictions. See `KeyboardShortcutsSettings.swift`, `Keybindings.swift`, `CommandRegistry.swift` and DESIGN.md.
+
+**Verification** — `scripts/test.sh --no-parallel` passed 327 tests in 37 suites. A parallel run also passed, although a repeat stalled in an unrelated Git test. `scripts/build-app.sh` produced the signed bundle. With `open build/Pre.app --args -PreSettingsPath <temporary directory>/settings.json`, opened Settings with ⌘,, filtered for Toggle Comment, recorded ⌘J in Text Editor, and read the scoped entry from disk. Recording the same binding for Indent showed the conflict beside both commands. Reset Indent cleared it. Open JSON opened the temporary file. Edit › Toggle Comment showed J after clicking the editor and / with the unified input focused. Quit Pre and verified exit with `pgrep -x Pre`.
+
+**Needs human check** — Option-as-Meta with a physical keyboard and alternate input layout.
+
+**Note** — Option-as-Meta defaults off. Scoped shortcuts take menu precedence, and additional bindings still dispatch. The recorder accepts one keystroke and Esc cancels.
+
+**Next** — Implement the terminal archive described in Current state. Verify closing a terminal, opening its saved history and starting a shell in the saved folder.
 
 ## Persistent Terminal entry · 2026-11-24
 

@@ -211,6 +211,14 @@ Rules:
 - Shortcuts follow Mac and Xcode conventions.
 - Row actions appear on hover, in context menus and from keyboard focus, not as permanent buttons.
 
+### Keyboard shortcuts
+
+Settings › Keyboard edits the global `commands.keybindings` list. For example, `{"key":"cmd+j","command":"toggleComment","when":"editor"}` adds ⌘J in text editors. A leading minus on the command removes a binding. Omitting the key on a removal clears that command’s bindings. Older command-to-key maps remain readable. Agents can propose edits for review.
+
+Pre resolves a key against the focused control (editor, terminal, input box or sidebar), then the view (explorer, Find, Changes or Settings), then global bindings. Within a scope, a user binding overrides a built-in one. Two user bindings on the same key in that scope conflict. The menu shows the first effective binding in the most specific applicable scope. Shortcuts use one keystroke so standard menus can display and dispatch them.
+
+A focused terminal receives typing and unassigned Control keys. Pre handles its active command shortcuts, including ⌘K to clear the screen. Option uses the keyboard layout by default. Enabling **Use Option as Meta in Terminals** sends Meta input to the terminal, including existing sessions.
+
 ## AI model
 
 Two kinds of AI, kept apart:

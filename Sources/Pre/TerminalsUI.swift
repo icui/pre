@@ -76,6 +76,7 @@ extension WorkspaceWindowModel {
             }
         }
         terminalControllers[id] = controller
+        controller.view.optionAsMetaKey = settings.bool(for: .terminalOptionAsMeta)
         controller.start(launch, pollsForeground: session.command == nil)
     }
 

@@ -132,6 +132,7 @@ public struct CommandRegistry: Sendable {
     public let bindings: [KeyBinding]
     /// Malformed entries and same-scope clashes between the person's bindings.
     public let problems: [String]
+    public let conflicts: [KeyBinding: String]
     /// Built-in bindings the person's bindings replaced (same key and scope), for Settings.
     public let shadowed: [(winner: KeyBinding, loser: KeyBinding)]
     /// Where keyboard focus is; `menuShortcut` resolves for it. Set by the window.
@@ -195,6 +196,7 @@ public struct CommandRegistry: Sendable {
         // Same key, same scope: the person's binding replaces a built-in one; two of the
         // person's (or two built-in) clash and neither applies.
         var shadowed: [(KeyBinding, KeyBinding)] = []
+        var conflicts: [KeyBinding: String] = [:]
         var result: [KeyBinding] = []
         let all = builtIn + user
         for group in Dictionary(grouping: all, by: { "\($0.scope.rawValue) \($0.key)" }).values {
@@ -202,7 +204,9 @@ public struct CommandRegistry: Sendable {
             let defaults = group.filter { $0.source == .builtIn }
             if users.count > 1 || (users.isEmpty && defaults.count > 1) {
                 let names = group.map(\.command.rawValue).sorted().joined(separator: ", ")
-                issues.append("Shortcut \(group[0].key) conflicts in \(group[0].scope.title): \(names)")
+                let message = "Shortcut \(group[0].key) conflicts in \(group[0].scope.title): \(names)"
+                issues.append(message)
+                for binding in group { conflicts[binding] = message }
                 continue
             }
             if let winner = users.first {
@@ -216,6 +220,7 @@ public struct CommandRegistry: Sendable {
         let order = Dictionary(uniqueKeysWithValues: all.enumerated().map { ($1, $0) })
         bindings = result.sorted { order[$0]! < order[$1]! }
         self.shadowed = shadowed.sorted { $0.1.command.rawValue < $1.1.command.rawValue }
+        self.conflicts = conflicts
         problems = issues.sorted()
     }
 
@@ -232,7 +237,8 @@ public struct CommandRegistry: Sendable {
     public func shortcut(for command: EditorCommand, in context: KeyContext) -> String? {
         bindings
             .filter { $0.command == command && context.rank($0.scope) != nil }
-            .first { binding(forKey: $0.key, in: context) == $0 }?.key
+            .filter { binding(forKey: $0.key, in: context) == $0 }
+            .min { context.rank($0.scope)! < context.rank($1.scope)! }?.key
     }
 
     public func menuShortcut(_ command: EditorCommand) -> String? { shortcut(for: command, in: context) }

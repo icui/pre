@@ -177,6 +177,8 @@ final class WorkspaceWindowModel: ObservableObject {
         settings = resolved
         commandRegistry = CommandRegistry(overrides: resolved.resolve(key: "commands.keybindings")?.value)
         settingsProblems = resolved.problemMessages + commandRegistry.problems
+        let optionAsMeta = resolved.bool(for: .terminalOptionAsMeta)
+        for controller in terminalControllers.values { controller.view.optionAsMetaKey = optionAsMeta }
         applyThemeAndEditorSettingsToBuffers()
 
         let nextKeepOut = resolved.bool(for: .workspaceKeepPreOutOfGit)

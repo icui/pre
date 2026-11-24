@@ -5,6 +5,7 @@ import SwiftUI
 enum SettingsCategory: String, CaseIterable, Identifiable {
     case general
     case editor
+    case keyboard
     case environment
     case agents
 
@@ -14,6 +15,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .general: "General"
         case .editor: "Editor"
+        case .keyboard: "Keyboard"
         case .environment: "Environment"
         case .agents: "Agents"
         }
@@ -23,6 +25,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape"
         case .editor: "text.alignleft"
+        case .keyboard: "keyboard"
         case .environment: "terminal"
         case .agents: "cpu"
         }
@@ -32,6 +35,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         switch section {
         case .workspace, .intelligence: return .general
         case .editor: return .editor
+        case .keyboard: return .keyboard
         case .environment: return .environment
         case .agents: return .agents
         default: return .general
@@ -455,10 +459,36 @@ private struct SettingsContent: View {
             generalSections(filtering: filtering)
         case .editor:
             editorSections(filtering: filtering)
+        case .keyboard:
+            keyboardSections(filtering: filtering)
         case .environment:
             environmentSections(filtering: filtering)
         case .agents:
             agentsSections(filtering: filtering)
+        }
+    }
+
+    // MARK: - Keyboard Category
+
+    @ViewBuilder
+    private func keyboardSections(filtering: Bool) -> some View {
+        if !filtering || matches(key: .terminalOptionAsMeta) {
+            Section("Terminal") {
+                SettingToggleRow(key: .terminalOptionAsMeta, context: editContext)
+            }
+        }
+        Section {
+            HStack {
+                Text("Shortcuts apply in every window. A shortcut for a specific place (Text Editor, Terminal…) wins over one for Everywhere, and yours win over the built-in ones.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Open JSON") { settings.openGlobalSettings(in: window) }
+            }
+        }
+        if let descriptor = settings.registry.descriptor(forKey: "commands.keybindings") {
+            KeyboardShortcutsSections(settings: settings, query: filtering ? trimmedQuery : "")
+                .disabled(editContext.isReadOnly(descriptor))
         }
     }
 
@@ -485,18 +515,6 @@ private struct SettingsContent: View {
             }
         }
 
-        if let descriptor = settings.registry.descriptor(forKey: "commands.keybindings"),
-           !filtering || matchesDescriptor(descriptor) {
-            Section(descriptor.title) {
-                DisclosureGroup("Edit keyboard shortcuts") {
-                    ForEach(EditorCommand.allCases, id: \.self) { command in
-                        CommandBindingRow(command: command, settings: settings)
-                    }
-                    .disabled(editContext.isReadOnly(descriptor))
-                }
-                SettingCaptionRow(descriptor: descriptor, context: editContext)
-            }
-        }
 
         if !filtering || matches(key: .intelligenceEnabled) {
             Section("On-Device Intelligence") {
@@ -1042,6 +1060,10 @@ private struct SettingsContent: View {
         var count = settings.registry.descriptors.filter {
             SettingsCategory.category(for: $0.section) == category && matchesDescriptor($0)
         }.count
+        if category == .keyboard {
+            let registry = CommandRegistry(overrides: settings.globalLayer.values["commands.keybindings"])
+            count += EditorCommand.allCases.filter { KeyboardShortcutsSections.matches($0, query: trimmedQuery, registry: registry) }.count
+        }
         if category == .environment {
             if matchesKeywords(["shell", "environment"]) && !matches(key: .environmentPathOverride) {
                 count += 1
@@ -1575,38 +1597,5 @@ private struct ToolRow: View {
         case .notFound:
             return "Not found"
         }
-    }
-}
-
-private struct CommandBindingRow: View {
-    let command: EditorCommand
-    @ObservedObject var settings: SettingsManager
-    @StateObject private var draft = SettingTextDraft(initial: "")
-
-    private var value: SettingValue? { settings.globalLayer.values["commands.keybindings"] }
-    private var current: String { CommandRegistry(overrides: value).shortcuts[command] ?? "" }
-    private var isCustomized: Bool {
-        var ignored: [String] = []
-        return KeybindingEntry.entries(from: value, problems: &ignored).contains { $0.command == command.rawValue }
-    }
-
-    var body: some View {
-        LabeledContent(command.descriptor.title) {
-            TextField("Unassigned", text: $draft.text)
-                .frame(width: 130)
-                .onAppear { draft.syncExternal(current) }
-                .onChange(of: current) { draft.syncExternal(current) }
-                .onSubmit {
-                    let key = draft.text.trimmingCharacters(in: .whitespaces)
-                    write(KeybindingEntry.setting(value, command: command, key: key.isEmpty ? nil : key))
-                }
-            Button("Reset") { write(KeybindingEntry.setting(value, command: command, key: nil, reset: true)) }
-                .disabled(!isCustomized)
-        }
-        .help(command.rawValue)
-    }
-
-    private func write(_ updated: SettingValue?) {
-        settings.setGlobal(updated, forKey: "commands.keybindings")
     }
 }

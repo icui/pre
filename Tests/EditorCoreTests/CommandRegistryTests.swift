@@ -208,6 +208,8 @@ struct CommandRegistryTests {
         #expect(registry.shortcut(for: .clearTerminal, in: terminal) == "cmd+k")
         // Focus scope beats view scope; an editor-only binding does nothing in a terminal.
         let editorInExplorer = KeyContext(focus: .editor, view: .explorer)
+        #expect(registry.shortcut(for: .toggleComment, in: editorInExplorer) == "cmd+j")
+        #expect(registry.shortcut(for: .toggleComment, in: terminal) == "cmd+/")
         #expect(registry.binding(forKey: "cmd+j", in: editorInExplorer)?.command == .toggleComment)
         #expect(registry.binding(forKey: "cmd+j", in: KeyContext(focus: .sidebar, view: .explorer))?.command == .findInFiles)
         #expect(registry.binding(forKey: "cmd+j", in: terminal)?.command == .showTerminal)
@@ -252,5 +254,34 @@ struct CommandRegistryTests {
         #expect(empty == nil)
         #expect(KeyChord.display("cmd+shift+f") == "⇧⌘F")
         #expect(KeyChord.display("ctrl+shift+`") == "⌃⇧`")
+    }
+}
+
+@Suite struct KeybindingEditingTests {
+    @Test func addRemoveAndResetOneBindingAtATime() {
+        // Add ⌘J for Toggle Comment in the editor only, keeping ⌘/.
+        var value = KeybindingEntry.adding("cmd+j", command: .toggleComment, scope: .editor, to: nil)
+        var registry = CommandRegistry(overrides: value)
+        #expect(registry.bindings.filter { $0.command == .toggleComment }.map(\.key) == ["cmd+/", "cmd+j"])
+        #expect(registry.binding(forKey: "cmd+j", in: KeyContext(focus: .editor))?.command == .toggleComment)
+        #expect(KeybindingEntry.customizes(.toggleComment, in: value))
+        // Remove the built-in ⌘/: a removal entry for that key only.
+        let slash = registry.bindings.first { $0.command == .toggleComment && $0.key == "cmd+/" }!
+        value = KeybindingEntry.removing(slash, from: value)
+        registry = CommandRegistry(overrides: value)
+        #expect(registry.bindings.filter { $0.command == .toggleComment }.map(\.key) == ["cmd+j"])
+        // Adding ⌘/ back drops the removal rather than adding a user binding.
+        value = KeybindingEntry.adding("cmd+/", command: .toggleComment, to: value)
+        registry = CommandRegistry(overrides: value)
+        #expect(registry.bindings.first { $0.key == "cmd+/" }?.source == .builtIn)
+        // Remove the person's ⌘J; nothing left to reset.
+        let j = registry.bindings.first { $0.command == .toggleComment && $0.key == "cmd+j" }!
+        value = KeybindingEntry.removing(j, from: value)
+        #expect(value == nil)
+        #expect(!KeybindingEntry.customizes(.toggleComment, in: value))
+        // The older object form converts on write.
+        let legacy = SettingValue.object(["home": .string("cmd+shift+j")])
+        let converted = KeybindingEntry.adding("cmd+opt+j", command: .home, to: legacy)
+        #expect(CommandRegistry(overrides: converted).bindings.filter { $0.command == .home }.map(\.key) == ["cmd+shift+j", "cmd+opt+j"])
     }
 }

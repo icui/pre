@@ -58,6 +58,7 @@ public struct SettingSection: Equatable, Hashable, Sendable {
 
     public static let editor = SettingSection(id: "editor", title: "Editor", order: 10)
     public static let workspace = SettingSection(id: "workspace", title: "Workspace", order: 20)
+    public static let keyboard = SettingSection(id: "keyboard", title: "Keyboard", order: 25)
     public static let intelligence = SettingSection(id: "intelligence", title: "Intelligence", order: 30)
     public static let environment = SettingSection(id: "environment", title: "Environment", order: 40)
     public static let agents = SettingSection(id: "agents", title: "Agents", order: 50)
@@ -287,6 +288,7 @@ public extension SettingKey where Value == Bool {
     static let editorWordWrap = SettingKey<Bool>("editor.wordWrap")
     static let editorLineNumbers = SettingKey<Bool>("editor.lineNumbers")
     static let workspaceKeepPreOutOfGit = SettingKey<Bool>("workspace.keepPreOutOfGit")
+    static let terminalOptionAsMeta = SettingKey<Bool>("terminal.optionAsMeta")
     static let intelligenceEnabled = SettingKey<Bool>("intelligence.enabled")
     static let agentClaudeInteractiveApprovals = SettingKey<Bool>("agent.claude.interactiveApprovals")
 }
@@ -434,7 +436,17 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: "commands.keybindings", title: "Keyboard Shortcuts",
             description: "A list of {\"key\": \"cmd+shift+j\", \"command\": \"home\", \"when\": \"editor\"}; \"-home\" removes home's shortcut. when is a scope (global, editor, terminal, inputBox, sidebar, explorer, find, changes, settings); the more specific scope wins, and yours beat the built-in ones.",
-            section: .workspace, valueType: .objectList, defaultValue: .array([]), scope: .global,
+            section: .keyboard, valueType: .objectList, defaultValue: .array([]), scope: .global,
+            agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
+            key: SettingKey.terminalOptionAsMeta.rawValue,
+            title: "Use Option as Meta in Terminals",
+            description: "Option sends Escape plus the key (for Emacs and shell word motions) instead of typing special characters such as ∂ or ü.",
+            section: .keyboard,
+            valueType: .bool,
+            defaultValue: .bool(false),
+            scope: .global,
             agentPolicy: .proposeChange
         ),
         // MARK: Editor

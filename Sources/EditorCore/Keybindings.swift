@@ -172,6 +172,56 @@ public struct KeybindingEntry: Equatable, Sendable {
         }
     }
 
+    /// The setting with `key` added to `command`'s bindings in `scope` (its default when nil).
+    public static func adding(_ key: String, command: EditorCommand, scope: KeyScope? = nil,
+                              to value: SettingValue?) -> SettingValue? {
+        var list = normalizedList(value)
+        let when = scope.flatMap { $0 == command.defaultScope ? nil : $0.rawValue }
+        list.removeAll { !$0.removes && $0.command == command.rawValue && $0.key == key && $0.when == when }
+        // Adding back a removed built-in shortcut just drops its removal.
+        let builtIn = [command.descriptor.shortcut].compactMap { $0 } + command.additionalShortcuts
+        if when == nil, builtIn.contains(key),
+           let index = list.firstIndex(where: { $0.removes && $0.command == command.rawValue && $0.key == key }) {
+            list.remove(at: index)
+        } else {
+            list.append(KeybindingEntry(key: key, command: command.rawValue, when: when))
+        }
+        return list.isEmpty ? nil : .array(list.map(\.settingValue))
+    }
+
+    /// The setting without `binding`: the person's entry is dropped; a built-in one gets a
+    /// `"-command"` entry for its key.
+    public static func removing(_ binding: KeyBinding, from value: SettingValue?) -> SettingValue? {
+        var list = normalizedList(value)
+        switch binding.source {
+        case .user:
+            list.removeAll { !$0.removes && $0.command == binding.command.rawValue && $0.key == binding.key
+                && ($0.when ?? binding.command.defaultScope.rawValue) == binding.scope.rawValue }
+        case .builtIn:
+            list.append(KeybindingEntry(key: binding.key, command: binding.command.rawValue, removes: true))
+        }
+        return list.isEmpty ? nil : .array(list.map(\.settingValue))
+    }
+
+    /// True when the setting has entries for `command` (Reset applies).
+    public static func customizes(_ command: EditorCommand, in value: SettingValue?) -> Bool {
+        normalizedList(value).contains { $0.command == command.rawValue }
+    }
+
+    /// The list form, with the older object's "replaces" spelled out as a removal and a binding.
+    static func normalizedList(_ value: SettingValue?) -> [KeybindingEntry] {
+        var ignored: [String] = []
+        return entries(from: value, problems: &ignored).flatMap { entry -> [KeybindingEntry] in
+            var entry = entry
+            if let raw = entry.key, case .success(let normalized) = KeyChord.normalize(raw) {
+                entry.key = normalized
+            }
+            guard entry.replaces else { return [entry] }
+            return [KeybindingEntry(key: nil, command: entry.command, removes: true),
+                    KeybindingEntry(key: entry.key, command: entry.command)]
+        }
+    }
+
     var settingValue: SettingValue {
         var fields: [String: SettingValue] = ["command": .string((removes ? "-" : "") + command)]
         if let key { fields["key"] = .string(key) }
@@ -184,13 +234,7 @@ public struct KeybindingEntry: Equatable, Sendable {
     /// so the default returns. An older object value is converted to the list form.
     public static func setting(_ value: SettingValue?, command: EditorCommand, key: String?,
                                when: KeyScope? = nil, reset: Bool = false) -> SettingValue? {
-        var ignored: [String] = []
-        var entries = entries(from: value, problems: &ignored).flatMap { entry -> [KeybindingEntry] in
-            // The list form has no "replaces": spell it out as a removal and a binding.
-            guard entry.replaces else { return [entry] }
-            return [KeybindingEntry(key: nil, command: entry.command, removes: true),
-                    KeybindingEntry(key: entry.key, command: entry.command)]
-        }
+        var entries = normalizedList(value)
         entries.removeAll { $0.command == command.rawValue }
         if !reset {
             entries.append(KeybindingEntry(key: nil, command: command.rawValue, removes: true))

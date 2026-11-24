@@ -24,6 +24,8 @@ extension WorkspaceWindowModel {
 @MainActor
 enum KeybindingDispatch {
     private static var monitor: Any?
+    /// While Settings records a shortcut, keys go to the recorder, not to commands.
+    static var isRecording = false
 
     static func install() {
         guard monitor == nil else { return }
@@ -33,7 +35,7 @@ enum KeybindingDispatch {
     }
 
     private static func handle(_ event: NSEvent) -> Bool {
-        guard let key = shortcut(for: event),
+        guard !isRecording, let key = shortcut(for: event),
               let window = NSApp.keyWindow, window.attachedSheet == nil,
               let model = WorkspaceRegistry.shared.windows.first(where: { $0.window === window }) else { return false }
         let registry = model.commands
