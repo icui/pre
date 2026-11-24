@@ -303,3 +303,7 @@ Design and test every surface with the model off first, so a model regression ca
 
 - Run the same short workflow in a wide window and a half-width window, with the model on and off. Select a function, ask for an edit, keep typing elsewhere, answer an approval, review two changed files, run a build and jump to its first error. Check whether the user can tell which chat needs them, predict where each click will open, get back to their editing position, and explain exactly what they are about to commit. Change whichever surface causes the first confusion.
 - Count how often the user drags an entry to a new location, swipes away an entry and then searches for it again, and digs past the non-persistent entries. Those numbers show whether the curated order and remembered locations are helping.
+
+### Result lists
+
+Prioritize modern native controls and follow the existing Find result rows when building or updating result lists. Problems uses compact grouped rows, secondary location text, severity symbols and rounded hover feedback. New task diagnostics surface Problems as a dynamic sidebar entry without taking focus.

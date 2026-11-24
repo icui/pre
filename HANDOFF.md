@@ -5,11 +5,11 @@
 About 3 KB: what the next agent needs today. Durable findings go in `.agents/skills`, decided design in DESIGN.md, history in the log and `docs/archive/HANDOFF.md`.
 
 - **Done** — Steps 1–14 (including 13b scoped shortcuts and terminal archive). Plan order: core editor (9–15), then AFM3 (16), then agents (17–20). Private repo `icui/pre` (`origin`, SSH).
-- **Terminal & Archive** — SwiftTerm 1.18.0 vendored in `Vendor/SwiftTerm` (local `waitpid` fix). `⌘J`/`⌃\`` toggles last terminal; `⌃⇧\`` opens a new one; persistent `terminal` launcher shows while none runs. `$ <cmd>` and `runInTerminal` run command terminals (`Exited` + Rerun). Past terminals archive to `.pre/terminal-history.json` (64 KiB cap, retention default 20 in Settings › Environment).
-- **Tasks & Problems** — JSONC task files at `<mainFolder>/.pre/tasks.json` (workspace, ignored by `.pre/.gitignore`) and `~/Library/Application Support/Pre/tasks.json` (global; `-PreTasksPath` override for tests), live-reloaded via `FolderWatcher`. Workspace overrides global on duplicate labels; malformed files report errors in Problems without blocking valid layers. Variables: `${workspaceRoot}`, `${file}`, `${relativeFile}`, `${fileBasename}`, `${fileDirname}`, `${line}`, `${column}`, `${selection}` (substituted after JSON parsing; unset variables block launch). Workspace tasks prompt with exact resolved command on first run and whenever the definition changes (`trusted-tasks.json`). Runs appear as persistent `build:N` entries with Stop (kills process group `SIGTERM`→`SIGKILL`), Rerun, left-swipe Stop confirm, single-click `path:line[:column]` links (⌘-click in interactive shells), window Problems (`⇧⌘M`, agent `problemsSnapshot`), and `BuildErrorSignal` for step 16. `.pre/tasks.json` in this repo defines `Build Pre` (`scripts/build-app.sh`) and `Test EditorCore`.
+- **Terminal & Archive** — SwiftTerm 1.18.0 vendored in `Vendor/SwiftTerm` (local `waitpid` fix). `⌘J`/`⌃\`` toggles last terminal; `⌃⇧\`` opens a new one; persistent `terminal` launcher shows while none runs. Go › Terminal restores a hidden launcher on the first selection. `$ <cmd>` and `runInTerminal` run command terminals (`Exited` + Rerun). Past terminals archive to `.pre/terminal-history.json` (64 KiB cap, retention default 20 in Settings › Environment).
+- **Tasks & Problems** — One-click All / Errors / Warnings severity capsule installed at `~/Applications/Pre.app`.  New task or configuration diagnostics surface the dynamic Problems row. JSONC task files at `<mainFolder>/.pre/tasks.json` (workspace, ignored by `.pre/.gitignore`) and `~/Library/Application Support/Pre/tasks.json` (global; `-PreTasksPath` override for tests), live-reloaded via `FolderWatcher`. Workspace overrides global on duplicate labels; malformed files report errors in Problems without blocking valid layers. Variables: `${workspaceRoot}`, `${file}`, `${relativeFile}`, `${fileBasename}`, `${fileDirname}`, `${line}`, `${column}`, `${selection}` (substituted after JSON parsing; unset variables block launch). Workspace tasks prompt with exact resolved command on first run and whenever the definition changes (`trusted-tasks.json`). Runs appear as persistent `build:N` entries with Stop (kills process group `SIGTERM`→`SIGKILL`), Rerun, left-swipe Stop confirm, single-click `path:line[:column]` links (⌘-click in interactive shells), window Problems (`⇧⌘M`, agent `problemsSnapshot`), and `BuildErrorSignal` for step 16. `.pre/tasks.json` in this repo defines `Build Pre` (`scripts/build-app.sh`) and `Test EditorCore`.
 - **Next** — Begin PLAN step 15 (Worktrees) with the `source-control` and `native-editor` skills. Add a persistent `Worktrees` smart entry for Git repos (`git worktree list --porcelain`), create/open/remove worktrees (new window per worktree with link back to main checkout, optional copy of personal `.pre/` files, dirty-worktree confirmation), and leave an isolated-agent worktree hook for step 20.
 - **Agent CLI policy** — Never send automated prompts through the user's `claude`/`codex` CLIs. Use `--help`/`--version`, schemas and fixtures; live runs are the human's.
-- **Verification budget** — Numbers before pictures, cropped captures, three build-and-look rounds then ask (native-editor skill). Quit Pre before `open build/Pre.app` and at the end of every task.
+- **Verification budget** — Keep builds in `build/Pre.app`; installation requires an explicit request. Numbers before pictures, cropped captures, three build-and-look rounds then ask (native-editor skill). Quit Pre before `open build/Pre.app` and at the end of every task.
 - **Decisions to keep** — Sidebar icons gray; color means state only. Springs have bounce 0; card content never scales above 1; zoom-ins use Core Animation. Popups open by origin (row, command → upper third, in-view → beside the source) with a fade and 96% zoom. Left swipe latches Hide (Remove for a reference, Terminate for a busy terminal, Stop for a running build). Input box in the title bar (Just type, ⌘L fallback; ⌘K is terminal Clear Screen only; `:` or a bare number for Go to Line; `$` run; Esc via `WorkspaceWindowModel.escape()`). One window per main folder; `.pre/references.json`, `.pre/main-area.json` (v1). Editor is TextKit 1 with `LineNumberGutter`. Bundle ID `dev.ccui.pre`, identity "Pre Local Signing", target macOS 26.
 - **Toolchain** — macOS 27.2.1, Command Line Tools, Swift 6.4.2, SDK 27.2. No `@State`, `@Entry`, `#Preview`, SwiftPM plugins or Metal (native-editor skill).
 - **Open questions** — DESIGN.md Open questions.
@@ -24,6 +24,30 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - Real remotes (HTTPS keychain, SSH passphrase), Finder launch prompts, disk sync with real agents and Git, and an optional live Claude run at step 18.
 
 ## Log
+
+## Build location preference · 2026-11-24
+
+Use the signed repository bundle after building. Recorded the user’s preference in AGENTS.md. Documentation-only change. Next remains PLAN step 15.
+
+## Problems severity segments · 2026-11-24
+
+Requested the file-view switch appearance and one-click severity changes. TaskViews uses the shared capsule and text segments from PopupLayer. Configuration diagnostics count as errors and follow the severity and search filters.
+
+Verified with `scripts/build-app.sh`, installed the signed bundle in ~/Applications, and opened Problems in an error-only temporary workspace. `swift scripts/ax-press.swift Warnings` produced No Matching Problems. Accessibility exposed All, Errors and Warnings as buttons and accepted a direct press on Errors. Quit Pre and verified it exited. Next remains PLAN step 15.
+
+## Problems toolbar and installation · 2026-11-24
+
+The user reported seeing the older view. Updated the toolbar in TaskViews.swift with a full-width filter field, compact severity menu and the shared flat toolbar button style. The earlier bundle was only in build/. Built with `scripts/build-app.sh`, copied with `ditto build/Pre.app ~/Applications/Pre.app`, and verified with `codesign --verify --strict ~/Applications/Pre.app`. Launched that installed bundle, opened a temporary malformed-task workspace and pressed ⇧⌘M. Accessibility reported Popup: Problems, Severity: All and Clear Task Problems. Quit Pre and verified it exited. Next remains PLAN step 15.
+
+## Problems follow-up · 2026-11-24
+
+**Request** — Surface Problems automatically and use Find-style modern rows. Updated TasksUI, TaskViews, WorkspaceWindow and the shared Find row hover state. DESIGN.md records the result-list convention.
+
+**Verified** — `scripts/build-app.sh` signed the app. Opened a temporary workspace containing malformed `.pre/tasks.json`. Accessibility inspection showed Pin Problems and a count of one before invoking Show Problems. ⇧⌘M displayed the parsing error inside the Problems popup. Quit Pre and checked `pgrep -x Pre` returned no PID.
+
+**Needs human check** — Hover appearance in light and dark modes. The shared sidebar accessibility description still announces a count badge as “changes.”
+
+**Next** — Begin PLAN step 15 (Worktrees) from Current state.
 
 ## Step 14 · Tasks and running-build entries · 2026-11-24
 
@@ -281,3 +305,11 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Needs human check** — Whether the Find bar should take focus (so Return steps matches right away) instead of leaving it in the text; Esc in a popup now closes the Find bar before the popup.
 
 **Next** — Begin PLAN.md step 13 (Terminal smart entries and archive); see Current state.
+
+## Step 13 follow-up — Restore a dismissed Terminal launcher
+
+The human reported that Go › Terminal opened a shell while leaving the default sidebar entry hidden. In `Sources/Pre/WorkspaceWindow.swift`, opening the dismissed launcher now clears its saved hidden state and returns. Opening the visible launcher starts a shell.
+
+**Verification** — Ran `scripts/build-app.sh` and opened the signed bundle on a scratch workspace with `terminal` in its saved hidden list. Selected Go › Terminal and checked that the saved list cleared and the folder remained the active view. Selected Go › Terminal again and observed the zsh session in Go. Quit Pre and confirmed `pgrep -x Pre` found no process.
+
+**Next** — Begin PLAN step 15 as described in Current state.

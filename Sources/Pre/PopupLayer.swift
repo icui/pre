@@ -24,7 +24,7 @@ private enum CardHeaderCapsuleStyle {
 
 /// Shared Xcode-style card-header capsule: a light capsule with a hairline edge and a faint
 /// shadow, used for extra per-kind controls (file view modes, Settings scope and file actions).
-private struct CardHeaderCapsule<Content: View>: View {
+struct CardHeaderCapsule<Content: View>: View {
     let accessibilityLabel: String
     @ViewBuilder let content: () -> Content
 
@@ -115,14 +115,14 @@ private struct SettingsHeaderControls: View {
 
             if let mainFolder = window.mainFolder {
                 CardHeaderCapsule(accessibilityLabel: "Settings scope") {
-                    SettingsScopeSegment(
+                    ToolbarTextSegment(
                         title: "Global",
                         isSelected: activeScope == .global,
                         helpText: "Edit global \(settings.globalURL.path)"
                     ) {
                         state.scope = .global
                     }
-                    SettingsScopeSegment(
+                    ToolbarTextSegment(
                         title: "Workspace",
                         isSelected: activeScope == .workspace,
                         helpText: "Edit \(mainFolder.lastPathComponent)/.pre/settings.json"
@@ -136,7 +136,7 @@ private struct SettingsHeaderControls: View {
     }
 }
 
-private struct SettingsScopeSegment: View {
+struct ToolbarTextSegment: View {
     let title: String
     let isSelected: Bool
     let helpText: String

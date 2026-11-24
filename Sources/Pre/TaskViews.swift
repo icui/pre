@@ -165,22 +165,19 @@ struct ProblemsView: View {
         }
     }
 
+    private var filteredConfigurationErrors: [String] {
+        guard filter.severity != .warnings else { return [] }
+        let query = filter.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return window.configurationProblems.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
+    }
+
     private var filteredCount: Int {
-        filteredGroups.reduce(0) { $0 + $1.problems.count }
+        filteredGroups.reduce(filteredConfigurationErrors.count) { $0 + $1.problems.count }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Picker("Severity", selection: $filter.severity) {
-                    ForEach(ProblemsFilterState.SeverityFilter.allCases) { option in
-                        Text(option.rawValue).tag(option)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 210)
-
                 HStack(spacing: 4) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
@@ -201,37 +198,43 @@ struct ProblemsView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(.separator, lineWidth: 0.5)
-                }
+                .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
 
-                Spacer(minLength: 4)
+                CardHeaderCapsule(accessibilityLabel: "Severity") {
+                    ForEach(ProblemsFilterState.SeverityFilter.allCases) { option in
+                        ToolbarTextSegment(title: option.rawValue, isSelected: filter.severity == option,
+                                           helpText: option == .all ? "Show all problems" : "Show " + option.rawValue.lowercased()) {
+                            filter.severity = option
+                        }
+                    }
+                }
 
                 Text(summaryText)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
 
-                Button("Clear") {
+                Button {
                     window.clearProblems()
+                } label: {
+                    Label("Clear Task Problems", systemImage: "trash")
+                        .labelStyle(.iconOnly)
                 }
-                .controlSize(.small)
+                .buttonStyle(FlatToolbarButtonStyle())
+                .help("Clear task problems")
                 .disabled(window.problems.isEmpty)
                 .accessibilityIdentifier("PreProblemsClearButton")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(.bar)
 
             Divider()
 
-            if filteredGroups.isEmpty {
+            if filteredCount == 0 {
                 ContentUnavailableView {
-                    Label(window.problems.isEmpty ? "No Problems" : "No Matching Problems",
-                          systemImage: window.problems.isEmpty ? "checkmark.circle" : "line.3.horizontal.decrease.circle")
+                    Label(window.problemCount == 0 ? "No Problems" : "No Matching Problems",
+                          systemImage: window.problemCount == 0 ? "checkmark.circle" : "line.3.horizontal.decrease.circle")
                 } description: {
-                    Text(window.problems.isEmpty
+                    Text(window.problemCount == 0
                          ? "Detected file locations from task output appear here."
                          : "Try clearing the severity or text filter.")
                 }
@@ -239,31 +242,39 @@ struct ProblemsView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { window.escape() }
             } else {
-                List {
-                    ForEach(filteredGroups) { group in
-                        Section {
-                            ForEach(group.problems) { problem in
-                                ProblemRow(problem: problem) {
-                                    window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(filteredConfigurationErrors.enumerated()), id: \.offset) { _, message in
+                            Label(message, systemImage: "exclamationmark.triangle")
+                                .font(.callout)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(8)
+                        }
+                        ForEach(filteredGroups) { group in
+                            Section {
+                                ForEach(group.problems) { problem in
+                                    ProblemRow(problem: problem) {
+                                        window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column)
+                                    }
                                 }
-                            }
-                        } header: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "doc.text")
-                                    .foregroundStyle(.secondary)
-                                Text(group.displayPath)
-                                    .font(.callout.weight(.medium))
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Spacer()
-                                Text("\(group.problems.count)")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                            } header: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "doc.text")
+                                        .foregroundStyle(.secondary)
+                                    Text(group.displayPath)
+                                        .font(.callout.weight(.medium))
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer()
+                                    Text("\(group.problems.count)")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
+                    .padding(8)
                 }
-                .listStyle(.inset)
                 .forwardReadOnlyTyping()
                 .onExitCommand { window.escape() }
             }
@@ -274,11 +285,11 @@ struct ProblemsView: View {
     }
 
     private var summaryText: String {
-        let errors = window.problems.errorCount
+        let errors = window.problems.errorCount + window.configurationProblems.count
         let warnings = window.problems.warningCount
-        if window.problems.isEmpty { return "0 problems" }
-        if filteredCount != window.problems.totalCount {
-            return "\(filteredCount) of \(window.problems.totalCount)"
+        if window.problemCount == 0 { return "0 problems" }
+        if filteredCount != window.problemCount {
+            return "\(filteredCount) of \(window.problemCount)"
         }
         if errors > 0 && warnings > 0 {
             return "\(errors)E · \(warnings)W"
@@ -295,6 +306,7 @@ struct ProblemsView: View {
 }
 
 private struct ProblemRow: View {
+    @StateObject private var hover = ResultRowHoverState()
     let problem: TaskProblem
     let open: () -> Void
 
@@ -326,10 +338,14 @@ private struct ProblemRow: View {
                     }
                 }
             }
-            .padding(.vertical, 2)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(hover.isHovering ? Color.secondary.opacity(0.1) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hover.isHovering = $0 }
         .accessibilityLabel("\(problem.severity.rawValue), \(problem.displayPath) line \(problem.line), \(problem.message)")
     }
 }

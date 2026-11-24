@@ -19,10 +19,12 @@ extension WorkspaceWindowModel {
     }
 
     /// Persistent running-build entries plus the dynamic Problems entry when open or populated.
+    var problemCount: Int { problems.totalCount + configurationProblems.count }
+
     var buildSidebarEntries: [SmartEntry] {
         var result = taskRuns.entries
-        if folders.isProblemsShown || !problems.isEmpty {
-            result.append(.problems(pinned: false, count: problems.totalCount))
+        if folders.isProblemsShown || problemCount > 0 {
+            result.append(.problems(pinned: false, count: problemCount))
         }
         return result
     }
@@ -277,6 +279,7 @@ extension WorkspaceWindowModel {
             }
         }
         guard !detected.isEmpty else { return }
+        if sidebarClose.hidden.contains(SmartEntry.problemsID) { sidebarClose.unhide(SmartEntry.problemsID) }
         problems.append(detected, for: runID, taskLabel: taskLabel)
         let count = problems.problems(for: runID).count
         taskRuns.setProblemCount(count, for: runID, generation: generation)
@@ -365,7 +368,7 @@ extension WorkspaceWindowModel {
     func showProblems() {
         markProblemsShown()
         sidebarClose.unhide(SmartEntry.problemsID)
-        let problemsEntry = entry(id: SmartEntry.problemsID) ?? .problems(count: problems.totalCount)
+        let problemsEntry = entry(id: SmartEntry.problemsID) ?? .problems(count: problemCount)
         if let view = area.layout.view(containing: SmartEntry.problemsID) {
             focusView(view)
         } else if area.popup?.entry == SmartEntry.problemsID {

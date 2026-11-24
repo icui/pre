@@ -743,7 +743,7 @@ private func placementFromCurrentModifiers(defaultMode: FindResultOpenMode) -> S
 // MARK: - File Group Header & Match Rows
 
 @MainActor
-private final class FindHoverState: ObservableObject {
+final class ResultRowHoverState: ObservableObject {
     @Published var isHovering = false
 }
 
@@ -753,7 +753,7 @@ struct FindOptionButton: View {
     @Binding var isOn: Bool
     var underlined: Bool = false
     var accessibilityID: String? = nil
-    @StateObject private var hover = FindHoverState()
+    @StateObject private var hover = ResultRowHoverState()
 
     var body: some View {
         Button {
@@ -791,7 +791,7 @@ private struct FindFileGroupHeader: View {
     let onToggle: () -> Void
     let onOpenFile: (SearchOpenPlacement) -> Void
     let onRevealInFinder: () -> Void
-    @StateObject private var hover = FindHoverState()
+    @StateObject private var hover = ResultRowHoverState()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -879,7 +879,7 @@ private struct FindMatchRow: View {
     let onSelect: () -> Void
     let onOpen: (SearchOpenPlacement) -> Void
     let onRevealInFinder: () -> Void
-    @StateObject private var hover = FindHoverState()
+    @StateObject private var hover = ResultRowHoverState()
 
     var body: some View {
         HStack(spacing: 8) {

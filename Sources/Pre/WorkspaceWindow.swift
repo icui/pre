@@ -551,7 +551,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if id == SmartEntry.homeID { return .home(pinned: folders.main == nil) }
         if id == SmartEntry.settingsID { return .settings(pinned: false) }
         if id == SmartEntry.findID { return .find(pinned: false) }
-        if id == SmartEntry.problemsID { return .problems(pinned: false, count: problems.totalCount) }
+        if id == SmartEntry.problemsID { return .problems(pinned: false, count: problemCount) }
         return nil
     }
 
@@ -610,10 +610,12 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Open, Open to the Right/Left/Above/Below: splits the focused view on that side (a
     /// drop on its edge, by menu), or only focuses an entry that is already in a view there.
     func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil) {
-        // The Terminal entry stands for a terminal not started yet: opening it starts one there.
+        // Go › Terminal restores a dismissed launcher so it can be used again.
+        if sidebarClose.hidden.contains(entry.id) {
+            sidebarClose.unhide(entry.id)
+            if entry.id == SmartEntry.terminalLauncherID && edge == nil { return }
+        }
         if entry.id == SmartEntry.terminalLauncherID { return newTerminal(splitting: edge) }
-        // Opening a hidden entry (the Go menu) shows it again.
-        if sidebarClose.hidden.contains(entry.id) { sidebarClose.unhide(entry.id) }
         if let popup = area.popup, popup.entry != entry.id { area.closePopup() }
         if let edge, let focused = area.layout.focusedView {
             area.open(entry, at: .split(focused, edge))
@@ -1488,6 +1490,10 @@ struct WorkspaceWindow: View {
                 if let id = swipe.revealedCloseID, model.swipeActions(id) != swipe.revealedActions {
                     swipe.cancelRevealedClose()
                 }
+            }
+            .onChange(of: model.configurationProblems) { old, new in
+                if new.contains(where: { !old.contains($0) }) { model.sidebarClose.unhide(SmartEntry.problemsID) }
+                refreshEntries()
             }
             .onChange(of: model.problems) { refreshEntries() }
     }
