@@ -78,11 +78,18 @@ public struct UnifiedFindAction: Equatable, Sendable {
     public let query: String
     public let title: String
     public let isExplicit: Bool
+    public let matchCount: DocumentMatchCount?
 
-    public init(command: EditorCommand, query: String, isExplicit: Bool) {
+    public init(
+        command: EditorCommand,
+        query: String,
+        isExplicit: Bool,
+        matchCount: DocumentMatchCount? = nil
+    ) {
         self.command = command
         self.query = query
         self.isExplicit = isExplicit
+        self.matchCount = matchCount
         switch command {
         case .find:
             self.title = "Find “\(query)” in Page"
@@ -162,36 +169,61 @@ public struct CommandRegistry: Sendable {
     /// Builds deterministic Find in Page / Find in Files actions for unified-input text.
     /// Explicit prefixes (`"find in page <term>"`, `"find in files <term>"`, with or without `/`)
     /// produce a top-ranked action for `<term>`. Non-command text also offers fallback search
-    /// actions when an active editor or open workspace folder is available.
+    /// actions when available. When `inPageMatchCount` is supplied, Find in Page actions are
+    /// omitted unless the active page has at least one match, and carry the live match count.
     public static func findActions(
         for query: String,
         commandsOnly: Bool,
         canFindInPage: Bool,
-        canFindInFiles: Bool
+        canFindInFiles: Bool,
+        inPageMatchCount: ((String) -> DocumentMatchCount?)? = nil
     ) -> [UnifiedFindAction] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return [] }
         let lower = trimmed.lowercased()
         var actions: [UnifiedFindAction] = []
 
-        let prefixes: [(prefix: String, command: EditorCommand, available: Bool)] = [
-            ("find in page ", .find, canFindInPage),
-            ("find in files ", .findInFiles, canFindInFiles),
+        func pageAction(for term: String, isExplicit: Bool) -> UnifiedFindAction? {
+            guard canFindInPage else { return nil }
+            if let inPageMatchCount {
+                guard let count = inPageMatchCount(term), count.count > 0 else { return nil }
+                return UnifiedFindAction(command: .find, query: term, isExplicit: isExplicit, matchCount: count)
+            }
+            return UnifiedFindAction(command: .find, query: term, isExplicit: isExplicit)
+        }
+
+        let prefixes: [(prefix: String, command: EditorCommand)] = [
+            ("find in page ", .find),
+            ("find in files ", .findInFiles),
         ]
+        var handledExplicitFindInPage = false
         for item in prefixes {
             if lower.hasPrefix(item.prefix) {
                 let term = String(trimmed.dropFirst(item.prefix.count))
                     .trimmingCharacters(in: .whitespaces)
-                if !term.isEmpty, item.available {
-                    actions.append(UnifiedFindAction(command: item.command, query: term, isExplicit: true))
+                if !term.isEmpty {
+                    switch item.command {
+                    case .find:
+                        handledExplicitFindInPage = true
+                        if let action = pageAction(for: term, isExplicit: true) {
+                            actions.append(action)
+                        }
+                    case .findInFiles:
+                        if canFindInFiles {
+                            actions.append(UnifiedFindAction(command: .findInFiles, query: term, isExplicit: true))
+                        }
+                    default:
+                        break
+                    }
                 }
                 break
             }
         }
 
         if !commandsOnly {
-            if canFindInPage, !actions.contains(where: { $0.command == .find }) {
-                actions.append(UnifiedFindAction(command: .find, query: trimmed, isExplicit: false))
+            if !handledExplicitFindInPage, !actions.contains(where: { $0.command == .find }),
+               let action = pageAction(for: trimmed, isExplicit: false) {
+                actions.append(action)
             }
             if canFindInFiles, !actions.contains(where: { $0.command == .findInFiles }) {
                 actions.append(UnifiedFindAction(command: .findInFiles, query: trimmed, isExplicit: false))

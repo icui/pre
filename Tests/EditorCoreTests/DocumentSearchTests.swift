@@ -61,6 +61,57 @@ struct DocumentSearchTests {
         }
     }
 
+    @Test("Match counting mirrors findMatches with early cap and readable summaries")
+    func matchCounting() throws {
+        let text = "alpha Alpha alphabet (alpha)" as NSString
+
+        let all = try DocumentSearch.countMatches(pattern: "alpha", in: text)
+        #expect(all == DocumentMatchCount(count: 4, wasTruncated: false))
+        #expect(all.summary == "4 matches")
+
+        let single = try DocumentSearch.countMatches(
+            pattern: "Alpha",
+            in: text,
+            options: DocumentSearchOptions(isCaseSensitive: true)
+        )
+        #expect(single == DocumentMatchCount(count: 1, wasTruncated: false))
+        #expect(single.summary == "1 match")
+
+        let capped = try DocumentSearch.countMatches(pattern: "alpha", in: text, maxMatches: 2)
+        #expect(capped == DocumentMatchCount(count: 2, wasTruncated: true))
+        #expect(capped.summary == "2+ matches")
+
+        let cappedOne = try DocumentSearch.countMatches(pattern: "alpha", in: text, maxMatches: 1)
+        #expect(cappedOne == DocumentMatchCount(count: 1, wasTruncated: true))
+        #expect(cappedOne.summary == "1+ matches")
+
+        let wholeWord = try DocumentSearch.countMatches(
+            pattern: "alpha",
+            in: text,
+            options: DocumentSearchOptions(isWholeWord: true)
+        )
+        #expect(wholeWord == DocumentMatchCount(count: 3, wasTruncated: false))
+
+        let none = try DocumentSearch.countMatches(pattern: "missing", in: text)
+        #expect(none == DocumentMatchCount(count: 0, wasTruncated: false))
+
+        let regex = try DocumentSearch.countMatches(
+            pattern: #"alpha\w*"#,
+            in: text,
+            options: DocumentSearchOptions(isRegex: true),
+            maxMatches: 3
+        )
+        #expect(regex == DocumentMatchCount(count: 3, wasTruncated: true))
+
+        #expect(throws: SearchError.self) {
+            _ = try DocumentSearch.countMatches(
+                pattern: "[unclosed",
+                in: text,
+                options: DocumentSearchOptions(isRegex: true)
+            )
+        }
+    }
+
     @Test("Nearest, next, and previous match navigation with wrap-around")
     func matchNavigation() {
         let matches = [

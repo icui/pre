@@ -13,9 +13,76 @@ public struct DocumentSearchOptions: Equatable, Hashable, Sendable {
     }
 }
 
+/// Summary of how many matches a pattern has in a single document.
+public struct DocumentMatchCount: Equatable, Hashable, Sendable {
+    public let count: Int
+    public let wasTruncated: Bool
+
+    public init(count: Int, wasTruncated: Bool = false) {
+        self.count = count
+        self.wasTruncated = wasTruncated
+    }
+
+    public var summary: String {
+        let suffix = wasTruncated ? "+" : ""
+        let word = count == 1 && !wasTruncated ? "match" : "matches"
+        return "\(count)\(suffix) \(word)"
+    }
+}
+
 /// Pure in-document Find & Replace engine (UTF-16 `NSRange` coordinates matching `NSTextStorage`).
 public enum DocumentSearch {
     public static let defaultMaxMatches = 50_000
+
+    /// Counts non-empty matches of `pattern` in `text` without allocating match ranges.
+    /// Stops early once `maxMatches` is exceeded so live typing stays responsive on large files.
+    public static func countMatches(
+        pattern: String,
+        in text: NSString,
+        options: DocumentSearchOptions = DocumentSearchOptions(),
+        maxMatches: Int = defaultMaxMatches
+    ) throws -> DocumentMatchCount {
+        guard !pattern.isEmpty, text.length > 0 else { return DocumentMatchCount(count: 0) }
+        let limit = max(1, maxMatches)
+        let fullRange = NSRange(location: 0, length: text.length)
+
+        if options.isRegex {
+            let regex = try compileRegex(pattern: pattern, options: options)
+            var count = 0
+            var wasTruncated = false
+            regex.enumerateMatches(in: text as String, options: [], range: fullRange) { result, _, stop in
+                guard let result, result.range.length > 0 else { return }
+                if count >= limit {
+                    wasTruncated = true
+                    stop.pointee = true
+                    return
+                }
+                count += 1
+            }
+            return DocumentMatchCount(count: count, wasTruncated: wasTruncated)
+        }
+
+        let compareOptions: NSString.CompareOptions = options.isCaseSensitive ? [] : [.caseInsensitive]
+        var count = 0
+        var wasTruncated = false
+        var cursor = 0
+        let length = text.length
+
+        while cursor < length {
+            let searchRange = NSRange(location: cursor, length: length - cursor)
+            let found = text.range(of: pattern, options: compareOptions, range: searchRange)
+            guard found.location != NSNotFound, found.length > 0 else { break }
+            if !options.isWholeWord || satisfiesWholeWord(text: text, match: found) {
+                if count >= limit {
+                    wasTruncated = true
+                    break
+                }
+                count += 1
+            }
+            cursor = max(cursor + 1, NSMaxRange(found))
+        }
+        return DocumentMatchCount(count: count, wasTruncated: wasTruncated)
+    }
 
     /// Finds all non-empty UTF-16 ranges matching `pattern` in `text`, sorted ascending by location.
     public static func findMatches(
@@ -191,8 +258,8 @@ public enum DocumentSearch {
 
             let span = NSRange(location: first.range.location, length: NSMaxRange(last.range) - first.range.location)
             let output = NSMutableString()
-            var cursor = span.location
             let string = text as String
+            var cursor = span.location
             for result in results {
                 let r = result.range
                 if r.location > cursor {

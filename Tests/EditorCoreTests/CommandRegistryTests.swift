@@ -75,41 +75,94 @@ struct CommandRegistryTests {
         #expect(CommandRegistry.score("find in page", in: EditorCommand.find.descriptor.title) != nil)
         #expect(CommandRegistry.score("find in files", in: EditorCommand.findInFiles.descriptor.title) != nil)
 
-        // Empty query produces no parameterized actions.
-        #expect(CommandRegistry.findActions(for: "   ", commandsOnly: false, canFindInPage: true, canFindInFiles: true).isEmpty)
+        let pageText = "presentFindBar alpha alpha foo" as NSString
+        let countInPage: (String) -> DocumentMatchCount? = { term in
+            try? DocumentSearch.countMatches(pattern: term, in: pageText, maxMatches: 1_000)
+        }
 
-        // Free-form text offers both fallback Find actions when both are available.
-        let general = CommandRegistry.findActions(for: "presentFindBar", commandsOnly: false, canFindInPage: true, canFindInFiles: true)
-        #expect(general == [
-            UnifiedFindAction(command: .find, query: "presentFindBar", isExplicit: false),
-            UnifiedFindAction(command: .findInFiles, query: "presentFindBar", isExplicit: false),
+        // Empty query produces no parameterized actions.
+        #expect(CommandRegistry.findActions(
+            for: "   ", commandsOnly: false, canFindInPage: true, canFindInFiles: true, inPageMatchCount: countInPage
+        ).isEmpty)
+
+        // Automatic Find in Page appears with its live match count when the page matches.
+        let matching = CommandRegistry.findActions(
+            for: "alpha", commandsOnly: false, canFindInPage: true, canFindInFiles: true, inPageMatchCount: countInPage
+        )
+        #expect(matching == [
+            UnifiedFindAction(command: .find, query: "alpha", isExplicit: false, matchCount: DocumentMatchCount(count: 2)),
+            UnifiedFindAction(command: .findInFiles, query: "alpha", isExplicit: false),
         ])
-        #expect(general[0].title == "Find “presentFindBar” in Page")
-        #expect(general[0].invocation == CommandInvocation("find", ["query": "presentFindBar"]))
-        #expect(general[1].title == "Find “presentFindBar” in Files")
-        #expect(general[1].invocation == CommandInvocation("findInFiles", ["query": "presentFindBar"]))
+        #expect(matching[0].title == "Find “alpha” in Page")
+        #expect(matching[0].matchCount?.summary == "2 matches")
+        #expect(matching[0].invocation == CommandInvocation("find", ["query": "alpha"]))
+        #expect(matching[1].title == "Find “alpha” in Files")
+        #expect(matching[1].invocation == CommandInvocation("findInFiles", ["query": "alpha"]))
+
+        // When the active page has zero matches, Find in Page is omitted automatically while Find in Files remains.
+        let noPageMatch = CommandRegistry.findActions(
+            for: "absentSymbol", commandsOnly: false, canFindInPage: true, canFindInFiles: true, inPageMatchCount: countInPage
+        )
+        #expect(noPageMatch == [UnifiedFindAction(command: .findInFiles, query: "absentSymbol", isExplicit: false)])
+
+        // Nil match count (e.g. invalid regex while typing) also omits Find in Page cleanly.
+        let nilCount = CommandRegistry.findActions(
+            for: "[unclosed", commandsOnly: false, canFindInPage: true, canFindInFiles: true, inPageMatchCount: { _ in nil }
+        )
+        #expect(nilCount == [UnifiedFindAction(command: .findInFiles, query: "[unclosed", isExplicit: false)])
 
         // Availability gating: no active editor leaves only Find in Files; Home leaves none.
-        let filesOnly = CommandRegistry.findActions(for: "TODO", commandsOnly: false, canFindInPage: false, canFindInFiles: true)
-        #expect(filesOnly == [UnifiedFindAction(command: .findInFiles, query: "TODO", isExplicit: false)])
-        #expect(CommandRegistry.findActions(for: "TODO", commandsOnly: false, canFindInPage: false, canFindInFiles: false).isEmpty)
+        let filesOnly = CommandRegistry.findActions(
+            for: "alpha", commandsOnly: false, canFindInPage: false, canFindInFiles: true, inPageMatchCount: countInPage
+        )
+        #expect(filesOnly == [UnifiedFindAction(command: .findInFiles, query: "alpha", isExplicit: false)])
+        #expect(CommandRegistry.findActions(
+            for: "alpha", commandsOnly: false, canFindInPage: false, canFindInFiles: false, inPageMatchCount: countInPage
+        ).isEmpty)
 
         // Commands-only mode (`/`) suppresses general fallback actions unless explicitly prefixed.
-        #expect(CommandRegistry.findActions(for: "TODO", commandsOnly: true, canFindInPage: true, canFindInFiles: true).isEmpty)
-        let explicitPage = CommandRegistry.findActions(for: "Find in Page   foo ", commandsOnly: true, canFindInPage: true, canFindInFiles: true)
-        #expect(explicitPage == [UnifiedFindAction(command: .find, query: "foo", isExplicit: true)])
-        let explicitFiles = CommandRegistry.findActions(for: "find in files bar baz", commandsOnly: true, canFindInPage: true, canFindInFiles: true)
+        #expect(CommandRegistry.findActions(
+            for: "alpha", commandsOnly: true, canFindInPage: true, canFindInFiles: true, inPageMatchCount: countInPage
+        ).isEmpty)
+        let explicitPage = CommandRegistry.findActions(
+            for: "Find in Page   foo ", commandsOnly: true, canFindInPage: true, canFindInFiles: true, inPageMatchCount: countInPage
+        )
+        #expect(explicitPage == [
+            UnifiedFindAction(command: .find, query: "foo", isExplicit: true, matchCount: DocumentMatchCount(count: 1)),
+        ])
+        #expect(explicitPage[0].matchCount?.summary == "1 match")
+
+        // Explicit Find in Page with zero matches is also omitted (and does not fall back to literal page search).
+        #expect(CommandRegistry.findActions(
+            for: "find in page missing", commandsOnly: true, canFindInPage: true, canFindInFiles: true, inPageMatchCount: countInPage
+        ).isEmpty)
+        let explicitMissNonCommand = CommandRegistry.findActions(
+            for: "find in page missing", commandsOnly: false, canFindInPage: true, canFindInFiles: true, inPageMatchCount: countInPage
+        )
+        #expect(explicitMissNonCommand == [
+            UnifiedFindAction(command: .findInFiles, query: "find in page missing", isExplicit: false),
+        ])
+
+        let explicitFiles = CommandRegistry.findActions(
+            for: "find in files bar baz", commandsOnly: true, canFindInPage: true, canFindInFiles: true, inPageMatchCount: countInPage
+        )
         #expect(explicitFiles == [UnifiedFindAction(command: .findInFiles, query: "bar baz", isExplicit: true)])
 
         // Non-command explicit prefix keeps the other scope as a fallback without duplicating the explicit scope.
-        let mixed = CommandRegistry.findActions(for: "find in page foo", commandsOnly: false, canFindInPage: true, canFindInFiles: true)
+        let mixed = CommandRegistry.findActions(
+            for: "find in page foo", commandsOnly: false, canFindInPage: true, canFindInFiles: true, inPageMatchCount: countInPage
+        )
         #expect(mixed == [
-            UnifiedFindAction(command: .find, query: "foo", isExplicit: true),
+            UnifiedFindAction(command: .find, query: "foo", isExplicit: true, matchCount: DocumentMatchCount(count: 1)),
             UnifiedFindAction(command: .findInFiles, query: "find in page foo", isExplicit: false),
         ])
 
         // Explicit prefix without a search term or when unavailable produces no explicit action.
-        #expect(CommandRegistry.findActions(for: "find in page", commandsOnly: true, canFindInPage: true, canFindInFiles: true).isEmpty)
-        #expect(CommandRegistry.findActions(for: "find in page foo", commandsOnly: true, canFindInPage: false, canFindInFiles: true).isEmpty)
+        #expect(CommandRegistry.findActions(
+            for: "find in page", commandsOnly: true, canFindInPage: true, canFindInFiles: true, inPageMatchCount: countInPage
+        ).isEmpty)
+        #expect(CommandRegistry.findActions(
+            for: "find in page foo", commandsOnly: true, canFindInPage: false, canFindInFiles: true, inPageMatchCount: countInPage
+        ).isEmpty)
     }
 }

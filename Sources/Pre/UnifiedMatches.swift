@@ -176,15 +176,26 @@ extension WorkspaceWindowModel {
             for: query,
             commandsOnly: commandsOnly,
             canFindInPage: activeBuffer != nil,
-            canFindInFiles: mainFolder != nil
+            canFindInFiles: mainFolder != nil,
+            inPageMatchCount: activeBuffer.map { buffer in
+                { term in
+                    try? DocumentSearch.countMatches(
+                        pattern: term,
+                        in: buffer.storage.mutableString,
+                        options: buffer.findState.options,
+                        maxMatches: 1_000
+                    )
+                }
+            }
         )
         func makeFindMatch(_ action: UnifiedFindAction) -> UnifiedMatch? {
             switch action.command {
             case .find:
                 guard let buffer = activeBuffer else { return nil }
+                let detail = action.matchCount?.summary ?? "Find in Page"
                 return UnifiedMatch(id: action.invocation,
                                     title: action.title,
-                                    category: "\(buffer.url.lastPathComponent) · Find in Page") { [weak self] in
+                                    category: "\(buffer.url.lastPathComponent) · \(detail)") { [weak self] in
                     guard let self, let target = self.activeEditorBuffer else { NSSound.beep(); return }
                     target.presentFindBar(showReplace: false, query: action.query)
                 }
