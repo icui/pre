@@ -289,8 +289,6 @@ final class WorkspaceWindowModel: ObservableObject {
     /// view, level with it, fading in place. The second value is the view to fall back to when
     /// the keyboard opened it.
     var presentViewPopup: (SmartEntry, SmartEntry.ID?) -> Void = { _, _ in }
-    /// Runs the action once the popup showing the entry has finished opening.
-    var whenPopupSettles: (SmartEntry.ID, @escaping () -> Void) -> Void = { $1() }
     /// The open popup's resting frame in window coordinates, if one is up.
     var popupFrame: () -> CGRect? = { nil }
     /// Checks whether a responder view belongs to this window's sidebar outline.
@@ -1031,26 +1029,20 @@ final class WorkspaceWindowModel: ObservableObject {
         }
 
         let targetBuffer = buffer(for: canonical)
-        // In a popup, put the match level with the clicked result and flash it only once the
-        // popup has stopped moving; the indicator is its own window and doesn't follow the card.
-        let inPopup = area.popup?.entry == fileEntry.id
-        let lineFraction = inPopup ? popupLineFraction() : nil
-        func jump(indicator: Bool) {
-            targetBuffer.goToLine(match.line, column: match.column, selectionLength: match.utf16Length,
-                                  showFindIndicator: indicator, lineFraction: lineFraction)
+        // Continue the search in the file: its Find bar takes the same query and options, with
+        // the clicked match selected and active (in a popup, level with the clicked result).
+        let query = findViewState.currentQuery
+        let lineFraction = area.popup?.entry == fileEntry.id ? popupLineFraction() : nil
+        func reveal() {
+            targetBuffer.revealSearchMatch(line: match.line, column: match.column, length: match.utf16Length,
+                                           query: query, lineFraction: lineFraction)
         }
-        jump(indicator: !inPopup)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self, weak targetBuffer] in
-            guard let self, targetBuffer != nil else { return }
-            jump(indicator: !inPopup)
+        reveal()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            guard let self else { return }
+            reveal()
             self.isNavigatingHistory = false
             self.recordNavigation(url: canonical, line: match.line, column: match.column, forceNew: true)
-        }
-        if inPopup {
-            whenPopupSettles(fileEntry.id) { [weak targetBuffer] in
-                guard targetBuffer != nil else { return }
-                jump(indicator: true)
-            }
         }
     }
 
@@ -1500,9 +1492,6 @@ struct WorkspaceWindow: View {
         model.presentViewPopup = { [weak swipe] entry, fallback in
             guard let swipe else { return }
             swipe.presentPopup(entry, origin: swipe.viewOrigin(fallbackEntry: fallback))
-        }
-        model.whenPopupSettles = { [weak swipe] id, action in
-            if let swipe { swipe.whenPopupSettles(id, action) } else { action() }
         }
         model.popupFrame = { [weak swipe] in
             guard let swipe, let popup = swipe.popup, !popup.isDismissing else { return nil }

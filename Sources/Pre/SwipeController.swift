@@ -681,32 +681,6 @@ final class SwipeController: ObservableObject {
         return .view(source: point, avoiding: paneFrames.values.first(where: { $0.contains(point) }))
     }
 
-    /// Runs `action` once the popup for `entryID` has finished opening (right away if it isn't
-    /// opening), so a Find highlight flashes on text that has stopped moving.
-    func whenPopupSettles(_ entryID: SmartEntry.ID, _ action: @escaping () -> Void) {
-        guard let popup, popup.entry.id == entryID, popup.isOpeningWithCA,
-              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            DispatchQueue.main.async(execute: action)
-            return
-        }
-        if SwipeDebug.enabled { SwipeDebug.log("settle queued \(entryID)") }
-        settleActions.append((popup.id, action))
-    }
-    private var settleActions: [(UUID, () -> Void)] = []
-
-    private func runSettleActions(for id: UUID) {
-        let ready = settleActions.filter { $0.0 == id }
-        settleActions.removeAll { $0.0 == id || $0.0 != popup?.id }
-        guard !ready.isEmpty else { return }
-        // Wait for SwiftUI to move the shared text view from the opening layer into the live
-        // card; moving it dismisses a find indicator shown before the handoff.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-            guard self?.popup?.id == id else { return }
-            if SwipeDebug.enabled { SwipeDebug.log("settle run \(ready.count)") }
-            for (_, action) in ready { action() }
-        }
-    }
-
     /// Minimizes an open view directly into its sidebar row without closing its buffer or prompting.
     func minimizeView(_ entry: SmartEntry) {
         cancelRevealedClose()
@@ -795,7 +769,6 @@ final class SwipeController: ObservableObject {
         withTransaction(transaction) {
             popup?.isOpeningWithCA = false
         }
-        runSettleActions(for: id)
     }
 
     // MARK: Swipe tracking

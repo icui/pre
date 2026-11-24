@@ -5,7 +5,7 @@
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 8 and sidebar badge/mode work).
 
 - **Last verified step** — Step 12 (Find in files). Added `WorkspaceSearchEngine` in `EditorCore` (literal/regex, case, whole-word, include/exclude globs with `{a,b}`/`**`, `.gitignore` via `git ls-files -z --cached --others --exclude-standard` + non-Git `.gitignore` walk fallback, always excluding `.git`/`.pre`, skipping binary and >2 MiB files via `TextFile.decodeForSearch`, searching live unsaved open buffers, streaming grouped matches with prompt cancellation, plus Step 16 AFM3 hooks `SearchQueryProposal` / `SearchModelContext` / `SearchModelReordering`). Added dynamic `Find` smart entry (`⇧⌘F`, `Edit › Find › Find in Files…`, `magnifyingglass.circle`) opening as a popup by default like Settings and expandable into splits, with match highlighting (`NSTextView.showFindIndicator`), popup/split/location-memory opening, and Back (`⌃⌘←`) return. Follow-up: default Find result opening mode is configurable via `find.openResultIn` (`automatic` default — main area from a Find popup, popup from a docked Find view — plus strict `popup`, `mainArea`, and `split` overrides; already-open panes focus in place), noted in `PLAN.md` Step 16 for possible adaptive/AFM3 refinement; added an architectural popup cursor occlusion shield (`PopupCursorShield.swift`: `@Environment(\.isOccludedByPopup)`, `PopupOccludableView`, `PopupEventOcclusionGuard`, `.popupSafeTextSelection()`, `EditorScrollView`, and guarded `EditorTextView` super calls) eliminating all recurring I-beam cursor flashes over floating popups (verified 25+ → 0 stray flashes in 1px vertical sweeps while preserving I-beam on active popup fields/editors) and fixed CA popup opener focus handoff (`FindSearchField.canAutoFocus`). Replaced AppKit's legacy `NSTextFinder` bar with a modern in-page `EditorFindBar` + `DocumentSearch` engine matching `FindInFilesView` (`Aa`/`ab`/`.*` pills, `∧`/`∨` nav, collapsible Replace row, `.find` pasteboard, `SyntaxLayoutManager` match highlights) mounted above `TextEditorView` so the bottom separator covers the full pane width including `LineNumberGutter`. 304 EditorCore tests in 31 suites passed; signed `build/Pre.app` verified end to end (Find in Files: 16–22 ms first / 24–32 ms total on this repo; 33.4 ms / 89.1 ms on 2,000-file repo).
-- **Popup placement** — Popups open by origin (`SwipeController.Popup.Origin`): sidebar rows grow from the row; keyboard/menu opens center on the main area in the upper third; opens from inside a view (Find results, Changes/explorer "Open as Popup") go beside the source view, level with the click; both fade in with a 96% zoom and no travel, and Find flashes its indicator only after the popup settles (`whenPopupSettles`).
+- **Popup placement** — Popups open by origin (`SwipeController.Popup.Origin`): sidebar rows grow from the row; keyboard/menu opens center on the main area in the upper third; opens from inside a view (Find results, Changes/explorer "Open as Popup") go beside the source view, level with the click; both fade in with a 96% zoom and no travel, and a Find in Files match opens in Find-in-page mode (same query/options, match active; no `showFindIndicator` flash, human's choice 2026-11-24).
 - **Next** — Begin PLAN.md step 13 (Terminal smart entries and archive): confirm SwiftTerm builds with the Command Line Tools, embed it on a PTY using the captured login-shell environment and main folder as working directory, expose running terminals as persistent smart entries (with idle vs. running left-swipe close confirmation and Exited/Rerun state for commands), add `$` in the unified input box, save past terminals to a per-workspace archive in `.pre/`, and expose a run-in-terminal API for tasks (step 14) and agent sign-in (steps 18–19).
 - **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, layout/file ops, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
 - **Agent CLI policy** — **Never send automated prompts through the user's subscription-backed `claude`/`codex` CLIs** during development or tests (burns quota and may violate provider terms). Use offline `--help`/`--version`/schema inspection and fixture scripts/streams; leave live runs with real accounts to the human.
@@ -15,8 +15,8 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - **Open questions** — See DESIGN.md Open questions.
 
 **Needs human check (carried forward)**
-- Popup origins: fade + 96% zoom (no travel) for ⌘, / ⇧⌘F / Find results, and the post-settle yellow flash timing; whether command/view popups should fade out in place instead of shrinking into their row.
-- Step 12 / In-page Find: Find in Page (`⌘F` / `⌥⌘F`) visual polish, light-mode highlight contrast, Replace / Replace All undo feel, and narrow-split ergonomics alongside Find in Files popup/split visual polish in light and dark mode (yellow match highlight contrast, `Aa`/`ab`/`.*` capsule pills, collapsible filter bar, uniform hover row height, and native `showFindIndicator` flash on jumped matches); `find.openResultIn` default Popup vs. Main Area/Split ergonomics (`⇧⌘F`, `↑`/`↓`, `Return`, `⌥Return`, `⌘Return`, `⌃⌘←`); confirm no I-beam cursor flashes across thin gaps on popups over an open editor.
+- Popup origins: fade + 96% zoom (no travel) for ⌘, / ⇧⌘F / Find results; Find in Files matches opening with the in-page Find bar (focus stays in text); whether command/view popups should fade out in place instead of shrinking into their row.
+- Step 12 / In-page Find: Find in Page (`⌘F` / `⌥⌘F`) visual polish, light-mode highlight contrast, Replace / Replace All undo feel, and narrow-split ergonomics alongside Find in Files popup/split visual polish in light and dark mode (yellow match highlight contrast, `Aa`/`ab`/`.*` capsule pills, collapsible filter bar, uniform hover row height); `find.openResultIn` default Popup vs. Main Area/Split ergonomics (`⇧⌘F`, `↑`/`↓`, `Return`, `⌥Return`, `⌘Return`, `⌃⌘←`); confirm no I-beam cursor flashes across thin gaps on popups over an open editor.
 - Step 11b: `NSAlert` sheet feel for New File / New Folder / Rename (and Trash confirmation on unsaved files) in light & dark mode; Reveal in Finder opening Finder cleanly; explorer header New File / New Folder icons in light mode; `⌘Z`/`⇧⌘Z` coordination between text edits, file operations, and sidebar close.
 - Step 11: matching-bracket highlight contrast in light and dark mode; Return/Tab/Shift-Tab feel with hardware keyboard and IME marked text; `⌃⌘←`/`⌃⌘→` vs. view-history buttons; line-number gutter with word wrap in popups mid-zoom and light mode.
 - Step 10: hardware dead keys and marked-text composition when starting from Home or a selectable read-only patch; keyboard navigation with VoiceOver.
@@ -32,6 +32,22 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 12 follow-up (6) · Find in Files opens matches in Find-in-page mode · 2026-11-24
+
+**Request** — The yellow `showFindIndicator` flash in Find-result popups could only fire after the Core Animation opener hands the text view to the live card (moving the view dismisses the indicator). After trying to shorten that wait (synchronous settle, deferring the flash to `textViewDidMoveToWindow`, handing off at 95% spring progress: ~0.43 s from click to flash, still too long), the human chose to keep Core Animation, drop the flash, and open matches in Find-in-page mode instead.
+
+**Changed**
+- `Sources/Pre/FileBuffer.swift`: `revealSearchMatch(line:column:length:query:lineFraction:)` copies the Find in Files query and options (`Aa`, `ab`, `.*`) into the buffer's `EditorFindState`, presents the bar, selects the match (scrolling it level with the click via `lineFraction` in popups), and makes it the active match with `updateFindMatches(jumpToNearest: false)`. Focus stays in the text, not the Find field.
+- `Sources/Pre/WorkspaceWindow.swift`: `openSearchMatch` calls it (now and again after 80 ms, once the bar has pushed the text down); no indicator. Removed `whenPopupSettles` from the model and `SwipeController` (it existed only for the flash). The flash-timing experiments were reverted and never committed.
+
+**Verification**
+- `swift build`; signed `build/Pre.app` on this repo. ⇧⌘F popup → "revealSearchMatch" → ↓ Return (opens in main area from a Find popup): `WorkspaceWindow.swift` showed the Find bar with the query and "1 of 1", line 1037 active-highlighted, focus `AXTextArea`. ⇧⌘F → ⌘Return to dock → clicked the `FileBuffer.swift` line-530 result at window y 179: popup 760×560 at (285, 48), Find bar with "1 of 1", line 530 drawn at y≈172 and active-highlighted. Quit Pre.
+- Driving note: after launch, keystrokes can land in the unified input box or a restored editor. Open the folder with File › Open Recent through System Events and check `AXFocusedUIElement` before typing.
+
+**Needs human check** — Whether the Find bar should take focus (so Return steps matches right away) instead of leaving it in the text; Esc in a popup now closes the Find bar before the popup.
+
+**Next** — Begin PLAN.md step 13 (Terminal smart entries and archive); see Current state.
 
 ## Step 12 follow-up (5) · Popup open location by origin · 2026-11-24
 
@@ -437,19 +453,5 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Needs human check** — Drag-to-sort feel on a physical pointer/trackpad (sorting inside the persistent section vs. dragging out to split in the main area) and insertion indicator appearance in light mode.
 
 **Note** — Uncommitted per standing rule ("commit only when the human asks"). `5f7ac80` holds the prior pin/unpin commit. (Note: parallel `scripts/test.sh` intermittently hung on an unrelated `GitIndexCommandTests` git subprocess; `scripts/test.sh --no-parallel` and `--filter SidebarPinsTests` both completed cleanly.)
-
-**Next** — Step 9 (Settings); see Current state.
-
-## Sidebar · Button-only hover for pin/unpin icon · 2026-11-23
-
-**Request** — Change the pin button visibility from hover anywhere on the entry to hover on the button only.
-
-**Changed** — `Sources/Pre/SmartEntrySidebar.swift`: collapsed `PinInteractionState` to `isHovered` + `isPressed`, simplified `PinButtonHitRepresentable.HitView` (`setHovered(_:)`, syncing hover via `SwipeController.updateSidebarHover` on drag-cancel `endPress`), and updated `LeadingEntryIcon` so `showsPin` activates only on button hover or press (`interaction.isHovered || interaction.isPressed`). `Sources/Pre/SwipeController.swift`: removed whole-row pin hover tracking (`hoveredRowPinView`, `hoveredRowID`, `pinButtonView(for:in:)`, and `insets` parameter on `clippedWindowFrame`), tracking only `hoveredPinView` inside `updateSidebarHover`/`clearAllSidebarHover`. `DESIGN.md` §2: updated **Pin and unpin** to describe button-only hover.
-
-**Verification** — Built `build/Pre.app` (`scripts/build-app.sh`, exit 0). Launched `build/Pre.app --args -PreSidebarFixture midTask -PreSwipeDebug YES` and verified via AX + pointer moves on `Tokens.swift` (`Pin Tokens.swift` frame `(9.5, 283.0, 33.0, 32.0)`): hovering title `(82.5, 299)` and 2 pt right of button `(44.5, 299)` kept pin hover `nil`; hovering button center `(26.0, 299)` and leading margin `(11.5, 299)` set `pin hover -> file.Tokens.swift`; returning to title cleared `pin hover -> nil`; drag-canceling from button to title cleared hover without pinning; clicking button pinned `Tokens.swift` (`Unpin Tokens.swift`) and refreshed hover onto `Lexer.swift` after layout. Quit Pre and verified exit (`pgrep -x Pre` empty).
-
-**Needs human check** — Button-only hover pin/unpin feel and hit-area ergonomics on a physical pointer.
-
-**Note** — Uncommitted per standing rule ("commit only when the human asks").
 
 **Next** — Step 9 (Settings); see Current state.

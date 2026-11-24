@@ -524,6 +524,21 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         }
     }
 
+    /// Opens a Find in Files match in this file: presents the Find bar with the same query and
+    /// options, selects the match at `line`/`column` and makes it the active match, leaving
+    /// keyboard focus in the text. `lineFraction` scrolls it to that fraction of the view.
+    func revealSearchMatch(line: Int, column: Int, length: Int, query: SearchQuery, lineFraction: CGFloat? = nil) {
+        guard failure == nil else { return }
+        findState.queryText = query.pattern
+        findState.isCaseSensitive = query.isCaseSensitive
+        findState.isWholeWord = query.isWholeWord
+        findState.isRegex = query.isRegex
+        findState.isPresented = true
+        goToLine(line, column: column, selectionLength: length, lineFraction: lineFraction)
+        findState.searchAnchor = textView?.selectedRange().location ?? 0
+        updateFindMatches(jumpToNearest: false)
+    }
+
     /// Closes the in-page Find & Replace bar, clearing match highlights and optionally
     /// returning keyboard focus to the editor text view.
     func closeFindBar(restoreEditorFocus: Bool = true) {
