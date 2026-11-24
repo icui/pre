@@ -7,6 +7,8 @@ public struct WindowFolders: Equatable, Sendable {
     public private(set) var references: [URL] = []
     /// Home was opened from the menu while a folder is open, so it shows as a recent entry.
     public var isHomeShown = false
+    /// Settings was opened in this window (`⌘,`), so it shows as a dynamic smart entry.
+    public var isSettingsShown = false
 
     public init(main: URL? = nil, references: [URL] = []) {
         self.main = main.map(FileNode.canonical)
@@ -57,9 +59,14 @@ public struct WindowFolders: Equatable, Sendable {
     /// The window's real sidebar entries: Home or the folders first, then the other persistent
     /// entries. Changes joins with Git (PLAN step 7); chats, terminals and builds with their steps.
     public var entries: [SmartEntry] {
-        guard let main else { return [.home(pinned: true)] }
+        guard let main else {
+            var entries = [SmartEntry.home(pinned: true)]
+            if isSettingsShown { entries.append(.settings(pinned: false)) }
+            return entries
+        }
         var entries = [SmartEntry.mainFolder(main)] + references.map(SmartEntry.referenceFolder)
         if isHomeShown { entries.append(.home(pinned: false)) }
+        if isSettingsShown { entries.append(.settings(pinned: false)) }
         return entries
     }
 

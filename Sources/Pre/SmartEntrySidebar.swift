@@ -1328,6 +1328,7 @@ extension SmartEntry.Kind {
         case .chat: "bubble.left.and.bubble.right"
         case .terminal: "terminal"
         case .build: "hammer"
+        case .settings: "gearshape"
         case .file: "doc.text"
         case .folder: "folder"
         case .diff: "rectangle.split.2x1"

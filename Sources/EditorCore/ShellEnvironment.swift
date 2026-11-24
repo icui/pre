@@ -328,12 +328,14 @@ public struct ShellEnvironment: Equatable, Sendable {
 /// Specification for an external CLI tool that Pre probes for availability and version.
 public struct ToolSpec: Equatable, Identifiable, Sendable {
     public let name: String
+    public let executableOverride: String?
     public let versionArguments: [String]
 
     public var id: String { name }
 
-    public init(name: String, versionArguments: [String] = ["--version"]) {
+    public init(name: String, executableOverride: String? = nil, versionArguments: [String] = ["--version"]) {
         self.name = name
+        self.executableOverride = executableOverride
         self.versionArguments = versionArguments
     }
 
@@ -389,7 +391,13 @@ public enum ToolResolver {
         runner: ProcessRunner = .shared,
         timeout: TimeInterval = 5.0
     ) async -> ResolvedTool {
-        guard let url = ShellEnvironment.resolveExecutable(named: spec.name, in: environment) else {
+        let lookupName: String = {
+            if let override = spec.executableOverride?.trimmingCharacters(in: .whitespacesAndNewlines), !override.isEmpty {
+                return override
+            }
+            return spec.name
+        }()
+        guard let url = ShellEnvironment.resolveExecutable(named: lookupName, in: environment) else {
             return ResolvedTool(name: spec.name, status: .notFound)
         }
 

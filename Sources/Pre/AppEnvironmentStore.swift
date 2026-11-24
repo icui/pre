@@ -3,11 +3,10 @@ import EditorCore
 import Foundation
 
 /// App-wide login-shell environment captured once per launch, layered with the user's
-/// Settings `PATH` override and resolved CLI tool versions (`git`, `gh`, `claude`, `codex`).
+/// Settings `environment.pathOverride` and resolved CLI tool versions (`git`, `gh`, `claude`, `codex`).
 @MainActor
 final class AppEnvironmentStore: ObservableObject {
     static let shared = AppEnvironmentStore()
-    static let pathOverrideKey = "PrePathOverride"
 
     /// Inherited `PATH` received from launchd / Finder before login-shell capture.
     let inheritedPath: String = ProcessInfo.processInfo.environment["PATH"] ?? ""
@@ -16,7 +15,9 @@ final class AppEnvironmentStore: ObservableObject {
     @Published var pathOverride: String {
         didSet {
             guard pathOverride != oldValue else { return }
-            UserDefaults.standard.set(pathOverride, forKey: Self.pathOverrideKey)
+            if !isSyncingFromSettings {
+                SettingsManager.shared.setGlobal(.string(pathOverride), forKey: SettingKey.environmentPathOverride.rawValue)
+            }
             scheduleToolRefresh()
         }
     }
@@ -28,9 +29,45 @@ final class AppEnvironmentStore: ObservableObject {
     private var debounceTask: Task<Void, Never>?
     private var toolProbeTask: Task<Void, Never>?
     private var toolProbeGeneration = 0
+    private var isSyncingFromSettings = false
+    private var lastClaudeBinary = ""
+    private var lastCodexBinary = ""
+    private var subscriptions = Set<AnyCancellable>()
 
     private init() {
-        self.pathOverride = UserDefaults.standard.string(forKey: Self.pathOverrideKey) ?? ""
+        let initial = SettingsManager.shared.globalResolved()
+        self.pathOverride = initial.string(for: .environmentPathOverride)
+        self.lastClaudeBinary = initial.string(for: .agentClaudeBinary)
+        self.lastCodexBinary = initial.string(for: .agentCodexBinary)
+
+        SettingsManager.shared.globalChanged
+            .sink { [weak self] in
+                self?.syncFromSettings()
+            }
+            .store(in: &subscriptions)
+    }
+
+    private func syncFromSettings() {
+        let resolved = SettingsManager.shared.globalResolved()
+        let nextPath = resolved.string(for: .environmentPathOverride)
+        let nextClaude = resolved.string(for: .agentClaudeBinary)
+        let nextCodex = resolved.string(for: .agentCodexBinary)
+
+        var needsRefresh = false
+        if nextPath != pathOverride {
+            isSyncingFromSettings = true
+            pathOverride = nextPath
+            isSyncingFromSettings = false
+            needsRefresh = true
+        }
+        if nextClaude != lastClaudeBinary || nextCodex != lastCodexBinary {
+            lastClaudeBinary = nextClaude
+            lastCodexBinary = nextCodex
+            needsRefresh = true
+        }
+        if needsRefresh {
+            scheduleToolRefresh()
+        }
     }
 
     /// Starts the one-time login-shell capture on app launch if it hasn't started yet.
@@ -67,7 +104,8 @@ final class AppEnvironmentStore: ObservableObject {
         startCapture()
     }
 
-    /// Immediately re-resolves `git`, `gh`, `claude`, and `codex` against the effective environment.
+    /// Immediately re-resolves `git`, `gh`, `claude`, and `codex` against the effective environment
+    /// and any configured binary overrides.
     func refreshTools() {
         debounceTask?.cancel()
         debounceTask = nil
@@ -76,11 +114,19 @@ final class AppEnvironmentStore: ObservableObject {
         let generation = toolProbeGeneration
         isCheckingTools = true
 
+        let resolved = SettingsManager.shared.globalResolved()
+        let specs: [ToolSpec] = [
+            ToolSpec(name: "git"),
+            ToolSpec(name: "gh"),
+            ToolSpec(name: "claude", executableOverride: resolved.string(for: .agentClaudeBinary)),
+            ToolSpec(name: "codex", executableOverride: resolved.string(for: .agentCodexBinary))
+        ]
+
         toolProbeTask = Task { [weak self] in
             guard let self else { return }
             let env = await self.environment()
             guard !Task.isCancelled else { return }
-            let results = await ToolResolver.resolveAll(in: env)
+            let results = await ToolResolver.resolveAll(specs, in: env)
             guard !Task.isCancelled, self.toolProbeGeneration == generation else { return }
             self.resolvedTools = results
             self.isCheckingTools = false

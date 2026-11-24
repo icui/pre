@@ -11,6 +11,11 @@ final class WorkspaceRegistry: ObservableObject {
     static let recentsKey = "PreRecentFolders"
 
     @Published private(set) var recents: RecentFolders
+    /// Most recently focused workspace window, for routing app-level commands such as `⌘,`.
+    @Published private(set) var activeWindow: WorkspaceWindowModel?
+    /// Set when `Pre › Settings…` (`⌘,`) is invoked with zero workspace windows open, so the
+    /// newly opened Home window immediately presents the Settings popup.
+    private var pendingOpenSettingsOnNextWindow = false
     private var openFolders: [ObjectIdentifier: URL] = [:]
     private let models = NSHashTable<WorkspaceWindowModel>.weakObjects()
     /// Cancelling runs handed off by recently closed windows, kept visible to app quit
@@ -41,19 +46,42 @@ final class WorkspaceRegistry: ObservableObject {
         self.recents = recents
     }
 
+    func requestOpenSettingsOnNextWindow() {
+        pendingOpenSettingsOnNextWindow = true
+    }
+
+    func consumePendingOpenSettings() -> Bool {
+        defer { pendingOpenSettingsOnNextWindow = false }
+        return pendingOpenSettingsOnNextWindow
+    }
+
     func isOpen(_ url: URL) -> Bool {
         openFolders.values.contains { $0.path == url.standardizedFileURL.path }
+    }
+
+    func noteActive(_ window: WorkspaceWindowModel) {
+        models.add(window)
+        if activeWindow !== window {
+            activeWindow = window
+        }
     }
 
     func window(_ window: WorkspaceWindowModel, holds folder: URL?) {
         models.add(window)
         openFolders[ObjectIdentifier(window)] = folder?.standardizedFileURL
+        if activeWindow == nil || activeWindow === window {
+            activeWindow = window
+            objectWillChange.send()
+        }
     }
 
     func windowClosed(_ window: WorkspaceWindowModel) {
         trackDrainingRuns(window.processes.drainActiveRuns())
         models.remove(window)
         openFolders[ObjectIdentifier(window)] = nil
+        if activeWindow === window {
+            activeWindow = windows.first(where: { $0.mainFolder != nil }) ?? windows.first
+        }
     }
 
     private func trackDrainingRuns(_ runs: [ProcessRun]) {

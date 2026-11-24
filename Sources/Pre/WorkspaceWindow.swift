@@ -111,18 +111,30 @@ final class WorkspaceWindowModel: ObservableObject {
     private var watcher: FolderWatcher?
     private var registry = SyntaxRegistry.builtIn
     @Published private(set) var languageProblems: [String] = []
+    @Published private(set) var workspaceSettingsLayer: SettingsLayer?
+    @Published private(set) var settings: ResolvedSettings = SettingsManager.shared.resolved()
+    @Published private(set) var settingsProblems: [String] = []
+    /// Per-window UI state for the Settings smart entry (scope, category, search, AFM3 highlight).
+    let settingsViewState = SettingsViewState()
     private var subscriptions = Set<AnyCancellable>()
     private var workspaceLanguages: URL? { mainFolder?.appending(path: ".pre/languages") }
+    private var workspaceSettingsURL: URL? { mainFolder.map { SettingsFile.workspaceURL(mainFolder: $0) } }
+
+    var configurationProblems: [String] {
+        languageProblems + settingsProblems
+    }
 
     init() {
         let preferences = SyntaxPreferences.shared
         preferences.languagesChanged.sink { [weak self] in self?.reloadLanguages() }.store(in: &subscriptions)
         preferences.themeChanged.sink { [weak self] in
-            for buffer in self?.openBuffers ?? [] {
-                buffer.storage.layoutManagers.first?.firstTextView?.needsDisplay = true
-            }
+            self?.applyThemeAndEditorSettingsToBuffers()
+        }.store(in: &subscriptions)
+        SettingsManager.shared.globalChanged.sink { [weak self] in
+            self?.reloadSettings()
         }.store(in: &subscriptions)
         reloadLanguages()
+        reloadSettings()
     }
 
     private func reloadLanguages() {
@@ -133,7 +145,47 @@ final class WorkspaceWindowModel: ObservableObject {
         for buffer in openBuffers {
             buffer.syntaxRegistry = registry
             buffer.refreshLanguage()
+            applySettings(to: buffer)
         }
+    }
+
+    func reloadSettings() {
+        let previousKeepOut = settings.bool(for: .workspaceKeepPreOutOfGit)
+        let workspaceLayer: SettingsLayer?
+        if let url = workspaceSettingsURL {
+            workspaceLayer = SettingsFile.load(url: url, kind: .workspace, registry: SettingsManager.shared.registry)
+        } else {
+            workspaceLayer = nil
+        }
+        let resolved = SettingsManager.shared.resolved(workspace: workspaceLayer)
+        workspaceSettingsLayer = workspaceLayer
+        if workspaceLayer?.isMalformed != true {
+            settingsViewState.workspaceWriteError = nil
+        }
+        settings = resolved
+        settingsProblems = resolved.problemMessages
+        applyThemeAndEditorSettingsToBuffers()
+
+        let nextKeepOut = resolved.bool(for: .workspaceKeepPreOutOfGit)
+        if let main = folders.main {
+            try? PreFolder.applyGitSetting(main: main, keepOutOfGit: nextKeepOut)
+            if nextKeepOut != previousKeepOut {
+                refreshGit()
+            }
+        }
+    }
+
+    private func applyThemeAndEditorSettingsToBuffers() {
+        for buffer in openBuffers {
+            applySettings(to: buffer)
+        }
+    }
+
+    private func applySettings(to buffer: FileBuffer) {
+        let editor = settings.editorSettings(forLanguage: buffer.languageID)
+        let palette = SyntaxPreferences.shared.palette(forThemeName: editor.theme)
+        buffer.applySyntaxPalette(palette)
+        buffer.applyEditorSettings(editor)
     }
     private var watchedFolders: [URL] = []
     @Published var selection: SmartEntry.ID?
@@ -311,6 +363,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let buffer = buffers[url] { return buffer }
         let buffer = FileBuffer(url: url)
         buffer.syntaxRegistry = registry
+        applySettings(to: buffer)
         buffer.dirtyChanged = { [weak self] in self?.bufferDirtyChanged($0) }
         buffer.escape = { [weak self] in self?.escape() }
         buffers[url] = buffer
@@ -337,7 +390,9 @@ final class WorkspaceWindowModel: ObservableObject {
         if let found = fixture?.entries.first(where: { $0.id == id }) { return found }
         if let found = (folders.entries + recentFiles.entries).first(where: { $0.id == id }) { return found }
         if let entry = gitEntry(id) { return entry }
-        return id == SmartEntry.homeID ? .home(pinned: folders.main == nil) : nil
+        if id == SmartEntry.homeID { return .home(pinned: folders.main == nil) }
+        if id == SmartEntry.settingsID { return .settings(pinned: false) }
+        return nil
     }
 
     var hasMainFolderInSidebar: Bool {
@@ -491,9 +546,10 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Sets the main folder once, loads its references from `.pre/`, and shows its files.
     func open(main url: URL) {
         guard folders.setMain(url), let main = folders.main else { return }
+        reloadSettings()
         folders.setReferences(ReferenceStore.load(main: main))
         // Follows the setting for an existing `.pre/`; a new one gets it when first written.
-        try? PreFolder.applyGitSetting(main: main, keepOutOfGit: Self.keepsDotPreOutOfGit)
+        try? PreFolder.applyGitSetting(main: main, keepOutOfGit: keepsDotPreOutOfGit)
         window?.representedURL = main
         refreshGit()
         restoreArea(main: main)
@@ -541,6 +597,10 @@ final class WorkspaceWindowModel: ObservableObject {
             || restoredPins.pinned.contains(SmartEntry.homeID) {
             folders.isHomeShown = true
         }
+        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.settingsID })
+            || restoredPins.pinned.contains(SmartEntry.settingsID) {
+            folders.isSettingsShown = true
+        }
         sidebarPins = restoredPins
         sidebarClose = SidebarClose(hidden: Set(file.hidden ?? []))
         area = state
@@ -554,7 +614,7 @@ final class WorkspaceWindowModel: ObservableObject {
                                          pinned: sidebarPins.pinned,
                                          unpinned: Array(sidebarPins.unpinned),
                                          persistentOrder: sidebarPins.order),
-                                   main: main, keepOutOfGit: Self.keepsDotPreOutOfGit)
+                                   main: main, keepOutOfGit: keepsDotPreOutOfGit)
         } catch {
             NSLog("Pre: couldn't save the main area: \(error)")
         }
@@ -592,11 +652,42 @@ final class WorkspaceWindowModel: ObservableObject {
         open(entry(id: SmartEntry.homeID) ?? .home(pinned: folders.main == nil))
     }
 
-    /// On unless turned off (`-PreKeepDotPreOutOfGit NO` until the Settings switch, step 9).
-    static var keepsDotPreOutOfGit: Bool {
-        // `bool(forKey:)`, not `as? Bool`: a launch argument arrives as the string "NO".
-        let defaults = UserDefaults.standard
-        return defaults.object(forKey: PreFolder.keepOutOfGitKey) == nil || defaults.bool(forKey: PreFolder.keepOutOfGitKey)
+    /// Pre › Settings… (`⌘,`): opens Settings inside this window as a dynamic smart entry,
+    /// presented as a popup by default (or focusing its existing docked view if already open).
+    /// Passing `focusKey` scrolls to and highlights that setting (hook for Step 16 AFM3).
+    func showSettings(focusKey: String? = nil, scope: SettingsLayerKind? = nil) {
+        if let scope {
+            settingsViewState.scope = (scope == .workspace && mainFolder == nil) ? .global : scope
+        } else if mainFolder == nil && settingsViewState.scope == .workspace {
+            settingsViewState.scope = .global
+        }
+        if let focusKey {
+            settingsViewState.focus(key: focusKey, in: SettingsManager.shared.registry)
+        }
+        folders.isSettingsShown = true
+        sidebarClose.unhide(SmartEntry.settingsID)
+        let settingsEntry = entry(id: SmartEntry.settingsID) ?? .settings()
+        if let view = area.layout.view(containing: SmartEntry.settingsID) {
+            focusView(view)
+        } else if area.popup?.entry == SmartEntry.settingsID {
+            // Already open as a popup; keep it presented with updated focus/scope.
+        } else {
+            presentPopup(settingsEntry)
+        }
+    }
+
+    /// Dismisses the Settings popup if it is currently open (e.g. before opening `settings.json`).
+    func dismissSettingsPopupIfOpen() {
+        guard area.popup?.entry == SmartEntry.settingsID else { return }
+        if !dismissPopupForEscape() {
+            area.closePopup()
+            syncSelection()
+        }
+    }
+
+    /// Resolved `workspace.keepPreOutOfGit` setting for this window (global -> `.pre/settings.json`).
+    var keepsDotPreOutOfGit: Bool {
+        settings.bool(for: .workspaceKeepPreOutOfGit)
     }
 
     private func updateWatcher() {
@@ -604,6 +695,7 @@ final class WorkspaceWindowModel: ObservableObject {
         guard wanted != watchedFolders else { return }
         watchedFolders = wanted
         reloadLanguages()
+        reloadSettings()
         watcher?.stop()
         watcher = FolderWatcher(folders: wanted) { [weak self] events in self?.diskChanged(events) }
     }
@@ -612,6 +704,7 @@ final class WorkspaceWindowModel: ObservableObject {
     func diskChanged(_ events: [DiskEvent]) {
         if let mainFolder, events.contains(where: { DiskChanges.url($0.url, isAtOrUnder: mainFolder) }) { refreshGit() }
         if let workspaceLanguages, SyntaxPreferences.affects(workspaceLanguages, events) { reloadLanguages() }
+        if let workspaceSettingsURL, SettingsManager.affects(workspaceSettingsURL, events) { reloadSettings() }
         let fileManager = FileManager.default
         let changes = DiskChanges(events) { fileManager.fileExists(atPath: $0.path) }
         guard !changes.isEmpty else { return }
@@ -662,6 +755,7 @@ final class WorkspaceWindowModel: ObservableObject {
             buffers[url] = nil
             buffers[moved] = buffer
             buffer.moved(to: moved)
+            applySettings(to: buffer)
         }
     }
 
@@ -697,7 +791,7 @@ final class WorkspaceWindowModel: ObservableObject {
     private func saveReferences() {
         guard let main = folders.main else { return }
         do {
-            try ReferenceStore.save(folders.references, main: main, keepOutOfGit: Self.keepsDotPreOutOfGit)
+            try ReferenceStore.save(folders.references, main: main, keepOutOfGit: keepsDotPreOutOfGit)
         } catch {
             NSLog("Pre: couldn't save reference folders: \(error)")
         }
@@ -814,9 +908,19 @@ struct WorkspaceWindow: View {
         workspaceSplit
         .safeAreaInset(edge: .bottom) {
             if !model.gitProblem.isEmpty { Text(model.gitProblem) }
-            if !model.languageProblems.isEmpty {
-                ScrollView { Text(model.languageProblems.joined(separator: "\n")).textSelection(.enabled) }
-                    .frame(maxHeight: 68)
+            if !model.configurationProblems.isEmpty {
+                ScrollView {
+                    Text(model.configurationProblems.joined(separator: "\n"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                }
+                .frame(maxHeight: 68)
+                .background(.bar)
+                .accessibilityIdentifier("PreConfigurationProblemsBanner")
             }
         }
         .navigationTitle(model.mainFolder?.lastPathComponent ?? "Pre")
@@ -832,7 +936,10 @@ struct WorkspaceWindow: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
-            if let window = note.object as? NSWindow, window === model.window { model.refreshGit() }
+            if let window = note.object as? NSWindow, window === model.window {
+                WorkspaceRegistry.shared.noteActive(model)
+                model.refreshGit()
+            }
         }
         .onChange(of: model.git?.changes) { refreshEntries() }
         .onChange(of: model.sidebarPins) { refreshEntries() }
@@ -882,6 +989,11 @@ struct WorkspaceWindow: View {
             WorkspaceRegistry.shared.window(model, holds: model.mainFolder)
             refreshEntries()
             model.refreshKeyResponder()
+            if WorkspaceRegistry.shared.consumePendingOpenSettings() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    model.showSettings()
+                }
+            }
         }
         .onDisappear {
             model.gitRefresh?.cancel()

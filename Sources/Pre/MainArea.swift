@@ -2,7 +2,7 @@ import EditorCore
 import SwiftUI
 
 /// One entry's content inside a pane or popup card: Home, a folder's file explorer, a file's
-/// editor, or a placeholder for kinds not built yet. With no entry, the empty main area.
+/// editor, Settings, or a placeholder for kinds not built yet. With no entry, the empty main area.
 struct MainArea: View {
     let entry: SmartEntry?
     @ObservedObject var model: WorkspaceWindowModel
@@ -45,6 +45,8 @@ struct MainArea: View {
             }
         } else if let entry, model.fixture == nil, [.changes, .diff, .commit].contains(entry.kind) {
             GitContent(entry: entry, model: model).id(entry.id)
+        } else if let entry, entry.kind == .settings {
+            SettingsView(window: model, store: .shared)
         } else if let entry {
             ContentUnavailableView {
                 Label(entry.title, systemImage: entry.kind.symbolName)

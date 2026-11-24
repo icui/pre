@@ -36,6 +36,42 @@ extension FileViewMode {
     }
 }
 
+private enum CardHeaderCapsuleStyle {
+    /// White on the light header, a faint lift on the dark one, as in Xcode's toolbar groups.
+    static let fill = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(white: 1, alpha: 0.07) : NSColor(white: 1, alpha: 0.9)
+    }
+}
+
+/// Shared Xcode-style card-header capsule: a light capsule with a hairline edge and a faint
+/// shadow, used for extra per-kind controls (file view modes, Settings scope and file actions).
+private struct CardHeaderCapsule<Content: View>: View {
+    let accessibilityLabel: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(spacing: 2) {
+            content()
+        }
+        .padding(2)
+        .background {
+            Capsule()
+                .fill(Color(nsColor: CardHeaderCapsuleStyle.fill))
+                .shadow(color: .black.opacity(0.06), radius: 1.5, y: 0.5)
+        }
+        .overlay { Capsule().strokeBorder(.separator.opacity(0.6), lineWidth: 0.5) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+private struct CardHeaderCapsuleDivider: View {
+    var body: some View {
+        Rectangle().fill(.separator).frame(width: 1, height: 16).padding(.horizontal, 2)
+    }
+}
+
 /// An Xcode-style mode chooser: a light capsule with a hairline edge and a faint shadow,
 /// holding plain symbols, with the selected one sitting on a flat gray capsule. Comparison is
 /// set apart by a thin separator, like Xcode's trailing editor-option button.
@@ -44,29 +80,110 @@ private struct FileModePicker: View {
     @Binding var selection: FileViewMode
 
     var body: some View {
-        HStack(spacing: 2) {
+        CardHeaderCapsule(accessibilityLabel: "File view") {
             ForEach(modes, id: \.self) { mode in
                 if mode == .comparison {
-                    Rectangle().fill(.separator).frame(width: 1, height: 16).padding(.horizontal, 2)
+                    CardHeaderCapsuleDivider()
                 }
                 FileModeSegment(mode: mode, isSelected: mode == selection) { selection = mode }
             }
         }
-        .padding(2)
-        .background {
-            Capsule()
-                .fill(Color(nsColor: Self.capsuleFill))
-                .shadow(color: .black.opacity(0.06), radius: 1.5, y: 0.5)
-        }
-        .overlay { Capsule().strokeBorder(.separator.opacity(0.6), lineWidth: 0.5) }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("File view")
+    }
+}
+
+/// Controls for the Settings card header: standalone Open JSON and Reveal in Finder buttons,
+/// followed by a `FileModePicker`-style capsule for the Global / Workspace scope toggle.
+private struct SettingsHeaderControls: View {
+    @ObservedObject var window: WorkspaceWindowModel
+    @ObservedObject var state: SettingsViewState
+    private let settings = SettingsManager.shared
+
+    private var activeScope: SettingsLayerKind {
+        window.mainFolder == nil ? .global : state.scope
     }
 
-    /// White on the light header, a faint lift on the dark one, as in Xcode's toolbar groups.
-    private static let capsuleFill = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(white: 1, alpha: 0.07) : NSColor(white: 1, alpha: 0.9)
+    var body: some View {
+        HStack(spacing: 8) {
+            Button {
+                if activeScope == .workspace {
+                    settings.openWorkspaceSettings(in: window)
+                } else {
+                    settings.openGlobalSettings(in: window)
+                }
+            } label: {
+                Image(systemName: "curlybraces")
+            }
+            .buttonStyle(FlatToolbarButtonStyle())
+            .help(activeScope == .workspace
+                  ? "Open .pre/settings.json in the editor"
+                  : "Open global settings.json in the editor")
+            .accessibilityLabel("Open JSON")
+            .accessibilityIdentifier("PreOpenSettingsJSONButton")
+
+            Button {
+                if activeScope == .workspace {
+                    settings.revealWorkspaceSettingsInFinder(in: window)
+                } else {
+                    settings.revealGlobalSettingsInFinder()
+                }
+            } label: {
+                Image(systemName: "folder")
+            }
+            .buttonStyle(FlatToolbarButtonStyle())
+            .help(activeScope == .workspace
+                  ? "Reveal .pre/settings.json in Finder"
+                  : "Reveal global settings.json in Finder")
+            .accessibilityLabel("Reveal in Finder")
+
+            if let mainFolder = window.mainFolder {
+                CardHeaderCapsule(accessibilityLabel: "Settings scope") {
+                    SettingsScopeSegment(
+                        title: "Global",
+                        isSelected: activeScope == .global,
+                        helpText: "Edit global \(settings.globalURL.path)"
+                    ) {
+                        state.scope = .global
+                    }
+                    SettingsScopeSegment(
+                        title: "Workspace",
+                        isSelected: activeScope == .workspace,
+                        helpText: "Edit \(mainFolder.lastPathComponent)/.pre/settings.json"
+                    ) {
+                        state.scope = .workspace
+                    }
+                }
+                .accessibilityIdentifier("PreSettingsScopePicker")
+            }
+        }
+    }
+}
+
+private struct SettingsScopeSegment: View {
+    let title: String
+    let isSelected: Bool
+    let helpText: String
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: isSelected ? .medium : .regular))
+                .foregroundStyle(isSelected ? .primary : .secondary)
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background {
+                    Capsule().fill(isSelected ? AnyShapeStyle(.fill.secondary)
+                                   : hover.isHovering ? AnyShapeStyle(.fill.quaternary)
+                                   : AnyShapeStyle(.clear))
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.isHovering = $0 }
+        .help(helpText)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -135,6 +252,9 @@ struct EntryCardContent: View {
                             set: { window.fileModes[entry.id] = $0 }
                         )).fixedSize()
                     }
+                } else if let entry, entry.kind == .settings {
+                    SettingsHeaderControls(window: window, state: window.settingsViewState)
+                        .fixedSize()
                 }
                 if let minimize {
                     Button(action: minimize) {

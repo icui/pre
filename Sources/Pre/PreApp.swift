@@ -15,6 +15,7 @@ struct PreApp: App {
         // A thin title bar, about the height of Zed's.
         .windowToolbarStyle(.unifiedCompact)
         .commands {
+            SettingsCommands(registry: .shared)
             FolderCommands(registry: .shared)
             CloseAndSaveCommands()
             UndoCommands()
@@ -23,10 +24,6 @@ struct PreApp: App {
             FindCommands()
             GoCommands()
             PrototypeCommands()
-        }
-
-        Settings {
-            SettingsView(store: .shared)
         }
     }
 }

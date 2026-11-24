@@ -2,6 +2,33 @@ import EditorCore
 import AppKit
 import SwiftUI
 
+/// Pre › Settings… (`⌘,`): opens Settings inside the focused (or active) workspace window
+/// as a popup smart entry, or opens a new Home window with Settings when zero windows are open.
+struct SettingsCommands: Commands {
+    @ObservedObject var registry: WorkspaceRegistry
+    @FocusedObject private var window: WorkspaceWindowModel?
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") {
+                openSettings()
+            }
+            .keyboardShortcut(",", modifiers: .command)
+        }
+    }
+
+    private func openSettings() {
+        if let target = window ?? registry.activeWindow ?? registry.windows.first {
+            target.window?.makeKeyAndOrderFront(nil)
+            target.showSettings()
+        } else {
+            registry.requestOpenSettingsOnNextWindow()
+            openWindow(id: WorkspaceWindow.sceneID)
+        }
+    }
+}
+
 /// File › Open Folder…, Add Reference Folder… and Open Recent.
 struct FolderCommands: Commands {
     @ObservedObject var registry: WorkspaceRegistry
@@ -165,7 +192,7 @@ struct CloseAndSaveCommands: Commands {
     }
 
     private func close() {
-        // Another kind of window (an alert, later Settings) is closed as usual.
+        // Another kind of window (an alert, etc.) is closed as usual.
         guard let window, let key = NSApp.keyWindow, key === window.window else {
             NSApp.keyWindow?.performClose(nil)
             return

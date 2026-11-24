@@ -10,9 +10,13 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     private(set) var url: URL
     private(set) var failure: String?
     let storage = NSTextStorage()
+    private var hasBuiltScrollView = false
     /// Created once and reused by every `TextEditorView` for this buffer, so scroll position,
     /// selection, undo history and the find bar persist.
-    private(set) lazy var scrollView: NSScrollView = makeScrollView()
+    private(set) lazy var scrollView: NSScrollView = {
+        hasBuiltScrollView = true
+        return makeScrollView()
+    }()
     /// Per buffer, not the window's: ⌘Z never reaches into another file, and Don't Save can
     /// clear this file's history alone.
     let undoManager = UndoManager()
@@ -41,13 +45,17 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     var escape: (() -> Void)?
     /// Language lookup and embedded-language registry for this buffer.
     var syntaxRegistry: SyntaxRegistry = .builtIn
+    /// Per-window resolved syntax palette (defaults to built-in system colors).
+    private(set) var syntaxPalette: [SyntaxKind: NSColor] = SyntaxColors.defaultPalette
+    /// Per-window, per-language resolved editor settings.
+    @Published private(set) var editorSettings = EditorSettings()
 
     init(url: URL) {
         self.url = url
         super.init()
         do {
             let disk = try TextFile.read(url)
-            storage.replace(with: disk.text)
+            storage.replace(with: disk.text, attributes: currentEditorAttributes)
             saved.markSaved(disk.text)
             format = disk.format
             knownDigest = disk.digest
@@ -158,7 +166,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     private func reload(_ disk: DiskText, actionName: String) {
         take(disk)
         guard let change = DiskSync.change(from: storage.string, to: disk.text) else { return updateDirty() }
-        let replacement = NSAttributedString(string: change.replacement, attributes: NSTextStorage.editorAttributes)
+        let replacement = NSAttributedString(string: change.replacement, attributes: currentEditorAttributes)
         if let textView, textView.shouldChangeText(in: change.range, replacementString: change.replacement) {
             storage.replaceCharacters(in: change.range, with: replacement)
             textView.didChangeText()
@@ -179,7 +187,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
             knownDigest = disk.digest
         }
         saved.markSaved(text)
-        storage.replace(with: text)
+        storage.replace(with: text, attributes: currentEditorAttributes)
         undoManager.removeAllActions()
         if diskState != .deleted { diskState = .inSync }
         updateDirty()
@@ -198,11 +206,56 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         }
     }
 
+    func applySyntaxPalette(_ palette: [SyntaxKind: NSColor]) {
+        syntaxPalette = palette
+        if let manager = storage.layoutManagers.first as? SyntaxLayoutManager {
+            manager.palette = palette
+            manager.recolorVisible()
+        }
+    }
+
+    func applyEditorSettings(_ newSettings: EditorSettings) {
+        let changed = newSettings != editorSettings
+        editorSettings = newSettings
+        guard changed || hasBuiltScrollView else { return }
+
+        let font = Self.resolveFont(family: newSettings.fontFamily, size: newSettings.fontSize)
+        let paragraph = Self.makeParagraphStyle(font: font, tabSize: newSettings.tabSize)
+        let attrs = Self.editorAttributes(font: font, paragraphStyle: paragraph)
+
+        if storage.length > 0 {
+            storage.beginEditing()
+            storage.addAttributes([.font: font, .paragraphStyle: paragraph],
+                                  range: NSRange(location: 0, length: storage.length))
+            storage.endEditing()
+        }
+
+        guard hasBuiltScrollView, let textView = scrollView.documentView as? EditorTextView else { return }
+        textView.editorSettings = newSettings
+        textView.font = font
+        textView.defaultParagraphStyle = paragraph
+        textView.typingAttributes = attrs
+        applyWordWrap(newSettings.wordWrap, textView: textView, scrollView: scrollView)
+        textView.needsDisplay = true
+
+        if UserDefaults.standard.bool(forKey: "PreSettingsDebug") {
+            NSLog("PreSettings: buffer=%@ lang=%@ tabSize=%d insertSpaces=%@ wrap=%@ font=%@ %.1fpt lineNumbers=%@",
+                  url.lastPathComponent,
+                  languageID ?? "plain",
+                  newSettings.tabSize,
+                  newSettings.insertSpaces ? "true" : "false",
+                  newSettings.wordWrap ? "true" : "false",
+                  font.fontName,
+                  Double(font.pointSize),
+                  newSettings.lineNumbers ? "true" : "false")
+        }
+    }
+
     nonisolated func undoManager(for view: NSTextView) -> UndoManager? {
         MainActor.assumeIsolated { undoManager }
     }
 
-    var textView: NSTextView? { scrollView.documentView as? NSTextView }
+    var textView: NSTextView? { hasBuiltScrollView ? (scrollView.documentView as? NSTextView) : nil }
 
     /// From the file name, or a `#!` line for scripts without an extension.
     private var language: SyntaxLanguage? {
@@ -210,24 +263,92 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         return syntaxRegistry.forFile(named: url.lastPathComponent, firstLine: String(head.prefix { !$0.isNewline }))
     }
 
+    /// Canonical language ID (e.g. `"swift"`, `"markdown"`) for per-language settings lookup.
+    var languageID: String? {
+        language?.id
+    }
+
+    private var currentEditorAttributes: [NSAttributedString.Key: Any] {
+        let font = Self.resolveFont(family: editorSettings.fontFamily, size: editorSettings.fontSize)
+        let paragraph = Self.makeParagraphStyle(font: font, tabSize: editorSettings.tabSize)
+        return Self.editorAttributes(font: font, paragraphStyle: paragraph)
+    }
+
+    private static func resolveFont(family: String, size: Double) -> NSFont {
+        let pointSize = CGFloat(max(8, min(72, size)))
+        let trimmed = family.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            if let exact = NSFont(name: trimmed, size: pointSize) {
+                return exact
+            }
+            if let familyFont = NSFontManager.shared.font(withFamily: trimmed, traits: [], weight: 5, size: pointSize) {
+                return familyFont
+            }
+        }
+        return .monospacedSystemFont(ofSize: pointSize, weight: .regular)
+    }
+
+    private static func makeParagraphStyle(font: NSFont, tabSize: Int) -> NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        let spaceWidth = (" " as NSString).size(withAttributes: [.font: font]).width
+        let columns = max(1, min(16, tabSize))
+        style.tabStops = []
+        style.defaultTabInterval = max(1, spaceWidth * CGFloat(columns))
+        return style
+    }
+
+    private static func editorAttributes(font: NSFont, paragraphStyle: NSParagraphStyle) -> [NSAttributedString.Key: Any] {
+        [.font: font, .foregroundColor: NSColor.textColor, .paragraphStyle: paragraphStyle]
+    }
+
+    private func applyWordWrap(_ wrap: Bool, textView: NSTextView, scrollView: NSScrollView) {
+        guard let container = textView.textContainer else { return }
+        if wrap {
+            let width = max(scrollView.contentSize.width, 1)
+            container.widthTracksTextView = true
+            container.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
+            textView.isHorizontallyResizable = false
+            textView.autoresizingMask = [.width]
+            var frame = textView.frame
+            frame.size.width = width
+            textView.frame = frame
+            scrollView.hasHorizontalScroller = false
+        } else {
+            container.widthTracksTextView = false
+            container.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+            textView.isHorizontallyResizable = true
+            textView.autoresizingMask = [.width, .height]
+            scrollView.hasHorizontalScroller = true
+        }
+        textView.layoutManager?.ensureLayout(for: container)
+    }
+
     private func makeScrollView() -> NSScrollView {
         // TextKit 1 on purpose: predictable performance on large files and plain attribute
         // handling for syntax highlighting later. `NSTextView(frame:)` would pick TextKit 2.
         let layoutManager = SyntaxLayoutManager()
+        layoutManager.palette = syntaxPalette
         layoutManager.setLanguage(language, registry: syntaxRegistry)
         storage.addLayoutManager(layoutManager)
         let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude,
                                                      height: CGFloat.greatestFiniteMagnitude))
-        container.widthTracksTextView = false // no wrapping: scroll horizontally
+        container.widthTracksTextView = false // adjusted below by `applyWordWrap`
         layoutManager.addTextContainer(container)
 
+        let font = Self.resolveFont(family: editorSettings.fontFamily, size: editorSettings.fontSize)
+        let paragraph = Self.makeParagraphStyle(font: font, tabSize: editorSettings.tabSize)
+        let attrs = Self.editorAttributes(font: font, paragraphStyle: paragraph)
+
         let textView = EditorTextView(frame: .zero, textContainer: container)
+        textView.editorSettings = editorSettings
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.isHorizontallyResizable = true
         textView.isVerticallyResizable = true
         textView.autoresizingMask = [.width, .height]
-        textView.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        textView.font = font
+        textView.defaultParagraphStyle = paragraph
+        textView.typingAttributes = attrs
         textView.backgroundColor = .entryCardBackground
         textView.isRichText = false
         textView.textColor = .textColor
@@ -245,11 +366,19 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         textView.isAutomaticLinkDetectionEnabled = false
         textView.textContainerInset = NSSize(width: 6, height: 6)
 
+        if storage.length > 0 {
+            storage.beginEditing()
+            storage.addAttributes([.font: font, .paragraphStyle: paragraph],
+                                  range: NSRange(location: 0, length: storage.length))
+            storage.endEditing()
+        }
+
         let scroll = NSScrollView()
         scroll.backgroundColor = .entryCardBackground
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.documentView = textView
+        applyWordWrap(editorSettings.wordWrap, textView: textView, scrollView: scroll)
         return scroll
     }
 }
@@ -261,11 +390,23 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
 private final class SyntaxLayoutManager: NSLayoutManager {
     private var highlighter: SyntaxHighlighter?
     private var colored = IndexSet()
+    var palette: [SyntaxKind: NSColor] = SyntaxColors.defaultPalette
 
     func setLanguage(_ language: SyntaxLanguage?, registry: SyntaxRegistry) {
         highlighter = language.map { SyntaxHighlighter(language: $0, registry: registry) }
         if let textStorage { removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: 0, length: textStorage.length)) }
         colored = IndexSet()
+    }
+
+    @MainActor
+    func recolorVisible() {
+        if let textStorage {
+            removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: 0, length: textStorage.length))
+        }
+        colored = IndexSet()
+        if let view = firstTextView {
+            view.setNeedsDisplay(view.visibleRect)
+        }
     }
 
     @MainActor
@@ -284,7 +425,8 @@ private final class SyntaxLayoutManager: NSLayoutManager {
                 let (range, tokens) = highlighter.highlight(storage.mutableString, range: characters)
                 removeTemporaryAttribute(.foregroundColor, forCharacterRange: range)
                 for token in tokens {
-                    addTemporaryAttribute(.foregroundColor, value: SyntaxColors.byKind[token.kind]!, forCharacterRange: token.range)
+                    let color = palette[token.kind] ?? token.kind.defaultColor
+                    addTemporaryAttribute(.foregroundColor, value: color, forCharacterRange: token.range)
                 }
                 colored.insert(integersIn: range.location..<NSMaxRange(range))
             }
@@ -316,6 +458,7 @@ extension SyntaxKind {
 /// rects ignore what is drawn on top, so the cursor follows the window's hit test instead.
 private final class EditorTextView: NSTextView {
     private var pointerArea: NSTrackingArea?
+    var editorSettings = EditorSettings()
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -328,6 +471,21 @@ private final class EditorTextView: NSTextView {
     }
 
     override func resetCursorRects() {}
+
+    /// Honors `editor.insertSpaces` and `editor.tabSize` when pressing Tab.
+    override func insertTab(_ sender: Any?) {
+        guard editorSettings.insertSpaces else {
+            super.insertTab(sender)
+            return
+        }
+        let tabSize = max(1, min(16, editorSettings.tabSize))
+        let selection = selectedRange()
+        let text = string as NSString
+        let lineStart = text.lineRange(for: NSRange(location: selection.location, length: 0)).location
+        let column = max(0, selection.location - lineStart)
+        let spacesCount = tabSize - (column % tabSize)
+        insertText(String(repeating: " ", count: spacesCount), replacementRange: selection)
+    }
 
     /// Escape closes an open popup, or gives the keys back to the window, instead of offering
     /// completions (NSTextView's default). The input method takes Escape while text is marked.
@@ -385,16 +543,9 @@ private final class EditorTextView: NSTextView {
 }
 
 private extension NSTextStorage {
-    /// Plain text takes the text view's typing attributes; give it the editor font up front.
-    /// Storage text has no color of its own (black by default), so set the dynamic one.
-    static var editorAttributes: [NSAttributedString.Key: Any] {
-        [.font: NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
-         .foregroundColor: NSColor.textColor]
-    }
-
-    func replace(with text: String) {
+    func replace(with text: String, attributes: [NSAttributedString.Key: Any]) {
         replaceCharacters(in: NSRange(location: 0, length: length), with: text)
-        setAttributes(Self.editorAttributes, range: NSRange(location: 0, length: length))
+        setAttributes(attributes, range: NSRange(location: 0, length: length))
     }
 }
 

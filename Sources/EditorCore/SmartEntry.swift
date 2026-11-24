@@ -4,7 +4,7 @@ import Foundation
 public struct SmartEntry: Identifiable, Hashable, Sendable {
     public enum Kind: String, Sendable, CaseIterable {
         case home, mainFolder, referenceFolder, changes
-        case chat, terminal, build
+        case chat, terminal, build, settings
         case file, folder, diff, commit, recentlyClosed
     }
 
@@ -51,10 +51,16 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
 
 public extension SmartEntry {
     static let homeID = "home"
+    static let settingsID = "settings"
 
     /// Pinned while the window has no folder; afterwards an ordinary entry, shown once opened.
     static func home(pinned: Bool) -> SmartEntry {
         SmartEntry(id: homeID, kind: .home, title: "Home", isPersistent: pinned)
+    }
+
+    /// Dynamic by default, opened as a popup via `⌘,` and expandable into a split view or pinnable.
+    static func settings(pinned: Bool = false) -> SmartEntry {
+        SmartEntry(id: settingsID, kind: .settings, title: "Settings", isPersistent: pinned)
     }
 
     static func mainFolder(_ url: URL) -> SmartEntry {

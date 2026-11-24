@@ -169,6 +169,8 @@ When adding a new way to view a file, prefer adding a segment to the existing fi
 
 **Committing.** One commit button whose title and caption always say what it will do: what goes in, and what is left out. A scope menu defaults to Automatic: staged changes if any, otherwise every tracked change. Amend reuses the last message and warns when that commit is already pushed. Less common options (sign off, skip hooks) sit in a menu, and a commit made in Pre can be undone at once, keeping its changes staged.
 
+**Settings.** Settings is a dynamic smart entry opened inside the workspace window as a popup by default via `⌘,` (`Pre › Settings…`, opening a Home window with the Settings popup when no window is open), and can be expanded into a split view, minimized to the sidebar, or pinned. Keeping Settings inside the window lets a growing two-column searchable form (with a compact header capsule for `Global | Workspace` matching the file view-mode chooser plus standalone `Open JSON` and `Reveal in Finder` header buttons, category list and filter on the left, and grouped controls on the right) sit directly over or beside live code, and gives step 16's on-device model (AFM3) a visible popup card where natural-language setting changes can be focused, highlighted and confirmed in place.
+
 - **Views and splits.** Views tile the main area. Dragging an entry onto a view's drop zones replaces or splits it (see Smart entry interactions).
 - **Popups** share a container with the tiled views and float one layer above them. The same card moves between its popup frame and pane frame.
 - **Proposed.** Each view has a small header naming the entry and its state, and keeps its own Back and Forward history for the two-finger swipe inside the view body.
