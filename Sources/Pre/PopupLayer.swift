@@ -3,28 +3,6 @@ import EditorCore
 import QuartzCore
 import SwiftUI
 
-/// Sidebar label drawn above the card during the beginning of an opening swipe.
-struct PopupRowLabel: View {
-    let popup: SwipeController.Popup
-    let frame: CGRect
-    let target: CGRect
-
-    var body: some View {
-        let e = min(max(popup.fraction, 0), 1)
-        let source = popup.sourceFrame
-        let scale = target.width > 0 ? frame.width / target.width : 1
-        let titleLeft = frame.minX + PopupMetrics.titleInset * scale
-        let titleMidY = frame.minY + PopupMetrics.headerHeight * scale / 2
-        let t = PopupHandoff.ramp(e, 0, 0.3)
-        SmartEntryRow(entry: popup.entry, selectionIsEmphasized: false)
-            .frame(width: source.width, height: source.height)
-            .position(x: source.midX + (titleLeft - source.minX) * t,
-                      y: source.midY + (titleMidY - source.midY) * t)
-            .opacity(1 - PopupHandoff.ramp(e, 0.05, 0.3))
-            .allowsHitTesting(false)
-    }
-}
-
 extension FileViewMode {
     var symbol: String {
         switch self {
@@ -496,6 +474,10 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
         private let contentScaleView = FlippedView()
         private let hostingView: NSHostingView<AnyView>
         private let borderLayer = CALayer()
+        /// Rounded clip for the card. A layer mask rather than a shrinking `clipView` frame, so
+        /// AppKit keeps the full-size content's visible rect intact and the text view draws
+        /// every line instead of only the part that fits the scaled-down frame in unscaled points.
+        private let maskLayer = CALayer()
 
         private struct PendingAnimation {
             let start: LayerState
@@ -531,12 +513,14 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
             layer?.addSublayer(shadowLayer)
 
             clipView.wantsLayer = true
-            clipView.clipsToBounds = true
+            clipView.clipsToBounds = false
             clipView.autoresizingMask = []
-            clipView.layer?.anchorPoint = .zero
-            clipView.layer?.cornerCurve = .continuous
-            clipView.layer?.masksToBounds = true
             addSubview(clipView)
+
+            maskLayer.anchorPoint = .zero
+            maskLayer.cornerCurve = .continuous
+            maskLayer.backgroundColor = NSColor.black.cgColor
+            clipView.layer?.mask = maskLayer
 
             contentScaleView.wantsLayer = true
             contentScaleView.clipsToBounds = false
@@ -594,6 +578,8 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 let contentRect = CGRect(origin: .zero, size: fullSize)
+                clipView.frame = contentRect
+                clipView.layer?.mask = maskLayer
                 contentScaleView.frame = contentRect
                 hostingView.frame = contentRect
                 CATransaction.commit()
@@ -720,12 +706,19 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
             CATransaction.commit()
         }
 
+        /// Places the full-size content at the card's origin, scaled about its top-left corner.
+        private static func contentTransform(_ state: LayerState) -> CATransform3D {
+            var t = CATransform3DMakeTranslation(state.localFrame.minX, state.localFrame.minY, 0)
+            if state.scale != 1 { t = CATransform3DScale(t, state.scale, state.scale, 1) }
+            return t
+        }
+
         private func cancelAnimations() {
             animationGeneration += 1
             isAnimating = false
             pendingAnimation = nil
             shadowLayer.removeAllAnimations()
-            clipView.layer?.removeAllAnimations()
+            maskLayer.removeAllAnimations()
             borderLayer.removeAllAnimations()
             contentScaleView.layer?.removeAllAnimations()
         }
@@ -733,11 +726,10 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
         private func liveState(fallback: LayerState) -> LayerState {
             guard isAnimating else { return fallback }
             let shadowPres = shadowLayer.presentation() ?? shadowLayer
-            let clipPres = clipView.layer?.presentation() ?? clipView.layer
             let contentPres = contentScaleView.layer?.presentation() ?? contentScaleView.layer
 
-            let pos = clipPres?.position ?? shadowPres.position
-            let size = clipPres?.bounds.size ?? shadowPres.bounds.size
+            let pos = shadowPres.position
+            let size = shadowPres.bounds.size
             let scaleX = (contentPres?.value(forKeyPath: "transform.scale.x") as? CGFloat) ?? fallback.scale
             let bgAlpha = shadowPres.backgroundColor?.alpha ?? fallback.surface
 
@@ -774,21 +766,17 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
             shadowLayer.shadowRadius = state.shadowRadius
             shadowLayer.shadowOffset = CGSize(width: 0, height: -state.shadowOffsetY)
 
-            if clipView.frame != state.localFrame {
-                clipView.frame = state.localFrame
-            }
-            clipView.layer?.position = state.localFrame.origin
-            clipView.layer?.bounds = sizeRect
-            clipView.layer?.cornerRadius = state.cornerRadius
+            maskLayer.position = state.localFrame.origin
+            maskLayer.bounds = sizeRect
+            maskLayer.cornerRadius = state.cornerRadius
 
+            borderLayer.position = state.localFrame.origin
             borderLayer.bounds = sizeRect
             borderLayer.cornerRadius = state.cornerRadius
             borderLayer.borderColor = colors.border
             borderLayer.opacity = Float(state.surface)
 
-            contentScaleView.layer?.transform = state.scale == 1
-                ? CATransform3DIdentity
-                : CATransform3DMakeScale(state.scale, state.scale, 1)
+            contentScaleView.layer?.transform = Self.contentTransform(state)
             contentScaleView.layer?.opacity = Float(state.contentOpacity)
 
             CATransaction.commit()
@@ -834,21 +822,17 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
             shadowLayer.shadowRadius = end.shadowRadius
             shadowLayer.shadowOffset = CGSize(width: 0, height: -end.shadowOffsetY)
 
-            if clipView.frame != end.localFrame {
-                clipView.frame = end.localFrame
-            }
-            clipView.layer?.position = end.localFrame.origin
-            clipView.layer?.bounds = endRect
-            clipView.layer?.cornerRadius = end.cornerRadius
+            maskLayer.position = end.localFrame.origin
+            maskLayer.bounds = endRect
+            maskLayer.cornerRadius = end.cornerRadius
 
+            borderLayer.position = end.localFrame.origin
             borderLayer.bounds = endRect
             borderLayer.cornerRadius = end.cornerRadius
             borderLayer.borderColor = endColors.border
             borderLayer.opacity = Float(end.surface)
 
-            contentScaleView.layer?.transform = end.scale == 1
-                ? CATransform3DIdentity
-                : CATransform3DMakeScale(end.scale, end.scale, 1)
+            contentScaleView.layer?.transform = Self.contentTransform(end)
             contentScaleView.layer?.opacity = Float(end.contentOpacity)
 
             var addedAnimation = false
@@ -865,18 +849,23 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
                 let fromPos = NSValue(point: start.localFrame.origin)
                 let toPos = NSValue(point: end.localFrame.origin)
                 addSpring(shadowLayer, keyPath: "position", from: fromPos, to: toPos)
-                addSpring(clipView.layer, keyPath: "position", from: fromPos, to: toPos)
+                addSpring(maskLayer, keyPath: "position", from: fromPos, to: toPos)
+                addSpring(borderLayer, keyPath: "position", from: fromPos, to: toPos)
+                addSpring(contentScaleView.layer, keyPath: "transform.translation.x",
+                          from: start.localFrame.minX, to: end.localFrame.minX)
+                addSpring(contentScaleView.layer, keyPath: "transform.translation.y",
+                          from: start.localFrame.minY, to: end.localFrame.minY)
             }
             if start.localFrame.size != end.localFrame.size {
                 let fromSize = NSValue(size: start.localFrame.size)
                 let toSize = NSValue(size: end.localFrame.size)
                 addSpring(shadowLayer, keyPath: "bounds.size", from: fromSize, to: toSize)
-                addSpring(clipView.layer, keyPath: "bounds.size", from: fromSize, to: toSize)
+                addSpring(maskLayer, keyPath: "bounds.size", from: fromSize, to: toSize)
                 addSpring(borderLayer, keyPath: "bounds.size", from: fromSize, to: toSize)
             }
             if abs(start.cornerRadius - end.cornerRadius) > 0.001 {
                 addSpring(shadowLayer, keyPath: "cornerRadius", from: start.cornerRadius, to: end.cornerRadius)
-                addSpring(clipView.layer, keyPath: "cornerRadius", from: start.cornerRadius, to: end.cornerRadius)
+                addSpring(maskLayer, keyPath: "cornerRadius", from: start.cornerRadius, to: end.cornerRadius)
                 addSpring(borderLayer, keyPath: "cornerRadius", from: start.cornerRadius, to: end.cornerRadius)
             }
             if abs(start.scale - end.scale) > 0.0001 {
