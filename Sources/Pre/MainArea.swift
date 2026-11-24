@@ -47,6 +47,19 @@ struct MainArea: View {
             GitContent(entry: entry, model: model).id(entry.id)
         } else if let entry, entry.kind == .settings {
             SettingsView(window: model, store: .shared)
+        } else if let entry, let history = model.terminalHistory.first(where: { $0.id == entry.id }) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(history.directory.path).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button("New Terminal Here") { model.newTerminal(in: history.directory) }
+                        .disabled(!FileManager.default.fileExists(atPath: history.directory.path))
+                }
+                Divider()
+                ScrollView([.horizontal, .vertical]) {
+                    Text(verbatim: history.output).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                }
+            }.padding()
         } else if let entry, entry.id == SmartEntry.terminalLauncherID {
             ContentUnavailableView {
                 Label("Terminal", systemImage: entry.kind.symbolName)

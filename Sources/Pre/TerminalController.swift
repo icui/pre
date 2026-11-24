@@ -15,6 +15,21 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
     /// killed; the exit code as a shell reports it.
     var exited: (Int32) -> Void = { _ in }
     private(set) var state: TerminalSession.State = .idle
+    let started = Date()
+    private(set) var directory: URL?
+    private(set) var shell = ""
+
+    func refreshDirectory() {
+        guard shellPid > 0 else { return }
+        var info = proc_vnodepathinfo()
+        let size = Int32(MemoryLayout.size(ofValue: info))
+        guard proc_pidinfo(shellPid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return }
+        let path = withUnsafeBytes(of: &info.pvi_cdir.vip_path) {
+            String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
+        }
+        if !path.isEmpty { directory = URL(fileURLWithPath: path) }
+    }
+
     private var poll: Timer?
     private var shellPid: pid_t = 0
     private var isClosing = false
@@ -36,10 +51,13 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
                           environment: launch.environment, execName: launch.execName,
                           currentDirectory: launch.workingDirectory)
         shellPid = view.process.shellPid
-        guard pollsForeground else { return }
+        shell = launch.executable
         // A PTY has no event for "a job took the foreground"; Terminal polls the same way.
         poll = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshState() }
+            MainActor.assumeIsolated {
+                self?.refreshDirectory()
+                if pollsForeground { self?.refreshState() }
+            }
         }
     }
 
@@ -109,6 +127,7 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         poll?.invalidate()
         poll = nil
         guard !isClosing else { return }
+        shellPid = 0
         exited(TerminalExit.code(waitStatus: exitCode ?? 0))
     }
 }

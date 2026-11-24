@@ -45,6 +45,8 @@ final class WorkspaceWindowModel: ObservableObject {
 
     @Published var fileModes: [SmartEntry.ID: FileViewMode] = [:]
     /// Running terminals, listed as persistent terminal-session entries (PLAN step 13).
+    @Published var terminalHistory: [TerminalHistory] = []
+    @Published var terminalHistoryError: String?
     @Published var terminals = TerminalSessions()
     /// Each terminal's view and PTY, kept for the session's lifetime.
     var terminalControllers: [SmartEntry.ID: TerminalController] = [:]
@@ -133,7 +135,7 @@ final class WorkspaceWindowModel: ObservableObject {
     private var workspaceSettingsURL: URL? { mainFolder.map { SettingsFile.workspaceURL(mainFolder: $0) } }
 
     var configurationProblems: [String] {
-        languageProblems + settingsProblems
+        languageProblems + settingsProblems + [terminalHistoryError].compactMap { $0 }
     }
 
     init() {
@@ -175,6 +177,7 @@ final class WorkspaceWindowModel: ObservableObject {
             settingsViewState.workspaceWriteError = nil
         }
         settings = resolved
+        updateTerminalHistory()
         commandRegistry = CommandRegistry(overrides: resolved.resolve(key: "commands.keybindings")?.value)
         settingsProblems = resolved.problemMessages + commandRegistry.problems
         let optionAsMeta = resolved.bool(for: .terminalOptionAsMeta)
@@ -522,6 +525,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let found = fixture?.entries.first(where: { $0.id == id }) { return found }
         if let found = (folders.entries + recentFiles.entries).first(where: { $0.id == id }) { return found }
         if let entry = gitEntry(id) { return entry }
+        if let history = terminalHistory.first(where: { $0.id == id }) { return history.entry }
         if let session = terminals.session(id) { return session.entry }
         if id == SmartEntry.terminalLauncherID, folders.main != nil { return .terminalLauncher }
         if id == SmartEntry.homeID { return .home(pinned: folders.main == nil) }
@@ -1441,6 +1445,7 @@ struct WorkspaceWindow: View {
             WorkspaceRegistry.shared.window(model, holds: model.mainFolder)
             refreshEntries()
         }
+        .onChange(of: model.terminalHistory) { refreshEntries() }
         .onChange(of: model.terminals) { refreshEntries() }
     }
 

@@ -181,7 +181,7 @@ When adding a new way to view a file, prefer adding a segment to the existing fi
 
 ### Terminal lifetime
 
-**Proposed** (carried over). Running terminals appear as terminal-session entries. A shell the user ends leaves the sidebar; a command that ends on its own (a build, a test run) stays marked Exited with its exit code, output and Rerun until closed. Past terminals are saved to an archive reached by searching from the unified input box, never shown as everyday entries. What is saved, retention, search and reopening are to be discussed. Agents' own commands belong to their chat's transcript. Show Terminal (⌘J, also ⌃`) brings up the last-used terminal, or a new one, and pressed in a terminal goes back to where it came from (decided 2026-11-24).
+Running terminals appear as terminal-session entries. A shell the user ends leaves the sidebar; a command that ends on its own (a build, a test run) stays marked Exited with its exit code, output and Rerun until closed. Closed terminals appear as dynamic sidebar entries. Search the unified input by command, title, folder or output. Opening history shows selectable output and New Terminal Here starts a fresh shell in the recorded folder. The workspace keeps the latest 20 closed terminals by default, with up to 64 KiB of plain text each. Settings › Environment controls retention. Agents' own commands belong to their chat's transcript. Show Terminal (⌘J, also ⌃`) brings up the last-used terminal, or a new one, and pressed in a terminal goes back to where it came from (decided 2026-11-24).
 
 ## Intelligence
 
@@ -281,7 +281,7 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 6. **Unified input popover, intent preview and Just type.** How the popover sheet lays out deterministic matches alongside the intent preview, how confirmation works, and how it picks a target chat. Whether typing in the sidebar goes to the box (replacing the list's type-select) or stays with the list.
 7. **Menu bar.** Which menu holds the persistent entries and how hidden ones are marked.
 8. **Narrow windows.** How splits give way in a half-width or tiled window, and whether remembered locations fall back when space runs out.
-9. **Terminal archive** details; default autonomy and built-in profiles; parallel-agent isolation; terminal scope (PLAN.md step 13; SwiftTerm embedding agreed 2026-11-23).
+9. Default autonomy and built-in profiles; parallel-agent isolation; terminal scope (PLAN.md step 13; SwiftTerm embedding agreed 2026-11-23).
 
 ## Guidance from the version 1 review
 

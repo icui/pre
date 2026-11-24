@@ -4,9 +4,10 @@
 
 About 3 KB: what the next agent needs today. Durable findings go in `.agents/skills`, decided design in DESIGN.md, history in the log and `docs/archive/HANDOFF.md`.
 
-- **Done** — Steps 1–12 with Find follow-ups, toolbar/explorer polish, and step 13 parts 1–2 (terminal; commits are titled "Step 13a/13b", before PLAN gained a step 13b). PLAN 13b (scoped keyboard shortcuts and Settings) is complete. Plan order: core editor (9–15), then AFM3 (16), then agents (17–20). Private repo `icui/pre` (`origin`, SSH).
+- **Done** — Steps 1–13 and 13b, including terminal archive and scoped keyboard shortcuts. Plan order: core editor (9–15), then AFM3 (16), then agents (17–20). Private repo `icui/pre` (`origin`, SSH).
 - **Terminal** — SwiftTerm 1.18.0 vendored in `Vendor/SwiftTerm` (upstream needs Xcode; one local fix, see its README). File › Show Terminal (⌘J, ⌃`: last-used terminal, a new one if none, back to where it came from when pressed in a terminal) and New Terminal (`⌃⇧\``) open the login shell in the main folder as a persistent `terminal:N` entry. While none runs, a persistent Terminal entry (`SmartEntry.terminalLauncher`, id `terminal`) starts one. `$ <command>` in the input box and `runInTerminal` run command terminals that stay Exited with Rerun. Busy terminals confirm before closing. Not restored with the window.
-- **Next** — Implement step 13 part 3, terminal archive. On close, save the title, command, shell, last cwd (poll `proc_pidinfo`; zsh sends no OSC 7 here), times, exit code and capped scrollback (`getBufferAsData`) to `.pre/`, with retention in settings. Human's reference idea: closed terminals appear as dynamic sidebar entries and in the input box; one opens a read-only history whose header button starts a new terminal in the same folder. Don't persist the environment (may hold secrets).
+- **History** — Workspace `.pre/terminal-history.json`, newest first, 64 KiB UTF-8 per terminal. Settings › Environment › Closed Terminals to Keep defaults to 20. Search title, command, folder or output. New Terminal Here opens the last observed cwd.
+- **Next** — Begin PLAN step 14 with the build-tasks skill. Load workspace and global tasks, expose them in the menu and unified input, and verify launching a user-defined task in a folder with spaces through the terminal API.
 - **Agent CLI policy** — Never send automated prompts through the user's `claude`/`codex` CLIs. Use `--help`/`--version`, schemas and fixtures; live runs are the human's.
 - **Verification budget** — Numbers before pictures, cropped captures, three build-and-look rounds then ask (native-editor skill). Quit Pre before `open build/Pre.app` and at the end of every task.
 - **Decisions to keep** — Sidebar icons gray; color means state only. Springs have bounce 0; card content never scales above 1; zoom-ins use Core Animation. Popups open by origin (row, command → upper third, in-view → beside the source) with a fade and 96% zoom. Left swipe latches Hide (Remove for a reference, Terminate for a busy terminal). Input box in the title bar (Just type, ⌘L fallback; ⌘K is terminal Clear Screen only; `:` or a bare number for Go to Line; `$` run; Esc via `WorkspaceWindowModel.escape()`). One window per main folder; `.pre/references.json`, `.pre/main-area.json` (v1). Editor is TextKit 1 with `LineNumberGutter`. Bundle ID `dev.ccui.pre`, identity "Pre Local Signing", target macOS 26.
@@ -22,6 +23,20 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - Real remotes (HTTPS keychain, SSH passphrase), Finder launch prompts, disk sync with real agents and Git, and an optional live Claude run at step 18.
 
 ## Log
+
+## Step 13 part 3 · Terminal archive · 2026-11-24
+
+**Request** — Proceed to the next step, terminal archive.
+
+**Changes** — `EditorCore/TerminalHistory.swift` stores bounded terminal output and metadata with atomic writes. The window restores history on folder open, prunes it on retention changes, and exposes it through the sidebar and unified search. The history view opens a fresh shell at the last observed directory. Settings › Environment controls the per-workspace count.
+
+**Verification** — `scripts/build-app.sh` built and signed Pre. `scripts/test.sh --no-parallel` passed all 328 tests in 37 suites, including history round-trip, eviction, zero retention and UTF-8 truncation. An earlier parallel suite stalled and was stopped. In the bundled app, opened a temporary workspace, pressed ⌘J, ran `cd nested && echo archiveprobe`, then `exit 7`. The JSON recorded the nested cwd and exit 7. ⌘L search for archiveprobe opened history. Pressed New Terminal Here and verified `pwd > reopened-cwd.txt` wrote the nested path inside that folder. Ran `$ echo commandarchive` in unified input and quit. The archive recorded exit 0 and the command. Reopened the workspace, searched commandarchive and verified the history button through accessibility. Quit Pre and verified it exited with `pgrep -x Pre`.
+
+**Note** — The count defaults to 20 (0–100). Zero clears history on settings resolution and disables capture. The record contains the shell path, title, optional command, last observed directory, start/close dates, known exit status and the last 64 KiB of plain text. Environment variables are excluded. Cwd sampling can miss a change immediately before process exit.
+
+**Needs human check** — VoiceOver reading order and comfort selecting long transcripts.
+
+**Next** — Begin PLAN step 14 using the build-tasks skill and the existing runInTerminal API. Verify a task from a folder with spaces through both the menu and unified input.
 
 ## Step 13b · Keyboard Shortcuts settings · 2026-11-24
 
@@ -233,176 +248,3 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Needs human check** — Whether the Find bar should take focus (so Return steps matches right away) instead of leaving it in the text; Esc in a popup now closes the Find bar before the popup.
 
 **Next** — Begin PLAN.md step 13 (Terminal smart entries and archive); see Current state.
-
-## Step 12 follow-up (5) · Popup open location by origin · 2026-11-24
-
-**Request** — Popups opened by Settings, Find in Files and Find results reused the sidebar-row placement (beside the pointer at the row's height, growing out of the row). Pick a more intuitive location, with minimal travel for Find-result popups so the card doesn't fight the yellow `showFindIndicator` flash.
-
-**Changed**
-- `Sources/EditorCore/PopupPlacement.swift`: `commandFrame` (centered on the main area, upper third: ⅓ of the spare height above) and `besideFrame` (beside the source view on the roomier side so it stays visible; content centered vertically on the clicked point; centered on the main area when no side fits 420 pt or there's no view to avoid). Tests in `Tests/EditorCoreTests/PopupPlacementTests.swift` (2 new suites).
-- `Sources/Pre/SwipeController.swift`: `Popup.Origin` (`.sidebar` unchanged, `.command`, `.view(source:avoiding:)`); `presentPopup(_:origin:)` → `presentPopupInPlace` opens at the resting frame with the `.paneOpen` (140 ms) spring: `.command` zooms from 97%, `.view` only fades (source frame == target). `viewOrigin(fallbackEntry:)` uses the pointer for mouse-triggered opens, else the fallback pane's center, and avoids the pane under that point (none when it's the popup being replaced). `whenPopupSettles(_:_:)` runs actions at `finishOpeningAnimation` (immediately under Reduce Motion or when not opening). Dismissal still shrinks into the sidebar row.
-- `Sources/Pre/WorkspaceWindow.swift`: `presentCommandPopup` for `showSettings` / `showFindInFiles`; `presentViewPopup` for Find results, Changes "Open as Popup" and `openChanges(asPopup:)`. `openSearchMatch` in a popup scrolls the match level with the clicked result (`popupLineFraction`) and flashes `showFindIndicator` only after the popup settles.
-- `Sources/Pre/FileBuffer.swift`: `goToLine(… lineFraction:)` (also carried by `PendingJump`). `Sources/Pre/FileExplorer.swift`, `Sources/Pre/GitWorkspace.swift`: "Open as Popup" uses the view origin.
-
-**Verification**
-- `scripts/test.sh`: 310 tests in 33 suites passed. (One earlier run hung idle in the ProcessRunner `toolResolverReports…` test while a second `swift test` waited on the `.build` lock; killed both and reran clean. Unrelated to this change.)
-- Signed `build/Pre.app` on this repo, measured with System Events: ⇧⌘F popup 760×560 at window (285, 135), center x 665 vs main-area center 664 (the first build centered over the bounds including the sidebar icon column, 95 pt left; fixed with `centerX`). Docked Find (full main area) → clicked the line-1,014 result at window y 347 → popup 760×560 at (285, 48) already at its final frame 50 ms after the click, matched line drawn at y≈348. Quit Pre; `pgrep -x Pre` empty.
-- Not exercised in the app: beside-placement with Find docked in a narrower split (unit-tested only), Settings ⌘, (same path as ⇧⌘F), explorer/Changes "Open as Popup".
-
-**Fix after human check** — The human saw no flash and no visible animation on Find-result popups. (1) The 140 ms `.paneOpen` spring with the sidebar ramps (content fades over fraction 0.1–0.45) finished in ~30 ms, which read as a pop, and `.view` had no zoom. Both non-sidebar origins now zoom from 96% about the center using `Motion.spring` (0.42 s, critically damped), with `PopupOpenPresentation.fadesInPlace` stretching the fades to 0–0.6 for the surface and 0–0.7 for the content (`LayerState.fades`). (2) Settle actions ran inside `finishOpeningAnimation`, in the same pass that moves the shared text view from the CA host into the live card, and the move dismissed the indicator. They now run 50 ms later. Verified with `-PreSwipeDebug YES`: `settle queued` → `settle run 1` → `showFindIndicator` on the first-responder text view, and a capture just after shows the yellow indicator on the match in the settled popup. A capture at 0.6 s under `-PreAnimationScale 8` showed the card partly faded in at its final position.
-
-**Needs human check** — Fade + 96% zoom feel for command and Find-result popups; the flash ~50 ms after settle; whether dismissing a command/view popup should fade in place instead of shrinking into its sidebar row.
-
-**Next** — Begin PLAN.md step 13 (Terminal smart entries and archive); see Current state.
-
-## Step 12 follow-up (4) · Modern in-page Find & Replace bar · 2026-11-24
-
-**Request** — UI elements in Find in Page looked old (`NSTextFinder`); make it visually consistent with global Find in Files and fix the separator not covering the line-number gutter.
-
-**Changed**
-- `Sources/EditorCore/DocumentSearch.swift` (new) & `Tests/EditorCoreTests/DocumentSearchTests.swift` (new): pure UTF-16 in-document Find & Replace engine (`DocumentSearchOptions`, `findMatches` for literal/case/whole-word/regex with truncation cap, `nearestMatchIndex`/`nextMatchIndex`/`previousMatchIndex`/`exactMatchIndex` with wrap-around, and atomic `TextEdit` `replaceMatch`/`replaceAll` with regex `$1` backreferences and minimal span).
-- `Sources/EditorCore/CommandRegistry.swift`: added `EditorCommand.findAndReplace` (`"Find and Replace…"`, `⌥⌘F`).
-- `Sources/Pre/FindInFilesView.swift`: exposed `FindOptionButton`, `OccludableTextField`, and `FindSearchField` internally, adding optional `onShiftSubmit`, `onTab`, `onBacktab`, and `onRegisterField` hooks so in-page Find shares the exact same controls and `PopupCursorShield` behavior.
-- `Sources/Pre/EditorFindBar.swift` (new): modern SwiftUI in-page Find & Replace bar (`EditorFindState` + `EditorFindBar`) matching `FindInFilesView` (`magnifyingglass`, borderless `FindSearchField`, clear button, monospaced match counter, `Aa`/`ab`/`.*` capsule, `∧`/`∨` capsule, close button, collapsible Replace row on `.background(.background.secondary)` with `Replace`/`All`, and orange regex error banner).
-- `Sources/Pre/FileBuffer.swift`: disabled legacy `textView.usesFindBar`; added per-buffer `findState`, `.find` pasteboard sync, live match updates on edits (debounced above 200 KB), `showFindIndicator` stepping, undoable `Replace`/`Replace All`, Esc-dismiss in `EditorTextView.cancelOperation`, and binary-searched visible match pills in `SyntaxLayoutManager.drawBackground(forGlyphRange:at:)`.
-- `Sources/Pre/MainArea.swift`: mounted `EditorFindBar` + full-width `Divider()` directly inside `FileEditor` above `TextEditorView`, so the separator covers the entire card width including `LineNumberGutter`.
-- `Sources/Pre/WorkspaceWindow.swift` & `Sources/Pre/WorkspaceCommands.swift`: recognized `findState.ownsFirstResponder` in `activeEditorBuffer` and routed `Edit › Find` (`⌘F`, `⌥⌘F`, `⌘G`, `⇧⌘G`, `⌘E`) to `activeEditorBuffer` (with `NSTextFinder` fallback).
-- `.agents/skills/native-editor/references/text-saving-disk.md`: documented the `EditorFindBar` architecture and why `NSTextView.usesFindBar` is avoided with a sibling `LineNumberGutter`.
-
-**Verification**
-- `scripts/test.sh --no-parallel`: **304 tests in 31 suites passed** (8.158 s), including 5 new `DocumentSearchTests`.
-- `scripts/build-app.sh`: built and signed `build/Pre.app` cleanly with zero new warnings.
-- Verified live in signed `build/Pre.app` on `FileBuffer.swift`:
-  - `⌘F` mounted `PreEditorFindBar` spanning the full card width (`x=392` toggle vs. `EditorTextView x=427.5`, covering the `47.5pt` gutter), auto-focused `PreEditorFindQueryField`, and matched `buffer` (`1 of 35`).
-  - `Return` + `⌘G` stepped `1 of 35` → `3 of 35`; `Aa` toggled `3 of 35` → `2 of 25`; `⇧⌘G` stepped back to `2 of 35`; `⌥⌘F` opened the aligned Replace row (`PreEditorReplaceField`, `Replace`, `All`).
-  - Cropped visual check (`build/screenshots/editor-find-bar.png`) confirmed full-width separator over the line-number gutter, matching capsule pills/spacing with `FindInFilesView`, and rounded yellow match highlight pills.
-  - `Esc` dismissed the Find bar (`findBarPresent=false`) and restored focus to `AXTextArea`; quit Pre cleanly (`pgrep -x Pre` exited).
-
-**Needs human check** — Confirm in-page Find & Replace visual polish and yellow highlight contrast in light and dark mode, Replace/Replace All undo feel, and narrow-split layout.
-
-**Note** — Uncommitted per standing rule (alongside prior Step 12 follow-up (3)).
-
-**Next** — Begin PLAN.md step 13 (Terminal smart entries and archive); see Current state.
-
-## Step 12 follow-up (3) · Contextual `automatic` default for `find.openResultIn` · 2026-11-24
-
-**Request** — Commit the verified popup cursor occlusion fix (`084808d`), and add `automatic` as the default for `find.openResultIn` (open matches in the main area when Find is a popup, and as a popup when Find is a docked view).
-
-**Changed**
-- `Sources/EditorCore/SettingsSchema.swift`: added `FindResultOpenMode.automatic` + `FindResultOpenMode.resolved(findIsPopup:)` and updated `SettingKey.findOpenResultIn` to default to `"automatic"` (`["automatic", "popup", "mainArea", "split"]`).
-- `Sources/Pre/WorkspaceWindow.swift`: added `isFindPresentedAsPopup` (`area.popup?.entry == SmartEntry.findID`) and `effectiveFindResultOpenMode`, wired into `openSearchMatch(_:match:placement:)`.
-- `Sources/Pre/FindInFilesView.swift`: switched empty-state hint, `FindMatchRow` quick-open buttons, and `submitFromSearchField()` modifiers to `window.effectiveFindResultOpenMode` so hover buttons and shortcuts flip live when expanding/minimizing Find.
-- `Tests/EditorCoreTests/SettingsTests.swift` & `PLAN.md`: updated `findOpenResultInSetting` to test `.automatic` default and `resolved(findIsPopup:)` across all modes, and updated Step 12/16 notes.
-
-**Verification**
-- `scripts/test.sh --no-parallel`: **299 tests in 30 suites passed** (8.174 s).
-- `scripts/build-app.sh`: built and signed `build/Pre.app` cleanly.
-- Verified live in signed `build/Pre.app` (`-PreSettingsPath /tmp/pre-auto-find-test.json`):
-  - From `Popup: Find`: quick-open buttons show `["Open Match as Popup", "Open Match to the Right"]`; `Return` opens the match directly in the main area (`View: splits-and-drag.md`), dismissing the Find popup.
-  - Expanding `Popup: Find` via `Expand to View` → `View: Find` flips quick-open buttons live to `["Open Match in Main Area", "Open Match to the Right"]`; `Return` opens the match as a popup (`cards=["View: Find", "Popup: PopupCursorShield.swift"]`) keeping `View: Find` intact underneath.
-  - Quit Pre cleanly (`pgrep -x Pre` empty).
-
-**Needs human check** — Confirm the contextual `automatic` open behavior (popup Find → view, docked Find → popup) feels natural alongside `⌥Return` / `⌘Return`.
-
-**Note** — Uncommitted per standing rule; prior Step 12 follow-up is committed at `084808d`.
-
-**Next** — Begin PLAN.md step 13 (Terminal smart entries and archive); see Current state.
-
-## Step 12 follow-up (2) · Architectural popup cursor occlusion shield · 2026-11-24
-
-**Request** — Popup cursor flashing to edit (`NSCursor.iBeam`) still occurred on thin gaps; solve the recurring popup cursor issue once and for all.
-
-**Root cause**
-- A 1px vertical `NSCursor.currentSystem` probe over `Popup: Find` above `FileBuffer.swift` reproduced 25+ single-pixel `IBEAM` flashes across the popup (including inside the popup header).
-- `EditorTextView` called `super.mouseMoved(with:)` unconditionally and `super.cursorUpdate(with:)` for `NSTextView`'s own internal tracking areas (`event.trackingArea !== pointerArea`), causing AppKit's `NSTextView` to set `NSCursor.iBeam` behind the popup at every line/tracking boundary; `NSScrollView` also registered `documentCursor` cursor rects, and `.textSelection(.enabled)` in Git diffs/Settings created SwiftUI selectable-text cursor rects behind popups.
-
-**Changed**
-- `Sources/Pre/PopupCursorShield.swift` (new): introduced `@Environment(\.isOccludedByPopup)`, `PopupOccludableView` + `NSView.isInsideOccludedPopupRegion`, `PopupEventOcclusionGuard` (window-scoped local `NSEvent` monitor for `[.cursorUpdate, .mouseEntered, .mouseExited]` dropping events for occluded `PopupOccludableView` subtrees plus a z-order `hitTest` guard for `.cursorUpdate`/`.mouseEntered` so even future third-party `NSView`s cannot bleed cursors, while avoiding `.mouseMoved` where `event.trackingArea` throws `NSInternalInconsistencyException`), and `.popupSafeTextSelection()`.
-- `Sources/Pre/FileBuffer.swift`: added `EditorScrollView` (`resetCursorRects()`/`cursorUpdate(with:)` no-ops, `documentCursor = nil`), guarded `EditorTextView`'s `cursorUpdate`/`mouseEntered`/`mouseMoved`/`mouseExited` on `!isInsideOccludedPopupRegion` and `target(at:) == .this`, and made `FillView` read `@Environment(\.isOccludedByPopup)` and conform to `PopupOccludableView`.
-- `Sources/Pre/FindInFilesView.swift`: added `OccludableTextField: NSTextField, PopupOccludableView` reading `@Environment(\.isOccludedByPopup)`.
-- `Sources/Pre/MainAreaTree.swift`, `PopupLayer.swift`, `MainArea.swift`: mounted `PopupEventOcclusionGuard`, set `.environment(\.isOccludedByPopup, ...)` on background `ViewLeaf`s and `CoreAnimationCardOpener`'s clone, and removed redundant manual `isOccluded` parameter plumbing.
-- `Sources/Pre/GitWorkspace.swift`, `SettingsView.swift`, `WorkspaceWindow.swift`: replaced all 13 bare `.textSelection(.enabled)` modifiers with `.popupSafeTextSelection()`.
-- `.agents/skills/native-editor/references/splits-and-drag.md`: documented the 4-layer `PopupCursorShield` pattern (for Step 13 `SwiftTerm`, Step 17 `Chat`, and future main-area views) and the `.mouseMoved` `event.trackingArea` pitfall.
-
-**Verification**
-- `scripts/build-app.sh`: built and signed `build/Pre.app` cleanly with zero new warnings.
-- Live `NSCursor.currentSystem` probes in signed `build/Pre.app` over `FileBuffer.swift`:
-  - `Popup: Find` (1px vertical sweep `y=0...560`): `y=1...57: arrow` (header), `y=58...72: IBEAM` (`FindSearchField`), `y=73...560: arrow` (**0** stray `IBEAM` flashes, down from 25+).
-  - `Popup: PopupCursorShield.swift` (File popup): header `arrow`, editor body `IBEAM`, return to header `arrow`, dimmed backdrop `arrow`.
-  - After `Esc`: background `FileBuffer.swift` editor body returns `IBEAM`.
-  - Quit Pre cleanly (`pgrep -x Pre` empty).
-
-**Needs human check** — Sweep the pointer across Find, Settings, and File popups over an open editor and Git diff to confirm the cursor feels completely rock-solid with zero flashes.
-
-**Note** — Uncommitted per standing rule; Step 12 baseline is committed at `57225f7`.
-
-**Next** — Begin PLAN.md step 13 (Terminal smart entries and archive); make the `SwiftTerm` container conform to `PopupOccludableView` and read `@Environment(\.isOccludedByPopup)` from day one.
-
-## Step 12 follow-up · Configurable default popup open & popup cursor fix · 2026-11-24
-
-**Request** — Commit Step 12 (`57225f7`), make Find result default open mode strictly configurable with `Popup` default (noting possible adaptive/AFM3 handling in `PLAN.md`), and fix cursor flashing to I-beam on thin line gaps over a popup.
-
-**Changed**
-- `Sources/EditorCore/SettingsSchema.swift` & `Sources/Pre/SettingsView.swift`: added `FindResultOpenMode` (`popup`, `mainArea`, `split`) and `SettingKey.findOpenResultIn` (`find.openResultIn`, default `"popup"`, scope `.workspace`, rendered under General › Workspace as "Open Find Results In").
-- `Sources/Pre/WorkspaceWindow.swift` & `Sources/Pre/FindInFilesView.swift`: updated `openSearchMatch` to resolve `.configuredDefault` strictly through `findResultOpenMode` (focusing already-open main-area panes in place rather than pulling them out of splits), flipped match-row quick-open icons (`rectangle`, `rectangle.center.inset.filled`, `rectangle.split.2x1`), `⌥`/`⌘` modifiers, context menus, and empty-state hints symmetrically, and gated `FindSearchField` auto-focus on `canAutoFocus` so `CoreAnimationCardOpener`'s temporary clone cannot steal focus during popup open handoff.
-- `Sources/Pre/FileBuffer.swift`, `MainArea.swift`, `PopupLayer.swift`, `MainAreaTree.swift`: threaded `isOccluded` into `FillView` (returning `nil` from `hitTest(_:)` and resetting stale I-beam when occluded) and `EditorTextView.target(at:)`, plus `.allowsHitTesting(allowDividerHits)` on split dividers, preventing background editors and split dividers from flashing edit/resize cursors through thin SwiftUI gaps on floating popups.
-- `PLAN.md`: documented `find.openResultIn` in Step 12 and added a Step 16 note to revisit adaptive/AFM3 result open placement.
-- `Tests/EditorCoreTests/SettingsTests.swift`: added `findOpenResultInSetting` covering default, global/workspace layering, and invalid-value fallback.
-
-**Verification**
-- `scripts/test.sh --no-parallel`: **299 tests in 30 suites passed** (8.120 s).
-- `scripts/build-app.sh`: built and signed `build/Pre.app` cleanly.
-- Verified live in signed `build/Pre.app` (`-PreSettingsPath /tmp/pre-find-settings-test.json`):
-  - `Edit › Find › Find in Files…` cleanly focuses `FindSearchField` after CA popup handoff; default (`popup`) shows `["Open Match in Main Area", "Open Match to the Right"]` and `Return` opens the match as a popup (`Popup: HANDOFF.md`) leaving the background pane untouched.
-  - Updating `find.openResultIn` to `"mainArea"` live switches quick-open buttons to `["Open Match as Popup", "Open Match to the Right"]` and `Return` opens directly in the main area (`View: HANDOFF.md`).
-  - `Pre › Settings…` shows `"Open Find Results In"` under General › Workspace.
-  - Quit Pre cleanly (`pgrep -x Pre` empty) and removed temporary settings file.
-
-**Needs human check** — Confirm cursor never flashes to I-beam while sweeping the pointer across thin gaps on Find/Settings popups over an open code editor, and evaluate strict `find.openResultIn` default feel.
-
-**Note** — Uncommitted per standing rule; Step 12 baseline is committed at `57225f7`.
-
-**Next** — Begin PLAN.md step 13 (Terminal smart entries and archive); see Current state.
-
-## Step 12 · Find in files · 2026-11-24
-
-**Request** — Proceed with PLAN.md step 12 (Find in files), with `⇧⌘F` opening a popup smart entry like Settings.
-
-**Search approach, performance, and Step 16 AFM3 hook format**
-- **Discovery & ignore rules**: Searches `[SearchRoot]` (main folder + reference folders). Always excludes `.git`, `.pre`, and `.DS_Store`. When `respectGitignore` is enabled, uses `git -C <root> ls-files -z --cached --others --exclude-standard` via `ProcessRunner.shared.run` (cancelled automatically with the search task); falls back to a filtered `FileManager` directory walk with a lightweight nested `.gitignore` parser (comments, `!` negation, trailing `/`, anchored paths) for non-Git folders or when `git` is unavailable.
-- **Decoding & safety**: Reuses Step 3 encoding detection via `TextFile.decodeForSearch(_:)` (UTF-32/UTF-16/UTF-8 BOMs, `memchr` zero-byte check + strict UTF-8 validation, BOM-less UTF-16 LE/BE heuristic), skipping binary/unsupported files and files over `maxFileSizeBytes` (default 2 MiB) without SHA-256 or round-trip re-encode overhead. Searches in-memory `dirtyBufferTexts` for unsaved open buffers so live edits match before saving.
-- **Matching & streaming**: Bounded `TaskGroup` worker pool (`min(cores, 8)`) with whole-file `NSString`/`NSRegularExpression` prefilter before line splitting (exact `LineIndex` `
-`/`
-`/`
-` line numbers and 1-based UTF-16 columns). Streams `SearchStreamEvent` through `AsyncStream`; UI flushes the first matching file immediately and batches subsequent results every 16 files / 32 ms, cancelling prior runs immediately on query or filter edits.
-- **Performance (release `build/Pre.app`, `-PreFindDebug YES`)**:
-  - This repo (`pre`, 158 files, query `WorkspaceSearchEngine` / `searchText`): **16.3–21.8 ms** to first result, **24.0–32.4 ms** total (0 binary/large skipped).
-  - Scratch large Git repo (2,000 Swift files / ~200,000 lines + 300 gitignored files + 1 binary PNG + 1 3 MB file, query `needle_match`): **33.4 ms** to first result, **89.1 ms** total (2,003 scanned, 80 files / 80 matches, 300 gitignored excluded, `binSkip=1`, `largeSkip=1`).
-- **Step 16 AFM3 result format**: `SearchQueryProposal` (`question`, editable `proposedQuery`, `explanation`), `SearchModelContext` / `SearchModelFileSummary` (bounded per-file summaries: `key`, `relativePath`, `rootLabel`, `matchCount`, up to 5 matched `sampleLines` capped at 120 chars each — never whole files), and `SearchModelReordering` (`orderedKeys`, `reasons`; `apply(to:)` strictly reorders existing results without inventing files).
-
-**Changed**
-- `Sources/EditorCore/TextFile.swift`: added `TextFile.decodeForSearch(_:)`.
-- `Sources/EditorCore/SmartEntry.swift` & `Sources/EditorCore/WindowFolders.swift`: added `.find` (`SmartEntry.findID`, `SmartEntry.find(pinned:badge:)`) and `WindowFolders.isFindShown`.
-- `Sources/EditorCore/CommandRegistry.swift`: added `.findInFiles` (`"Find in Files…"`, `"Edit"`, `"cmd+shift+f"`, `arguments: ["query"]`).
-- `Sources/EditorCore/WorkspaceSearch.swift` (new): `SearchRoot`, `SearchQuery`, `SearchMatch`, `SearchFileResult`, `SearchSummary`, `SearchError`, `SearchStreamEvent`, `GlobMatcher`, `GitIgnoreFilter`, `WorkspaceSearchEngine`, and Step 16 AFM3 hooks (`SearchQueryProposal`, `SearchModelFileSummary`, `SearchModelContext`, `SearchModelReordering`).
-- `Sources/Pre/FindInFilesView.swift` (new): `SearchOpenPlacement`, `WorkspaceFindState`, `FindHeaderControls`, `FindInFilesView`, and `FindSearchField` (`NSTextField` with focus/select-all, `Esc`, `↑`/`↓`, `Return`, and `⌥Return` via `insertNewlineIgnoringFieldEditor:`).
-- `Sources/Pre/FileBuffer.swift`: extended `goToLine(_:column:selectionLength:showFindIndicator:)` with `PendingJump` and native `NSTextView.showFindIndicator(for:)`, plus `selectedSingleLineText` for `⇧⌘F` prefill.
-- `Sources/Pre/WorkspaceWindow.swift`, `MainArea.swift`, `PopupLayer.swift`, `SmartEntrySidebar.swift`, `WorkspaceCommands.swift`: wired `findViewState`, `showFindInFiles(query:)`, `openSearchMatch(_:match:placement:)`, `focusedLayoutEditorBuffer`, `searchRoots`, `dirtyBufferTexts`, `magnifyingglass.circle` symbol, header status/refresh controls, `Edit › Find › Find in Files…`, and `.pre/main-area.json` restore support for docked/pinned Find.
-- `Tests/EditorCoreTests/WorkspaceSearchTests.swift` (new): 11 tests covering literal/case/whole-word/regex, invalid regex, globs & brace expansion, Git repo `.gitignore` + `.git`/`.pre` exclusion, non-Git filtered walk + negation, binary/large skips, Step 3 encodings, multi-root + unsaved buffer overrides, long-line preview windowing, stream cancellation, Step 16 AFM3 hooks, and `CommandRegistry`/`WindowFolders` wiring.
-- `.agents/skills/native-editor/references/text-saving-disk.md`: noted `NSTextField` `insertNewlineIgnoringFieldEditor:` for `⌥Return` and `NSTextView.showFindIndicator(for:)`.
-
-**Verification**
-- `scripts/test.sh --no-parallel`: **298 tests in 30 suites passed** (8.209 s; 11 new `WorkspaceSearchTests` in 0.061 s).
-- `scripts/build-app.sh`: built and signed `build/Pre.app` cleanly.
-- Verified live in signed `build/Pre.app`:
-  - `Edit › Find › Find in Files…` (`⇧⌘F`) opens Find as a popup centered over the editor with the query field focused; inspected cropped capture `build/screenshots/step12-find-popup.png` once.
-  - Searched this repo and a 2,000-file scratch Git repo (timings above); refined query mid-stream (`search` → `searchText`) confirming cancellation with no stale results.
-  - Opened matches in default location (`Return`), as a popup (`Open Match as Popup` AX button and `⌥Return`), and in a split beside an expanded Find view (`⌘Return` then `Open Match to the Right`, 2 `Close View` panes), and returned via `⌃⌘←` (Back).
-  - Toggled Regex (`.*`) and File Filters (`Include`/`Exclude`/`.gitignore`), then quit Pre cleanly (`pgrep -x Pre` empty) and removed scratch files.
-
-**Needs human check** — See Current state (Find popup/split light & dark visual polish, match highlight contrast, `showFindIndicator` animation, and keyboard ergonomics).
-
-**Note** — Uncommitted per standing rule ("commit only when the human asks").
-
-**Next** — Begin PLAN.md step 13 (Terminal smart entries and archive); see Current state.
-

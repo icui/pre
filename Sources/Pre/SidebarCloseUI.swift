@@ -24,7 +24,7 @@ extension WorkspaceWindowModel {
     /// clean left swipes). True when it closed straight away; false when it asked or can't close.
     @discardableResult
     func closeFromSidebar(_ entry: SmartEntry, bySwipe: Bool) -> Bool {
-        if entry.kind == .terminal {
+        if terminals.session(entry.id) != nil {
             // A swipe has already confirmed (or the terminal is idle); the context menu asks.
             if !bySwipe, terminals.session(entry.id)?.state == .busy {
                 confirmTerminate([entry.id], scope: .view) { [weak self] in

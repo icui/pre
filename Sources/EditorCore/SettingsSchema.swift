@@ -279,6 +279,7 @@ public extension SettingKey where Value == Double {
 }
 
 public extension SettingKey where Value == Int {
+    static let terminalHistoryLimit = SettingKey<Int>("terminal.historyLimit")
     static let editorTabSize = SettingKey<Int>("editor.tabSize")
 }
 
@@ -448,6 +449,12 @@ public struct SettingsRegistry: Equatable, Sendable {
             defaultValue: .bool(false),
             scope: .global,
             agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
+            key: SettingKey.terminalHistoryLimit.rawValue, title: "Closed Terminals to Keep",
+            description: "Maximum number of archived terminals per workspace. Zero clears history and disables recording.",
+            section: .environment, valueType: .int(min: 0, max: 100), defaultValue: .int(20),
+            scope: .global, agentPolicy: .proposeChange
         ),
         // MARK: Editor
         SettingDescriptor(

@@ -786,6 +786,12 @@ private struct SettingsContent: View {
         let showEnv = !filtering || matches(key: .environmentPathOverride) || matchesKeywords(["shell", "path", "environment"])
         let showTools = !filtering || matchesKeywords(["tools", "command-line", "cli", "git", "gh", "claude", "codex"])
 
+        if !filtering || matches(key: .terminalHistoryLimit) {
+            Section("Terminal History") {
+                SettingIntStepperRow(key: .terminalHistoryLimit, unitSingular: "terminal", unitPlural: "terminals",
+                                     range: 0...100, context: editContext, accessibilityID: "PreTerminalHistoryLimit")
+            }
+        }
         if showEnv {
             environmentSection
         }

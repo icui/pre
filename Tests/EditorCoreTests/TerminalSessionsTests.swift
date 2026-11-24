@@ -5,6 +5,22 @@ import Testing
 @Suite struct TerminalSessionsTests {
     private let folder = URL(filePath: "/Users/someone/My Project", directoryHint: .isDirectory)
 
+    @Test func historyRoundTripsAndPrunesOldestFirst() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func record(_ title: String) -> TerminalHistory {
+            TerminalHistory(title: title, command: nil, shell: "/bin/zsh", directory: root, started: Date(),
+                            exitCode: 3, buffer: Data(String(repeating: "€", count: 30_000).utf8))
+        }
+        let first = record("first"), second = record("second")
+        #expect(first.output.utf8.count <= 65536)
+        #expect(!first.output.contains("�"))
+        _ = try TerminalHistory.update(main: root, adding: first, limit: 1, keepOutOfGit: true)
+        _ = try TerminalHistory.update(main: root, adding: second, limit: 1, keepOutOfGit: true)
+        #expect(try TerminalHistory.load(main: root) == [second])
+        #expect(try TerminalHistory.update(main: root, limit: 0, keepOutOfGit: true).isEmpty)
+    }
+
     @Test func launchUsesTheLoginShellInTheFolderWithTerminalVariables() {
         let launch = TerminalLaunch.shell(
             environment: ["SHELL": "/opt/homebrew/bin/fish", "PATH": "/opt/homebrew/bin:/usr/bin",

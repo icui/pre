@@ -7,10 +7,10 @@ extension WorkspaceWindowModel {
     /// File › New Terminal: the login shell in the main folder, shown in the focused view and
     /// listed as a persistent terminal-session entry.
     /// The sidebar's terminal rows: sessions, or the Terminal entry while none runs.
-    var terminalSidebarEntries: [SmartEntry] { mainFolder == nil ? [] : terminals.sidebarEntries }
+    var terminalSidebarEntries: [SmartEntry] { mainFolder == nil ? [] : terminals.sidebarEntries + terminalHistory.map(\.entry) }
 
-    func newTerminal(splitting edge: MainAreaLayout.Edge? = nil) {
-        guard let folder = mainFolder else { NSSound.beep(); return }
+    func newTerminal(in directory: URL? = nil, splitting edge: MainAreaLayout.Edge? = nil) {
+        guard let folder = directory ?? mainFolder else { NSSound.beep(); return }
         let launch = TerminalLaunch.shell(environment: AppEnvironmentStore.shared.effectiveEnvironment,
                                           workingDirectory: folder,
                                           fallbackShell: ShellEnvironment.defaultUserShell())
@@ -68,11 +68,10 @@ extension WorkspaceWindowModel {
         controller.exited = { [weak self, weak controller] code in
             guard let self, let controller, self.terminalControllers[id] === controller,
                   let session = self.terminals.session(id) else { return }
+            self.terminals.setState(.exited(code), for: id)
             if session.removedOnExit {
                 // A shell the user ends leaves the sidebar (DESIGN.md Terminal lifetime).
                 withAnimation(Motion.layout) { self.closeTerminal(id) }
-            } else {
-                self.terminals.setState(.exited(code), for: id)
             }
         }
         terminalControllers[id] = controller
@@ -135,6 +134,14 @@ extension WorkspaceWindowModel {
 
     /// Ends the terminal's shell and removes its entry and views. Not undoable: the process is gone.
     func closeTerminal(_ id: SmartEntry.ID) {
+        if let controller = terminalControllers[id], let session = terminals.session(id),
+           settings.int(for: .terminalHistoryLimit) > 0 {
+            let exitCode: Int32? = if case .exited(let code) = session.state { code } else { nil }
+            controller.refreshDirectory()
+            updateTerminalHistory(adding: TerminalHistory(title: session.title, command: session.command,
+                shell: controller.shell, directory: controller.directory ?? session.workingDirectory,
+                started: controller.started, exitCode: exitCode, buffer: controller.view.getTerminal().getBufferAsData()))
+        }
         terminalControllers.removeValue(forKey: id)?.close()
         commandAdditions.removeValue(forKey: id)
         guard terminals.session(id) != nil else { return }
@@ -144,6 +151,26 @@ extension WorkspaceWindowModel {
         terminals.remove(id)
         self.area = area
         syncSelection()
+    }
+
+    func updateTerminalHistory(adding record: TerminalHistory? = nil) {
+        guard let mainFolder else { return }
+        do {
+            let updated = try TerminalHistory.update(main: mainFolder, adding: record,
+                limit: settings.int(for: .terminalHistoryLimit), keepOutOfGit: keepsDotPreOutOfGit)
+            if updated != terminalHistory {
+                let removed = Set(terminalHistory.map(\.id)).subtracting(updated.map(\.id))
+                terminalHistory = updated
+                if !removed.isEmpty {
+                    area.prune { !removed.contains($0) }
+                    sidebarPins.prune { !removed.contains($0) }
+                    syncSelection()
+                }
+            }
+            terminalHistoryError = nil
+        } catch {
+            terminalHistoryError = "Terminal history: " + error.localizedDescription
+        }
     }
 
     func closeAllTerminals() {

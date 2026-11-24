@@ -177,7 +177,20 @@ extension WorkspaceWindowModel {
         }
         if !commandsOnly {
             let list = sidebarList(source: fixture?.rawValue ?? SidebarSource.workspace)
-            for entry in list.persistent + list.recent {
+            let historyIDs = Set(terminalHistory.map(\.id))
+            for history in terminalHistory {
+                let match = UnifiedMatch(id: CommandInvocation("openEntry", ["entryID": history.id]),
+                    title: history.command ?? history.title, category: "Terminal History · " + history.closed.formatted()) {
+                        self.open(history.entry)
+                    }
+                if let score = CommandRegistry.score(query, in: match.title) {
+                    ranked.append((score, match))
+                } else if !query.isEmpty && (history.output.localizedCaseInsensitiveContains(query)
+                    || history.directory.path.localizedCaseInsensitiveContains(query)) {
+                    ranked.append((0, match))
+                }
+            }
+            for entry in list.persistent + list.recent where !historyIDs.contains(entry.id) {
                 add(UnifiedMatch(id: CommandInvocation("openEntry", ["entryID": entry.id]), title: entry.title, category: "Sidebar") { self.open(entry) }, bonus: 4)
             }
             if !query.isEmpty {
