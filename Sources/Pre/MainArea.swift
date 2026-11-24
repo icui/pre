@@ -49,6 +49,7 @@ struct MainArea: View {
             SettingsView(window: model, store: .shared)
         } else if let entry, entry.kind == .terminal, let controller = model.terminalControllers[entry.id] {
             TerminalHostView(controller: controller)
+                .id(ObjectIdentifier(controller))
         } else if let entry, entry.kind == .find {
             FindInFilesView(window: model, state: model.findViewState, deferAutoFocus: deferNativeEditor)
         } else if let entry {

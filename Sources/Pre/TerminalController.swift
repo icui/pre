@@ -11,8 +11,9 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
     let view: PreTerminalView
     /// The foreground job started or ended.
     var stateChanged: (TerminalSession.State) -> Void = { _ in }
-    /// The shell exited on its own (`exit`, ⌃D) or was killed.
-    var exited: (Int32?) -> Void = { _ in }
+    /// The shell or command exited on its own (`exit`, ⌃D, the command finished) or was
+    /// killed; the exit code as a shell reports it.
+    var exited: (Int32) -> Void = { _ in }
     private(set) var state: TerminalSession.State = .idle
     private var poll: Timer?
     private var shellPid: pid_t = 0
@@ -27,11 +28,14 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         view.setAccessibilityRoleDescription("terminal")
     }
 
-    func start(_ launch: TerminalLaunch) {
+    /// `pollsForeground`: interactive shells report busy while a job holds the foreground;
+    /// a command terminal is busy until it exits, so it skips the poll.
+    func start(_ launch: TerminalLaunch, pollsForeground: Bool = true) {
         view.startProcess(executable: launch.executable, args: launch.arguments,
                           environment: launch.environment, execName: launch.execName,
                           currentDirectory: launch.workingDirectory)
         shellPid = view.process.shellPid
+        guard pollsForeground else { return }
         // A PTY has no event for "a job took the foreground"; Terminal polls the same way.
         poll = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshState() }
@@ -61,7 +65,8 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         if pid > 0 { kill(pid, SIGHUP) }
         view.processDelegate = nil
         if view.process.running { view.process.terminate() }
-        guard pid > 0 else { return }
+        // Already reaped by SwiftTerm when the process exited on its own.
+        guard pid > 0, kill(pid, 0) == 0 else { return }
         DispatchQueue.global(qos: .utility).async {
             var status: Int32 = 0
             for _ in 0..<20 {
@@ -84,7 +89,7 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         poll?.invalidate()
         poll = nil
         guard !isClosing else { return }
-        exited(exitCode)
+        exited(TerminalExit.code(waitStatus: exitCode ?? 0))
     }
 }
 

@@ -8,23 +8,79 @@ extension WorkspaceWindowModel {
     /// listed as a persistent terminal-session entry.
     func newTerminal() {
         guard let folder = mainFolder else { NSSound.beep(); return }
-        let environment = AppEnvironmentStore.shared.effectiveEnvironment
-        let launch = TerminalLaunch.shell(environment: environment, workingDirectory: folder,
+        let launch = TerminalLaunch.shell(environment: AppEnvironmentStore.shared.effectiveEnvironment,
+                                          workingDirectory: folder,
                                           fallbackShell: ShellEnvironment.defaultUserShell())
         let session = terminals.add(shell: launch.executable, workingDirectory: folder)
-        let controller = TerminalController(id: session.id, title: session.title)
+        start(session, launch: launch)
+        show(session.id)
+    }
+
+    /// Runs a shell command line in a new terminal (`$ swift build` in the input box; tasks
+    /// and agent sign-in use it too). The terminal stays listed, Exited with its code, when
+    /// the command ends on its own. `workingDirectory` defaults to the main folder.
+    @discardableResult
+    func runInTerminal(_ command: String, workingDirectory: URL? = nil,
+                       environmentAdditions: [String: String] = [:], show shows: Bool = true) -> SmartEntry.ID? {
+        guard let folder = workingDirectory ?? mainFolder else { NSSound.beep(); return nil }
+        let launch = commandLaunch(command, in: folder, environmentAdditions: environmentAdditions)
+        let session = terminals.add(shell: launch.executable, workingDirectory: folder, command: command)
+        commandAdditions[session.id] = environmentAdditions
+        start(session, launch: launch)
+        if shows { show(session.id) }
+        return session.id
+    }
+
+    /// The same, for an executable and its arguments, each passed through exactly.
+    @discardableResult
+    func runInTerminal(executable: String, arguments: [String], workingDirectory: URL? = nil,
+                       environmentAdditions: [String: String] = [:]) -> SmartEntry.ID? {
+        runInTerminal(TerminalLaunch.quote([executable] + arguments), workingDirectory: workingDirectory,
+                      environmentAdditions: environmentAdditions)
+    }
+
+    /// Rerun on an exited command terminal: the same command, folder and environment
+    /// additions, in the same entry and view, with a fresh screen.
+    func rerunTerminal(_ id: SmartEntry.ID) {
+        guard let session = terminals.session(id), let command = session.command, !session.isRunning else { return }
+        terminalControllers.removeValue(forKey: id)?.close()
+        terminals.setState(.busy, for: id)
+        start(session, launch: commandLaunch(command, in: session.workingDirectory,
+                                             environmentAdditions: commandAdditions[id] ?? [:]))
+        if area.layout.view(containing: id) != nil || area.popup?.entry == id { focusTerminal(id) }
+    }
+
+    private func commandLaunch(_ command: String, in folder: URL, environmentAdditions: [String: String]) -> TerminalLaunch {
+        let environment = AppEnvironmentStore.shared.effectiveEnvironment.merging(environmentAdditions) { $1 }
+        return TerminalLaunch.command(command, environment: environment, workingDirectory: folder,
+                                      fallbackShell: ShellEnvironment.defaultUserShell())
+    }
+
+    private func start(_ session: TerminalSession, launch: TerminalLaunch) {
+        let id = session.id
+        let controller = TerminalController(id: id, title: session.title)
         controller.stateChanged = { [weak self] state in
-            self?.terminals.setState(state, for: session.id)
+            self?.terminals.setState(state, for: id)
         }
-        controller.exited = { [weak self] _ in
-            // A shell the user ends leaves the sidebar (DESIGN.md Terminal lifetime).
-            withAnimation(Motion.layout) { self?.closeTerminal(session.id) }
+        controller.exited = { [weak self, weak controller] code in
+            guard let self, let controller, self.terminalControllers[id] === controller,
+                  let session = self.terminals.session(id) else { return }
+            if session.removedOnExit {
+                // A shell the user ends leaves the sidebar (DESIGN.md Terminal lifetime).
+                withAnimation(Motion.layout) { self.closeTerminal(id) }
+            } else {
+                self.terminals.setState(.exited(code), for: id)
+            }
         }
-        terminalControllers[session.id] = controller
-        controller.start(launch)
-        if let popup = area.popup, popup.entry != session.id { _ = dismissPopupForEscape() }
+        terminalControllers[id] = controller
+        controller.start(launch, pollsForeground: session.command == nil)
+    }
+
+    private func show(_ id: SmartEntry.ID) {
+        guard let session = terminals.session(id) else { return }
+        if let popup = area.popup, popup.entry != id { _ = dismissPopupForEscape() }
         open(session.entry)
-        focusTerminal(session.id)
+        focusTerminal(id)
     }
 
     /// Gives the terminal keyboard focus once its view is in the window.
@@ -42,6 +98,7 @@ extension WorkspaceWindowModel {
     /// Ends the terminal's shell and removes its entry and views. Not undoable: the process is gone.
     func closeTerminal(_ id: SmartEntry.ID) {
         terminalControllers.removeValue(forKey: id)?.close()
+        commandAdditions.removeValue(forKey: id)
         guard terminals.session(id) != nil else { return }
         clearClosingRow(id)
         var area = self.area

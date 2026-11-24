@@ -72,3 +72,44 @@ import Testing
         #expect(TerminalSession.State.from(foregroundGroup: -1, shellPid: 100) == .idle)
     }
 }
+
+@Suite struct TerminalCommandTests {
+    private let folder = URL(filePath: "/tmp/build dir", directoryHint: .isDirectory)
+
+    @Test func commandRunsThroughTheLoginShell() {
+        let launch = TerminalLaunch.command("swift build && echo done", environment: ["SHELL": "/bin/zsh"],
+                                            workingDirectory: folder)
+        #expect(launch.executable == "/bin/zsh")
+        #expect(launch.execName == "-zsh")
+        #expect(launch.arguments == ["-c", "swift build && echo done"])
+        #expect(launch.workingDirectory == "/tmp/build dir")
+    }
+
+    @Test func quotingKeepsEachArgumentWhole() {
+        #expect(TerminalLaunch.quote(["swift", "build", "-c", "release"]) == "swift build -c release")
+        #expect(TerminalLaunch.quote(["echo", "a b", "it's", "$HOME", ""]) == #"echo 'a b' 'it'\''s' '$HOME' ''"#)
+    }
+
+    @Test func commandTerminalsStayExitedWithTheirCode() {
+        var sessions = TerminalSessions()
+        let command = sessions.add(shell: "/bin/zsh", workingDirectory: folder, command: "swift   build\n -v")
+        #expect(command.title == "swift build -v")
+        #expect(command.state == .busy && command.entry.badge == .running)
+        #expect(!command.removedOnExit)
+        sessions.setState(.exited(1), for: command.id)
+        #expect(sessions.session(command.id)?.entry.badge == .exited(code: 1))
+        #expect(sessions.busy.isEmpty)
+        let exited = sessions.session(command.id)!.entry
+        #expect(SidebarSwipeActions.for(exited, isUnsaved: false, isBusy: false) == nil)
+        let shell = sessions.add(shell: "/bin/zsh", workingDirectory: folder)
+        #expect(shell.removedOnExit)
+        let long = String(repeating: "x", count: 60)
+        #expect(TerminalSessions.title(forCommand: long).count == 40)
+    }
+
+    @Test func waitStatusBecomesAnExitCode() {
+        #expect(TerminalExit.code(waitStatus: 0) == 0)
+        #expect(TerminalExit.code(waitStatus: 2 << 8) == 2)
+        #expect(TerminalExit.code(waitStatus: SIGINT) == 130)
+    }
+}

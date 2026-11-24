@@ -48,6 +48,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var terminals = TerminalSessions()
     /// Each terminal's view and PTY, kept for the session's lifetime.
     var terminalControllers: [SmartEntry.ID: TerminalController] = [:]
+    /// Environment additions a command terminal was started with, for Rerun.
+    var commandAdditions: [SmartEntry.ID: [String: String]] = [:]
 
     func change(for entry: SmartEntry) -> GitChange? {
         guard fixture == nil, entry.kind == .file, let url = entry.url, let mainFolder,

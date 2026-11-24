@@ -365,7 +365,9 @@ public class LocalProcess {
     func processTerminated ()
     {
         var n: Int32 = 0
-        waitpid (shellPid, &n, WNOHANG)
+        // Pre: NOTE_EXIT can arrive before the child is reapable, so WNOHANG returned 0 and
+        // reported a failed command as status 0. The child has exited; wait for its status.
+        while waitpid (shellPid, &n, 0) == -1 && errno == EINTR {}
         delegate?.processTerminated(self, exitCode: n)
         childStopped()
     }

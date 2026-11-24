@@ -9,3 +9,7 @@ Xcode has. Only `Sources/SwiftTerm` is kept, without `Documentation.docc`, `iOS/
 `Apple/Metal/Shaders.metal` (the optional Metal renderer is unused; the default view draws with
 Core Graphics). `Package.swift` here is ours. To update, copy `Sources/SwiftTerm` from a newer tag,
 remove the same files, and check `swift build`.
+
+Local changes (search for `Pre:`): `LocalProcess.processTerminated` waits for the child's status
+with a blocking `waitpid`, because the exit event can arrive before the child is reapable and
+`WNOHANG` then reported status 0.

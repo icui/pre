@@ -588,6 +588,11 @@ struct SidebarEntryRow: View {
                     Button("Move Down") { moveDown?() }
                         .disabled(moveDown == nil)
                 }
+                if entry.kind == .terminal, let session = window.terminals.session(entry.id),
+                   session.command != nil, !session.isRunning {
+                    Divider()
+                    Button("Rerun") { window.rerunTerminal(entry.id) }
+                }
                 if entry.kind == .file, let url = entry.url {
                     Divider()
                     if window.canMutateFileItem(url) {

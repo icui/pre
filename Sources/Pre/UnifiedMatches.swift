@@ -65,6 +65,22 @@ struct QuickOpenFile: Sendable {
 extension WorkspaceWindowModel {
     func matches(for text: String, menus: [UnifiedMatch], files: [QuickOpenFile]) -> [UnifiedMatch] {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("$") {
+            let command = trimmed.dropFirst().trimmingCharacters(in: .whitespaces)
+            guard mainFolder != nil else {
+                return [UnifiedMatch(id: CommandInvocation("terminal.unavailable"),
+                                     title: "Open a folder to run commands", category: "Terminal") { NSSound.beep() }]
+            }
+            guard !command.isEmpty else {
+                return [UnifiedMatch(id: CommandInvocation("terminal.hint"),
+                                     title: "Type a command to run in a new terminal", category: "Terminal") { NSSound.beep() }]
+            }
+            return [UnifiedMatch(id: CommandInvocation("runInTerminal", ["command": command]),
+                                 title: "Run “\(command)” in Terminal",
+                                 category: "Terminal · \(mainFolder?.lastPathComponent ?? "")") { [weak self] in
+                self?.runInTerminal(command)
+            }]
+        }
         if trimmed.hasPrefix(":") {
             guard let buffer = activeEditorBuffer else {
                 return [UnifiedMatch(id: CommandInvocation("goToLine.unavailable"),

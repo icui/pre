@@ -7,8 +7,8 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - **View toolbars** — Monochrome secondary-label icons, neutral hover/press fills, primary selected segments and system disabled colors. See DESIGN.md.
 - **Explorer** — The Finder-style icon menu beside New File and New Folder defaults to Columns for each folder explorer. Icons, List and Outline share its window-owned model. Step 12 and its Find follow-ups are complete (details in the log).
 - **Popup placement** — Popups open by origin (`SwipeController.Popup.Origin`): sidebar rows grow from the row; keyboard/menu opens center on the main area in the upper third; opens from inside a view (Find results, Changes/explorer "Open as Popup") go beside the source view, level with the click; both fade in with a 96% zoom and no travel, and a Find in Files match opens in Find-in-page mode (same query/options, match active; no `showFindIndicator` flash, human's choice 2026-11-24).
-- **Terminal (step 13a done)** — SwiftTerm 1.18.0 is vendored in `Vendor/SwiftTerm` (upstream needs Xcode; see its README). File › New Terminal (`⌃⇧\``, also ⌘K) opens the login shell in the main folder as a persistent `terminal:N` entry; busy (foreground job) shows the running badge; `exit` removes it; close idle = immediate, busy = Terminate confirmation (swipe, context menu, window close, quit). Terminals are not restored with the window.
-- **Next** — Step 13b: add `$ <command>` in the unified input box to run a command in a new terminal (`<shell> -l -c <command>` via `TerminalLaunch`), keep it in the sidebar as Exited with exit code, output and Rerun when it ends on its own, and expose that as a `runInTerminal` API on `WorkspaceWindowModel` for tasks (step 14) and agent sign-in. Works when `$ swift build` in a scratch package shows output, then an Exited badge with code, and Rerun reruns it. Then 13c: archive in `.pre/` searchable from ⌘K.
+- **Terminal (13a–13b done)** — SwiftTerm 1.18.0 vendored in `Vendor/SwiftTerm` (upstream needs Xcode; one local fix, see its README). File › New Terminal (`⌃⇧\``, ⌘K) opens the login shell in the main folder as a persistent `terminal:N` entry (running badge while a job holds the foreground; `exit` removes it). `$ <command>` in ⌘K and `runInTerminal(_:)`/`runInTerminal(executable:arguments:)` run a command terminal that stays Exited with its code and a Rerun header button/context item. Close: idle or exited immediate, busy asks (swipe, menu, window, quit). Not restored with the window.
+- **Next** — Step 13c, terminal archive: when a terminal closes (exit, close, window close), save its title, command, shell, last working directory (poll the shell's cwd with `proc_pidinfo`, since zsh sends no OSC 7 here), times, exit code and capped scrollback (`getBufferAsData`) to a per-workspace archive in `.pre/` with retention in settings. Human's reference idea (2026-11-24): recently closed terminals appear in the sidebar's dynamic list as archive entries; clicking one opens a read-only view of its history with a header button that starts a new terminal matching its environment and working directory; also searchable from ⌘K. Works when a closed terminal reappears as a dynamic entry, its history shows read-only after relaunch, and the header button opens a shell in the same folder.
 - **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, layout/file ops, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
 - **Agent CLI policy** — **Never send automated prompts through the user's subscription-backed `claude`/`codex` CLIs** during development or tests (burns quota and may violate provider terms). Use offline `--help`/`--version`/schema inspection and fixture scripts/streams; leave live runs with real accounts to the human.
 - **Verification budget** — Numbers before pictures, cropped captures, and hand a visual problem to the human after three build-and-look rounds (native-editor skill). Quit Pre at the end of every agent task.
@@ -33,6 +33,18 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 
 ## Log
 
+## Step 13b · Command terminals and run-in-terminal API · 2026-11-24
+
+**Request** — The human asked to commit 13a (`c063965`), described a terminal-archive idea, then said to proceed with the plan and treat that idea as reference only. So this entry does the plan's next part. The idea is carried in Next for 13c.
+
+**Changes** — `TerminalLaunch.command` runs a command line with `<shell> -c` as a login shell. `TerminalLaunch.quote` builds a safe command line from argument arrays. `TerminalSession.command`, `.exited(code)` state with the Exited badge, `removedOnExit` (shells only), `TerminalExit.code(waitStatus:)` (signal → 128+n). App: `runInTerminal(_:workingDirectory:environmentAdditions:show:)` and `runInTerminal(executable:arguments:)` in `TerminalsUI.swift`, `rerunTerminal` (new controller in the same entry), Rerun in the pane header (`PopupLayer.swift`) and the sidebar context menu, and `$` in the unified input box (`UnifiedMatches.swift`). Fixed a vendored SwiftTerm race (`LocalProcess.processTerminated` used `WNOHANG` and could report status 0 for a failed command after Rerun). The vendored files were read-only; made them writable.
+
+**Verification** — `scripts/test.sh`: 321 tests in 35 suites passed. In the app (`/tmp/pre term test`): `$ printf "\033[32mgreen…" $TERM; sleep 2; echo tail-line; exit 3` showed green text, `xterm-256color`, the final line, Rerun disabled while running, then a red Exited badge. Rerun restarted it (`pgrep` saw the new `-zsh -c`). `$ cd Hello && swift build` in a scratch package printed `Build complete!` and showed the success badge. After the waitpid fix, `$ sleep 0.2; exit 3` and two Reruns still showed failure. An idle left swipe on an exited terminal closed it without asking. Quit Pre and verified exit.
+
+**Needs human check** — The block caret stays visible after a command exits. Long command titles are truncated at 40 characters.
+
+**Note** — The first relaunch reopened a window without a folder; reopen the test folder with File › Open Recent before driving ⌘K. Once, `open build/Pre.app` brought forward a Pre the human had launched, and my ⌘K text went into its Find popup. Nothing changed; it was closed and Pre quit. Always quit Pre before `open`.
+
 ## Step 13a · Terminal smart entries · 2026-11-24
 
 **Request** — Proceed to the next plan step (13, Terminal smart entries and archive). This entry covers the first increment: embed SwiftTerm and run terminals as sidebar entries. `$` commands, Exited/Rerun, the archive and the run-in-terminal API remain.
@@ -43,7 +55,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 
 **Needs human check** — Typing feel, IME and dead keys in the terminal. `vim`/`top`, resizing, selection and copy, and VoiceOver (label "Terminal zsh") are untested. Text sits flush against the card's left edge with no inset. Light-mode colors.
 
-**Note** — Terminals are deliberately left out of restoration: `restoreArea` prunes `terminal:` IDs because no session exists. Closing a terminal can't be undone. Busy state is polled because a PTY has no event for a foreground job change. The 20-plus-entry archive move is due next entry.
+**Note** — Terminals are deliberately left out of restoration: `restoreArea` prunes `terminal:` IDs because no session exists. Closing a terminal can't be undone. Busy state is polled because a PTY has no event for a foreground job change.
 
 ## Pane and popup toolbar consistency · 2026-11-24
 

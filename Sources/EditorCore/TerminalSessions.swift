@@ -11,6 +11,29 @@ public struct TerminalLaunch: Equatable, Sendable {
     public let environment: [String]
     public let workingDirectory: String
 
+    /// Runs `command` (a shell command line the person typed, or one built with `quote`)
+    /// with `<shell> -c` as a login shell, so it sees the same `PATH` as an interactive terminal.
+    public static func command(
+        _ command: String,
+        environment: [String: String],
+        workingDirectory: URL,
+        fallbackShell: String = "/bin/zsh"
+    ) -> TerminalLaunch {
+        let shell = Self.shell(environment: environment, workingDirectory: workingDirectory, fallbackShell: fallbackShell)
+        return TerminalLaunch(executable: shell.executable, arguments: ["-c", command], execName: shell.execName,
+                              environment: shell.environment, workingDirectory: shell.workingDirectory)
+    }
+
+    /// A command line that runs `executable` with `arguments` exactly, for callers with an
+    /// argument array (tasks, agent sign-in): each word is single-quoted unless it is plainly safe.
+    public static func quote(_ words: [String]) -> String {
+        words.map { word in
+            let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:@%+,")
+            if !word.isEmpty, word.unicodeScalars.allSatisfy(safe.contains) { return word }
+            return "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }.joined(separator: " ")
+    }
+
     /// `environment` is the window's effective environment (captured login shell plus the
     /// `PATH` override). `SHELL` there names the shell; otherwise `fallbackShell`.
     public static func shell(
@@ -50,6 +73,8 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
         case idle
         /// A foreground command (`vim`, a build) is running; closing asks first.
         case busy
+        /// A command terminal whose command ended on its own; it stays until closed.
+        case exited(Int32)
     }
 
     public let id: SmartEntry.ID
@@ -58,12 +83,25 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
     /// The folder the terminal started in, shown as the row's detail.
     public let workingDirectory: URL
     public var state: State
+    /// The command line of a command terminal (`$ swift build`); nil for an interactive shell.
+    public let command: String?
 
     public var entry: SmartEntry {
-        SmartEntry(id: id, kind: .terminal, title: title,
-                   detail: TerminalSession.abbreviate(workingDirectory),
-                   badge: state == .busy ? .running : nil, isPersistent: true)
+        let badge: SmartEntry.Badge? = switch state {
+        case .idle: nil
+        case .busy: .running
+        case .exited(let code): .exited(code: code)
+        }
+        return SmartEntry(id: id, kind: .terminal, title: title,
+                          detail: TerminalSession.abbreviate(workingDirectory),
+                          badge: badge, isPersistent: true)
     }
+
+    public var isRunning: Bool { state == .busy }
+
+    /// When the process ends: a shell the user ends leaves the sidebar; a command that ends
+    /// on its own stays, marked Exited with its code (DESIGN.md Terminal lifetime).
+    public var removedOnExit: Bool { command == nil }
 
     /// `~/pre` for a folder in the home directory.
     static func abbreviate(_ url: URL, home: String = NSHomeDirectory()) -> String {
@@ -93,15 +131,17 @@ public struct TerminalSessions: Equatable, Sendable {
 
     /// Adds a terminal for `shell` (a path or name). The first of a name is plain, later ones
     /// take the lowest free number.
+    /// `command` makes a command terminal, titled by its command line and running from the start.
     @discardableResult
-    public mutating func add(shell: String, workingDirectory: URL) -> TerminalSession {
-        let name = (shell as NSString).lastPathComponent
+    public mutating func add(shell: String, workingDirectory: URL, command: String? = nil) -> TerminalSession {
+        let name = command.map { Self.title(forCommand: $0) } ?? (shell as NSString).lastPathComponent
         let taken = Set(sessions.map(\.title))
         var title = name
         var n = 2
         while taken.contains(title) { title = "\(name) \(n)"; n += 1 }
         let session = TerminalSession(id: Self.idPrefix + String(nextNumber), title: title,
-                                      workingDirectory: workingDirectory, state: .idle)
+                                      workingDirectory: workingDirectory,
+                                      state: command == nil ? .idle : .busy, command: command)
         nextNumber += 1
         sessions.append(session)
         return session
@@ -115,11 +155,27 @@ public struct TerminalSessions: Equatable, Sendable {
         return true
     }
 
+    /// A command line on one row: whitespace collapsed, long ones cut with an ellipsis.
+    static func title(forCommand command: String, limit: Int = 40) -> String {
+        let flat = command.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return flat.count > limit ? String(flat.prefix(limit - 1)) + "…" : flat
+    }
+
     public mutating func remove(_ id: SmartEntry.ID) {
         sessions.removeAll { $0.id == id }
     }
 
     public var busy: [TerminalSession] { sessions.filter { $0.state == .busy } }
+}
+
+public enum TerminalExit {
+    /// The exit code for a `waitpid` status: the exit status, or 128 + the signal number
+    /// for a process killed by a signal, as shells report it.
+    public static func code(waitStatus status: Int32) -> Int32 {
+        let signal = status & 0x7f
+        if signal == 0 { return (status >> 8) & 0xff }
+        return 128 + signal
+    }
 }
 
 public extension TerminalSession.State {

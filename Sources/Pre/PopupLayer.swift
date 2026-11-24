@@ -255,6 +255,17 @@ struct EntryCardContent: View {
                 } else if let entry, entry.kind == .find {
                     FindHeaderControls(window: window, state: window.findViewState)
                         .fixedSize()
+                } else if let entry, entry.kind == .terminal, let session = window.terminals.session(entry.id),
+                          session.command != nil {
+                    Button {
+                        window.rerunTerminal(entry.id)
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(FlatToolbarButtonStyle())
+                    .disabled(session.isRunning)
+                    .help("Rerun")
+                    .accessibilityLabel("Rerun")
                 } else if let entry, (entry.kind == .mainFolder || entry.kind == .referenceFolder), let url = entry.url {
                     let explorer = window.explorer(for: url)
                     HStack(spacing: 4) {
