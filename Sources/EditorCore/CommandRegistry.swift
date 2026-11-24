@@ -3,6 +3,7 @@ import Foundation
 /// Stable descriptors shared by the menu bar, contextual actions and quick open.
 public enum EditorCommand: String, CaseIterable, Sendable {
     case settings, openFolder, addReference, save, saveAll, closeWindow, expandPopup
+    case newFile, newFolder, renameFile, duplicateFile, moveToTrash, revealInFinder
     case compare, previousCursorPosition, nextCursorPosition, home, unifiedInput, goToLine, find, findNext, findPrevious, findSelection
     case close, undo, redo, toggleComment, indent, outdent, toggleWordWrap
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
@@ -13,6 +14,12 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .settings: ("Settings…", "Pre", "cmd+,")
         case .openFolder: ("Open Folder…", "File", "cmd+o")
         case .addReference: ("Add Reference Folder…", "File", "cmd+opt+o")
+        case .newFile: ("New File…", "File", "cmd+opt+n")
+        case .newFolder: ("New Folder…", "File", "cmd+shift+n")
+        case .renameFile: ("Rename…", "File", nil)
+        case .duplicateFile: ("Duplicate", "File", nil)
+        case .moveToTrash: ("Move to Trash", "File", nil)
+        case .revealInFinder: ("Reveal in Finder", "File", nil)
         case .save: ("Save", "File", "cmd+s")
         case .saveAll: ("Save All", "File", "cmd+opt+s")
         case .closeWindow: ("Close Window", "File", "cmd+shift+w")
@@ -54,6 +61,9 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     public var arguments: [String] {
         switch self {
         case .openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow, .closeEntry, .togglePin: ["entryID"]
+        case .newFile, .newFolder: ["folderPath", "name"]
+        case .renameFile: ["path", "newName"]
+        case .duplicateFile, .moveToTrash, .revealInFinder: ["path"]
         default: []
         }
     }
@@ -68,7 +78,7 @@ public struct CommandRegistry: Sendable {
             command.descriptor.shortcut.map { (command, $0) }
         })
         var issues: [String] = []
-        let specialKeys: Set<String> = ["return", "left", "right", "up", "down"]
+        let specialKeys: Set<String> = ["return", "left", "right", "up", "down", "delete"]
         if case .object(let values) = overrides {
             for key in values.keys.sorted() {
                 guard let command = EditorCommand(rawValue: key) else {

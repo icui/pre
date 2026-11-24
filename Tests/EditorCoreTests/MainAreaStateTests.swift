@@ -155,7 +155,7 @@ import Testing
         return url
     }
 
-    @Test func fileRoundTripsLayoutMemoryAndRecents() throws {
+    @Test func fileRoundTripsLayoutMemorySplitFractionsAndRecents() throws {
         let main = try tempFolder()
         defer { try? FileManager.default.removeItem(at: main) }
         let a = main.appending(path: "a.txt"), b = main.appending(path: "b.txt")
@@ -165,19 +165,74 @@ import Testing
         let ida = SmartEntry(id: "file:" + a.path, kind: .file, title: "a.txt")
         let idb = SmartEntry(id: "file:" + b.path, kind: .file, title: "b.txt")
         let va = state.open(ida)
-        state.open(idb, at: .split(va, .right))
+        let vb = state.open(idb, at: .split(va, .right))
+        let divider = SplitGeometry.Divider.ID(first: va, second: vb)
+        state.setSplitFraction(0.72, for: divider)
         let saved = MainAreaStore.File(state: state, recentFiles: [b.path, a.path])
         try MainAreaStore.save(saved, main: main)
         #expect(FileManager.default.fileExists(atPath: PreFolder.url(main: main).appending(path: ".gitignore").path))
         let loaded = try #require(MainAreaStore.load(main: main))
         #expect(loaded == saved)
         #expect(loaded.state.layout.focusedView == 2)
+        #expect(loaded.state.layout.splitFraction(for: divider) == 0.72)
         #expect(loaded.state.memory.record(for: idb.id)?.view == 2)
         // View IDs keep counting after a restore.
         var restored = loaded.state
         let c = main.appending(path: "c.txt")
         try "c".write(to: c, atomically: true, encoding: .utf8)
         #expect(restored.open(SmartEntry(id: "file:" + c.path, kind: .file, title: "c"), at: .split(2, .bottom)) == 3)
+        // Outer divider fraction survives adding a nested split.
+        #expect(restored.layout.splitFraction(for: divider) == 0.72)
+    }
+
+    @Test func missingFileIsPrunedAndOuterSplitFractionSurvivesInnerCollapse() throws {
+        let main = try tempFolder()
+        defer { try? FileManager.default.removeItem(at: main) }
+        let a = main.appending(path: "a.txt")
+        let b = main.appending(path: "b.txt")
+        let c = main.appending(path: "c.txt")
+        try "a".write(to: a, atomically: true, encoding: .utf8)
+        try "b".write(to: b, atomically: true, encoding: .utf8)
+        try "c".write(to: c, atomically: true, encoding: .utf8)
+        var state = MainAreaState()
+        let ida = SmartEntry(id: "file:" + a.path, kind: .file, title: "a")
+        let idb = SmartEntry(id: "file:" + b.path, kind: .file, title: "b")
+        let idc = SmartEntry(id: "file:" + c.path, kind: .file, title: "c")
+        let va = state.open(ida)
+        let vb = state.open(idb, at: .split(va, .right))
+        let vc = state.open(idc, at: .split(vb, .bottom))
+        state.setSplitFraction(0.68, for: SplitGeometry.Divider.ID(first: va, second: vb))
+        state.setSplitFraction(0.35, for: SplitGeometry.Divider.ID(first: vb, second: vc))
+        try MainAreaStore.save(.init(state: state, recentFiles: [c.path, b.path, a.path]), main: main)
+        // Delete b: the inner split (vb, vc) collapses to vc, and the outer split migrates from (va, vb) to (va, vc).
+        try FileManager.default.removeItem(at: b)
+        let loaded = try #require(MainAreaStore.load(main: main))
+        #expect(loaded.state.layout.root == .split(.horizontal, first: .leaf(va, entry: ida.id), second: .leaf(vc, entry: idc.id)))
+        #expect(loaded.state.layout.splitFraction(for: SplitGeometry.Divider.ID(first: va, second: vc)) == 0.68)
+        #expect(loaded.state.layout.splitFractions.count == 1)
+        #expect(loaded.state.memory.record(for: idb.id) == nil)
+        #expect(loaded.recentFiles == [c.path, a.path])
+    }
+
+    @Test func fileReplacedByDirectoryIsPrunedOnLoad() throws {
+        let main = try tempFolder()
+        defer { try? FileManager.default.removeItem(at: main) }
+        let a = main.appending(path: "a.txt")
+        let b = main.appending(path: "b.txt")
+        try "a".write(to: a, atomically: true, encoding: .utf8)
+        try "b".write(to: b, atomically: true, encoding: .utf8)
+        var state = MainAreaState()
+        let ida = SmartEntry(id: "file:" + a.path, kind: .file, title: "a")
+        let idb = SmartEntry(id: "file:" + b.path, kind: .file, title: "b")
+        let va = state.open(ida)
+        state.open(idb, at: .split(va, .right))
+        try MainAreaStore.save(.init(state: state, recentFiles: [b.path, a.path]), main: main)
+        // Replace b.txt with a directory of the same name: file: entry must be pruned cleanly.
+        try FileManager.default.removeItem(at: b)
+        try FileManager.default.createDirectory(at: b, withIntermediateDirectories: true)
+        let loaded = try #require(MainAreaStore.load(main: main))
+        #expect(loaded.state.layout.root == .leaf(va, entry: ida.id))
+        #expect(loaded.recentFiles == [a.path])
     }
 
     @Test func missingFileIsPrunedAndItsSplitCollapses() throws {

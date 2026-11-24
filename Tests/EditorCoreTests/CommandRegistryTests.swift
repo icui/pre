@@ -54,4 +54,16 @@ struct CommandRegistryTests {
         #expect(registry.shortcuts[.save] == "cmd+s")
         #expect(registry.problems.count == 3)
     }
+
+    @Test func fileOperationCommandsAreRegisteredWithoutDefaultConflicts() {
+        let registry = CommandRegistry()
+        #expect(registry.problems.isEmpty)
+        #expect(registry.shortcuts[.newFile] == "cmd+opt+n")
+        #expect(registry.shortcuts[.newFolder] == "cmd+shift+n")
+        #expect(EditorCommand.renameFile.arguments == ["path", "newName"])
+        #expect(EditorCommand.moveToTrash.arguments == ["path"])
+        let custom = CommandRegistry(overrides: .object(["moveToTrash": .string("cmd+delete")]))
+        #expect(custom.shortcuts[.moveToTrash] == "cmd+delete")
+        #expect(custom.problems.isEmpty)
+    }
 }

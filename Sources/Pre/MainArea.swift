@@ -41,7 +41,7 @@ struct MainArea: View {
                 Color.clear
             } else {
                 FileEditor(buffer: buffer, model: model)
-                    .id(url)
+                    .id(ObjectIdentifier(buffer))
             }
         } else if let entry, model.fixture == nil, [.changes, .diff, .commit].contains(entry.kind) {
             GitContent(entry: entry, model: model).id(entry.id)

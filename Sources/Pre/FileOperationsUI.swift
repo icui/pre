@@ -1,0 +1,496 @@
+import AppKit
+import EditorCore
+import SwiftUI
+
+/// Workspace file operations (New File, New Folder, Rename, Duplicate, Move to Trash, Reveal in Finder)
+/// plus Finder-style undo/redo integrated with open buffers, smart entries and explorers.
+extension WorkspaceWindowModel {
+    /// The currently active file explorer: keyboard-focused explorer first, else the active entry's explorer.
+    var activeExplorer: FileExplorerModel? {
+        if let focused = openExplorers.first(where: { $0.hasKeyFocus(in: self) }) {
+            return focused
+        }
+        guard let entry = area.activeEntry.flatMap(entry(id:)),
+              entry.kind == .mainFolder || entry.kind == .referenceFolder,
+              let url = entry.url else {
+            return nil
+        }
+        return explorer(for: url)
+    }
+
+    /// Directory where New File / New Folder creates an item when invoked from the menu bar or `⌘K`.
+    var newItemTargetFolder: URL? {
+        if let explorer = activeExplorer {
+            return targetFolder(in: explorer, selection: explorer.selection)
+        }
+        if let entry = area.activeEntry.flatMap(entry(id:)), let url = entry.url {
+            if entry.kind == .file {
+                return FileNode.canonical(url.deletingLastPathComponent())
+            }
+            if entry.kind == .mainFolder || entry.kind == .referenceFolder {
+                return FileNode.canonical(url)
+            }
+        }
+        return mainFolder.map(FileNode.canonical)
+    }
+
+    /// Target item for Rename, Duplicate, Move to Trash and Reveal in Finder from the menu bar or `⌘K`.
+    var fileOperationTargetURL: URL? {
+        if let explorer = activeExplorer {
+            return (explorer.selection ?? explorer.root)
+        }
+        if let entry = area.activeEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url {
+            return FileNode.canonical(url)
+        }
+        if let entry = selectedEntry, entry.kind == .file, let url = entry.url {
+            return FileNode.canonical(url)
+        }
+        if let entry = area.activeEntry.flatMap(entry(id:)),
+           entry.kind == .mainFolder || entry.kind == .referenceFolder,
+           let url = entry.url {
+            return FileNode.canonical(url)
+        }
+        return mainFolder.map(FileNode.canonical)
+    }
+
+    /// Folder inside `explorer` where a new item relative to `selection` should be created.
+    func targetFolder(in explorer: FileExplorerModel, selection: URL?) -> URL {
+        guard let selection else { return explorer.root }
+        let canonical = FileNode.canonical(selection)
+        if let row = explorer.outline.rows.first(where: { $0.id == canonical }) {
+            return row.node.isDirectory ? canonical : FileNode.canonical(canonical.deletingLastPathComponent())
+        }
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: canonical.path, isDirectory: &isDir), isDir.boolValue {
+            return canonical
+        }
+        return FileNode.canonical(canonical.deletingLastPathComponent())
+    }
+
+    /// True when `url` exists and lies strictly inside the main folder or a reference folder
+    /// (workspace roots themselves cannot be renamed, duplicated, or trashed here).
+    func canMutateFileItem(_ url: URL) -> Bool {
+        let canonical = FileNode.canonical(url)
+        guard containingFolder(of: canonical) != nil else { return false }
+        return FileManager.default.fileExists(atPath: canonical.path)
+    }
+
+    func canRevealInFinder(_ url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: FileNode.canonical(url).path)
+    }
+
+    var canCreateNewItem: Bool { newItemTargetFolder != nil }
+    var canMutateTargetFileItem: Bool { fileOperationTargetURL.map(canMutateFileItem) ?? false }
+    var canRevealTargetInFinder: Bool { fileOperationTargetURL.map(canRevealInFinder) ?? false }
+
+    // MARK: - Prompts
+
+    func promptNewFile(in folder: URL? = nil) {
+        guard let target = (folder.map(FileNode.canonical) ?? newItemTargetFolder) else {
+            NSSound.beep()
+            return
+        }
+        presentNameSheet(
+            title: "New File",
+            information: "Create in \(displayLocation(of: target)). Subfolders like “sub/File.swift” are created automatically.",
+            placeholder: "File name",
+            initialValue: "",
+            selectionRange: nil,
+            confirmTitle: "Create"
+        ) { [weak self] name in
+            self?.createFile(named: name, in: target)
+        }
+    }
+
+    func promptNewFolder(in folder: URL? = nil) {
+        guard let target = (folder.map(FileNode.canonical) ?? newItemTargetFolder) else {
+            NSSound.beep()
+            return
+        }
+        presentNameSheet(
+            title: "New Folder",
+            information: "Create in \(displayLocation(of: target)).",
+            placeholder: "Folder name",
+            initialValue: "",
+            selectionRange: nil,
+            confirmTitle: "Create"
+        ) { [weak self] name in
+            self?.createFolder(named: name, in: target)
+        }
+    }
+
+    func promptRename(_ url: URL? = nil) {
+        guard let target = (url.map(FileNode.canonical) ?? fileOperationTargetURL),
+              canMutateFileItem(target) else {
+            NSSound.beep()
+            return
+        }
+        var isDir: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: target.path, isDirectory: &isDir)
+        let isPackage = (try? target.resourceValues(forKeys: [.isPackageKey]).isPackage) ?? false
+        let isDirectory = exists && isDir.boolValue && !isPackage
+        let currentName = target.lastPathComponent
+        let range = FileOperations.renameSelectionRange(for: currentName, isDirectory: isDirectory)
+        let shouldRefocusBuffer = shouldRestoreEditorFocus(for: target)
+        presentNameSheet(
+            title: "Rename “\(currentName)”",
+            information: "Enter a new name.",
+            placeholder: currentName,
+            initialValue: currentName,
+            selectionRange: range,
+            confirmTitle: "Rename"
+        ) { [weak self] newName in
+            self?.renameItem(at: target, to: newName, restoreEditorFocus: shouldRefocusBuffer)
+        }
+    }
+
+    // MARK: - Operations
+
+    @discardableResult
+    func createFile(named rawName: String, in folder: URL) -> URL? {
+        let folder = FileNode.canonical(folder)
+        do {
+            let created = try FileOperations.createFile(named: rawName, in: folder)
+            recordFileOperation(.createFile(url: created.url, createdRoot: created.createdRoot))
+            let changes = FileOperations.folderRefresh(for: created.createdRoot, alsoTouch: created.url)
+            syncExplorersAfterMutation(changes, expandingTo: created.url, selecting: created.url)
+            openFile(created.url, relativeTo: containingFolder(of: created.url) ?? folder)
+            let createdURL = created.url
+            DispatchQueue.main.async { [weak self] in
+                self?.buffer(for: createdURL).goToLine(1, column: 1)
+            }
+            refreshGit()
+            return created.url
+        } catch {
+            presentFileOperationError(error, title: "Couldn’t create file.")
+            return nil
+        }
+    }
+
+    @discardableResult
+    func createFolder(named rawName: String, in folder: URL) -> URL? {
+        let folder = FileNode.canonical(folder)
+        do {
+            let created = try FileOperations.createFolder(named: rawName, in: folder)
+            recordFileOperation(.createFolder(url: created.url, createdRoot: created.createdRoot))
+            let changes = FileOperations.folderRefresh(for: created.createdRoot, alsoTouch: created.url)
+            syncExplorersAfterMutation(changes, expandingTo: created.url, selecting: created.url)
+            refreshGit()
+            return created.url
+        } catch {
+            presentFileOperationError(error, title: "Couldn’t create folder.")
+            return nil
+        }
+    }
+
+    @discardableResult
+    func renameItem(at source: URL, to rawName: String, restoreEditorFocus: Bool? = nil) -> URL? {
+        let source = FileNode.canonical(source)
+        guard canMutateFileItem(source) else { NSSound.beep(); return nil }
+        let shouldFocus = restoreEditorFocus ?? shouldRestoreEditorFocus(for: source)
+        do {
+            let destination = try FileOperations.rename(from: source, to: rawName)
+            guard destination != source else { return destination }
+            recordFileOperation(.rename(from: source, to: destination))
+            let changes = FileOperations.renameChanges(from: source, to: destination)
+            applyLocalRename(changes, selecting: destination)
+            if shouldFocus {
+                restoreFocusToRenamedEditor(at: destination)
+            }
+            refreshGit()
+            return destination
+        } catch {
+            presentFileOperationError(error, title: "Couldn’t rename “\(source.lastPathComponent)”.")
+            return nil
+        }
+    }
+
+    @discardableResult
+    func duplicateItem(_ url: URL? = nil) -> URL? {
+        guard let source = (url.map(FileNode.canonical) ?? fileOperationTargetURL),
+              canMutateFileItem(source) else {
+            NSSound.beep()
+            return nil
+        }
+        do {
+            let copy = try FileOperations.duplicate(at: source)
+            recordFileOperation(.duplicate(source: source, copy: copy))
+            let changes = FileOperations.folderRefresh(for: copy)
+            syncExplorersAfterMutation(changes, expandingTo: copy, selecting: copy)
+            var isDir: ObjCBool = false
+            let isFile = FileManager.default.fileExists(atPath: copy.path, isDirectory: &isDir) && !isDir.boolValue
+            if isFile, !isAnyExplorerVisible {
+                openFile(copy, relativeTo: containingFolder(of: copy))
+            }
+            refreshGit()
+            return copy
+        } catch {
+            presentFileOperationError(error, title: "Couldn’t duplicate “\(source.lastPathComponent)”.")
+            return nil
+        }
+    }
+
+    func requestMoveToTrash(_ url: URL? = nil) {
+        guard let target = (url.map(FileNode.canonical) ?? fileOperationTargetURL),
+              canMutateFileItem(target) else {
+            NSSound.beep()
+            return
+        }
+        let dirty = openBuffers.filter { $0.isDirty && DiskChanges.url($0.url, isAtOrUnder: target) }
+        guard !dirty.isEmpty else {
+            performMoveToTrash(target)
+            return
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = dirty.count == 1 && dirty[0].url == target
+            ? "“\(target.lastPathComponent)” has unsaved changes."
+            : "“\(target.lastPathComponent)” contains unsaved files."
+        alert.informativeText = "Moving it to the Trash will discard your unsaved edits."
+        let trash = alert.addButton(withTitle: "Move to Trash")
+        trash.hasDestructiveAction = true
+        trash.keyEquivalent = ""
+        let cancel = alert.addButton(withTitle: "Cancel")
+        cancel.keyEquivalent = "\r"
+        let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            MainActor.assumeIsolated {
+                self?.performMoveToTrash(target)
+            }
+        }
+        if let window {
+            alert.beginSheetModal(for: window, completionHandler: handle)
+        } else {
+            handle(alert.runModal())
+        }
+    }
+
+    private func performMoveToTrash(_ target: URL) {
+        let target = FileNode.canonical(target)
+        do {
+            let trashed = try FileOperations.moveToTrash(at: target)
+            removeItemsAtOrUnder(target)
+            let changes = FileOperations.folderRefresh(for: target)
+            syncExplorersAfterMutation(changes, expandingTo: nil, selecting: nil, clearingUnder: target)
+            recordFileOperation(.trash(original: target, trashed: trashed))
+            refreshGit()
+        } catch {
+            presentFileOperationError(error, title: "Couldn’t move “\(target.lastPathComponent)” to Trash.")
+        }
+    }
+
+    func revealInFinder(_ url: URL? = nil) {
+        guard let target = (url.map(FileNode.canonical) ?? fileOperationTargetURL),
+              canRevealInFinder(target) else {
+            NSSound.beep()
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([target])
+    }
+
+    // MARK: - Window Undo / Redo (coordinates File Operations with Sidebar Close)
+
+    /// Menu title for Edit › Undo when a non-text window action would be undone, else nil.
+    var windowUndoTitle: String? {
+        guard !(window?.firstResponder is NSTextView) else { return nil }
+        if shouldUndoFileOperation {
+            return fileOperationUndo.undoTitle
+        }
+        return sidebarUndoTitle
+    }
+
+    /// Menu title for Edit › Redo when a file operation would be redone, else nil.
+    var windowRedoTitle: String? {
+        guard !(window?.firstResponder is NSTextView) else { return nil }
+        return fileOperationUndo.redoTitle
+    }
+
+    private var shouldUndoFileOperation: Bool {
+        guard fileOperationUndo.canUndo else { return false }
+        guard sidebarClose.last != nil else { return true }
+        return fileOperationUndoSequence >= sidebarCloseUndoSequence
+    }
+
+    /// Attempts to undo a non-text window action (file operation or sidebar close).
+    /// Returns `false` when focus is in text or there is no window-level action to undo.
+    @discardableResult
+    func performWindowUndo() -> Bool {
+        guard !(window?.firstResponder is NSTextView) else { return false }
+        if shouldUndoFileOperation, let record = fileOperationUndo.popUndo() {
+            do {
+                let (redo, sync) = try FileOperations.applyUndo(record)
+                fileOperationUndo.pushRedo(redo)
+                applyUndoRedoSync(sync)
+                refreshGit()
+            } catch {
+                fileOperationUndo.pushUndo(record)
+                presentFileOperationError(error, title: "Couldn’t undo “\(record.undoTitle)”.")
+            }
+            return true
+        }
+        if undoesSidebarClose {
+            undoSidebarClose()
+            return true
+        }
+        return false
+    }
+
+    /// Attempts to redo a non-text file operation. Returns `false` when focus is in text or stack is empty.
+    @discardableResult
+    func performWindowRedo() -> Bool {
+        guard !(window?.firstResponder is NSTextView) else { return false }
+        guard let record = fileOperationUndo.popRedo() else { return false }
+        do {
+            let (undo, sync) = try FileOperations.applyRedo(record)
+            fileOperationUndo.pushUndo(undo)
+            noteFileOperationUndoSequence()
+            applyUndoRedoSync(sync)
+            refreshGit()
+        } catch {
+            fileOperationUndo.pushRedo(record)
+            presentFileOperationError(error, title: "Couldn’t redo “\(record.redoTitle)”.")
+        }
+        return true
+    }
+
+    // MARK: - Internal helpers
+
+    private var isAnyExplorerVisible: Bool {
+        let openIDs = area.layout.leaves.map(\.entry) + [area.popup?.entry].compactMap { $0 }
+        return openIDs.contains { $0.hasPrefix("folder:") }
+    }
+
+    private func shouldRestoreEditorFocus(for target: URL) -> Bool {
+        if let responder = window?.firstResponder as? NSTextView,
+           let buffer = openBuffers.first(where: { $0.textView === responder }),
+           DiskChanges.url(buffer.url, isAtOrUnder: target) {
+            return true
+        }
+        if let buffer = activeEditorBuffer, DiskChanges.url(buffer.url, isAtOrUnder: target) {
+            return true
+        }
+        return false
+    }
+
+    private func restoreFocusToRenamedEditor(at destination: URL) {
+        let canonical = FileNode.canonical(destination)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let targetBuffer = self.openBuffers.first { $0.url == canonical }
+                ?? self.openBuffers.first { DiskChanges.url($0.url, isAtOrUnder: canonical) }
+            if let textView = targetBuffer?.textView {
+                self.window?.makeFirstResponder(textView)
+            }
+        }
+    }
+
+    private func applyUndoRedoSync(_ sync: FileOperationSync) {
+        if let removed = sync.removedURL {
+            removeItemsAtOrUnder(removed)
+        }
+        if !sync.changes.renames.isEmpty {
+            applyLocalRename(sync.changes, selecting: sync.focusURL)
+        } else {
+            syncExplorersAfterMutation(sync.changes, expandingTo: sync.focusURL,
+                                       selecting: sync.focusURL, clearingUnder: sync.removedURL)
+        }
+        if let openURL = sync.openURL, FileManager.default.fileExists(atPath: openURL.path) {
+            openFile(openURL, relativeTo: containingFolder(of: openURL))
+        }
+    }
+
+    private func syncExplorersAfterMutation(_ changes: DiskChanges, expandingTo expandTarget: URL?,
+                                            selecting selectTarget: URL?, clearingUnder cleared: URL? = nil) {
+        for explorer in openExplorers {
+            if let expandTarget, DiskChanges.url(expandTarget, isAtOrUnder: explorer.root) {
+                expandAncestors(of: expandTarget, in: explorer)
+            }
+            explorer.outline.refresh(changes)
+            if let selectTarget, DiskChanges.url(selectTarget, isAtOrUnder: explorer.root),
+               explorer.outline.rows.contains(where: { $0.id == selectTarget }) {
+                explorer.selection = selectTarget
+            } else if let cleared, let selected = explorer.selection,
+                      DiskChanges.url(selected, isAtOrUnder: cleared) {
+                explorer.selection = nil
+            }
+        }
+    }
+
+    private func expandAncestors(of url: URL, in explorer: FileExplorerModel) {
+        var ancestors: [URL] = []
+        var cursor = FileNode.canonical(url.deletingLastPathComponent())
+        while cursor != explorer.root && DiskChanges.url(cursor, isAtOrUnder: explorer.root) {
+            ancestors.append(cursor)
+            let next = FileNode.canonical(cursor.deletingLastPathComponent())
+            if next == cursor { break }
+            cursor = next
+        }
+        for folder in ancestors.reversed() {
+            explorer.outline.expand(folder)
+        }
+    }
+
+    private func displayLocation(of folder: URL) -> String {
+        let folder = FileNode.canonical(folder)
+        if let root = containingFolder(of: folder) {
+            let relative = String(folder.path.dropFirst(root.path.count + 1))
+            return "\(root.lastPathComponent)/\(relative)"
+        }
+        return folder.lastPathComponent
+    }
+
+    private func presentNameSheet(title: String, information: String, placeholder: String,
+                                  initialValue: String, selectionRange: NSRange?, confirmTitle: String,
+                                  onConfirm: @escaping @MainActor (String) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = information
+        let field = StemSelectingTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        field.placeholderString = placeholder
+        field.stringValue = initialValue
+        field.initialSelection = selectionRange
+        alert.accessoryView = field
+        alert.addButton(withTitle: confirmTitle)
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        alert.window.initialFirstResponder = field
+        let handle: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .alertFirstButtonReturn else { return }
+            MainActor.assumeIsolated {
+                onConfirm(field.stringValue)
+            }
+        }
+        if let window {
+            alert.beginSheetModal(for: window, completionHandler: handle)
+        } else {
+            handle(alert.runModal())
+        }
+    }
+
+    private func presentFileOperationError(_ error: Error, title: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: "OK")
+        if let window {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
+    }
+}
+
+/// Text field that selects a specified range (e.g. filename stem without extension) the first
+/// time it becomes first responder inside an `NSAlert` sheet.
+private final class StemSelectingTextField: NSTextField {
+    var initialSelection: NSRange?
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became, let range = initialSelection {
+            initialSelection = nil
+            currentEditor()?.selectedRange = range
+        }
+        return became
+    }
+}

@@ -45,6 +45,9 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     }
     // Optional so layouts saved before navigation history still decode.
     private var histories: [ViewID: History]?
+    // Persisted split proportions keyed by `Divider.ID.key` ("first:second").
+    // Optional so older v1 `.pre/main-area.json` files decode without migration.
+    private var fractions: [String: Double]?
 
     public func destinations(in view: ViewID, forward: Bool) -> [String] {
         guard let history = histories?[view] else { return [] }
@@ -74,6 +77,55 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
 
     public var isEmpty: Bool { root == nil }
     public var leaves: [(view: ViewID, entry: String)] { root?.leaves ?? [] }
+
+    /// Saved custom split proportions for live dividers in `root`.
+    public var splitFractions: [SplitGeometry.Divider.ID: Double] {
+        guard let fractions, let live = root?.dividerIDs else { return [:] }
+        var result: [SplitGeometry.Divider.ID: Double] = [:]
+        for (key, value) in fractions {
+            guard let id = SplitGeometry.Divider.ID(key: key), live.contains(id), value.isFinite else { continue }
+            result[id] = min(max(value, 0), 1)
+        }
+        return result
+    }
+
+    public var splitFractionsCGFloat: [SplitGeometry.Divider.ID: CGFloat] {
+        splitFractions.mapValues { CGFloat($0) }
+    }
+
+    public func splitFraction(for divider: SplitGeometry.Divider.ID) -> Double? {
+        splitFractions[divider]
+    }
+
+    /// Sets the leading proportion (0...1) for a live split divider.
+    public mutating func setSplitFraction(_ fraction: Double, for divider: SplitGeometry.Divider.ID) {
+        guard let root, root.dividerIDs.contains(divider), fraction.isFinite else { return }
+        let clamped = min(max(fraction, 0), 1)
+        var map = fractions ?? [:]
+        map[divider.key] = clamped
+        fractions = map
+    }
+
+    /// Resets a divider back to the default 50/50 split.
+    public mutating func resetSplitFraction(for divider: SplitGeometry.Divider.ID) {
+        fractions?[divider.key] = nil
+        if fractions?.isEmpty == true { fractions = nil }
+    }
+
+    /// Drops any history references to entries that fail `isValid`.
+    public mutating func pruneHistories(keeping isValid: (String) -> Bool) {
+        guard var current = histories else { return }
+        for (view, var history) in current {
+            history.back.removeAll { !isValid($0) }
+            history.forward.removeAll { !isValid($0) }
+            if history.back.isEmpty && history.forward.isEmpty {
+                current.removeValue(forKey: view)
+            } else {
+                current[view] = history
+            }
+        }
+        histories = current.isEmpty ? nil : current
+    }
 
     /// The first view, depth first: the one next to the sidebar.
     public var leadingView: ViewID? { leaves.first?.view }
@@ -121,7 +173,7 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         }
         let target: ViewID
         switch location {
-        case let .replace(view)?, let .split(view, _)?:
+        case let .replace(view)?, let .split(view, _)? :
             target = self.entry(in: view) != nil ? view : (focusedView ?? leadingView!)
         case nil:
             target = focusedView ?? leadingView!
@@ -144,14 +196,19 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         return target
     }
 
-    /// Closes a view; its sibling takes the parent split's place. Focus moves to the sibling's
-    /// leading view if the closed view had it.
+    /// Closes a view; its sibling takes the parent split's place while surviving ancestor splits
+    /// keep their saved proportions. Focus moves to the sibling's leading view if the closed view had it.
     public mutating func close(_ view: ViewID) {
         guard let root, entry(in: view) != nil else { return }
         histories?[view] = nil
+        if histories?.isEmpty == true { histories = nil }
         let wasFocused = focusedView == view
         var neighbor: ViewID?
-        self.root = Self.removing(root, view: view, neighbor: &neighbor)
+        var survivingFractions: [String: Double] = [:]
+        self.root = Self.removing(root, view: view, neighbor: &neighbor,
+                                  existingFractions: fractions ?? [:],
+                                  survivingFractions: &survivingFractions)
+        fractions = survivingFractions.isEmpty ? nil : survivingFractions
         if wasFocused || focusedView == nil {
             focusedView = neighbor
         }
@@ -198,14 +255,26 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         }
     }
 
-    private static func removing(_ node: Node, view: ViewID, neighbor: inout ViewID?) -> Node? {
+    private static func removing(_ node: Node, view: ViewID, neighbor: inout ViewID?,
+                                 existingFractions: [String: Double],
+                                 survivingFractions: inout [String: Double]) -> Node? {
         switch node {
         case let .leaf(id, _): return id == view ? nil : node
         case let .split(axis, first, second):
-            let a = removing(first, view: view, neighbor: &neighbor)
-            let b = removing(second, view: view, neighbor: &neighbor)
+            let oldKey = SplitGeometry.Divider.ID(first: first.oldestView, second: second.oldestView).key
+            let a = removing(first, view: view, neighbor: &neighbor,
+                             existingFractions: existingFractions,
+                             survivingFractions: &survivingFractions)
+            let b = removing(second, view: view, neighbor: &neighbor,
+                             existingFractions: existingFractions,
+                             survivingFractions: &survivingFractions)
             switch (a, b) {
-            case let (a?, b?): return .split(axis, first: a, second: b)
+            case let (a?, b?):
+                if let saved = existingFractions[oldKey] {
+                    let newKey = SplitGeometry.Divider.ID(first: a.oldestView, second: b.oldestView).key
+                    survivingFractions[newKey] = saved
+                }
+                return .split(axis, first: a, second: b)
             case let (a?, nil):
                 neighbor = a.leaves.first?.view
                 return a

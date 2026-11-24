@@ -210,6 +210,11 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var recentFiles = RecentFiles()
     /// Entries closed or hidden from the sidebar, and the latest close for undo.
     @Published var sidebarClose = SidebarClose() { didSet { if sidebarClose.hidden != oldValue.hidden { saveArea() } } }
+    /// Per-window undo/redo stack for workspace file operations (New, Rename, Duplicate, Move to Trash).
+    @Published var fileOperationUndo = FileOperationUndoStack()
+    private var undoSequenceCounter = 0
+    private(set) var fileOperationUndoSequence = 0
+    private(set) var sidebarCloseUndoSequence = 0
     /// User pin/unpin overrides promoting dynamic entries to persistent or demoting persistent entries to dynamic.
     @Published var sidebarPins = SidebarPins() { didSet { if sidebarPins != oldValue { saveArea() } } }
     /// A reference folder removed by a sidebar close, so undo can put it back in its place.
@@ -219,6 +224,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Off while the sidebar shows a prototype fixture, so fixtures never overwrite saved layouts.
     var persistsArea = true
     private var isRestoringArea = false
+    private var deferAreaSave = false
     /// One buffer per open file, kept so edits survive switching entries.
     private var buffers: [URL: FileBuffer] = [:]
     /// Per-window Back/Forward cursor history across files (`⌃⌘←` / `⌃⌘→`).
@@ -235,9 +241,38 @@ final class WorkspaceWindowModel: ObservableObject {
             responderObservation = window?.observe(\.firstResponder, options: [.initial, .new]) { [weak self] window, _ in
                 MainActor.assumeIsolated { self?.keyResponderChanged(in: window, isRefresh: false) }
             }
+            if let explorerKeyMonitor {
+                NSEvent.removeMonitor(explorerKeyMonitor)
+                self.explorerKeyMonitor = nil
+            }
+            if window != nil {
+                explorerKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                    let handled = MainActor.assumeIsolated { () -> Bool in
+                        guard let self, let window = self.window, event.window === window else { return false }
+                        guard event.keyCode == 51,
+                              event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                              !(window.firstResponder is NSTextView),
+                              let explorer = self.openExplorers.first(where: { $0.hasKeyFocus(in: self) }),
+                              let selection = explorer.selection,
+                              self.canMutateFileItem(selection) else {
+                            return false
+                        }
+                        self.requestMoveToTrash(selection)
+                        return true
+                    }
+                    return handled ? nil : event
+                }
+            }
         }
     }
     private var responderObservation: NSKeyValueObservation?
+    nonisolated(unsafe) private var explorerKeyMonitor: Any?
+
+    deinit {
+        if let explorerKeyMonitor {
+            NSEvent.removeMonitor(explorerKeyMonitor)
+        }
+    }
     private weak var lastFirstResponder: NSResponder?
     /// Cancels revealed Save / Discard swipe actions on a dirty sidebar row, if open.
     var dismissRevealedClose: () -> Bool = { false }
@@ -250,6 +285,31 @@ final class WorkspaceWindowModel: ObservableObject {
     var isSidebarResponder: (NSView) -> Bool = { _ in false }
     /// Resets any in-flight slide-out state on a row restored by ⌘Z undo.
     var clearClosingRow: (SmartEntry.ID) -> Void = { _ in }
+    /// Updates an open popup card's entry metadata when its backing file is renamed.
+    var renamePopupEntry: (SmartEntry.ID, SmartEntry) -> Void = { _, _ in }
+
+    func recordFileOperation(_ record: FileOperationRecord) {
+        undoSequenceCounter += 1
+        fileOperationUndoSequence = undoSequenceCounter
+        fileOperationUndo.record(record)
+    }
+
+    func noteFileOperationUndoSequence() {
+        undoSequenceCounter += 1
+        fileOperationUndoSequence = undoSequenceCounter
+    }
+
+    func noteSidebarCloseUndoSequence() {
+        undoSequenceCounter += 1
+        sidebarCloseUndoSequence = undoSequenceCounter
+    }
+
+    func setSplitFraction(_ fraction: CGFloat, for divider: SplitGeometry.Divider.ID, persist: Bool) {
+        deferAreaSave = !persist
+        area.setSplitFraction(Double(fraction), for: divider)
+        deferAreaSave = false
+        if persist { saveArea() }
+    }
 
     /// Escape anywhere in the sidebar or main area: revealed swipe-close actions cancel first,
     /// then an open popup closes; otherwise the keys go back to the window, so nothing holds them.
@@ -375,8 +435,33 @@ final class WorkspaceWindowModel: ObservableObject {
         buffer.selectionChanged = { [weak self] buf, line, column in
             self?.recordNavigation(url: buf.url, line: line, column: column)
         }
-        buffers[url] = buffer
+        // Never cache a missing-file failure: an outgoing SwiftUI transition view for a
+        // just-renamed file would otherwise plant a failed buffer at the old URL.
+        if buffer.failure == nil || FileManager.default.fileExists(atPath: url.path) {
+            buffers[url] = buffer
+        }
         return buffer
+    }
+
+    /// Stable SwiftUI identity for `MainArea` inside a pane or popup card. Open file editors
+    /// key on their `FileBuffer` identity so renaming an open file keeps the same `NSTextView`
+    /// mounted without a cross-fade teardown or focus loss.
+    func mainAreaContentID(for entry: SmartEntry?, fileModeOverride: FileViewMode? = nil) -> AnyHashable? {
+        guard let entry else { return nil }
+        if entry.kind == .file, let url = entry.url,
+           (fileModeOverride ?? fileModes[entry.id] ?? .file) == .file {
+            let canonical = FileNode.canonical(url)
+            if let existing = buffers[canonical] {
+                return existing.failure == nil ? AnyHashable(ObjectIdentifier(existing)) : AnyHashable(entry.id)
+            }
+            if FileManager.default.fileExists(atPath: canonical.path) {
+                let loaded = buffer(for: canonical)
+                if loaded.failure == nil {
+                    return AnyHashable(ObjectIdentifier(loaded))
+                }
+            }
+        }
+        return AnyHashable(entry.id)
     }
 
     private func bufferDirtyChanged(_ buffer: FileBuffer) {
@@ -670,9 +755,10 @@ final class WorkspaceWindowModel: ObservableObject {
         }
         var state = file.state
         // A reference removed since the layout was saved, or an entry kind Pre no longer has
-        // (the old Workspaces entry), leaves nothing to show.
+        // (the old Workspaces entry), leaves nothing to show. Keep Git entries while `refreshGit()`
+        // finishes probing; non-repo folders prune them once `refreshGit()` resolves.
         state.prune { id in
-            id.hasPrefix("file:") || entry(id: id) != nil
+            id.hasPrefix("file:") || Self.isGitEntryID(id) || entry(id: id) != nil
         }
         var recents = RecentFiles()
         let folderURLs = [folders.main].compactMap { $0 } + folders.references
@@ -706,8 +792,26 @@ final class WorkspaceWindowModel: ObservableObject {
         area = state
     }
 
+    static func isGitEntryID(_ id: String) -> Bool {
+        id == "persistent.changes" || id.hasPrefix("git-commit/") || id.hasPrefix("git-diff/")
+    }
+
+    func pruneUnavailableGitEntries() {
+        guard git == nil else { return }
+        var updated = area
+        updated.prune { !Self.isGitEntryID($0) }
+        guard updated != area else { return }
+        area = updated
+        if area.focusedEntry == nil, let main = folders.main {
+            let mainID = SmartEntry.folderID(main)
+            selection = sidebarClose.hidden.contains(mainID) ? nil : mainID
+        } else {
+            syncSelection()
+        }
+    }
+
     private func saveArea() {
-        guard !isRestoringArea, persistsArea, let main = folders.main else { return }
+        guard !isRestoringArea, !deferAreaSave, persistsArea, let main = folders.main else { return }
         do {
             try MainAreaStore.save(.init(state: area, recentFiles: recentFiles.entries.compactMap { $0.url?.path },
                                          hidden: Array(sidebarClose.hidden),
@@ -837,32 +941,102 @@ final class WorkspaceWindowModel: ObservableObject {
         syncSelection()
     }
 
+    /// Applies a rename performed inside Pre immediately without waiting for FSEvents.
+    func applyLocalRename(_ changes: DiskChanges, selecting target: URL?) {
+        for explorer in explorers.values {
+            explorer.outline.refresh(changes)
+            if let selected = explorer.selection, let moved = changes.destination(of: selected) {
+                explorer.selection = moved
+            } else if let target, DiskChanges.url(target, isAtOrUnder: explorer.root),
+                      explorer.outline.rows.contains(where: { $0.id == target }) {
+                explorer.selection = target
+            }
+        }
+        followRenames(changes)
+    }
+
+    /// Removes open views, popups, buffers and sidebar entries at or under a trashed path.
+    func removeItemsAtOrUnder(_ target: URL) {
+        let target = FileNode.canonical(target)
+        var candidateIDs = Set<SmartEntry.ID>()
+        for entry in recentFiles.entries where entry.url.map({ DiskChanges.url($0, isAtOrUnder: target) }) == true {
+            candidateIDs.insert(entry.id)
+        }
+        for leaf in area.layout.leaves where leaf.entry.hasPrefix("file:") {
+            let url = FileNode.canonical(URL(filePath: String(leaf.entry.dropFirst(5))))
+            if DiskChanges.url(url, isAtOrUnder: target) { candidateIDs.insert(leaf.entry) }
+        }
+        if let popupID = area.popup?.entry, popupID.hasPrefix("file:") {
+            let url = FileNode.canonical(URL(filePath: String(popupID.dropFirst(5))))
+            if DiskChanges.url(url, isAtOrUnder: target) { candidateIDs.insert(popupID) }
+        }
+        for url in buffers.keys where DiskChanges.url(url, isAtOrUnder: target) {
+            candidateIDs.insert(SmartEntry.file(url, relativeTo: nil).id)
+            buffers[url] = nil
+        }
+        for id in candidateIDs {
+            area.remove(id)
+            fileModes.removeValue(forKey: id)
+            sidebarPins.remove(id)
+            sidebarClose.remove(id)
+            recentFiles.remove(id)
+            unsavedEntries.remove(id)
+        }
+        window?.isDocumentEdited = !unsavedEntries.isEmpty
+        syncSelection()
+        saveArea()
+    }
+
     /// Renamed (or moved) files keep their entry's place in the sidebar, their view, their
     /// remembered location and their buffer, with its unsaved edits and undo history.
     private func followRenames(_ changes: DiskChanges) {
-        for entry in recentFiles.entries {
-            guard let url = entry.url, let moved = changes.destination(of: url) else { continue }
-            let renamed = SmartEntry.file(moved, relativeTo: containingFolder(of: moved))
-            recentFiles.replace(entry.id, with: renamed)
-            area.rename(entry: entry.id, to: renamed.id)
-            sidebarPins.rename(entry: entry.id, to: renamed.id)
-            if let mode = fileModes.removeValue(forKey: entry.id) { fileModes[renamed.id] = mode }
-            if selection == entry.id { selection = renamed.id }
-            if unsavedEntries.remove(entry.id) != nil { unsavedEntries.insert(renamed.id) }
-        }
-        for (url, buffer) in buffers {
-            guard let moved = changes.destination(of: url) else { continue }
+        var knownFileIDs = Set<SmartEntry.ID>()
+        for entry in recentFiles.entries where entry.kind == .file { knownFileIDs.insert(entry.id) }
+        for url in buffers.keys { knownFileIDs.insert(SmartEntry.file(url, relativeTo: nil).id) }
+        for leaf in area.layout.leaves where leaf.entry.hasPrefix("file:") { knownFileIDs.insert(leaf.entry) }
+        for id in area.memory.records.keys where id.hasPrefix("file:") { knownFileIDs.insert(id) }
+        if let popupID = area.popup?.entry, popupID.hasPrefix("file:") { knownFileIDs.insert(popupID) }
+        for id in sidebarPins.pinned where id.hasPrefix("file:") { knownFileIDs.insert(id) }
+        for id in sidebarPins.order where id.hasPrefix("file:") { knownFileIDs.insert(id) }
+        for id in sidebarClose.hidden where id.hasPrefix("file:") { knownFileIDs.insert(id) }
+        if let id = selection, id.hasPrefix("file:") { knownFileIDs.insert(id) }
+
+        var changed = false
+        // Re-key buffers first so any SwiftUI update triggered below immediately sees the moved buffer,
+        // and never let a stale/failed entry overwrite an already-moved healthy buffer.
+        for (url, buffer) in Array(buffers) {
+            guard let moved = changes.destination(of: url), moved != url else { continue }
             buffers[url] = nil
+            if let existing = buffers[moved], existing.failure == nil || buffer.failure != nil {
+                continue
+            }
             buffers[moved] = buffer
             buffer.moved(to: moved)
             applySettings(to: buffer)
             navigationHistory.rename(from: url, to: moved)
+            changed = true
         }
+        for oldID in knownFileIDs {
+            let oldURL = FileNode.canonical(URL(filePath: String(oldID.dropFirst(5))))
+            guard let moved = changes.destination(of: oldURL), moved != oldURL else { continue }
+            let renamed = SmartEntry.file(moved, relativeTo: containingFolder(of: moved))
+            recentFiles.replace(oldID, with: renamed)
+            area.rename(entry: oldID, to: renamed.id)
+            sidebarPins.rename(entry: oldID, to: renamed.id)
+            sidebarClose.rename(entry: oldID, to: renamed.id, renamedEntry: renamed)
+            if let mode = fileModes.removeValue(forKey: oldID) { fileModes[renamed.id] = mode }
+            if selection == oldID { selection = renamed.id }
+            if unsavedEntries.remove(oldID) != nil { unsavedEntries.insert(renamed.id) }
+            renamePopupEntry(oldID, renamed)
+            changed = true
+        }
+        if changed { saveArea() }
     }
 
     /// A file deleted on disk leaves the sidebar unless it is showing or has unsaved edits;
     /// those stay, so the work in them isn't lost.
     private func dropMissingFiles() {
+        var changed = false
         for entry in recentFiles.entries {
             guard let url = entry.url, !FileManager.default.fileExists(atPath: url.path) else { continue }
             let shown = area.layout.view(containing: entry.id) != nil || area.popup?.entry == entry.id
@@ -872,14 +1046,18 @@ final class WorkspaceWindowModel: ObservableObject {
             recentFiles.remove(entry.id)
             buffers[url] = nil
             if selection == entry.id { selection = area.focusedEntry }
+            changed = true
         }
+        if changed { saveArea() }
     }
 
-    private func containingFolder(of url: URL) -> URL? {
+    func containingFolder(of url: URL) -> URL? {
         ([folders.main].compactMap { $0 } + folders.references).first {
             DiskChanges.url(url, isAtOrUnder: FileNode.canonical($0)) && url != FileNode.canonical($0)
         }
     }
+
+    var openExplorers: [FileExplorerModel] { Array(explorers.values) }
 
     func explorer(for folder: URL) -> FileExplorerModel {
         let folder = FileNode.canonical(folder)
@@ -1146,6 +1324,7 @@ struct WorkspaceWindow: View {
         swipe.saveAndCloseEntry = { [weak model] in model?.saveAndCloseFromSidebar($0) ?? false }
         swipe.discardAndCloseEntry = { [weak model] in model?.discardAndCloseFromSidebar($0) }
         model.clearClosingRow = { [weak swipe] in swipe?.clearClosingRow($0) }
+        model.renamePopupEntry = { [weak swipe] oldID, renamed in swipe?.renamePopupEntry(from: oldID, to: renamed) }
         model.dismissRevealedClose = { [weak swipe] in swipe?.cancelRevealedClose() ?? false }
         model.dismissPopupForEscape = { [weak swipe] in
             guard let swipe, let popup = swipe.popup, !popup.isDismissing else { return false }

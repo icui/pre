@@ -52,6 +52,26 @@ public struct SidebarClose: Equatable, Sendable {
         hidden.remove(id)
         if last?.entry.id == id { last = nil }
     }
+
+    /// Updates hidden IDs and any pending undo snapshot when a file or folder is renamed.
+    public mutating func rename(entry old: SmartEntry.ID, to new: SmartEntry.ID, renamedEntry: SmartEntry? = nil) {
+        guard old != new else { return }
+        if hidden.remove(old) != nil { hidden.insert(new) }
+        if let record = last {
+            var before = record.before
+            var after = record.after
+            before.rename(entry: old, to: new)
+            after.rename(entry: old, to: new)
+            let updatedEntry = record.entry.id == old ? (renamedEntry ?? record.entry) : record.entry
+            last = Record(entry: updatedEntry, recentIndex: record.recentIndex, before: before, after: after)
+        }
+    }
+
+    /// Drops references to a permanently removed/trashed entry.
+    public mutating func remove(_ id: SmartEntry.ID) {
+        hidden.remove(id)
+        if last?.entry.id == id { last = nil }
+    }
 }
 
 /// What a committed left swipe on a sidebar row reveals instead of closing it straight

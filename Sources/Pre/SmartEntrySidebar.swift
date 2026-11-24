@@ -588,12 +588,27 @@ struct SidebarEntryRow: View {
                     Button("Move Down") { moveDown?() }
                         .disabled(moveDown == nil)
                 }
-                if entry.kind == .mainFolder, let url = entry.url {
-                    let pre = PreFolder.url(main: url)
+                if entry.kind == .file, let url = entry.url {
                     Divider()
-                    // `.pre/` is hidden in the explorer; this is the way to it.
-                    Button("Reveal .pre in Finder") { NSWorkspace.shared.activateFileViewerSelecting([pre]) }
-                        .disabled(!FileManager.default.fileExists(atPath: pre.path))
+                    if window.canMutateFileItem(url) {
+                        Button(EditorCommand.renameFile.descriptor.title) { window.promptRename(url) }
+                        Button(EditorCommand.duplicateFile.descriptor.title) { _ = window.duplicateItem(url) }
+                        Button(EditorCommand.moveToTrash.descriptor.title, role: .destructive) { window.requestMoveToTrash(url) }
+                    }
+                    Button(EditorCommand.revealInFinder.descriptor.title) { window.revealInFinder(url) }
+                        .disabled(!window.canRevealInFinder(url))
+                } else if (entry.kind == .mainFolder || entry.kind == .referenceFolder), let url = entry.url {
+                    Divider()
+                    Button(EditorCommand.newFile.descriptor.title) { window.promptNewFile(in: url) }
+                    Button(EditorCommand.newFolder.descriptor.title) { window.promptNewFolder(in: url) }
+                    Button(EditorCommand.revealInFinder.descriptor.title) { window.revealInFinder(url) }
+                        .disabled(!window.canRevealInFinder(url))
+                    if entry.kind == .mainFolder {
+                        let pre = PreFolder.url(main: url)
+                        // `.pre/` is hidden in the explorer; this is the way to it.
+                        Button("Reveal .pre in Finder") { NSWorkspace.shared.activateFileViewerSelecting([pre]) }
+                            .disabled(!FileManager.default.fileExists(atPath: pre.path))
+                    }
                 }
                 Divider()
                 // The left swipe's equivalent: a reference leaves the window, any other

@@ -10,9 +10,24 @@ public struct SplitGeometry {
     }
 
     public struct Divider: Identifiable {
-        public struct ID: Hashable {
-            let first: Int
-            let second: Int
+        public struct ID: Hashable, Sendable, Codable {
+            public let first: Int
+            public let second: Int
+
+            public init(first: Int, second: Int) {
+                self.first = first
+                self.second = second
+            }
+
+            /// Stable JSON-object key for `.pre/main-area.json` (e.g. `"1:2"`).
+            public var key: String { "\(first):\(second)" }
+
+            public init?(key: String) {
+                let parts = key.split(separator: ":", omittingEmptySubsequences: false)
+                guard parts.count == 2, let first = Int(parts[0]), let second = Int(parts[1]) else { return nil }
+                self.first = first
+                self.second = second
+            }
         }
         public let id: ID
         public let horizontal: Bool
@@ -55,11 +70,22 @@ public struct SplitGeometry {
     }
 }
 
-private extension MainAreaLayout.Node {
+extension MainAreaLayout.Node {
     var oldestView: Int {
         switch self {
         case let .leaf(id, _): id
         case let .split(_, first, second): min(first.oldestView, second.oldestView)
+        }
+    }
+
+    var dividerIDs: Set<SplitGeometry.Divider.ID> {
+        switch self {
+        case .leaf:
+            return []
+        case let .split(_, first, second):
+            var ids = first.dividerIDs.union(second.dividerIDs)
+            ids.insert(SplitGeometry.Divider.ID(first: first.oldestView, second: second.oldestView))
+            return ids
         }
     }
 }

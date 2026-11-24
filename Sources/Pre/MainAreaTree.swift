@@ -18,7 +18,6 @@ struct MainAreaTree: View {
     @ObservedObject var layoutState: SwipeController.LayoutState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @StateObject private var sizes = DividerSizes()
     private static let minimizeFadeEndFraction = 0.55
 
     /// Avoid `CGRect.null` (`inf, inf`) before `mainAreaFrame` is measured or in tiny windows.
@@ -34,7 +33,8 @@ struct MainAreaTree: View {
 
     var body: some View {
         let area = innerArea
-        let geometry = SplitGeometry(root: model.layout.root, size: area.size, fractions: sizes.fractions)
+        let geometry = SplitGeometry(root: model.layout.root, size: area.size,
+                                     fractions: model.layout.splitFractionsCGFloat)
         let popup = popupState.popup
         let panes = geometry.panes.map {
             Card(id: $0.entry, entryID: $0.entry, view: $0.id, frame: $0.frame.offsetBy(dx: area.minX, dy: area.minY))
@@ -157,13 +157,18 @@ struct MainAreaTree: View {
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("splitArea"))
                         .onChanged { drag in
                             let point = CGPoint(x: drag.location.x - area.minX, y: drag.location.y - area.minY)
-                            sizes.fractions[divider.id] = divider.fraction(at: point)
+                            model.setSplitFraction(divider.fraction(at: point), for: divider.id, persist: false)
+                        }
+                        .onEnded { drag in
+                            let point = CGPoint(x: drag.location.x - area.minX, y: drag.location.y - area.minY)
+                            model.setSplitFraction(divider.fraction(at: point), for: divider.id, persist: true)
                         })
                     .accessibilityElement()
                     .accessibilityLabel(divider.horizontal ? "Horizontal split divider" : "Vertical split divider")
                     .accessibilityAdjustableAction { direction in
                         let center = CGPoint(x: divider.frame.midX, y: divider.frame.midY)
-                        sizes.fractions[divider.id] = divider.fraction(at: center) + (direction == .increment ? 0.05 : -0.05)
+                        let updated = divider.fraction(at: center) + (direction == .increment ? 0.05 : -0.05)
+                        model.setSplitFraction(updated, for: divider.id, persist: true)
                     }
                     .position(x: area.minX + divider.frame.midX, y: area.minY + divider.frame.midY)
             }
@@ -174,12 +179,6 @@ struct MainAreaTree: View {
         .onChange(of: Dictionary(panes.map { ($0.entryID, $0.frame) }, uniquingKeysWith: { first, _ in first }), initial: true) { _, frames in
 
             controller.paneFrames = frames
-        }
-        .onChange(of: model.area) {
-            if model.area.popup == nil {
-                let live = Set(geometry.dividers.map(\.id))
-                sizes.fractions = sizes.fractions.filter { live.contains($0.key) }
-            }
         }
     }
 
@@ -220,7 +219,8 @@ struct MainAreaTree: View {
         guard !area.isEmpty else { return nil }
         var preview = model.area
         guard let view = preview.expandPopup() else { return nil }
-        let geometry = SplitGeometry(root: preview.layout.root, size: area.size, fractions: sizes.fractions)
+        let geometry = SplitGeometry(root: preview.layout.root, size: area.size,
+                                     fractions: preview.layout.splitFractionsCGFloat)
         return geometry.panes.first(where: { $0.id == view })?.frame.offsetBy(dx: area.minX, dy: area.minY)
     }
 
@@ -248,10 +248,6 @@ private struct PopupMotion<Content: View>: View, Animatable {
     }
 
     var body: some View { content(fraction, paneFraction) }
-}
-
-private final class DividerSizes: ObservableObject {
-    @Published var fractions: [SplitGeometry.Divider.ID: CGFloat] = [:]
 }
 
 private struct ViewLeaf: View {

@@ -56,6 +56,42 @@ struct FolderCommands: Commands {
                 Button("Clear Menu") { registry.clearRecents() }
                     .disabled(registry.recents.urls.isEmpty)
             }
+            Divider()
+            Button(EditorCommand.newFile.descriptor.title) {
+                window?.promptNewFile()
+            }
+            .commandShortcut(.newFile, window?.commands ?? CommandRegistry())
+            .disabled(window?.canCreateNewItem != true)
+
+            Button(EditorCommand.newFolder.descriptor.title) {
+                window?.promptNewFolder()
+            }
+            .commandShortcut(.newFolder, window?.commands ?? CommandRegistry())
+            .disabled(window?.canCreateNewItem != true)
+
+            Button(EditorCommand.renameFile.descriptor.title) {
+                window?.promptRename()
+            }
+            .commandShortcut(.renameFile, window?.commands ?? CommandRegistry())
+            .disabled(window?.canMutateTargetFileItem != true)
+
+            Button(EditorCommand.duplicateFile.descriptor.title) {
+                _ = window?.duplicateItem()
+            }
+            .commandShortcut(.duplicateFile, window?.commands ?? CommandRegistry())
+            .disabled(window?.canMutateTargetFileItem != true)
+
+            Button(EditorCommand.moveToTrash.descriptor.title) {
+                window?.requestMoveToTrash()
+            }
+            .commandShortcut(.moveToTrash, window?.commands ?? CommandRegistry())
+            .disabled(window?.canMutateTargetFileItem != true)
+
+            Button(EditorCommand.revealInFinder.descriptor.title) {
+                window?.revealInFinder()
+            }
+            .commandShortcut(.revealInFinder, window?.commands ?? CommandRegistry())
+            .disabled(window?.canRevealTargetInFinder != true)
         }
     }
 }
@@ -256,23 +292,23 @@ struct CloseAndSaveCommands: Commands {
 }
 
 /// Edit › Undo and Redo. With text focused they send the standard actions; otherwise they
-/// act on the focused view's file, so ⌘Z still works after a click on its sidebar row.
+/// undo/redo workspace file operations, sidebar closes, or the focused view's file buffer.
 struct UndoCommands: Commands {
     @FocusedObject private var window: WorkspaceWindowModel?
 
     var body: some Commands {
         CommandGroup(replacing: .undoRedo) {
-            Button(window?.sidebarUndoTitle ?? "Undo") { perform(undo: true) }
+            Button(window?.windowUndoTitle ?? "Undo") { perform(undo: true) }
                 .commandShortcut(.undo, window?.commands ?? CommandRegistry())
-            Button("Redo") { perform(undo: false) }
+            Button(window?.windowRedoTitle ?? "Redo") { perform(undo: false) }
                 .commandShortcut(.redo, window?.commands ?? CommandRegistry())
         }
     }
 
     private func perform(undo: Bool) {
-        if undo, let window, NSApp.keyWindow === window.window, window.undoesSidebarClose {
-            window.undoSidebarClose()
-            return
+        if let window, NSApp.keyWindow === window.window {
+            if undo, window.performWindowUndo() { return }
+            if !undo, window.performWindowRedo() { return }
         }
         guard let window, NSApp.keyWindow === window.window, let buffer = window.unfocusedUndoBuffer else {
             NSApp.sendAction(undo ? Selector(("undo:")) : Selector(("redo:")), to: nil, from: nil)

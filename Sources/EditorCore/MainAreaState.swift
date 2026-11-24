@@ -189,6 +189,14 @@ public struct MainAreaState: Equatable, Sendable, Codable {
 
     public mutating func focus(_ view: MainAreaLayout.ViewID) { layout.focus(view) }
 
+    public mutating func setSplitFraction(_ fraction: Double, for divider: SplitGeometry.Divider.ID) {
+        layout.setSplitFraction(fraction, for: divider)
+    }
+
+    public mutating func resetSplitFraction(for divider: SplitGeometry.Divider.ID) {
+        layout.resetSplitFraction(for: divider)
+    }
+
     /// Opens an entry from the sidebar: an entry already in a view is focused; otherwise it goes
     /// where it was last shown, else at its kind's default location.
     @discardableResult
@@ -270,11 +278,12 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         popup?.layoutAfter?.rename(entry: old, to: new)
     }
 
-    /// Drops every entry for which `isValid` is false from the layout (collapsing its split)
-    /// and from the memory, and forgets fallbacks that name them.
+    /// Drops every entry for which `isValid` is false from the layout (collapsing its split),
+    /// pane histories and memory, and forgets fallbacks that name them.
     public mutating func prune(keeping isValid: (String) -> Bool) {
         if let popup, !isValid(popup.entry) { self.popup = nil }
         for leaf in layout.leaves where !isValid(leaf.entry) { layout.close(leaf.view) }
+        layout.pruneHistories(keeping: isValid)
         for (entry, record) in memory.records {
             if !isValid(entry) { memory.forget(entry); continue }
             switch record.fallback {
@@ -286,8 +295,9 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     }
 }
 
-/// The main folder's `.pre/main-area.json`: the layout (with view IDs), the location memory
-/// and the recently opened files, so a window returns as it was. Paths are absolute.
+/// The main folder's `.pre/main-area.json`: the layout (with view IDs and split proportions),
+/// the location memory and the recently opened files, so a window returns as it was.
+/// Paths are absolute.
 public enum MainAreaStore {
     public static func fileURL(main: URL) -> URL {
         PreFolder.url(main: main).appending(path: "main-area.json", directoryHint: .notDirectory)
@@ -320,10 +330,21 @@ public enum MainAreaStore {
         }
     }
 
-    /// Entry IDs that name a file or folder are valid while it exists; other IDs always are.
+    /// Entry IDs that name a file or folder are valid while it exists with the matching type;
+    /// other IDs always are.
     public static func exists(_ id: String, fileManager: FileManager = .default) -> Bool {
-        for prefix in ["file:", "folder:"] where id.hasPrefix(prefix) {
-            return fileManager.fileExists(atPath: String(id.dropFirst(prefix.count)))
+        if id.hasPrefix("file:") {
+            let path = String(id.dropFirst(5))
+            var isDir: ObjCBool = false
+            guard fileManager.fileExists(atPath: path, isDirectory: &isDir) else { return false }
+            if !isDir.boolValue { return true }
+            let url = URL(filePath: path)
+            return (try? url.resourceValues(forKeys: [.isPackageKey]).isPackage) == true
+        }
+        if id.hasPrefix("folder:") {
+            let path = String(id.dropFirst(7))
+            var isDir: ObjCBool = false
+            return fileManager.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue
         }
         return true
     }
@@ -335,7 +356,7 @@ public enum MainAreaStore {
               var file = try? JSONDecoder().decode(File.self, from: data),
               file.version <= currentVersion else { return nil }
         file.state.prune { exists($0, fileManager: fileManager) }
-        file.recentFiles.removeAll { !fileManager.fileExists(atPath: $0) }
+        file.recentFiles.removeAll { !exists("file:" + $0, fileManager: fileManager) }
         file.hidden?.removeAll { !exists($0, fileManager: fileManager) }
         if file.hidden?.isEmpty == true { file.hidden = nil }
         file.pinned?.removeAll { !exists($0, fileManager: fileManager) }

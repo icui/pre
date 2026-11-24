@@ -153,10 +153,7 @@ extension WorkspaceWindowModel {
         if !commandsOnly, let root = mainFolder, let url = CommandRegistry.newFile(query, under: root) {
             result.append(UnifiedMatch(id: CommandInvocation("file.create", ["relativePath": query]), title: "Create " + query, category: "File") {
                 guard CommandRegistry.newFile(query, under: root) == url else { NSSound.beep(); return }
-                do {
-                    try Data().write(to: url, options: .withoutOverwriting)
-                    self.openFile(url, relativeTo: root)
-                } catch { NSApp.presentError(error) }
+                _ = self.createFile(named: query, in: root)
             })
         }
         return result

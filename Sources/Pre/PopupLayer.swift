@@ -233,6 +233,30 @@ struct EntryCardContent: View {
                 } else if let entry, entry.kind == .settings {
                     SettingsHeaderControls(window: window, state: window.settingsViewState)
                         .fixedSize()
+                } else if let entry, (entry.kind == .mainFolder || entry.kind == .referenceFolder), let url = entry.url {
+                    let explorer = window.explorer(for: url)
+                    HStack(spacing: 4) {
+                        Button {
+                            let folder = window.targetFolder(in: explorer, selection: explorer.selection)
+                            window.promptNewFile(in: folder)
+                        } label: {
+                            Image(systemName: "doc.badge.plus")
+                        }
+                        .buttonStyle(FlatToolbarButtonStyle())
+                        .help("New File…")
+                        .accessibilityLabel("New File")
+
+                        Button {
+                            let folder = window.targetFolder(in: explorer, selection: explorer.selection)
+                            window.promptNewFolder(in: folder)
+                        } label: {
+                            Image(systemName: "folder.badge.plus")
+                        }
+                        .buttonStyle(FlatToolbarButtonStyle())
+                        .help("New Folder…")
+                        .accessibilityLabel("New Folder")
+                    }
+                    .fixedSize()
                 }
                 if let minimize {
                     Button(action: minimize) {
@@ -263,7 +287,7 @@ struct EntryCardContent: View {
             Divider()
             MainArea(entry: entry, model: window, openWindowAction: openWindowAction,
                      deferNativeEditor: deferNativeEditor, fileModeOverride: peekMode)
-                .id(entry?.id)
+                .id(window.mainAreaContentID(for: entry, fileModeOverride: peekMode))
                 .transition(.opacity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

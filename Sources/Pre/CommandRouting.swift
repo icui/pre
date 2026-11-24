@@ -18,6 +18,7 @@ extension View {
             case "right": equivalent = .rightArrow
             case "up": equivalent = .upArrow
             case "down": equivalent = .downArrow
+            case "delete": equivalent = .delete
             default: equivalent = KeyEquivalent(Character(String(key)))
             }
             return KeyboardShortcut(equivalent, modifiers: modifiers)
@@ -41,6 +42,9 @@ extension WorkspaceWindowModel {
         case .openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow, .closeEntry:
             return entry != nil
         case .togglePin: return entry.map(canTogglePin) ?? false
+        case .newFile, .newFolder: return canCreateNewItem
+        case .renameFile, .duplicateFile, .moveToTrash: return canMutateTargetFileItem
+        case .revealInFinder: return canRevealTargetInFinder
         default:
             guard let git else { return false }
             return GitCommandContext(status: git.status, hasRemotes: !git.remotes.isEmpty,
@@ -56,6 +60,12 @@ extension WorkspaceWindowModel {
         case .closeEntry: if let entry { closeFromSidebar(entry, bySwipe: false) }
         case .togglePin: if let entry { _ = dismissRevealedClose(); togglePin(entry) }
         case .peekEntry: if let entry { presentPopup(entry) }
+        case .newFile: promptNewFile()
+        case .newFolder: promptNewFolder()
+        case .renameFile: promptRename()
+        case .duplicateFile: _ = duplicateItem()
+        case .moveToTrash: requestMoveToTrash()
+        case .revealInFinder: revealInFinder()
         case .stageAll: if let git { stage(git.changes(in: "Unstaged") + git.changes(in: "Untracked")) }
         case .unstageAll: if let git { unstage(git.changes(in: "Staged")) }
         case .fetch: fetch()

@@ -18,6 +18,11 @@ final class FileExplorerModel: ObservableObject {
     init(root: URL) {
         outline = FileOutline(root: root)
     }
+
+    func hasKeyFocus(in window: WorkspaceWindowModel) -> Bool {
+        guard let key = window.keyResponderFrame, !listFrame.isEmpty else { return false }
+        return listFrame.contains(CGPoint(x: key.midX, y: key.midY))
+    }
 }
 
 /// A flat `List` of the outline's visible rows, with the disclosure chevrons drawn here.
@@ -28,10 +33,7 @@ struct FileExplorer: View {
     @Environment(\.controlActiveState) private var controlActiveState
 
     private var listHasKeyFocus: Bool {
-        guard controlActiveState == .key, let key = window.keyResponderFrame, !model.listFrame.isEmpty else {
-            return false
-        }
-        return model.listFrame.contains(CGPoint(x: key.midX, y: key.midY))
+        controlActiveState == .key && model.hasKeyFocus(in: window)
     }
 
     var body: some View {
@@ -56,8 +58,56 @@ struct FileExplorer: View {
             WindowFrameReader { model.listFrame = $0 }
         }
         // Double-click or Return: a folder opens or closes, a file opens in the main area.
-        .contextMenu(forSelectionType: URL.self) { _ in
-            EmptyView()
+        // Right-click: file operations on the clicked row or empty explorer area.
+        .contextMenu(forSelectionType: URL.self) { urls in
+            if let url = urls.first, let row = model.outline.rows.first(where: { $0.id == url }) {
+                let targetFolder = row.node.isDirectory
+                    ? row.node.url
+                    : FileNode.canonical(row.node.url.deletingLastPathComponent())
+                if !row.node.isDirectory {
+                    Button("Open") {
+                        window.openFile(row.node.url, relativeTo: model.root)
+                    }
+                    Button("Open as Popup") {
+                        let entry = SmartEntry.file(row.node.url, relativeTo: model.root)
+                        window.sidebarClose.unhide(entry.id)
+                        window.recentFiles.record(entry)
+                        window.presentPopup(entry)
+                    }
+                    Divider()
+                }
+                Button(EditorCommand.newFile.descriptor.title) {
+                    window.promptNewFile(in: targetFolder)
+                }
+                Button(EditorCommand.newFolder.descriptor.title) {
+                    window.promptNewFolder(in: targetFolder)
+                }
+                Divider()
+                Button(EditorCommand.renameFile.descriptor.title) {
+                    window.promptRename(row.node.url)
+                }
+                Button(EditorCommand.duplicateFile.descriptor.title) {
+                    window.duplicateItem(row.node.url)
+                }
+                Button(EditorCommand.moveToTrash.descriptor.title, role: .destructive) {
+                    window.requestMoveToTrash(row.node.url)
+                }
+                Divider()
+                Button(EditorCommand.revealInFinder.descriptor.title) {
+                    window.revealInFinder(row.node.url)
+                }
+            } else {
+                Button(EditorCommand.newFile.descriptor.title) {
+                    window.promptNewFile(in: model.root)
+                }
+                Button(EditorCommand.newFolder.descriptor.title) {
+                    window.promptNewFolder(in: model.root)
+                }
+                Divider()
+                Button(EditorCommand.revealInFinder.descriptor.title) {
+                    window.revealInFinder(model.root)
+                }
+            }
         } primaryAction: { urls in
             for url in urls {
                 guard let row = model.outline.rows.first(where: { $0.id == url }) else { continue }

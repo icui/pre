@@ -90,6 +90,7 @@ extension WorkspaceWindowModel {
         }
         fileModes.removeValue(forKey: entry.id)
         sidebarClose = close
+        noteSidebarCloseUndoSequence()
         recentFiles = recents
         self.area = area
         syncSelection()

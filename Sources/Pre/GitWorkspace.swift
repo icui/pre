@@ -428,6 +428,7 @@ extension WorkspaceWindowModel {
             guard probe.outcome.isSuccess else {
                 git = nil
                 gitProblem = probe.stderrText.contains("not a git repository") ? "" : probe.stderrText
+                pruneUnavailableGitEntries()
                 return
             }
             let root = URL(filePath: String(probe.stdoutText.dropLast()))

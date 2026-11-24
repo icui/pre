@@ -245,6 +245,13 @@ final class SwipeController: ObservableObject {
         }
     }
 
+    func renamePopupEntry(from oldID: SmartEntry.ID, to entry: SmartEntry) {
+        if var current = popup, current.entry.id == oldID {
+            current.entry = entry
+            popup = current
+        }
+    }
+
     private func syncRowStates() {
         var nextActive = closingRowIDs
         if let swipingID { nextActive.insert(swipingID) }
