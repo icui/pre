@@ -128,7 +128,7 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 - **Changes**: the workspace's Git changes.
 - **Worktrees** (Proposed): the Git worktrees of the main folder's repository, so separate lines of work (a branch, an isolated agent run) are listed in one place. Opening one opens its own window with the worktree as main folder (decided 2026-11-23).
 - **Active chats**: agent conversations in progress.
-- **Terminal sessions**: running terminals.
+- **Terminal sessions**: running terminals. While none runs, a persistent **Terminal** entry stands in their place (like Home without a folder); opening it starts a shell in the main folder, whose entry replaces it (decided 2026-11-24).
 - **Running builds**: builds and tasks in progress.
 
 Rules:

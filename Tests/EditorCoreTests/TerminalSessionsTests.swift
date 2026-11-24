@@ -113,3 +113,20 @@ import Testing
         #expect(TerminalExit.code(waitStatus: SIGINT) == 130)
     }
 }
+
+@Suite struct TerminalLauncherTests {
+    @Test func terminalEntryShowsOnlyWhileNoTerminalRuns() {
+        var sessions = TerminalSessions()
+        let folder = URL(filePath: "/tmp", directoryHint: .isDirectory)
+        #expect(sessions.sidebarEntries.map(\.id) == [SmartEntry.terminalLauncherID])
+        #expect(SmartEntry.terminalLauncher.isPersistent && SmartEntry.terminalLauncher.kind == .terminal)
+        let command = sessions.add(shell: "/bin/zsh", workingDirectory: folder, command: "make")
+        #expect(sessions.sidebarEntries.map(\.id) == [command.id])
+        // A finished command isn't active: the Terminal entry comes back beside it.
+        sessions.setState(.exited(0), for: command.id)
+        #expect(sessions.sidebarEntries.map(\.id) == [SmartEntry.terminalLauncherID, command.id])
+        let shell = sessions.add(shell: "/bin/zsh", workingDirectory: folder)
+        #expect(sessions.sidebarEntries.map(\.id) == [command.id, shell.id])
+        #expect(!TerminalSessions.isTerminalID(SmartEntry.terminalLauncherID))
+    }
+}

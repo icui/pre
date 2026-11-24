@@ -9,7 +9,7 @@ extension WorkspaceWindowModel {
     func sidebarList(source: String) -> SidebarList {
         let raw = SidebarSource.entries(for: source, folders: folders,
                                         recentFiles: gitFiles, unsaved: unsavedEntries, git: git,
-                                        terminals: terminals.entries)
+                                        terminals: terminalSidebarEntries)
         return SidebarList(entries: sidebarPins.apply(to: raw), close: sidebarClose)
     }
 
@@ -85,6 +85,7 @@ extension WorkspaceWindowModel {
         guard !sidebarClose.hidden.contains(id) else { return false }
         if let fixture { return fixture.entries.contains { $0.id == id } }
         return gitEntry(id) != nil || folders.entries.contains { $0.id == id } || recentFiles.index(of: id) != nil
+            || terminalSidebarEntries.contains { $0.id == id }
     }
 
     private func close(_ entry: SmartEntry) {

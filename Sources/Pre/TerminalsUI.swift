@@ -6,14 +6,17 @@ import SwiftUI
 extension WorkspaceWindowModel {
     /// File › New Terminal: the login shell in the main folder, shown in the focused view and
     /// listed as a persistent terminal-session entry.
-    func newTerminal() {
+    /// The sidebar's terminal rows: sessions, or the Terminal entry while none runs.
+    var terminalSidebarEntries: [SmartEntry] { mainFolder == nil ? [] : terminals.sidebarEntries }
+
+    func newTerminal(splitting edge: MainAreaLayout.Edge? = nil) {
         guard let folder = mainFolder else { NSSound.beep(); return }
         let launch = TerminalLaunch.shell(environment: AppEnvironmentStore.shared.effectiveEnvironment,
                                           workingDirectory: folder,
                                           fallbackShell: ShellEnvironment.defaultUserShell())
         let session = terminals.add(shell: launch.executable, workingDirectory: folder)
         start(session, launch: launch)
-        show(session.id)
+        show(session.id, splitting: edge)
     }
 
     /// Runs a shell command line in a new terminal (`$ swift build` in the input box; tasks
@@ -94,7 +97,8 @@ extension WorkspaceWindowModel {
         }
         let from = area.activeEntry
         let responder = window?.firstResponder
-        let candidates = terminals.sessions
+        // Running terminals only: a finished command isn't brought back; a new shell starts.
+        let candidates = terminals.active
         let target = candidates.first { $0.id == lastTerminalID && $0.command == nil }
             ?? candidates.last { $0.command == nil }
             ?? candidates.first { $0.id == lastTerminalID }
@@ -103,10 +107,14 @@ extension WorkspaceWindowModel {
         showTerminalReturn = from.map { ($0, responder) }
     }
 
-    private func show(_ id: SmartEntry.ID) {
+    private func show(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil) {
         guard let session = terminals.session(id) else { return }
         if let popup = area.popup, popup.entry != id { _ = dismissPopupForEscape() }
-        open(session.entry)
+        // A view showing the Terminal entry becomes this terminal.
+        if let view = area.layout.view(containing: SmartEntry.terminalLauncherID), edge == nil {
+            area.focus(view)
+        }
+        open(session.entry, splitting: edge)
         focusTerminal(id)
     }
 

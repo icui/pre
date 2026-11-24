@@ -3006,3 +3006,47 @@ Quit Pre and verified exit.
 
 **Next** — Begin PLAN.md step 11b (Layout persistence and file operations); see Current state.
 
+## Step 11b · Layout persistence and file operations · 2026-11-23
+
+**Request** — Proceed with PLAN.md step 11b (save split proportions and open views in `.pre/main-area.json` and restore cleanly when files are gone; add New File, New Folder, Rename, Duplicate, Move to Trash, and Reveal in Finder with Finder-style undo and live rename tracking on open buffers and smart entries).
+
+**Layout file format (`.pre/main-area.json`, version 1) & missing-file fallback**
+- **Format**: backwards-compatible v1 JSON with `version: 1`, `recentFiles: [String]`, `state: { layout: { root, focusedView, nextViewID, histories, fractions? }, memory: { records } }`, `hidden`, `pinned`, `unpinned`, `persistentOrder`.
+- **Split proportions**: `state.layout.fractions` is an optional dictionary (`[String: Double]`, omitted when all splits are default 0.5) keyed by `SplitGeometry.Divider.ID.key` (`"<oldestFirstViewID>:<oldestSecondViewID>"`, e.g. `"1:2": 0.66`). Kept outside `Node.split` so dragging dividers does not animate per frame through `MainAreaTree`'s `.animation(..., value: model.layout.root)`. When an inner split collapses (on close or missing-file prune), surviving ancestor splits migrate their saved proportion to the new divider ID.
+- **Missing-file fallback**: `MainAreaStore.load` checks disk existence and type (`file:` requires non-directory or package; `folder:` requires directory) on `root`, `memory`, `histories`, and `recentFiles`. A missing file leaf collapses its immediate split and promotes the sibling while preserving outer split proportions; if all open views are gone, `WorkspaceWindowModel.open(main:)` falls back cleanly to the main folder explorer. Git entries (`persistent.changes`, `git-commit/...`, `git-diff/...`) are retained during synchronous restore and pruned by `pruneUnavailableGitEntries()` only if async `refreshGit()` confirms the folder is not a Git repository.
+
+**Changed**
+- `Sources/EditorCore/SplitGeometry.swift`: made `SplitGeometry.Divider.ID` public `Codable` with `first`, `second`, `key`, `init?(key:)`; exposed `MainAreaLayout.Node.oldestView` (internal) and `dividerIDs`.
+- `Sources/EditorCore/MainAreaLayout.swift`: added persisted `fractions`, `splitFractions`/`splitFractionsCGFloat`, `splitFraction(for:)`, `setSplitFraction(_:for:)`, `resetSplitFraction(for:)`, `pruneHistories(keeping:)`, and outer-fraction migration in `removing(...)`.
+- `Sources/EditorCore/MainAreaState.swift`: added `setSplitFraction`/`resetSplitFraction`, history pruning in `prune(keeping:)`, and file-vs-directory type checks in `MainAreaStore.exists(_:fileManager:)` (applied to `recentFiles` too).
+- `Sources/EditorCore/SidebarClose.swift`: added `rename(entry:to:renamedEntry:)` and `remove(_:)`.
+- `Sources/EditorCore/CommandRegistry.swift` & `Sources/Pre/CommandRouting.swift`: added `newFile` (`cmd+opt+n`), `newFolder` (`cmd+shift+n`), `renameFile`, `duplicateFile`, `moveToTrash`, `revealInFinder` (with structured `arguments` metadata and `"delete"` key support).
+- `Sources/EditorCore/FileOperations.swift` (new): `FileOperationError`, `FileOperationRecord`, `FileOperationRedo`, `FileOperationSync`, `FileOperationUndoStack`, and `FileOperations` (`validateName`, `renameSelectionRange`, Finder-style `duplicateURL`, `createFile`, `createFolder`, case-only-safe `rename`, `duplicate`, `moveToTrash`, `restoreFromTrash`, lossless `applyUndo`/`applyRedo`, `renameChanges`, `folderRefresh`).
+- `Sources/Pre/FileOperationsUI.swift` (new): target resolution, `NSAlert` + `StemSelectingTextField` sheets (pre-selecting filename stem before extension on Rename), unsaved-buffer Trash warning, immediate editor focus on New File & Rename, and window undo/redo coordination (`windowUndoTitle`/`windowRedoTitle`/`performWindowUndo`/`performWindowRedo`) interleaving file operations and sidebar close by sequence without touching `NSTextView` undo.
+- `Sources/Pre/MainAreaTree.swift`: removed ephemeral `DividerSizes`; reads persisted `model.layout.splitFractionsCGFloat`, updates live on drag `.onChanged` (`persist: false`), and saves on `.onEnded` / accessibility adjustment (`persist: true`).
+- `Sources/Pre/WorkspaceWindow.swift`, `PopupLayer.swift`, `MainArea.swift`: wired `fileOperationUndo`, `setSplitFraction`, `mainAreaContentID(for:fileModeOverride:)` (keying open file editors by `ObjectIdentifier(buffer)` to eliminate cross-fade teardown/focus loss on rename), non-caching missing-file `FileBuffer` guard, safe `followRenames` (buffers re-keyed first, never overwriting an already-moved healthy buffer), `applyLocalRename`, `removeItemsAtOrUnder`, `pruneUnavailableGitEntries`, window-scoped explorer `⌘⌫` local `.keyDown` monitor (never intercepting `NSTextView`), and `New File`/`New Folder` explorer header buttons.
+- `Sources/Pre/FileExplorer.swift`, `SmartEntrySidebar.swift`, `WorkspaceCommands.swift`, `UnifiedMatches.swift`, `SidebarCloseUI.swift`, `GitWorkspace.swift`, `SwipeController.swift`: wired explorer/sidebar context menus, File menu & `⌘K` entries, Edit Undo/Redo delegation, quick-create routing, and popup rename metadata sync.
+- `Tests/EditorCoreTests/`: added `FileOperationsTests.swift` (9 tests) and extended `MainAreaStateTests.swift` and `CommandRegistryTests.swift`.
+- `.agents/skills/native-editor/references/`: folded the rename-transition buffer identity rule into `text-saving-disk.md` and the SwiftUI `List` `⌘⌫` monitor rule into `windows-and-explorer.md`.
+
+**Verification**
+- `scripts/test.sh --no-parallel`: **287 tests in 29 suites passed** (7.993 s).
+- `scripts/build-app.sh`: built and signed `build/Pre.app` cleanly.
+- Verified live in signed `build/Pre.app` against a scratch workspace (`/tmp/pre-step11b-test`):
+  - **Split proportions & restore**: opened 3-pane split (`a.swift` | `b.swift` / `c.swift`), dragged both dividers to `0.661` / `0.340`, verified `.pre/main-area.json` saved `fractions: { "1:2": 0.6609..., "2:3": 0.3402... }`; quit and reopened -> pixel-for-pixel identical divider frames (`x=795`, `y=325`, widths `521`/`251`, heights `234`/`496`).
+  - **Missing-file fallback**: quit with `-NSQuitAlwaysKeepsWindows YES`, deleted `b.swift`, relaunched -> restored window automatically, collapsed `b.swift` cleanly to `c.swift`, preserved outer divider at `x=795`; deleted `a.swift` and `c.swift`, relaunched -> fell back cleanly to main folder explorer with pruned Back/Forward history.
+  - **New Folder & New File**: explorer header `New Folder` created `utils` and selected it; `⌥⌘N` targeted `pre-step11b-test/utils`, created `fresh.swift`, opened and immediately focused the editor (`focused=true`).
+  - **Rename open unsaved file & keep editing**: typed `"// unsaved edit 1
+"` (0 bytes on disk), ran `File › Rename…` (stem pre-selected: `fresh.swift` -> `renamed.swift`), waited 0.8 s past FSEvents -> header updated to `renamed.swift`, zero error/deleted banner, editor stayed `focused=true` with `"// unsaved edit 1
+"`; typed `"// edit 2 after rename
+"` + `⌘S` -> saved 41 bytes to `renamed.swift`, `fresh.swift` not recreated.
+  - **Duplicate, Move to Trash, Undo & Redo**: `File › Duplicate` created `renamed copy.swift` (41 bytes); `File › Move to Trash` trashed it and set Edit menu to `Undo Move “renamed copy.swift” to Trash`; `⌘Z` restored it with intact 41 bytes (`Redo Move “renamed copy.swift” to Trash`); `⇧⌘Z` re-trashed it cleanly.
+  - **Explorer `⌘⌫`, context menus, `⌘K`, Reveal in Finder**: verified `⌘⌫` in focused explorer trashed `a.swift` (`Undo Move “a.swift” to Trash`) and `⌘Z` restored it, while `⌘⌫` in a focused editor deleted to beginning of line without trashing the file; verified explorer header buttons (`build/screenshots/step11b-explorer-header.png` inspected once), explorer & sidebar context menus, `⌘K` matches, and `File › Reveal in Finder` enabled state.
+- Quit Pre (`pgrep -x Pre` empty) and removed scratch workspace/Trash test files.
+
+**Needs human check** — See Current state (`NSAlert` sheet feel and light-mode appearance for New File / New Folder / Rename / unsaved Trash confirmation; Reveal in Finder; explorer header buttons in light mode; `⌘Z`/`⇧⌘Z` ergonomics across text, file ops, and sidebar close).
+
+**Note** — Uncommitted per standing rule ("commit only when the human asks"). Caught and fixed a real live-test race where SwiftUI's outgoing `.id(entry?.id).transition(.opacity)` view re-evaluated `buffer(for: oldURL)` right after a local rename, planting a missing-file failure that FSEvents then moved over the live unsaved buffer; resolved by keying `MainArea` file editors on `ObjectIdentifier(buffer)`, never caching missing-file failures, and guarding `followRenames` against overwriting healthy buffers.
+
+**Next** — Begin PLAN.md step 12 (Find in files); see Current state.
+

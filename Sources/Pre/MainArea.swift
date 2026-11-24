@@ -47,6 +47,15 @@ struct MainArea: View {
             GitContent(entry: entry, model: model).id(entry.id)
         } else if let entry, entry.kind == .settings {
             SettingsView(window: model, store: .shared)
+        } else if let entry, entry.id == SmartEntry.terminalLauncherID {
+            ContentUnavailableView {
+                Label("Terminal", systemImage: entry.kind.symbolName)
+            } description: {
+                Text("Start a shell in \(model.mainFolder?.lastPathComponent ?? "the main folder").")
+            } actions: {
+                Button(EditorCommand.newTerminal.descriptor.title) { model.newTerminal() }
+                    .buttonStyle(.borderedProminent)
+            }
         } else if let entry, entry.kind == .terminal, let controller = model.terminalControllers[entry.id] {
             TerminalHostView(controller: controller)
                 .id(ObjectIdentifier(controller))

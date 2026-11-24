@@ -521,6 +521,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let found = (folders.entries + recentFiles.entries).first(where: { $0.id == id }) { return found }
         if let entry = gitEntry(id) { return entry }
         if let session = terminals.session(id) { return session.entry }
+        if id == SmartEntry.terminalLauncherID, folders.main != nil { return .terminalLauncher }
         if id == SmartEntry.homeID { return .home(pinned: folders.main == nil) }
         if id == SmartEntry.settingsID { return .settings(pinned: false) }
         if id == SmartEntry.findID { return .find(pinned: false) }
@@ -566,6 +567,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Selecting an entry in the sidebar: shows it where it was last shown (or its default).
     /// The selection already follows the focus, so a focus-driven change does nothing here.
     func selectionChanged(to entry: SmartEntry) {
+        if entry.id == SmartEntry.terminalLauncherID { return newTerminal() }
         guard entry.id != area.focusedEntry else { return }
         area.open(entry)
         syncSelection()
@@ -581,6 +583,8 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Open, Open to the Right/Left/Above/Below: splits the focused view on that side (a
     /// drop on its edge, by menu), or only focuses an entry that is already in a view there.
     func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil) {
+        // The Terminal entry stands for a terminal not started yet: opening it starts one there.
+        if entry.id == SmartEntry.terminalLauncherID { return newTerminal(splitting: edge) }
         // Opening a hidden entry (the Go menu) shows it again.
         if sidebarClose.hidden.contains(entry.id) { sidebarClose.unhide(entry.id) }
         if let popup = area.popup, popup.entry != entry.id { area.closePopup() }
@@ -1497,7 +1501,7 @@ struct WorkspaceWindow: View {
         let raw = SidebarSource.entries(for: sourceName, folders: model.folders,
                                         recentFiles: model.recentFiles.entries,
                                         unsaved: model.unsavedEntries, git: model.git,
-                                        terminals: model.terminals.entries)
+                                        terminals: model.terminalSidebarEntries)
         let applied = model.sidebarPins.apply(to: raw)
         let currentlyPersistent = applied.filter(\.isPersistent)
         let currentlyPersistentIDs = Set(currentlyPersistent.map(\.id))

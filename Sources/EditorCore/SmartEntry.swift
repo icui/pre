@@ -53,6 +53,10 @@ public extension SmartEntry {
     static let homeID = "home"
     static let settingsID = "settings"
     static let findID = "find"
+    static let terminalLauncherID = "terminal"
+
+    /// Persistent while no terminal runs; opening it starts one in the main folder.
+    static let terminalLauncher = SmartEntry(id: terminalLauncherID, kind: .terminal, title: "Terminal", isPersistent: true)
 
     /// Pinned while the window has no folder; afterwards an ordinary entry, shown once opened.
     static func home(pinned: Bool) -> SmartEntry {

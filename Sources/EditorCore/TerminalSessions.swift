@@ -166,6 +166,17 @@ public struct TerminalSessions: Equatable, Sendable {
     }
 
     public var busy: [TerminalSession] { sessions.filter { $0.state == .busy } }
+
+    /// Sessions whose process still runs (a shell at its prompt, or a busy command).
+    public var active: [TerminalSession] {
+        sessions.filter { if case .exited = $0.state { false } else { true } }
+    }
+
+    /// The sidebar's terminal rows: each session, or, while none is running, the Terminal
+    /// entry that starts one (like Home without a folder).
+    public var sidebarEntries: [SmartEntry] {
+        (active.isEmpty ? [SmartEntry.terminalLauncher] : []) + entries
+    }
 }
 
 public enum TerminalExit {
