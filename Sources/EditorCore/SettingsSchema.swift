@@ -84,6 +84,8 @@ public enum SettingValueType: Equatable, Hashable, Sendable {
     case enumeration([SettingEnumOption])
     case stringArray
     case object
+    /// A list of objects; an object is also accepted (an older format the reader converts).
+    case objectList
 
     /// Validates and normalizes a raw JSON `SettingValue` against this type.
     public func validate(_ value: SettingValue) -> Result<SettingValue, SettingsValidationError> {
@@ -146,6 +148,15 @@ public enum SettingValueType: Equatable, Hashable, Sendable {
                 return .failure(SettingsValidationError("expected object, found \(value.typeName)"))
             }
             return .success(value)
+
+        case .objectList:
+            switch value {
+            case .object: return .success(value)
+            case .array(let items) where items.allSatisfy({ if case .object = $0 { true } else { false } }):
+                return .success(value)
+            default:
+                return .failure(SettingsValidationError("expected a list of objects, found \(value.typeName)"))
+            }
         }
     }
 
@@ -410,6 +421,9 @@ public struct SettingsRegistry: Equatable, Sendable {
             obj["items"] = .object(["type": .string("string")])
         case .object:
             obj["type"] = .string("object")
+        case .objectList:
+            obj["type"] = .array([.string("array"), .string("object")])
+            obj["items"] = .object(["type": .string("object")])
         }
 
         return .object(obj)
@@ -418,9 +432,10 @@ public struct SettingsRegistry: Equatable, Sendable {
     /// Pre's built-in settings schema.
     public static let builtIn = SettingsRegistry(descriptors: [
         SettingDescriptor(
-            key: "commands.keybindings", title: "Command Keybindings",
-            description: "Map command IDs to shortcuts, e.g. {\"home\": \"cmd+shift+j\"}. An empty string clears a shortcut.",
-            section: .workspace, valueType: .object, defaultValue: .object([:]), scope: .global
+            key: "commands.keybindings", title: "Keyboard Shortcuts",
+            description: "A list of {\"key\": \"cmd+shift+j\", \"command\": \"home\", \"when\": \"editor\"}; \"-home\" removes home's shortcut. when is a scope (global, editor, terminal, inputBox, sidebar, explorer, find, changes, settings); the more specific scope wins, and yours beat the built-in ones.",
+            section: .workspace, valueType: .objectList, defaultValue: .array([]), scope: .global,
+            agentPolicy: .proposeChange
         ),
         // MARK: Editor
         SettingDescriptor(

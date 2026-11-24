@@ -48,11 +48,22 @@ struct CommandRegistryTests {
     }
 
     @Test func conflictAndInvalidBindings() {
+        // The person's binding beats the built-in one on the same key and scope (reported as
+        // shadowed, not as a problem); malformed entries are problems.
         let registry = CommandRegistry(overrides: .object(["home": .string("cmd+l"), "save": .string("f"), "typo": .null]))
-        #expect(registry.shortcuts[.home] == nil)
+        #expect(registry.shortcuts[.home] == "cmd+l")
         #expect(registry.shortcuts[.unifiedInput] == nil)
+        #expect(registry.shadowed.map(\.loser.command) == [.unifiedInput])
         #expect(registry.shortcuts[.save] == "cmd+s")
-        #expect(registry.problems.count == 3)
+        #expect(registry.problems.count == 2)
+        // Two of the person's on one key and scope clash; neither applies.
+        let clash = CommandRegistry(overrides: .array([
+            .object(["key": .string("cmd+j"), "command": .string("home")]),
+            .object(["key": .string("cmd+j"), "command": .string("save")]),
+        ]))
+        #expect(clash.binding(forKey: "cmd+j", in: .global) == nil)
+        #expect(clash.problems.count == 1)
+        #expect(clash.shortcuts[.save] == "cmd+s")
     }
 
     @Test func inputBoxIsCommandLAndTerminalKeepsCommandK() {
@@ -61,6 +72,11 @@ struct CommandRegistryTests {
         #expect(registry.shortcuts[.goToLine] == nil)
         #expect(registry.shortcuts[.clearTerminal] == "cmd+k")
         #expect(registry.shortcuts[.clearTerminalScrollback] == "cmd+opt+k")
+        // Show Terminal: ⌘J in the menu, and ⌃` as in VS Code and Zed.
+        #expect(registry.bindings.filter { $0.command == .showTerminal }.map(\.key) == ["cmd+j", "ctrl+`"])
+        #expect(registry.shortcut(for: .showTerminal, in: KeyContext(focus: .terminal)) == "cmd+j")
+        #expect(registry.binding(forKey: "ctrl+`", in: KeyContext(focus: .editor))?.command == .showTerminal)
+        #expect(registry.problems.isEmpty)
     }
 
     @Test func fileOperationCommandsAreRegisteredWithoutDefaultConflicts() {
@@ -172,5 +188,69 @@ struct CommandRegistryTests {
         #expect(CommandRegistry.findActions(
             for: "find in page foo", commandsOnly: true, canFindInPage: false, canFindInFiles: true, inPageMatchCount: countInPage
         ).isEmpty)
+    }
+
+    @Test func scopesResolveMostSpecificFirst() {
+        let registry = CommandRegistry(overrides: .array([
+            .object(["key": .string("cmd+k"), "command": .string("home")]),
+            .object(["key": .string("cmd+j"), "command": .string("toggleComment"), "when": .string("editor")]),
+            .object(["key": .string("cmd+j"), "command": .string("findInFiles"), "when": .string("explorer")]),
+        ]))
+        // ⌘K: home everywhere, but Clear Screen in a terminal; no conflict across scopes.
+        #expect(registry.problems.isEmpty)
+        let terminal = KeyContext(focus: .terminal)
+        #expect(registry.binding(forKey: "cmd+k", in: .global)?.command == .home)
+        #expect(registry.binding(forKey: "cmd+k", in: terminal)?.command == .clearTerminal)
+        // A list entry adds a binding: Home keeps ⇧⌘H, which the menu shows.
+        #expect(registry.bindings.filter { $0.command == .home }.map(\.key) == ["cmd+shift+h", "cmd+k"])
+        #expect(registry.shortcut(for: .home, in: terminal) == "cmd+shift+h")
+        #expect(registry.shortcut(for: .clearTerminal, in: .global) == nil)
+        #expect(registry.shortcut(for: .clearTerminal, in: terminal) == "cmd+k")
+        // Focus scope beats view scope; an editor-only binding does nothing in a terminal.
+        let editorInExplorer = KeyContext(focus: .editor, view: .explorer)
+        #expect(registry.binding(forKey: "cmd+j", in: editorInExplorer)?.command == .toggleComment)
+        #expect(registry.binding(forKey: "cmd+j", in: KeyContext(focus: .sidebar, view: .explorer))?.command == .findInFiles)
+        #expect(registry.binding(forKey: "cmd+j", in: terminal)?.command == .showTerminal)
+        #expect(registry.with(context: terminal).menuShortcut(.clearTerminal) == "cmd+k")
+    }
+
+    @Test func listFormBindsRemovesAndKeepsSeveralBindings() {
+        let registry = CommandRegistry(overrides: .array([
+            .object(["key": .string("cmd+opt+l"), "command": .string("unifiedInput")]),
+            .object(["command": .string("-save")]),
+            .object(["key": .string("cmd+opt+k"), "command": .string("-clearTerminalScrollback")]),
+            .object(["key": .string("cmd+1"), "command": .string("home")]),
+            .object(["key": .string("cmd+j"), "command": .string("home"), "when": .string("nowhere")]),
+            .object(["command": .string("home")]),
+        ]))
+        // Both ⌘L (built in) and ⌥⌘L apply; the menu shows the first.
+        #expect(registry.bindings.filter { $0.command == .unifiedInput }.map(\.key) == ["cmd+l", "cmd+opt+l"])
+        #expect(registry.shortcut(for: .unifiedInput, in: .global) == "cmd+l")
+        #expect(registry.binding(forKey: "cmd+opt+l", in: .global)?.command == .unifiedInput)
+        #expect(registry.shortcuts[.save] == nil)
+        #expect(registry.shortcuts[.clearTerminalScrollback] == nil)
+        // Reserved key, unknown scope, missing key.
+        #expect(registry.problems.count == 3)
+        #expect(registry.shortcuts[.home] == "cmd+shift+h")
+    }
+
+    @Test func writingASettingConvertsTheOlderFormAndRoundTrips() {
+        let legacy = SettingValue.object(["home": .string("cmd+shift+j")])
+        let written = KeybindingEntry.setting(legacy, command: .clearTerminal, key: "cmd+opt+c")
+        let registry = CommandRegistry(overrides: written)
+        #expect(registry.problems.isEmpty)
+        #expect(registry.shortcuts[.home] == "cmd+shift+j")
+        #expect(registry.shortcuts[.clearTerminal] == "cmd+opt+c")
+        // Stays terminal-scoped: the default scope isn't written out.
+        #expect(registry.binding(forKey: "cmd+opt+c", in: .global) == nil)
+        let removed = KeybindingEntry.setting(written, command: .home, key: nil)
+        #expect(CommandRegistry(overrides: removed).shortcuts[.home] == nil)
+        let reset = KeybindingEntry.setting(removed, command: .home, key: nil, reset: true)
+        #expect(CommandRegistry(overrides: reset).shortcuts[.home] == "cmd+shift+h")
+        let empty = KeybindingEntry.setting(KeybindingEntry.setting(reset, command: .clearTerminal, key: nil, reset: true),
+                                            command: .home, key: nil, reset: true)
+        #expect(empty == nil)
+        #expect(KeyChord.display("cmd+shift+f") == "⇧⌘F")
+        #expect(KeyChord.display("ctrl+shift+`") == "⌃⇧`")
     }
 }

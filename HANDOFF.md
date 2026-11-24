@@ -5,8 +5,8 @@
 About 3 KB: what the next agent needs today. Durable findings go in `.agents/skills`, decided design in DESIGN.md, history in the log and `docs/archive/HANDOFF.md`.
 
 - **Done** — Steps 1–12 with Find follow-ups, toolbar/explorer polish, and step 13 parts 1–2 (terminal; commits are titled "Step 13a/13b", before PLAN gained a step 13b). Plan order: core editor (9–15), then AFM3 (16), then agents (17–20). Private repo `icui/pre` (`origin`, SSH).
-- **Terminal** — SwiftTerm 1.18.0 vendored in `Vendor/SwiftTerm` (upstream needs Xcode; one local fix, see its README). File › New Terminal (`⌃⇧\``, input box) opens the login shell in the main folder as a persistent `terminal:N` entry. `$ <command>` in the input box and `runInTerminal` run command terminals that stay Exited with Rerun. Busy terminals confirm before closing. Not restored with the window.
-- **Next** — PLAN step 13b, keyboard shortcut scopes and configuration (human's request 2026-11-24, before the rest of step 13). Start from `CommandRegistry` (`EditorCore`) and `commands.keybindings` in `SettingsSchema.swift`. Works when ⌘K can be bound outside terminals without conflicting with Clear Screen, a binding scoped to the editor does nothing in a terminal, and Settings records a shortcut and shows conflicts in place.
+- **Terminal** — SwiftTerm 1.18.0 vendored in `Vendor/SwiftTerm` (upstream needs Xcode; one local fix, see its README). File › Show Terminal (⌘J, ⌃`: last-used terminal, a new one if none, back to where it came from when pressed in a terminal) and New Terminal (`⌃⇧\``) open the login shell in the main folder as a persistent `terminal:N` entry. `$ <command>` in the input box and `runInTerminal` run command terminals that stay Exited with Rerun. Busy terminals confirm before closing. Not restored with the window.
+- **Next** — Finish PLAN step 13b with the Keyboard Shortcuts pane in Settings (scoped bindings are done, see the log). Replace the plain-text rows in `SettingsView.swift` (`CommandBindingRow`) with a searchable list (command or key), a shortcut recorder, a scope picker, what a binding shadows and conflicts in place (`CommandRegistry.shadowed`, `problems`), Reset, and Open JSON; write through `KeybindingEntry.setting`. Decide terminal pass-through keys and Option as Meta (a setting on `PreTerminalView.optionAsMetaKey`). Works when recording ⌘J for Toggle Comment in the Text Editor scope updates the Edit menu only while an editor has focus, and a clash shows next to both rows.
 - **Then** — Step 13 part 3, terminal archive. On close, save the title, command, shell, last cwd (poll `proc_pidinfo`; zsh sends no OSC 7 here), times, exit code and capped scrollback (`getBufferAsData`) to `.pre/`, with retention in settings. Human's reference idea: closed terminals appear as dynamic sidebar entries and in the input box; one opens a read-only history whose header button starts a new terminal in the same folder. Don't persist the environment (may hold secrets).
 - **Agent CLI policy** — Never send automated prompts through the user's `claude`/`codex` CLIs. Use `--help`/`--version`, schemas and fixtures; live runs are the human's.
 - **Verification budget** — Numbers before pictures, cropped captures, three build-and-look rounds then ask (native-editor skill). Quit Pre before `open build/Pre.app` and at the end of every task.
@@ -23,6 +23,33 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - Real remotes (HTTPS keychain, SSH passphrase), Finder launch prompts, disk sync with real agents and Git, and an optional live Claude run at step 18.
 
 ## Log
+
+## Show Terminal (⌘J, ⌃`) · 2026-11-24
+
+**Request** — The human asked what ⌘J does (nothing in Pre; Pre's Find menu has no Jump to Selection) and agreed to make it Show Terminal, since VS Code and Zed users expect ⌘J to bring up the terminal.
+
+**Changes** — `EditorCommand.showTerminal` ("Show Terminal", File, `cmd+j`) with `additionalShortcuts` `ctrl+\`` (built-in second binding, run by `KeybindingDispatch`). `WorkspaceWindowModel.showTerminal()` (`TerminalsUI.swift`) shows and focuses the last-focused terminal (`lastTerminalID`, preferring shells over finished commands) or opens a new one. Pressed while a terminal has focus, it reopens the entry it came from and restores that responder (`showTerminalReturn`). Added to `perform(_:)` and the File menu. Test: default bindings `["cmd+j", "ctrl+\`"]`, no problems.
+
+**Verification** — `scripts/test.sh`: 325 tests passed. In the app (`/tmp/pre term test`, `b.swift` editor focused): ⌘J opened a new terminal (one shell; Clear Screen enabled). ⌘J returned to the editor (Clear Screen disabled). ⌃` reused the same terminal, and ⌃` returned again. Typing `echo hi` after ⌘J went to the terminal; the editor text stayed `let x = 1`. Quit Pre and verified exit.
+
+**Needs human check** — Whether ⌘J going back to the previous view (rather than hiding a panel) feels right.
+
+## Step 13b part 1 · Scoped keybindings · 2026-11-24
+
+**Request** — Proceed with PLAN step 13b (keyboard shortcut scopes and configuration). The human had already committed the ⌘L/typing work as `259fd84`.
+
+**Changes** — `EditorCore/Keybindings.swift`: `KeyScope` (global; focus scopes editor, terminal, inputBox, sidebar; view scopes explorer, find, changes, settings), `KeyContext` (focus, then view kind, then global; `rank`), `KeyBinding` (key, command, scope, built-in or user), `KeyChord` (normalize, reserved keys, `display` as ⇧⌘F; no chords, because menus can't show or answer them) and `KeybindingEntry` (reads the new list form `[{key, command, when}]` with `"-command"` removal and the older `{command: key}` object; `setting(...)` writes a command's change and converts the old form). `CommandRegistry` now holds every binding, so a command can have several. Your binding beats a built-in one on the same key and scope (`shadowed`); two of yours, or two built-in ones, clash and neither applies (`problems`). `binding(forKey:in:)`, `shortcut(for:in:)`, `menuShortcut` and `with(context:)`. `EditorCommand.defaultScope` (terminal for Clear Screen/Scrollback, else global). The setting `commands.keybindings` is now "Keyboard Shortcuts" with type `.objectList` and agent policy `proposeChange`. App: `WorkspaceWindowModel.keyFocusScope` (from the first responder through `UnifiedInputField`/`CodeEditorTextView` markers, terminal, sidebar), `keyContext`, `commands` resolving for it and `commandRegistry` (published). `commandShortcut` uses `menuShortcut`. `KeybindingDispatch.swift` runs bindings no menu item answers to through `WorkspaceWindowModel.perform(_:)` (`CommandRouting.swift`). The Settings rows write the list form.
+
+**Verification** — `scripts/test.sh`: 325 tests in 35 suites passed (new: scope resolution, list form, removal, several bindings, reserved keys, migration on write, display). In the app, with a temporary global `settings.json` of `cmd+k → home`, `cmd+j → toggleComment` (editor) and `cmd+opt+l → unifiedInput` (restored to `{}` afterwards):
+- Editor focused: Clear Screen showed no shortcut and was disabled. Home showed ⇧⌘H (its first binding). ⌘K opened Home.
+- Terminal focused: Clear Screen showed ⌘K and was enabled. ⌘K cleared, and Home didn't open. ⌘J did nothing. ⌥⌘L focused the input box.
+- `b.swift` editor focused: ⌘J turned `let x = 1` into `// let x = 1`.
+
+Quitting with that edit asked to save (Don't Save chosen). Quit Pre and verified exit.
+
+**Needs human check** — Rebinding through the current plain-text Settings rows. The input box's result rows overlap when a long title wraps (seen with long `Hello/.build/...` paths; this predates the shortcuts work).
+
+**Note** — SwiftUI menu items have no AppKit action and read as disabled, so neither `performActionForItem` nor a replayed key equivalent runs them; `perform(_:)` mirrors the menu actions (Open Folder isn't covered). Once, an edit made with ⌘/ after a ⌘Z that found nothing to undo was lost on quit with no save prompt. Two attempts to repeat it asked to save as expected; watch for it.
 
 ## Just type only, and lists no longer swallow typing · 2026-11-24
 
@@ -401,64 +428,4 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Note** — Uncommitted per standing rule ("commit only when the human asks"). Caught and fixed a real live-test race where SwiftUI's outgoing `.id(entry?.id).transition(.opacity)` view re-evaluated `buffer(for: oldURL)` right after a local rename, planting a missing-file failure that FSEvents then moved over the live unsaved buffer; resolved by keying `MainArea` file editors on `ObjectIdentifier(buffer)`, never caching missing-file failures, and guarding `followRenames` against overwriting healthy buffers.
 
 **Next** — Begin PLAN.md step 12 (Find in files); see Current state.
-
-## Step 11 · Editor essentials · 2026-11-23
-
-**Request** — Proceed with PLAN.md step 11 (editor essentials: go to line, toggle comment, indent/outdent, auto-indent, indentation detection, line-number gutter, soft-wrap toggle, matching-bracket highlight, and Back/Forward across files).
-
-**Shortcuts chosen (all registered in `CommandRegistry`, user-overridable)**
-- Go to Line: `⌘L` (`cmd+l`, also `:line[:col]` in `⌘K` unified input; `Go › Go to Line…`)
-- Toggle Comment: `⌘/` (`cmd+/`, `Edit › Toggle Comment`)
-- Indent / Outdent: `⌘]` / `⌘[` (`cmd+]` / `cmd+[`, `Edit › Indent` / `Edit › Outdent`; also `Tab` / `⇧Tab` on multi-line selections)
-- Toggle Word Wrap: `⌃⌘W` (`cmd+ctrl+w`, `View › Toggle Word Wrap`, per-buffer override cleared when `editor.wordWrap` setting changes)
-- Previous / Next Cursor Position: `⌃⌘←` / `⌃⌘→` (`cmd+ctrl+left` / `cmd+ctrl+right`, `Go › Previous Cursor Position` / `Go › Next Cursor Position`; distinct from the pane header's Back/Forward view-history arrows)
-
-**Gutter & TextKit 1 approach**
-- TextKit 1 (`NSLayoutManager` with `allowsNonContiguousLayout = true`) paired with `EditorContainer` + side-by-side `LineNumberGutter` (`Sources/Pre/LineNumberGutter.swift`) backed by incremental UTF-16 `LineIndex`.
-- `applyWordWrap` lays out only `textView.visibleRect` (`ensureLayout(forBoundingRect:in:)`) instead of full-container layout, and `EditorContainer` syncs wrapped text view width on layout and `NSView.frameDidChangeNotification` of `scrollView.contentView`.
-- Matching-bracket highlights apply display-only `.backgroundColor` temporary attributes (`controlAccentColor` at 24% alpha) outside `textStorage(_:didProcessEditing:...)` (updated in `textViewDidChangeSelection` and `textDidChange`) so undo, selection, and marked text stay untouched.
-
-**Changed**
-- `Sources/EditorCore/LineIndex.swift`: added `lineAndColumn(at:)`, `contentRange(forLine:in:)`, and `offset(line:column:in:)`.
-- `Sources/EditorCore/SyntaxLanguage.swift`: added `CommentTokens` (`line`, `block`) and `SyntaxLanguage.commentTokens` (reads language definition tokens for `.code`, returns `<!-- -->` for `.markup`/`.markdown`, `nil` for `.diff`).
-- `Sources/EditorCore/EditorEditing.swift` (new): `GoToLineTarget.parse`, `IndentationStyle` + `IndentationStyle.detect(in:fallback:maxLines:)`, `TextEdit`, `EditorEditing.toggleComment` (line & block), `indent`, `outdent`, `autoIndentNewline`, `BracketMatch`, and `BracketMatcher.match`.
-- `Sources/EditorCore/NavigationHistory.swift` (new): `NavigationLocation` and `NavigationHistory` (coalesces same-file cursor moves within 10 lines unless `forceNew`, records file switches and distant jumps, skips deleted/unreadable locations, tracks renames).
-- `Sources/EditorCore/CommandRegistry.swift` & `Sources/Pre/CommandRouting.swift`: added `goToLine`, `toggleComment`, `indent`, `outdent`, `toggleWordWrap`; renamed cursor navigation to `previousCursorPosition`/`nextCursorPosition` (`Previous Cursor Position` / `Next Cursor Position`, `cmd+ctrl+left`/`cmd+ctrl+right`); added named arrow keys (`left`, `right`, `up`, `down`).
-- `Sources/EditorCore/SettingsSchema.swift` & `Sources/EditorCore/SettingsStore.swift`: added language-scoped `editor.detectIndentation` (`Bool`, default `true`) and wired into `EditorSettings`.
-- `Sources/Pre/LineNumberGutter.swift`: synced wrapped text view width on container resize and clip-view frame change.
-- `Sources/Pre/FileBuffer.swift`: added indentation detection (`detectedIndentation`, `indentation`), per-buffer `wordWrapOverride` + `toggleWordWrap()`, non-contiguous layout + visible-rect wrap layout, `goToLine(_:column:)` with deferred `pendingJump` completed on `EditorTextView.viewDidMoveToWindow()` so cross-file menu jumps reliably scroll and focus, `toggleComment()`, `indent()`, `outdent()`, atomic `applyEdit(_:actionName:)`, matching-bracket temporary attribute highlights, `selectionChanged` / `becomeFirstResponder()` navigation reporting, and `EditorTextView` `insertTab` / `insertBacktab` / `insertNewline`.
-- `Sources/Pre/WorkspaceWindow.swift`, `WorkspaceCommands.swift`, `PreApp.swift`: wired `navigationHistory`, `activeEditorBuffer`, `beginGoToLine()`, `goToLine(_:in:)`, `goToPreviousCursorPosition()`, `goToNextCursorPosition()`, `jump(to:)`, `GoCommands` (`Previous Cursor Position`, `Next Cursor Position`, `Go to Line…`), and `EditorCommands` (`Edit › Toggle Comment`, `Indent`, `Outdent`; `View › Toggle Word Wrap`).
-- `Sources/Pre/UnifiedMatches.swift` & `UnifiedInputBox.swift`: added `:` prefix Go to Line matching (`:line` / `:line:col`) and caret-at-end prefill focus (`focus(prefill:)`).
-- `Tests/EditorCoreTests/EditorEditingTests.swift` (new): 14 tests covering Go to Line parsing/offsets, line & block comment toggling across languages, indentation detection (spaces/tabs/mixed/empty fallback), single/multi-line indent & outdent with atomic `UndoManager` undo, auto-indent on Return (including `{|}` split), nested bracket matching, `NavigationHistory`, `editor.detectIndentation`, and Step 11 `CommandRegistry` shortcuts.
-
-**Verification & performance**
-- `scripts/test.sh --no-parallel`: **275 tests in 28 suites passed** (8.279 s).
-- `scripts/build-app.sh`: built and signed `build/Pre.app` cleanly.
-- Verified live in signed `build/Pre.app` against a scratch workspace (`sample.swift`, `two_space.js`, `tabs.go`, `styles.css`, `large.swift` 50,000 lines / 2.14 MB):
-  - Go to Line via `⌘L`, `Go › Go to Line…`, and `⌘K` `:line[:col]`: jumped to exact lines/columns with `focused=true`.
-  - Toggle Comment via `⌘/` and `Edit › Toggle Comment`: toggled `// ` preserving indentation in Swift and `/* … */` in CSS.
-  - Indent/Outdent via `⌘]`/`⌘[` and `Edit › Indent`/`Outdent`: indented single and multi-line selections and reverted atomically with one `⌘Z`.
-  - Indentation detection & auto-indent on Return: `two_space.js` detected 2 spaces (Return after `{` inserted 4 spaces; `⌘]` added 2 spaces); `tabs.go` detected tabs (Return after `{` inserted `		`; `⌘]` added `	`).
-  - Previous/Next Cursor Position across files (`⌃⌘←`/`⌃⌘→` and `Go › Previous Cursor Position`/`Go › Next Cursor Position`): navigated `tabs.go` → `two_space.js` → `sample.swift` (exact line 40) → `two_space.js` → `tabs.go` with `focused=true` at every step.
-  - Matching-bracket highlight: cropped capture of `sample.swift` at line `3:13` confirmed accent-tinted background on both `(` and matching `)` alongside syntax colors.
-  - **50,000-line Swift file (`large.swift`, 2,145,813 chars) with line numbers + soft wrap on**: open ~49 ms (above script delays), toggle word wrap ON (`⌃⌘W`, width `1292 → 712 → 1292`) ~13 ms, Go to Line 25,000 ~39 ms, typing 20 characters at line 25,000 took **16 ms total (~0.8 ms/keystroke)**.
-- Quit Pre and verified clean exit (`pgrep -x Pre` empty); removed scratch files.
-
-**Needs human check** — See Current state (matching-bracket highlight contrast in light/dark mode; physical keyboard & IME feel on Return/Tab/Shift-Tab; Back/Forward shortcut ergonomics vs. pane history buttons).
-
-**Note** — Uncommitted per standing rule ("commit only when the human asks"). Built-in special grammars (`.markup`, `.markdown`, `.diff`) expose `commentTokens` via `SyntaxLanguage.commentTokens` rather than adding rules to their `LanguageDefinition` JSON, keeping `SyntaxLanguageTests.everyBuiltInSurvivesJSONRoundTrip` intact.
-
-**Next** — Begin PLAN.md step 11b (Layout persistence and file operations); see Current state.
-
-## Editor line numbers · 2026-11-23
-
-**Request** — Add line numbers to the code editor, optional and on by default.
-
-**Changed** — The existing `editor.lineNumbers` setting (default on, language-scoped, Settings toggle) now drives a gutter. `Sources/EditorCore/LineIndex.swift` holds UTF-16 line starts (`\n`, `\r\n`, lone `\r`) and updates in place per edit. `Sources/Pre/LineNumberGutter.swift` adds `EditorContainer` (gutter beside the scroll view, what `TextEditorView` now hosts via `FileBuffer.editorView`) and `LineNumberGutter` (numbers the first fragment of each line on the text baseline, current line in label color, width follows digit count). `FileBuffer` updates the index in `didProcessEditing` and redraws on selection change. An `NSRulerView` was tried first and dropped (overlay/inset quirk, see the native-editor skill, text-saving-disk). This also removed the first-column clip that showed `ublic` for `public`.
-
-**Verified** — `scripts/test.sh --no-parallel`: 261 tests passed (new `LineIndexTests`, including 500 random edits checked against a rebuild). `scripts/build-app.sh`; opened this worktree with ⌘O and FileBuffer.swift with ⌘K: numbers 1–17 aligned with their lines and line 1 highlighted. After a scroll-wheel event, line 32 showed `case inSync`, matching the file. Return inserted a line, everything below renumbered and the current line (34) was highlighted; ⌘Z restored it, and the file on disk stayed unchanged. Writing `{"editor.lineNumbers": false}` to `.pre/settings.json` hid the gutter live; deleting the file brought it back. Quit Pre and verified exit.
-
-**Needs human check** — Gutter with word wrap on, in a popup during the zoom open, light mode, very large files (typing latency), and with a disk banner shown.
-
-**Next** — Begin step 11 with Go to Line (the line index can back it).
 

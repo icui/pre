@@ -76,6 +76,33 @@ extension WorkspaceWindowModel {
         controller.start(launch, pollsForeground: session.command == nil)
     }
 
+    /// File › Show Terminal (⌘J, ⌃`): in a terminal, goes back to where it was shown from;
+    /// otherwise shows and focuses the last-used terminal (a shell before a finished command),
+    /// or opens a new one when there is none.
+    func showTerminal() {
+        if focusedTerminalID != nil {
+            if let back = showTerminalReturn, back.entry != focusedTerminalID, let entry = entry(id: back.entry) {
+                showTerminalReturn = nil
+                open(entry)
+                let responder = back.responder
+                DispatchQueue.main.async { [weak self] in
+                    guard let window = self?.window, let view = responder as? NSView, view.window === window else { return }
+                    window.makeFirstResponder(view)
+                }
+            }
+            return
+        }
+        let from = area.activeEntry
+        let responder = window?.firstResponder
+        let candidates = terminals.sessions
+        let target = candidates.first { $0.id == lastTerminalID && $0.command == nil }
+            ?? candidates.last { $0.command == nil }
+            ?? candidates.first { $0.id == lastTerminalID }
+            ?? candidates.last
+        if let target { show(target.id) } else { newTerminal() }
+        showTerminalReturn = from.map { ($0, responder) }
+    }
+
     private func show(_ id: SmartEntry.ID) {
         guard let session = terminals.session(id) else { return }
         if let popup = area.popup, popup.entry != id { _ = dismissPopupForEscape() }

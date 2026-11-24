@@ -48,6 +48,10 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var terminals = TerminalSessions()
     /// Each terminal's view and PTY, kept for the session's lifetime.
     var terminalControllers: [SmartEntry.ID: TerminalController] = [:]
+    /// The terminal that last had keyboard focus, which Show Terminal (⌘J) brings back.
+    var lastTerminalID: SmartEntry.ID?
+    /// Where Show Terminal came from, so pressing it again in the terminal goes back there.
+    var showTerminalReturn: (entry: SmartEntry.ID, responder: NSResponder?)?
     /// Environment additions a command terminal was started with, for Rerun.
     var commandAdditions: [SmartEntry.ID: [String: String]] = [:]
 
@@ -171,8 +175,8 @@ final class WorkspaceWindowModel: ObservableObject {
             settingsViewState.workspaceWriteError = nil
         }
         settings = resolved
-        commands = CommandRegistry(overrides: resolved.resolve(key: "commands.keybindings")?.value)
-        settingsProblems = resolved.problemMessages + commands.problems
+        commandRegistry = CommandRegistry(overrides: resolved.resolve(key: "commands.keybindings")?.value)
+        settingsProblems = resolved.problemMessages + commandRegistry.problems
         applyThemeAndEditorSettingsToBuffers()
 
         let nextKeepOut = resolved.bool(for: .workspaceKeepPreOutOfGit)
@@ -202,7 +206,16 @@ final class WorkspaceWindowModel: ObservableObject {
         didSet { if columnVisibility != oldValue { hideProxyIconDuringSidebarAnimation() } }
     }
     private var sidebarAnimationGeneration = 0
-    private(set) var commands = CommandRegistry()
+    /// Keybindings from settings (PLAN step 13b). Published so menus pick up edits.
+    @Published private(set) var commandRegistry = CommandRegistry()
+    /// The registry resolving menu shortcuts where the keys are now.
+    var commands: CommandRegistry { commandRegistry.with(context: keyContext) }
+    /// The focused control's keybinding scope (editor, terminal, input box, sidebar), if any.
+    @Published private(set) var keyFocusScope: KeyScope?
+    /// Where keybindings resolve: the focused control, then the focused view's kind, then global.
+    var keyContext: KeyContext {
+        KeyContext(focus: keyFocusScope, view: KeyContext.viewScope(for: area.activeEntry.flatMap(entry(id:))?.kind))
+    }
     @Published var inputText = ""
     /// Bumped by Go › Search, Create, Run (⌘K); the input box takes focus when it changes.
     @Published var inputFocusRequest = 0
@@ -360,6 +373,9 @@ final class WorkspaceWindowModel: ObservableObject {
         lastFirstResponder = responder
         let terminalID = (responder as? PreTerminalView)?.sessionID
         if focusedTerminalID != terminalID { focusedTerminalID = terminalID }
+        if let terminalID { lastTerminalID = terminalID }
+        let scope = Self.keyFocusScope(of: responder) ?? ((responder as? NSView).map(isSidebarResponder) == true ? .sidebar : nil)
+        if keyFocusScope != scope { keyFocusScope = scope }
         guard let view = responder as? NSView, view !== window.contentView, let content = window.contentView else {
             if keyResponderFrame != nil { keyResponderFrame = nil }
             if isSidebarFocused { isSidebarFocused = false }

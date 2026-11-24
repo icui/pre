@@ -1154,7 +1154,7 @@ extension SyntaxKind {
 /// Shows the I-beam only where the pointer is really over this text: the document can extend
 /// far beyond its pane, and a popup (or its backdrop) drawn by SwiftUI can cover it. Cursor
 /// rects ignore what is drawn on top, so the cursor follows the window's hit test instead.
-private final class EditorTextView: NSTextView {
+private final class EditorTextView: NSTextView, CodeEditorTextView {
     private var pointerArea: NSTrackingArea?
     var indentation = IndentationStyle()
 

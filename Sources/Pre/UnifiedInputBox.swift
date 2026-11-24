@@ -149,7 +149,7 @@ private struct InputTextField: NSViewRepresentable {
         }
     }
 
-    final class FocusReportingTextField: NSTextField {
+    final class FocusReportingTextField: NSTextField, UnifiedInputField {
         var onFocus: (() -> Void)?
         /// What last had focus other than this field, so Escape can hand focus back (an
         /// editor keeps its selection) instead of leaving nothing focused. Watched on the

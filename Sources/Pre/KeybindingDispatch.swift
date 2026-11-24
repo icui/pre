@@ -1,0 +1,73 @@
+import AppKit
+import EditorCore
+
+/// The unified input box's text field, for the input-box keybinding scope.
+protocol UnifiedInputField: AnyObject {}
+/// A file editor's text view, for the editor keybinding scope.
+protocol CodeEditorTextView: AnyObject {}
+
+extension WorkspaceWindowModel {
+    /// The keybinding scope of the first responder (the field, when its field editor has focus).
+    static func keyFocusScope(of responder: NSResponder?) -> KeyScope? {
+        switch responder {
+        case is PreTerminalView: .terminal
+        case is UnifiedInputField: .inputBox
+        case is CodeEditorTextView: .editor
+        default: nil
+        }
+    }
+}
+
+/// Runs keybindings that no menu item answers to in the current context: a command's second
+/// and later bindings (a menu item shows one shortcut). Menu items keep their own shortcuts,
+/// resolved for the focused context (`CommandRegistry.menuShortcut`), so this passes those on.
+@MainActor
+enum KeybindingDispatch {
+    private static var monitor: Any?
+
+    static func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            handle(event) ? nil : event
+        }
+    }
+
+    private static func handle(_ event: NSEvent) -> Bool {
+        guard let key = shortcut(for: event),
+              let window = NSApp.keyWindow, window.attachedSheet == nil,
+              let model = WorkspaceRegistry.shared.windows.first(where: { $0.window === window }) else { return false }
+        let registry = model.commands
+        guard let binding = registry.binding(forKey: key, in: model.keyContext) else { return false }
+        // A menu item answers to the shortcut it shows; anything else runs here.
+        if registry.menuShortcut(binding.command) == key, menuItem(titled: binding.command.descriptor.title, in: NSApp.mainMenu) {
+            return false
+        }
+        if !model.perform(binding.command) { NSSound.beep() }
+        return true
+    }
+
+    /// `cmd+shift+f` for an event with ⌘ or ⌃, nil otherwise.
+    static func shortcut(for event: NSEvent) -> String? {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard flags.contains(.command) || flags.contains(.control) else { return nil }
+        let special: [UInt16: String] = [36: "return", 123: "left", 124: "right", 125: "down", 126: "up",
+                                         51: "delete", 53: "escape", 48: "tab", 49: "space"]
+        guard let base = special[event.keyCode]
+                ?? event.characters(byApplyingModifiers: [])?.lowercased(), base.count >= 1 else { return nil }
+        var parts: [String] = []
+        if flags.contains(.command) { parts.append("cmd") }
+        if flags.contains(.control) { parts.append("ctrl") }
+        if flags.contains(.option) { parts.append("opt") }
+        if flags.contains(.shift) { parts.append("shift") }
+        return (parts + [base]).joined(separator: "+")
+    }
+
+    private static func menuItem(titled title: String, in menu: NSMenu?) -> Bool {
+        guard let menu else { return false }
+        // SwiftUI fills its menus in lazily; update before searching, as the input box does.
+        menu.update()
+        return menu.items.contains { item in
+            item.submenu.map { menuItem(titled: title, in: $0) } ?? (item.title == title)
+        }
+    }
+}

@@ -1583,11 +1583,12 @@ private struct CommandBindingRow: View {
     @ObservedObject var settings: SettingsManager
     @StateObject private var draft = SettingTextDraft(initial: "")
 
-    private var bindings: [String: SettingValue] {
-        if case .object(let values) = settings.globalLayer.values["commands.keybindings"] { return values }
-        return [:]
+    private var value: SettingValue? { settings.globalLayer.values["commands.keybindings"] }
+    private var current: String { CommandRegistry(overrides: value).shortcuts[command] ?? "" }
+    private var isCustomized: Bool {
+        var ignored: [String] = []
+        return KeybindingEntry.entries(from: value, problems: &ignored).contains { $0.command == command.rawValue }
     }
-    private var current: String { bindings[command.rawValue]?.stringValue ?? command.descriptor.shortcut ?? "" }
 
     var body: some View {
         LabeledContent(command.descriptor.title) {
@@ -1595,15 +1596,17 @@ private struct CommandBindingRow: View {
                 .frame(width: 130)
                 .onAppear { draft.syncExternal(current) }
                 .onChange(of: current) { draft.syncExternal(current) }
-                .onSubmit { write(.string(draft.text)) }
-            Button("Reset") { write(nil) }.disabled(bindings[command.rawValue] == nil)
+                .onSubmit {
+                    let key = draft.text.trimmingCharacters(in: .whitespaces)
+                    write(KeybindingEntry.setting(value, command: command, key: key.isEmpty ? nil : key))
+                }
+            Button("Reset") { write(KeybindingEntry.setting(value, command: command, key: nil, reset: true)) }
+                .disabled(!isCustomized)
         }
         .help(command.rawValue)
     }
 
-    private func write(_ value: SettingValue?) {
-        var updated = bindings
-        updated[command.rawValue] = value
-        settings.setGlobal(updated.isEmpty ? nil : .object(updated), forKey: "commands.keybindings")
+    private func write(_ updated: SettingValue?) {
+        settings.setGlobal(updated, forKey: "commands.keybindings")
     }
 }

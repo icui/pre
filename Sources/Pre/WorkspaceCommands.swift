@@ -62,6 +62,11 @@ struct FolderCommands: Commands {
             }
             .commandShortcut(.newTerminal, window?.commands ?? CommandRegistry())
             .disabled(window?.mainFolder == nil)
+            Button(EditorCommand.showTerminal.descriptor.title) {
+                window?.showTerminal()
+            }
+            .commandShortcut(.showTerminal, window?.commands ?? CommandRegistry())
+            .disabled(window?.mainFolder == nil)
             Button(EditorCommand.newFile.descriptor.title) {
                 window?.promptNewFile()
             }

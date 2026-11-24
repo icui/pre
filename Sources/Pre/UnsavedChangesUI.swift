@@ -190,6 +190,7 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
             AppEnvironmentStore.shared.startIfNeeded()
+            KeybindingDispatch.install()
         }
     }
 

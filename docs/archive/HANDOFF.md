@@ -2946,3 +2946,63 @@ Quit Pre and verified exit.
 
 **Needs human check** — Swipe-open a file popup at normal speed and confirm the text fills the card throughout, and that pane opening still looks right.
 
+## Editor line numbers · 2026-11-23
+
+**Request** — Add line numbers to the code editor, optional and on by default.
+
+**Changed** — The existing `editor.lineNumbers` setting (default on, language-scoped, Settings toggle) now drives a gutter. `Sources/EditorCore/LineIndex.swift` holds UTF-16 line starts (`\n`, `\r\n`, lone `\r`) and updates in place per edit. `Sources/Pre/LineNumberGutter.swift` adds `EditorContainer` (gutter beside the scroll view, what `TextEditorView` now hosts via `FileBuffer.editorView`) and `LineNumberGutter` (numbers the first fragment of each line on the text baseline, current line in label color, width follows digit count). `FileBuffer` updates the index in `didProcessEditing` and redraws on selection change. An `NSRulerView` was tried first and dropped (overlay/inset quirk, see the native-editor skill, text-saving-disk). This also removed the first-column clip that showed `ublic` for `public`.
+
+**Verified** — `scripts/test.sh --no-parallel`: 261 tests passed (new `LineIndexTests`, including 500 random edits checked against a rebuild). `scripts/build-app.sh`; opened this worktree with ⌘O and FileBuffer.swift with ⌘K: numbers 1–17 aligned with their lines and line 1 highlighted. After a scroll-wheel event, line 32 showed `case inSync`, matching the file. Return inserted a line, everything below renumbered and the current line (34) was highlighted; ⌘Z restored it, and the file on disk stayed unchanged. Writing `{"editor.lineNumbers": false}` to `.pre/settings.json` hid the gutter live; deleting the file brought it back. Quit Pre and verified exit.
+
+**Needs human check** — Gutter with word wrap on, in a popup during the zoom open, light mode, very large files (typing latency), and with a disk banner shown.
+
+**Next** — Begin step 11 with Go to Line (the line index can back it).
+
+## Step 11 · Editor essentials · 2026-11-23
+
+**Request** — Proceed with PLAN.md step 11 (editor essentials: go to line, toggle comment, indent/outdent, auto-indent, indentation detection, line-number gutter, soft-wrap toggle, matching-bracket highlight, and Back/Forward across files).
+
+**Shortcuts chosen (all registered in `CommandRegistry`, user-overridable)**
+- Go to Line: `⌘L` (`cmd+l`, also `:line[:col]` in `⌘K` unified input; `Go › Go to Line…`)
+- Toggle Comment: `⌘/` (`cmd+/`, `Edit › Toggle Comment`)
+- Indent / Outdent: `⌘]` / `⌘[` (`cmd+]` / `cmd+[`, `Edit › Indent` / `Edit › Outdent`; also `Tab` / `⇧Tab` on multi-line selections)
+- Toggle Word Wrap: `⌃⌘W` (`cmd+ctrl+w`, `View › Toggle Word Wrap`, per-buffer override cleared when `editor.wordWrap` setting changes)
+- Previous / Next Cursor Position: `⌃⌘←` / `⌃⌘→` (`cmd+ctrl+left` / `cmd+ctrl+right`, `Go › Previous Cursor Position` / `Go › Next Cursor Position`; distinct from the pane header's Back/Forward view-history arrows)
+
+**Gutter & TextKit 1 approach**
+- TextKit 1 (`NSLayoutManager` with `allowsNonContiguousLayout = true`) paired with `EditorContainer` + side-by-side `LineNumberGutter` (`Sources/Pre/LineNumberGutter.swift`) backed by incremental UTF-16 `LineIndex`.
+- `applyWordWrap` lays out only `textView.visibleRect` (`ensureLayout(forBoundingRect:in:)`) instead of full-container layout, and `EditorContainer` syncs wrapped text view width on layout and `NSView.frameDidChangeNotification` of `scrollView.contentView`.
+- Matching-bracket highlights apply display-only `.backgroundColor` temporary attributes (`controlAccentColor` at 24% alpha) outside `textStorage(_:didProcessEditing:...)` (updated in `textViewDidChangeSelection` and `textDidChange`) so undo, selection, and marked text stay untouched.
+
+**Changed**
+- `Sources/EditorCore/LineIndex.swift`: added `lineAndColumn(at:)`, `contentRange(forLine:in:)`, and `offset(line:column:in:)`.
+- `Sources/EditorCore/SyntaxLanguage.swift`: added `CommentTokens` (`line`, `block`) and `SyntaxLanguage.commentTokens` (reads language definition tokens for `.code`, returns `<!-- -->` for `.markup`/`.markdown`, `nil` for `.diff`).
+- `Sources/EditorCore/EditorEditing.swift` (new): `GoToLineTarget.parse`, `IndentationStyle` + `IndentationStyle.detect(in:fallback:maxLines:)`, `TextEdit`, `EditorEditing.toggleComment` (line & block), `indent`, `outdent`, `autoIndentNewline`, `BracketMatch`, and `BracketMatcher.match`.
+- `Sources/EditorCore/NavigationHistory.swift` (new): `NavigationLocation` and `NavigationHistory` (coalesces same-file cursor moves within 10 lines unless `forceNew`, records file switches and distant jumps, skips deleted/unreadable locations, tracks renames).
+- `Sources/EditorCore/CommandRegistry.swift` & `Sources/Pre/CommandRouting.swift`: added `goToLine`, `toggleComment`, `indent`, `outdent`, `toggleWordWrap`; renamed cursor navigation to `previousCursorPosition`/`nextCursorPosition` (`Previous Cursor Position` / `Next Cursor Position`, `cmd+ctrl+left`/`cmd+ctrl+right`); added named arrow keys (`left`, `right`, `up`, `down`).
+- `Sources/EditorCore/SettingsSchema.swift` & `Sources/EditorCore/SettingsStore.swift`: added language-scoped `editor.detectIndentation` (`Bool`, default `true`) and wired into `EditorSettings`.
+- `Sources/Pre/LineNumberGutter.swift`: synced wrapped text view width on container resize and clip-view frame change.
+- `Sources/Pre/FileBuffer.swift`: added indentation detection (`detectedIndentation`, `indentation`), per-buffer `wordWrapOverride` + `toggleWordWrap()`, non-contiguous layout + visible-rect wrap layout, `goToLine(_:column:)` with deferred `pendingJump` completed on `EditorTextView.viewDidMoveToWindow()` so cross-file menu jumps reliably scroll and focus, `toggleComment()`, `indent()`, `outdent()`, atomic `applyEdit(_:actionName:)`, matching-bracket temporary attribute highlights, `selectionChanged` / `becomeFirstResponder()` navigation reporting, and `EditorTextView` `insertTab` / `insertBacktab` / `insertNewline`.
+- `Sources/Pre/WorkspaceWindow.swift`, `WorkspaceCommands.swift`, `PreApp.swift`: wired `navigationHistory`, `activeEditorBuffer`, `beginGoToLine()`, `goToLine(_:in:)`, `goToPreviousCursorPosition()`, `goToNextCursorPosition()`, `jump(to:)`, `GoCommands` (`Previous Cursor Position`, `Next Cursor Position`, `Go to Line…`), and `EditorCommands` (`Edit › Toggle Comment`, `Indent`, `Outdent`; `View › Toggle Word Wrap`).
+- `Sources/Pre/UnifiedMatches.swift` & `UnifiedInputBox.swift`: added `:` prefix Go to Line matching (`:line` / `:line:col`) and caret-at-end prefill focus (`focus(prefill:)`).
+- `Tests/EditorCoreTests/EditorEditingTests.swift` (new): 14 tests covering Go to Line parsing/offsets, line & block comment toggling across languages, indentation detection (spaces/tabs/mixed/empty fallback), single/multi-line indent & outdent with atomic `UndoManager` undo, auto-indent on Return (including `{|}` split), nested bracket matching, `NavigationHistory`, `editor.detectIndentation`, and Step 11 `CommandRegistry` shortcuts.
+
+**Verification & performance**
+- `scripts/test.sh --no-parallel`: **275 tests in 28 suites passed** (8.279 s).
+- `scripts/build-app.sh`: built and signed `build/Pre.app` cleanly.
+- Verified live in signed `build/Pre.app` against a scratch workspace (`sample.swift`, `two_space.js`, `tabs.go`, `styles.css`, `large.swift` 50,000 lines / 2.14 MB):
+  - Go to Line via `⌘L`, `Go › Go to Line…`, and `⌘K` `:line[:col]`: jumped to exact lines/columns with `focused=true`.
+  - Toggle Comment via `⌘/` and `Edit › Toggle Comment`: toggled `// ` preserving indentation in Swift and `/* … */` in CSS.
+  - Indent/Outdent via `⌘]`/`⌘[` and `Edit › Indent`/`Outdent`: indented single and multi-line selections and reverted atomically with one `⌘Z`.
+  - Indentation detection & auto-indent on Return: `two_space.js` detected 2 spaces (Return after `{` inserted 4 spaces; `⌘]` added 2 spaces); `tabs.go` detected tabs (Return after `{` inserted `		`; `⌘]` added `	`).
+  - Previous/Next Cursor Position across files (`⌃⌘←`/`⌃⌘→` and `Go › Previous Cursor Position`/`Go › Next Cursor Position`): navigated `tabs.go` → `two_space.js` → `sample.swift` (exact line 40) → `two_space.js` → `tabs.go` with `focused=true` at every step.
+  - Matching-bracket highlight: cropped capture of `sample.swift` at line `3:13` confirmed accent-tinted background on both `(` and matching `)` alongside syntax colors.
+  - **50,000-line Swift file (`large.swift`, 2,145,813 chars) with line numbers + soft wrap on**: open ~49 ms (above script delays), toggle word wrap ON (`⌃⌘W`, width `1292 → 712 → 1292`) ~13 ms, Go to Line 25,000 ~39 ms, typing 20 characters at line 25,000 took **16 ms total (~0.8 ms/keystroke)**.
+- Quit Pre and verified clean exit (`pgrep -x Pre` empty); removed scratch files.
+
+**Needs human check** — See Current state (matching-bracket highlight contrast in light/dark mode; physical keyboard & IME feel on Return/Tab/Shift-Tab; Back/Forward shortcut ergonomics vs. pane history buttons).
+
+**Note** — Uncommitted per standing rule ("commit only when the human asks"). Built-in special grammars (`.markup`, `.markdown`, `.diff`) expose `commentTokens` via `SyntaxLanguage.commentTokens` rather than adding rules to their `LanguageDefinition` JSON, keeping `SyntaxLanguageTests.everyBuiltInSurvivesJSONRoundTrip` intact.
+
+**Next** — Begin PLAN.md step 11b (Layout persistence and file operations); see Current state.
+

@@ -181,7 +181,7 @@ When adding a new way to view a file, prefer adding a segment to the existing fi
 
 ### Terminal lifetime
 
-**Proposed** (carried over). Running terminals appear as terminal-session entries. A shell the user ends leaves the sidebar; a command that ends on its own (a build, a test run) stays marked Exited with its exit code, output and Rerun until closed. Past terminals are saved to an archive reached by searching from the unified input box, never shown as everyday entries. What is saved, retention, search and reopening are to be discussed. Agents' own commands belong to their chat's transcript.
+**Proposed** (carried over). Running terminals appear as terminal-session entries. A shell the user ends leaves the sidebar; a command that ends on its own (a build, a test run) stays marked Exited with its exit code, output and Rerun until closed. Past terminals are saved to an archive reached by searching from the unified input box, never shown as everyday entries. What is saved, retention, search and reopening are to be discussed. Agents' own commands belong to their chat's transcript. Show Terminal (⌘J, also ⌃`) brings up the last-used terminal, or a new one, and pressed in a terminal goes back to where it came from (decided 2026-11-24).
 
 ## Intelligence
 

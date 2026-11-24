@@ -8,7 +8,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     case close, undo, redo, toggleComment, indent, outdent, toggleWordWrap
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
     case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch
-    case newTerminal, clearTerminal, clearTerminalScrollback
+    case newTerminal, showTerminal, clearTerminal, clearTerminalScrollback
 
     public var descriptor: (title: String, category: String, shortcut: String?) {
         switch self {
@@ -59,8 +59,26 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .push: ("Push", "Git", nil)
         case .newBranch: ("New Branch…", "Git", nil)
         case .newTerminal: ("New Terminal", "File", "ctrl+shift+`")
+        case .showTerminal: ("Show Terminal", "File", "cmd+j")
         case .clearTerminal: ("Clear Screen", "Edit", "cmd+k")
         case .clearTerminalScrollback: ("Clear Scrollback", "Edit", "cmd+opt+k")
+        }
+    }
+
+    /// Built-in bindings after the one in `descriptor` (which menus show), in the same scope.
+    public var additionalShortcuts: [String] {
+        switch self {
+        case .showTerminal: ["ctrl+`"] // VS Code's and Zed's terminal toggle; ⌘J is their panel toggle.
+        default: []
+        }
+    }
+
+    /// Where the built-in shortcut applies. Commands that act on the focused editor stay global,
+    /// because they work while the editor is the focused view even if the sidebar has the keys.
+    public var defaultScope: KeyScope {
+        switch self {
+        case .clearTerminal, .clearTerminalScrollback: .terminal
+        default: .global
         }
     }
 
@@ -110,50 +128,120 @@ public struct UnifiedFindAction: Equatable, Sendable {
 }
 
 public struct CommandRegistry: Sendable {
-    public let shortcuts: [EditorCommand: String]
+    /// Every binding in effect (built-in defaults after removals, plus the person's), in order.
+    public let bindings: [KeyBinding]
+    /// Malformed entries and same-scope clashes between the person's bindings.
     public let problems: [String]
+    /// Built-in bindings the person's bindings replaced (same key and scope), for Settings.
+    public let shadowed: [(winner: KeyBinding, loser: KeyBinding)]
+    /// Where keyboard focus is; `menuShortcut` resolves for it. Set by the window.
+    public var context: KeyContext = .global
 
+    /// Each command's first binding wherever it applies, as listed in Settings.
+    public var shortcuts: [EditorCommand: String] {
+        var result: [EditorCommand: String] = [:]
+        for binding in bindings where result[binding.command] == nil { result[binding.command] = binding.key }
+        return result
+    }
+
+    /// `overrides` is the `commands.keybindings` setting: a list of `{key, command, when}`
+    /// entries (`"-command"` removes), or the older `{command: key}` object.
     public init(overrides: SettingValue? = nil) {
-        var bindings = Dictionary(uniqueKeysWithValues: EditorCommand.allCases.compactMap { command in
-            command.descriptor.shortcut.map { (command, $0) }
-        })
-        var issues: [String] = []
-        let specialKeys: Set<String> = ["return", "left", "right", "up", "down", "delete"]
-        if case .object(let values) = overrides {
-            for key in values.keys.sorted() {
-                guard let command = EditorCommand(rawValue: key) else {
-                    issues.append("Unknown command ‘\(key)’.")
-                    continue
-                }
-                guard case .string(let raw) = values[key] else {
-                    issues.append("Expected a shortcut string for ‘\(key)’.")
-                    continue
-                }
-                if raw.isEmpty { bindings[command] = nil; continue }
-                let parts = raw.lowercased().split(separator: "+", omittingEmptySubsequences: false).map(String.init)
-                let modifiers = Set(parts.dropLast())
-                let order = ["cmd", "ctrl", "opt", "shift"]
-                guard let last = parts.last, last.count == 1 || specialKeys.contains(last),
-                      modifiers.contains("cmd") || modifiers.contains("ctrl"),
-                      modifiers.isSubset(of: order), modifiers.count == parts.count - 1 else {
-                    issues.append("Invalid shortcut ‘\(raw)’ for ‘\(key)’.")
-                    continue
-                }
-                let shortcut = (order.filter(modifiers.contains) + [last]).joined(separator: "+")
-                let native = ["cmd+c", "cmd+x", "cmd+v", "cmd+a", "cmd+q", "cmd+h", "cmd+m", "cmd+n"]
-                if native.contains(shortcut) || (("1"..."9").contains(last) && last.count == 1 && modifiers == ["cmd"]) {
-                    issues.append("Shortcut \(shortcut) for ‘\(key)’ conflicts with a standard menu shortcut.")
-                    continue
-                }
-                bindings[command] = shortcut
+        var builtIn = EditorCommand.allCases.flatMap { command in
+            ([command.descriptor.shortcut].compactMap { $0 } + command.additionalShortcuts).map {
+                KeyBinding(key: $0, command: command, scope: command.defaultScope, source: .builtIn)
             }
         }
-        for (shortcut, group) in Dictionary(grouping: bindings, by: \.value) where group.count > 1 {
-            issues.append("Shortcut \(shortcut) conflicts: " + group.map { $0.key.rawValue }.sorted().joined(separator: ", "))
-            for item in group { bindings[item.key] = nil }
+        var user: [KeyBinding] = []
+        var issues: [String] = []
+
+        func remove(_ command: EditorCommand, key: String?) {
+            builtIn.removeAll { $0.command == command && (key == nil || $0.key == key) }
+            user.removeAll { $0.command == command && (key == nil || $0.key == key) }
         }
-        shortcuts = bindings
+
+        for entry in KeybindingEntry.entries(from: overrides, problems: &issues) {
+            guard let command = EditorCommand(rawValue: entry.command) else {
+                issues.append("Unknown command ‘\(entry.command)’.")
+                continue
+            }
+            var key: String?
+            if let raw = entry.key, !raw.isEmpty {
+                switch KeyChord.normalize(raw) {
+                case .success(let normalized): key = normalized
+                case .failure(let error):
+                    issues.append("\(error.message) for ‘\(entry.command)’.")
+                    continue
+                }
+            }
+            var scope = command.defaultScope
+            if let when = entry.when {
+                guard let parsed = KeyScope(rawValue: when) else {
+                    issues.append("Unknown scope ‘\(when)’ for ‘\(entry.command)’. Use one of: \(KeyScope.allCases.map(\.rawValue).joined(separator: ", ")).")
+                    continue
+                }
+                scope = parsed
+            }
+            if entry.removes {
+                remove(command, key: key)
+                continue
+            }
+            if entry.replaces { remove(command, key: nil) }
+            guard let key else { continue }
+            user.removeAll { $0.command == command && $0.key == key && $0.scope == scope }
+            user.append(KeyBinding(key: key, command: command, scope: scope, source: .user))
+        }
+
+        // Same key, same scope: the person's binding replaces a built-in one; two of the
+        // person's (or two built-in) clash and neither applies.
+        var shadowed: [(KeyBinding, KeyBinding)] = []
+        var result: [KeyBinding] = []
+        let all = builtIn + user
+        for group in Dictionary(grouping: all, by: { "\($0.scope.rawValue) \($0.key)" }).values {
+            let users = group.filter { $0.source == .user }
+            let defaults = group.filter { $0.source == .builtIn }
+            if users.count > 1 || (users.isEmpty && defaults.count > 1) {
+                let names = group.map(\.command.rawValue).sorted().joined(separator: ", ")
+                issues.append("Shortcut \(group[0].key) conflicts in \(group[0].scope.title): \(names)")
+                continue
+            }
+            if let winner = users.first {
+                for loser in defaults { shadowed.append((winner, loser)) }
+                result.append(winner)
+            } else {
+                result.append(contentsOf: defaults)
+            }
+        }
+        // Keep a stable order: built-ins in command order, then the person's in file order.
+        let order = Dictionary(uniqueKeysWithValues: all.enumerated().map { ($1, $0) })
+        bindings = result.sorted { order[$0]! < order[$1]! }
+        self.shadowed = shadowed.sorted { $0.1.command.rawValue < $1.1.command.rawValue }
         problems = issues.sorted()
+    }
+
+    /// The binding a key runs in `context`: the most specific scope wins, then the person's.
+    public func binding(forKey key: String, in context: KeyContext) -> KeyBinding? {
+        bindings
+            .filter { $0.key == key }
+            .compactMap { binding in context.rank(binding.scope).map { (rank: $0, binding: binding) } }
+            .min { $0.rank < $1.rank }?.binding
+    }
+
+    /// The shortcut a menu item shows and answers to in `context`: the command's first binding
+    /// that applies there and isn't taken by a more specific one. Nil when none applies.
+    public func shortcut(for command: EditorCommand, in context: KeyContext) -> String? {
+        bindings
+            .filter { $0.command == command && context.rank($0.scope) != nil }
+            .first { binding(forKey: $0.key, in: context) == $0 }?.key
+    }
+
+    public func menuShortcut(_ command: EditorCommand) -> String? { shortcut(for: command, in: context) }
+
+    /// A copy resolving menu shortcuts for `context`.
+    public func with(context: KeyContext) -> CommandRegistry {
+        var copy = self
+        copy.context = context
+        return copy
     }
 
     /// Creation is limited to a new file inside an existing main-folder directory.

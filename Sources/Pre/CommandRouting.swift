@@ -4,7 +4,7 @@ import SwiftUI
 
 extension View {
     func commandShortcut(_ command: EditorCommand, _ registry: CommandRegistry) -> some View {
-        let parts = registry.shortcuts[command]?.split(separator: "+") ?? []
+        let parts = registry.menuShortcut(command)?.split(separator: "+") ?? []
         var modifiers: EventModifiers = []
         if parts.contains("cmd") { modifiers.insert(.command) }
         if parts.contains("ctrl") { modifiers.insert(.control) }
@@ -100,5 +100,53 @@ extension EditorCommand {
         case .openBelow: .bottom
         default: nil
         }
+    }
+}
+
+extension WorkspaceWindowModel {
+    /// Runs a command as its menu item does, for keybindings the menu doesn't answer to (a
+    /// command's second binding). SwiftUI menu items can't be triggered from AppKit. False when
+    /// the command can't run here; commands that need the scene (Open Folder) aren't covered.
+    @discardableResult
+    func perform(_ command: EditorCommand) -> Bool {
+        let buffer = activeEditorBuffer
+        switch command {
+        case .settings: showSettings()
+        case .addReference: WorkspaceRegistry.shared.chooseReferences(for: self)
+        case .newTerminal: newTerminal()
+        case .showTerminal: guard mainFolder != nil else { return false }; showTerminal()
+        case .clearTerminal: guard let terminal = focusedTerminal else { return false }; terminal.clearScreen()
+        case .clearTerminalScrollback: guard let terminal = focusedTerminal else { return false }; terminal.clearScrollback()
+        case .save: saveActive()
+        case .saveAll: saveAll()
+        case .close: requestCloseView()
+        case .closeWindow: window?.performClose(nil)
+        case .expandPopup: expandPopup()
+        case .compare:
+            guard let entry = comparisonEntry else { return false }
+            fileModes[entry.id] = .comparison
+        case .previousCursorPosition: guard canGoToPreviousCursorPosition else { return false }; goToPreviousCursorPosition()
+        case .nextCursorPosition: guard canGoToNextCursorPosition else { return false }; goToNextCursorPosition()
+        case .home: showHome()
+        case .unifiedInput: inputFocusRequest += 1
+        case .goToLine: guard buffer != nil else { return false }; beginGoToLine()
+        case .findInFiles: showFindInFiles()
+        case .find: guard let buffer else { return false }; buffer.presentFindBar(showReplace: false)
+        case .findAndReplace: guard let buffer else { return false }; buffer.presentFindBar(showReplace: true)
+        case .findNext: guard let buffer else { return false }; buffer.findNext()
+        case .findPrevious: guard let buffer else { return false }; buffer.findPrevious()
+        case .findSelection: guard let buffer else { return false }; buffer.useSelectionForFind()
+        case .toggleComment: guard let buffer, buffer.canToggleComment else { return false }; buffer.toggleComment()
+        case .indent: guard let buffer else { return false }; buffer.indent()
+        case .outdent: guard let buffer else { return false }; buffer.outdent()
+        case .toggleWordWrap: guard let buffer else { return false }; buffer.toggleWordWrap()
+        case .undo: return NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
+        case .redo: return NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
+        case .openFolder: return false
+        default:
+            guard available(command, entry: selectedEntry) else { return false }
+            runContextCommand(command, entry: selectedEntry)
+        }
+        return true
     }
 }
