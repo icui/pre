@@ -4,6 +4,7 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 8 and sidebar badge/mode work).
 
+- **View toolbars** — Monochrome secondary-label icons, neutral hover/press fills, primary selected segments and system disabled colors. See DESIGN.md.
 - **Explorer** — The Finder-style icon menu beside New File and New Folder defaults to Columns for each folder explorer. Icons, List and Outline share its window-owned model. Step 12 and its Find follow-ups are complete (details in the log).
 - **Popup placement** — Popups open by origin (`SwipeController.Popup.Origin`): sidebar rows grow from the row; keyboard/menu opens center on the main area in the upper third; opens from inside a view (Find results, Changes/explorer "Open as Popup") go beside the source view, level with the click; both fade in with a 96% zoom and no travel, and a Find in Files match opens in Find-in-page mode (same query/options, match active; no `showFindIndicator` flash, human's choice 2026-11-24).
 - **Next** — Begin PLAN.md step 13 (Terminal smart entries and archive): confirm SwiftTerm builds with the Command Line Tools, embed it on a PTY using the captured login-shell environment and main folder as working directory, expose running terminals as persistent smart entries (with idle vs. running left-swipe close confirmation and Exited/Rerun state for commands), add `$` in the unified input box, save past terminals to a per-workspace archive in `.pre/`, and expose a run-in-terminal API for tasks (step 14) and agent sign-in (steps 18–19).
@@ -30,6 +31,16 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - Step 8 / 18: When ready on your own account at Step 18, optionally verify a live Claude `Edit` + `--resume` + host `can_use_tool` run.
 
 ## Log
+
+## Pane and popup toolbar consistency · 2026-11-24
+
+**Request and changes** — Reviewed every entry-card header branch. Unified the explorer menu, file modes, Settings scopes and standalone commands using the flat toolbar button style. Matched title and history symbols to the idle action color. Find refresh and placement actions inherit the shared style. AppKit still handles history tracking and press-and-hold menus. See `SidebarToggleButton.swift`, `PopupLayer.swift`, `HistoryButtons.swift` and `DESIGN.md`.
+
+**Verification** — `scripts/build-app.sh` produced the signed app. Inspected a cropped explorer header and switched Columns → Icons → Columns. Used ⌘,, ⇧⌘F and Go › DESIGN.md with `swift scripts/ax-press.swift` to confirm Settings scopes/actions, disabled Refresh Search, popup placement controls, history availability and File/Unstaged segments. Quit Pre and verified exit.
+
+**Needs human check** — Appearance in light mode and increased contrast.
+
+**Next** — Resume PLAN.md step 13 from Current state.
 
 ## Explorer appearance and native conventions · 2026-11-24
 

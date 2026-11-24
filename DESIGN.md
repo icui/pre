@@ -19,6 +19,8 @@ Everything the user can look at is a smart entry in one sidebar. A curated algor
 
 **Native macOS conventions.** When a new UI element has a familiar macOS counterpart, use it as the starting point for placement, appearance, and interaction. For example, the explorer follows Finder by showing the current view’s icon in a toolbar menu and marking the selected view in that menu.
 
+**View toolbars.** Use monochrome symbols in the system secondary label color for pane and popup actions. Show hover and press with neutral background fills. A selected segment keeps a neutral fill and uses the primary label color. Disabled actions use the system disabled appearance. Menu selections use the native checkmark, and keyboard focus uses the system focus indicator.
+
 ## Planning, project management and review
 
 **Decided.** Pre should help a developer decide what to build, keep track of the project across sessions, and judge whether the work achieved its goal.

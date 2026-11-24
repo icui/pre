@@ -22,26 +22,34 @@ struct SidebarToggleButton: View {
 
 /// A borderless toolbar button: a flat fill on hover, a stronger one while pressed.
 struct FlatToolbarButtonStyle: ButtonStyle {
+    var isSelected = false
+    var isSegment = false
+
     func makeBody(configuration: Configuration) -> some View {
-        FlatToolbarButton(configuration: configuration)
+        FlatToolbarButton(configuration: configuration, isSelected: isSelected, isSegment: isSegment)
     }
 
     private struct FlatToolbarButton: View {
         let configuration: ButtonStyleConfiguration
+        let isSelected: Bool
+        let isSegment: Bool
         @Environment(\.isEnabled) private var isEnabled
         @StateObject private var hover = HoverState()
 
         var body: some View {
             configuration.label
-                .foregroundStyle(isEnabled ? .secondary : .tertiary)
-                .frame(width: 32, height: 28)
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(Color(nsColor: !isEnabled ? .disabledControlTextColor
+                                       : isSelected ? .labelColor : .secondaryLabelColor))
+                .frame(width: isSegment ? nil : 32, height: isSegment ? 24 : 28)
                 .background {
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(configuration.isPressed ? AnyShapeStyle(.fill.secondary)
-                              : hover.isHovering ? AnyShapeStyle(.fill.tertiary)
+                    RoundedRectangle(cornerRadius: isSegment ? 12 : 6)
+                        .fill(isEnabled && configuration.isPressed ? AnyShapeStyle(.fill)
+                              : isSelected ? AnyShapeStyle(.fill.secondary)
+                              : isEnabled && hover.isHovering ? AnyShapeStyle(.fill.tertiary)
                               : AnyShapeStyle(.clear))
                 }
-                .contentShape(.rect(cornerRadius: 6))
+                .contentShape(.rect(cornerRadius: isSegment ? 12 : 6))
                 .onHover { hover.isHovering = $0 }
         }
     }

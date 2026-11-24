@@ -141,24 +141,15 @@ private struct SettingsScopeSegment: View {
     let isSelected: Bool
     let helpText: String
     let action: () -> Void
-    @StateObject private var hover = HoverState()
 
     var body: some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12, weight: isSelected ? .medium : .regular))
-                .foregroundStyle(isSelected ? .primary : .secondary)
                 .padding(.horizontal, 10)
                 .frame(height: 24)
-                .background {
-                    Capsule().fill(isSelected ? AnyShapeStyle(.fill.secondary)
-                                   : hover.isHovering ? AnyShapeStyle(.fill.quaternary)
-                                   : AnyShapeStyle(.clear))
-                }
-                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .onHover { hover.isHovering = $0 }
+        .buttonStyle(FlatToolbarButtonStyle(isSelected: isSelected, isSegment: true))
         .help(helpText)
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -169,7 +160,6 @@ private struct FileModeSegment: View {
     let mode: FileViewMode
     let isSelected: Bool
     let choose: () -> Void
-    @StateObject private var hover = HoverState()
 
     private var title: String { mode == .comparison ? "Compare with Last Commit" : mode.rawValue }
 
@@ -177,17 +167,9 @@ private struct FileModeSegment: View {
         Button(action: choose) {
             Image(systemName: mode.symbol)
                 .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(isSelected ? .primary : .secondary)
                 .frame(width: 34, height: 24)
-                .background {
-                    Capsule().fill(isSelected ? AnyShapeStyle(.fill.secondary)
-                                   : hover.isHovering ? AnyShapeStyle(.fill.quaternary)
-                                   : AnyShapeStyle(.clear))
-                }
-                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .onHover { hover.isHovering = $0 }
+        .buttonStyle(FlatToolbarButtonStyle(isSelected: isSelected, isSegment: true))
         .help(title)
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -216,9 +198,14 @@ private struct ExplorerModePicker: View {
             .pickerStyle(.inline)
             .labelsHidden()
         } label: {
-            Image(systemName: symbol(for: explorer.mode))
+            HStack(spacing: 2) {
+                Image(systemName: symbol(for: explorer.mode))
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+            }
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(FlatToolbarButtonStyle())
         .fixedSize()
         .accessibilityLabel("Explorer view")
         .accessibilityValue(explorer.mode.rawValue)
@@ -330,7 +317,13 @@ struct EntryCardContent: View {
     }
 
     private var title: some View {
-        Label(entry?.title ?? "View", systemImage: entry?.kind.symbolName ?? "rectangle")
+        Label {
+            Text(entry?.title ?? "View")
+        } icon: {
+            Image(systemName: entry?.kind.symbolName ?? "rectangle")
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+        }
             .lineLimit(1)
             .font(.headline)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
