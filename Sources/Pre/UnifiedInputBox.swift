@@ -9,7 +9,7 @@ struct UnifiedInputBox: View {
     @Binding var text: String
     let title: String
     let fieldWidth: CGFloat
-    /// Changes when Go › Search, Create, Run (⌘K) asks for focus.
+    /// Changes when Go › Search, Create, Run (⌘K) or Go to Line (⌘L) asks for focus.
     var focusRequest: Int
     @StateObject private var field = InputFieldState()
 
@@ -47,7 +47,12 @@ struct UnifiedInputBox: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in
                 field.repositionResults?()
             }
-            .onChange(of: focusRequest) { field.focus() }
+            .onChange(of: focusRequest) {
+                let prefill = text
+                DispatchQueue.main.async {
+                    field.focus(prefill: prefill.isEmpty ? nil : prefill)
+                }
+            }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Unified input")
             .accessibilityValue(text.isEmpty ? title : text)
@@ -59,12 +64,22 @@ final class InputFieldState: ObservableObject {
     @Published var isFocused = false
     weak var textField: NSTextField?
     var repositionResults: (() -> Void)?
+    var refreshResults: (() -> Void)?
 
     /// The field sits in the toolbar's own hosting view, so `@FocusState` can't take focus
     /// from the sidebar list or a text view; making it first responder directly can.
-    func focus() {
+    func focus(prefill: String? = nil) {
         guard let textField, let window = textField.window else { return }
-        window.makeFirstResponder(textField)
+        if let prefill {
+            textField.stringValue = prefill
+        }
+        if window.firstResponder !== textField.currentEditor() {
+            window.makeFirstResponder(textField)
+        }
+        if let prefill, let editor = textField.currentEditor() {
+            editor.selectedRange = NSRange(location: (prefill as NSString).length, length: 0)
+        }
+        refreshResults?()
     }
 }
 
@@ -95,6 +110,10 @@ private struct InputTextField: NSViewRepresentable {
         state.repositionResults = { [weak coordinator = context.coordinator, weak field] in
             guard let coordinator, coordinator.results.isShown, let field else { return }
             coordinator.results.position(at: field, width: coordinator.parent.fieldWidth)
+        }
+        state.refreshResults = { [weak coordinator = context.coordinator] in
+            guard let coordinator, coordinator.parent.state.isFocused else { return }
+            coordinator.refresh()
         }
         field.isBordered = false
         field.drawsBackground = false
@@ -257,13 +276,17 @@ private struct InputTextField: NSViewRepresentable {
             }
         }
 
-        private func refresh(preserveSelection: Bool = false) {
+        func refresh(preserveSelection: Bool = false) {
             guard let field = parent.state.textField else { return }
             results.update(parent.model.matches(for: field.stringValue, menus: menus, files: files),
                            at: field, width: parent.fieldWidth, preserveSelection: preserveSelection)
         }
 
         func choose(_ match: UnifiedMatch, in field: FocusReportingTextField) {
+            if match.id.commandID == "goToLine.hint" {
+                match.run()
+                return
+            }
             results.close()
             parent.text = ""
             field.stringValue = ""

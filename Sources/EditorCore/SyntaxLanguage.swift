@@ -1,5 +1,26 @@
 import Foundation
 
+/// Comment delimiters used by Toggle Comment, derived from a `SyntaxLanguage`.
+public struct CommentTokens: Equatable, Sendable {
+    public struct Block: Equatable, Sendable {
+        public let open: String
+        public let close: String
+
+        public init(open: String, close: String) {
+            self.open = open
+            self.close = close
+        }
+    }
+
+    public let line: String?
+    public let block: Block?
+
+    public init(line: String? = nil, block: Block? = nil) {
+        self.line = line
+        self.block = block
+    }
+}
+
 /// A language: how to recognize its files and how to color them. Built from a
 /// `LanguageDefinition`; Markup, Markdown and Diff use built-in scanners and take only names
 /// and file matching from theirs.
@@ -30,6 +51,23 @@ public struct SyntaxLanguage: Sendable, Equatable {
     }
 
     public static func == (a: SyntaxLanguage, b: SyntaxLanguage) -> Bool { a.id == b.id && a.definition == b.definition }
+
+    /// Line and block comment tokens for this language, or nil if the language has no comments
+    /// (such as Diff).
+    public var commentTokens: CommentTokens? {
+        switch grammar {
+        case .markup, .markdown:
+            return CommentTokens(line: nil, block: CommentTokens.Block(open: "<!--", close: "-->"))
+        case .diff:
+            return nil
+        case .code:
+            let line = definition.lineComments?.first(where: { !$0.isEmpty })
+            let block = definition.blockComments?.first(where: { !$0.open.isEmpty && !$0.close.isEmpty })
+                .map { CommentTokens.Block(open: $0.open, close: $0.close) }
+            guard line != nil || block != nil else { return nil }
+            return CommentTokens(line: line, block: block)
+        }
+    }
 
     /// Tokens of `text` scanned from its start, in order.
     public func enumerate(_ text: String, in registry: SyntaxRegistry = .builtIn, token: (SyntaxKind, NSRange) -> Void) {

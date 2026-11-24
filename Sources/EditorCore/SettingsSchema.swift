@@ -248,6 +248,7 @@ public extension SettingKey where Value == Int {
 
 public extension SettingKey where Value == Bool {
     static let editorInsertSpaces = SettingKey<Bool>("editor.insertSpaces")
+    static let editorDetectIndentation = SettingKey<Bool>("editor.detectIndentation")
     static let editorWordWrap = SettingKey<Bool>("editor.wordWrap")
     static let editorLineNumbers = SettingKey<Bool>("editor.lineNumbers")
     static let workspaceKeepPreOutOfGit = SettingKey<Bool>("workspace.keepPreOutOfGit")
@@ -443,6 +444,16 @@ public struct SettingsRegistry: Equatable, Sendable {
             key: SettingKey.editorInsertSpaces.rawValue,
             title: "Insert Spaces",
             description: "Insert spaces instead of tab characters when indenting.",
+            section: .editor,
+            valueType: .bool,
+            defaultValue: .bool(true),
+            scope: .language,
+            agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
+            key: SettingKey.editorDetectIndentation.rawValue,
+            title: "Detect Indentation",
+            description: "Infer tab width and spaces vs. tabs from a file's contents when opening it.",
             section: .editor,
             valueType: .bool,
             defaultValue: .bool(true),

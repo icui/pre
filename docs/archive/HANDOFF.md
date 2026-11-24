@@ -2558,3 +2558,117 @@ The human confirmed the row still snaps. Reviewed `git log -S'private struct Pop
 **Verification** — `swift build` and `scripts/build-app.sh` passed. Opened `build/Pre.app --args -PreSidebarFixture midTask` and cropped the sidebar. Every icon was gray, while badges such as needs-you, the failed build and `M` kept their colors. Quit Pre and verified exit.
 
 **Next** — Continue step 7 with discard confirmation and check Cancel and Discard against a partially staged file.
+
+## Step 7 · Discard with confirmation · 2026-11-23
+
+**Request** — Continue step 7: discard changes with confirmation.
+
+**Changed** — New `Sources/EditorCore/GitDiscard.swift`: `restore(_:)` builds `git restore --worktree --` for tracked unstaged files (both paths for a worktree rename, skipping conflicts and untracked), `untracked(_:)` lists files to trash, `hunkArguments` reverses one hunk with `git apply -R -`, and `prompt(for:)`/`hunkPrompt(file:)` give the alert text. `Sources/Pre/GitWorkspace.swift` adds `discard(_:)`, `discardHunk(_:file:)` and a warning sheet with a destructive confirm button. Cancel is the Return default so Return never destroys work. UI: an `arrow.uturn.backward.circle` button and a Discard Changes… menu item on Unstaged/Untracked rows, Discard All… in those headers, and Discard Hunk… beside Stage Hunk in unstaged diffs, including the file card's Unstaged segment. Untracked files go through `FileManager.trashItem`; failures show in the Changes error row.
+
+**Verification** — `scripts/test.sh`: 193 tests passed, including three new ones in `GitIndexCommandTests` (an MM file keeps its staged half and the untracked file is left alone, a single hunk is discarded, prompt text). In `build/Pre.app` with `/tmp/pre-discard` (`mm.txt` MM, `new.txt` untracked), the row's discard button showed “Discard changes to “mm.txt”?” / “Unstaged edits will be lost. Staged changes are kept.”. Cancel left `MM` with both diffs. Discard left `M ` with the file at its staged content, and the view refreshed. Untracked new.txt showed “Move to Trash” and left the status (listing `~/.Trash` isn't permitted from the terminal). Discard Hunk… in the Unstaged segment restored the file to its staged content. Quit Pre and verified exit.
+
+**Needs human check** — That Return in the discard sheet cancels (set in code, not exercised). Whether the uturn icon beside the stage button reads clearly. That an open, unmodified editor on a discarded file reloads through disk sync.
+
+**Note** — Discard never touches the index; Staged rows have no discard. Conflicted files are excluded.
+
+**Next** — Commit from the Changes view; see Current state.
+
+## Step 7 · Commit from Changes · 2026-11-23
+
+**Request** — Proceed on step 7 (Next: commit from the Changes view).
+
+**Changed** — New `Sources/EditorCore/GitCommit.swift`: `arguments` (`commit --quiet --cleanup=whitespace -F -`), `message(_:)`, `blocker(message:status:)` (conflicts, nothing staged, blank message) and `isBlank(_:)`. In `Sources/Pre/GitWorkspace.swift`, `runGitAction` now returns success, `commit()` runs the commit and clears `commitMessage` only if it succeeded and the text didn't change in the meantime. `CommitBox` (a vertical text field up to 8 lines, a caption with the staged count or the blocker, and a Commit button with ⌘Return) sits under the branch line. `WorkspaceWindow.swift` holds `commitMessage`/`isCommitting` on the model, so the draft survives the view closing.
+
+**Verification** — `scripts/test.sh`: 196 tests passed, including three new ones in `GitIndexCommandTests` (only staged files are committed and the message `-n #12 Fix` plus a body is kept as typed; blockers for unstaged-only and conflicted status; first commit). In `build/Pre.app` with `/tmp/pre-commit` (`staged.txt` staged, `unstaged.txt` unstaged), I opened Changes, typed `-n Commit staged only` and pressed ⌘Return. `git show --name-only HEAD` listed only `staged.txt`, `unstaged.txt` stayed ` M`, the field cleared to its placeholder, the caption read “Stage changes to commit.”, the badge went 2 → 1, and the sidebar listed the new commit above `base`. Then, with a pre-commit hook that exits 1 and `unstaged.txt` staged, typing `Second` and pressing ⌘Return showed “hook says no” in the error row, kept `Second` in the field and made no commit. I quit Pre and checked that it exited.
+
+**Needs human check** — The commit box's look and placement above the groups. Multi-line entry (Return in the field, ⌥Return for a newline) wasn't exercised. ⌘Return when two Changes views are open (a pane and a popup) wasn't exercised.
+
+**Note** — Messages aren't comment-stripped, so `#` lines are kept. No amend, sign-off or AI-prefilled message yet (prefill belongs to step 17 and stays user-confirmed).
+
+**Next** — Branches; see Current state.
+
+## Step 7 · Create and switch branches · 2026-11-23
+
+**Request** — "yes" to starting branches after commit.
+
+**Changed** — New `Sources/EditorCore/GitBranch.swift`: `listArguments`/`names(_:)` (NUL-separated `for-each-ref`), `switchArguments(_:)` (`switch --no-guess -- <name>`) and `createArguments(_:)` (`switch --create`, nil for blank or dash-led names). In `Sources/Pre/GitWorkspace.swift`, `GitWorkspace.branches` is filled during `refreshGit`, `switchBranch(_:)` runs the switch, `newBranch()` shows an NSAlert sheet with a text field (Create/Cancel), and the Changes view's branch line is a borderless `Menu` with checked branch toggles, a divider and New Branch…. Ahead/behind text sits beside it in secondary color. New `scripts/ax-menu.swift` drives such menus.
+
+**Verification** — `scripts/test.sh`: 198 tests passed, with two new ones (create `feature/x`, list, a switch blocked by a local edit, switch back; dash-led names rejected). In `build/Pre.app` with `/tmp/pre-branch`, the menu listed `main ✓` and New Branch…. Creating `feature` made `git branch --show-current` print `feature` and the menu showed `feature ✓`. Choosing `main` switched back. With `a.txt` committed differently on `feature` and edited locally on `main`, choosing `feature` showed Git's "would be overwritten by checkout … Aborting" in the error row, stayed on `main` and kept ` M a.txt`. Naming a branch `bad name` showed "fatal: 'bad name' is not a valid branch name" and created nothing. I quit Pre and checked that it exited. (A Pre the human launched during the session was quit under standing permission, so the new build could be checked.)
+
+**Needs human check** — The look of the branch menu (icon plus chevron) above the commit box. Return in the New Branch sheet creating the branch (driven with Return here, so likely fine) and Esc cancelling. Switching with many branches (no search or scrolling yet).
+
+**Note** — Only local branches are listed; checking out a remote-only branch waits for fetch/pull/push. No delete or rename. Detached HEAD shows `(detached) <oid>` in the menu label and nothing checked.
+
+**Next** — Fetch, pull and push; see Current state.
+
+## Step 7 · Delete branch · 2026-11-23
+
+**Request** — Add deleting branches (it wasn't in PLAN step 7; now added there).
+
+**Changed** — `Sources/EditorCore/GitBranch.swift`: `deleteArguments(_:force:)` (`branch -d|-D -- name`) and `failedAsUnmerged(_:)`. `listArguments` now uses `%(refname:lstrip=2)`, because `refname:short` gave `heads/work` when a tag shared the branch name, which broke switching to or deleting it. `Sources/Pre/GitWorkspace.swift`: `deleteBranch(_:)` and a Delete Branch submenu in the branch menu. The discard confirmation sheet became the shared `confirmDestructive`, with Cancel as the Return default. The Delete Anyway prompt clears the refused-delete error first so nothing stale shows after Cancel.
+
+**Verification** — `scripts/test.sh`: 199 tests passed, including `listsAndDeletesBranchesRefusingUnmergedUntilForced` (a tag sharing a branch name, a merged delete, an unmerged refusal then `-D`, and the current branch refused for another reason). In `build/Pre.app` with `/tmp/pre-branches` (`main` current, `merged`, unmerged `work` plus a `work` tag), branch menu › Delete Branch › work: Cancel kept it. Delete showed “work” has commits that aren’t merged / Delete Anyway, and Cancel kept it with no error row. Repeating with Delete Anyway removed it. Deleting merged took one confirmation. `git branch` ended with only `main`. Quit Pre and verified exit.
+
+**Needs human check** — Whether a submenu is the right place for delete, versus a context menu on each branch.
+
+**Next** — Fetch, Pull and Push; see Current state.
+
+## Step 7 · Commit modes · 2026-11-23
+
+**Request** — Add commit modes to the commit box (amend, auto add, auto stage and so on), based on the most common usage patterns, in one intuitive design.
+
+**Design** — Modelled on VS Code's smart commit, GitHub Desktop's undo, and the amend checkbox in Xcode, Fork, Tower and Sublime Merge. One button whose title and caption say exactly what it will do, including what is left out. Scope: Automatic (default: staged if anything is staged, else every tracked change; never sweeps in new files), Staged Only, All Tracked Changes (`commit --all`, "auto stage"), All Including New Files (`add --all` first, "auto add"). Amend fills an empty field with the last message (unchecking removes an unedited prefill). With Automatic it only adds staged files, so with nothing staged it rewords. The caption warns “Already pushed, so you’ll need to force push.” when the branch isn't ahead of its upstream. The ⋯ menu has Sign Off (`--signoff`) and Skip Hooks (`--no-verify`); active options are listed in the caption. After a commit, the caption reads “Committed abc1234. Undo”. Undo runs `reset --soft` to the previous HEAD (`update-ref -d HEAD` after a first commit), keeps the changes staged, and returns the message to the field (not after an amend). Options are kept for the window's session. DESIGN.md §Main area has a short **Committing** paragraph.
+
+**Changed** — `Sources/EditorCore/GitCommit.swift`: `CommitScope`, `CommitOptions`, `CommitHead`, `CommitPlan`, `GitCommit.plan(message:status:options:head:)`, `undoArguments(previous:)` and `GitStatus.headIsPushed`. `Sources/Pre/GitWorkspace.swift`: `commit()` follows the plan, plus `setAmend(_:)`, `undoLastCommit()`, `MadeCommit`, `GitWorkspace.head` and the new `CommitBox` layout. `Sources/Pre/WorkspaceWindow.swift`: `commitOptions`, `lastCommit` and `amendPrefill`.
+
+**Verification** — `scripts/test.sh`: 202 tests passed, including `commitScopesTakeInWhatTheySay`, `amendsRewordsAndUndoes` and `undoesTheFirstCommitAndReadsPushState`, all against real repos. In `build/Pre.app` with `/tmp/pre-cmodes`, with `u.txt` modified and `n.txt` new and nothing staged, the box showed “Automatic: All”, “Commit All” and “1 changed file, new files left out”. ⌘Return committed only `u.txt`. The caption showed “Committed cc57f6b. Undo”, and clicking Undo returned the branch to `base` with `u.txt` staged and “edit u” back in the field. After committing again, checking Amend filled “edit u” and the button became Amend. Replacing the text and pressing ⌘Return reworded the commit in place (`a95a65b edit u, reworded`). With an MM `u.txt`, the box read “Automatic: Staged” and “1 staged file, other changes left out”. Choosing All Including New Files showed “2 files, including 1 new”, and committing took `n.txt` plus the worktree `u.txt` (3), leaving the tree clean. Quit Pre and verified exit.
+
+**Needs human check** — The look of the controls row (scope menu, Amend, ⋯, button) and the accent Undo link (changed after the last capture). Whether Automatic should be the default for you. Sign Off, Skip Hooks and the pushed-amend warning were tested only in `EditorCore`, not in the app.
+
+**Note** — Once, `osascript … quit` returned but Pre kept running with no sheet. A second quit worked, and the cause is unknown. If a scripted quit hangs, retry the quit rather than waiting forever. Commit & Push belongs with the push work.
+
+**Next** — Fetch, Pull and Push; see Current state. Add Commit & Push to the ⋯ menu once push exists.
+
+## Step 7 · Fetch, pull and push · 2026-11-23
+
+**Request** — "proceed step 7" (Next: explicit Fetch, Pull and Push, then Commit & Push).
+
+**Design** — Three borderless icon buttons at the right of the branch row: Fetch (`fetch --all --prune`), Pull (↓ with the behind count) and Push (↑ with the ahead count). Help text names the upstream, or says where a branch without one will be published. Only one remote command runs at a time, and a spinner with "Pushing…" shows while it does. Pull merges (`--no-rebase`) unless the user set `pull.rebase`/`pull.ff`, in which case Git decides. A push rejected because the remote is ahead opens a sheet with Pull, Force Push (`--force-with-lease`, destructive) and Cancel. While Git is mid-merge or mid-rebase, a row reads "Merging · Resolve conflicts, then commit." with Abort… (confirmed), plus Continue for a rebase. The commit field fills with `MERGE_MSG`, and the button becomes Commit Merge, which works even if the resolution staged nothing new. Committing during a rebase is blocked, and Undo is hidden during either. The ⋯ menu has "<Commit title> & Push".
+
+**Changed** — New `Sources/EditorCore/GitRemote.swift` (`GitRemote` arguments, `rejectedAsBehind`, `sshCommand`, `remotes`, and `GitOperation` probe, abort, continue and `mergeMessage`). `GitStatus` gains `upstream`, `ahead` and `behind`. `GitCommit.plan` takes `operation:`. `Sources/Pre/GitWorkspace.swift`: `GitWorkspace.remotes`, `operation`, `pushArguments` and `pushTarget`. Also `fetch()`, `pull()`, `push()`, `pushNow()` (the rejection sheet), `abortOperation()`, `continueOperation()` and `commit(thenPush:)`. `runGitAction` sets `GIT_EDITOR=true` and takes extra environment. Refresh reads `git remote` and the merge/rebase state. There is a new `RemoteButtons` view and an operation row. `WorkspaceWindow.swift`: `remoteAction` and `mergePrefill`. New `scripts/ax-press.swift`; `scripts/ax-menu.swift` takes an optional menu label. New `Tests/EditorCoreTests/GitRemoteTests.swift`.
+
+**Verification** — `scripts/test.sh`: 207 tests passed. The 5 new ones run against a bare remote and two clones: publish, then push and pull from the other clone; a rejected push followed by a conflicting pull that ends in a merge commit with nothing new staged, then a push; with `pull.rebase=true`, a conflicting rebase is aborted and a force push with lease goes through; an unreachable remote; argument choice. In `build/Pre.app` with `/tmp/pre-remote/{remote.git,a,b}`, driven with `scripts/ax-press.swift`:
+- Push sent `base` (the upstream had been configured before the remote branch existed).
+- After a commit and push from `b`, Fetch showed ↓ 1, and Pull fast-forwarded `f.txt` to "from b".
+- After a conflicting push from `b`, I typed "a edit" and chose ⋯ › Commit All & Push. It committed, the push was rejected, and the sheet showed Pull / Force Push / Cancel. Pull stopped on `UU f.txt`. The view showed "Merging · Resolve conflicts, then commit." with Abort… and the field filled with "Merge branch 'main' of /tmp/pre-remote/remote". Commit Merge was disabled until Mark Resolved, then made merge `f879e96`, and Push sent it.
+- After a shell amend, Push → Force Push put `d81d26c` on the remote.
+- A new branch `feature` with no upstream: Push gave `feature...origin/feature`.
+- With origin pointing at a missing path, Fetch and Push showed "fatal: '/tmp/pre-remote/gone.git' does not appear to be a git repository…", and the buttons stayed enabled.
+
+Quit Pre and verified exit.
+
+**Failed authentication and conflicts (PLAN note)** — Nothing ever prompts.
+- HTTPS to a missing GitHub repo failed within about 1 s with "fatal: could not read Username for 'https://github.com': terminal prompts disabled".
+- SSH authenticated with the agent key and showed GitHub's "ERROR: Repository not found."
+- An unknown host key under BatchMode fails at once with "Host key verification failed." (shell check with `UserKnownHostsFile=/dev/null`).
+- Conflicts surface in the Conflicts group with the merge or rebase row described above.
+
+**Needs human check** — See Current state (the look of the remote buttons and the Merging row, and real authenticated remotes). The Rebasing row and Continue were tested only in `EditorCore`, not in the app.
+
+**Note**
+- Before the fixes, the conflict error row showed only the fetch report, because Git prints CONFLICT to stdout; `pull --quiet` fixed it. Before the fixes, Undo was also offered mid-merge.
+- There is no Stop for a hung network command yet, and remote-only branches still can't be checked out from the branch menu.
+- A `scripts/test.sh --filter "A|B"` run once sat idle for 10 minutes with no git child running; the full run and a single-suite filter both finished in about 1 s. If a filtered run stalls, kill it and run the suites one at a time.
+- PLAN.md still lists steps 5–7 under Remaining; they are all done.
+
+**Next** — Step 8; see Current state.
+
+## Plan · Core editor before agents · 2026-11-23
+
+**Request** — Finish core editor functions before agents so the agent design sees a complete editor: settings, commands, terminal, build tasks and worktrees. Then: "proceed with the recommendation", and add AFM integration before the remote agents and in find in files.
+
+**Changed** — `PLAN.md`: steps 5–7 moved to `docs/archive/PLAN-completed-steps.md`. The remaining steps were renumbered 8–23 (see Current state › Plan order). Old step 8 is split into the spike (8) and the chat UI (17). Old step 17 is split into deterministic ⌘K and Just type (10) and AFM3 (16). Project-wide search left the non-goals (replace stays out). The Foundation now lists three model uses. `DESIGN.md`: model uses include find-in-files search proposals (a new row in the Intelligence table), worktrees open in their own window, and the terminal embeds SwiftTerm. Step references were updated in `PreFolder.swift`, `WorkspaceWindow.swift`, `UnifiedInputBox.swift` (comments only) and the interface-intelligence skill.
+
+**Verification** — Documentation only; no build or tests run.
+
+**Note** — Decisions from this conversation: SwiftTerm becomes the first bundled dependency (confirm it builds with the Command Line Tools at the start of step 13). Each worktree opens in its own window. Settings are layered JSON files (defaults, then global, then `.pre/settings.json`), and the Settings scene edits the global file. Find-in-files AFM3 only proposes a search for the user to edit and run, and may reorder result files. It never waits on the model or invents results.

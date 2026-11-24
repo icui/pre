@@ -19,6 +19,7 @@ struct PreApp: App {
             FolderCommands(registry: .shared)
             CloseAndSaveCommands()
             UndoCommands()
+            EditorCommands()
             SidebarCommands()
             SidebarPinCommands()
             FindCommands()

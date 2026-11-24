@@ -221,6 +221,9 @@ final class WorkspaceWindowModel: ObservableObject {
     private var isRestoringArea = false
     /// One buffer per open file, kept so edits survive switching entries.
     private var buffers: [URL: FileBuffer] = [:]
+    /// Per-window Back/Forward cursor history across files (`⌃⌘←` / `⌃⌘→`).
+    @Published private(set) var navigationHistory = NavigationHistory()
+    private var isNavigatingHistory = false
     /// File entries with unsaved edits: their sidebar rows show the unsaved badge.
     @Published private(set) var unsavedEntries: Set<SmartEntry.ID> = []
     /// The window, for sheets, first-responder lookup and the close button's edited dot.
@@ -369,6 +372,9 @@ final class WorkspaceWindowModel: ObservableObject {
         applySettings(to: buffer)
         buffer.dirtyChanged = { [weak self] in self?.bufferDirtyChanged($0) }
         buffer.escape = { [weak self] in self?.escape() }
+        buffer.selectionChanged = { [weak self] buf, line, column in
+            self?.recordNavigation(url: buf.url, line: line, column: column)
+        }
         buffers[url] = buffer
         return buffer
     }
@@ -528,6 +534,97 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func syncSelection() {
         if selection != area.focusedEntry { selection = area.focusedEntry }
+        recordActiveFileNavigation()
+    }
+
+    /// The editable file buffer for editor commands (Go to Line, Toggle Comment, Indent, Outdent,
+    /// Toggle Word Wrap): focused text view first, else the active entry when showing a readable file.
+    var activeEditorBuffer: FileBuffer? {
+        if let responder = window?.firstResponder as? NSTextView,
+           let buffer = openBuffers.first(where: { $0.textView === responder }),
+           buffer.failure == nil {
+            return buffer
+        }
+        guard let entry = area.activeEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url,
+              (fileModes[entry.id] ?? .file) == .file else { return nil }
+        guard let buffer = buffers[FileNode.canonical(url)], buffer.failure == nil else { return nil }
+        return buffer
+    }
+
+    /// Go › Go to Line… (`⌘L`): opens the unified input box pre-filled with `:`.
+    func beginGoToLine() {
+        guard activeEditorBuffer != nil else { NSSound.beep(); return }
+        inputText = ":"
+        inputFocusRequest += 1
+    }
+
+    /// Jumps to a 1-based line (and optional column) in the target or active buffer, recording
+    /// departure and arrival locations for Back/Forward navigation.
+    func goToLine(_ target: GoToLineTarget, in buffer: FileBuffer? = nil) {
+        guard let targetBuffer = buffer ?? activeEditorBuffer else { NSSound.beep(); return }
+        let departure = targetBuffer.currentLineAndColumn
+        recordNavigation(url: targetBuffer.url, line: departure.line, column: departure.column)
+        isNavigatingHistory = true
+        targetBuffer.goToLine(target.line, column: target.column)
+        isNavigatingHistory = false
+        let arrival = targetBuffer.currentLineAndColumn
+        recordNavigation(url: targetBuffer.url, line: arrival.line, column: arrival.column, forceNew: true)
+    }
+
+    func recordNavigation(url: URL, line: Int, column: Int, forceNew: Bool = false) {
+        guard !isNavigatingHistory, !isRestoringArea else { return }
+        navigationHistory.record(NavigationLocation(url: FileNode.canonical(url), line: line, column: column),
+                                 forceNew: forceNew)
+    }
+
+    private func recordActiveFileNavigation() {
+        guard !isNavigatingHistory, !isRestoringArea,
+              let entry = area.activeEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url,
+              (fileModes[entry.id] ?? .file) == .file else { return }
+        let canonical = FileNode.canonical(url)
+        let pos = buffers[canonical]?.currentLineAndColumn ?? (line: 1, column: 1)
+        navigationHistory.record(NavigationLocation(url: canonical, line: pos.line, column: pos.column))
+    }
+
+    var canGoToPreviousCursorPosition: Bool {
+        navigationHistory.canGoBack
+    }
+
+    var canGoToNextCursorPosition: Bool {
+        navigationHistory.canGoForward
+    }
+
+    func goToPreviousCursorPosition() {
+        if let target = navigationHistory.goBack(isValid: isNavigableLocation) {
+            jump(to: target)
+        }
+    }
+
+    func goToNextCursorPosition() {
+        if let target = navigationHistory.goForward(isValid: isNavigableLocation) {
+            jump(to: target)
+        }
+    }
+
+    private func isNavigableLocation(_ location: NavigationLocation) -> Bool {
+        buffers[location.url] != nil || FileManager.default.fileExists(atPath: location.url.path)
+    }
+
+    private func jump(to location: NavigationLocation) {
+        let canonical = FileNode.canonical(location.url)
+        let entry = SmartEntry.file(canonical, relativeTo: containingFolder(of: canonical))
+        isNavigatingHistory = true
+        fileModes[entry.id] = nil
+        sidebarClose.unhide(entry.id)
+        recentFiles.record(entry)
+        open(entry)
+        let targetBuffer = buffer(for: canonical)
+        targetBuffer.goToLine(location.line, column: location.column)
+        DispatchQueue.main.async { [weak self, weak targetBuffer] in
+            guard let self, let targetBuffer else { return }
+            targetBuffer.goToLine(location.line, column: location.column)
+            self.isNavigatingHistory = false
+        }
     }
 
     var mainFolder: URL? { folders.main }
@@ -759,6 +856,7 @@ final class WorkspaceWindowModel: ObservableObject {
             buffers[moved] = buffer
             buffer.moved(to: moved)
             applySettings(to: buffer)
+            navigationHistory.rename(from: url, to: moved)
         }
     }
 

@@ -79,23 +79,69 @@ struct SidebarPinCommands: Commands {
     }
 }
 
-/// The Go menu lists the focused window's persistent entries, hidden or not, so the menu bar
-/// is a stable map of the app (DESIGN.md §2). Finder's Go menu mirrors its sidebar the same
-/// way; ⌘1… follow Xcode's navigator shortcuts.
+/// Edit › Toggle Comment, Indent, Outdent; View › Toggle Word Wrap.
+struct EditorCommands: Commands {
+    @FocusedObject private var window: WorkspaceWindowModel?
+
+    var body: some Commands {
+        CommandGroup(after: .textEditing) {
+            Divider()
+            Button(EditorCommand.toggleComment.descriptor.title) {
+                window?.activeEditorBuffer?.toggleComment()
+            }
+            .commandShortcut(.toggleComment, window?.commands ?? CommandRegistry())
+            .disabled(window?.activeEditorBuffer?.canToggleComment != true)
+
+            Button(EditorCommand.indent.descriptor.title) {
+                window?.activeEditorBuffer?.indent()
+            }
+            .commandShortcut(.indent, window?.commands ?? CommandRegistry())
+            .disabled(window?.activeEditorBuffer == nil)
+
+            Button(EditorCommand.outdent.descriptor.title) {
+                window?.activeEditorBuffer?.outdent()
+            }
+            .commandShortcut(.outdent, window?.commands ?? CommandRegistry())
+            .disabled(window?.activeEditorBuffer == nil)
+        }
+
+        CommandGroup(after: .sidebar) {
+            Divider()
+            Button(EditorCommand.toggleWordWrap.descriptor.title) {
+                window?.activeEditorBuffer?.toggleWordWrap()
+            }
+            .commandShortcut(.toggleWordWrap, window?.commands ?? CommandRegistry())
+            .disabled(window?.activeEditorBuffer == nil)
+        }
+    }
+}
+
+/// The Go menu lists Previous/Next Cursor Position (⌃⌘← ⌃⌘→), Go to Line (⌘L), Home,
+/// the unified input box, and the focused window's persistent entries (hidden or not) so
+/// the menu bar is a stable map of the app (DESIGN.md §2).
 struct GoCommands: Commands {
     @FocusedObject private var window: WorkspaceWindowModel?
 
     var body: some Commands {
         CommandMenu("Go") {
-            ForEach([false, true], id: \.self) { forward in
-                let view = window?.layout.focusedView
-                let next = view.flatMap { window?.destinations(in: $0, forward: forward).first?.offset }
-                Button(forward ? "Forward" : "Back") {
-                    if let view, let next { window?.navigate(in: view, offset: next) }
-                }
-                .commandShortcut(forward ? .forward : .back, window?.commands ?? CommandRegistry())
-                .disabled(next == nil)
+            Button(EditorCommand.previousCursorPosition.descriptor.title) {
+                window?.goToPreviousCursorPosition()
             }
+            .commandShortcut(.previousCursorPosition, window?.commands ?? CommandRegistry())
+            .disabled(window?.canGoToPreviousCursorPosition != true)
+
+            Button(EditorCommand.nextCursorPosition.descriptor.title) {
+                window?.goToNextCursorPosition()
+            }
+            .commandShortcut(.nextCursorPosition, window?.commands ?? CommandRegistry())
+            .disabled(window?.canGoToNextCursorPosition != true)
+
+            Button(EditorCommand.goToLine.descriptor.title) {
+                window?.beginGoToLine()
+            }
+            .commandShortcut(.goToLine, window?.commands ?? CommandRegistry())
+            .disabled(window?.activeEditorBuffer == nil)
+
             Divider()
             // Finder's Home shortcut. Home is pinned only while the window has no folder.
             Button {

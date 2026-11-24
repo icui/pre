@@ -380,6 +380,7 @@ public struct EditorSettings: Equatable, Sendable {
     public let fontSize: Double
     public let tabSize: Int
     public let insertSpaces: Bool
+    public let detectIndentation: Bool
     public let wordWrap: Bool
     public let lineNumbers: Bool
 
@@ -389,6 +390,7 @@ public struct EditorSettings: Equatable, Sendable {
         fontSize: Double = 13,
         tabSize: Int = 4,
         insertSpaces: Bool = true,
+        detectIndentation: Bool = true,
         wordWrap: Bool = false,
         lineNumbers: Bool = true
     ) {
@@ -397,6 +399,7 @@ public struct EditorSettings: Equatable, Sendable {
         self.fontSize = fontSize
         self.tabSize = tabSize
         self.insertSpaces = insertSpaces
+        self.detectIndentation = detectIndentation
         self.wordWrap = wordWrap
         self.lineNumbers = lineNumbers
     }
@@ -501,6 +504,7 @@ public struct ResolvedSettings: Equatable, Sendable {
             fontSize: double(for: .editorFontSize, language: language),
             tabSize: int(for: .editorTabSize, language: language),
             insertSpaces: bool(for: .editorInsertSpaces, language: language),
+            detectIndentation: bool(for: .editorDetectIndentation, language: language),
             wordWrap: bool(for: .editorWordWrap, language: language),
             lineNumbers: bool(for: .editorLineNumbers, language: language)
         )

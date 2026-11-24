@@ -10,8 +10,17 @@ extension View {
         if parts.contains("ctrl") { modifiers.insert(.control) }
         if parts.contains("shift") { modifiers.insert(.shift) }
         if parts.contains("opt") { modifiers.insert(.option) }
-        return keyboardShortcut(parts.last.map {
-            KeyboardShortcut($0 == "return" ? .return : KeyEquivalent(Character(String($0))), modifiers: modifiers)
+        return keyboardShortcut(parts.last.map { key in
+            let equivalent: KeyEquivalent
+            switch key {
+            case "return": equivalent = .return
+            case "left": equivalent = .leftArrow
+            case "right": equivalent = .rightArrow
+            case "up": equivalent = .upArrow
+            case "down": equivalent = .downArrow
+            default: equivalent = KeyEquivalent(Character(String(key)))
+            }
+            return KeyboardShortcut(equivalent, modifiers: modifiers)
         })
     }
 }

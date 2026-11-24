@@ -36,6 +36,16 @@ final class EditorContainer: NSView {
         let width = showsGutter ? gutter.width : 0
         gutter.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
         scrollView.frame = NSRect(x: width, y: 0, width: max(bounds.width - width, 0), height: bounds.height)
+        // Keep wrapped text views synced to the clip view's width after gutter/pane resizes.
+        if let textView = scrollView.documentView as? NSTextView, !textView.isHorizontallyResizable {
+            let contentWidth = max(scrollView.contentSize.width, 1)
+            if abs(textView.frame.width - contentWidth) > 0.5 {
+                var frame = textView.frame
+                frame.size.width = contentWidth
+                textView.frame = frame
+            }
+        }
+        gutter.needsDisplay = true
     }
 }
 
@@ -56,15 +66,19 @@ final class LineNumberGutter: NSView {
         clipsToBounds = true
         updateThickness()
         scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.contentView.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(clipScrolled),
                                                name: NSView.boundsDidChangeNotification,
+                                               object: scrollView.contentView)
+        NotificationCenter.default.addObserver(self, selector: #selector(clipScrolled),
+                                               name: NSView.frameDidChangeNotification,
                                                object: scrollView.contentView)
     }
 
     @objc private func clipScrolled() { needsDisplay = true }
 
     @available(*, unavailable)
-    required init(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }

@@ -2,25 +2,24 @@
 
 ## Current state
 
-Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2 follow-ups, plus the full old Current state).
+Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 7 and the core-editor reorder).
 
-- **Last verified step** — Step 10. ⌘K and Just type open deterministic command, entry, file and creation results. Commands have stable IDs, concrete target arguments, availability checks and global shortcut overrides. The palette also follows enabled native menu items. AFM implementation stays in step 16. The ⌘K field and menu-style results panel share a 480-point width and centerline. The panel uses compact two-line rows, system menu material and accent selection. Signed app exercised with scratch main/reference folders; 257 EditorCore tests passed.
-- **Next** — Begin PLAN.md step 11 with Go to Line. From an active editor, run it by shortcut and unified input, enter a line, and check the cursor and focus in the correct buffer. Continue with the other editor essentials in the plan.
-- **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
+- **Last verified step** — Step 11 (Editor essentials). Added Go to Line (`⌘L` and `:` in unified input), Toggle Comment (`⌘/` from language comment tokens, line & block), Indent (`⌘]`) / Outdent (`⌘[`) with atomic single-step undo, Tab/Shift-Tab multi-line indent/outdent, auto-indent on Return (preserving indent, indenting after `{`/`(`/ `[`/`:`, splitting empty pairs), indentation detection (`editor.detectIndentation`, falling back to Step 9 settings), soft-wrap toggle (`⌃⌘W`, `View › Toggle Word Wrap`) with non-contiguous TextKit 1 layout, matching-bracket highlight (`()`, `[]`, `{}`), and cross-file Previous/Next Cursor Position (`⌃⌘←` / `⌃⌘→`) with deferred focus/scroll on mount. 275 EditorCore tests in 28 suites passed; signed `build/Pre.app` verified across all commands, 2-space JS & tab Go files, Back/Forward focus, matching-bracket highlight, and a 50k-line file with line numbers + wrap on.
+- **Next** — Begin PLAN.md step 11b (Layout persistence and file operations): verify/complete saving split proportions and open views in `.pre/main-area.json` with clean fallback when files are missing, and add New File, New Folder, Rename, Duplicate, Move to Trash, and Reveal in Finder from the explorer, context menus, and `CommandRegistry` (with Finder-style undo where offered, keeping open buffers and smart entries attached to renamed files). Verify in signed `build/Pre.app` by relaunching with saved splits, renaming an open unsaved file and continuing to edit, and moving a file to Trash and undoing it.
+- **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, layout/file ops, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
 - **Agent CLI policy** — **Never send automated prompts through the user's subscription-backed `claude`/`codex` CLIs** during development or tests (burns quota and may violate provider terms). Use offline `--help`/`--version`/schema inspection and fixture scripts/streams; leave live runs with real accounts to the human.
 - **Verification budget** — Numbers before pictures, cropped captures, and hand a visual problem to the human after three build-and-look rounds (native-editor skill). Quit Pre at the end of every agent task.
-- **Decisions to keep** — Sidebar icons gray; color means state only. Every spring has bounce 0; card content never scales above 1; UI zoom-ins use Core Animation (`CoreAnimationCardOpener`). Left swipe on a persistent entry latches Hide (Remove for a reference). Input box in the main area's title bar (⌘K, Esc returns focus through `WorkspaceWindowModel.escape()`). One window per main folder, references in `.pre/references.json`. Bundle ID `dev.ccui.pre`, identity "Pre Local Signing", target macOS 26 (gate 27 APIs with `#available`).
+- **Decisions to keep** — Sidebar icons gray; color means state only. Every spring has bounce 0; card content never scales above 1; UI zoom-ins use Core Animation (`CoreAnimationCardOpener`). Left swipe on a persistent entry latches Hide (Remove for a reference). Input box in the main area's title bar (`⌘K`, `:` for Go to Line, Esc returns focus through `WorkspaceWindowModel.escape()`). One window per main folder, references in `.pre/references.json`. Editor uses TextKit 1 (`NSLayoutManager.allowsNonContiguousLayout = true`) with side-by-side `LineNumberGutter`. Bundle ID `dev.ccui.pre`, identity "Pre Local Signing", target macOS 26 (gate 27 APIs with `#available`).
 - **Toolchain** — macOS 27.2.1, Command Line Tools, Swift 6.4.2, SDK 27.2. `@State`, `@Entry` and `#Preview` don't compile here (native-editor skill).
 - **Open questions** — See DESIGN.md Open questions.
 
 **Needs human check (carried forward)**
+- Step 11: matching-bracket highlight contrast in light and dark mode; Return/Tab/Shift-Tab feel with hardware keyboard and IME marked text; `⌃⌘←`/`⌃⌘→` vs. view-history buttons; line-number gutter with word wrap in popups mid-zoom and light mode.
 - Step 10: hardware dead keys and marked-text composition when starting from Home or a selectable read-only patch; keyboard navigation with VoiceOver.
-- Line-number gutter with word wrap, in popups mid-zoom, light mode, large files.
 - Popup opening shows no extra flying row title (explorer list and sidebar sources).
 - Physical trackpad: swipe spring-back and sidebar toggle settle without bounce; swipe after a drop; Hide latch feels like Save/Discard; normal-speed opening/minimize feel; hovering, clicking, and starting a right-swipe on the full-height trailing Git status badge hit area vs. the row body; button-only hover pin/unpin icon swap, leading-icon pill click feel, and persistent-entry drag-to-sort feel (reordering inside sidebar vs. dragging out to main area).
 - Proxy icon doesn't flash when collapsing the sidebar; window dragging by the title bar.
 - Disk sync against real agent or Git workflows; disk banner in light mode and narrow popups.
-- Marked text with an input method in a highlighted editor.
 - Light mode: Git colors, highlight colors (teal, orange) on real projects, selected-row file badge, clickable Git badge hover pill, leading hover pin/unpin icon & pill, persistent drag-sort insertion indicator, in-window two-column Settings popup & docked view (Global/Workspace scope switcher, search filter, Overridden/Global-only pills, narrow-split collapse).
 - Changes: Fetch/Pull/Push icons and the Merging row; a real authenticated remote (HTTPS keychain, SSH key with passphrase).
 - Finder double-click launch shows no unexpected filesystem prompts.
@@ -29,6 +28,54 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 11 · Editor essentials · 2026-11-23
+
+**Request** — Proceed with PLAN.md step 11 (editor essentials: go to line, toggle comment, indent/outdent, auto-indent, indentation detection, line-number gutter, soft-wrap toggle, matching-bracket highlight, and Back/Forward across files).
+
+**Shortcuts chosen (all registered in `CommandRegistry`, user-overridable)**
+- Go to Line: `⌘L` (`cmd+l`, also `:line[:col]` in `⌘K` unified input; `Go › Go to Line…`)
+- Toggle Comment: `⌘/` (`cmd+/`, `Edit › Toggle Comment`)
+- Indent / Outdent: `⌘]` / `⌘[` (`cmd+]` / `cmd+[`, `Edit › Indent` / `Edit › Outdent`; also `Tab` / `⇧Tab` on multi-line selections)
+- Toggle Word Wrap: `⌃⌘W` (`cmd+ctrl+w`, `View › Toggle Word Wrap`, per-buffer override cleared when `editor.wordWrap` setting changes)
+- Previous / Next Cursor Position: `⌃⌘←` / `⌃⌘→` (`cmd+ctrl+left` / `cmd+ctrl+right`, `Go › Previous Cursor Position` / `Go › Next Cursor Position`; distinct from the pane header's Back/Forward view-history arrows)
+
+**Gutter & TextKit 1 approach**
+- TextKit 1 (`NSLayoutManager` with `allowsNonContiguousLayout = true`) paired with `EditorContainer` + side-by-side `LineNumberGutter` (`Sources/Pre/LineNumberGutter.swift`) backed by incremental UTF-16 `LineIndex`.
+- `applyWordWrap` lays out only `textView.visibleRect` (`ensureLayout(forBoundingRect:in:)`) instead of full-container layout, and `EditorContainer` syncs wrapped text view width on layout and `NSView.frameDidChangeNotification` of `scrollView.contentView`.
+- Matching-bracket highlights apply display-only `.backgroundColor` temporary attributes (`controlAccentColor` at 24% alpha) outside `textStorage(_:didProcessEditing:...)` (updated in `textViewDidChangeSelection` and `textDidChange`) so undo, selection, and marked text stay untouched.
+
+**Changed**
+- `Sources/EditorCore/LineIndex.swift`: added `lineAndColumn(at:)`, `contentRange(forLine:in:)`, and `offset(line:column:in:)`.
+- `Sources/EditorCore/SyntaxLanguage.swift`: added `CommentTokens` (`line`, `block`) and `SyntaxLanguage.commentTokens` (reads language definition tokens for `.code`, returns `<!-- -->` for `.markup`/`.markdown`, `nil` for `.diff`).
+- `Sources/EditorCore/EditorEditing.swift` (new): `GoToLineTarget.parse`, `IndentationStyle` + `IndentationStyle.detect(in:fallback:maxLines:)`, `TextEdit`, `EditorEditing.toggleComment` (line & block), `indent`, `outdent`, `autoIndentNewline`, `BracketMatch`, and `BracketMatcher.match`.
+- `Sources/EditorCore/NavigationHistory.swift` (new): `NavigationLocation` and `NavigationHistory` (coalesces same-file cursor moves within 10 lines unless `forceNew`, records file switches and distant jumps, skips deleted/unreadable locations, tracks renames).
+- `Sources/EditorCore/CommandRegistry.swift` & `Sources/Pre/CommandRouting.swift`: added `goToLine`, `toggleComment`, `indent`, `outdent`, `toggleWordWrap`; renamed cursor navigation to `previousCursorPosition`/`nextCursorPosition` (`Previous Cursor Position` / `Next Cursor Position`, `cmd+ctrl+left`/`cmd+ctrl+right`); added named arrow keys (`left`, `right`, `up`, `down`).
+- `Sources/EditorCore/SettingsSchema.swift` & `Sources/EditorCore/SettingsStore.swift`: added language-scoped `editor.detectIndentation` (`Bool`, default `true`) and wired into `EditorSettings`.
+- `Sources/Pre/LineNumberGutter.swift`: synced wrapped text view width on container resize and clip-view frame change.
+- `Sources/Pre/FileBuffer.swift`: added indentation detection (`detectedIndentation`, `indentation`), per-buffer `wordWrapOverride` + `toggleWordWrap()`, non-contiguous layout + visible-rect wrap layout, `goToLine(_:column:)` with deferred `pendingJump` completed on `EditorTextView.viewDidMoveToWindow()` so cross-file menu jumps reliably scroll and focus, `toggleComment()`, `indent()`, `outdent()`, atomic `applyEdit(_:actionName:)`, matching-bracket temporary attribute highlights, `selectionChanged` / `becomeFirstResponder()` navigation reporting, and `EditorTextView` `insertTab` / `insertBacktab` / `insertNewline`.
+- `Sources/Pre/WorkspaceWindow.swift`, `WorkspaceCommands.swift`, `PreApp.swift`: wired `navigationHistory`, `activeEditorBuffer`, `beginGoToLine()`, `goToLine(_:in:)`, `goToPreviousCursorPosition()`, `goToNextCursorPosition()`, `jump(to:)`, `GoCommands` (`Previous Cursor Position`, `Next Cursor Position`, `Go to Line…`), and `EditorCommands` (`Edit › Toggle Comment`, `Indent`, `Outdent`; `View › Toggle Word Wrap`).
+- `Sources/Pre/UnifiedMatches.swift` & `UnifiedInputBox.swift`: added `:` prefix Go to Line matching (`:line` / `:line:col`) and caret-at-end prefill focus (`focus(prefill:)`).
+- `Tests/EditorCoreTests/EditorEditingTests.swift` (new): 14 tests covering Go to Line parsing/offsets, line & block comment toggling across languages, indentation detection (spaces/tabs/mixed/empty fallback), single/multi-line indent & outdent with atomic `UndoManager` undo, auto-indent on Return (including `{|}` split), nested bracket matching, `NavigationHistory`, `editor.detectIndentation`, and Step 11 `CommandRegistry` shortcuts.
+
+**Verification & performance**
+- `scripts/test.sh --no-parallel`: **275 tests in 28 suites passed** (8.279 s).
+- `scripts/build-app.sh`: built and signed `build/Pre.app` cleanly.
+- Verified live in signed `build/Pre.app` against a scratch workspace (`sample.swift`, `two_space.js`, `tabs.go`, `styles.css`, `large.swift` 50,000 lines / 2.14 MB):
+  - Go to Line via `⌘L`, `Go › Go to Line…`, and `⌘K` `:line[:col]`: jumped to exact lines/columns with `focused=true`.
+  - Toggle Comment via `⌘/` and `Edit › Toggle Comment`: toggled `// ` preserving indentation in Swift and `/* … */` in CSS.
+  - Indent/Outdent via `⌘]`/`⌘[` and `Edit › Indent`/`Outdent`: indented single and multi-line selections and reverted atomically with one `⌘Z`.
+  - Indentation detection & auto-indent on Return: `two_space.js` detected 2 spaces (Return after `{` inserted 4 spaces; `⌘]` added 2 spaces); `tabs.go` detected tabs (Return after `{` inserted `		`; `⌘]` added `	`).
+  - Previous/Next Cursor Position across files (`⌃⌘←`/`⌃⌘→` and `Go › Previous Cursor Position`/`Go › Next Cursor Position`): navigated `tabs.go` → `two_space.js` → `sample.swift` (exact line 40) → `two_space.js` → `tabs.go` with `focused=true` at every step.
+  - Matching-bracket highlight: cropped capture of `sample.swift` at line `3:13` confirmed accent-tinted background on both `(` and matching `)` alongside syntax colors.
+  - **50,000-line Swift file (`large.swift`, 2,145,813 chars) with line numbers + soft wrap on**: open ~49 ms (above script delays), toggle word wrap ON (`⌃⌘W`, width `1292 → 712 → 1292`) ~13 ms, Go to Line 25,000 ~39 ms, typing 20 characters at line 25,000 took **16 ms total (~0.8 ms/keystroke)**.
+- Quit Pre and verified clean exit (`pgrep -x Pre` empty); removed scratch files.
+
+**Needs human check** — See Current state (matching-bracket highlight contrast in light/dark mode; physical keyboard & IME feel on Return/Tab/Shift-Tab; Back/Forward shortcut ergonomics vs. pane history buttons).
+
+**Note** — Uncommitted per standing rule ("commit only when the human asks"). Built-in special grammars (`.markup`, `.markdown`, `.diff`) expose `commentTokens` via `SyntaxLanguage.commentTokens` rather than adding rules to their `LanguageDefinition` JSON, keeping `SyntaxLanguageTests.everyBuiltInSurvivesJSONRoundTrip` intact.
+
+**Next** — Begin PLAN.md step 11b (Layout persistence and file operations); see Current state.
 
 ## Editor line numbers · 2026-11-23
 
@@ -314,117 +361,3 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Note** — `codex exec` represents `file_change.changes[].kind` as a string (`"add"|"update"|"delete"`), whereas `codex app-server` represents it as an object `{"type":"...","move_path":...}` with an inline `diff`; both are normalized to `AgentFileEdit`. Keep automated tests strictly on fixtures/mock executables going forward.
 
 **Next** — Step 9 (Settings); see Current state.
-
-## Plan · Core editor before agents · 2026-11-23
-
-**Request** — Finish core editor functions before agents so the agent design sees a complete editor: settings, commands, terminal, build tasks and worktrees. Then: "proceed with the recommendation", and add AFM integration before the remote agents and in find in files.
-
-**Changed** — `PLAN.md`: steps 5–7 moved to `docs/archive/PLAN-completed-steps.md`. The remaining steps were renumbered 8–23 (see Current state › Plan order). Old step 8 is split into the spike (8) and the chat UI (17). Old step 17 is split into deterministic ⌘K and Just type (10) and AFM3 (16). Project-wide search left the non-goals (replace stays out). The Foundation now lists three model uses. `DESIGN.md`: model uses include find-in-files search proposals (a new row in the Intelligence table), worktrees open in their own window, and the terminal embeds SwiftTerm. Step references were updated in `PreFolder.swift`, `WorkspaceWindow.swift`, `UnifiedInputBox.swift` (comments only) and the interface-intelligence skill.
-
-**Verification** — Documentation only; no build or tests run.
-
-**Note** — Decisions from this conversation: SwiftTerm becomes the first bundled dependency (confirm it builds with the Command Line Tools at the start of step 13). Each worktree opens in its own window. Settings are layered JSON files (defaults, then global, then `.pre/settings.json`), and the Settings scene edits the global file. Find-in-files AFM3 only proposes a search for the user to edit and run, and may reorder result files. It never waits on the model or invents results.
-
-## Step 7 · Fetch, pull and push · 2026-11-23
-
-**Request** — "proceed step 7" (Next: explicit Fetch, Pull and Push, then Commit & Push).
-
-**Design** — Three borderless icon buttons at the right of the branch row: Fetch (`fetch --all --prune`), Pull (↓ with the behind count) and Push (↑ with the ahead count). Help text names the upstream, or says where a branch without one will be published. Only one remote command runs at a time, and a spinner with "Pushing…" shows while it does. Pull merges (`--no-rebase`) unless the user set `pull.rebase`/`pull.ff`, in which case Git decides. A push rejected because the remote is ahead opens a sheet with Pull, Force Push (`--force-with-lease`, destructive) and Cancel. While Git is mid-merge or mid-rebase, a row reads "Merging · Resolve conflicts, then commit." with Abort… (confirmed), plus Continue for a rebase. The commit field fills with `MERGE_MSG`, and the button becomes Commit Merge, which works even if the resolution staged nothing new. Committing during a rebase is blocked, and Undo is hidden during either. The ⋯ menu has "<Commit title> & Push".
-
-**Changed** — New `Sources/EditorCore/GitRemote.swift` (`GitRemote` arguments, `rejectedAsBehind`, `sshCommand`, `remotes`, and `GitOperation` probe, abort, continue and `mergeMessage`). `GitStatus` gains `upstream`, `ahead` and `behind`. `GitCommit.plan` takes `operation:`. `Sources/Pre/GitWorkspace.swift`: `GitWorkspace.remotes`, `operation`, `pushArguments` and `pushTarget`. Also `fetch()`, `pull()`, `push()`, `pushNow()` (the rejection sheet), `abortOperation()`, `continueOperation()` and `commit(thenPush:)`. `runGitAction` sets `GIT_EDITOR=true` and takes extra environment. Refresh reads `git remote` and the merge/rebase state. There is a new `RemoteButtons` view and an operation row. `WorkspaceWindow.swift`: `remoteAction` and `mergePrefill`. New `scripts/ax-press.swift`; `scripts/ax-menu.swift` takes an optional menu label. New `Tests/EditorCoreTests/GitRemoteTests.swift`.
-
-**Verification** — `scripts/test.sh`: 207 tests passed. The 5 new ones run against a bare remote and two clones: publish, then push and pull from the other clone; a rejected push followed by a conflicting pull that ends in a merge commit with nothing new staged, then a push; with `pull.rebase=true`, a conflicting rebase is aborted and a force push with lease goes through; an unreachable remote; argument choice. In `build/Pre.app` with `/tmp/pre-remote/{remote.git,a,b}`, driven with `scripts/ax-press.swift`:
-- Push sent `base` (the upstream had been configured before the remote branch existed).
-- After a commit and push from `b`, Fetch showed ↓ 1, and Pull fast-forwarded `f.txt` to "from b".
-- After a conflicting push from `b`, I typed "a edit" and chose ⋯ › Commit All & Push. It committed, the push was rejected, and the sheet showed Pull / Force Push / Cancel. Pull stopped on `UU f.txt`. The view showed "Merging · Resolve conflicts, then commit." with Abort… and the field filled with "Merge branch 'main' of /tmp/pre-remote/remote". Commit Merge was disabled until Mark Resolved, then made merge `f879e96`, and Push sent it.
-- After a shell amend, Push → Force Push put `d81d26c` on the remote.
-- A new branch `feature` with no upstream: Push gave `feature...origin/feature`.
-- With origin pointing at a missing path, Fetch and Push showed "fatal: '/tmp/pre-remote/gone.git' does not appear to be a git repository…", and the buttons stayed enabled.
-
-Quit Pre and verified exit.
-
-**Failed authentication and conflicts (PLAN note)** — Nothing ever prompts.
-- HTTPS to a missing GitHub repo failed within about 1 s with "fatal: could not read Username for 'https://github.com': terminal prompts disabled".
-- SSH authenticated with the agent key and showed GitHub's "ERROR: Repository not found."
-- An unknown host key under BatchMode fails at once with "Host key verification failed." (shell check with `UserKnownHostsFile=/dev/null`).
-- Conflicts surface in the Conflicts group with the merge or rebase row described above.
-
-**Needs human check** — See Current state (the look of the remote buttons and the Merging row, and real authenticated remotes). The Rebasing row and Continue were tested only in `EditorCore`, not in the app.
-
-**Note**
-- Before the fixes, the conflict error row showed only the fetch report, because Git prints CONFLICT to stdout; `pull --quiet` fixed it. Before the fixes, Undo was also offered mid-merge.
-- There is no Stop for a hung network command yet, and remote-only branches still can't be checked out from the branch menu.
-- A `scripts/test.sh --filter "A|B"` run once sat idle for 10 minutes with no git child running; the full run and a single-suite filter both finished in about 1 s. If a filtered run stalls, kill it and run the suites one at a time.
-- PLAN.md still lists steps 5–7 under Remaining; they are all done.
-
-**Next** — Step 8; see Current state.
-
-## Step 7 · Commit modes · 2026-11-23
-
-**Request** — Add commit modes to the commit box (amend, auto add, auto stage and so on), based on the most common usage patterns, in one intuitive design.
-
-**Design** — Modelled on VS Code's smart commit, GitHub Desktop's undo, and the amend checkbox in Xcode, Fork, Tower and Sublime Merge. One button whose title and caption say exactly what it will do, including what is left out. Scope: Automatic (default: staged if anything is staged, else every tracked change; never sweeps in new files), Staged Only, All Tracked Changes (`commit --all`, "auto stage"), All Including New Files (`add --all` first, "auto add"). Amend fills an empty field with the last message (unchecking removes an unedited prefill). With Automatic it only adds staged files, so with nothing staged it rewords. The caption warns “Already pushed, so you’ll need to force push.” when the branch isn't ahead of its upstream. The ⋯ menu has Sign Off (`--signoff`) and Skip Hooks (`--no-verify`); active options are listed in the caption. After a commit, the caption reads “Committed abc1234. Undo”. Undo runs `reset --soft` to the previous HEAD (`update-ref -d HEAD` after a first commit), keeps the changes staged, and returns the message to the field (not after an amend). Options are kept for the window's session. DESIGN.md §Main area has a short **Committing** paragraph.
-
-**Changed** — `Sources/EditorCore/GitCommit.swift`: `CommitScope`, `CommitOptions`, `CommitHead`, `CommitPlan`, `GitCommit.plan(message:status:options:head:)`, `undoArguments(previous:)` and `GitStatus.headIsPushed`. `Sources/Pre/GitWorkspace.swift`: `commit()` follows the plan, plus `setAmend(_:)`, `undoLastCommit()`, `MadeCommit`, `GitWorkspace.head` and the new `CommitBox` layout. `Sources/Pre/WorkspaceWindow.swift`: `commitOptions`, `lastCommit` and `amendPrefill`.
-
-**Verification** — `scripts/test.sh`: 202 tests passed, including `commitScopesTakeInWhatTheySay`, `amendsRewordsAndUndoes` and `undoesTheFirstCommitAndReadsPushState`, all against real repos. In `build/Pre.app` with `/tmp/pre-cmodes`, with `u.txt` modified and `n.txt` new and nothing staged, the box showed “Automatic: All”, “Commit All” and “1 changed file, new files left out”. ⌘Return committed only `u.txt`. The caption showed “Committed cc57f6b. Undo”, and clicking Undo returned the branch to `base` with `u.txt` staged and “edit u” back in the field. After committing again, checking Amend filled “edit u” and the button became Amend. Replacing the text and pressing ⌘Return reworded the commit in place (`a95a65b edit u, reworded`). With an MM `u.txt`, the box read “Automatic: Staged” and “1 staged file, other changes left out”. Choosing All Including New Files showed “2 files, including 1 new”, and committing took `n.txt` plus the worktree `u.txt` (3), leaving the tree clean. Quit Pre and verified exit.
-
-**Needs human check** — The look of the controls row (scope menu, Amend, ⋯, button) and the accent Undo link (changed after the last capture). Whether Automatic should be the default for you. Sign Off, Skip Hooks and the pushed-amend warning were tested only in `EditorCore`, not in the app.
-
-**Note** — Once, `osascript … quit` returned but Pre kept running with no sheet. A second quit worked, and the cause is unknown. If a scripted quit hangs, retry the quit rather than waiting forever. Commit & Push belongs with the push work.
-
-**Next** — Fetch, Pull and Push; see Current state. Add Commit & Push to the ⋯ menu once push exists.
-
-## Step 7 · Delete branch · 2026-11-23
-
-**Request** — Add deleting branches (it wasn't in PLAN step 7; now added there).
-
-**Changed** — `Sources/EditorCore/GitBranch.swift`: `deleteArguments(_:force:)` (`branch -d|-D -- name`) and `failedAsUnmerged(_:)`. `listArguments` now uses `%(refname:lstrip=2)`, because `refname:short` gave `heads/work` when a tag shared the branch name, which broke switching to or deleting it. `Sources/Pre/GitWorkspace.swift`: `deleteBranch(_:)` and a Delete Branch submenu in the branch menu. The discard confirmation sheet became the shared `confirmDestructive`, with Cancel as the Return default. The Delete Anyway prompt clears the refused-delete error first so nothing stale shows after Cancel.
-
-**Verification** — `scripts/test.sh`: 199 tests passed, including `listsAndDeletesBranchesRefusingUnmergedUntilForced` (a tag sharing a branch name, a merged delete, an unmerged refusal then `-D`, and the current branch refused for another reason). In `build/Pre.app` with `/tmp/pre-branches` (`main` current, `merged`, unmerged `work` plus a `work` tag), branch menu › Delete Branch › work: Cancel kept it. Delete showed “work” has commits that aren’t merged / Delete Anyway, and Cancel kept it with no error row. Repeating with Delete Anyway removed it. Deleting merged took one confirmation. `git branch` ended with only `main`. Quit Pre and verified exit.
-
-**Needs human check** — Whether a submenu is the right place for delete, versus a context menu on each branch.
-
-**Next** — Fetch, Pull and Push; see Current state.
-
-## Step 7 · Create and switch branches · 2026-11-23
-
-**Request** — "yes" to starting branches after commit.
-
-**Changed** — New `Sources/EditorCore/GitBranch.swift`: `listArguments`/`names(_:)` (NUL-separated `for-each-ref`), `switchArguments(_:)` (`switch --no-guess -- <name>`) and `createArguments(_:)` (`switch --create`, nil for blank or dash-led names). In `Sources/Pre/GitWorkspace.swift`, `GitWorkspace.branches` is filled during `refreshGit`, `switchBranch(_:)` runs the switch, `newBranch()` shows an NSAlert sheet with a text field (Create/Cancel), and the Changes view's branch line is a borderless `Menu` with checked branch toggles, a divider and New Branch…. Ahead/behind text sits beside it in secondary color. New `scripts/ax-menu.swift` drives such menus.
-
-**Verification** — `scripts/test.sh`: 198 tests passed, with two new ones (create `feature/x`, list, a switch blocked by a local edit, switch back; dash-led names rejected). In `build/Pre.app` with `/tmp/pre-branch`, the menu listed `main ✓` and New Branch…. Creating `feature` made `git branch --show-current` print `feature` and the menu showed `feature ✓`. Choosing `main` switched back. With `a.txt` committed differently on `feature` and edited locally on `main`, choosing `feature` showed Git's "would be overwritten by checkout … Aborting" in the error row, stayed on `main` and kept ` M a.txt`. Naming a branch `bad name` showed "fatal: 'bad name' is not a valid branch name" and created nothing. I quit Pre and checked that it exited. (A Pre the human launched during the session was quit under standing permission, so the new build could be checked.)
-
-**Needs human check** — The look of the branch menu (icon plus chevron) above the commit box. Return in the New Branch sheet creating the branch (driven with Return here, so likely fine) and Esc cancelling. Switching with many branches (no search or scrolling yet).
-
-**Note** — Only local branches are listed; checking out a remote-only branch waits for fetch/pull/push. No delete or rename. Detached HEAD shows `(detached) <oid>` in the menu label and nothing checked.
-
-**Next** — Fetch, pull and push; see Current state.
-
-## Step 7 · Commit from Changes · 2026-11-23
-
-**Request** — Proceed on step 7 (Next: commit from the Changes view).
-
-**Changed** — New `Sources/EditorCore/GitCommit.swift`: `arguments` (`commit --quiet --cleanup=whitespace -F -`), `message(_:)`, `blocker(message:status:)` (conflicts, nothing staged, blank message) and `isBlank(_:)`. In `Sources/Pre/GitWorkspace.swift`, `runGitAction` now returns success, `commit()` runs the commit and clears `commitMessage` only if it succeeded and the text didn't change in the meantime. `CommitBox` (a vertical text field up to 8 lines, a caption with the staged count or the blocker, and a Commit button with ⌘Return) sits under the branch line. `WorkspaceWindow.swift` holds `commitMessage`/`isCommitting` on the model, so the draft survives the view closing.
-
-**Verification** — `scripts/test.sh`: 196 tests passed, including three new ones in `GitIndexCommandTests` (only staged files are committed and the message `-n #12 Fix` plus a body is kept as typed; blockers for unstaged-only and conflicted status; first commit). In `build/Pre.app` with `/tmp/pre-commit` (`staged.txt` staged, `unstaged.txt` unstaged), I opened Changes, typed `-n Commit staged only` and pressed ⌘Return. `git show --name-only HEAD` listed only `staged.txt`, `unstaged.txt` stayed ` M`, the field cleared to its placeholder, the caption read “Stage changes to commit.”, the badge went 2 → 1, and the sidebar listed the new commit above `base`. Then, with a pre-commit hook that exits 1 and `unstaged.txt` staged, typing `Second` and pressing ⌘Return showed “hook says no” in the error row, kept `Second` in the field and made no commit. I quit Pre and checked that it exited.
-
-**Needs human check** — The commit box's look and placement above the groups. Multi-line entry (Return in the field, ⌥Return for a newline) wasn't exercised. ⌘Return when two Changes views are open (a pane and a popup) wasn't exercised.
-
-**Note** — Messages aren't comment-stripped, so `#` lines are kept. No amend, sign-off or AI-prefilled message yet (prefill belongs to step 17 and stays user-confirmed).
-
-**Next** — Branches; see Current state.
-
-## Step 7 · Discard with confirmation · 2026-11-23
-
-**Request** — Continue step 7: discard changes with confirmation.
-
-**Changed** — New `Sources/EditorCore/GitDiscard.swift`: `restore(_:)` builds `git restore --worktree --` for tracked unstaged files (both paths for a worktree rename, skipping conflicts and untracked), `untracked(_:)` lists files to trash, `hunkArguments` reverses one hunk with `git apply -R -`, and `prompt(for:)`/`hunkPrompt(file:)` give the alert text. `Sources/Pre/GitWorkspace.swift` adds `discard(_:)`, `discardHunk(_:file:)` and a warning sheet with a destructive confirm button. Cancel is the Return default so Return never destroys work. UI: an `arrow.uturn.backward.circle` button and a Discard Changes… menu item on Unstaged/Untracked rows, Discard All… in those headers, and Discard Hunk… beside Stage Hunk in unstaged diffs, including the file card's Unstaged segment. Untracked files go through `FileManager.trashItem`; failures show in the Changes error row.
-
-**Verification** — `scripts/test.sh`: 193 tests passed, including three new ones in `GitIndexCommandTests` (an MM file keeps its staged half and the untracked file is left alone, a single hunk is discarded, prompt text). In `build/Pre.app` with `/tmp/pre-discard` (`mm.txt` MM, `new.txt` untracked), the row's discard button showed “Discard changes to “mm.txt”?” / “Unstaged edits will be lost. Staged changes are kept.”. Cancel left `MM` with both diffs. Discard left `M ` with the file at its staged content, and the view refreshed. Untracked new.txt showed “Move to Trash” and left the status (listing `~/.Trash` isn't permitted from the terminal). Discard Hunk… in the Unstaged segment restored the file to its staged content. Quit Pre and verified exit.
-
-**Needs human check** — That Return in the discard sheet cancels (set in code, not exercised). Whether the uturn icon beside the stage button reads clearly. That an open, unmodified editor on a discarded file reloads through disk sync.
-
-**Note** — Discard never touches the index; Staged rows have no discard. Conflicted files are excluded.
-
-**Next** — Commit from the Changes view; see Current state.

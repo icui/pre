@@ -64,6 +64,39 @@ struct QuickOpenFile: Sendable {
 
 extension WorkspaceWindowModel {
     func matches(for text: String, menus: [UnifiedMatch], files: [QuickOpenFile]) -> [UnifiedMatch] {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix(":") {
+            guard let buffer = activeEditorBuffer else {
+                return [UnifiedMatch(id: CommandInvocation("goToLine.unavailable"),
+                                     title: "No active file editor",
+                                     category: "Go to Line") { NSSound.beep() }]
+            }
+            let total = max(buffer.lineIndex.lineCount, 1)
+            let current = buffer.currentLineAndColumn
+            let fileName = buffer.url.lastPathComponent
+            if let target = GoToLineTarget.parse(trimmed) {
+                let clampedLine = max(1, min(total, target.line))
+                let title = target.column.map { "Go to Line \(clampedLine), Column \($0)" }
+                    ?? "Go to Line \(clampedLine)"
+                var args = ["line": "\(clampedLine)"]
+                if let col = target.column { args["column"] = "\(col)" }
+                return [UnifiedMatch(id: CommandInvocation("goToLine", args),
+                                     title: title,
+                                     category: "\(fileName) · lines 1–\(total)") {
+                    self.goToLine(target, in: buffer)
+                }]
+            }
+            let rest = trimmed.dropFirst().trimmingCharacters(in: .whitespaces)
+            let title = rest.isEmpty
+                ? "Type a line number (1–\(total))"
+                : "Enter a line number, e.g. :\(current.line) or :\(current.line):1"
+            return [UnifiedMatch(id: CommandInvocation("goToLine.hint"),
+                                 title: title,
+                                 category: "\(fileName) · line \(current.line) of \(total)") {
+                NSSound.beep()
+            }]
+        }
+
         let commandsOnly = text.hasPrefix("/")
         let query = (commandsOnly ? String(text.dropFirst()) : text).trimmingCharacters(in: .whitespaces)
         var ranked: [(Int, UnifiedMatch)] = []

@@ -3,8 +3,9 @@ import Foundation
 /// Stable descriptors shared by the menu bar, contextual actions and quick open.
 public enum EditorCommand: String, CaseIterable, Sendable {
     case settings, openFolder, addReference, save, saveAll, closeWindow, expandPopup
-    case compare, back, forward, home, unifiedInput, find, findNext, findPrevious, findSelection
-    case close, undo, redo, togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
+    case compare, previousCursorPosition, nextCursorPosition, home, unifiedInput, goToLine, find, findNext, findPrevious, findSelection
+    case close, undo, redo, toggleComment, indent, outdent, toggleWordWrap
+    case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
     case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch
 
     public var descriptor: (title: String, category: String, shortcut: String?) {
@@ -17,10 +18,11 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .closeWindow: ("Close Window", "File", "cmd+shift+w")
         case .expandPopup: ("Expand Popup to View", "File", "cmd+return")
         case .compare: ("Compare with Last Commit", "File", nil)
-        case .back: ("Back", "Go", "cmd+[")
-        case .forward: ("Forward", "Go", "cmd+]")
+        case .previousCursorPosition: ("Previous Cursor Position", "Go", "cmd+ctrl+left")
+        case .nextCursorPosition: ("Next Cursor Position", "Go", "cmd+ctrl+right")
         case .home: ("Home", "Go", "cmd+shift+h")
         case .unifiedInput: ("Search, Create, Run…", "Go", "cmd+k")
+        case .goToLine: ("Go to Line…", "Go", "cmd+l")
         case .find: ("Find…", "Edit", "cmd+f")
         case .findNext: ("Find Next", "Edit", "cmd+g")
         case .findPrevious: ("Find Previous", "Edit", "cmd+shift+g")
@@ -28,6 +30,10 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .close: ("Close View", "File", "cmd+w")
         case .undo: ("Undo", "Edit", "cmd+z")
         case .redo: ("Redo", "Edit", "cmd+shift+z")
+        case .toggleComment: ("Toggle Comment", "Edit", "cmd+/")
+        case .indent: ("Indent", "Edit", "cmd+]")
+        case .outdent: ("Outdent", "Edit", "cmd+[")
+        case .toggleWordWrap: ("Toggle Word Wrap", "View", "cmd+ctrl+w")
         case .togglePin: ("Toggle Sidebar Pin", "View", nil)
         case .openRight: ("Open to the Right", "Sidebar", nil)
         case .openLeft: ("Open to the Left", "Sidebar", nil)
@@ -62,6 +68,7 @@ public struct CommandRegistry: Sendable {
             command.descriptor.shortcut.map { (command, $0) }
         })
         var issues: [String] = []
+        let specialKeys: Set<String> = ["return", "left", "right", "up", "down"]
         if case .object(let values) = overrides {
             for key in values.keys.sorted() {
                 guard let command = EditorCommand(rawValue: key) else {
@@ -76,7 +83,7 @@ public struct CommandRegistry: Sendable {
                 let parts = raw.lowercased().split(separator: "+", omittingEmptySubsequences: false).map(String.init)
                 let modifiers = Set(parts.dropLast())
                 let order = ["cmd", "ctrl", "opt", "shift"]
-                guard let last = parts.last, last.count == 1 || last == "return",
+                guard let last = parts.last, last.count == 1 || specialKeys.contains(last),
                       modifiers.contains("cmd") || modifiers.contains("ctrl"),
                       modifiers.isSubset(of: order), modifiers.count == parts.count - 1 else {
                     issues.append("Invalid shortcut ‘\(raw)’ for ‘\(key)’.")

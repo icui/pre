@@ -44,15 +44,39 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     var dirtyChanged: ((FileBuffer) -> Void)?
     /// Escape in the text view: the window closes an open popup or takes the keys back.
     var escape: (() -> Void)?
+    /// Called when the caret moves or the text view gains focus, for Back/Forward navigation.
+    var selectionChanged: ((FileBuffer, Int, Int) -> Void)?
     /// Language lookup and embedded-language registry for this buffer.
     var syntaxRegistry: SyntaxRegistry = .builtIn
     /// Per-window resolved syntax palette (defaults to built-in system colors).
     private(set) var syntaxPalette: [SyntaxKind: NSColor] = SyntaxColors.defaultPalette
     /// Per-window, per-language resolved editor settings.
     @Published private(set) var editorSettings = EditorSettings()
-    /// Line starts for the gutter, kept current on every edit.
+    /// Temporary per-buffer override toggled via View › Toggle Word Wrap; cleared when `editor.wordWrap` changes.
+    @Published private var wordWrapOverride: Bool?
+    /// Indentation detected from the file's contents on load/reload.
+    private(set) var detectedIndentation: IndentationStyle?
+    /// Line starts for the gutter and Go to Line, kept current on every edit.
     private(set) var lineIndex = LineIndex()
     private var gutter: LineNumberGutter? { hasBuiltScrollView ? editorView.gutter : nil }
+    private var bracketHighlightRanges: [NSRange] = []
+    /// Deferred Go to Line / history jump waiting for this buffer's text view to join a window.
+    private var pendingJump: (line: Int, column: Int?)?
+
+    /// Effective soft-wrap state for this buffer (per-buffer toggle overrides settings until settings change).
+    var wordWrap: Bool { wordWrapOverride ?? editorSettings.wordWrap }
+
+    /// Effective indentation style: detected from the file when `editor.detectIndentation` is on,
+    /// falling back to `editor.insertSpaces` and `editor.tabSize`.
+    var indentation: IndentationStyle {
+        if editorSettings.detectIndentation, let detected = detectedIndentation {
+            return IndentationStyle(
+                insertSpaces: detected.insertSpaces,
+                tabSize: detected.insertSpaces ? detected.tabSize : editorSettings.tabSize
+            )
+        }
+        return IndentationStyle(insertSpaces: editorSettings.insertSpaces, tabSize: editorSettings.tabSize)
+    }
 
     init(url: URL) {
         self.url = url
@@ -69,7 +93,13 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
             failure = error.localizedDescription
         }
         lineIndex = LineIndex(storage.mutableString)
+        detectIndentation()
         storage.delegate = self
+    }
+
+    private func detectIndentation() {
+        let fallback = IndentationStyle(insertSpaces: editorSettings.insertSpaces, tabSize: editorSettings.tabSize)
+        detectedIndentation = IndentationStyle.detect(in: storage.mutableString, fallback: fallback)
     }
 
     nonisolated func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
@@ -182,6 +212,9 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         } else {
             storage.replaceCharacters(in: change.range, with: replacement)
         }
+        detectIndentation()
+        syncIndentationToTextView()
+        updateBracketHighlight()
         updateDirty()
     }
 
@@ -197,6 +230,9 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         saved.markSaved(text)
         storage.replace(with: text, attributes: currentEditorAttributes)
         undoManager.removeAllActions()
+        detectIndentation()
+        syncIndentationToTextView()
+        updateBracketHighlight()
         if diskState != .deleted { diskState = .inSync }
         updateDirty()
     }
@@ -223,15 +259,24 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     }
 
     func applyEditorSettings(_ newSettings: EditorSettings) {
-        let changed = newSettings != editorSettings
+        let oldSettings = editorSettings
+        let oldIndent = indentation
+        let changed = newSettings != oldSettings
+        if newSettings.wordWrap != oldSettings.wordWrap {
+            wordWrapOverride = nil
+        }
         editorSettings = newSettings
-        guard changed || hasBuiltScrollView else { return }
+        let newIndent = indentation
+        guard changed || oldIndent != newIndent || hasBuiltScrollView else { return }
 
         let font = Self.resolveFont(family: newSettings.fontFamily, size: newSettings.fontSize)
-        let paragraph = Self.makeParagraphStyle(font: font, tabSize: newSettings.tabSize)
+        let paragraph = Self.makeParagraphStyle(font: font, tabSize: newIndent.tabSize)
         let attrs = Self.editorAttributes(font: font, paragraphStyle: paragraph)
 
-        if storage.length > 0 {
+        let typographyChanged = oldSettings.fontFamily != newSettings.fontFamily
+            || oldSettings.fontSize != newSettings.fontSize
+            || oldIndent.tabSize != newIndent.tabSize
+        if storage.length > 0 && typographyChanged {
             storage.beginEditing()
             storage.addAttributes([.font: font, .paragraphStyle: paragraph],
                                   range: NSRange(location: 0, length: storage.length))
@@ -239,32 +284,226 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         }
 
         guard hasBuiltScrollView, let textView = scrollView.documentView as? EditorTextView else { return }
-        textView.editorSettings = newSettings
+        textView.indentation = newIndent
         textView.font = font
         textView.defaultParagraphStyle = paragraph
         textView.typingAttributes = attrs
-        applyWordWrap(newSettings.wordWrap, textView: textView, scrollView: scrollView)
+        applyWordWrap(wordWrap, textView: textView, scrollView: scrollView)
         editorView.showsGutter = newSettings.lineNumbers
         gutter?.updateThickness()
         gutter?.needsDisplay = true
         textView.needsDisplay = true
 
         if UserDefaults.standard.bool(forKey: "PreSettingsDebug") {
-            NSLog("PreSettings: buffer=%@ lang=%@ tabSize=%d insertSpaces=%@ wrap=%@ font=%@ %.1fpt lineNumbers=%@",
+            NSLog("PreSettings: buffer=%@ lang=%@ tabSize=%d insertSpaces=%@ detected=%@ wrap=%@ font=%@ %.1fpt lineNumbers=%@",
                   url.lastPathComponent,
                   languageID ?? "plain",
-                  newSettings.tabSize,
-                  newSettings.insertSpaces ? "true" : "false",
-                  newSettings.wordWrap ? "true" : "false",
+                  newIndent.tabSize,
+                  newIndent.insertSpaces ? "true" : "false",
+                  detectedIndentation.map { "\($0.insertSpaces ? "spaces" : "tabs"):\($0.tabSize)" } ?? "none",
+                  wordWrap ? "true" : "false",
                   font.fontName,
                   Double(font.pointSize),
                   newSettings.lineNumbers ? "true" : "false")
         }
     }
 
-    /// Redraws the gutter so the current line's number follows the insertion point.
+    private func syncIndentationToTextView() {
+        guard hasBuiltScrollView, let textView = scrollView.documentView as? EditorTextView else { return }
+        let indent = indentation
+        textView.indentation = indent
+        let font = Self.resolveFont(family: editorSettings.fontFamily, size: editorSettings.fontSize)
+        let paragraph = Self.makeParagraphStyle(font: font, tabSize: indent.tabSize)
+        textView.defaultParagraphStyle = paragraph
+        textView.typingAttributes = Self.editorAttributes(font: font, paragraphStyle: paragraph)
+    }
+
+    // MARK: - Step 11 Editor Essentials
+
+    /// Current 1-based line and column of the insertion point.
+    var currentLineAndColumn: (line: Int, column: Int) {
+        let offset = textView?.selectedRange().location ?? 0
+        return lineIndex.lineAndColumn(at: offset)
+    }
+
+    /// Moves the caret to a 1-based line (and optional 1-based column), scrolls it into view,
+    /// and focuses this buffer's text view.
+    func goToLine(_ line: Int, column: Int? = nil) {
+        guard failure == nil else { return }
+        _ = editorView
+        guard let textView else { return }
+        let offset = lineIndex.offset(line: line, column: column, in: storage.mutableString)
+        let target = NSRange(location: offset, length: 0)
+        textView.setSelectedRange(target)
+        if let window = textView.window {
+            pendingJump = nil
+            scrollOffsetIntoView(offset, in: textView)
+            window.makeFirstResponder(textView)
+        } else {
+            pendingJump = (line, column)
+        }
+        gutter?.needsDisplay = true
+        updateBracketHighlight()
+    }
+
+    fileprivate func textViewDidMoveToWindow() {
+        guard let jump = pendingJump, textView?.window != nil else { return }
+        pendingJump = nil
+        DispatchQueue.main.async { [weak self] in
+            self?.goToLine(jump.line, column: jump.column)
+        }
+    }
+
+    private func scrollOffsetIntoView(_ offset: Int, in textView: NSTextView) {
+        guard let layoutManager = textView.layoutManager, let container = textView.textContainer else {
+            textView.scrollRangeToVisible(NSRange(location: offset, length: 0))
+            return
+        }
+        let clamped = max(0, min(storage.length, offset))
+        let rect: NSRect
+        if clamped == storage.length && !layoutManager.extraLineFragmentRect.isEmpty {
+            rect = layoutManager.extraLineFragmentRect
+                .offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
+        } else {
+            let charRange = NSRange(location: min(clamped, max(0, storage.length - 1)),
+                                    length: storage.length > 0 ? 1 : 0)
+            let glyphRange = layoutManager.glyphRange(forCharacterRange: charRange, actualCharacterRange: nil)
+            layoutManager.ensureLayout(forGlyphRange: glyphRange)
+            rect = layoutManager.boundingRect(forGlyphRange: glyphRange, in: container)
+                .offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
+        }
+        let visible = textView.visibleRect
+        if visible.height > 0 && !visible.insetBy(dx: 0, dy: min(visible.height * 0.15, 40)).contains(rect.origin) {
+            let maxY = max(0, textView.bounds.height - visible.height)
+            let targetY = max(0, min(maxY, rect.midY - visible.height * 0.4))
+            textView.scroll(NSPoint(x: visible.origin.x, y: targetY))
+        }
+        textView.scrollRangeToVisible(NSRange(location: clamped, length: 0))
+    }
+
+    /// True when this file's language defines line or block comment tokens.
+    var canToggleComment: Bool {
+        failure == nil && language?.commentTokens != nil
+    }
+
+    /// Edit › Toggle Comment (`⌘/`).
+    func toggleComment() {
+        guard failure == nil, let textView, let tokens = language?.commentTokens else {
+            NSSound.beep()
+            return
+        }
+        guard let edit = EditorEditing.toggleComment(in: storage.mutableString,
+                                                     selection: textView.selectedRange(),
+                                                     tokens: tokens) else {
+            NSSound.beep()
+            return
+        }
+        applyEdit(edit, actionName: "Toggle Comment")
+    }
+
+    /// Edit › Indent (`⌘]`).
+    func indent() {
+        guard failure == nil, let textView else { return }
+        let edit = EditorEditing.indent(in: storage.mutableString,
+                                        selection: textView.selectedRange(),
+                                        style: indentation)
+        applyEdit(edit, actionName: "Indent")
+    }
+
+    /// Edit › Outdent (`⌘[`).
+    func outdent() {
+        guard failure == nil, let textView else { return }
+        guard let edit = EditorEditing.outdent(in: storage.mutableString,
+                                               selection: textView.selectedRange(),
+                                               style: indentation) else { return }
+        applyEdit(edit, actionName: "Outdent")
+    }
+
+    /// View › Toggle Word Wrap (`⌃⌘W`).
+    func toggleWordWrap() {
+        guard failure == nil else { return }
+        wordWrapOverride = !wordWrap
+        guard hasBuiltScrollView, let textView = scrollView.documentView as? EditorTextView else { return }
+        applyWordWrap(wordWrap, textView: textView, scrollView: scrollView)
+        gutter?.needsDisplay = true
+        textView.needsDisplay = true
+    }
+
+    /// Applies an atomic `TextEdit` through `NSTextView`'s undo machinery so ⌘Z undoes it in one step.
+    @discardableResult
+    private func applyEdit(_ edit: TextEdit, actionName: String) -> Bool {
+        guard let textView else { return false }
+        textView.breakUndoCoalescing()
+        guard textView.shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return false }
+        let replacement = NSAttributedString(string: edit.replacement, attributes: currentEditorAttributes)
+        storage.replaceCharacters(in: edit.range, with: replacement)
+        textView.didChangeText()
+        textView.breakUndoCoalescing()
+        textView.setSelectedRange(edit.selection)
+        textView.scrollRangeToVisible(edit.selection)
+        undoManager.setActionName(actionName)
+        updateBracketHighlight()
+        return true
+    }
+
+    // MARK: - Matching Bracket Highlight
+
+    private func updateBracketHighlight() {
+        guard hasBuiltScrollView, let textView, let layoutManager = textView.layoutManager else { return }
+        let length = storage.length
+        var dirtyRanges: [NSRange] = []
+
+        for old in bracketHighlightRanges {
+            let clampedLoc = max(0, min(length, old.location))
+            let clampedLen = max(0, min(length - clampedLoc, old.length))
+            if clampedLen > 0 {
+                let clamped = NSRange(location: clampedLoc, length: clampedLen)
+                layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: clamped)
+                dirtyRanges.append(clamped)
+            }
+        }
+        bracketHighlightRanges = []
+
+        let selection = textView.selectedRange()
+        if !textView.hasMarkedText(), selection.length == 0,
+           let match = BracketMatcher.match(in: storage.mutableString, caret: selection.location) {
+            let color = NSColor.controlAccentColor.withAlphaComponent(0.24)
+            let openRange = NSRange(location: match.open, length: 1)
+            let closeRange = NSRange(location: match.close, length: 1)
+            if NSMaxRange(openRange) <= length && NSMaxRange(closeRange) <= length {
+                layoutManager.addTemporaryAttribute(.backgroundColor, value: color, forCharacterRange: openRange)
+                layoutManager.addTemporaryAttribute(.backgroundColor, value: color, forCharacterRange: closeRange)
+                bracketHighlightRanges = [openRange, closeRange]
+                dirtyRanges.append(contentsOf: bracketHighlightRanges)
+            }
+        }
+
+        for range in dirtyRanges where NSMaxRange(range) <= length {
+            layoutManager.invalidateDisplay(forCharacterRange: range)
+        }
+    }
+
+    // MARK: - NSTextViewDelegate
+
+    /// Redraws the gutter, updates matching brackets, and notifies navigation history.
     nonisolated func textViewDidChangeSelection(_ notification: Notification) {
-        MainActor.assumeIsolated { gutter?.needsDisplay = true }
+        MainActor.assumeIsolated {
+            gutter?.needsDisplay = true
+            updateBracketHighlight()
+            let pos = currentLineAndColumn
+            selectionChanged?(self, pos.line, pos.column)
+        }
+    }
+
+    nonisolated func textDidChange(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            updateBracketHighlight()
+        }
+    }
+
+    fileprivate func textViewDidFocus() {
+        let pos = currentLineAndColumn
+        selectionChanged?(self, pos.line, pos.column)
     }
 
     nonisolated func undoManager(for view: NSTextView) -> UndoManager? {
@@ -286,7 +525,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
 
     private var currentEditorAttributes: [NSAttributedString.Key: Any] {
         let font = Self.resolveFont(family: editorSettings.fontFamily, size: editorSettings.fontSize)
-        let paragraph = Self.makeParagraphStyle(font: font, tabSize: editorSettings.tabSize)
+        let paragraph = Self.makeParagraphStyle(font: font, tabSize: indentation.tabSize)
         return Self.editorAttributes(font: font, paragraphStyle: paragraph)
     }
 
@@ -336,13 +575,15 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
             textView.autoresizingMask = [.width, .height]
             scrollView.hasHorizontalScroller = true
         }
-        textView.layoutManager?.ensureLayout(for: container)
+        // Only lay out the visible region so toggling wrap on a 50k-line file stays instant.
+        textView.layoutManager?.ensureLayout(forBoundingRect: textView.visibleRect, in: container)
     }
 
     private func makeEditorView() -> EditorContainer {
-        // TextKit 1 on purpose: predictable performance on large files and plain attribute
-        // handling for syntax highlighting later. `NSTextView(frame:)` would pick TextKit 2.
+        // TextKit 1 with non-contiguous layout: predictable performance on 50k-line files (even
+        // with word wrap on) and clean temporary attributes for syntax & bracket highlighting.
         let layoutManager = SyntaxLayoutManager()
+        layoutManager.allowsNonContiguousLayout = true
         layoutManager.palette = syntaxPalette
         layoutManager.setLanguage(language, registry: syntaxRegistry)
         storage.addLayoutManager(layoutManager)
@@ -351,12 +592,13 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         container.widthTracksTextView = false // adjusted below by `applyWordWrap`
         layoutManager.addTextContainer(container)
 
+        let indent = indentation
         let font = Self.resolveFont(family: editorSettings.fontFamily, size: editorSettings.fontSize)
-        let paragraph = Self.makeParagraphStyle(font: font, tabSize: editorSettings.tabSize)
+        let paragraph = Self.makeParagraphStyle(font: font, tabSize: indent.tabSize)
         let attrs = Self.editorAttributes(font: font, paragraphStyle: paragraph)
 
         let textView = EditorTextView(frame: .zero, textContainer: container)
-        textView.editorSettings = editorSettings
+        textView.indentation = indent
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.isHorizontallyResizable = true
@@ -394,7 +636,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.documentView = textView
-        applyWordWrap(editorSettings.wordWrap, textView: textView, scrollView: scroll)
+        applyWordWrap(wordWrap, textView: textView, scrollView: scroll)
         let gutter = LineNumberGutter(scrollView: scroll, textView: textView) { [unowned self] in self.lineIndex }
         let editor = EditorContainer(scrollView: scroll, gutter: gutter)
         editor.showsGutter = editorSettings.lineNumbers
@@ -477,7 +719,22 @@ extension SyntaxKind {
 /// rects ignore what is drawn on top, so the cursor follows the window's hit test instead.
 private final class EditorTextView: NSTextView {
     private var pointerArea: NSTrackingArea?
-    var editorSettings = EditorSettings()
+    var indentation = IndentationStyle()
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            (delegate as? FileBuffer)?.textViewDidMoveToWindow()
+        }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became {
+            (delegate as? FileBuffer)?.textViewDidFocus()
+        }
+        return became
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -491,19 +748,54 @@ private final class EditorTextView: NSTextView {
 
     override func resetCursorRects() {}
 
-    /// Honors `editor.insertSpaces` and `editor.tabSize` when pressing Tab.
+    /// Honors detected/configured indentation when pressing Tab; indents lines on multi-line selections.
     override func insertTab(_ sender: Any?) {
-        guard editorSettings.insertSpaces else {
+        if hasMarkedText() {
             super.insertTab(sender)
             return
         }
-        let tabSize = max(1, min(16, editorSettings.tabSize))
         let selection = selectedRange()
         let text = string as NSString
+        if selection.length > 0 {
+            let selected = text.substring(with: selection)
+            if selected.contains("\n") || selected.contains("\r") {
+                (delegate as? FileBuffer)?.indent()
+                return
+            }
+        }
+        guard indentation.insertSpaces else {
+            super.insertTab(sender)
+            return
+        }
+        let tabSize = max(1, min(16, indentation.tabSize))
         let lineStart = text.lineRange(for: NSRange(location: selection.location, length: 0)).location
         let column = max(0, selection.location - lineStart)
         let spacesCount = tabSize - (column % tabSize)
         insertText(String(repeating: " ", count: spacesCount), replacementRange: selection)
+    }
+
+    /// Shift-Tab outdents the current line or selected lines.
+    override func insertBacktab(_ sender: Any?) {
+        if hasMarkedText() {
+            super.insertBacktab(sender)
+            return
+        }
+        (delegate as? FileBuffer)?.outdent()
+    }
+
+    /// Return preserves indentation, increases after `{`, `(`, `[`, `:`, and splits empty `{|}`.
+    override func insertNewline(_ sender: Any?) {
+        if hasMarkedText() {
+            super.insertNewline(sender)
+            return
+        }
+        let edit = EditorEditing.autoIndentNewline(in: string as NSString,
+                                                   selection: selectedRange(),
+                                                   style: indentation)
+        insertText(edit.replacement, replacementRange: edit.range)
+        if selectedRange() != edit.selection {
+            setSelectedRange(edit.selection)
+        }
     }
 
     /// Escape closes an open popup, or gives the keys back to the window, instead of offering
