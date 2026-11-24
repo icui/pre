@@ -2764,3 +2764,39 @@ Quit Pre and verified exit.
 **Note** — `codex exec` represents `file_change.changes[].kind` as a string (`"add"|"update"|"delete"`), whereas `codex app-server` represents it as an object `{"type":"...","move_path":...}` with an inline `diff`; both are normalized to `AgentFileEdit`. Keep automated tests strictly on fixtures/mock executables going forward.
 
 **Next** — Step 9 (Settings); see Current state.
+
+## Sidebar · Pin/unpin entries to toggle persistent/dynamic · 2026-11-23
+
+**Request** — Add a pin/unpin action to sidebar entries to make them persistent or dynamic, swapping the left icon to pin/unpin on whole-row hover (with a hover pill directly over the icon; clicking the icon toggles while clicking the title still opens) and allowing any persistent entry to be unpinned except Home when no folder is open.
+
+**Changed** — `Sources/EditorCore/SidebarPins.swift`: added `SidebarPins` (`pinned` in stable pin order, `unpinned` set for demoted built-in persistent entries, `canToggle(_:hasMainFolder:)`, `isPersistent(_:hasMainFolder:)`, `pin`, `unpin`, `toggle`, `rename`, `remove`, `prune`, `apply(to:)`). `Sources/EditorCore/MainAreaState.swift`: persisted optional `pinned` (order-preserving) and `unpinned` arrays in `MainAreaStore.File` with missing-path pruning and empty-save guard update. `Tests/EditorCoreTests/SidebarPinsTests.swift`: added 8 tests covering pin order stability, unpinning/re-pinning built-ins, locked sole-Home rule, rename/dedup/remove, `SidebarSwipeActions`/`SidebarClose` behavior on pinned/unpinned entries, `MainAreaStore` round-trip/pruning, and `SidebarSeparatorPosition` cross-section boundary moves. `Sources/Pre/WorkspaceWindow.swift`, `SidebarCloseUI.swift`: added `@Published var sidebarPins` persisted via `saveArea()`/`restoreArea(main:)` (with `isRestoringArea` guard), applied `sidebarPins` consistently across `sidebarList(source:)`, `entry(id:)`, and `Go` menu `persistentEntries` (keeping unpinned built-ins reachable in `Go`), handled rename/delete/reference-undo migration, and reset `sidebarPins` on fixture source changes. `Sources/Pre/SmartEntrySidebar.swift`, `SwipeController.swift`: added `PinInteractionState`, `LeadingEntryIcon` (invisible 17 pt anchor + overlaid 14 pt `pin`/`pin.slash` inside a 24×24 `cornerRadius: 5` pill so row height never shifts), `PinButtonHitRepresentable` (`33×32 pt` full-height leading hit target covering the `-6.5 pt` leading pill margin through the icon slot with `AXButton` + `"Pin"`/`"Unpin"` tooltip, no focus/selection steal), generalized `SidebarHoverTracker` + `SwipeController.updateSidebarHover`/`clearAllSidebarHover`/`refreshHoverAfterLayout` and shared `SidebarOverflowPressView` for both leading pin buttons and trailing Git badges, and added `"Pin"`/`"Unpin"` to the row context menu. `Sources/Pre/WorkspaceCommands.swift`, `PreApp.swift`: added `SidebarPinCommands` (`View › Pin in Sidebar` / `Unpin from Sidebar`). `DESIGN.md` §2–§3: documented pin/unpin interaction and `Go` menu reachability.
+
+**Verification** — `scripts/test.sh`: 237 tests in 24 suites passed (1.282 s), including all 8 tests in `SidebarPinsTests`. Built `build/Pre.app` (`scripts/build-app.sh`) and ran automated AX + pointer verification: (1) all 11 rows in `midTask` expose `33×32 pt` `Pin`/`Unpin` AX buttons at exact `32 pt` row pitch (`x = 9.5`, zero height change); (2) `-PreSwipeDebug` confirmed whole-row hover over `Tokens.swift` title `(100, 299)` sets `row=file.Tokens.swift icon=nil`, icon hover `(28, 299)` and leading-margin hover `(12, 299)` set `icon=file.Tokens.swift`; (3) cropped screenshot `build/screenshots/pin-icon-hover.png` confirmed clean centering and pill proportions on `Tokens.swift`; (4) clicking leading margin `(12, 299)` pinned `Tokens.swift` to persistent without opening it; clicking icon `(28, 126)` unpinned `Changes` to dynamic; right-click context menu `Pin` pinned `Lexer.swift` after `Tokens.swift`; clicking `Lexer.swift` title + `View › Unpin from Sidebar` returned it to dynamic; `Go` menu listed persistent entries in order plus unpinned `Changes`; (5) in `minimal` fixture (no main folder), `Home` has no `Unpin` button and `View › Unpin from Sidebar` is disabled while `Changes` exposes `Unpin Changes`. Quit Pre and verified exit (`pgrep -x Pre` empty).
+
+**Needs human check** — Whole-row hover pin/unpin icon swap feel and leading-icon hover pill appearance in light mode and on accent-selected rows.
+
+**Note** — Uncommitted per standing rule ("commit only when the human asks").
+
+**Next** — Step 9 (Settings); see Current state.
+
+## Main area · Borderless arrows and immediate history navigation · 2026-11-23
+
+**Request** — Remove the transition when going Back or Forward and simplify the buttons.
+
+**Changes** — HistoryButtons draws the native segmented control without its border or background. WorkspaceWindowModel.navigate disables animations for the pane and selection update, covering clicks, menu jumps and Go shortcuts.
+
+**Verification** — `scripts/build-app.sh` succeeded. In the midTask bundled app, clicked pre, swift-syntax and Changes. Clicked Back then Forward and held each arrow to jump two entries. AX reported swift-syntax, Changes, pre and Changes at the same pane origin immediately after each action. A single header crop confirmed two bare chevrons and the dimmed disabled state. Quit Pre and verified exit.
+
+**Next** — Begin step 9 (Settings) as specified in Current state.
+
+## Main area · Browser-style view history · 2026-11-23
+
+**Request** — Add Back and Forward buttons with press-and-hold lists.
+
+**Changes** — MainAreaLayout tracks replacements per pane and saves both directions with the layout. MainAreaState updates location memory on jumps. HistoryButtons uses a native momentary segmented control in the docked EntryCardContent header. WorkspaceCommands exposes the focused pane's actions under Go with ⌘[ and ⌘].
+
+**Verification** — `scripts/test.sh` passed 229 tests. `scripts/build-app.sh` built and signed Pre. In `open build/Pre.app --args -PreSidebarFixture midTask`, clicked pre, swift-syntax and Changes. Clicked Back and Forward to switch between the last two. Held Back and selected pre, then held Forward and selected Changes. AX confirmed the selected view after each jump and the disabled arrow at each end. ⌘[ returned to swift-syntax. Quit Pre and verified exit with `pgrep -x Pre`.
+
+**Note** — Each split has its own history. The list skips entries currently displayed in another pane and entries unavailable from the workspace. Opening a new destination after going back clears that pane’s forward list.
+
+**Next** — Begin step 9 (Settings) as specified in Current state.

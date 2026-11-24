@@ -63,6 +63,18 @@ final class SwipeController: ObservableObject {
         var anchorEdge: PopupPlacement.Edge = .leading
         /// Non-nil when minimizing a view straight from its pane frame into its sidebar row.
         var fixedTarget: CGRect? = nil
+        /// How it was opened, which decides where it opens and how it moves there.
+        var origin: Origin = .sidebar
+
+        enum Origin: Equatable {
+            /// A swipe or click on the sidebar row: grows out of the row beside the pointer.
+            case sidebar
+            /// A keyboard shortcut or menu command: centered in the upper third.
+            case command
+            /// Inside a view (a Find result, a diff peek): beside the view at `avoiding`, level
+            /// with `source`. Both non-sidebar origins fade in with a small zoom and no travel.
+            case view(source: CGPoint, avoiding: CGRect?)
+        }
 
         /// Set once it starts shrinking back into its row for good.
         var isDismissing = false
@@ -540,11 +552,23 @@ final class SwipeController: ObservableObject {
         let area = mainAreaFrame
         guard area.width > 0 else { return .zero }
         let size = CGSize(width: min(area.width - 80, 760), height: min(area.height - 80, 560))
+        let iconTrailing = (rowFrames.values.first?.minX ?? 16) + PopupMetrics.sidebarIconWidth
+        switch popup.origin {
+        case .sidebar: break
+        case .command:
+            return PopupPlacement.commandFrame(
+                size: size, bounds: PopupPlacement.bounds(forMainArea: area, sidebarIconTrailingEdge: iconTrailing),
+                centerX: area.midX)
+        case let .view(source, avoiding):
+            return PopupPlacement.besideFrame(
+                size: size, source: source, avoiding: avoiding,
+                bounds: PopupPlacement.bounds(forMainArea: area, sidebarIconTrailingEdge: iconTrailing),
+                headerHeight: PopupMetrics.headerHeight, centerX: area.midX)
+        }
         guard let anchor = popup.anchor else {
             return CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2,
                           width: size.width, height: size.height)
         }
-        let iconTrailing = (rowFrames.values.first?.minX ?? 16) + PopupMetrics.sidebarIconWidth
         let bounds = PopupPlacement.bounds(forMainArea: area, sidebarIconTrailingEdge: iconTrailing)
         return PopupPlacement.frame(size: size, pointer: anchor, bounds: bounds,
                                     headerHeight: PopupMetrics.headerHeight, edge: popup.anchorEdge)
@@ -571,10 +595,15 @@ final class SwipeController: ObservableObject {
     /// Opens `entry` as a popup: floats from its pane if open in one, else grows out of its
     /// sidebar row. When `peekMode` is non-nil, always grows out of the sidebar row as a diff peek
     /// without disturbing an already-open file view.
-    func presentPopup(_ entry: SmartEntry, from frame: CGRect? = nil, peekMode: FileViewMode? = nil) {
+    func presentPopup(_ entry: SmartEntry, from frame: CGRect? = nil, peekMode: FileViewMode? = nil,
+                      origin: Popup.Origin = .sidebar) {
         cancelRevealedClose()
         clearAllSidebarHover()
         if let open = popup, open.entry.id == entry.id, open.peekMode == peekMode, !open.isDismissing { return }
+        if origin != .sidebar, peekMode == nil || paneFrames[entry.id] == nil {
+            presentPopupInPlace(entry, peekMode: peekMode, origin: origin)
+            return
+        }
         let row = frame ?? rowFrames[entry.id]
         let fromPane = peekMode == nil && paneFrames[entry.id] != nil
         let keepsView = peekMode != nil && paneFrames[entry.id] != nil
@@ -599,6 +628,82 @@ final class SwipeController: ObservableObject {
                 }
                 self.popup?.motion = motion
             }
+        }
+    }
+
+    /// Opens a popup that didn't come from the sidebar where it will rest, with no travel: it
+    /// fades in while zooming from 96% about its center. An entry already open in a pane still
+    /// floats out of that pane as before.
+    private func presentPopupInPlace(_ entry: SmartEntry, peekMode: FileViewMode?, origin: Popup.Origin) {
+        let keepsView = peekMode != nil && paneFrames[entry.id] != nil
+        if peekMode == nil, paneFrames[entry.id] != nil {
+            presentPopup(entry, peekMode: peekMode)
+            return
+        }
+        if let open = popup, !open.isDismissing { popupDismissed(false) }
+        popupOpened(entry, keepsView)
+        var next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 0,
+                         anchor: nil, origin: origin, isOpeningWithCA: true,
+                         peekMode: peekMode, keepsView: keepsView)
+        let target = targetFrame(for: next)
+        next.sourceFrame = target.insetBy(dx: target.width * 0.02, dy: target.height * 0.02)
+        let id = next.id
+        popup = next
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.popup?.id == id, self.popup?.isDismissing == false else { return }
+            let motion = self.nextPopupMotion(.spring)
+            withAnimation(Motion.spring) {
+                self.popup?.fraction = 1
+                self.popup?.motion = motion
+            }
+        }
+    }
+
+    /// The origin for a popup opened from inside a view: the pointer when a mouse event opened
+    /// it, else the center of `fallbackEntry`'s pane, avoiding the pane under that point (unless
+    /// it is the current popup, which the new one replaces). `.command` when there is neither.
+    func viewOrigin(fallbackEntry: SmartEntry.ID? = nil) -> Popup.Origin {
+        var point: CGPoint?
+        if let event = NSApp.currentEvent,
+           [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseUp].contains(event.type),
+           let window, let content = window.contentView {
+            var p = content.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            if !content.isFlipped { p.y = content.bounds.height - p.y }
+            point = p
+        }
+        if point == nil, let id = fallbackEntry, let pane = paneFrames[id] {
+            point = CGPoint(x: pane.midX, y: pane.midY)
+        }
+        guard let point, mainAreaFrame.contains(point) else { return .command }
+        if let popup, !popup.isDismissing, targetFrame(for: popup).contains(point) {
+            return .view(source: point, avoiding: nil)
+        }
+        return .view(source: point, avoiding: paneFrames.values.first(where: { $0.contains(point) }))
+    }
+
+    /// Runs `action` once the popup for `entryID` has finished opening (right away if it isn't
+    /// opening), so a Find highlight flashes on text that has stopped moving.
+    func whenPopupSettles(_ entryID: SmartEntry.ID, _ action: @escaping () -> Void) {
+        guard let popup, popup.entry.id == entryID, popup.isOpeningWithCA,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            DispatchQueue.main.async(execute: action)
+            return
+        }
+        if SwipeDebug.enabled { SwipeDebug.log("settle queued \(entryID)") }
+        settleActions.append((popup.id, action))
+    }
+    private var settleActions: [(UUID, () -> Void)] = []
+
+    private func runSettleActions(for id: UUID) {
+        let ready = settleActions.filter { $0.0 == id }
+        settleActions.removeAll { $0.0 == id || $0.0 != popup?.id }
+        guard !ready.isEmpty else { return }
+        // Wait for SwiftUI to move the shared text view from the opening layer into the live
+        // card; moving it dismisses a find indicator shown before the handoff.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard self?.popup?.id == id else { return }
+            if SwipeDebug.enabled { SwipeDebug.log("settle run \(ready.count)") }
+            for (_, action) in ready { action() }
         }
     }
 
@@ -690,6 +795,7 @@ final class SwipeController: ObservableObject {
         withTransaction(transaction) {
             popup?.isOpeningWithCA = false
         }
+        runSettleActions(for: id)
     }
 
     // MARK: Swipe tracking

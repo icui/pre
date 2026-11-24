@@ -670,7 +670,7 @@ struct GitContent: View {
                                                 Divider()
                                             }
                                             Button("Open as Popup") {
-                                                if change.map({ !model.openChanges(of: $0, group: group, asPopup: true) }) ?? true { model.presentPopup(diff) }
+                                                if change.map({ !model.openChanges(of: $0, group: group, asPopup: true) }) ?? true { model.presentViewPopup(diff, nil) }
                                             }
                                         }
                                 }

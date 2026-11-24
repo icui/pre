@@ -45,4 +45,56 @@ public enum PopupPlacement {
         let y = min(max(top, minY), maxY)
         return CGRect(x: x, y: y, width: width, height: height)
     }
+
+    /// Where a popup opened by a keyboard shortcut or menu command goes: the pointer means
+    /// nothing there, so it sits centered horizontally in `bounds` and in the upper third
+    /// vertically (a third of the spare height above it, two thirds below), like a palette.
+    /// `centerX` (the main area's center) defaults to the center of `bounds`.
+    public static func commandFrame(size: CGSize, bounds: CGRect, centerX: CGFloat? = nil,
+                                    margin: CGFloat = 8) -> CGRect {
+        let width = max(0, min(size.width, bounds.width - 2 * margin))
+        let height = max(0, min(size.height, bounds.height - 2 * margin))
+        let x = centered(width: width, at: centerX ?? bounds.midX, in: bounds, margin: margin)
+        let y = bounds.minY + max(margin, (bounds.height - height) / 3)
+        return CGRect(x: x, y: min(y, max(bounds.minY + margin, bounds.maxY - margin - height)),
+                      width: width, height: height)
+    }
+
+    /// Where a popup opened from inside a view goes (a Find result, a diff peek, the explorer):
+    /// beside the view at `avoiding` on whichever side has more room, so that view stays visible,
+    /// with its content centered vertically on `source` (the clicked item) so the eye only moves
+    /// sideways. When neither side fits `minimumWidth`, or there is no view to avoid, it is
+    /// centered horizontally on `centerX` (default: over `bounds`), still level with `source`.
+    public static func besideFrame(
+        size: CGSize,
+        source: CGPoint,
+        avoiding: CGRect?,
+        bounds: CGRect,
+        headerHeight: CGFloat,
+        centerX: CGFloat? = nil,
+        minimumWidth: CGFloat = 420,
+        margin: CGFloat = 8
+    ) -> CGRect {
+        var width = max(0, min(size.width, bounds.width - 2 * margin))
+        let height = max(0, min(size.height, bounds.height - 2 * margin))
+        var x = centered(width: width, at: centerX ?? bounds.midX, in: bounds, margin: margin)
+        if let avoiding {
+            let right = bounds.maxX - avoiding.maxX - 2 * margin
+            let left = avoiding.minX - bounds.minX - 2 * margin
+            let side = max(right, left)
+            if side >= min(minimumWidth, width) {
+                width = min(width, side)
+                x = right >= left ? avoiding.maxX + margin : avoiding.minX - margin - width
+            }
+        }
+        let top = source.y - headerHeight - (height - headerHeight) / 2
+        let minY = bounds.minY + margin
+        let maxY = max(minY, bounds.maxY - margin - height)
+        return CGRect(x: x, y: min(max(top, minY), maxY), width: width, height: height)
+    }
+
+    private static func centered(width: CGFloat, at centerX: CGFloat, in bounds: CGRect, margin: CGFloat) -> CGFloat {
+        let minX = bounds.minX + margin
+        return min(max(centerX - width / 2, minX), max(minX, bounds.maxX - margin - width))
+    }
 }

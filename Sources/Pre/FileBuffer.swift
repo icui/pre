@@ -71,6 +71,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         let column: Int?
         let selectionLength: Int
         let showFindIndicator: Bool
+        var lineFraction: CGFloat? = nil
     }
     private var pendingJump: PendingJump?
 
@@ -352,7 +353,9 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
 
     /// Moves the caret to a 1-based line (and optional 1-based column), optionally selecting
     /// and flashing a Find match, scrolls it into view, and focuses this buffer's text view.
-    func goToLine(_ line: Int, column: Int? = nil, selectionLength: Int = 0, showFindIndicator: Bool = false) {
+    /// `lineFraction`, when set, scrolls the line to that fraction of the visible height.
+    func goToLine(_ line: Int, column: Int? = nil, selectionLength: Int = 0, showFindIndicator: Bool = false,
+                  lineFraction: CGFloat? = nil) {
         guard failure == nil else { return }
         _ = editorView
         guard let textView else { return }
@@ -362,7 +365,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         textView.setSelectedRange(target)
         if let window = textView.window {
             pendingJump = nil
-            scrollOffsetIntoView(offset, in: textView)
+            scrollOffsetIntoView(offset, in: textView, lineFraction: lineFraction)
             window.makeFirstResponder(textView)
             if showFindIndicator && target.length > 0 {
                 textView.showFindIndicator(for: target)
@@ -372,7 +375,8 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
                 line: line,
                 column: column,
                 selectionLength: selectionLength,
-                showFindIndicator: showFindIndicator
+                showFindIndicator: showFindIndicator,
+                lineFraction: lineFraction
             )
         }
         gutter?.needsDisplay = true
@@ -385,11 +389,12 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         DispatchQueue.main.async { [weak self] in
             self?.goToLine(jump.line, column: jump.column,
                            selectionLength: jump.selectionLength,
-                           showFindIndicator: jump.showFindIndicator)
+                           showFindIndicator: jump.showFindIndicator,
+                           lineFraction: jump.lineFraction)
         }
     }
 
-    private func scrollOffsetIntoView(_ offset: Int, in textView: NSTextView) {
+    private func scrollOffsetIntoView(_ offset: Int, in textView: NSTextView, lineFraction: CGFloat? = nil) {
         guard let layoutManager = textView.layoutManager, let container = textView.textContainer else {
             textView.scrollRangeToVisible(NSRange(location: offset, length: 0))
             return
@@ -408,7 +413,11 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
                 .offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
         }
         let visible = textView.visibleRect
-        if visible.height > 0 && !visible.insetBy(dx: 0, dy: min(visible.height * 0.15, 40)).contains(rect.origin) {
+        if let lineFraction, visible.height > 0 {
+            let maxY = max(0, textView.bounds.height - visible.height)
+            let targetY = max(0, min(maxY, rect.midY - visible.height * lineFraction))
+            textView.scroll(NSPoint(x: visible.origin.x, y: targetY))
+        } else if visible.height > 0 && !visible.insetBy(dx: 0, dy: min(visible.height * 0.15, 40)).contains(rect.origin) {
             let maxY = max(0, textView.bounds.height - visible.height)
             let targetY = max(0, min(maxY, rect.midY - visible.height * 0.4))
             textView.scroll(NSPoint(x: visible.origin.x, y: targetY))

@@ -387,6 +387,10 @@ struct PopupOpenPresentation: Equatable {
     var isDismissing: Bool
     /// Monotonic Core Animation command emitted by `SwipeController`.
     var motion: SwipeController.Popup.MotionSpec
+    /// True for popups that open where they rest (keyboard commands, Find results): the card
+    /// and its content fade over most of the zoom instead of appearing early on the way out
+    /// of a sidebar row.
+    var fadesInPlace = false
 }
 
 /// Drives opening a card from a sidebar row purely in Core Animation (`CALayer` +
@@ -462,7 +466,8 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
         var shadowOffsetY: CGFloat
 
         static func make(for p: PopupOpenPresentation) -> LayerState {
-            var state = make(visualFrame: p.visualFrame, restingFrame: p.restingFrame, fraction: p.fraction)
+            var state = make(visualFrame: p.visualFrame, restingFrame: p.restingFrame, fraction: p.fraction,
+                             fadesInPlace: p.fadesInPlace)
             if p.isPane {
                 state.shadowRadius = 3
                 state.shadowOffsetY = 1
@@ -471,7 +476,14 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
             return state
         }
 
-        static func make(visualFrame: CGRect, restingFrame: CGRect, fraction: Double) -> LayerState {
+        /// Background and content opacity at `fraction`.
+        static func fades(_ f: Double, inPlace: Bool) -> (surface: Double, content: Double) {
+            inPlace ? (PopupHandoff.ramp(f, 0, 0.6), PopupHandoff.ramp(f, 0, 0.7))
+                    : (PopupHandoff.ramp(f, 0, 0.25), PopupHandoff.ramp(f, 0.1, 0.45))
+        }
+
+        static func make(visualFrame: CGRect, restingFrame: CGRect, fraction: Double,
+                         fadesInPlace: Bool = false) -> LayerState {
             let f = min(max(fraction, 0), 1)
             let local = CGRect(
                 x: visualFrame.minX - restingFrame.minX,
@@ -480,12 +492,13 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
                 height: max(visualFrame.height, 0)
             )
             let rawScale = restingFrame.width > 0 ? local.width / restingFrame.width : 1
+            let fade = fades(f, inPlace: fadesInPlace)
             return LayerState(
                 localFrame: local,
                 scale: min(max(rawScale, 0.001), 1),
                 cornerRadius: 6 + (PopupMetrics.cornerRadius - 6) * f,
-                surface: PopupHandoff.ramp(f, 0, 0.25),
-                contentOpacity: PopupHandoff.ramp(f, 0.1, 0.45),
+                surface: fade.surface,
+                contentOpacity: fade.content,
                 shadowOpacity: Float(0.22 * f),
                 shadowRadius: 16 * f,
                 shadowOffsetY: 6 * f
@@ -633,7 +646,8 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
                     let startState = LayerState.make(
                         visualFrame: presentation.sourceFrame,
                         restingFrame: presentation.restingFrame,
-                        fraction: 0
+                        fraction: 0,
+                        fadesInPlace: presentation.fadesInPlace
                     )
                     applyImmediate(startState)
                     let endFraction = min(max(presentation.fraction, 0), 1)
@@ -676,7 +690,8 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
                     startState = LayerState.make(
                         visualFrame: presentation.sourceFrame,
                         restingFrame: presentation.restingFrame,
-                        fraction: 0
+                        fraction: 0,
+                        fadesInPlace: presentation.fadesInPlace
                     )
                     startFraction = 0
                     applyImmediate(startState)
@@ -929,8 +944,7 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
                         let u = Double(i) / Double(steps)
                         let p = i == steps ? 1.0 : spring.progress(at: u * totalDuration)
                         let f = startFraction + (endFraction - startFraction) * p
-                        let surf = PopupHandoff.ramp(f, 0, 0.25)
-                        let cont = PopupHandoff.ramp(f, 0.1, 0.45)
+                        let (surf, cont) = LayerState.fades(f, inPlace: presentation.fadesInPlace)
                         keyTimes.append(NSNumber(value: u))
                         bgValues.append(baseBg.withAlphaComponent(surf).cgColor)
                         borderOpacities.append(Float(surf))

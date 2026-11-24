@@ -90,7 +90,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if asPopup {
             sidebarClose.unhide(entry.id)
             recentFiles.record(entry)
-            presentPopup(entry)
+            presentViewPopup(entry, nil)
         } else {
             openFile(url, relativeTo: mainFolder)
         }
@@ -283,6 +283,16 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Opens an entry as the popup with its transform (the swipe controller's).
     var openSidebarCommand: (SmartEntry, MainAreaLayout.Edge?) -> Void = { _, _ in }
     var presentPopup: (SmartEntry) -> Void = { _ in }
+    /// Opens a popup from a keyboard shortcut or menu command: centered in the upper third.
+    var presentCommandPopup: (SmartEntry) -> Void = { _ in }
+    /// Opens a popup from inside a view (a Find result, a diff peek): beside the clicked item's
+    /// view, level with it, fading in place. The second value is the view to fall back to when
+    /// the keyboard opened it.
+    var presentViewPopup: (SmartEntry, SmartEntry.ID?) -> Void = { _, _ in }
+    /// Runs the action once the popup showing the entry has finished opening.
+    var whenPopupSettles: (SmartEntry.ID, @escaping () -> Void) -> Void = { $1() }
+    /// The open popup's resting frame in window coordinates, if one is up.
+    var popupFrame: () -> CGRect? = { nil }
     /// Checks whether a responder view belongs to this window's sidebar outline.
     var isSidebarResponder: (NSView) -> Bool = { _ in false }
     /// Resets any in-flight slide-out state on a row restored by ⌘Z undo.
@@ -918,7 +928,7 @@ final class WorkspaceWindowModel: ObservableObject {
         } else if area.popup?.entry == SmartEntry.settingsID {
             // Already open as a popup; keep it presented with updated focus/scope.
         } else {
-            presentPopup(settingsEntry)
+            presentCommandPopup(settingsEntry)
         }
     }
 
@@ -953,7 +963,7 @@ final class WorkspaceWindowModel: ObservableObject {
         } else if area.popup?.entry == SmartEntry.findID {
             // Already open as a popup; keep presented and refocus query field.
         } else {
-            presentPopup(findEntry)
+            presentCommandPopup(findEntry)
         }
         findViewState.focusRequest += 1
         // Also nudge focus on next run loop in case the popup card mounts asynchronously.
@@ -1001,7 +1011,7 @@ final class WorkspaceWindowModel: ObservableObject {
                 if alreadyOpenInMainArea {
                     open(fileEntry)
                 } else {
-                    presentPopup(fileEntry)
+                    presentViewPopup(fileEntry, SmartEntry.findID)
                 }
             case .mainArea, .automatic:
                 open(fileEntry)
@@ -1015,21 +1025,46 @@ final class WorkspaceWindowModel: ObservableObject {
         case .mainArea:
             open(fileEntry)
         case .popup:
-            presentPopup(fileEntry)
+            presentViewPopup(fileEntry, SmartEntry.findID)
         case .split(let edge):
             open(fileEntry, splitting: edge)
         }
 
         let targetBuffer = buffer(for: canonical)
-        targetBuffer.goToLine(match.line, column: match.column,
-                              selectionLength: match.utf16Length, showFindIndicator: true)
+        // In a popup, put the match level with the clicked result and flash it only once the
+        // popup has stopped moving; the indicator is its own window and doesn't follow the card.
+        let inPopup = area.popup?.entry == fileEntry.id
+        let lineFraction = inPopup ? popupLineFraction() : nil
+        func jump(indicator: Bool) {
+            targetBuffer.goToLine(match.line, column: match.column, selectionLength: match.utf16Length,
+                                  showFindIndicator: indicator, lineFraction: lineFraction)
+        }
+        jump(indicator: !inPopup)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self, weak targetBuffer] in
-            guard let self, let targetBuffer else { return }
-            targetBuffer.goToLine(match.line, column: match.column,
-                                  selectionLength: match.utf16Length, showFindIndicator: true)
+            guard let self, targetBuffer != nil else { return }
+            jump(indicator: !inPopup)
             self.isNavigatingHistory = false
             self.recordNavigation(url: canonical, line: match.line, column: match.column, forceNew: true)
         }
+        if inPopup {
+            whenPopupSettles(fileEntry.id) { [weak targetBuffer] in
+                guard targetBuffer != nil else { return }
+                jump(indicator: true)
+            }
+        }
+    }
+
+    /// Where the pointer sits within the open popup's editor, as a fraction of its height below
+    /// the header, so a Find match can scroll level with the result that was clicked.
+    private func popupLineFraction() -> CGFloat? {
+        guard let frame = popupFrame(), let window = NSApp.keyWindow, let content = window.contentView,
+              let event = NSApp.currentEvent,
+              [.leftMouseDown, .leftMouseUp, .otherMouseUp].contains(event.type) else { return nil }
+        var point = content.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        if !content.isFlipped { point.y = content.bounds.height - point.y }
+        let body = frame.height - PopupMetrics.headerHeight
+        guard body > 0 else { return nil }
+        return min(max((point.y - frame.minY - PopupMetrics.headerHeight) / body, 0.1), 0.9)
     }
 
     /// Resolved `workspace.keepPreOutOfGit` setting for this window (global -> `.pre/settings.json`).
@@ -1461,6 +1496,18 @@ struct WorkspaceWindow: View {
             model.open(entry, splitting: edge)
         }
         model.presentPopup = { [weak swipe] in swipe?.presentPopup($0) }
+        model.presentCommandPopup = { [weak swipe] in swipe?.presentPopup($0, origin: .command) }
+        model.presentViewPopup = { [weak swipe] entry, fallback in
+            guard let swipe else { return }
+            swipe.presentPopup(entry, origin: swipe.viewOrigin(fallbackEntry: fallback))
+        }
+        model.whenPopupSettles = { [weak swipe] id, action in
+            if let swipe { swipe.whenPopupSettles(id, action) } else { action() }
+        }
+        model.popupFrame = { [weak swipe] in
+            guard let swipe, let popup = swipe.popup, !popup.isDismissing else { return nil }
+            return swipe.targetFrame(for: popup)
+        }
         model.isSidebarResponder = { [weak swipe] in swipe?.isSidebarResponder($0) ?? false }
         swipe.refreshSidebarFocus = { [weak model] in model?.refreshKeyResponder() }
         swipe.swipeActions = { [weak model] in model?.swipeActions($0) }

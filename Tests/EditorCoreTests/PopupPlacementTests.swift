@@ -84,3 +84,68 @@ import Testing
         #expect(small == CGRect(x: 8, y: 8, width: 284, height: 184))
     }
 }
+
+@Suite struct PopupCommandAndBesidePlacementTests {
+    let bounds = CGRect(x: 0, y: 52, width: 1100, height: 668)
+    let size = CGSize(width: 600, height: 400)
+
+    @Test func commandPopupIsCenteredHorizontallyInTheUpperThird() {
+        let frame = PopupPlacement.commandFrame(size: size, bounds: bounds)
+        #expect(frame.midX == bounds.midX)
+        #expect(frame.minY == 52 + CGFloat(668 - 400) / 3)
+        #expect(frame.size == size)
+    }
+
+    @Test func commandPopupShrinksToFitSmallWindows() {
+        let small = CGRect(x: 0, y: 52, width: 400, height: 300)
+        let frame = PopupPlacement.commandFrame(size: size, bounds: small)
+        #expect(frame.minX == 8)
+        #expect(frame.width == 384)
+        #expect(frame.minY == 60)
+        #expect(frame.maxY == small.maxY - 8)
+    }
+
+    @Test func besideFrameOpensOnTheRoomierSideOfTheSourceView() {
+        let leftPane = CGRect(x: 200, y: 52, width: 300, height: 668)
+        let frame = PopupPlacement.besideFrame(size: size, source: CGPoint(x: 300, y: 400),
+                                               avoiding: leftPane, bounds: bounds, headerHeight: 44)
+        #expect(frame.minX == 508)
+        #expect(frame.width == 584)
+        let rightPane = CGRect(x: 650, y: 52, width: 450, height: 668)
+        let other = PopupPlacement.besideFrame(size: size, source: CGPoint(x: 800, y: 400),
+                                               avoiding: rightPane, bounds: bounds, headerHeight: 44)
+        #expect(other.maxX == 642)
+        #expect(other.width == 600)
+    }
+
+    @Test func besideFrameCentersContentOnTheSourceHeight() {
+        let pane = CGRect(x: 0, y: 52, width: 400, height: 668)
+        let frame = PopupPlacement.besideFrame(size: size, source: CGPoint(x: 100, y: 400),
+                                               avoiding: pane, bounds: bounds, headerHeight: 44)
+        #expect(frame.minY + 44 + (frame.height - 44) / 2 == 400)
+        let low = PopupPlacement.besideFrame(size: size, source: CGPoint(x: 100, y: 710),
+                                             avoiding: pane, bounds: bounds, headerHeight: 44)
+        #expect(low.maxY == bounds.maxY - 8)
+    }
+
+    @Test func besideFrameFallsBackToCenteredWhenNoSideFits() {
+        let full = CGRect(x: 0, y: 52, width: 1100, height: 668)
+        let frame = PopupPlacement.besideFrame(size: size, source: CGPoint(x: 100, y: 400),
+                                               avoiding: full, bounds: bounds, headerHeight: 44)
+        #expect(frame.midX == bounds.midX)
+        #expect(frame.width == 600)
+        let none = PopupPlacement.besideFrame(size: size, source: CGPoint(x: 100, y: 400),
+                                              avoiding: nil, bounds: bounds, headerHeight: 44)
+        #expect(none.midX == bounds.midX)
+    }
+}
+
+@Suite struct PopupCenteringTests {
+    @Test func commandPopupCentersOnTheMainAreaButStaysInBounds() {
+        let bounds = CGRect(x: 40, y: 52, width: 1060, height: 668)
+        let frame = PopupPlacement.commandFrame(size: CGSize(width: 600, height: 400), bounds: bounds, centerX: 640)
+        #expect(frame.midX == 640)
+        let wide = PopupPlacement.commandFrame(size: CGSize(width: 1000, height: 400), bounds: bounds, centerX: 640)
+        #expect(wide.maxX == bounds.maxX - 8)
+    }
+}

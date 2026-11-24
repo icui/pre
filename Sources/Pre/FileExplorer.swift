@@ -72,7 +72,7 @@ struct FileExplorer: View {
                         let entry = SmartEntry.file(row.node.url, relativeTo: model.root)
                         window.sidebarClose.unhide(entry.id)
                         window.recentFiles.record(entry)
-                        window.presentPopup(entry)
+                        window.presentViewPopup(entry, nil)
                     }
                     Divider()
                 }

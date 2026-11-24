@@ -5,6 +5,7 @@
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 8 and sidebar badge/mode work).
 
 - **Last verified step** — Step 12 (Find in files). Added `WorkspaceSearchEngine` in `EditorCore` (literal/regex, case, whole-word, include/exclude globs with `{a,b}`/`**`, `.gitignore` via `git ls-files -z --cached --others --exclude-standard` + non-Git `.gitignore` walk fallback, always excluding `.git`/`.pre`, skipping binary and >2 MiB files via `TextFile.decodeForSearch`, searching live unsaved open buffers, streaming grouped matches with prompt cancellation, plus Step 16 AFM3 hooks `SearchQueryProposal` / `SearchModelContext` / `SearchModelReordering`). Added dynamic `Find` smart entry (`⇧⌘F`, `Edit › Find › Find in Files…`, `magnifyingglass.circle`) opening as a popup by default like Settings and expandable into splits, with match highlighting (`NSTextView.showFindIndicator`), popup/split/location-memory opening, and Back (`⌃⌘←`) return. Follow-up: default Find result opening mode is configurable via `find.openResultIn` (`automatic` default — main area from a Find popup, popup from a docked Find view — plus strict `popup`, `mainArea`, and `split` overrides; already-open panes focus in place), noted in `PLAN.md` Step 16 for possible adaptive/AFM3 refinement; added an architectural popup cursor occlusion shield (`PopupCursorShield.swift`: `@Environment(\.isOccludedByPopup)`, `PopupOccludableView`, `PopupEventOcclusionGuard`, `.popupSafeTextSelection()`, `EditorScrollView`, and guarded `EditorTextView` super calls) eliminating all recurring I-beam cursor flashes over floating popups (verified 25+ → 0 stray flashes in 1px vertical sweeps while preserving I-beam on active popup fields/editors) and fixed CA popup opener focus handoff (`FindSearchField.canAutoFocus`). Replaced AppKit's legacy `NSTextFinder` bar with a modern in-page `EditorFindBar` + `DocumentSearch` engine matching `FindInFilesView` (`Aa`/`ab`/`.*` pills, `∧`/`∨` nav, collapsible Replace row, `.find` pasteboard, `SyntaxLayoutManager` match highlights) mounted above `TextEditorView` so the bottom separator covers the full pane width including `LineNumberGutter`. 304 EditorCore tests in 31 suites passed; signed `build/Pre.app` verified end to end (Find in Files: 16–22 ms first / 24–32 ms total on this repo; 33.4 ms / 89.1 ms on 2,000-file repo).
+- **Popup placement** — Popups open by origin (`SwipeController.Popup.Origin`): sidebar rows grow from the row; keyboard/menu opens center on the main area in the upper third; opens from inside a view (Find results, Changes/explorer "Open as Popup") go beside the source view, level with the click; both fade in with a 96% zoom and no travel, and Find flashes its indicator only after the popup settles (`whenPopupSettles`).
 - **Next** — Begin PLAN.md step 13 (Terminal smart entries and archive): confirm SwiftTerm builds with the Command Line Tools, embed it on a PTY using the captured login-shell environment and main folder as working directory, expose running terminals as persistent smart entries (with idle vs. running left-swipe close confirmation and Exited/Rerun state for commands), add `$` in the unified input box, save past terminals to a per-workspace archive in `.pre/`, and expose a run-in-terminal API for tasks (step 14) and agent sign-in (steps 18–19).
 - **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, layout/file ops, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
 - **Agent CLI policy** — **Never send automated prompts through the user's subscription-backed `claude`/`codex` CLIs** during development or tests (burns quota and may violate provider terms). Use offline `--help`/`--version`/schema inspection and fixture scripts/streams; leave live runs with real accounts to the human.
@@ -14,6 +15,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - **Open questions** — See DESIGN.md Open questions.
 
 **Needs human check (carried forward)**
+- Popup origins: fade + 96% zoom (no travel) for ⌘, / ⇧⌘F / Find results, and the post-settle yellow flash timing; whether command/view popups should fade out in place instead of shrinking into their row.
 - Step 12 / In-page Find: Find in Page (`⌘F` / `⌥⌘F`) visual polish, light-mode highlight contrast, Replace / Replace All undo feel, and narrow-split ergonomics alongside Find in Files popup/split visual polish in light and dark mode (yellow match highlight contrast, `Aa`/`ab`/`.*` capsule pills, collapsible filter bar, uniform hover row height, and native `showFindIndicator` flash on jumped matches); `find.openResultIn` default Popup vs. Main Area/Split ergonomics (`⇧⌘F`, `↑`/`↓`, `Return`, `⌥Return`, `⌘Return`, `⌃⌘←`); confirm no I-beam cursor flashes across thin gaps on popups over an open editor.
 - Step 11b: `NSAlert` sheet feel for New File / New Folder / Rename (and Trash confirmation on unsaved files) in light & dark mode; Reveal in Finder opening Finder cleanly; explorer header New File / New Folder icons in light mode; `⌘Z`/`⇧⌘Z` coordination between text edits, file operations, and sidebar close.
 - Step 11: matching-bracket highlight contrast in light and dark mode; Return/Tab/Shift-Tab feel with hardware keyboard and IME marked text; `⌃⌘←`/`⌃⌘→` vs. view-history buttons; line-number gutter with word wrap in popups mid-zoom and light mode.
@@ -30,6 +32,27 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 12 follow-up (5) · Popup open location by origin · 2026-11-24
+
+**Request** — Popups opened by Settings, Find in Files and Find results reused the sidebar-row placement (beside the pointer at the row's height, growing out of the row). Pick a more intuitive location, with minimal travel for Find-result popups so the card doesn't fight the yellow `showFindIndicator` flash.
+
+**Changed**
+- `Sources/EditorCore/PopupPlacement.swift`: `commandFrame` (centered on the main area, upper third: ⅓ of the spare height above) and `besideFrame` (beside the source view on the roomier side so it stays visible; content centered vertically on the clicked point; centered on the main area when no side fits 420 pt or there's no view to avoid). Tests in `Tests/EditorCoreTests/PopupPlacementTests.swift` (2 new suites).
+- `Sources/Pre/SwipeController.swift`: `Popup.Origin` (`.sidebar` unchanged, `.command`, `.view(source:avoiding:)`); `presentPopup(_:origin:)` → `presentPopupInPlace` opens at the resting frame with the `.paneOpen` (140 ms) spring: `.command` zooms from 97%, `.view` only fades (source frame == target). `viewOrigin(fallbackEntry:)` uses the pointer for mouse-triggered opens, else the fallback pane's center, and avoids the pane under that point (none when it's the popup being replaced). `whenPopupSettles(_:_:)` runs actions at `finishOpeningAnimation` (immediately under Reduce Motion or when not opening). Dismissal still shrinks into the sidebar row.
+- `Sources/Pre/WorkspaceWindow.swift`: `presentCommandPopup` for `showSettings` / `showFindInFiles`; `presentViewPopup` for Find results, Changes "Open as Popup" and `openChanges(asPopup:)`. `openSearchMatch` in a popup scrolls the match level with the clicked result (`popupLineFraction`) and flashes `showFindIndicator` only after the popup settles.
+- `Sources/Pre/FileBuffer.swift`: `goToLine(… lineFraction:)` (also carried by `PendingJump`). `Sources/Pre/FileExplorer.swift`, `Sources/Pre/GitWorkspace.swift`: "Open as Popup" uses the view origin.
+
+**Verification**
+- `scripts/test.sh`: 310 tests in 33 suites passed. (One earlier run hung idle in the ProcessRunner `toolResolverReports…` test while a second `swift test` waited on the `.build` lock; killed both and reran clean. Unrelated to this change.)
+- Signed `build/Pre.app` on this repo, measured with System Events: ⇧⌘F popup 760×560 at window (285, 135), center x 665 vs main-area center 664 (the first build centered over the bounds including the sidebar icon column, 95 pt left; fixed with `centerX`). Docked Find (full main area) → clicked the line-1,014 result at window y 347 → popup 760×560 at (285, 48) already at its final frame 50 ms after the click, matched line drawn at y≈348. Quit Pre; `pgrep -x Pre` empty.
+- Not exercised in the app: beside-placement with Find docked in a narrower split (unit-tested only), Settings ⌘, (same path as ⇧⌘F), explorer/Changes "Open as Popup".
+
+**Fix after human check** — The human saw no flash and no visible animation on Find-result popups. (1) The 140 ms `.paneOpen` spring with the sidebar ramps (content fades over fraction 0.1–0.45) finished in ~30 ms, which read as a pop, and `.view` had no zoom. Both non-sidebar origins now zoom from 96% about the center using `Motion.spring` (0.42 s, critically damped), with `PopupOpenPresentation.fadesInPlace` stretching the fades to 0–0.6 for the surface and 0–0.7 for the content (`LayerState.fades`). (2) Settle actions ran inside `finishOpeningAnimation`, in the same pass that moves the shared text view from the CA host into the live card, and the move dismissed the indicator. They now run 50 ms later. Verified with `-PreSwipeDebug YES`: `settle queued` → `settle run 1` → `showFindIndicator` on the first-responder text view, and a capture just after shows the yellow indicator on the match in the settled popup. A capture at 0.6 s under `-PreAnimationScale 8` showed the card partly faded in at its final position.
+
+**Needs human check** — Fade + 96% zoom feel for command and Find-result popups; the flash ~50 ms after settle; whether dismissing a command/view popup should fade in place instead of shrinking into its sidebar row.
+
+**Next** — Begin PLAN.md step 13 (Terminal smart entries and archive); see Current state.
 
 ## Step 12 follow-up (4) · Modern in-page Find & Replace bar · 2026-11-24
 
@@ -430,39 +453,3 @@ Older entries are in `docs/archive/HANDOFF.md`.
 **Note** — Uncommitted per standing rule ("commit only when the human asks").
 
 **Next** — Step 9 (Settings); see Current state.
-
-## Sidebar · Pin/unpin entries to toggle persistent/dynamic · 2026-11-23
-
-**Request** — Add a pin/unpin action to sidebar entries to make them persistent or dynamic, swapping the left icon to pin/unpin on whole-row hover (with a hover pill directly over the icon; clicking the icon toggles while clicking the title still opens) and allowing any persistent entry to be unpinned except Home when no folder is open.
-
-**Changed** — `Sources/EditorCore/SidebarPins.swift`: added `SidebarPins` (`pinned` in stable pin order, `unpinned` set for demoted built-in persistent entries, `canToggle(_:hasMainFolder:)`, `isPersistent(_:hasMainFolder:)`, `pin`, `unpin`, `toggle`, `rename`, `remove`, `prune`, `apply(to:)`). `Sources/EditorCore/MainAreaState.swift`: persisted optional `pinned` (order-preserving) and `unpinned` arrays in `MainAreaStore.File` with missing-path pruning and empty-save guard update. `Tests/EditorCoreTests/SidebarPinsTests.swift`: added 8 tests covering pin order stability, unpinning/re-pinning built-ins, locked sole-Home rule, rename/dedup/remove, `SidebarSwipeActions`/`SidebarClose` behavior on pinned/unpinned entries, `MainAreaStore` round-trip/pruning, and `SidebarSeparatorPosition` cross-section boundary moves. `Sources/Pre/WorkspaceWindow.swift`, `SidebarCloseUI.swift`: added `@Published var sidebarPins` persisted via `saveArea()`/`restoreArea(main:)` (with `isRestoringArea` guard), applied `sidebarPins` consistently across `sidebarList(source:)`, `entry(id:)`, and `Go` menu `persistentEntries` (keeping unpinned built-ins reachable in `Go`), handled rename/delete/reference-undo migration, and reset `sidebarPins` on fixture source changes. `Sources/Pre/SmartEntrySidebar.swift`, `SwipeController.swift`: added `PinInteractionState`, `LeadingEntryIcon` (invisible 17 pt anchor + overlaid 14 pt `pin`/`pin.slash` inside a 24×24 `cornerRadius: 5` pill so row height never shifts), `PinButtonHitRepresentable` (`33×32 pt` full-height leading hit target covering the `-6.5 pt` leading pill margin through the icon slot with `AXButton` + `"Pin"`/`"Unpin"` tooltip, no focus/selection steal), generalized `SidebarHoverTracker` + `SwipeController.updateSidebarHover`/`clearAllSidebarHover`/`refreshHoverAfterLayout` and shared `SidebarOverflowPressView` for both leading pin buttons and trailing Git badges, and added `"Pin"`/`"Unpin"` to the row context menu. `Sources/Pre/WorkspaceCommands.swift`, `PreApp.swift`: added `SidebarPinCommands` (`View › Pin in Sidebar` / `Unpin from Sidebar`). `DESIGN.md` §2–§3: documented pin/unpin interaction and `Go` menu reachability.
-
-**Verification** — `scripts/test.sh`: 237 tests in 24 suites passed (1.282 s), including all 8 tests in `SidebarPinsTests`. Built `build/Pre.app` (`scripts/build-app.sh`) and ran automated AX + pointer verification: (1) all 11 rows in `midTask` expose `33×32 pt` `Pin`/`Unpin` AX buttons at exact `32 pt` row pitch (`x = 9.5`, zero height change); (2) `-PreSwipeDebug` confirmed whole-row hover over `Tokens.swift` title `(100, 299)` sets `row=file.Tokens.swift icon=nil`, icon hover `(28, 299)` and leading-margin hover `(12, 299)` set `icon=file.Tokens.swift`; (3) cropped screenshot `build/screenshots/pin-icon-hover.png` confirmed clean centering and pill proportions on `Tokens.swift`; (4) clicking leading margin `(12, 299)` pinned `Tokens.swift` to persistent without opening it; clicking icon `(28, 126)` unpinned `Changes` to dynamic; right-click context menu `Pin` pinned `Lexer.swift` after `Tokens.swift`; clicking `Lexer.swift` title + `View › Unpin from Sidebar` returned it to dynamic; `Go` menu listed persistent entries in order plus unpinned `Changes`; (5) in `minimal` fixture (no main folder), `Home` has no `Unpin` button and `View › Unpin from Sidebar` is disabled while `Changes` exposes `Unpin Changes`. Quit Pre and verified exit (`pgrep -x Pre` empty).
-
-**Needs human check** — Whole-row hover pin/unpin icon swap feel and leading-icon hover pill appearance in light mode and on accent-selected rows.
-
-**Note** — Uncommitted per standing rule ("commit only when the human asks").
-
-**Next** — Step 9 (Settings); see Current state.
-
-## Main area · Borderless arrows and immediate history navigation · 2026-11-23
-
-**Request** — Remove the transition when going Back or Forward and simplify the buttons.
-
-**Changes** — HistoryButtons draws the native segmented control without its border or background. WorkspaceWindowModel.navigate disables animations for the pane and selection update, covering clicks, menu jumps and Go shortcuts.
-
-**Verification** — `scripts/build-app.sh` succeeded. In the midTask bundled app, clicked pre, swift-syntax and Changes. Clicked Back then Forward and held each arrow to jump two entries. AX reported swift-syntax, Changes, pre and Changes at the same pane origin immediately after each action. A single header crop confirmed two bare chevrons and the dimmed disabled state. Quit Pre and verified exit.
-
-**Next** — Begin step 9 (Settings) as specified in Current state.
-
-## Main area · Browser-style view history · 2026-11-23
-
-**Request** — Add Back and Forward buttons with press-and-hold lists.
-
-**Changes** — MainAreaLayout tracks replacements per pane and saves both directions with the layout. MainAreaState updates location memory on jumps. HistoryButtons uses a native momentary segmented control in the docked EntryCardContent header. WorkspaceCommands exposes the focused pane's actions under Go with ⌘[ and ⌘].
-
-**Verification** — `scripts/test.sh` passed 229 tests. `scripts/build-app.sh` built and signed Pre. In `open build/Pre.app --args -PreSidebarFixture midTask`, clicked pre, swift-syntax and Changes. Clicked Back and Forward to switch between the last two. Held Back and selected pre, then held Forward and selected Changes. AX confirmed the selected view after each jump and the disabled arrow at each end. ⌘[ returned to swift-syntax. Quit Pre and verified exit with `pgrep -x Pre`.
-
-**Note** — Each split has its own history. The list skips entries currently displayed in another pane and entries unavailable from the workspace. Opening a new destination after going back clears that pane’s forward list.
-
-**Next** — Begin step 9 (Settings) as specified in Current state.

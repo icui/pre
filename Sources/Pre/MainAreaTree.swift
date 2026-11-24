@@ -118,7 +118,8 @@ struct MainAreaTree: View {
                     fraction: min(max(popup.fraction, 0), 1),
                     isTracking: popup.isTracking,
                     isDismissing: popup.isDismissing,
-                    motion: popup.motion
+                    motion: popup.motion,
+                    fadesInPlace: popup.origin != .sidebar
                 )
                 CoreAnimationCardOpener(
                     entry: popup.entry,
