@@ -552,7 +552,7 @@ struct PatchText: View {
 
     var body: some View {
         ScrollView([.vertical, .horizontal]) {
-            Text(text).font(.body.monospaced()).textSelection(.enabled).forwardReadOnlyTyping().padding()
+            Text(text).font(.body.monospaced()).popupSafeTextSelection().forwardReadOnlyTyping().padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -620,7 +620,7 @@ struct GitContent: View {
                         HStack(alignment: .firstTextBaseline) {
                             Label(error, systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(.red)
-                                .textSelection(.enabled)
+                                .popupSafeTextSelection()
                             Spacer()
                             Button("Dismiss") { model.gitActionError = nil }
                                 .buttonStyle(.borderless)
@@ -713,13 +713,13 @@ struct GitContent: View {
                                     Text(GitColors.patch(String(decoding: hunks.hunks[index], as: UTF8.self), insideFile: true))
                                 }
                             }
-                            .font(.body.monospaced()).textSelection(.enabled).forwardReadOnlyTyping().padding()
+                            .font(.body.monospaced()).popupSafeTextSelection().forwardReadOnlyTyping().padding()
                         }
                     } else {
                         PatchText(text: patch.text)
                     }
                     if let error = model.gitActionError {
-                        Text(error).foregroundStyle(.red).textSelection(.enabled)
+                        Text(error).foregroundStyle(.red).popupSafeTextSelection()
                     }
                 }
                 .task(id: model.gitRevision) {

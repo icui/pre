@@ -466,12 +466,22 @@ private struct SettingsContent: View {
 
     @ViewBuilder
     private func generalSections(filtering: Bool) -> some View {
-        if !filtering || matches(key: .workspaceKeepPreOutOfGit) {
+        let showKeepPreOutOfGit = !filtering || matches(key: .workspaceKeepPreOutOfGit)
+        let showFindOpenResultIn = !filtering || matches(key: .findOpenResultIn)
+        if showKeepPreOutOfGit || showFindOpenResultIn {
             Section("Workspace") {
-                SettingToggleRow(
-                    key: .workspaceKeepPreOutOfGit,
-                    context: editContext
-                )
+                if showKeepPreOutOfGit {
+                    SettingToggleRow(
+                        key: .workspaceKeepPreOutOfGit,
+                        context: editContext
+                    )
+                }
+                if showFindOpenResultIn {
+                    SettingEnumPickerRow(
+                        key: .findOpenResultIn,
+                        context: editContext
+                    )
+                }
             }
         }
 
@@ -517,7 +527,7 @@ private struct SettingsContent: View {
                 Text(settings.globalURL.path)
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                    .popupSafeTextSelection()
                     .lineLimit(2)
                     .truncationMode(.middle)
 
@@ -540,7 +550,7 @@ private struct SettingsContent: View {
                     Text(workspaceURL.path)
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
+                        .popupSafeTextSelection()
                         .lineLimit(2)
                         .truncationMode(.middle)
                 } else {
@@ -560,7 +570,7 @@ private struct SettingsContent: View {
                         Text(allProblems.joined(separator: "\n"))
                             .font(.system(.caption, design: .monospaced))
                             .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
+                            .popupSafeTextSelection()
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(maxHeight: 96)
@@ -741,7 +751,7 @@ private struct SettingsContent: View {
                     ScrollView {
                         Text(syntax.problems.joined(separator: "\n"))
                             .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
+                            .popupSafeTextSelection()
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(maxHeight: 64)
@@ -829,7 +839,7 @@ private struct SettingsContent: View {
                 Text(store.effectivePath.isEmpty ? "—" : store.effectivePath)
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                    .popupSafeTextSelection()
                     .lineLimit(3)
                     .truncationMode(.middle)
                     .multilineTextAlignment(.trailing)
@@ -948,7 +958,7 @@ private struct SettingsContent: View {
                             Text(firstDiag.message)
                                 .font(.system(.caption, design: .monospaced))
                                 .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
+                                .popupSafeTextSelection()
                         }
                     }
                     Spacer(minLength: 8)
@@ -1513,12 +1523,12 @@ private struct ToolRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(primaryText)
                     .foregroundStyle(tool.isAvailable ? .primary : .secondary)
-                    .textSelection(.enabled)
+                    .popupSafeTextSelection()
                 if let path = tool.executablePath {
                     Text(path)
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
+                        .popupSafeTextSelection()
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }

@@ -419,7 +419,8 @@ struct CoreAnimationCardOpener: View {
                 minimize: presentation.isPane ? { controller.minimizeView(entry) } : nil,
                 expand: presentation.isPane ? nil : { controller.expandPopup() }
             )
-            .environmentObject(model),
+            .environmentObject(model)
+            .environment(\.isOccludedByPopup, true),
             onOpenFinished: { id in
                 if presentation.isPane { controller.finishPaneOpening(id: id) }
                 else { controller.finishOpeningAnimation(id: id) }

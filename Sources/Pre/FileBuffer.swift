@@ -658,7 +658,8 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
             storage.endEditing()
         }
 
-        let scroll = NSScrollView()
+        let scroll = EditorScrollView()
+        scroll.documentCursor = nil
         scroll.backgroundColor = .entryCardBackground
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
@@ -833,23 +834,32 @@ private final class EditorTextView: NSTextView {
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        guard event.trackingArea === pointerArea else { return super.cursorUpdate(with: event) }
+        if isInsideOccludedPopupRegion { return }
         updateCursor(for: event)
     }
 
     override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        if event.trackingArea === pointerArea { updateCursor(for: event) }
+        if isInsideOccludedPopupRegion { return }
+        if target(at: event.locationInWindow) == .this {
+            super.mouseEntered(with: event)
+        }
+        updateCursor(for: event)
     }
 
     override func mouseMoved(with event: NSEvent) {
-        super.mouseMoved(with: event)
+        if isInsideOccludedPopupRegion { return }
+        if target(at: event.locationInWindow) == .this {
+            super.mouseMoved(with: event)
+        }
         updateCursor(for: event)
     }
 
     override func mouseExited(with event: NSEvent) {
-        guard event.trackingArea === pointerArea else { return super.mouseExited(with: event) }
-        if NSCursor.current == .iBeam { NSCursor.arrow.set() }
+        if isInsideOccludedPopupRegion { return }
+        guard event.trackingArea === pointerArea else { return }
+        if target(at: event.locationInWindow) == .other, NSCursor.current == .iBeam {
+            NSCursor.arrow.set()
+        }
     }
 
     private func updateCursor(for event: NSEvent) {
@@ -859,7 +869,7 @@ private final class EditorTextView: NSTextView {
             // Views underneath (the sidebar's scroller, for one) handle the same move and can
             // set the arrow after this; set the I-beam again once the event is done.
             DispatchQueue.main.async { [weak self] in
-                guard let self, let window = self.window else { return }
+                guard let self, !self.isInsideOccludedPopupRegion, let window = self.window else { return }
                 if self.target(at: window.mouseLocationOutsideOfEventStream) == .this { NSCursor.iBeam.set() }
             }
         case .otherText:
@@ -875,9 +885,16 @@ private final class EditorTextView: NSTextView {
     private func target(at point: NSPoint) -> Target {
         guard let frame = window?.contentView?.superview else { return .other }
         let hit = frame.hitTest(frame.convert(point, from: nil))
-        if let hit, hit === self || hit.isDescendant(of: self) { return .this }
+        if !isInsideOccludedPopupRegion, let hit, hit === self || hit.isDescendant(of: self) { return .this }
         return hit is NSTextView || hit is NSTextField ? .otherText : .other
     }
+}
+
+/// Prevents `NSScrollView` from registering its own `documentCursor` I-beam cursor rects
+/// behind SwiftUI popups; `EditorTextView` owns cursor updates via hit testing instead.
+private final class EditorScrollView: NSScrollView {
+    override func resetCursorRects() {}
+    override func cursorUpdate(with event: NSEvent) {}
 }
 
 private extension NSTextStorage {
@@ -895,21 +912,46 @@ private extension NSTextStorage {
 /// representable more than once; a container that never reaches a window must not keep it.
 struct TextEditorView: NSViewRepresentable {
     let buffer: FileBuffer
+    @Environment(\.isOccludedByPopup) private var isOccluded
 
     func makeNSView(context: Context) -> NSView {
-        FillView(content: buffer.editorView)
+        let view = FillView(content: buffer.editorView)
+        view.isOccluded = isOccluded
+        return view
     }
 
-    func updateNSView(_ container: NSView, context: Context) {}
+    func updateNSView(_ container: NSView, context: Context) {
+        if let fill = container as? FillView {
+            fill.isOccluded = isOccluded
+        }
+    }
 }
 
 /// Keeps its content at its bounds, and takes the content over when it joins a window.
-private final class FillView: NSView {
+private final class FillView: NSView, PopupOccludableView {
     let content: NSView
+    var isOccludedByPopup: Bool { isOccluded }
+    var isOccluded: Bool = false {
+        didSet {
+            guard oldValue != isOccluded else { return }
+            if isOccluded, NSCursor.current == .iBeam,
+               let window, let frame = window.contentView?.superview {
+                let hit = frame.hitTest(frame.convert(window.mouseLocationOutsideOfEventStream, from: nil))
+                if !(hit is NSTextView || hit is NSTextField) {
+                    NSCursor.arrow.set()
+                }
+            }
+        }
+    }
 
     init(content: NSView) {
         self.content = content
         super.init(frame: .zero)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if isOccluded { return nil }
+        return super.hitTest(point)
     }
 
     required init?(coder: NSCoder) { fatalError() }

@@ -222,8 +222,19 @@ public struct SettingKey<Value: Sendable>: Hashable, Sendable {
     }
 }
 
+/// Where clicking or activating a match in Find in Files opens the target file by default.
+public enum FindResultOpenMode: String, CaseIterable, Equatable, Hashable, Sendable {
+    /// Opens the matched file as a popup (already-open panes focus in place).
+    case popup
+    /// Opens the matched file in the main area through location memory.
+    case mainArea
+    /// Opens the matched file in a split beside the focused view.
+    case split
+}
+
 public extension SettingKey where Value == String {
     static let editorTheme = SettingKey<String>("editor.theme")
+    static let findOpenResultIn = SettingKey<String>("find.openResultIn")
     static let editorFontFamily = SettingKey<String>("editor.fontFamily")
     static let environmentPathOverride = SettingKey<String>("environment.pathOverride")
     static let agentDefaultProvider = SettingKey<String>("agent.defaultProvider")
@@ -489,6 +500,20 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .workspace,
             valueType: .bool,
             defaultValue: .bool(true),
+            scope: .workspace,
+            agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
+            key: SettingKey.findOpenResultIn.rawValue,
+            title: "Open Find Results In",
+            description: "Where clicking or pressing Return on a Find in Files match opens the file (already-open panes focus in place).",
+            section: .workspace,
+            valueType: .enumeration([
+                SettingEnumOption(value: FindResultOpenMode.popup.rawValue, label: "Popup"),
+                SettingEnumOption(value: FindResultOpenMode.mainArea.rawValue, label: "Main Area"),
+                SettingEnumOption(value: FindResultOpenMode.split.rawValue, label: "Split")
+            ]),
+            defaultValue: .string(FindResultOpenMode.popup.rawValue),
             scope: .workspace,
             agentPolicy: .proposeChange
         ),

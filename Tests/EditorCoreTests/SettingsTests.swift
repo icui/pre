@@ -466,4 +466,38 @@ struct SettingsTests {
         let loc = DefaultLocation.location(for: .settings, in: area.layout)
         #expect(loc == area.layout.focusedView.map { .replace($0) })
     }
+
+    @Test("find.openResultIn defaults to popup, validates enum values, and supports workspace overrides")
+    func findOpenResultInSetting() {
+        let defaults = ResolvedSettings(registry: .builtIn)
+        #expect(defaults.string(for: .findOpenResultIn) == FindResultOpenMode.popup.rawValue)
+
+        let globalLayer = SettingsLayer.parse(
+            raw: ["find.openResultIn": .string("mainArea")],
+            kind: .global,
+            registry: .builtIn
+        )
+        let workspaceLayer = SettingsLayer.parse(
+            raw: ["find.openResultIn": .string("split")],
+            kind: .workspace,
+            registry: .builtIn
+        )
+        #expect(globalLayer.diagnostics.isEmpty)
+        #expect(workspaceLayer.diagnostics.isEmpty)
+
+        let globalOnly = ResolvedSettings(registry: .builtIn, global: globalLayer)
+        #expect(globalOnly.string(for: .findOpenResultIn) == FindResultOpenMode.mainArea.rawValue)
+
+        let overridden = ResolvedSettings(registry: .builtIn, global: globalLayer, workspace: workspaceLayer)
+        #expect(overridden.string(for: .findOpenResultIn) == FindResultOpenMode.split.rawValue)
+
+        let invalid = SettingsLayer.parse(
+            raw: ["find.openResultIn": .string("floating")],
+            kind: .global,
+            registry: .builtIn
+        )
+        #expect(!invalid.diagnostics.isEmpty)
+        let fallback = ResolvedSettings(registry: .builtIn, global: invalid)
+        #expect(fallback.string(for: .findOpenResultIn) == FindResultOpenMode.popup.rawValue)
+    }
 }

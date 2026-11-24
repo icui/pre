@@ -956,9 +956,15 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
-    /// Opens a Find in Files match through location memory (or in a split or popup), jumps to
-    /// the matched line/column, highlights the match, and records Back/Forward navigation.
-    func openSearchMatch(_ result: SearchFileResult, match: SearchMatch, placement: SearchOpenPlacement = .defaultLocation) {
+    /// Resolved `find.openResultIn` setting for this window (global -> `.pre/settings.json`).
+    var findResultOpenMode: FindResultOpenMode {
+        FindResultOpenMode(rawValue: settings.string(for: .findOpenResultIn)) ?? .popup
+    }
+
+    /// Opens a Find in Files match using the configured default open mode (or an explicit popup,
+    /// main-area, or split placement), jumps to the matched line/column, highlights the match,
+    /// and records Back/Forward navigation.
+    func openSearchMatch(_ result: SearchFileResult, match: SearchMatch, placement: SearchOpenPlacement = .configuredDefault) {
         if let departureBuffer = activeEditorBuffer ?? focusedLayoutEditorBuffer {
             let pos = departureBuffer.currentLineAndColumn
             recordNavigation(url: departureBuffer.url, line: pos.line, column: pos.column)
@@ -971,8 +977,26 @@ final class WorkspaceWindowModel: ObservableObject {
         saveArea()
 
         isNavigatingHistory = true
+        let alreadyOpenInMainArea = area.layout.view(containing: fileEntry.id) != nil
         switch placement {
-        case .defaultLocation:
+        case .configuredDefault:
+            switch findResultOpenMode {
+            case .popup:
+                if alreadyOpenInMainArea {
+                    open(fileEntry)
+                } else {
+                    presentPopup(fileEntry)
+                }
+            case .mainArea:
+                open(fileEntry)
+            case .split:
+                if alreadyOpenInMainArea {
+                    open(fileEntry)
+                } else {
+                    open(fileEntry, splitting: .right)
+                }
+            }
+        case .mainArea:
             open(fileEntry)
         case .popup:
             presentPopup(fileEntry)
@@ -1295,7 +1319,7 @@ struct WorkspaceWindow: View {
                     Text(model.configurationProblems.joined(separator: "\n"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
+                        .popupSafeTextSelection()
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)

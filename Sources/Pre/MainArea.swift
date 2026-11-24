@@ -48,7 +48,7 @@ struct MainArea: View {
         } else if let entry, entry.kind == .settings {
             SettingsView(window: model, store: .shared)
         } else if let entry, entry.kind == .find {
-            FindInFilesView(window: model, state: model.findViewState)
+            FindInFilesView(window: model, state: model.findViewState, deferAutoFocus: deferNativeEditor)
         } else if let entry {
             ContentUnavailableView {
                 Label(entry.title, systemImage: entry.kind.symbolName)

@@ -4,8 +4,10 @@ import SwiftUI
 
 /// How clicking or activating a match in Find in Files opens the target file.
 enum SearchOpenPlacement: Equatable {
+    /// Opens using the window's configured `find.openResultIn` setting (default: popup).
+    case configuredDefault
     /// Opens through location memory in the main area (closing the Find popup if open).
-    case defaultLocation
+    case mainArea
     /// Opens the matched file directly as a popup card.
     case popup
     /// Opens the matched file in a split on the given edge of the focused view.
@@ -362,6 +364,8 @@ struct FindHeaderControls: View {
 struct FindInFilesView: View {
     @ObservedObject var window: WorkspaceWindowModel
     @ObservedObject var state: WorkspaceFindState
+    var deferAutoFocus: Bool = false
+    @Environment(\.isOccludedByPopup) private var isOccluded
 
     var body: some View {
         VStack(spacing: 0) {
@@ -404,6 +408,7 @@ struct FindInFilesView: View {
                 text: $state.queryText,
                 placeholder: window.mainFolder == nil ? "Open a folder to search…" : "Find in files…",
                 focusRequest: state.focusRequest,
+                canAutoFocus: !isOccluded && !deferAutoFocus,
                 accessibilityID: "PreFindQueryField",
                 onTextChanged: { state.scheduleSearch(in: window) },
                 onSubmit: { submitFromSearchField() },
@@ -599,10 +604,18 @@ struct FindInFilesView: View {
             let scope = refCount == 0
                 ? (window.mainFolder?.lastPathComponent ?? "workspace")
                 : "\(window.mainFolder?.lastPathComponent ?? "workspace") and \(refCount) reference \(refCount == 1 ? "folder" : "folders")"
+            let openHint: String = switch window.findResultOpenMode {
+            case .popup:
+                "Press Return to open a match as a popup, or Option-click to open in the main area."
+            case .mainArea:
+                "Press Return to open a match in the main area, or Option-click to open as a popup."
+            case .split:
+                "Press Return to open a match in a split, or Option-click to open as a popup."
+            }
             ContentUnavailableView(
                 "Find in Files",
                 systemImage: "magnifyingglass.circle",
-                description: Text("Search across \(scope). Press Return on a match to open it, or Option-click to open as a popup.")
+                description: Text("Search across \(scope). \(openHint)")
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if state.errorMessage != nil {
@@ -649,6 +662,7 @@ struct FindInFilesView: View {
                                         file: file,
                                         match: match,
                                         isSelected: state.selectedMatchID == rowID,
+                                        defaultOpenMode: window.findResultOpenMode,
                                         onSelect: { state.selectedMatchID = rowID },
                                         onOpen: { placement in
                                             state.selectedMatchID = rowID
@@ -706,7 +720,7 @@ struct FindInFilesView: View {
 
     private func submitFromSearchField() {
         if let target = state.selectedTarget(), !state.isSearching {
-            let placement = placementFromCurrentModifiers()
+            let placement = placementFromCurrentModifiers(defaultMode: window.findResultOpenMode)
             window.openSearchMatch(target.file, match: target.match, placement: placement)
         } else {
             state.scheduleSearch(in: window, immediate: true)
@@ -715,11 +729,15 @@ struct FindInFilesView: View {
 }
 
 @MainActor
-private func placementFromCurrentModifiers() -> SearchOpenPlacement {
+private func placementFromCurrentModifiers(defaultMode: FindResultOpenMode) -> SearchOpenPlacement {
     let flags = NSApp.currentEvent?.modifierFlags.intersection(.deviceIndependentFlagsMask) ?? []
-    if flags.contains(.option) { return .popup }
-    if flags.contains(.command) { return .split(.right) }
-    return .defaultLocation
+    if flags.contains(.option) {
+        return defaultMode == .popup ? .mainArea : .popup
+    }
+    if flags.contains(.command) {
+        return defaultMode == .split ? .mainArea : .split(.right)
+    }
+    return .configuredDefault
 }
 
 // MARK: - File Group Header & Match Rows
@@ -830,8 +848,10 @@ private struct FindFileGroupHeader: View {
             .onTapGesture { onToggle() }
             .onHover { hover.isHovering = $0 }
             .contextMenu {
-                Button("Open First Match") { onOpenFile(.defaultLocation) }
+                Button("Open First Match") { onOpenFile(.configuredDefault) }
                 Button("Open as Popup") { onOpenFile(.popup) }
+                Button("Open in Main Area") { onOpenFile(.mainArea) }
+                Divider()
                 Button("Open to the Right") { onOpenFile(.split(.right)) }
                 Button("Open Below") { onOpenFile(.split(.bottom)) }
                 Divider()
@@ -855,6 +875,7 @@ private struct FindMatchRow: View {
     let file: SearchFileResult
     let match: SearchMatch
     let isSelected: Bool
+    let defaultOpenMode: FindResultOpenMode
     let onSelect: () -> Void
     let onOpen: (SearchOpenPlacement) -> Void
     let onRevealInFinder: () -> Void
@@ -878,7 +899,7 @@ private struct FindMatchRow: View {
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .onTapGesture {
-                onOpen(placementFromCurrentModifiers())
+                onOpen(placementFromCurrentModifiers(defaultMode: defaultOpenMode))
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(file.fileName), line \(match.line): \(match.previewText)")
@@ -886,31 +907,32 @@ private struct FindMatchRow: View {
 
             if hover.isHovering || isSelected {
                 HStack(spacing: 4) {
-                    Button {
-                        onOpen(.popup)
-                    } label: {
-                        Image(systemName: "rectangle.center.inset.filled")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 20, height: 20)
-                            .contentShape(Rectangle())
+                    if defaultOpenMode != .popup {
+                        quickOpenButton(
+                            symbol: "rectangle.center.inset.filled",
+                            help: "Open Match as Popup (⌥-Click)",
+                            label: "Open Match as Popup",
+                            placement: .popup
+                        )
                     }
-                    .buttonStyle(.plain)
-                    .help("Open Match as Popup (⌥-Click)")
-                    .accessibilityLabel("Open Match as Popup")
-
-                    Button {
-                        onOpen(.split(.right))
-                    } label: {
-                        Image(systemName: "rectangle.split.2x1")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 20, height: 20)
-                            .contentShape(Rectangle())
+                    if defaultOpenMode != .mainArea {
+                        quickOpenButton(
+                            symbol: "rectangle",
+                            help: defaultOpenMode == .popup
+                                ? "Open Match in Main Area (⌥-Click)"
+                                : "Open Match in Main Area (⌘-Click)",
+                            label: "Open Match in Main Area",
+                            placement: .mainArea
+                        )
                     }
-                    .buttonStyle(.plain)
-                    .help("Open Match to the Right (⌘-Click)")
-                    .accessibilityLabel("Open Match to the Right")
+                    if defaultOpenMode != .split {
+                        quickOpenButton(
+                            symbol: "rectangle.split.2x1",
+                            help: "Open Match to the Right (⌘-Click)",
+                            label: "Open Match to the Right",
+                            placement: .split(.right)
+                        )
+                    }
                 }
             }
         }
@@ -930,8 +952,9 @@ private struct FindMatchRow: View {
         .contentShape(Rectangle())
         .onHover { hover.isHovering = $0 }
         .contextMenu {
-            Button("Open") { onOpen(.defaultLocation) }
+            Button("Open") { onOpen(.configuredDefault) }
             Button("Open as Popup") { onOpen(.popup) }
+            Button("Open in Main Area") { onOpen(.mainArea) }
             Divider()
             Button("Open to the Right") { onOpen(.split(.right)) }
             Button("Open to the Left") { onOpen(.split(.left)) }
@@ -940,6 +963,26 @@ private struct FindMatchRow: View {
             Divider()
             Button("Reveal in Finder") { onRevealInFinder() }
         }
+    }
+
+    private func quickOpenButton(
+        symbol: String,
+        help: String,
+        label: String,
+        placement: SearchOpenPlacement
+    ) -> some View {
+        Button {
+            onOpen(placement)
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(label)
     }
 
     private var highlightedPreview: AttributedString {
@@ -959,21 +1002,48 @@ private struct FindMatchRow: View {
 
 // MARK: - AppKit NSTextField Wrapper (instant focus, select-all, Esc & arrow handling)
 
+private final class OccludableTextField: NSTextField, PopupOccludableView {
+    var isOccludedByPopup: Bool = false {
+        didSet {
+            guard oldValue != isOccludedByPopup else { return }
+            window?.invalidateCursorRects(for: self)
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if isOccludedByPopup { return nil }
+        return super.hitTest(point)
+    }
+
+    override func resetCursorRects() {
+        if isOccludedByPopup { return }
+        super.resetCursorRects()
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if isOccludedByPopup { return }
+        super.cursorUpdate(with: event)
+    }
+}
+
 private struct FindSearchField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
     let focusRequest: Int
+    var canAutoFocus: Bool = true
     let accessibilityID: String
     let onTextChanged: () -> Void
     let onSubmit: () -> Void
     let onEscape: () -> Void
     var onMoveDown: (() -> Void)? = nil
     var onMoveUp: (() -> Void)? = nil
+    @Environment(\.isOccludedByPopup) private var isOccluded
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField()
+        let field = OccludableTextField()
+        field.isOccludedByPopup = isOccluded
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -990,6 +1060,9 @@ private struct FindSearchField: NSViewRepresentable {
     }
 
     func updateNSView(_ field: NSTextField, context: Context) {
+        if let occludable = field as? OccludableTextField {
+            occludable.isOccludedByPopup = isOccluded
+        }
         context.coordinator.parent = self
         if field.placeholderString != placeholder {
             field.placeholderString = placeholder
@@ -997,7 +1070,7 @@ private struct FindSearchField: NSViewRepresentable {
         if field.stringValue != text {
             field.stringValue = text
         }
-        if focusRequest > 0 && context.coordinator.lastFocusRequest != focusRequest {
+        if canAutoFocus && focusRequest > 0 && context.coordinator.lastFocusRequest != focusRequest {
             context.coordinator.lastFocusRequest = focusRequest
             DispatchQueue.main.async {
                 guard let window = field.window else { return }

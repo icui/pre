@@ -61,6 +61,9 @@ struct MainAreaTree: View {
                     .onDrop(of: [.preSmartEntry], delegate: ViewDropDelegate(view: nil, size: area.size, model: model, controller: controller))
                     .position(x: area.midX, y: area.midY)
             }
+            PopupEventOcclusionGuard(isActive: popup != nil && popup?.isDismissing != true && popup?.isDragging != true)
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
             if let popup {
                 Color.black.opacity(popup.isDragging ? 0 : 0.12 * popup.floatFraction)
                     .contentShape(.rect)
@@ -92,6 +95,7 @@ struct MainAreaTree: View {
                              fraction: reduceMotion ? 1 : min(max(animated?.fraction ?? 1, 0), 1),
                              paneFraction: animated?.paneFraction ?? 1,
                              deferNativeEditor: openingWithCA || openingPane)
+                        .environment(\.isOccludedByPopup, floating == nil && !allowBackgroundHits)
                         // Fade the whole minimizing pane before it reaches the sidebar row.
                         .opacity(floating?.fixedTarget != nil ? PopupHandoff.ramp(fraction, Self.minimizeFadeEndFraction, 1) : 1)
                         .frame(width: frame.width, height: frame.height)
@@ -149,10 +153,12 @@ struct MainAreaTree: View {
                 .onDisappear { controller.finishPaneOpening(id: opening.id) }
                 .zIndex(1)
             }
+            let allowDividerHits = popup == nil || popup?.isDismissing == true || popup?.isDragging == true
             ForEach(geometry.dividers) { divider in
                 Color.clear
                     .frame(width: divider.frame.width, height: divider.frame.height)
                     .contentShape(Rectangle())
+                    .allowsHitTesting(allowDividerHits)
                     .pointerStyle(divider.horizontal ? .columnResize : .rowResize)
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("splitArea"))
                         .onChanged { drag in
