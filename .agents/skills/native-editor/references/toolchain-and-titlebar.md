@@ -17,3 +17,5 @@
 - For deterministic command search, snapshot the enabled NSMenu items when the field takes focus. Return focus before calling `performActionForItem(at:)` so text commands see the original responder. A responder installed after the workspace NSWindow received unhandled Home typing in the bundled app; forwarding the original event to the field editor kept the first character.
 
 - `NSTextField.suggestionsDelegate` presents a native suggestions window on focus. Supply `NSSuggestionItemResponse` with `.firstSelectableItem`; use an intermediate response followed by a final response when file indexing finishes. The first Esc dismisses the suggestions, and a second reaches the field delegate. A screen-region capture includes this separate AppKit window.
+
+- The fixed-width chooser uses a nonactivating child NSPanel with menu material. Use the field’s SwiftUI frame width and the AppKit field’s midpoint converted to screen coordinates. The editable field bounds can include additional cell padding. Reload the NSTableView after replacing results and before resizing because resizing synchronously requests visible rows.

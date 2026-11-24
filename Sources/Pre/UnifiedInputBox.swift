@@ -22,7 +22,7 @@ struct UnifiedInputBox: View {
 
     var body: some View {
         InputTextField(text: $text, placeholder: "Search, create, run",
-                       showsPlaceholder: !isIdle, state: field, model: model)
+                       showsPlaceholder: !isIdle, state: field, model: model, fieldWidth: fieldWidth)
             .overlay {
                 if isIdle {
                     Text(title)
@@ -44,6 +44,9 @@ struct UnifiedInputBox: View {
             }
             .contentShape(.rect)
             .onTapGesture { field.focus() }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in
+                field.repositionResults?()
+            }
             .onChange(of: focusRequest) { field.focus() }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Unified input")
@@ -55,6 +58,7 @@ struct UnifiedInputBox: View {
 final class InputFieldState: ObservableObject {
     @Published var isFocused = false
     weak var textField: NSTextField?
+    var repositionResults: (() -> Void)?
 
     /// The field sits in the toolbar's own hosting view, so `@FocusState` can't take focus
     /// from the sidebar list or a text view; making it first responder directly can.
@@ -76,6 +80,7 @@ private struct InputTextField: NSViewRepresentable {
     let showsPlaceholder: Bool
     let state: InputFieldState
     let model: WorkspaceWindowModel
+    let fieldWidth: CGFloat
 
     func makeNSView(context: Context) -> NSTextField {
         let field = FocusReportingTextField()
@@ -83,7 +88,14 @@ private struct InputTextField: NSViewRepresentable {
         field.isEditable = true
         field.isSelectable = true
         field.onFocus = { [weak coordinator = context.coordinator] in coordinator?.beginSearch() }
-        field.suggestionsDelegate = context.coordinator
+        context.coordinator.results.choose = { [weak coordinator = context.coordinator, weak field] match in
+            guard let field else { return }
+            coordinator?.choose(match, in: field)
+        }
+        state.repositionResults = { [weak coordinator = context.coordinator, weak field] in
+            guard let coordinator, coordinator.results.isShown, let field else { return }
+            coordinator.results.position(at: field, width: coordinator.parent.fieldWidth)
+        }
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -219,62 +231,51 @@ private struct InputTextField: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     @MainActor
-    final class Coordinator: NSObject, NSTextFieldDelegate, NSTextSuggestionsDelegate {
-        typealias SuggestionItemType = UnifiedMatch
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        let results = CommandResultsPopover()
         private var menus: [UnifiedMatch] = []
         private var files: [QuickOpenFile] = []
         private var scan: Task<[QuickOpenFile], Never>?
         private var request: Task<Void, Never>?
+        private var dismissed = false
 
         func beginSearch() {
             guard !parent.state.isFocused else { return }
             menus = NSApp.mainMenu.map { UnifiedMatch.menuItems($0) } ?? []
             files = []
+            dismissed = false
             let roots = [parent.model.mainFolder].compactMap { $0 } + parent.model.folders.references
-            scan = Task.detached(priority: .utility) { QuickOpenFile.collect(roots) }
+            let scan = Task.detached(priority: .utility) { QuickOpenFile.collect(roots) }
+            self.scan = scan
             parent.state.isFocused = true
-        }
-
-        func textField(_ textField: NSTextField, provideUpdatedSuggestions respond: @escaping (ItemResponse) -> Void) {
-            request?.cancel()
-            let query = textField.stringValue
-            func response() -> ItemResponse {
-                let matches = parent.model.matches(for: query, menus: menus, files: files)
-                let items = matches.map { match in
-                    var item = Item(representedValue: match, title: match.title)
-                    item.secondaryTitle = match.category
-                    return item
-                }
-                var result = ItemResponse(items: items)
-                result.preferredHighlight = .firstSelectableItem
-                return result
-            }
-            var result = response()
-            guard let scan else { respond(result); return }
-            result.phase = .intermediate
-            respond(result)
+            refresh()
             request = Task {
                 let indexed = await scan.value
                 guard !Task.isCancelled else { return }
                 files = indexed
-                self.scan = nil
-                respond(response())
+                if !dismissed { refresh(preserveSelection: true) }
             }
         }
 
-        func textField(_ textField: NSTextField, textCompletionFor item: Item) -> String? { nil }
+        private func refresh(preserveSelection: Bool = false) {
+            guard let field = parent.state.textField else { return }
+            results.update(parent.model.matches(for: field.stringValue, menus: menus, files: files),
+                           at: field, width: parent.fieldWidth, preserveSelection: preserveSelection)
+        }
 
-        func textField(_ textField: NSTextField, didSelect item: Item) {
+        func choose(_ match: UnifiedMatch, in field: FocusReportingTextField) {
+            results.close()
             parent.text = ""
-            textField.stringValue = ""
-            (textField as? FocusReportingTextField)?.returnFocus()
-            item.representedValue.run()
+            field.stringValue = ""
+            field.returnFocus()
+            match.run()
         }
 
         var parent: InputTextField
         init(parent: InputTextField) { self.parent = parent }
 
         func controlTextDidEndEditing(_ notification: Notification) {
+            results.close()
             request?.cancel()
             scan?.cancel()
             scan = nil
@@ -283,10 +284,24 @@ private struct InputTextField: NSViewRepresentable {
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
             parent.text = field.stringValue
+            dismissed = false
+            refresh()
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             guard !textView.hasMarkedText() else { return false }
+            if results.isShown {
+                switch selector {
+                case #selector(NSResponder.moveUp(_:)): results.move(-1)
+                case #selector(NSResponder.moveDown(_:)): results.move(1)
+                case #selector(NSResponder.insertNewline(_:)): results.accept()
+                case #selector(NSResponder.cancelOperation(_:)):
+                    dismissed = true
+                    results.close()
+                default: return false
+                }
+                return true
+            }
             guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
             parent.text = ""
             control.stringValue = ""

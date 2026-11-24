@@ -4,7 +4,7 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2 follow-ups, plus the full old Current state).
 
-- **Last verified step** — Step 10. ⌘K and Just type open deterministic command, entry, file and creation results. Commands have stable IDs, concrete target arguments, availability checks and global shortcut overrides. The palette also follows enabled native menu items. AFM implementation stays in step 16. ⌘K now uses native AppKit text-field suggestions. Verified the filtered menu visually and opened Settings by keyboard and pointer. Signed app exercised with scratch main/reference folders; 257 EditorCore tests passed.
+- **Last verified step** — Step 10. ⌘K and Just type open deterministic command, entry, file and creation results. Commands have stable IDs, concrete target arguments, availability checks and global shortcut overrides. The palette also follows enabled native menu items. AFM implementation stays in step 16. The ⌘K field and menu-style results panel share a 480-point width and centerline. The panel uses compact two-line rows, system menu material and accent selection. Signed app exercised with scratch main/reference folders; 257 EditorCore tests passed.
 - **Next** — Begin PLAN.md step 11 with Go to Line. From an active editor, run it by shortcut and unified input, enter a line, and check the cursor and focus in the correct buffer. Continue with the other editor essentials in the plan.
 - **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
 - **Agent CLI policy** — **Never send automated prompts through the user's subscription-backed `claude`/`codex` CLIs** during development or tests (burns quota and may violate provider terms). Use offline `--help`/`--version`/schema inspection and fixture scripts/streams; leave live runs with real accounts to the human.
@@ -27,6 +27,26 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 10 · Previous menu appearance at the centered width
+
+**Request** — Retain the centered fixed-width layout and restore the previous suggestions-menu style.
+
+**Changes** — `CommandResultsPopover.swift` presents the native table in a nonactivating rounded menu-material panel. The selected row uses the system accent and follows keyboard or pointer movement. `UnifiedInputBox.swift` provides the field width and updates the panel anchor on geometry changes.
+
+**Verification** — `scripts/build-app.sh` passed. In the signed midTask fixture, ⌘K and then “lexer” produced the same screen x (798) and width (480 pt) for the field and panel. Filtering reduced the panel height from 296 to 80 pt. Inspected `build/screenshots/unified-input-menu-style.png`; exercised Down/Return, mouse selection of Settings and Esc. Quit Pre and verified exit.
+
+**Next** — Begin Step 11 with Go to Line from the focused editor.
+
+## Step 10 · Centered fixed-width command results
+
+**Request** — Commit Step 10 first, then center the native chooser and give it a fixed width.
+
+**Changed** — Commit `03531b3` records the previous native suggestions implementation. The follow-up uses an `NSPopover` anchored to the title field with an `NSTableView` in `Sources/Pre/CommandResultsPopover.swift`. The field and results share 480 points of content width with a narrow-window clamp. AppKit handles the popover placement; typing, arrow keys and Return continue through the field. Esc dismisses results before returning focus.
+
+**Verification** — `scripts/build-app.sh` built and signed Pre. In the midTask fixture opened ⌘K and filtered to “lexer”; the field center and popover center were both at screen x = 1038. The AppKit window measured 510 points wide including its frame and kept that width as it shrank from 358 to 118 points tall. Visually inspected `build/screenshots/unified-input-centered.png`. Used Down/Return and clicked a Settings result, confirming the Settings popup opened.
+
+**Next** — Begin Step 11 with Go to Line from the focused editor.
 
 ## Step 10 · Native ⌘K suggestions
 
