@@ -233,6 +233,9 @@ struct EntryCardContent: View {
                 } else if let entry, entry.kind == .settings {
                     SettingsHeaderControls(window: window, state: window.settingsViewState)
                         .fixedSize()
+                } else if let entry, entry.kind == .find {
+                    FindHeaderControls(window: window, state: window.findViewState)
+                        .fixedSize()
                 } else if let entry, (entry.kind == .mainFolder || entry.kind == .referenceFolder), let url = entry.url {
                     let explorer = window.explorer(for: url)
                     HStack(spacing: 4) {

@@ -9,6 +9,8 @@ public struct WindowFolders: Equatable, Sendable {
     public var isHomeShown = false
     /// Settings was opened in this window (`⌘,`), so it shows as a dynamic smart entry.
     public var isSettingsShown = false
+    /// Find in Files was opened in this window (`⇧⌘F`), so it shows as a dynamic smart entry.
+    public var isFindShown = false
 
     public init(main: URL? = nil, references: [URL] = []) {
         self.main = main.map(FileNode.canonical)
@@ -66,6 +68,7 @@ public struct WindowFolders: Equatable, Sendable {
         }
         var entries = [SmartEntry.mainFolder(main)] + references.map(SmartEntry.referenceFolder)
         if isHomeShown { entries.append(.home(pinned: false)) }
+        if isFindShown { entries.append(.find(pinned: false)) }
         if isSettingsShown { entries.append(.settings(pinned: false)) }
         return entries
     }

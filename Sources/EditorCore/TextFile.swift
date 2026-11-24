@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 /// How a text file is stored on disk, so saving writes it back the way it was read.
@@ -106,6 +107,57 @@ public enum TextFile {
         // the decoder dropped) is refused rather than silently rewritten on the next save.
         guard (try? encode(text, format: format)) == data else { throw ReadError.unsupportedEncoding }
         return DiskText(text: text, format: format, digest: DiskDigest(data))
+    }
+
+    /// Fast read-only text decoding for workspace search: reuses the exact same encoding
+    /// detection rules as `decode(_:)` (BOM for UTF-32/UTF-16/UTF-8, strict UTF-8 without NUL
+    /// bytes, and BOM-less UTF-16 LE/BE detection), skipping SHA-256 hashing and round-trip
+    /// re-encoding. Returns `nil` for binary or unsupported files.
+    public static func decodeForSearch(_ data: Data) -> String? {
+        if data.isEmpty { return "" }
+        let prefixCount = min(4, data.count)
+        var head = [UInt8](repeating: 0, count: prefixCount)
+        data.copyBytes(to: &head, count: prefixCount)
+        for encoding in [TextFormat.Encoding.utf32LittleEndian, .utf32BigEndian, .utf8, .utf16LittleEndian, .utf16BigEndian] {
+            let bom = encoding.byteOrderMark
+            if head.starts(with: bom) {
+                let body = data.dropFirst(bom.count)
+                guard let decoded = String(data: body, encoding: encoding.foundation),
+                      !decoded.unicodeScalars.contains("\0") else { return nil }
+                return decoded
+            }
+        }
+        let hasNullByte = data.withUnsafeBytes { raw -> Bool in
+            guard let base = raw.baseAddress, raw.count > 0 else { return false }
+            return memchr(base, 0, raw.count) != nil
+        }
+        if !hasNullByte {
+            return String(validating: data, as: UTF8.self)
+        }
+        // BOM-less UTF-16 heuristic (matching `detectEncoding`), checking up to the first 8 KiB.
+        guard data.count >= 2, data.count.isMultiple(of: 2) else { return nil }
+        let sampleCount = min(data.count, 8192) & ~1
+        let (evenZeros, oddZeros) = data.withUnsafeBytes { raw -> (Int, Int) in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            var even = 0, odd = 0
+            for index in 0..<sampleCount where bytes[index] == 0 {
+                if index.isMultiple(of: 2) { even += 1 } else { odd += 1 }
+            }
+            return (even, odd)
+        }
+        let half = sampleCount / 2
+        let encoding: TextFormat.Encoding?
+        if oddZeros * 2 >= half, evenZeros * 10 < half {
+            encoding = .utf16LittleEndian
+        } else if evenZeros * 2 >= half, oddZeros * 10 < half {
+            encoding = .utf16BigEndian
+        } else {
+            encoding = nil
+        }
+        guard let encoding,
+              let decoded = String(data: data, encoding: encoding.foundation),
+              !decoded.unicodeScalars.contains("\0") else { return nil }
+        return decoded
     }
 
     /// The bytes for `text` in `format`. Line endings typed or pasted into a normalized buffer

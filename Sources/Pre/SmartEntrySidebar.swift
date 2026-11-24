@@ -1334,6 +1334,7 @@ extension SmartEntry.Kind {
         case .terminal: "terminal"
         case .build: "hammer"
         case .settings: "gearshape"
+        case .find: "magnifyingglass.circle"
         case .file: "doc.text"
         case .folder: "folder"
         case .diff: "rectangle.split.2x1"

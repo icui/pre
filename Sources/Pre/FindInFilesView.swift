@@ -1,0 +1,1057 @@
+import AppKit
+import EditorCore
+import SwiftUI
+
+/// How clicking or activating a match in Find in Files opens the target file.
+enum SearchOpenPlacement: Equatable {
+    /// Opens through location memory in the main area (closing the Find popup if open).
+    case defaultLocation
+    /// Opens the matched file directly as a popup card.
+    case popup
+    /// Opens the matched file in a split on the given edge of the focused view.
+    case split(MainAreaLayout.Edge)
+}
+
+/// Per-window state for the Find in Files smart entry (`⇧⌘F`), including streaming results,
+/// cancellation, filter options, keyboard selection, and Step 16 AFM3 hooks.
+@MainActor
+final class WorkspaceFindState: ObservableObject {
+    @Published var queryText: String = ""
+    @Published var isCaseSensitive: Bool = false
+    @Published var isWholeWord: Bool = false
+    @Published var isRegex: Bool = false
+    @Published var includeGlobsText: String = ""
+    @Published var excludeGlobsText: String = ""
+    @Published var respectGitignore: Bool = true
+    @Published var showFilters: Bool = false
+
+    @Published private(set) var results: [SearchFileResult] = []
+    @Published private(set) var isSearching: Bool = false
+    @Published private(set) var filesScanned: Int = 0
+    @Published private(set) var summary: SearchSummary?
+    @Published private(set) var errorMessage: String?
+    @Published var collapsedFiles: Set<URL> = []
+    @Published var selectedMatchID: String?
+    /// Bumped by `⇧⌘F` so `FindSearchField` takes focus and selects its text.
+    @Published var focusRequest: Int = 0
+
+    // MARK: - Step 16 AFM3 Hooks (omitted in UI when nil/empty)
+    /// Optional structured search proposed by Step 16's on-device model; user edits/confirms before running.
+    @Published var modelProposal: SearchQueryProposal?
+    /// Optional one-line relevance reasons attached to result files by Step 16's on-device model.
+    @Published private(set) var modelReasons: [String: String] = [:]
+
+    private var searchTask: Task<Void, Never>?
+    private var searchGeneration: Int = 0
+    private var lastExecutedQuery: SearchQuery?
+
+    var totalMatches: Int {
+        results.reduce(0) { $0 + $1.matches.count }
+    }
+
+    var hasActiveFilters: Bool {
+        !includeGlobsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !excludeGlobsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !respectGitignore
+    }
+
+    var currentQuery: SearchQuery {
+        SearchQuery(
+            pattern: queryText,
+            isRegex: isRegex,
+            isCaseSensitive: isCaseSensitive,
+            isWholeWord: isWholeWord,
+            includeGlobs: SearchQuery.parseGlobs(includeGlobsText),
+            excludeGlobs: SearchQuery.parseGlobs(excludeGlobsText),
+            respectGitignore: respectGitignore
+        )
+    }
+
+    /// Bounded context payload (matched lines only, never whole files) for Step 16 AFM3 reordering.
+    var modelContext: SearchModelContext {
+        SearchModelContext.build(query: currentQuery, results: results)
+    }
+
+    func matchRowID(file: SearchFileResult, match: SearchMatch) -> String {
+        "\(file.fileURL.path)#\(match.id)"
+    }
+
+    /// Visible matches in display order, respecting collapsed file groups.
+    var visibleMatches: [(file: SearchFileResult, match: SearchMatch, id: String)] {
+        var list: [(SearchFileResult, SearchMatch, String)] = []
+        for file in results where !collapsedFiles.contains(file.fileURL) {
+            for match in file.matches {
+                list.append((file, match, matchRowID(file: file, match: match)))
+            }
+        }
+        return list
+    }
+
+    func selectNextMatch() {
+        let items = visibleMatches
+        guard !items.isEmpty else { selectedMatchID = nil; return }
+        if let current = selectedMatchID, let idx = items.firstIndex(where: { $0.id == current }) {
+            selectedMatchID = items[(idx + 1) % items.count].id
+        } else {
+            selectedMatchID = items[0].id
+        }
+    }
+
+    func selectPreviousMatch() {
+        let items = visibleMatches
+        guard !items.isEmpty else { selectedMatchID = nil; return }
+        if let current = selectedMatchID, let idx = items.firstIndex(where: { $0.id == current }) {
+            selectedMatchID = items[(idx - 1 + items.count) % items.count].id
+        } else {
+            selectedMatchID = items[items.count - 1].id
+        }
+    }
+
+    func selectedTarget() -> (file: SearchFileResult, match: SearchMatch)? {
+        guard let selectedMatchID else { return nil }
+        for file in results {
+            for match in file.matches where matchRowID(file: file, match: match) == selectedMatchID {
+                return (file, match)
+            }
+        }
+        return nil
+    }
+
+    func toggleFileCollapsed(_ fileURL: URL) {
+        if collapsedFiles.contains(fileURL) {
+            collapsedFiles.remove(fileURL)
+        } else {
+            collapsedFiles.insert(fileURL)
+        }
+    }
+
+    func clearFilters(in window: WorkspaceWindowModel) {
+        includeGlobsText = ""
+        excludeGlobsText = ""
+        respectGitignore = true
+        scheduleSearch(in: window, immediate: true)
+    }
+
+    /// Hook for Step 16 (AFM3): populates an editable search proposal banner.
+    func presentModelProposal(_ proposal: SearchQueryProposal) {
+        modelProposal = proposal
+    }
+
+    /// Applies the model's proposed structured search into the editable controls and runs it.
+    func applyModelProposal(in window: WorkspaceWindowModel) {
+        guard let proposal = modelProposal else { return }
+        let q = proposal.proposedQuery
+        queryText = q.pattern
+        isRegex = q.isRegex
+        isCaseSensitive = q.isCaseSensitive
+        isWholeWord = q.isWholeWord
+        includeGlobsText = q.includeGlobs.joined(separator: ", ")
+        excludeGlobsText = q.excludeGlobs.joined(separator: ", ")
+        respectGitignore = q.respectGitignore
+        if !q.includeGlobs.isEmpty || !q.excludeGlobs.isEmpty || !q.respectGitignore {
+            showFilters = true
+        }
+        modelProposal = nil
+        scheduleSearch(in: window, immediate: true)
+    }
+
+    func dismissModelProposal() {
+        modelProposal = nil
+    }
+
+    /// Hook for Step 16 (AFM3): reorders existing result files with one-line reasons without inventing files.
+    func applyModelReordering(_ reordering: SearchModelReordering) {
+        let applied = reordering.apply(to: results)
+        results = applied.map(\.result)
+        var reasons: [String: String] = [:]
+        for item in applied {
+            if let reason = item.reason, !reason.isEmpty {
+                reasons[item.result.modelKey] = reason
+            }
+        }
+        modelReasons = reasons
+    }
+
+    func cancelSearch() {
+        searchGeneration += 1
+        searchTask?.cancel()
+        searchTask = nil
+        isSearching = false
+    }
+
+    func scheduleSearch(in window: WorkspaceWindowModel, immediate: Bool = false) {
+        searchGeneration += 1
+        let generation = searchGeneration
+        searchTask?.cancel()
+        searchTask = nil
+        errorMessage = nil
+        modelReasons = [:]
+
+        let query = currentQuery
+        guard !query.pattern.isEmpty else {
+            results = []
+            summary = nil
+            isSearching = false
+            filesScanned = 0
+            selectedMatchID = nil
+            lastExecutedQuery = nil
+            return
+        }
+
+        let roots = window.searchRoots
+        guard !roots.isEmpty else {
+            results = []
+            summary = nil
+            isSearching = false
+            filesScanned = 0
+            selectedMatchID = nil
+            return
+        }
+
+        let openOverrides = window.dirtyBufferTexts
+        lastExecutedQuery = query
+
+        searchTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            if !immediate {
+                try? await Task.sleep(for: .milliseconds(90))
+                guard !Task.isCancelled, self.searchGeneration == generation else { return }
+            }
+
+            self.isSearching = true
+            self.results = []
+            self.summary = nil
+            self.filesScanned = 0
+            self.collapsedFiles = []
+            self.selectedMatchID = nil
+
+            let env = await AppEnvironmentStore.shared.environment()
+            guard !Task.isCancelled, self.searchGeneration == generation else { return }
+            let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
+
+            let stream = WorkspaceSearchEngine.search(
+                query: query,
+                roots: roots,
+                openFileOverrides: openOverrides,
+                gitExecutable: gitPath,
+                environment: env
+            )
+
+            var pending: [SearchFileResult] = []
+            var flushedFirst = false
+            var lastFlush = ContinuousClock.now
+            let clock = ContinuousClock()
+
+            @MainActor func flushPending() {
+                guard !pending.isEmpty else { return }
+                self.results.append(contentsOf: pending)
+                pending.removeAll(keepingCapacity: true)
+                if self.selectedMatchID == nil,
+                   let firstFile = self.results.first,
+                   let firstMatch = firstFile.matches.first {
+                    self.selectedMatchID = self.matchRowID(file: firstFile, match: firstMatch)
+                }
+                lastFlush = clock.now
+            }
+
+            for await event in stream {
+                guard !Task.isCancelled, self.searchGeneration == generation else { return }
+                switch event {
+                case .fileMatched(let file):
+                    pending.append(file)
+                    let elapsed = lastFlush.duration(to: clock.now)
+                    let elapsedMs = Double(elapsed.components.seconds) * 1000.0 + Double(elapsed.components.attoseconds) / 1e15
+                    if !flushedFirst || pending.count >= 16 || elapsedMs >= 32 {
+                        flushedFirst = true
+                        flushPending()
+                    }
+                case .progress(let scanned):
+                    self.filesScanned = scanned
+                case .finished(let summary):
+                    flushPending()
+                    self.isSearching = false
+                    self.filesScanned = summary.filesScanned
+                    self.summary = summary
+                    if UserDefaults.standard.bool(forKey: "PreFindDebug") {
+                        let firstMs = summary.timeToFirstResultMilliseconds.map { String(format: "%.1f", $0) } ?? "none"
+                        NSLog("PreFind: query=%@ files=%d matches=%d scanned=%d binSkip=%d largeSkip=%d firstMs=%@ totalMs=%.1f truncated=%@",
+                              query.pattern,
+                              summary.filesMatched,
+                              summary.totalMatches,
+                              summary.filesScanned,
+                              summary.skippedBinaryFiles,
+                              summary.skippedLargeFiles,
+                              firstMs,
+                              summary.durationMilliseconds,
+                              summary.wasTruncated ? "true" : "false")
+                    }
+                case .failed(let error):
+                    self.isSearching = false
+                    self.results = []
+                    self.summary = nil
+                    self.errorMessage = error.message
+                }
+            }
+        }
+    }
+
+    func refreshIfNeeded(in window: WorkspaceWindowModel) {
+        if !queryText.isEmpty && (lastExecutedQuery != currentQuery || (results.isEmpty && !isSearching && errorMessage == nil && summary == nil)) {
+            scheduleSearch(in: window, immediate: true)
+        }
+    }
+}
+
+// MARK: - Header Controls (in EntryCardContent)
+
+/// Compact status and refresh controls placed in the Find popup/pane header.
+struct FindHeaderControls: View {
+    @ObservedObject var window: WorkspaceWindowModel
+    @ObservedObject var state: WorkspaceFindState
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if state.isSearching {
+                ProgressView()
+                    .controlSize(.small)
+                    .scaleEffect(0.75)
+                if state.totalMatches > 0 {
+                    Text("\(state.totalMatches) in \(state.results.count) files…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                } else if state.filesScanned > 0 {
+                    Text("\(state.filesScanned) files…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            } else if let summary = state.summary, !state.queryText.isEmpty {
+                Text(statusLabel(summary))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .accessibilityIdentifier("PreFindStatusLabel")
+            }
+
+            Button {
+                state.scheduleSearch(in: window, immediate: true)
+            } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .buttonStyle(FlatToolbarButtonStyle())
+            .disabled(state.queryText.isEmpty || window.mainFolder == nil)
+            .help("Refresh Search")
+            .accessibilityLabel("Refresh Search")
+        }
+    }
+
+    private func statusLabel(_ summary: SearchSummary) -> String {
+        if summary.totalMatches == 0 {
+            return "No matches"
+        }
+        let matchWord = summary.totalMatches == 1 ? "match" : "matches"
+        let fileWord = summary.filesMatched == 1 ? "file" : "files"
+        let suffix = summary.wasTruncated ? "+" : ""
+        return "\(summary.totalMatches)\(suffix) \(matchWord) in \(summary.filesMatched) \(fileWord)"
+    }
+}
+
+// MARK: - Main Find in Files View
+
+struct FindInFilesView: View {
+    @ObservedObject var window: WorkspaceWindowModel
+    @ObservedObject var state: WorkspaceFindState
+
+    var body: some View {
+        VStack(spacing: 0) {
+            searchBar
+            if state.showFilters {
+                Divider()
+                filterBar
+            }
+            if let proposal = state.modelProposal {
+                Divider()
+                proposalBanner(proposal)
+            }
+            if let errorMessage = state.errorMessage {
+                Divider()
+                errorBanner(errorMessage)
+            }
+            Divider()
+            resultsArea
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            state.refreshIfNeeded(in: window)
+        }
+        .onExitCommand { window.escape() }
+        .onChange(of: state.isCaseSensitive) { state.scheduleSearch(in: window, immediate: true) }
+        .onChange(of: state.isWholeWord) { state.scheduleSearch(in: window, immediate: true) }
+        .onChange(of: state.isRegex) { state.scheduleSearch(in: window, immediate: true) }
+        .onChange(of: state.respectGitignore) { state.scheduleSearch(in: window, immediate: true) }
+    }
+
+    // MARK: - Search Controls
+
+    private var searchBar: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+
+            FindSearchField(
+                text: $state.queryText,
+                placeholder: window.mainFolder == nil ? "Open a folder to search…" : "Find in files…",
+                focusRequest: state.focusRequest,
+                accessibilityID: "PreFindQueryField",
+                onTextChanged: { state.scheduleSearch(in: window) },
+                onSubmit: { submitFromSearchField() },
+                onEscape: { window.escape() },
+                onMoveDown: { state.selectNextMatch() },
+                onMoveUp: { state.selectPreviousMatch() }
+            )
+            .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22)
+
+            if !state.queryText.isEmpty {
+                Button {
+                    state.queryText = ""
+                    state.scheduleSearch(in: window, immediate: true)
+                    state.focusRequest += 1
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .help("Clear Search")
+                .accessibilityLabel("Clear Search")
+            }
+
+            HStack(spacing: 2) {
+                FindOptionButton(
+                    label: "Aa",
+                    help: "Match Case",
+                    isOn: $state.isCaseSensitive,
+                    accessibilityID: "PreFindCaseToggle"
+                )
+                FindOptionButton(
+                    label: "ab",
+                    help: "Match Whole Word",
+                    isOn: $state.isWholeWord,
+                    underlined: true,
+                    accessibilityID: "PreFindWholeWordToggle"
+                )
+                FindOptionButton(
+                    label: ".*",
+                    help: "Use Regular Expression",
+                    isOn: $state.isRegex,
+                    accessibilityID: "PreFindRegexToggle"
+                )
+            }
+            .padding(2)
+            .background(Capsule().fill(.fill.quaternary))
+
+            Button {
+                state.showFilters.toggle()
+            } label: {
+                Image(systemName: state.hasActiveFilters
+                      ? "line.3.horizontal.decrease.circle.fill"
+                      : "line.3.horizontal.decrease.circle")
+                    .font(.system(size: 14))
+                    .foregroundStyle(state.hasActiveFilters || state.showFilters ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(state.showFilters ? "Hide File Filters" : "Show File Filters (Include / Exclude / .gitignore)")
+            .accessibilityLabel("Toggle File Filters")
+            .accessibilityIdentifier("PreFindFilterToggle")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    private var filterBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("Include")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 48, alignment: .trailing)
+                FindSearchField(
+                    text: $state.includeGlobsText,
+                    placeholder: "e.g. *.swift, Sources/**",
+                    focusRequest: 0,
+                    accessibilityID: "PreFindIncludeField",
+                    onTextChanged: { state.scheduleSearch(in: window) },
+                    onSubmit: { state.scheduleSearch(in: window, immediate: true) },
+                    onEscape: { window.escape() }
+                )
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.fill.quaternary))
+
+                Text("Exclude")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 48, alignment: .trailing)
+                FindSearchField(
+                    text: $state.excludeGlobsText,
+                    placeholder: "e.g. Tests/**, *.json",
+                    focusRequest: 0,
+                    accessibilityID: "PreFindExcludeField",
+                    onTextChanged: { state.scheduleSearch(in: window) },
+                    onSubmit: { state.scheduleSearch(in: window, immediate: true) },
+                    onEscape: { window.escape() }
+                )
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.fill.quaternary))
+            }
+
+            HStack(spacing: 12) {
+                Toggle("Respect .gitignore", isOn: $state.respectGitignore)
+                    .toggleStyle(.checkbox)
+                    .controlSize(.small)
+                    .font(.caption)
+                    .accessibilityIdentifier("PreFindGitignoreToggle")
+
+                Spacer()
+
+                if state.hasActiveFilters {
+                    Button("Clear Filters") {
+                        state.clearFilters(in: window)
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.background.secondary)
+    }
+
+    private func proposalBanner(_ proposal: SearchQueryProposal) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "sparkles")
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(proposal.explanation)
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                Text(proposal.proposedQuery.pattern)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Use Search") {
+                state.applyModelProposal(in: window)
+            }
+            .controlSize(.small)
+            .buttonStyle(.borderedProminent)
+            Button {
+                state.dismissModelProposal()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Dismiss Proposed Search")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(.background.secondary)
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundStyle(.orange)
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.background.secondary)
+        .accessibilityIdentifier("PreFindErrorBanner")
+    }
+
+    // MARK: - Results Area
+
+    @ViewBuilder
+    private var resultsArea: some View {
+        if window.mainFolder == nil {
+            ContentUnavailableView(
+                "No Folder Open",
+                systemImage: "magnifyingglass.circle",
+                description: Text("Open a folder to search its files.")
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if state.queryText.isEmpty {
+            let refCount = window.folders.references.count
+            let scope = refCount == 0
+                ? (window.mainFolder?.lastPathComponent ?? "workspace")
+                : "\(window.mainFolder?.lastPathComponent ?? "workspace") and \(refCount) reference \(refCount == 1 ? "folder" : "folders")"
+            ContentUnavailableView(
+                "Find in Files",
+                systemImage: "magnifyingglass.circle",
+                description: Text("Search across \(scope). Press Return on a match to open it, or Option-click to open as a popup.")
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if state.errorMessage != nil {
+            Spacer()
+        } else if state.results.isEmpty && !state.isSearching {
+            ContentUnavailableView {
+                Label("No Results", systemImage: "magnifyingglass")
+            } description: {
+                Text(noResultsDescription)
+            } actions: {
+                if state.hasActiveFilters {
+                    Button("Clear Filters") {
+                        state.clearFilters(in: window)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            let showRootLabel = window.folders.references.count > 0
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(state.results) { file in
+                            FindFileGroupHeader(
+                                file: file,
+                                isCollapsed: state.collapsedFiles.contains(file.fileURL),
+                                showRootLabel: showRootLabel,
+                                modelReason: state.modelReasons[file.modelKey],
+                                onToggle: { state.toggleFileCollapsed(file.fileURL) },
+                                onOpenFile: { placement in
+                                    if let first = file.matches.first {
+                                        window.openSearchMatch(file, match: first, placement: placement)
+                                    }
+                                },
+                                onRevealInFinder: {
+                                    NSWorkspace.shared.activateFileViewerSelecting([file.fileURL])
+                                }
+                            )
+
+                            if !state.collapsedFiles.contains(file.fileURL) {
+                                ForEach(file.matches) { match in
+                                    let rowID = state.matchRowID(file: file, match: match)
+                                    FindMatchRow(
+                                        file: file,
+                                        match: match,
+                                        isSelected: state.selectedMatchID == rowID,
+                                        onSelect: { state.selectedMatchID = rowID },
+                                        onOpen: { placement in
+                                            state.selectedMatchID = rowID
+                                            window.openSearchMatch(file, match: match, placement: placement)
+                                        },
+                                        onRevealInFinder: {
+                                            NSWorkspace.shared.activateFileViewerSelecting([file.fileURL])
+                                        }
+                                    )
+                                    .id(rowID)
+                                }
+                                if file.wasTruncated {
+                                    Text("Showing first \(file.matches.count) matches in this file.")
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                        .padding(.leading, 56)
+                                        .padding(.vertical, 3)
+                                }
+                            }
+                        }
+                        if state.summary?.wasTruncated == true {
+                            Text("Result limit reached. Refine your query or add include/exclude filters to narrow matches.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+                .onChange(of: state.selectedMatchID) {
+                    if let target = state.selectedMatchID {
+                        proxy.scrollTo(target, anchor: .center)
+                    }
+                }
+            }
+            .accessibilityIdentifier("PreFindResultsList")
+        }
+    }
+
+    private var noResultsDescription: String {
+        var notes: [String] = []
+        if state.respectGitignore { notes.append("respecting .gitignore") }
+        if !state.includeGlobsText.trimmingCharacters(in: .whitespaces).isEmpty {
+            notes.append("include: \(state.includeGlobsText)")
+        }
+        if !state.excludeGlobsText.trimmingCharacters(in: .whitespaces).isEmpty {
+            notes.append("exclude: \(state.excludeGlobsText)")
+        }
+        if notes.isEmpty {
+            return "No matches for “\(state.queryText)”."
+        }
+        return "No matches for “\(state.queryText)” (\(notes.joined(separator: ", ")))."
+    }
+
+    private func submitFromSearchField() {
+        if let target = state.selectedTarget(), !state.isSearching {
+            let placement = placementFromCurrentModifiers()
+            window.openSearchMatch(target.file, match: target.match, placement: placement)
+        } else {
+            state.scheduleSearch(in: window, immediate: true)
+        }
+    }
+}
+
+@MainActor
+private func placementFromCurrentModifiers() -> SearchOpenPlacement {
+    let flags = NSApp.currentEvent?.modifierFlags.intersection(.deviceIndependentFlagsMask) ?? []
+    if flags.contains(.option) { return .popup }
+    if flags.contains(.command) { return .split(.right) }
+    return .defaultLocation
+}
+
+// MARK: - File Group Header & Match Rows
+
+@MainActor
+private final class FindHoverState: ObservableObject {
+    @Published var isHovering = false
+}
+
+private struct FindOptionButton: View {
+    let label: String
+    let help: String
+    @Binding var isOn: Bool
+    var underlined: Bool = false
+    var accessibilityID: String? = nil
+    @StateObject private var hover = FindHoverState()
+
+    var body: some View {
+        Button {
+            isOn.toggle()
+        } label: {
+            Text(label)
+                .font(.system(size: 11, weight: isOn ? .semibold : .medium, design: .monospaced))
+                .underline(underlined)
+                .foregroundStyle(isOn ? Color.accentColor : .secondary)
+                .frame(minWidth: 24, minHeight: 20)
+                .padding(.horizontal, 4)
+                .background {
+                    Capsule().fill(
+                        isOn ? AnyShapeStyle(Color.accentColor.opacity(0.16))
+                            : hover.isHovering ? AnyShapeStyle(.fill.tertiary)
+                            : AnyShapeStyle(.clear)
+                    )
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.isHovering = $0 }
+        .help(help)
+        .accessibilityLabel(help)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier(accessibilityID ?? "")
+    }
+}
+
+private struct FindFileGroupHeader: View {
+    let file: SearchFileResult
+    let isCollapsed: Bool
+    let showRootLabel: Bool
+    let modelReason: String?
+    let onToggle: () -> Void
+    let onOpenFile: (SearchOpenPlacement) -> Void
+    let onRevealInFinder: () -> Void
+    @StateObject private var hover = FindHoverState()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 12)
+
+                Image(systemName: "doc.text")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+
+                Text(file.fileName)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                if let dir = file.relativeDirectory {
+                    Text(dir)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+
+                if showRootLabel {
+                    Text(file.rootLabel)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(.fill.quaternary))
+                }
+
+                Spacer(minLength: 8)
+
+                Text("\(file.matches.count)")
+                    .font(.system(size: 11, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(.fill.quaternary))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(hover.isHovering ? AnyShapeStyle(.fill.quaternary) : AnyShapeStyle(.clear))
+                    .padding(.horizontal, 6)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { onToggle() }
+            .onHover { hover.isHovering = $0 }
+            .contextMenu {
+                Button("Open First Match") { onOpenFile(.defaultLocation) }
+                Button("Open as Popup") { onOpenFile(.popup) }
+                Button("Open to the Right") { onOpenFile(.split(.right)) }
+                Button("Open Below") { onOpenFile(.split(.bottom)) }
+                Divider()
+                Button("Reveal in Finder") { onRevealInFinder() }
+            }
+
+            if let modelReason, !modelReason.isEmpty {
+                Text(modelReason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.leading, 36)
+                    .padding(.trailing, 12)
+                    .padding(.bottom, 2)
+            }
+        }
+    }
+}
+
+private struct FindMatchRow: View {
+    let file: SearchFileResult
+    let match: SearchMatch
+    let isSelected: Bool
+    let onSelect: () -> Void
+    let onOpen: (SearchOpenPlacement) -> Void
+    let onRevealInFinder: () -> Void
+    @StateObject private var hover = FindHoverState()
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Text("\(match.line)")
+                    .font(.system(size: 11, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 36, alignment: .trailing)
+
+                Text(highlightedPreview)
+                    .font(.system(size: 12, design: .monospaced))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                onOpen(placementFromCurrentModifiers())
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(file.fileName), line \(match.line): \(match.previewText)")
+            .accessibilityAddTraits(.isButton)
+
+            if hover.isHovering || isSelected {
+                HStack(spacing: 4) {
+                    Button {
+                        onOpen(.popup)
+                    } label: {
+                        Image(systemName: "rectangle.center.inset.filled")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Open Match as Popup (⌥-Click)")
+                    .accessibilityLabel("Open Match as Popup")
+
+                    Button {
+                        onOpen(.split(.right))
+                    } label: {
+                        Image(systemName: "rectangle.split.2x1")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Open Match to the Right (⌘-Click)")
+                    .accessibilityLabel("Open Match to the Right")
+                }
+            }
+        }
+        .frame(height: 20)
+        .padding(.leading, 16)
+        .padding(.trailing, 12)
+        .padding(.vertical, 3)
+        .background {
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(
+                    isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.14))
+                        : hover.isHovering ? AnyShapeStyle(.fill.quaternary)
+                        : AnyShapeStyle(.clear)
+                )
+                .padding(.horizontal, 6)
+        }
+        .contentShape(Rectangle())
+        .onHover { hover.isHovering = $0 }
+        .contextMenu {
+            Button("Open") { onOpen(.defaultLocation) }
+            Button("Open as Popup") { onOpen(.popup) }
+            Divider()
+            Button("Open to the Right") { onOpen(.split(.right)) }
+            Button("Open to the Left") { onOpen(.split(.left)) }
+            Button("Open Above") { onOpen(.split(.top)) }
+            Button("Open Below") { onOpen(.split(.bottom)) }
+            Divider()
+            Button("Reveal in Finder") { onRevealInFinder() }
+        }
+    }
+
+    private var highlightedPreview: AttributedString {
+        var attributed = AttributedString(match.previewText)
+        let nsText = match.previewText as NSString
+        let range = NSRange(location: match.previewMatchStart, length: match.previewMatchLength)
+        if range.location >= 0, NSMaxRange(range) <= nsText.length, range.length > 0,
+           let swiftRange = Range(range, in: match.previewText),
+           let lower = AttributedString.Index(swiftRange.lowerBound, within: attributed),
+           let upper = AttributedString.Index(swiftRange.upperBound, within: attributed) {
+            attributed[lower..<upper].backgroundColor = Color(nsColor: .findHighlightColor).opacity(0.45)
+            attributed[lower..<upper].font = .system(size: 12, weight: .semibold, design: .monospaced)
+        }
+        return attributed
+    }
+}
+
+// MARK: - AppKit NSTextField Wrapper (instant focus, select-all, Esc & arrow handling)
+
+private struct FindSearchField: NSViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let focusRequest: Int
+    let accessibilityID: String
+    let onTextChanged: () -> Void
+    let onSubmit: () -> Void
+    let onEscape: () -> Void
+    var onMoveDown: (() -> Void)? = nil
+    var onMoveUp: (() -> Void)? = nil
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField()
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: 13)
+        field.placeholderString = placeholder
+        field.lineBreakMode = .byTruncatingTail
+        field.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.delegate = context.coordinator
+        field.setAccessibilityIdentifier(accessibilityID)
+        field.stringValue = text
+        context.coordinator.field = field
+        return field
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        context.coordinator.parent = self
+        if field.placeholderString != placeholder {
+            field.placeholderString = placeholder
+        }
+        if field.stringValue != text {
+            field.stringValue = text
+        }
+        if focusRequest > 0 && context.coordinator.lastFocusRequest != focusRequest {
+            context.coordinator.lastFocusRequest = focusRequest
+            DispatchQueue.main.async {
+                guard let window = field.window else { return }
+                window.makeFirstResponder(field)
+                if let editor = field.currentEditor() {
+                    editor.selectAll(nil)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: FindSearchField
+        weak var field: NSTextField?
+        var lastFocusRequest: Int = 0
+
+        init(parent: FindSearchField) {
+            self.parent = parent
+        }
+
+        func controlTextDidChange(_ obj: Notification) {
+            guard let field = obj.object as? NSTextField else { return }
+            let next = field.stringValue
+            if parent.text != next {
+                parent.text = next
+                parent.onTextChanged()
+            }
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            switch commandSelector {
+            case #selector(NSResponder.cancelOperation(_:)):
+                parent.onEscape()
+                return true
+            case #selector(NSResponder.insertNewline(_:)),
+                 #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
+                parent.onSubmit()
+                return true
+            case #selector(NSResponder.moveDown(_:)):
+                if let onMoveDown = parent.onMoveDown {
+                    onMoveDown()
+                    return true
+                }
+                return false
+            case #selector(NSResponder.moveUp(_:)):
+                if let onMoveUp = parent.onMoveUp {
+                    onMoveUp()
+                    return true
+                }
+                return false
+            default:
+                return false
+            }
+        }
+    }
+}

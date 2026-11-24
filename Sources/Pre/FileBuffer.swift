@@ -60,8 +60,14 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     private(set) var lineIndex = LineIndex()
     private var gutter: LineNumberGutter? { hasBuiltScrollView ? editorView.gutter : nil }
     private var bracketHighlightRanges: [NSRange] = []
-    /// Deferred Go to Line / history jump waiting for this buffer's text view to join a window.
-    private var pendingJump: (line: Int, column: Int?)?
+    /// Deferred Go to Line / history / Find jump waiting for this buffer's text view to join a window.
+    private struct PendingJump {
+        let line: Int
+        let column: Int?
+        let selectionLength: Int
+        let showFindIndicator: Bool
+    }
+    private var pendingJump: PendingJump?
 
     /// Effective soft-wrap state for this buffer (per-buffer toggle overrides settings until settings change).
     var wordWrap: Bool { wordWrapOverride ?? editorSettings.wordWrap }
@@ -326,21 +332,40 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         return lineIndex.lineAndColumn(at: offset)
     }
 
-    /// Moves the caret to a 1-based line (and optional 1-based column), scrolls it into view,
-    /// and focuses this buffer's text view.
-    func goToLine(_ line: Int, column: Int? = nil) {
+    /// Single-line non-empty selection (up to 200 chars), used to seed `⇧⌘F` Find in Files.
+    var selectedSingleLineText: String? {
+        guard failure == nil, let textView else { return nil }
+        let range = textView.selectedRange()
+        guard range.length > 0, range.length <= 200, NSMaxRange(range) <= storage.length else { return nil }
+        let selected = storage.mutableString.substring(with: range)
+        guard !selected.contains("\n"), !selected.contains("\r") else { return nil }
+        return selected
+    }
+
+    /// Moves the caret to a 1-based line (and optional 1-based column), optionally selecting
+    /// and flashing a Find match, scrolls it into view, and focuses this buffer's text view.
+    func goToLine(_ line: Int, column: Int? = nil, selectionLength: Int = 0, showFindIndicator: Bool = false) {
         guard failure == nil else { return }
         _ = editorView
         guard let textView else { return }
         let offset = lineIndex.offset(line: line, column: column, in: storage.mutableString)
-        let target = NSRange(location: offset, length: 0)
+        let clampedLength = max(0, min(selectionLength, storage.length - offset))
+        let target = NSRange(location: offset, length: clampedLength)
         textView.setSelectedRange(target)
         if let window = textView.window {
             pendingJump = nil
             scrollOffsetIntoView(offset, in: textView)
             window.makeFirstResponder(textView)
+            if showFindIndicator && target.length > 0 {
+                textView.showFindIndicator(for: target)
+            }
         } else {
-            pendingJump = (line, column)
+            pendingJump = PendingJump(
+                line: line,
+                column: column,
+                selectionLength: selectionLength,
+                showFindIndicator: showFindIndicator
+            )
         }
         gutter?.needsDisplay = true
         updateBracketHighlight()
@@ -350,7 +375,9 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         guard let jump = pendingJump, textView?.window != nil else { return }
         pendingJump = nil
         DispatchQueue.main.async { [weak self] in
-            self?.goToLine(jump.line, column: jump.column)
+            self?.goToLine(jump.line, column: jump.column,
+                           selectionLength: jump.selectionLength,
+                           showFindIndicator: jump.showFindIndicator)
         }
     }
 

@@ -47,6 +47,8 @@ struct MainArea: View {
             GitContent(entry: entry, model: model).id(entry.id)
         } else if let entry, entry.kind == .settings {
             SettingsView(window: model, store: .shared)
+        } else if let entry, entry.kind == .find {
+            FindInFilesView(window: model, state: model.findViewState)
         } else if let entry {
             ContentUnavailableView {
                 Label(entry.title, systemImage: entry.kind.symbolName)

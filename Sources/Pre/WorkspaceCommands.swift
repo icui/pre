@@ -220,6 +220,12 @@ struct FindCommands: Commands {
         CommandGroup(after: .textEditing) {
             Menu("Find") {
                 finder(.find, .showFindInterface)
+                Button(EditorCommand.findInFiles.descriptor.title) {
+                    window?.showFindInFiles()
+                }
+                .commandShortcut(.findInFiles, window?.commands ?? CommandRegistry())
+                .disabled(window?.mainFolder == nil)
+                Divider()
                 finder(.findNext, .nextMatch)
                 finder(.findPrevious, .previousMatch)
                 finder(.findSelection, .setSearchString)

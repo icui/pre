@@ -1,0 +1,359 @@
+import EditorCore
+import Foundation
+import Testing
+
+@Suite("Workspace search (Step 12)")
+struct WorkspaceSearchTests {
+    private func makeTempDir(_ name: String) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appending(path: "pre-search-\(name)-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return FileNode.canonical(dir)
+    }
+
+    private func write(_ content: String, to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(content.utf8).write(to: url)
+    }
+
+    private func collect(
+        query: SearchQuery,
+        roots: [SearchRoot],
+        openFileOverrides: [URL: String] = [:],
+        gitExecutable: String? = "/usr/bin/git"
+    ) async -> (files: [SearchFileResult], summary: SearchSummary?, error: SearchError?) {
+        var files: [SearchFileResult] = []
+        var summary: SearchSummary?
+        var failure: SearchError?
+        for await event in WorkspaceSearchEngine.search(
+            query: query,
+            roots: roots,
+            openFileOverrides: openFileOverrides,
+            gitExecutable: gitExecutable
+        ) {
+            switch event {
+            case .fileMatched(let file): files.append(file)
+            case .finished(let s): summary = s
+            case .failed(let e): failure = e
+            case .progress: break
+            }
+        }
+        files.sort { $0.relativePath < $1.relativePath }
+        return (files, summary, failure)
+    }
+
+    @Test("Literal, case sensitivity, whole word, and regex matching options")
+    func matchingOptions() throws {
+        let text = """
+        let token = 1
+        let Token = 2
+        let tokenizer = 3
+        let my_token = 4
+        // (token) + token-end
+        """
+
+        // Case-insensitive literal
+        let m1 = try WorkspaceSearchEngine.CompiledMatcher(query: SearchQuery(pattern: "token"))
+        let r1 = WorkspaceSearchEngine.searchText(text, matcher: m1)
+        #expect(r1.matches.count == 6)
+        #expect(r1.matches.map(\.line) == [1, 2, 3, 4, 5, 5])
+
+        // Case-sensitive literal
+        let m2 = try WorkspaceSearchEngine.CompiledMatcher(query: SearchQuery(pattern: "Token", isCaseSensitive: true))
+        let r2 = WorkspaceSearchEngine.searchText(text, matcher: m2)
+        #expect(r2.matches.count == 1)
+        #expect(r2.matches[0].line == 2)
+        #expect(r2.matches[0].column == 5)
+        #expect(r2.matches[0].utf16Length == 5)
+
+        // Whole-word case-insensitive (excludes `tokenizer` and `my_token`)
+        let m3 = try WorkspaceSearchEngine.CompiledMatcher(query: SearchQuery(pattern: "token", isWholeWord: true))
+        let r3 = WorkspaceSearchEngine.searchText(text, matcher: m3)
+        #expect(r3.matches.map(\.line) == [1, 2, 5, 5])
+
+        // Regex with anchors and case sensitivity
+        let m4 = try WorkspaceSearchEngine.CompiledMatcher(
+            query: SearchQuery(pattern: "^let\\s+[A-Z]\\w+", isRegex: true, isCaseSensitive: true)
+        )
+        let r4 = WorkspaceSearchEngine.searchText(text, matcher: m4)
+        #expect(r4.matches.count == 1)
+        #expect(r4.matches[0].line == 2)
+        #expect(r4.matches[0].column == 1)
+
+        // Invalid regex throws structured error
+        #expect(throws: SearchError.self) {
+            _ = try WorkspaceSearchEngine.CompiledMatcher(query: SearchQuery(pattern: "[unterminated", isRegex: true))
+        }
+    }
+
+    @Test("Invalid regex streams a failed event")
+    func invalidRegexStream() async throws {
+        let dir = try makeTempDir("bad-regex")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try write("hello", to: dir.appending(path: "a.txt"))
+        let res = await collect(
+            query: SearchQuery(pattern: "(abc", isRegex: true),
+            roots: [SearchRoot(url: dir, isMainFolder: true)]
+        )
+        #expect(res.files.isEmpty)
+        #expect(res.summary == nil)
+        if case .invalidRegex? = res.error {
+            // Expected
+        } else {
+            Issue.record("Expected invalidRegex error, got \(String(describing: res.error))")
+        }
+    }
+
+    @Test("Glob parsing and include/exclude glob filtering")
+    func globFiltering() async throws {
+        #expect(SearchQuery.parseGlobs("*.swift, Sources/**/*.{ts,tsx}; !ignored") == ["*.swift", "Sources/**/*.{ts,tsx}", "!ignored"])
+
+        let swiftGlob = try #require(GlobMatcher(pattern: "*.swift"))
+        #expect(swiftGlob.matches("App.swift"))
+        #expect(swiftGlob.matches("Sources/Pre/App.swift"))
+        #expect(!swiftGlob.matches("Sources/Pre/App.swift.bak"))
+
+        let braceGlob = try #require(GlobMatcher(pattern: "Sources/**/*.{swift,md}"))
+        #expect(braceGlob.matches("Sources/A.swift"))
+        #expect(braceGlob.matches("Sources/Sub/ReadMe.md"))
+        #expect(!braceGlob.matches("Tests/A.swift"))
+
+        let dir = try makeTempDir("globs")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try write("needle here\n", to: dir.appending(path: "Sources/App.swift"))
+        try write("needle here\n", to: dir.appending(path: "Sources/Notes.md"))
+        try write("needle here\n", to: dir.appending(path: "Tests/AppTests.swift"))
+        try write("needle here\n", to: dir.appending(path: "build/out.swift"))
+
+        let res = await collect(
+            query: SearchQuery(
+                pattern: "needle",
+                includeGlobs: ["*.swift", "Sources/*.md"],
+                excludeGlobs: ["Tests/**", "build/"]
+            ),
+            roots: [SearchRoot(url: dir, isMainFolder: true)],
+            gitExecutable: nil
+        )
+        #expect(res.files.map(\.relativePath) == ["Sources/App.swift", "Sources/Notes.md"])
+    }
+
+    @Test("Honors .gitignore in a real Git repo and always excludes .git and .pre")
+    func gitRepoIgnoreRules() async throws {
+        let dir = try makeTempDir("git-repo")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let initResult = await ProcessRunner.shared.run(ProcessRequest(
+            executable: "/usr/bin/git",
+            arguments: ["init", "-q"],
+            workingDirectory: dir
+        ))
+        #expect(initResult.outcome.isSuccess)
+
+        try write("*.log\nignored_dir/\n", to: dir.appending(path: ".gitignore"))
+        try write("magic_token tracked\n", to: dir.appending(path: "tracked.swift"))
+        try write("magic_token untracked\n", to: dir.appending(path: "untracked.swift"))
+        try write("magic_token ignored log\n", to: dir.appending(path: "debug.log"))
+        try write("magic_token ignored dir\n", to: dir.appending(path: "ignored_dir/secret.swift"))
+        try write("magic_token inside pre\n", to: dir.appending(path: ".pre/settings.json"))
+
+        let addResult = await ProcessRunner.shared.run(ProcessRequest(
+            executable: "/usr/bin/git",
+            arguments: ["add", ".gitignore", "tracked.swift"],
+            workingDirectory: dir
+        ))
+        #expect(addResult.outcome.isSuccess)
+
+        let respected = await collect(
+            query: SearchQuery(pattern: "magic_token", respectGitignore: true),
+            roots: [SearchRoot(url: dir, isMainFolder: true)]
+        )
+        #expect(respected.files.map(\.relativePath) == ["tracked.swift", "untracked.swift"])
+
+        let unrespected = await collect(
+            query: SearchQuery(pattern: "magic_token", respectGitignore: false),
+            roots: [SearchRoot(url: dir, isMainFolder: true)]
+        )
+        // Still excludes .git and .pre even when respectGitignore is false.
+        #expect(unrespected.files.map(\.relativePath) == ["debug.log", "ignored_dir/secret.swift", "tracked.swift", "untracked.swift"])
+    }
+
+    @Test("Filtered walk in non-Git folder honors .gitignore and negation")
+    func nonGitFilteredWalk() async throws {
+        let dir = try makeTempDir("non-git")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        try write("*.tmp\n!keep.tmp\ndist/\n", to: dir.appending(path: ".gitignore"))
+        try write("hello world\n", to: dir.appending(path: "main.swift"))
+        try write("hello world\n", to: dir.appending(path: "drop.tmp"))
+        try write("hello world\n", to: dir.appending(path: "keep.tmp"))
+        try write("hello world\n", to: dir.appending(path: "dist/bundle.js"))
+        try write("hello world\n", to: dir.appending(path: ".pre/main-area.json"))
+
+        let res = await collect(
+            query: SearchQuery(pattern: "hello", respectGitignore: true),
+            roots: [SearchRoot(url: dir, isMainFolder: true)],
+            gitExecutable: nil
+        )
+        #expect(res.files.map(\.relativePath) == ["keep.tmp", "main.swift"])
+    }
+
+    @Test("Skips binary files and very large files, and decodes Step 3 encodings")
+    func binaryLargeAndEncodings() async throws {
+        let dir = try makeTempDir("encodings")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // UTF-8 with BOM + CRLF
+        let utf8BOM = try TextFile.encode("first\r\nfind_me utf8bom\r\nlast", format: TextFormat(encoding: .utf8, hasByteOrderMark: true, lineEnding: .crlf))
+        try utf8BOM.write(to: dir.appending(path: "utf8bom.txt"))
+
+        // UTF-16 LE with BOM
+        let utf16LE = try TextFile.encode("header\nfind_me utf16le\n", format: TextFormat(encoding: .utf16LittleEndian, hasByteOrderMark: true, lineEnding: .lf))
+        try utf16LE.write(to: dir.appending(path: "utf16le.txt"))
+
+        // UTF-16 BE without BOM
+        let utf16BE = try TextFile.encode("line1\nfind_me utf16be\nline3", format: TextFormat(encoding: .utf16BigEndian, hasByteOrderMark: false, lineEnding: .lf))
+        try utf16BE.write(to: dir.appending(path: "utf16be.txt"))
+
+        // UTF-32 LE with BOM
+        let utf32LE = try TextFile.encode("find_me utf32le", format: TextFormat(encoding: .utf32LittleEndian, hasByteOrderMark: true, lineEnding: .lf))
+        try utf32LE.write(to: dir.appending(path: "utf32le.txt"))
+
+        // Binary file containing the ASCII needle alongside NUL bytes and invalid UTF-8
+        var binaryBytes: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0xFF, 0xFE]
+        binaryBytes.append(contentsOf: "find_me inside binary".utf8)
+        binaryBytes.append(contentsOf: [0x00, 0x00, 0x01, 0x02, 0xFF])
+        try Data(binaryBytes).write(to: dir.appending(path: "image.png"))
+
+        // Large file exceeding custom maxFileSizeBytes
+        let large = String(repeating: "padding line\n", count: 200) + "find_me large\n"
+        try Data(large.utf8).write(to: dir.appending(path: "huge.txt"))
+
+        let res = await collect(
+            query: SearchQuery(pattern: "find_me", maxFileSizeBytes: 512),
+            roots: [SearchRoot(url: dir, isMainFolder: true)],
+            gitExecutable: nil
+        )
+        #expect(res.files.map(\.relativePath) == ["utf16be.txt", "utf16le.txt", "utf32le.txt", "utf8bom.txt"])
+        #expect(res.files.first(where: { $0.relativePath == "utf8bom.txt" })?.matches.first?.line == 2)
+        #expect(res.files.first(where: { $0.relativePath == "utf16le.txt" })?.matches.first?.line == 2)
+        #expect(res.files.first(where: { $0.relativePath == "utf16be.txt" })?.matches.first?.line == 2)
+        #expect(res.files.first(where: { $0.relativePath == "utf32le.txt" })?.matches.first?.line == 1)
+        #expect(res.summary?.skippedBinaryFiles == 1)
+        #expect(res.summary?.skippedLargeFiles == 1)
+    }
+
+    @Test("Searches main and reference folders plus unsaved open buffer overrides")
+    func multiRootAndBufferOverrides() async throws {
+        let mainDir = try makeTempDir("main")
+        let refDir = try makeTempDir("ref")
+        defer {
+            try? FileManager.default.removeItem(at: mainDir)
+            try? FileManager.default.removeItem(at: refDir)
+        }
+
+        let mainFile = mainDir.appending(path: "Main.swift")
+        let refFile = refDir.appending(path: "Helper.swift")
+        try write("let oldText = 1\n", to: mainFile)
+        try write("let sharedNeedle = 2\n", to: refFile)
+
+        let res = await collect(
+            query: SearchQuery(pattern: "sharedNeedle"),
+            roots: [
+                SearchRoot(url: mainDir, label: "MainProj", isMainFolder: true),
+                SearchRoot(url: refDir, label: "RefLib", isMainFolder: false)
+            ],
+            openFileOverrides: [mainFile: "let sharedNeedle = 99 // unsaved\n"],
+            gitExecutable: nil
+        )
+        #expect(res.files.count == 2)
+        #expect(res.files.contains(where: { $0.rootLabel == "MainProj" && $0.relativePath == "Main.swift" }))
+        #expect(res.files.contains(where: { $0.rootLabel == "RefLib" && $0.relativePath == "Helper.swift" }))
+    }
+
+    @Test("Long lines window preview around match with valid UTF-16 highlight range")
+    func longLinePreviewWindow() throws {
+        let prefix = String(repeating: "a", count: 150)
+        let suffix = String(repeating: "b", count: 150)
+        let line = "    \(prefix)TARGET\(suffix)"
+        let matcher = try WorkspaceSearchEngine.CompiledMatcher(query: SearchQuery(pattern: "TARGET"))
+        let res = WorkspaceSearchEngine.searchText(line, matcher: matcher)
+        let match = try #require(res.matches.first)
+        #expect(match.column == 155)
+        #expect(match.utf16Length == 6)
+        #expect(match.previewText.hasPrefix("…"))
+        #expect(match.previewText.hasSuffix("…"))
+        let nsPreview = match.previewText as NSString
+        let extracted = nsPreview.substring(with: NSRange(location: match.previewMatchStart, length: match.previewMatchLength))
+        #expect(extracted == "TARGET")
+    }
+
+    @Test("Stream cancellation terminates promptly")
+    func streamCancellation() async throws {
+        let dir = try makeTempDir("cancel")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for i in 0..<40 {
+            try write("line \(i) needle\n", to: dir.appending(path: "file\(i).txt"))
+        }
+
+        let task = Task {
+            var count = 0
+            for await event in WorkspaceSearchEngine.search(
+                query: SearchQuery(pattern: "needle"),
+                roots: [SearchRoot(url: dir, isMainFolder: true)],
+                gitExecutable: nil
+            ) {
+                if case .fileMatched = event {
+                    count += 1
+                    if count == 1 { break }
+                }
+            }
+            return count
+        }
+        let received = await task.value
+        #expect(received == 1)
+    }
+
+    @Test("Step 16 AFM3 hooks build bounded context and reorder without inventing files")
+    func modelHooks() throws {
+        let root = URL(filePath: "/tmp/proj")
+        let fileA = SearchFileResult(
+            rootURL: root, rootLabel: "proj",
+            fileURL: root.appending(path: "a.swift"), relativePath: "a.swift",
+            matches: (1...10).map {
+                SearchMatch(line: $0, column: 1, utf16Length: 4, previewText: "func item\($0)()", previewMatchStart: 0, previewMatchLength: 4)
+            }
+        )
+        let fileB = SearchFileResult(
+            rootURL: root, rootLabel: "proj",
+            fileURL: root.appending(path: "b.swift"), relativePath: "b.swift",
+            matches: [SearchMatch(line: 5, column: 1, utf16Length: 4, previewText: "func parseTasks()", previewMatchStart: 0, previewMatchLength: 4)]
+        )
+
+        let context = SearchModelContext.build(query: SearchQuery(pattern: "func"), results: [fileA, fileB], maxSamplesPerFile: 3)
+        #expect(context.files.count == 2)
+        #expect(context.files[0].sampleLines.count == 3)
+        #expect(context.files[0].matchCount == 10)
+
+        let reordering = SearchModelReordering(
+            orderedKeys: ["b.swift", "invented.swift"],
+            reasons: ["b.swift": "Directly parses tasks.json", "invented.swift": "Should be ignored"]
+        )
+        let ordered = reordering.apply(to: [fileA, fileB])
+        #expect(ordered.map(\.result.relativePath) == ["b.swift", "a.swift"])
+        #expect(ordered[0].reason == "Directly parses tasks.json")
+        #expect(ordered[1].reason == nil)
+    }
+
+    @Test("Find smart entry and CommandRegistry shortcut registration")
+    func smartEntryAndCommandRegistration() {
+        let registry = CommandRegistry()
+        #expect(registry.shortcuts[.findInFiles] == "cmd+shift+f")
+        #expect(EditorCommand.findInFiles.descriptor.title == "Find in Files…")
+        #expect(EditorCommand.findInFiles.arguments == ["query"])
+
+        var folders = WindowFolders(main: URL(filePath: "/tmp/workspace"))
+        #expect(!folders.entries.contains(where: { $0.id == SmartEntry.findID }))
+        folders.isFindShown = true
+        #expect(folders.entries.contains(where: { $0.id == SmartEntry.findID && $0.kind == .find && !$0.isPersistent }))
+    }
+}

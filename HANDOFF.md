@@ -4,8 +4,8 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 8 and sidebar badge/mode work).
 
-- **Last verified step** — Step 11b (Layout persistence and file operations). Persisted custom split proportions in `.pre/main-area.json` (`state.layout.fractions`, keyed by `Divider.ID` `"first:second"`, migrated automatically when an inner split collapses on close or missing-file prune) and hardened missing-file fallback (file vs. directory check, history pruning, deferred Git-entry pruning until async `refreshGit()` resolves, fallback to the main folder explorer when all open views are gone). Added **New File…** (`⌥⌘N`), **New Folder…** (`⇧⌘N`), **Rename…**, **Duplicate**, **Move to Trash** (`⌘⌫` when an explorer has focus, without hijacking editor `⌘⌫`), and **Reveal in Finder** across the File menu, `⌘K` unified input (`CommandRegistry`), explorer header buttons & context menus, and sidebar context menus, with Finder-style lossless Undo/Redo (`⌘Z`/`⇧⌘Z`) coordinated with sidebar-close undo. Kept open buffers (including unsaved edits, undo history, and focus), smart entries, popups, pins, and navigation history attached across renames with zero teardown (`mainAreaContentID`). 287 EditorCore tests in 29 suites passed; signed `build/Pre.app` verified end to end.
-- **Next** — Begin PLAN.md step 12 (Find in files): search across the main folder and reference folders (case/regex/whole-word options, respecting `.gitignore` and excluding `.git`/`.pre`), with a Find in Files view in the main area showing matching files and lines that open directly at the matched line and highlight the match. Keep search logic in `EditorCore` with tests and verify in signed `build/Pre.app`.
+- **Last verified step** — Step 12 (Find in files). Added `WorkspaceSearchEngine` in `EditorCore` (literal/regex, case, whole-word, include/exclude globs with `{a,b}`/`**`, `.gitignore` via `git ls-files -z --cached --others --exclude-standard` + non-Git `.gitignore` walk fallback, always excluding `.git`/`.pre`, skipping binary and >2 MiB files via `TextFile.decodeForSearch`, searching live unsaved open buffers, streaming grouped matches with prompt cancellation, plus Step 16 AFM3 hooks `SearchQueryProposal` / `SearchModelContext` / `SearchModelReordering`). Added dynamic `Find` smart entry (`⇧⌘F`, `Edit › Find › Find in Files…`, `magnifyingglass.circle`) opening as a popup by default like Settings and expandable into splits, with match highlighting (`NSTextView.showFindIndicator`), popup/split/location-memory opening, and Back (`⌃⌘←`) return. 298 EditorCore tests in 30 suites passed; signed `build/Pre.app` verified end to end (this repo: 16–22 ms first / 24–32 ms total; 2,000-file repo: 33.4 ms first / 89.1 ms total).
+- **Next** — Begin PLAN.md step 13 (Terminal smart entries and archive): confirm SwiftTerm builds with the Command Line Tools, embed it on a PTY using the captured login-shell environment and main folder as working directory, expose running terminals as persistent smart entries (with idle vs. running left-swipe close confirmation and Exited/Rerun state for commands), add `$` in the unified input box, save past terminals to a per-workspace archive in `.pre/`, and expose a run-in-terminal API for tasks (step 14) and agent sign-in (steps 18–19).
 - **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, layout/file ops, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
 - **Agent CLI policy** — **Never send automated prompts through the user's subscription-backed `claude`/`codex` CLIs** during development or tests (burns quota and may violate provider terms). Use offline `--help`/`--version`/schema inspection and fixture scripts/streams; leave live runs with real accounts to the human.
 - **Verification budget** — Numbers before pictures, cropped captures, and hand a visual problem to the human after three build-and-look rounds (native-editor skill). Quit Pre at the end of every agent task.
@@ -14,6 +14,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - **Open questions** — See DESIGN.md Open questions.
 
 **Needs human check (carried forward)**
+- Step 12: Find in Files popup and split visual polish in light and dark mode (yellow match highlight contrast, `Aa`/`ab`/`.*` capsule pills, collapsible filter bar, and native `showFindIndicator` flash on jumped matches); keyboard ergonomics (`⇧⌘F`, `↑`/`↓`, `Return`, `⌥Return`, `⌘Return`, `⌃⌘←`).
 - Step 11b: `NSAlert` sheet feel for New File / New Folder / Rename (and Trash confirmation on unsaved files) in light & dark mode; Reveal in Finder opening Finder cleanly; explorer header New File / New Folder icons in light mode; `⌘Z`/`⇧⌘Z` coordination between text edits, file operations, and sidebar close.
 - Step 11: matching-bracket highlight contrast in light and dark mode; Return/Tab/Shift-Tab feel with hardware keyboard and IME marked text; `⌃⌘←`/`⌃⌘→` vs. view-history buttons; line-number gutter with word wrap in popups mid-zoom and light mode.
 - Step 10: hardware dead keys and marked-text composition when starting from Home or a selectable read-only patch; keyboard navigation with VoiceOver.
@@ -29,6 +30,47 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 12 · Find in files · 2026-11-24
+
+**Request** — Proceed with PLAN.md step 12 (Find in files), with `⇧⌘F` opening a popup smart entry like Settings.
+
+**Search approach, performance, and Step 16 AFM3 hook format**
+- **Discovery & ignore rules**: Searches `[SearchRoot]` (main folder + reference folders). Always excludes `.git`, `.pre`, and `.DS_Store`. When `respectGitignore` is enabled, uses `git -C <root> ls-files -z --cached --others --exclude-standard` via `ProcessRunner.shared.run` (cancelled automatically with the search task); falls back to a filtered `FileManager` directory walk with a lightweight nested `.gitignore` parser (comments, `!` negation, trailing `/`, anchored paths) for non-Git folders or when `git` is unavailable.
+- **Decoding & safety**: Reuses Step 3 encoding detection via `TextFile.decodeForSearch(_:)` (UTF-32/UTF-16/UTF-8 BOMs, `memchr` zero-byte check + strict UTF-8 validation, BOM-less UTF-16 LE/BE heuristic), skipping binary/unsupported files and files over `maxFileSizeBytes` (default 2 MiB) without SHA-256 or round-trip re-encode overhead. Searches in-memory `dirtyBufferTexts` for unsaved open buffers so live edits match before saving.
+- **Matching & streaming**: Bounded `TaskGroup` worker pool (`min(cores, 8)`) with whole-file `NSString`/`NSRegularExpression` prefilter before line splitting (exact `LineIndex` `
+`/`
+`/`` line numbers and 1-based UTF-16 columns). Streams `SearchStreamEvent` through `AsyncStream`; UI flushes the first matching file immediately and batches subsequent results every 16 files / 32 ms, cancelling prior runs immediately on query or filter edits.
+- **Performance (release `build/Pre.app`, `-PreFindDebug YES`)**:
+  - This repo (`pre`, 158 files, query `WorkspaceSearchEngine` / `searchText`): **16.3–21.8 ms** to first result, **24.0–32.4 ms** total (0 binary/large skipped).
+  - Scratch large Git repo (2,000 Swift files / ~200,000 lines + 300 gitignored files + 1 binary PNG + 1 3 MB file, query `needle_match`): **33.4 ms** to first result, **89.1 ms** total (2,003 scanned, 80 files / 80 matches, 300 gitignored excluded, `binSkip=1`, `largeSkip=1`).
+- **Step 16 AFM3 result format**: `SearchQueryProposal` (`question`, editable `proposedQuery`, `explanation`), `SearchModelContext` / `SearchModelFileSummary` (bounded per-file summaries: `key`, `relativePath`, `rootLabel`, `matchCount`, up to 5 matched `sampleLines` capped at 120 chars each — never whole files), and `SearchModelReordering` (`orderedKeys`, `reasons`; `apply(to:)` strictly reorders existing results without inventing files).
+
+**Changed**
+- `Sources/EditorCore/TextFile.swift`: added `TextFile.decodeForSearch(_:)`.
+- `Sources/EditorCore/SmartEntry.swift` & `Sources/EditorCore/WindowFolders.swift`: added `.find` (`SmartEntry.findID`, `SmartEntry.find(pinned:badge:)`) and `WindowFolders.isFindShown`.
+- `Sources/EditorCore/CommandRegistry.swift`: added `.findInFiles` (`"Find in Files…"`, `"Edit"`, `"cmd+shift+f"`, `arguments: ["query"]`).
+- `Sources/EditorCore/WorkspaceSearch.swift` (new): `SearchRoot`, `SearchQuery`, `SearchMatch`, `SearchFileResult`, `SearchSummary`, `SearchError`, `SearchStreamEvent`, `GlobMatcher`, `GitIgnoreFilter`, `WorkspaceSearchEngine`, and Step 16 AFM3 hooks (`SearchQueryProposal`, `SearchModelFileSummary`, `SearchModelContext`, `SearchModelReordering`).
+- `Sources/Pre/FindInFilesView.swift` (new): `SearchOpenPlacement`, `WorkspaceFindState`, `FindHeaderControls`, `FindInFilesView`, and `FindSearchField` (`NSTextField` with focus/select-all, `Esc`, `↑`/`↓`, `Return`, and `⌥Return` via `insertNewlineIgnoringFieldEditor:`).
+- `Sources/Pre/FileBuffer.swift`: extended `goToLine(_:column:selectionLength:showFindIndicator:)` with `PendingJump` and native `NSTextView.showFindIndicator(for:)`, plus `selectedSingleLineText` for `⇧⌘F` prefill.
+- `Sources/Pre/WorkspaceWindow.swift`, `MainArea.swift`, `PopupLayer.swift`, `SmartEntrySidebar.swift`, `WorkspaceCommands.swift`: wired `findViewState`, `showFindInFiles(query:)`, `openSearchMatch(_:match:placement:)`, `focusedLayoutEditorBuffer`, `searchRoots`, `dirtyBufferTexts`, `magnifyingglass.circle` symbol, header status/refresh controls, `Edit › Find › Find in Files…`, and `.pre/main-area.json` restore support for docked/pinned Find.
+- `Tests/EditorCoreTests/WorkspaceSearchTests.swift` (new): 11 tests covering literal/case/whole-word/regex, invalid regex, globs & brace expansion, Git repo `.gitignore` + `.git`/`.pre` exclusion, non-Git filtered walk + negation, binary/large skips, Step 3 encodings, multi-root + unsaved buffer overrides, long-line preview windowing, stream cancellation, Step 16 AFM3 hooks, and `CommandRegistry`/`WindowFolders` wiring.
+- `.agents/skills/native-editor/references/text-saving-disk.md`: noted `NSTextField` `insertNewlineIgnoringFieldEditor:` for `⌥Return` and `NSTextView.showFindIndicator(for:)`.
+
+**Verification**
+- `scripts/test.sh --no-parallel`: **298 tests in 30 suites passed** (8.209 s; 11 new `WorkspaceSearchTests` in 0.061 s).
+- `scripts/build-app.sh`: built and signed `build/Pre.app` cleanly.
+- Verified live in signed `build/Pre.app`:
+  - `Edit › Find › Find in Files…` (`⇧⌘F`) opens Find as a popup centered over the editor with the query field focused; inspected cropped capture `build/screenshots/step12-find-popup.png` once.
+  - Searched this repo and a 2,000-file scratch Git repo (timings above); refined query mid-stream (`search` → `searchText`) confirming cancellation with no stale results.
+  - Opened matches in default location (`Return`), as a popup (`Open Match as Popup` AX button and `⌥Return`), and in a split beside an expanded Find view (`⌘Return` then `Open Match to the Right`, 2 `Close View` panes), and returned via `⌃⌘←` (Back).
+  - Toggled Regex (`.*`) and File Filters (`Include`/`Exclude`/`.gitignore`), then quit Pre cleanly (`pgrep -x Pre` empty) and removed scratch files.
+
+**Needs human check** — See Current state (Find popup/split light & dark visual polish, match highlight contrast, `showFindIndicator` animation, and keyboard ergonomics).
+
+**Note** — Uncommitted per standing rule ("commit only when the human asks").
+
+**Next** — Begin PLAN.md step 13 (Terminal smart entries and archive); see Current state.
 
 ## Step 11b · Layout persistence and file operations · 2026-11-23
 

@@ -116,6 +116,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published private(set) var settingsProblems: [String] = []
     /// Per-window UI state for the Settings smart entry (scope, category, search, AFM3 highlight).
     let settingsViewState = SettingsViewState()
+    /// Per-window UI state for the Find in Files smart entry (`⇧⌘F`).
+    let findViewState = WorkspaceFindState()
     private var subscriptions = Set<AnyCancellable>()
     private var workspaceLanguages: URL? { mainFolder?.appending(path: ".pre/languages") }
     private var workspaceSettingsURL: URL? { mainFolder.map { SettingsFile.workspaceURL(mainFolder: $0) } }
@@ -486,6 +488,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let entry = gitEntry(id) { return entry }
         if id == SmartEntry.homeID { return .home(pinned: folders.main == nil) }
         if id == SmartEntry.settingsID { return .settings(pinned: false) }
+        if id == SmartEntry.findID { return .find(pinned: false) }
         return nil
     }
 
@@ -634,6 +637,35 @@ final class WorkspaceWindowModel: ObservableObject {
               (fileModes[entry.id] ?? .file) == .file else { return nil }
         guard let buffer = buffers[FileNode.canonical(url)], buffer.failure == nil else { return nil }
         return buffer
+    }
+
+    /// Underlying focused layout pane's readable file buffer even while a popup (like Find) floats over it.
+    var focusedLayoutEditorBuffer: FileBuffer? {
+        guard let entry = area.layout.focusedEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url,
+              (fileModes[entry.id] ?? .file) == .file else { return nil }
+        guard let buffer = buffers[FileNode.canonical(url)], buffer.failure == nil else { return nil }
+        return buffer
+    }
+
+    /// Roots searched by Find in Files: main folder first, then reference folders.
+    var searchRoots: [SearchRoot] {
+        var roots: [SearchRoot] = []
+        if let main = folders.main {
+            roots.append(SearchRoot(url: main, isMainFolder: true))
+        }
+        for ref in folders.references {
+            roots.append(SearchRoot(url: ref, isMainFolder: false))
+        }
+        return roots
+    }
+
+    /// Unsaved open buffer contents so Find in Files searches live edits before Save.
+    var dirtyBufferTexts: [URL: String] {
+        var map: [URL: String] = [:]
+        for (url, buffer) in buffers where buffer.isDirty && buffer.failure == nil {
+            map[url] = buffer.storage.string
+        }
+        return map
     }
 
     /// Go › Go to Line… (`⌘L`): opens the unified input box pre-filled with `:`.
@@ -787,6 +819,10 @@ final class WorkspaceWindowModel: ObservableObject {
             || restoredPins.pinned.contains(SmartEntry.settingsID) {
             folders.isSettingsShown = true
         }
+        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.findID })
+            || restoredPins.pinned.contains(SmartEntry.findID) {
+            folders.isFindShown = true
+        }
         sidebarPins = restoredPins
         sidebarClose = SidebarClose(hidden: Set(file.hidden ?? []))
         area = state
@@ -886,6 +922,73 @@ final class WorkspaceWindowModel: ObservableObject {
         if !dismissPopupForEscape() {
             area.closePopup()
             syncSelection()
+        }
+    }
+
+    /// Edit › Find › Find in Files… (`⇧⌘F`): opens Find inside this window as a dynamic smart
+    /// entry presented as a popup by default (just like Settings), or focuses it if already docked.
+    func showFindInFiles(query: String? = nil) {
+        guard mainFolder != nil else { NSSound.beep(); return }
+        let alreadyFocusedFind = area.activeEntry == SmartEntry.findID
+        if let query {
+            findViewState.queryText = query
+            findViewState.scheduleSearch(in: self, immediate: true)
+        } else if !alreadyFocusedFind,
+                  let selected = (activeEditorBuffer ?? focusedLayoutEditorBuffer)?.selectedSingleLineText,
+                  selected != findViewState.queryText {
+            findViewState.queryText = selected
+            findViewState.scheduleSearch(in: self, immediate: true)
+        }
+        folders.isFindShown = true
+        sidebarClose.unhide(SmartEntry.findID)
+        let findEntry = entry(id: SmartEntry.findID) ?? .find()
+        if let view = area.layout.view(containing: SmartEntry.findID) {
+            focusView(view)
+        } else if area.popup?.entry == SmartEntry.findID {
+            // Already open as a popup; keep presented and refocus query field.
+        } else {
+            presentPopup(findEntry)
+        }
+        findViewState.focusRequest += 1
+        // Also nudge focus on next run loop in case the popup card mounts asynchronously.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            self?.findViewState.focusRequest += 1
+        }
+    }
+
+    /// Opens a Find in Files match through location memory (or in a split or popup), jumps to
+    /// the matched line/column, highlights the match, and records Back/Forward navigation.
+    func openSearchMatch(_ result: SearchFileResult, match: SearchMatch, placement: SearchOpenPlacement = .defaultLocation) {
+        if let departureBuffer = activeEditorBuffer ?? focusedLayoutEditorBuffer {
+            let pos = departureBuffer.currentLineAndColumn
+            recordNavigation(url: departureBuffer.url, line: pos.line, column: pos.column)
+        }
+        let canonical = FileNode.canonical(result.fileURL)
+        let fileEntry = SmartEntry.file(canonical, relativeTo: result.rootURL)
+        fileModes[fileEntry.id] = nil
+        sidebarClose.unhide(fileEntry.id)
+        recentFiles.record(fileEntry)
+        saveArea()
+
+        isNavigatingHistory = true
+        switch placement {
+        case .defaultLocation:
+            open(fileEntry)
+        case .popup:
+            presentPopup(fileEntry)
+        case .split(let edge):
+            open(fileEntry, splitting: edge)
+        }
+
+        let targetBuffer = buffer(for: canonical)
+        targetBuffer.goToLine(match.line, column: match.column,
+                              selectionLength: match.utf16Length, showFindIndicator: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self, weak targetBuffer] in
+            guard let self, let targetBuffer else { return }
+            targetBuffer.goToLine(match.line, column: match.column,
+                                  selectionLength: match.utf16Length, showFindIndicator: true)
+            self.isNavigatingHistory = false
+            self.recordNavigation(url: canonical, line: match.line, column: match.column, forceNew: true)
         }
     }
 
@@ -1276,6 +1379,7 @@ struct WorkspaceWindow: View {
         }
         .onDisappear {
             model.gitRefresh?.cancel()
+            model.findViewState.cancelSearch()
             WorkspaceRegistry.shared.windowClosed(model)
         }
     }
