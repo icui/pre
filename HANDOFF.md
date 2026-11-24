@@ -4,7 +4,7 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 8 and sidebar badge/mode work).
 
-- **Last verified step** — Step 12 (Find in files). Added `WorkspaceSearchEngine` in `EditorCore` (literal/regex, case, whole-word, include/exclude globs with `{a,b}`/`**`, `.gitignore` via `git ls-files -z --cached --others --exclude-standard` + non-Git `.gitignore` walk fallback, always excluding `.git`/`.pre`, skipping binary and >2 MiB files via `TextFile.decodeForSearch`, searching live unsaved open buffers, streaming grouped matches with prompt cancellation, plus Step 16 AFM3 hooks `SearchQueryProposal` / `SearchModelContext` / `SearchModelReordering`). Added dynamic `Find` smart entry (`⇧⌘F`, `Edit › Find › Find in Files…`, `magnifyingglass.circle`) opening as a popup by default like Settings and expandable into splits, with match highlighting (`NSTextView.showFindIndicator`), popup/split/location-memory opening, and Back (`⌃⌘←`) return. Follow-up: default Find result opening mode is now strictly configurable via `find.openResultIn` (`popup` default, `mainArea`, `split`, focusing already-open panes in place), noted in `PLAN.md` Step 16 for possible adaptive/AFM3 refinement; added an architectural popup cursor occlusion shield (`PopupCursorShield.swift`: `@Environment(\.isOccludedByPopup)`, `PopupOccludableView`, `PopupEventOcclusionGuard`, `.popupSafeTextSelection()`, `EditorScrollView`, and guarded `EditorTextView` super calls) eliminating all recurring I-beam cursor flashes over floating popups (verified 25+ → 0 stray flashes in 1px vertical sweeps while preserving I-beam on active popup fields/editors) and fixed CA popup opener focus handoff (`FindSearchField.canAutoFocus`). 299 EditorCore tests in 30 suites passed; signed `build/Pre.app` verified end to end (this repo: 16–22 ms first / 24–32 ms total; 2,000-file repo: 33.4 ms first / 89.1 ms total).
+- **Last verified step** — Step 12 (Find in files). Added `WorkspaceSearchEngine` in `EditorCore` (literal/regex, case, whole-word, include/exclude globs with `{a,b}`/`**`, `.gitignore` via `git ls-files -z --cached --others --exclude-standard` + non-Git `.gitignore` walk fallback, always excluding `.git`/`.pre`, skipping binary and >2 MiB files via `TextFile.decodeForSearch`, searching live unsaved open buffers, streaming grouped matches with prompt cancellation, plus Step 16 AFM3 hooks `SearchQueryProposal` / `SearchModelContext` / `SearchModelReordering`). Added dynamic `Find` smart entry (`⇧⌘F`, `Edit › Find › Find in Files…`, `magnifyingglass.circle`) opening as a popup by default like Settings and expandable into splits, with match highlighting (`NSTextView.showFindIndicator`), popup/split/location-memory opening, and Back (`⌃⌘←`) return. Follow-up: default Find result opening mode is configurable via `find.openResultIn` (`automatic` default — main area from a Find popup, popup from a docked Find view — plus strict `popup`, `mainArea`, and `split` overrides; already-open panes focus in place), noted in `PLAN.md` Step 16 for possible adaptive/AFM3 refinement; added an architectural popup cursor occlusion shield (`PopupCursorShield.swift`: `@Environment(\.isOccludedByPopup)`, `PopupOccludableView`, `PopupEventOcclusionGuard`, `.popupSafeTextSelection()`, `EditorScrollView`, and guarded `EditorTextView` super calls) eliminating all recurring I-beam cursor flashes over floating popups (verified 25+ → 0 stray flashes in 1px vertical sweeps while preserving I-beam on active popup fields/editors) and fixed CA popup opener focus handoff (`FindSearchField.canAutoFocus`). 299 EditorCore tests in 30 suites passed; signed `build/Pre.app` verified end to end (this repo: 16–22 ms first / 24–32 ms total; 2,000-file repo: 33.4 ms first / 89.1 ms total).
 - **Next** — Begin PLAN.md step 13 (Terminal smart entries and archive): confirm SwiftTerm builds with the Command Line Tools, embed it on a PTY using the captured login-shell environment and main folder as working directory, expose running terminals as persistent smart entries (with idle vs. running left-swipe close confirmation and Exited/Rerun state for commands), add `$` in the unified input box, save past terminals to a per-workspace archive in `.pre/`, and expose a run-in-terminal API for tasks (step 14) and agent sign-in (steps 18–19).
 - **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, layout/file ops, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
 - **Agent CLI policy** — **Never send automated prompts through the user's subscription-backed `claude`/`codex` CLIs** during development or tests (burns quota and may violate provider terms). Use offline `--help`/`--version`/schema inspection and fixture scripts/streams; leave live runs with real accounts to the human.
@@ -30,6 +30,30 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 12 follow-up (3) · Contextual `automatic` default for `find.openResultIn` · 2026-11-24
+
+**Request** — Commit the verified popup cursor occlusion fix (`084808d`), and add `automatic` as the default for `find.openResultIn` (open matches in the main area when Find is a popup, and as a popup when Find is a docked view).
+
+**Changed**
+- `Sources/EditorCore/SettingsSchema.swift`: added `FindResultOpenMode.automatic` + `FindResultOpenMode.resolved(findIsPopup:)` and updated `SettingKey.findOpenResultIn` to default to `"automatic"` (`["automatic", "popup", "mainArea", "split"]`).
+- `Sources/Pre/WorkspaceWindow.swift`: added `isFindPresentedAsPopup` (`area.popup?.entry == SmartEntry.findID`) and `effectiveFindResultOpenMode`, wired into `openSearchMatch(_:match:placement:)`.
+- `Sources/Pre/FindInFilesView.swift`: switched empty-state hint, `FindMatchRow` quick-open buttons, and `submitFromSearchField()` modifiers to `window.effectiveFindResultOpenMode` so hover buttons and shortcuts flip live when expanding/minimizing Find.
+- `Tests/EditorCoreTests/SettingsTests.swift` & `PLAN.md`: updated `findOpenResultInSetting` to test `.automatic` default and `resolved(findIsPopup:)` across all modes, and updated Step 12/16 notes.
+
+**Verification**
+- `scripts/test.sh --no-parallel`: **299 tests in 30 suites passed** (8.174 s).
+- `scripts/build-app.sh`: built and signed `build/Pre.app` cleanly.
+- Verified live in signed `build/Pre.app` (`-PreSettingsPath /tmp/pre-auto-find-test.json`):
+  - From `Popup: Find`: quick-open buttons show `["Open Match as Popup", "Open Match to the Right"]`; `Return` opens the match directly in the main area (`View: splits-and-drag.md`), dismissing the Find popup.
+  - Expanding `Popup: Find` via `Expand to View` → `View: Find` flips quick-open buttons live to `["Open Match in Main Area", "Open Match to the Right"]`; `Return` opens the match as a popup (`cards=["View: Find", "Popup: PopupCursorShield.swift"]`) keeping `View: Find` intact underneath.
+  - Quit Pre cleanly (`pgrep -x Pre` empty).
+
+**Needs human check** — Confirm the contextual `automatic` open behavior (popup Find → view, docked Find → popup) feels natural alongside `⌥Return` / `⌘Return`.
+
+**Note** — Uncommitted per standing rule; prior Step 12 follow-up is committed at `084808d`.
+
+**Next** — Begin PLAN.md step 13 (Terminal smart entries and archive); see Current state.
 
 ## Step 12 follow-up (2) · Architectural popup cursor occlusion shield · 2026-11-24
 

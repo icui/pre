@@ -956,9 +956,19 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
+    /// True when the Find smart entry is currently presented as a floating popup.
+    var isFindPresentedAsPopup: Bool {
+        area.popup?.entry == SmartEntry.findID
+    }
+
     /// Resolved `find.openResultIn` setting for this window (global -> `.pre/settings.json`).
     var findResultOpenMode: FindResultOpenMode {
-        FindResultOpenMode(rawValue: settings.string(for: .findOpenResultIn)) ?? .popup
+        FindResultOpenMode(rawValue: settings.string(for: .findOpenResultIn)) ?? .automatic
+    }
+
+    /// Concrete Find result open mode after resolving `.automatic` against whether Find is a popup.
+    var effectiveFindResultOpenMode: FindResultOpenMode {
+        findResultOpenMode.resolved(findIsPopup: isFindPresentedAsPopup)
     }
 
     /// Opens a Find in Files match using the configured default open mode (or an explicit popup,
@@ -980,14 +990,14 @@ final class WorkspaceWindowModel: ObservableObject {
         let alreadyOpenInMainArea = area.layout.view(containing: fileEntry.id) != nil
         switch placement {
         case .configuredDefault:
-            switch findResultOpenMode {
+            switch effectiveFindResultOpenMode {
             case .popup:
                 if alreadyOpenInMainArea {
                     open(fileEntry)
                 } else {
                     presentPopup(fileEntry)
                 }
-            case .mainArea:
+            case .mainArea, .automatic:
                 open(fileEntry)
             case .split:
                 if alreadyOpenInMainArea {

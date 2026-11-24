@@ -604,10 +604,10 @@ struct FindInFilesView: View {
             let scope = refCount == 0
                 ? (window.mainFolder?.lastPathComponent ?? "workspace")
                 : "\(window.mainFolder?.lastPathComponent ?? "workspace") and \(refCount) reference \(refCount == 1 ? "folder" : "folders")"
-            let openHint: String = switch window.findResultOpenMode {
+            let openHint: String = switch window.effectiveFindResultOpenMode {
             case .popup:
                 "Press Return to open a match as a popup, or Option-click to open in the main area."
-            case .mainArea:
+            case .mainArea, .automatic:
                 "Press Return to open a match in the main area, or Option-click to open as a popup."
             case .split:
                 "Press Return to open a match in a split, or Option-click to open as a popup."
@@ -662,7 +662,7 @@ struct FindInFilesView: View {
                                         file: file,
                                         match: match,
                                         isSelected: state.selectedMatchID == rowID,
-                                        defaultOpenMode: window.findResultOpenMode,
+                                        defaultOpenMode: window.effectiveFindResultOpenMode,
                                         onSelect: { state.selectedMatchID = rowID },
                                         onOpen: { placement in
                                             state.selectedMatchID = rowID
@@ -720,7 +720,7 @@ struct FindInFilesView: View {
 
     private func submitFromSearchField() {
         if let target = state.selectedTarget(), !state.isSearching {
-            let placement = placementFromCurrentModifiers(defaultMode: window.findResultOpenMode)
+            let placement = placementFromCurrentModifiers(defaultMode: window.effectiveFindResultOpenMode)
             window.openSearchMatch(target.file, match: target.match, placement: placement)
         } else {
             state.scheduleSearch(in: window, immediate: true)

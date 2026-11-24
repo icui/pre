@@ -467,13 +467,24 @@ struct SettingsTests {
         #expect(loc == area.layout.focusedView.map { .replace($0) })
     }
 
-    @Test("find.openResultIn defaults to popup, validates enum values, and supports workspace overrides")
+    @Test("find.openResultIn defaults to automatic, resolves popup vs view context, validates values, and supports workspace overrides")
     func findOpenResultInSetting() {
         let defaults = ResolvedSettings(registry: .builtIn)
-        #expect(defaults.string(for: .findOpenResultIn) == FindResultOpenMode.popup.rawValue)
+        #expect(defaults.string(for: .findOpenResultIn) == FindResultOpenMode.automatic.rawValue)
+
+        // Automatic resolves to mainArea when Find is a popup and popup when Find is a docked view
+        #expect(FindResultOpenMode.automatic.resolved(findIsPopup: true) == .mainArea)
+        #expect(FindResultOpenMode.automatic.resolved(findIsPopup: false) == .popup)
+        // Explicit overrides remain strict regardless of Find's container
+        #expect(FindResultOpenMode.popup.resolved(findIsPopup: true) == .popup)
+        #expect(FindResultOpenMode.popup.resolved(findIsPopup: false) == .popup)
+        #expect(FindResultOpenMode.mainArea.resolved(findIsPopup: true) == .mainArea)
+        #expect(FindResultOpenMode.mainArea.resolved(findIsPopup: false) == .mainArea)
+        #expect(FindResultOpenMode.split.resolved(findIsPopup: true) == .split)
+        #expect(FindResultOpenMode.split.resolved(findIsPopup: false) == .split)
 
         let globalLayer = SettingsLayer.parse(
-            raw: ["find.openResultIn": .string("mainArea")],
+            raw: ["find.openResultIn": .string("popup")],
             kind: .global,
             registry: .builtIn
         )
@@ -486,7 +497,7 @@ struct SettingsTests {
         #expect(workspaceLayer.diagnostics.isEmpty)
 
         let globalOnly = ResolvedSettings(registry: .builtIn, global: globalLayer)
-        #expect(globalOnly.string(for: .findOpenResultIn) == FindResultOpenMode.mainArea.rawValue)
+        #expect(globalOnly.string(for: .findOpenResultIn) == FindResultOpenMode.popup.rawValue)
 
         let overridden = ResolvedSettings(registry: .builtIn, global: globalLayer, workspace: workspaceLayer)
         #expect(overridden.string(for: .findOpenResultIn) == FindResultOpenMode.split.rawValue)
@@ -498,6 +509,6 @@ struct SettingsTests {
         )
         #expect(!invalid.diagnostics.isEmpty)
         let fallback = ResolvedSettings(registry: .builtIn, global: invalid)
-        #expect(fallback.string(for: .findOpenResultIn) == FindResultOpenMode.popup.rawValue)
+        #expect(fallback.string(for: .findOpenResultIn) == FindResultOpenMode.automatic.rawValue)
     }
 }

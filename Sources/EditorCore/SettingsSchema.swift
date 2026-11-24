@@ -224,12 +224,25 @@ public struct SettingKey<Value: Sendable>: Hashable, Sendable {
 
 /// Where clicking or activating a match in Find in Files opens the target file by default.
 public enum FindResultOpenMode: String, CaseIterable, Equatable, Hashable, Sendable {
+    /// Opens matches in the main area when Find is a popup, and as a popup when Find is a view.
+    case automatic
     /// Opens the matched file as a popup (already-open panes focus in place).
     case popup
     /// Opens the matched file in the main area through location memory.
     case mainArea
     /// Opens the matched file in a split beside the focused view.
     case split
+
+    /// Resolves `.automatic` into a concrete placement (`.mainArea` when Find is a popup,
+    /// `.popup` when Find is a docked view); explicit modes return themselves unchanged.
+    public func resolved(findIsPopup: Bool) -> FindResultOpenMode {
+        switch self {
+        case .automatic:
+            return findIsPopup ? .mainArea : .popup
+        case .popup, .mainArea, .split:
+            return self
+        }
+    }
 }
 
 public extension SettingKey where Value == String {
@@ -506,14 +519,15 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: SettingKey.findOpenResultIn.rawValue,
             title: "Open Find Results In",
-            description: "Where clicking or pressing Return on a Find in Files match opens the file (already-open panes focus in place).",
+            description: "Where clicking or pressing Return on a Find in Files match opens the file. Automatic opens in the main area from a Find popup, and as a popup from a Find view (already-open panes focus in place).",
             section: .workspace,
             valueType: .enumeration([
+                SettingEnumOption(value: FindResultOpenMode.automatic.rawValue, label: "Automatic"),
                 SettingEnumOption(value: FindResultOpenMode.popup.rawValue, label: "Popup"),
                 SettingEnumOption(value: FindResultOpenMode.mainArea.rawValue, label: "Main Area"),
                 SettingEnumOption(value: FindResultOpenMode.split.rawValue, label: "Split")
             ]),
-            defaultValue: .string(FindResultOpenMode.popup.rawValue),
+            defaultValue: .string(FindResultOpenMode.automatic.rawValue),
             scope: .workspace,
             agentPolicy: .proposeChange
         ),
