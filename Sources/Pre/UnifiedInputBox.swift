@@ -3,11 +3,12 @@ import SwiftUI
 
 /// The single place to search, create and run, centered in the main area's title bar.
 /// While idle it shows the window title centered, as VS Code's command center does, so the
-/// title bar names the window only once; focused, it shows what it accepts. Its popover
-/// sheet comes in PLAN step 10.
+/// title bar names the window only once. Focusing it opens deterministic search results.
 struct UnifiedInputBox: View {
+    @ObservedObject var model: WorkspaceWindowModel
     @Binding var text: String
     let title: String
+    let fieldWidth: CGFloat
     /// Changes when Go › Search, Create, Run (⌘K) asks for focus.
     var focusRequest: Int
     @StateObject private var field = InputFieldState()
@@ -21,7 +22,7 @@ struct UnifiedInputBox: View {
 
     var body: some View {
         InputTextField(text: $text, placeholder: "Search, create, run",
-                       showsPlaceholder: !isIdle, state: field)
+                       showsPlaceholder: !isIdle, state: field, model: model)
             .overlay {
                 if isIdle {
                     Text(title)
@@ -31,22 +32,22 @@ struct UnifiedInputBox: View {
                         .allowsHitTesting(false)
                 }
             }
-        .padding(.horizontal, Self.horizontalPadding)
-        .frame(height: Self.height)
-        .background {
-            RoundedRectangle(cornerRadius: 8).fill(.fill.quaternary)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(field.isFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator),
-                              lineWidth: field.isFocused ? 2 : 0.5)
-        }
-        .contentShape(.rect)
-        .onTapGesture { field.focus() }
-        .onChange(of: focusRequest) { field.focus() }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Unified input")
-        .accessibilityValue(text.isEmpty ? title : text)
+            .padding(.horizontal, Self.horizontalPadding)
+            .frame(width: fieldWidth, height: Self.height)
+            .background {
+                RoundedRectangle(cornerRadius: 8).fill(.fill.quaternary)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(field.isFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator),
+                                  lineWidth: field.isFocused ? 2 : 0.5)
+            }
+            .contentShape(.rect)
+            .onTapGesture { field.focus() }
+            .onChange(of: focusRequest) { field.focus() }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Unified input")
+            .accessibilityValue(text.isEmpty ? title : text)
     }
 }
 
@@ -74,13 +75,15 @@ private struct InputTextField: NSViewRepresentable {
     /// from the accessibility tree.
     let showsPlaceholder: Bool
     let state: InputFieldState
+    let model: WorkspaceWindowModel
 
     func makeNSView(context: Context) -> NSTextField {
         let field = FocusReportingTextField()
         field.cell = PlaceholderCell(textCell: "")
         field.isEditable = true
         field.isSelectable = true
-        field.onFocus = { [weak state] in state?.isFocused = true }
+        field.onFocus = { [weak coordinator = context.coordinator] in coordinator?.beginSearch() }
+        field.suggestionsDelegate = context.coordinator
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -126,13 +129,40 @@ private struct InputTextField: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            if let old = fallback.host, old.nextResponder === fallback {
+                old.nextResponder = fallback.nextResponder
+            }
+            if let window {
+                fallback.field = self
+                fallback.host = window
+                fallback.nextResponder = window.nextResponder
+                window.nextResponder = fallback
+            }
             installClickMonitor()
             observation = window?.observe(\.firstResponder, options: [.new]) { [weak self] window, _ in
                 MainActor.assumeIsolated {
-                    guard let self, let responder = window.firstResponder, responder !== window,
+                    guard let self, let responder = window.firstResponder,
                           responder !== self, (responder as? NSTextView)?.isFieldEditor != true else { return }
                     self.previousResponder = responder
                 }
+            }
+        }
+
+        private let fallback = TypingResponder()
+
+        final class TypingResponder: NSResponder {
+            weak var host: NSWindow?
+            weak var field: NSTextField?
+
+            override func keyDown(with event: NSEvent) {
+                guard event.isUnifiedInputText,
+                      let host, host.attachedSheet == nil, let field,
+                      host.firstResponder !== field.currentEditor(),
+                      host.makeFirstResponder(field), let editor = field.currentEditor() else {
+                    super.keyDown(with: event)
+                    return
+                }
+                editor.keyDown(with: event)
             }
         }
 
@@ -189,22 +219,100 @@ private struct InputTextField: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     @MainActor
-    final class Coordinator: NSObject, NSTextFieldDelegate {
+    final class Coordinator: NSObject, NSTextFieldDelegate, NSTextSuggestionsDelegate {
+        typealias SuggestionItemType = UnifiedMatch
+        private var menus: [UnifiedMatch] = []
+        private var files: [QuickOpenFile] = []
+        private var scan: Task<[QuickOpenFile], Never>?
+        private var request: Task<Void, Never>?
+
+        func beginSearch() {
+            guard !parent.state.isFocused else { return }
+            menus = NSApp.mainMenu.map { UnifiedMatch.menuItems($0) } ?? []
+            files = []
+            let roots = [parent.model.mainFolder].compactMap { $0 } + parent.model.folders.references
+            scan = Task.detached(priority: .utility) { QuickOpenFile.collect(roots) }
+            parent.state.isFocused = true
+        }
+
+        func textField(_ textField: NSTextField, provideUpdatedSuggestions respond: @escaping (ItemResponse) -> Void) {
+            request?.cancel()
+            let query = textField.stringValue
+            func response() -> ItemResponse {
+                let matches = parent.model.matches(for: query, menus: menus, files: files)
+                let items = matches.map { match in
+                    var item = Item(representedValue: match, title: match.title)
+                    item.secondaryTitle = match.category
+                    return item
+                }
+                var result = ItemResponse(items: items)
+                result.preferredHighlight = .firstSelectableItem
+                return result
+            }
+            var result = response()
+            guard let scan else { respond(result); return }
+            result.phase = .intermediate
+            respond(result)
+            request = Task {
+                let indexed = await scan.value
+                guard !Task.isCancelled else { return }
+                files = indexed
+                self.scan = nil
+                respond(response())
+            }
+        }
+
+        func textField(_ textField: NSTextField, textCompletionFor item: Item) -> String? { nil }
+
+        func textField(_ textField: NSTextField, didSelect item: Item) {
+            parent.text = ""
+            textField.stringValue = ""
+            (textField as? FocusReportingTextField)?.returnFocus()
+            item.representedValue.run()
+        }
+
         var parent: InputTextField
         init(parent: InputTextField) { self.parent = parent }
 
-        func controlTextDidEndEditing(_ notification: Notification) { parent.state.isFocused = false }
+        func controlTextDidEndEditing(_ notification: Notification) {
+            request?.cancel()
+            scan?.cancel()
+            scan = nil
+            parent.state.isFocused = false
+        }
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
             parent.text = field.stringValue
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            guard !textView.hasMarkedText() else { return false }
             guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
             parent.text = ""
             control.stringValue = ""
             (control as? FocusReportingTextField)?.returnFocus()
             return true
+        }
+    }
+}
+
+extension NSEvent {
+    var isUnifiedInputText: Bool {
+        guard type == .keyDown, modifierFlags.intersection([.command, .control, .function]).isEmpty,
+              let characters = charactersIgnoringModifiers, !characters.isEmpty else { return false }
+        return characters.rangeOfCharacter(from: .controlCharacters) == nil
+    }
+}
+
+extension View {
+    /// A selectable patch has no insertion point. Pass its text events to the same
+    /// window responder used by Home, keeping the original event for the input method.
+    func forwardReadOnlyTyping() -> some View {
+        onKeyPress(phases: [.down, .repeat]) { _ in
+            guard let event = NSApp.currentEvent, event.isUnifiedInputText,
+                  let responder = event.window?.nextResponder as? InputTextField.FocusReportingTextField.TypingResponder else { return .ignored }
+            responder.keyDown(with: event)
+            return .handled
         }
     }
 }

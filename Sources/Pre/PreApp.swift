@@ -23,6 +23,7 @@ struct PreApp: App {
             SidebarPinCommands()
             FindCommands()
             GoCommands()
+            ContextCommands()
             PrototypeCommands()
         }
     }

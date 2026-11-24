@@ -20,10 +20,11 @@ struct TitlebarContent: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: height)
                 if main.width > 0 {
-                    UnifiedInputBox(text: $model.inputText, title: model.mainFolder?.lastPathComponent ?? "Pre",
+                    UnifiedInputBox(model: model, text: $model.inputText, title: model.mainFolder?.lastPathComponent ?? "Pre",
+                                    fieldWidth: min(520, max(160, main.width / 2)),
                                     focusRequest: model.inputFocusRequest)
-                        .frame(width: min(520, max(160, main.width / 2)))
-                        .position(x: main.midX, y: height / 2)
+                        .frame(width: max(0, main.width - 24))
+                        .offset(x: main.minX + 12, y: (height - UnifiedInputBox.height) / 2)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

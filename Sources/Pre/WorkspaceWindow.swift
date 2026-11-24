@@ -163,7 +163,8 @@ final class WorkspaceWindowModel: ObservableObject {
             settingsViewState.workspaceWriteError = nil
         }
         settings = resolved
-        settingsProblems = resolved.problemMessages
+        commands = CommandRegistry(overrides: resolved.resolve(key: "commands.keybindings")?.value)
+        settingsProblems = resolved.problemMessages + commands.problems
         applyThemeAndEditorSettingsToBuffers()
 
         let nextKeepOut = resolved.bool(for: .workspaceKeepPreOutOfGit)
@@ -193,6 +194,7 @@ final class WorkspaceWindowModel: ObservableObject {
         didSet { if columnVisibility != oldValue { hideProxyIconDuringSidebarAnimation() } }
     }
     private var sidebarAnimationGeneration = 0
+    private(set) var commands = CommandRegistry()
     @Published var inputText = ""
     /// Bumped by Go › Search, Create, Run (⌘K); the input box takes focus when it changes.
     @Published var inputFocusRequest = 0
@@ -239,6 +241,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Closes the popup if one is up (with its shrink animation); false when there is none.
     var dismissPopupForEscape: () -> Bool = { false }
     /// Opens an entry as the popup with its transform (the swipe controller's).
+    var openSidebarCommand: (SmartEntry, MainAreaLayout.Edge?) -> Void = { _, _ in }
     var presentPopup: (SmartEntry) -> Void = { _ in }
     /// Checks whether a responder view belongs to this window's sidebar outline.
     var isSidebarResponder: (NSView) -> Bool = { _ in false }
@@ -1027,6 +1030,16 @@ struct WorkspaceWindow: View {
         swipe.popupOpened = { [weak model] entry, keepsView in model?.popupOpened(entry, keepsView: keepsView) }
         swipe.popupDismissed = { [weak model] in model?.popupDismissed(cancelled: $0) }
         swipe.popupExpanded = { [weak model] mode in model?.expandPopup(committingMode: mode) }
+        model.openSidebarCommand = { [weak model, weak swipe] entry, edge in
+            guard let model else { return }
+            if entry.kind == .file {
+                let mode = FileViewMode.modeAfterRowClick(current: model.fileModes[entry.id],
+                    isFocusedView: model.area.focusedEntry == entry.id, isSplitting: edge != nil)
+                model.fileModes[entry.id] = mode == .file ? nil : mode
+            }
+            swipe?.preparePaneOpening(entry, in: model)
+            model.open(entry, splitting: edge)
+        }
         model.presentPopup = { [weak swipe] in swipe?.presentPopup($0) }
         model.isSidebarResponder = { [weak swipe] in swipe?.isSidebarResponder($0) ?? false }
         swipe.refreshSidebarFocus = { [weak model] in model?.refreshKeyResponder() }

@@ -2476,3 +2476,85 @@ The human confirmed the row still snaps. Reviewed `git log -S'private struct Pop
 **Needs human check** — Normal-speed feel of the reduced zoom.
 
 **Next** — Resume step 7 hunk staging as described in Current state.
+
+## Step 7b · Stage and unstage a hunk · 2026-11-23
+
+**Request** — Proceed with the hunk-staging increment of step 7.
+
+**Changed** — `GitHunkPatch` in EditorCore preserves the patch bytes for the selected hunk. The Staged and Unstaged diff views in `GitWorkspace.swift` send the patch to Git on stdin and refresh after completion. Buttons appear on complete text patches with supported file headers. Rename and mode-change patches keep their whole-file controls.
+
+**Verification** — `swift build`, `scripts/test.sh` (189 tests), and `scripts/build-app.sh` passed. In the signed bundle, opened Changes and used the file row’s Open Unstaged Diff menu item on an MM file with two unstaged hunks. Pressed the first Stage Hunk button via Accessibility. The view refreshed to one button. `git status --short` remained MM, `git diff --cached` contained only the line 2 edit and `git diff` contained only the line 38 edit. Open Staged Diff showed one button. Pressed Unstage Hunk, saw “No differences.” and verified both edits remained in the worktree. Quit Pre and verified exit.
+
+**Needs human check** — Hunk control spacing in narrow popups.
+
+**Note** — Whole-file staging and the combined file preview retain their prior behavior.
+
+**Next** — Implement discard with confirmation and check Cancel and Discard against an MM file with independent staged and unstaged edits.
+
+## Step 7b follow-up · File view segments · 2026-11-23
+
+**Request** — Unify file editing and staged/unstaged review in a segmented file card and keep the combined comparison in the File menu.
+
+**Changed** — `FileViewMode` in EditorCore defines which segments appear. `PopupLayer.swift` renders the shared picker, `MainArea.swift` renders the selected representation and `WorkspaceWindow.swift` remembers the selection per file within the window. Hunk actions use the existing Git diff implementation. DESIGN.md records the file-card behavior.
+
+**Verification** — `swift build`, `scripts/test.sh` (190 tests) and `scripts/build-app.sh` passed. In the signed bundle, clicked the Unstaged row of an MM file, then Stage Hunk. The same card showed “No unstaged changes.” and Git reported only staged edits. Clicked Staged, saw both added lines, invoked File › Compare with Last Commit, then clicked File and verified the editable text area returned. Clicked the Staged row and used its Open as Popup menu item, verifying the staged patch and picker in both placements. Quit Pre and verified exit.
+
+**Needs human check** — Segment fit in very narrow split panes and popups.
+
+**Note** — Comparison appears as a segment only while selected. Files outside the opened main folder still use the standalone Git diff. Markdown preview is a future representation.
+
+**Next** — Add discard with confirmation in Changes. Verify Cancel preserves both diffs of an MM file and Discard removes only its unstaged edits in a scratch repo.
+
+## Design · Future file viewing modes · 2026-11-23
+
+**Request and decision** — Recorded the preference for adding new file viewing modes to the file pane’s segmented control in DESIGN.md, with Staged and Unstaged as the precedent and Markdown preview as a future example.
+
+**Verification** — Reviewed the file-pane paragraph and ran `git diff --check` successfully.
+
+**Next** — Continue step 7 with discard confirmation and verify Cancel and Discard on a partially staged file.
+
+## Step 7b follow-up · Native file-mode chooser · 2026-11-23
+
+**Request** — Use Xcode as a reference for a more native file segment.
+
+**Changed** — The shared pane and popup header in `Sources/Pre/PopupLayer.swift` uses a select-one AppKit segmented control with SF Symbols, per-segment tooltips and accessibility descriptions. The design reference is Apple’s [Xcode 27 editor-mode chooser at 1:40](https://developer.apple.com/videos/play/wwdc2026/258/?time=100). DESIGN.md records the presentation.
+
+**Verification** — `scripts/build-app.sh` produced the signed bundle. Opened a scratch MM file from Changes. System Events reported File, Unstaged and Staged at 90 × 24 pt with Unstaged selected. Clicking Staged selected its segment and showed the staged edit. File › Compare with Last Commit selected the temporary fourth segment at 120 × 24 pt. Clicking File returned the editable text area. Inspected one crop via `scripts/capture-window.sh /tmp/pre-picker-toolbar.png 892,48,185,42`. Quit Pre and verified exit.
+
+**Needs human check** — Whether the dashed and checked square icons communicate Unstaged and Staged at a glance.
+
+**Next** — Continue step 7 with discard confirmation and check Cancel and Discard against a partially staged file.
+
+## Step 7b follow-up · Xcode-style flat file chooser · 2026-11-23
+
+**Request** — Make the File/Unstaged/Staged chooser look more like the latest Xcode toolbar groups, without much shadow; mostly but not fully flat.
+
+**Changed** — `FileModePicker` in `Sources/Pre/PopupLayer.swift` is now SwiftUI instead of `NSSegmentedControl`. It's a capsule (white in light mode, 7% white in dark mode) with a 0.5 pt separator edge and a 6% black shadow with a 1.5 pt radius. Each 34 × 24 pt symbol shows a gray `.fill.secondary` pill when selected and a quaternary fill on hover. A thin separator sets the temporary Comparison segment apart. Tooltips, accessibility labels and the selected trait remain. DESIGN.md wording updated.
+
+**Verification** — `swift build` and `scripts/build-app.sh` passed. In a scratch repo `/tmp/pre-seg` with an MM file, opened mm.txt. File › Compare with Last Commit showed four segments with the separator (dark crop `build/screenshots/seg-dark.png`). Relaunched with `-NSRequiresAquaSystemAppearance YES`. Clicking the Staged button through Accessibility selected its pill (`build/screenshots/seg-light.png`). Quit Pre and verified exit.
+
+**Needs human check** — Whether the dark-mode lift (7% white) and the light-mode shadow are the right strength, given that the white capsule sits on a white pane header in light mode.
+
+**Next** — Continue step 7 with discard confirmation and check Cancel and Discard against a partially staged file.
+
+## Sidebar · Fixed icon colors · 2026-11-23
+
+**Request** — Stop tying sidebar icon colors to the system accent color.
+
+**Changed** — `SmartEntry.iconStyle` in `Sources/Pre/SmartEntrySidebar.swift` is now used in `SmartEntryRow`. Chats are purple, builds indigo and `.swift` files orange (matched on the URL, or the title when there's no URL). Everything else uses `.secondary` gray. Emphasized selection still draws icons white. The accent color remains for the selection pill, focus, drop targets and the needs-you badge. DESIGN.md §Sidebar records the rule.
+
+**Verification** — `swift build` and `scripts/build-app.sh` passed. `open build/Pre.app --args -PreSidebarFixture midTask`, then cropped the sidebar to `build/screenshots/sidebar-icons.png`. Folders, Changes, terminal, commit and recently closed showed gray, chats purple, the build indigo, and Lexer.swift and Tokens.swift orange. Quit Pre and verified exit.
+
+**Needs human check** — Whether the system purple for chats is too loud, and whether the orange Swift icon next to the orange `M` badge is acceptable. Light-mode colors weren't checked.
+
+**Next** — Continue step 7 with discard confirmation and check Cancel and Discard against a partially staged file.
+
+## Sidebar · Neutral icons · 2026-11-23
+
+**Request** — The per-kind colors (orange Swift, purple chats, indigo builds) seemed arbitrary and confusing to new users.
+
+**Changed** — Removed `SmartEntry.iconStyle`. `SmartEntryRow` draws every icon in `.secondary`, or white on an emphasized selection. DESIGN.md §Sidebar now says the symbol shape identifies the kind and color appears only for state.
+
+**Verification** — `swift build` and `scripts/build-app.sh` passed. Opened `build/Pre.app --args -PreSidebarFixture midTask` and cropped the sidebar. Every icon was gray, while badges such as needs-you, the failed build and `M` kept their colors. Quit Pre and verified exit.
+
+**Next** — Continue step 7 with discard confirmation and check Cancel and Discard against a partially staged file.

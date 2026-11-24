@@ -11,10 +11,10 @@ struct SettingsCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
-            Button("Settings…") {
+            Button(EditorCommand.settings.descriptor.title) {
                 openSettings()
             }
-            .keyboardShortcut(",", modifiers: .command)
+            .commandShortcut(.settings, window?.commands ?? CommandRegistry())
         }
     }
 
@@ -37,14 +37,14 @@ struct FolderCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
-            Button("Open Folder…") {
+            Button(EditorCommand.openFolder.descriptor.title) {
                 registry.chooseFolder(from: window, openWindow: openWindow)
             }
-            .keyboardShortcut("o")
-            Button("Add Reference Folder…") {
+            .commandShortcut(.openFolder, window?.commands ?? CommandRegistry())
+            Button(EditorCommand.addReference.descriptor.title) {
                 if let window { registry.chooseReferences(for: window) }
             }
-            .keyboardShortcut("o", modifiers: [.command, .option])
+            .commandShortcut(.addReference, window?.commands ?? CommandRegistry())
             .disabled(window?.mainFolder == nil)
             Menu("Open Recent") {
                 ForEach(registry.recents.urls, id: \.self) { url in
@@ -73,6 +73,7 @@ struct SidebarPinCommands: Commands {
                 _ = window.dismissRevealedClose()
                 window.togglePin(entry)
             }
+            .commandShortcut(.togglePin, window?.commands ?? CommandRegistry())
             .disabled(!canToggle)
         }
     }
@@ -92,7 +93,7 @@ struct GoCommands: Commands {
                 Button(forward ? "Forward" : "Back") {
                     if let view, let next { window?.navigate(in: view, offset: next) }
                 }
-                .keyboardShortcut(forward ? "]" : "[")
+                .commandShortcut(forward ? .forward : .back, window?.commands ?? CommandRegistry())
                 .disabled(next == nil)
             }
             Divider()
@@ -102,12 +103,12 @@ struct GoCommands: Commands {
             } label: {
                 Label("Home", systemImage: SmartEntry.Kind.home.symbolName)
             }
-            .keyboardShortcut("h", modifiers: [.command, .shift])
+            .commandShortcut(.home, window?.commands ?? CommandRegistry())
             .disabled(window == nil)
-            Button("Search, Create, Run…") {
+            Button(EditorCommand.unifiedInput.descriptor.title) {
                 window?.inputFocusRequest += 1
             }
-            .keyboardShortcut("k")
+            .commandShortcut(.unifiedInput, window?.commands ?? CommandRegistry())
             .disabled(window == nil)
             Divider()
             let entries = (window?.persistentEntries ?? []).filter { $0.kind != .home }
@@ -132,25 +133,25 @@ struct GoCommands: Commands {
 /// the standard text-finder action down the responder chain to the focused text view
 /// (`usesFindBar`), and are disabled when none handles it.
 struct FindCommands: Commands {
+    @FocusedObject private var window: WorkspaceWindowModel?
     var body: some Commands {
         CommandGroup(after: .textEditing) {
             Menu("Find") {
-                finder("Find…", .showFindInterface, "f", [.command])
-                finder("Find Next", .nextMatch, "g", [.command])
-                finder("Find Previous", .previousMatch, "g", [.command, .shift])
-                finder("Use Selection for Find", .setSearchString, "e", [.command])
+                finder(.find, .showFindInterface)
+                finder(.findNext, .nextMatch)
+                finder(.findPrevious, .previousMatch)
+                finder(.findSelection, .setSearchString)
             }
         }
     }
 
-    private func finder(_ title: String, _ action: NSTextFinder.Action, _ key: KeyEquivalent,
-                        _ modifiers: EventModifiers) -> some View {
-        Button(title) {
+    private func finder(_ command: EditorCommand, _ action: NSTextFinder.Action) -> some View {
+        Button(command.descriptor.title) {
             let item = NSMenuItem()
             item.tag = action.rawValue
             NSApp.sendAction(#selector(NSResponder.performTextFinderAction(_:)), to: nil, from: item)
         }
-        .keyboardShortcut(key, modifiers: modifiers)
+        .commandShortcut(command, window?.commands ?? CommandRegistry())
     }
 }
 
@@ -165,22 +166,23 @@ struct CloseAndSaveCommands: Commands {
         // Replaces the standard Close and Close All, which would close the whole window.
         CommandGroup(replacing: .saveItem) {
             Button(closeTitle) { close() }
-                .keyboardShortcut("w")
-            Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
-                .keyboardShortcut("w", modifiers: [.command, .shift])
-            Button("Expand Popup to View") { swipeCommands?.controller?.expandPopup() }
-                .keyboardShortcut(.return, modifiers: .command)
+                .commandShortcut(.close, window?.commands ?? CommandRegistry())
+            Button(EditorCommand.closeWindow.descriptor.title) { NSApp.keyWindow?.performClose(nil) }
+                .commandShortcut(.closeWindow, window?.commands ?? CommandRegistry())
+            Button(EditorCommand.expandPopup.descriptor.title) { swipeCommands?.controller?.expandPopup() }
+                .commandShortcut(.expandPopup, window?.commands ?? CommandRegistry())
                 .disabled(swipeCommands?.isPopupPresented != true)
             Divider()
-            Button("Compare with Last Commit") {
+            Button(EditorCommand.compare.descriptor.title) {
                 if let entry = window?.comparisonEntry { window?.fileModes[entry.id] = .comparison }
             }
+            .commandShortcut(.compare, window?.commands ?? CommandRegistry())
             .disabled(window?.comparisonEntry == nil)
-            Button("Save") { window?.saveActive() }
-                .keyboardShortcut("s")
+            Button(EditorCommand.save.descriptor.title) { window?.saveActive() }
+                .commandShortcut(.save, window?.commands ?? CommandRegistry())
                 .disabled(window == nil)
-            Button("Save All") { window?.saveAll() }
-                .keyboardShortcut("s", modifiers: [.command, .option])
+            Button(EditorCommand.saveAll.descriptor.title) { window?.saveAll() }
+                .commandShortcut(.saveAll, window?.commands ?? CommandRegistry())
                 .disabled(window == nil)
         }
     }
@@ -215,9 +217,9 @@ struct UndoCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .undoRedo) {
             Button(window?.sidebarUndoTitle ?? "Undo") { perform(undo: true) }
-                .keyboardShortcut("z")
+                .commandShortcut(.undo, window?.commands ?? CommandRegistry())
             Button("Redo") { perform(undo: false) }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .commandShortcut(.redo, window?.commands ?? CommandRegistry())
         }
     }
 

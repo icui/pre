@@ -475,6 +475,19 @@ private struct SettingsContent: View {
             }
         }
 
+        if let descriptor = settings.registry.descriptor(forKey: "commands.keybindings"),
+           !filtering || matchesDescriptor(descriptor) {
+            Section(descriptor.title) {
+                DisclosureGroup("Edit keyboard shortcuts") {
+                    ForEach(EditorCommand.allCases, id: \.self) { command in
+                        CommandBindingRow(command: command, settings: settings)
+                    }
+                    .disabled(editContext.isReadOnly(descriptor))
+                }
+                SettingCaptionRow(descriptor: descriptor, context: editContext)
+            }
+        }
+
         if !filtering || matches(key: .intelligenceEnabled) {
             Section("On-Device Intelligence") {
                 SettingToggleRow(
@@ -1552,5 +1565,35 @@ private struct ToolRow: View {
         case .notFound:
             return "Not found"
         }
+    }
+}
+
+private struct CommandBindingRow: View {
+    let command: EditorCommand
+    @ObservedObject var settings: SettingsManager
+    @StateObject private var draft = SettingTextDraft(initial: "")
+
+    private var bindings: [String: SettingValue] {
+        if case .object(let values) = settings.globalLayer.values["commands.keybindings"] { return values }
+        return [:]
+    }
+    private var current: String { bindings[command.rawValue]?.stringValue ?? command.descriptor.shortcut ?? "" }
+
+    var body: some View {
+        LabeledContent(command.descriptor.title) {
+            TextField("Unassigned", text: $draft.text)
+                .frame(width: 130)
+                .onAppear { draft.syncExternal(current) }
+                .onChange(of: current) { draft.syncExternal(current) }
+                .onSubmit { write(.string(draft.text)) }
+            Button("Reset") { write(nil) }.disabled(bindings[command.rawValue] == nil)
+        }
+        .help(command.rawValue)
+    }
+
+    private func write(_ value: SettingValue?) {
+        var updated = bindings
+        updated[command.rawValue] = value
+        settings.setGlobal(updated.isEmpty ? nil : .object(updated), forKey: "commands.keybindings")
     }
 }

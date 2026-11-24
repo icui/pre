@@ -479,12 +479,3 @@ private struct FocusOnClick: NSViewRepresentable {
         deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
     }
 }
-
-/// The sides an entry can open beside the focused view, for the sidebar row's context menu.
-/// The selected entry is always the focused view's, so there is no menu bar equivalent.
-enum SplitSides {
-    static let all: [(title: String, edge: MainAreaLayout.Edge)] = [
-        ("Open to the Right", .right), ("Open to the Left", .left),
-        ("Open Above", .top), ("Open Below", .bottom),
-    ]
-}

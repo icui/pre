@@ -4,8 +4,8 @@
 
 Keep this block short (about 3 KB): what the next agent needs today. Durable findings belong in `.agents/skills`, decided design in DESIGN.md, and history in the log below and in `docs/archive/HANDOFF.md` (planning through step 2 follow-ups, plus the full old Current state).
 
-- **Last verified step** — Step 9 (Settings) is complete: extensible, schema-driven, layered JSONC settings (`EditorCore` + live `FolderWatcher` reload + per-window/per-language editor application) presented inside the workspace window as a dynamic `Settings` smart-entry popup (`⌘,`) with a two-column searchable form, `Global | Workspace` scope switcher, expand-to-split/pin support, and AFM3 key-highlight hook. `scripts/test.sh --no-parallel` (251 tests in 25 suites) and `scripts/build-app.sh` passed.
-- **Next** — Begin PLAN.md step 10 (Command system and deterministic unified input): add a `CommandRegistry` in `EditorCore` (id, title, category, arguments, default shortcut, availability check) with user keybinding overrides registered through `SettingsRegistry` (reporting conflicts, never silently dropping them). Wire menus, context menus, and the unified input box popover sheet to instant deterministic matches (commands, fuzzy file paths across main + reference folders, smart entries including hidden persistent ones, file creation; `/` forces commands) and add **Just type** as the last responder so editors/IMEs keep their keys and Esc returns focus. It works when `scripts/test.sh` covers fuzzy ranking, availability, keybinding overrides/conflicts, and in `build/Pre.app` ⌘K runs commands, opens files by partial path, restores hidden entries, updates menu shortcuts on rebind, and Just type works from Home without hijacking editor typing.
+- **Last verified step** — Step 10. ⌘K and Just type open deterministic command, entry, file and creation results. Commands have stable IDs, concrete target arguments, availability checks and global shortcut overrides. The palette also follows enabled native menu items. AFM implementation stays in step 16. ⌘K now uses native AppKit text-field suggestions. Verified the filtered menu visually and opened Settings by keyboard and pointer. Signed app exercised with scratch main/reference folders; 257 EditorCore tests passed.
+- **Next** — Begin PLAN.md step 11 with Go to Line. From an active editor, run it by shortcut and unified input, enter a line, and check the cursor and focus in the correct buffer. Continue with the other editor essentials in the plan.
 - **Plan order** — Reordered 2026-11-23: core editor (steps 9–15: settings, commands, editing, find, terminal, tasks, worktrees), then AFM3 (16), then agents (17–20). See PLAN.md. Private repo `icui/pre` (`origin`, SSH).
 - **Agent CLI policy** — **Never send automated prompts through the user's subscription-backed `claude`/`codex` CLIs** during development or tests (burns quota and may violate provider terms). Use offline `--help`/`--version`/schema inspection and fixture scripts/streams; leave live runs with real accounts to the human.
 - **Verification budget** — Numbers before pictures, cropped captures, and hand a visual problem to the human after three build-and-look rounds (native-editor skill). Quit Pre at the end of every agent task.
@@ -14,6 +14,7 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 - **Open questions** — See DESIGN.md Open questions.
 
 **Needs human check (carried forward)**
+- Step 10: hardware dead keys and marked-text composition when starting from Home or a selectable read-only patch; keyboard navigation with VoiceOver.
 - Physical trackpad: swipe spring-back and sidebar toggle settle without bounce; swipe after a drop; Hide latch feels like Save/Discard; normal-speed opening/minimize feel; hovering, clicking, and starting a right-swipe on the full-height trailing Git status badge hit area vs. the row body; button-only hover pin/unpin icon swap, leading-icon pill click feel, and persistent-entry drag-to-sort feel (reordering inside sidebar vs. dragging out to main area).
 - Proxy icon doesn't flash when collapsing the sidebar; window dragging by the title bar.
 - Disk sync against real agent or Git workflows; disk banner in light mode and narrow popups.
@@ -26,6 +27,42 @@ Keep this block short (about 3 KB): what the next agent needs today. Durable fin
 ## Log
 
 Older entries are in `docs/archive/HANDOFF.md`.
+
+## Step 10 · Native ⌘K suggestions
+
+**Request** — Make the ⌘K menu native.
+
+**Changed** — `Sources/Pre/UnifiedInputBox.swift` supplies the existing ranked matches to AppKit through `NSTextSuggestionsDelegate`. AppKit sizes and presents the suggestions, tracks selection, and handles mouse and keyboard input. The coordinator updates the active query when background file indexing finishes.
+
+**Verified** — `scripts/build-app.sh` built and signed the app. In the midTask fixture, ⌘K opened a native suggestions window. Typed `lexer` and inspected the screen-region capture in `build/screenshots/unified-input-native.png`, showing both results below the field. Tested Down/Return and opened Settings through `/settings` using Return and a pointer click. Quit Pre and verified exit.
+
+**Note** — The first Esc dismisses the native suggestions and keeps the query editable. A second Esc clears the field and returns focus.
+
+**Next** — Begin step 11 with Go to Line.
+
+## Step 10 · Unified input sheet placement follow-up
+
+**Request** — Correct the clipped search results and inspect the running app during implementation.
+
+**Changed** — `Sources/Pre/TitlebarDragArea.swift` anchors the input and sheet at the top of the workspace. `Sources/Pre/UnifiedInputBox.swift` lays them out in a vertical stack, with a four-point gap and a viewport sized for whole 24-point rows. The sheet spans the main area with 12-point side margins.
+
+**Verification** — Opened `build/Pre.app --args -PreSidebarFixture midTask` with ⌘K. A cropped capture showed the input above the window and only fragments of results visible. Ran `scripts/build-app.sh`, reopened the same fixture and visually inspected `scripts/capture-window.sh build/screenshots/unified-input-layout.png 0,0,1320,265`. The field and eight complete rows were visible. Typing `lexer` produced two whole rows and the field stayed in place. Quit Pre and verified exit.
+
+**Next** — Begin step 11 with Go to Line from the focused editor.
+
+## Step 10 · Commands and deterministic unified input · 2026-11-23
+
+**Request** — Implement Step 10, aim for coverage of every applicable command and prepare the structure for future AFM integration. PLAN.md records this scope and defers AFM implementation to Step 16.
+
+**Changes** — `Sources/EditorCore/CommandRegistry.swift` defines command descriptors, string IDs and concrete argument dictionaries, keybinding validation, Git availability, path ranking and creation checks. `Sources/Pre/CommandRouting.swift`, `WorkspaceCommands.swift`, `SmartEntrySidebar.swift` and `GitWorkspace.swift` route menu/entry/Git actions. `UnifiedMatches.swift` combines enabled native menu actions with bound file, branch and Git actions, smart entries and quick open. `UnifiedInputBox.swift` presents a scrollable sheet under the title field, with Up/Down, Return, mouse selection and Esc. A window-tail responder passes original printable key events into the field editor. Global Settings → General → Command Keybindings accepts edits on Return. JSON uses e.g. `"commands.keybindings": {"unifiedInput":"cmd+shift+j"}`. Empty string unbinds; Reset restores the default.
+
+**Verification** — `scripts/test.sh --no-parallel` passed 257 tests in 26 suites. `scripts/build-app.sh` built and signed Pre. In a temporary Git repo and reference folder: typing from Home produced the complete word; ⌘K → /stage staged MapleNotes.txt; partial paths opened the main and reference files; Return created new-step10.txt; hiding Changes then choosing the sidebar match restored it. A settings file edit updated the Go menu shortcut to J and ⇧⌘J opened the box. A conflicting override displayed both command IDs. On the final bundle, /Stage Maple selected the per-file action and git status showed the file staged, with another untracked file untouched. Mouse selection opened a reference match; Esc cleared the field and returned AX focus to the editor. Typed editor text was saved to the scratch file. Quit Pre and checked process exit.
+
+**Needs human check** — Confirm hardware dead keys and IME composition on Home and selectable read-only patches, and VoiceOver navigation.
+
+**Note** — Registered app commands have editable bindings. Native/dynamic menu actions retain their menu routing. Operations that need a transient view selection, such as a specific diff hunk, still belong to that view. Step 16 can use the available command IDs and target arguments for a confirmed intent preview.
+
+**Next** — Start step 11 with Go to Line and verify both its shortcut and its unified-input route against the focused editor.
 
 ## Step 9 · In-window Settings smart-entry popup & two-column layout · 2026-11-23
 
@@ -333,85 +370,3 @@ Quit Pre and verified exit.
 **Note** — Discard never touches the index; Staged rows have no discard. Conflicted files are excluded.
 
 **Next** — Commit from the Changes view; see Current state.
-
-## Sidebar · Neutral icons · 2026-11-23
-
-**Request** — The per-kind colors (orange Swift, purple chats, indigo builds) seemed arbitrary and confusing to new users.
-
-**Changed** — Removed `SmartEntry.iconStyle`. `SmartEntryRow` draws every icon in `.secondary`, or white on an emphasized selection. DESIGN.md §Sidebar now says the symbol shape identifies the kind and color appears only for state.
-
-**Verification** — `swift build` and `scripts/build-app.sh` passed. Opened `build/Pre.app --args -PreSidebarFixture midTask` and cropped the sidebar. Every icon was gray, while badges such as needs-you, the failed build and `M` kept their colors. Quit Pre and verified exit.
-
-**Next** — Continue step 7 with discard confirmation and check Cancel and Discard against a partially staged file.
-
-## Sidebar · Fixed icon colors · 2026-11-23
-
-**Request** — Stop tying sidebar icon colors to the system accent color.
-
-**Changed** — `SmartEntry.iconStyle` in `Sources/Pre/SmartEntrySidebar.swift` is now used in `SmartEntryRow`. Chats are purple, builds indigo and `.swift` files orange (matched on the URL, or the title when there's no URL). Everything else uses `.secondary` gray. Emphasized selection still draws icons white. The accent color remains for the selection pill, focus, drop targets and the needs-you badge. DESIGN.md §Sidebar records the rule.
-
-**Verification** — `swift build` and `scripts/build-app.sh` passed. `open build/Pre.app --args -PreSidebarFixture midTask`, then cropped the sidebar to `build/screenshots/sidebar-icons.png`. Folders, Changes, terminal, commit and recently closed showed gray, chats purple, the build indigo, and Lexer.swift and Tokens.swift orange. Quit Pre and verified exit.
-
-**Needs human check** — Whether the system purple for chats is too loud, and whether the orange Swift icon next to the orange `M` badge is acceptable. Light-mode colors weren't checked.
-
-**Next** — Continue step 7 with discard confirmation and check Cancel and Discard against a partially staged file.
-
-## Step 7b follow-up · Xcode-style flat file chooser · 2026-11-23
-
-**Request** — Make the File/Unstaged/Staged chooser look more like the latest Xcode toolbar groups, without much shadow; mostly but not fully flat.
-
-**Changed** — `FileModePicker` in `Sources/Pre/PopupLayer.swift` is now SwiftUI instead of `NSSegmentedControl`. It's a capsule (white in light mode, 7% white in dark mode) with a 0.5 pt separator edge and a 6% black shadow with a 1.5 pt radius. Each 34 × 24 pt symbol shows a gray `.fill.secondary` pill when selected and a quaternary fill on hover. A thin separator sets the temporary Comparison segment apart. Tooltips, accessibility labels and the selected trait remain. DESIGN.md wording updated.
-
-**Verification** — `swift build` and `scripts/build-app.sh` passed. In a scratch repo `/tmp/pre-seg` with an MM file, opened mm.txt. File › Compare with Last Commit showed four segments with the separator (dark crop `build/screenshots/seg-dark.png`). Relaunched with `-NSRequiresAquaSystemAppearance YES`. Clicking the Staged button through Accessibility selected its pill (`build/screenshots/seg-light.png`). Quit Pre and verified exit.
-
-**Needs human check** — Whether the dark-mode lift (7% white) and the light-mode shadow are the right strength, given that the white capsule sits on a white pane header in light mode.
-
-**Next** — Continue step 7 with discard confirmation and check Cancel and Discard against a partially staged file.
-
-## Step 7b follow-up · Native file-mode chooser · 2026-11-23
-
-**Request** — Use Xcode as a reference for a more native file segment.
-
-**Changed** — The shared pane and popup header in `Sources/Pre/PopupLayer.swift` uses a select-one AppKit segmented control with SF Symbols, per-segment tooltips and accessibility descriptions. The design reference is Apple’s [Xcode 27 editor-mode chooser at 1:40](https://developer.apple.com/videos/play/wwdc2026/258/?time=100). DESIGN.md records the presentation.
-
-**Verification** — `scripts/build-app.sh` produced the signed bundle. Opened a scratch MM file from Changes. System Events reported File, Unstaged and Staged at 90 × 24 pt with Unstaged selected. Clicking Staged selected its segment and showed the staged edit. File › Compare with Last Commit selected the temporary fourth segment at 120 × 24 pt. Clicking File returned the editable text area. Inspected one crop via `scripts/capture-window.sh /tmp/pre-picker-toolbar.png 892,48,185,42`. Quit Pre and verified exit.
-
-**Needs human check** — Whether the dashed and checked square icons communicate Unstaged and Staged at a glance.
-
-**Next** — Continue step 7 with discard confirmation and check Cancel and Discard against a partially staged file.
-
-## Design · Future file viewing modes · 2026-11-23
-
-**Request and decision** — Recorded the preference for adding new file viewing modes to the file pane’s segmented control in DESIGN.md, with Staged and Unstaged as the precedent and Markdown preview as a future example.
-
-**Verification** — Reviewed the file-pane paragraph and ran `git diff --check` successfully.
-
-**Next** — Continue step 7 with discard confirmation and verify Cancel and Discard on a partially staged file.
-
-## Step 7b follow-up · File view segments · 2026-11-23
-
-**Request** — Unify file editing and staged/unstaged review in a segmented file card and keep the combined comparison in the File menu.
-
-**Changed** — `FileViewMode` in EditorCore defines which segments appear. `PopupLayer.swift` renders the shared picker, `MainArea.swift` renders the selected representation and `WorkspaceWindow.swift` remembers the selection per file within the window. Hunk actions use the existing Git diff implementation. DESIGN.md records the file-card behavior.
-
-**Verification** — `swift build`, `scripts/test.sh` (190 tests) and `scripts/build-app.sh` passed. In the signed bundle, clicked the Unstaged row of an MM file, then Stage Hunk. The same card showed “No unstaged changes.” and Git reported only staged edits. Clicked Staged, saw both added lines, invoked File › Compare with Last Commit, then clicked File and verified the editable text area returned. Clicked the Staged row and used its Open as Popup menu item, verifying the staged patch and picker in both placements. Quit Pre and verified exit.
-
-**Needs human check** — Segment fit in very narrow split panes and popups.
-
-**Note** — Comparison appears as a segment only while selected. Files outside the opened main folder still use the standalone Git diff. Markdown preview is a future representation.
-
-**Next** — Add discard with confirmation in Changes. Verify Cancel preserves both diffs of an MM file and Discard removes only its unstaged edits in a scratch repo.
-
-## Step 7b · Stage and unstage a hunk · 2026-11-23
-
-**Request** — Proceed with the hunk-staging increment of step 7.
-
-**Changed** — `GitHunkPatch` in EditorCore preserves the patch bytes for the selected hunk. The Staged and Unstaged diff views in `GitWorkspace.swift` send the patch to Git on stdin and refresh after completion. Buttons appear on complete text patches with supported file headers. Rename and mode-change patches keep their whole-file controls.
-
-**Verification** — `swift build`, `scripts/test.sh` (189 tests), and `scripts/build-app.sh` passed. In the signed bundle, opened Changes and used the file row’s Open Unstaged Diff menu item on an MM file with two unstaged hunks. Pressed the first Stage Hunk button via Accessibility. The view refreshed to one button. `git status --short` remained MM, `git diff --cached` contained only the line 2 edit and `git diff` contained only the line 38 edit. Open Staged Diff showed one button. Pressed Unstage Hunk, saw “No differences.” and verified both edits remained in the worktree. Quit Pre and verified exit.
-
-**Needs human check** — Hunk control spacing in narrow popups.
-
-**Note** — Whole-file staging and the combined file preview retain their prior behavior.
-
-**Next** — Implement discard with confirmation and check Cancel and Discard against an MM file with independent staged and unstaged edits.

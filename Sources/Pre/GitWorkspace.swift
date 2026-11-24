@@ -551,7 +551,7 @@ struct PatchText: View {
 
     var body: some View {
         ScrollView([.vertical, .horizontal]) {
-            Text(text).font(.body.monospaced()).textSelection(.enabled).padding()
+            Text(text).font(.body.monospaced()).textSelection(.enabled).forwardReadOnlyTyping().padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -661,9 +661,10 @@ struct GitContent: View {
                                     }
                                         .contextMenu {
                                             if let change {
-                                                Button(action.title) { action.run(on: [change], model: model) }
-                                                if GitIndexAction.discardable(group) {
-                                                    Button("Discard Changes…") { model.discard([change]) }
+                                                ForEach(GitFileCommand.available(in: group), id: \.self) { command in
+                                                    Button(command == .discard ? "Discard Changes…" : command.title) {
+                                                        model.run(command, path: change.path, group: group)
+                                                    }
                                                 }
                                                 Divider()
                                             }
@@ -711,7 +712,7 @@ struct GitContent: View {
                                     Text(GitColors.patch(String(decoding: hunks.hunks[index], as: UTF8.self), insideFile: true))
                                 }
                             }
-                            .font(.body.monospaced()).textSelection(.enabled).padding()
+                            .font(.body.monospaced()).textSelection(.enabled).forwardReadOnlyTyping().padding()
                         }
                     } else {
                         PatchText(text: patch.text)

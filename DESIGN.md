@@ -154,7 +154,7 @@ Rules:
 
 ### 5. Unified input box
 
-**Decided.** The single place to type commands, searches and free-form intent, centered in the main area's title bar and focused from anywhere with ⌘K or by Just type. It has the main area's width for its results and stays in view when the sidebar is collapsed. Typing opens a popover sheet anchored to the box that combines two layers:
+**Decided.** The single place to type commands, searches and free-form intent, centered in the main area's title bar and focused from anywhere with ⌘K or by Just type. The box stays in view when the sidebar collapses. On focus or typing, AppKit presents a native suggestions menu anchored to the text field and sizes it to its results.
 
 - **Instant deterministic results (no model).** Searches smart entries (including hidden persistent entries and anything not currently shown), creates smart entries (new file, chat or terminal), and executes commands, ordered by a curated algorithm. Because AFM3 is not in the loop for these matches, results are instant and predictable.
 - **Just type.** Typing while no text input has focus focuses the box and keeps what was typed, so lookup never needs ⌘K first. Keys a focused view handles itself (the editor, a terminal, a view's own shortcuts) never reach it, and Esc returns focus to where it was.

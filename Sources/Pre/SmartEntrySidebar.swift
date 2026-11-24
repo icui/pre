@@ -388,17 +388,7 @@ struct SidebarEntryRow: View {
     @StateObject private var pinInteraction = PinInteractionState()
 
     private func open(splitting edge: MainAreaLayout.Edge? = nil) {
-        if entry.kind == .file {
-            let next = FileViewMode.modeAfterRowClick(
-                current: window.fileModes[entry.id],
-                isFocusedView: window.area.focusedEntry == entry.id,
-                isSplitting: edge != nil
-            )
-            let updated: FileViewMode? = next == .file ? nil : next
-            if window.fileModes[entry.id] != updated { window.fileModes[entry.id] = updated }
-        }
-        swipe.preparePaneOpening(entry, in: window)
-        window.open(entry, splitting: edge)
+        window.openSidebarCommand(entry, edge)
     }
 
     private func openChanges() {
@@ -579,16 +569,16 @@ struct SidebarEntryRow: View {
                 }
             }
             .contextMenu {
-                Button("Open") { open() }
+                Button(EditorCommand.openEntry.descriptor.title) { window.runContextCommand(.openEntry, entry: entry) }
                 if let changesMode {
                     Button(changesMode.showChangesTitle) { openChanges() }
                     Button(changesMode.peekChangesTitle) { swipe.presentPopup(entry, peekMode: changesMode) }
                 }
-                ForEach(SplitSides.all, id: \.title) { side in
-                    Button(side.title) { open(splitting: side.edge) }
+                ForEach([EditorCommand.openRight, .openLeft, .openAbove, .openBelow], id: \.self) { command in
+                    Button(command.descriptor.title) { window.runContextCommand(command, entry: entry) }
                 }
                 Divider()
-                Button("Open as Popup") { swipe.presentPopup(entry) }
+                Button(EditorCommand.peekEntry.descriptor.title) { window.runContextCommand(.peekEntry, entry: entry) }
                 if canTogglePin {
                     Button(entry.isPersistent ? "Unpin" : "Pin") { togglePin() }
                 }

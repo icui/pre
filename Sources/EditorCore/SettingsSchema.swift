@@ -392,6 +392,11 @@ public struct SettingsRegistry: Equatable, Sendable {
 
     /// Pre's built-in settings schema.
     public static let builtIn = SettingsRegistry(descriptors: [
+        SettingDescriptor(
+            key: "commands.keybindings", title: "Command Keybindings",
+            description: "Map command IDs to shortcuts, e.g. {\"home\": \"cmd+shift+j\"}. An empty string clears a shortcut.",
+            section: .workspace, valueType: .object, defaultValue: .object([:]), scope: .global
+        ),
         // MARK: Editor
         SettingDescriptor(
             key: SettingKey.editorTheme.rawValue,
