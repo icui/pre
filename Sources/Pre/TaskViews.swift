@@ -1,0 +1,353 @@
+import AppKit
+import EditorCore
+import SwiftUI
+
+/// Main-area view for a running-build smart entry (`SmartEntry.Kind.build`):
+/// shows the resolved command strip, the live SwiftTerm terminal with single-click
+/// `path:line[:column]` links, and a compact clickable locations bar when problems are detected.
+struct TaskRunView: View {
+    let run: TaskRun
+    let controller: TerminalController
+    @ObservedObject var window: WorkspaceWindowModel
+
+    private var runProblems: [TaskProblem] {
+        window.problems.problems(for: run.id)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                statusLabel
+                Text(run.resolvedCommand)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help("\(run.resolvedCommand)\n\(run.workingDirectory.path)")
+                Spacer(minLength: 8)
+                Text(TerminalSession.abbreviate(run.workingDirectory))
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.bar)
+
+            Divider()
+
+            TerminalHostView(controller: controller)
+                .id(ObjectIdentifier(controller))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if !runProblems.isEmpty {
+                Divider()
+                HStack(spacing: 8) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(runProblems.prefix(20)) { problem in
+                                Button {
+                                    window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: problem.severity.symbolName)
+                                            .foregroundStyle(problem.severity.color)
+                                            .font(.caption2)
+                                        Text("\(problem.fileURL.lastPathComponent):\(problem.locationLabel)")
+                                            .font(.system(.caption, design: .monospaced))
+                                    }
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                                }
+                                .buttonStyle(.plain)
+                                .help("\(problem.displayPath):\(problem.locationLabel)\n\(problem.message)")
+                                .accessibilityLabel("Open \(problem.displayPath) line \(problem.line)")
+                            }
+                        }
+                    }
+
+                    Button {
+                        window.showProblems()
+                    } label: {
+                        Text(runProblems.count == 1 ? "1 Problem" : "\(runProblems.count) Problems")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("PreTaskRunProblemsButton")
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.bar)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("PreTaskRunView")
+    }
+
+    @ViewBuilder
+    private var statusLabel: some View {
+        switch run.state {
+        case .running:
+            HStack(spacing: 4) {
+                ProgressView().controlSize(.mini)
+                Text("Running").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            }
+        case .exited(0):
+            Label("Succeeded", systemImage: "checkmark.circle.fill")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.green)
+        case .exited(let code):
+            Label("Exited (\(code))", systemImage: "xmark.octagon.fill")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.red)
+        case .stopped:
+            Label("Stopped", systemImage: "stop.circle.fill")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Filter state for `ProblemsView` (uses `ObservableObject` rather than `@State` for CLT builds).
+@MainActor
+final class ProblemsFilterState: ObservableObject {
+    enum SeverityFilter: String, CaseIterable, Identifiable {
+        case all = "All"
+        case errors = "Errors"
+        case warnings = "Warnings"
+
+        var id: String { rawValue }
+    }
+
+    @Published var severity: SeverityFilter = .all
+    @Published var query: String = ""
+
+    func matches(_ problem: TaskProblem) -> Bool {
+        switch severity {
+        case .all: break
+        case .errors: guard problem.severity == .error else { return false }
+        case .warnings: guard problem.severity == .warning else { return false }
+        }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return true }
+        return problem.displayPath.localizedCaseInsensitiveContains(trimmed)
+            || problem.message.localizedCaseInsensitiveContains(trimmed)
+            || problem.taskLabel.localizedCaseInsensitiveContains(trimmed)
+            || problem.locationLabel.localizedCaseInsensitiveContains(trimmed)
+    }
+}
+
+/// Window Problems list (`SmartEntry.Kind.problems`, `⇧⌘M`): displays all detected `path:line[:column]`
+/// locations grouped by file and opens the clicked location in the editor.
+struct ProblemsView: View {
+    private struct FilteredGroup: Identifiable {
+        let fileURL: URL
+        let displayPath: String
+        let problems: [TaskProblem]
+        var id: URL { fileURL }
+    }
+
+    @ObservedObject var window: WorkspaceWindowModel
+    @StateObject private var filter = ProblemsFilterState()
+
+    private var filteredGroups: [FilteredGroup] {
+        window.problems.byFile.compactMap { group in
+            let matching = group.problems.filter { filter.matches($0) }
+            guard !matching.isEmpty else { return nil }
+            return FilteredGroup(
+                fileURL: group.fileURL,
+                displayPath: group.displayPath,
+                problems: matching
+            )
+        }
+    }
+
+    private var filteredCount: Int {
+        filteredGroups.reduce(0) { $0 + $1.problems.count }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Picker("Severity", selection: $filter.severity) {
+                    ForEach(ProblemsFilterState.SeverityFilter.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 210)
+
+                HStack(spacing: 4) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                        .font(.caption)
+                    TextField("Filter problems…", text: $filter.query)
+                        .textFieldStyle(.plain)
+                        .font(.callout)
+                    if !filter.query.isEmpty {
+                        Button {
+                            filter.query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear filter")
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(.separator, lineWidth: 0.5)
+                }
+
+                Spacer(minLength: 4)
+
+                Text(summaryText)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+
+                Button("Clear") {
+                    window.clearProblems()
+                }
+                .controlSize(.small)
+                .disabled(window.problems.isEmpty)
+                .accessibilityIdentifier("PreProblemsClearButton")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.bar)
+
+            Divider()
+
+            if filteredGroups.isEmpty {
+                ContentUnavailableView {
+                    Label(window.problems.isEmpty ? "No Problems" : "No Matching Problems",
+                          systemImage: window.problems.isEmpty ? "checkmark.circle" : "line.3.horizontal.decrease.circle")
+                } description: {
+                    Text(window.problems.isEmpty
+                         ? "Detected file locations from task output appear here."
+                         : "Try clearing the severity or text filter.")
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { window.escape() }
+            } else {
+                List {
+                    ForEach(filteredGroups) { group in
+                        Section {
+                            ForEach(group.problems) { problem in
+                                ProblemRow(problem: problem) {
+                                    window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column)
+                                }
+                            }
+                        } header: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "doc.text")
+                                    .foregroundStyle(.secondary)
+                                Text(group.displayPath)
+                                    .font(.callout.weight(.medium))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer()
+                                Text("\(group.problems.count)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .listStyle(.inset)
+                .forwardReadOnlyTyping()
+                .onExitCommand { window.escape() }
+            }
+        }
+        .onExitCommand { window.escape() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("PreProblemsView")
+    }
+
+    private var summaryText: String {
+        let errors = window.problems.errorCount
+        let warnings = window.problems.warningCount
+        if window.problems.isEmpty { return "0 problems" }
+        if filteredCount != window.problems.totalCount {
+            return "\(filteredCount) of \(window.problems.totalCount)"
+        }
+        if errors > 0 && warnings > 0 {
+            return "\(errors)E · \(warnings)W"
+        }
+        if errors > 0 {
+            return errors == 1 ? "1 error" : "\(errors) errors"
+        }
+        if warnings > 0 {
+            return warnings == 1 ? "1 warning" : "\(warnings) warnings"
+        }
+        let total = window.problems.totalCount
+        return total == 1 ? "1 problem" : "\(total) problems"
+    }
+}
+
+private struct ProblemRow: View {
+    let problem: TaskProblem
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: problem.severity.symbolName)
+                    .foregroundStyle(problem.severity.color)
+                    .frame(width: 14)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(problem.message)
+                        .font(.callout)
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 6) {
+                        Text("\(problem.displayPath):\(problem.locationLabel)")
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text("·")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                        Text(problem.taskLabel)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(problem.severity.rawValue), \(problem.displayPath) line \(problem.line), \(problem.message)")
+    }
+}
+
+extension TaskProblem.Severity {
+    var symbolName: String {
+        switch self {
+        case .error: "xmark.circle.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .info: "info.circle"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .error: .red
+        case .warning: .orange
+        case .info: .secondary
+        }
+    }
+}

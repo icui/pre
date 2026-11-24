@@ -62,6 +62,10 @@ extension WorkspaceWindowModel {
     private func start(_ session: TerminalSession, launch: TerminalLaunch) {
         let id = session.id
         let controller = TerminalController(id: id, title: session.title)
+        controller.configureLinks(workingDirectory: session.workingDirectory, singleClick: false)
+        controller.onOpenLink = { [weak self] link in
+            self?.openProblemLocation(link.fileURL, line: link.line, column: link.column)
+        }
         controller.stateChanged = { [weak self] state in
             self?.terminals.setState(state, for: id)
         }
@@ -118,7 +122,9 @@ extension WorkspaceWindowModel {
         focusTerminal(id)
     }
 
-    var focusedTerminal: TerminalController? { focusedTerminalID.flatMap { terminalControllers[$0] } }
+    var focusedTerminal: TerminalController? {
+        focusedTerminalID.flatMap { terminalControllers[$0] ?? taskControllers[$0] }
+    }
 
     /// Gives the terminal keyboard focus once its view is in the window.
     func focusTerminal(_ id: SmartEntry.ID, attempt: Int = 0) {
@@ -179,11 +185,13 @@ extension WorkspaceWindowModel {
 
     var busyTerminals: [TerminalSession] { terminals.busy }
 
-    /// Asks before ending running commands. `terminate` runs only on confirmation.
+    /// Asks before ending running terminal commands or running tasks. `terminate` runs only on confirmation.
     func confirmTerminate(_ ids: [SmartEntry.ID], scope: UnsavedChanges.Scope, terminate: @escaping () -> Void) {
-        let busy = terminals.busy.filter { ids.contains($0.id) }
-        guard !busy.isEmpty else { return terminate() }
-        let alert = Self.terminateAlert(for: busy.map(\.title), scope: scope)
+        let busyTerminalTitles = terminals.busy.filter { ids.contains($0.id) }.map(\.title)
+        let runningTaskTitles = taskRuns.running.filter { ids.contains($0.id) }.map(\.title)
+        let titles = busyTerminalTitles + runningTaskTitles
+        guard !titles.isEmpty else { return terminate() }
+        let alert = Self.terminateAlert(for: titles, scope: scope)
         if let window {
             alert.beginSheetModal(for: window) { if $0 == .alertFirstButtonReturn { terminate() } }
         } else if alert.runModal() == .alertFirstButtonReturn {
@@ -197,11 +205,11 @@ extension WorkspaceWindowModel {
         if titles.count == 1 {
             alert.messageText = "Terminate the running process in “\(titles[0])”?"
         } else {
-            alert.messageText = "Terminate running processes in \(titles.count) terminals?"
+            alert.messageText = "Terminate \(titles.count) running processes?"
         }
         let them = titles.count == 1 ? "it" : "them"
         switch scope {
-        case .view: alert.informativeText = "Closing the terminal ends its command."
+        case .view: alert.informativeText = "Closing it ends the running command."
         case .window: alert.informativeText = "Closing this window ends \(them)."
         case .app: alert.informativeText = "Quitting Pre ends \(them)."
         }

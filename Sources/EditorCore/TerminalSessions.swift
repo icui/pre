@@ -24,6 +24,25 @@ public struct TerminalLaunch: Equatable, Sendable {
                               environment: shell.environment, workingDirectory: shell.workingDirectory)
     }
 
+    /// Runs `executable` directly on a PTY with `arguments` (no shell interpretation),
+    /// with the same terminal environment preparation as `shell(...)`. Used by tasks (`shell: false`).
+    public static func direct(
+        executable: String,
+        arguments: [String],
+        environment: [String: String],
+        workingDirectory: URL,
+        fallbackShell: String = "/bin/zsh"
+    ) -> TerminalLaunch {
+        let prepared = preparedEnvironment(environment, workingDirectory: workingDirectory, fallbackShell: fallbackShell)
+        return TerminalLaunch(
+            executable: executable,
+            arguments: arguments,
+            execName: (executable as NSString).lastPathComponent,
+            environment: prepared.environment,
+            workingDirectory: workingDirectory.path
+        )
+    }
+
     /// A command line that runs `executable` with `arguments` exactly, for callers with an
     /// argument array (tasks, agent sign-in): each word is single-quoted unless it is plainly safe.
     public static func quote(_ words: [String]) -> String {
@@ -41,8 +60,23 @@ public struct TerminalLaunch: Equatable, Sendable {
         workingDirectory: URL,
         fallbackShell: String = "/bin/zsh"
     ) -> TerminalLaunch {
+        let prepared = preparedEnvironment(environment, workingDirectory: workingDirectory, fallbackShell: fallbackShell)
+        let name = (prepared.shell as NSString).lastPathComponent
+        return TerminalLaunch(
+            executable: prepared.shell,
+            arguments: [],
+            execName: "-" + name,
+            environment: prepared.environment,
+            workingDirectory: workingDirectory.path
+        )
+    }
+
+    private static func preparedEnvironment(
+        _ environment: [String: String],
+        workingDirectory: URL,
+        fallbackShell: String
+    ) -> (shell: String, environment: [String]) {
         let shell = environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? fallbackShell
-        let name = (shell as NSString).lastPathComponent
         var values = environment
         values["SHELL"] = shell
         values["TERM"] = "xterm-256color"
@@ -55,13 +89,7 @@ public struct TerminalLaunch: Equatable, Sendable {
         for key in ["SHLVL", "_", "OLDPWD", "TERM_SESSION_ID", "TERM_PROGRAM_VERSION", "ITERM_SESSION_ID"] {
             values.removeValue(forKey: key)
         }
-        return TerminalLaunch(
-            executable: shell,
-            arguments: [],
-            execName: "-" + name,
-            environment: values.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" },
-            workingDirectory: workingDirectory.path
-        )
+        return (shell, values.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" })
     }
 }
 
@@ -104,7 +132,7 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
     public var removedOnExit: Bool { command == nil }
 
     /// `~/pre` for a folder in the home directory.
-    static func abbreviate(_ url: URL, home: String = NSHomeDirectory()) -> String {
+    public static func abbreviate(_ url: URL, home: String = NSHomeDirectory()) -> String {
         let path = url.path
         if path == home { return "~" }
         if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }

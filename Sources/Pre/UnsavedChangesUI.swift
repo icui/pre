@@ -79,9 +79,9 @@ extension WorkspaceWindowModel {
     /// has saved or discarded (a cancel never calls it).
     func confirmWindowClose(proceed: @escaping () -> Void) -> Bool {
         let unsaved = unsavedBuffers
-        let busy = busyTerminals.map(\.id)
+        let busy = busyTerminals.map(\.id) + runningTaskRuns.map(\.id)
         guard !unsaved.isEmpty || !busy.isEmpty else { return true }
-        // Then running terminal commands, once the files are dealt with.
+        // Then running terminal commands and tasks, once the files are dealt with.
         let confirmTerminals = { [weak self] in
             guard let self else { return }
             // The unsaved-changes sheet is still attached while its handler runs.
@@ -197,7 +197,10 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated {
             AppEnvironmentStore.shared.cancelPendingProbes()
-            for window in WorkspaceRegistry.shared.windows { window.closeAllTerminals() }
+            for window in WorkspaceRegistry.shared.windows {
+                window.closeAllTerminals()
+                window.closeAllTaskRuns()
+            }
             for run in WorkspaceRegistry.shared.allActiveRuns {
                 run.cancel()
             }
@@ -222,12 +225,15 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
-            let busy = windows.flatMap(\.busyTerminals).map(\.title)
+            let busy = windows.flatMap { $0.busyTerminals.map(\.title) + $0.runningTaskRuns.map(\.title) }
             if !busy.isEmpty,
                WorkspaceWindowModel.terminateAlert(for: busy, scope: .app).runModal() != .alertFirstButtonReturn {
                 return .terminateCancel
             }
-            for window in windows { window.closeAllTerminals() }
+            for window in windows {
+                window.closeAllTerminals()
+                window.closeAllTaskRuns()
+            }
 
             AppEnvironmentStore.shared.cancelPendingProbes()
             let activeRuns = WorkspaceRegistry.shared.allActiveRuns

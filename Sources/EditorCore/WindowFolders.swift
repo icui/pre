@@ -11,6 +11,8 @@ public struct WindowFolders: Equatable, Sendable {
     public var isSettingsShown = false
     /// Find in Files was opened in this window (`⇧⌘F`), so it shows as a dynamic smart entry.
     public var isFindShown = false
+    /// Problems was opened in this window (`⇧⌘M`), so it shows as a dynamic smart entry.
+    public var isProblemsShown = false
 
     public init(main: URL? = nil, references: [URL] = []) {
         self.main = main.map(FileNode.canonical)

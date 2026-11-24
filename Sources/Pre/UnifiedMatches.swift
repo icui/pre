@@ -131,7 +131,13 @@ extension WorkspaceWindowModel {
                 ranked.append((score + bonus, match))
             }
         }
-        var commandItems = menus
+
+        // Deduplicate Tasks menu items for individual task definitions so they appear once
+        // with their explicit "Task · Workspace" / "Task · Global" source label.
+        let taskLabels = Set(tasksCatalog.tasks.map(\.label))
+        var commandItems = menus.filter { item in
+            !(item.category == "Tasks" && taskLabels.contains(item.title))
+        }
         let findID = CommandInvocation(EditorCommand.find.rawValue)
         let findInFilesID = CommandInvocation(EditorCommand.findInFiles.rawValue)
         if activeEditorBuffer != nil, !commandItems.contains(where: { $0.id == findID }) {
@@ -149,10 +155,45 @@ extension WorkspaceWindowModel {
                 self?.showFindInFiles()
             })
         }
+        let taskCommands: [(EditorCommand, Bool, () -> Void)] = [
+            (.showProblems, true, { [weak self] in self?.showProblems() }),
+            (.editWorkspaceTasks, mainFolder != nil, { [weak self] in self?.editWorkspaceTasks() }),
+            (.editGlobalTasks, true, { [weak self] in self?.editGlobalTasks() }),
+            (.createExampleTasks, mainFolder != nil, { [weak self] in self?.createExampleTasks() }),
+        ]
+        for (command, enabled, action) in taskCommands where enabled {
+            let invocation = CommandInvocation(command.rawValue)
+            if !commandItems.contains(where: { $0.id == invocation }) {
+                commandItems.append(UnifiedMatch(id: invocation,
+                                                 title: command.descriptor.title,
+                                                 category: "Tasks",
+                                                 run: action))
+            }
+        }
+
         for command in commandItems {
             let bonus = !query.isEmpty && (command.id == findID || command.id == findInFilesID) ? 6 : 0
             add(command, bonus: bonus)
         }
+
+        // User-defined tasks (workspace overrides global on duplicate label), showing source.
+        if mainFolder != nil {
+            for task in tasksCatalog.tasks {
+                let match = UnifiedMatch(
+                    id: CommandInvocation("task.run", ["label": task.label, "source": task.source.rawValue]),
+                    title: task.label,
+                    category: "Task · \(task.source.displayName)"
+                ) { [weak self] in
+                    self?.runTask(task)
+                }
+                let directScore = CommandRegistry.score(query, in: task.label)
+                let prefixedScore = CommandRegistry.score(query, in: "Run Task " + task.label)
+                if let best = [directScore, prefixedScore].compactMap({ $0 }).max() {
+                    ranked.append((best + (query.isEmpty ? 0 : 5), match))
+                }
+            }
+        }
+
         if !query.isEmpty, let repo = git {
             for group in GitWorkspace.groups {
                 for change in repo.changes(in: group) {

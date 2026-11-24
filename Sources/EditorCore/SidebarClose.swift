@@ -79,13 +79,14 @@ public struct SidebarClose: Equatable, Sendable {
 /// entry leaves the sidebar. Nil closes the row immediately (an ordinary recent file).
 public enum SidebarSwipeActions: Equatable, Sendable {
     case saveOrDiscard
-    /// One button with this title ("Hide", or "Remove" for a reference folder).
+    /// One button with this title ("Hide", "Remove", "Terminate", or "Stop").
     case confirm(String)
 
-    /// `isBusy`: a terminal running a command. An idle terminal closes without asking.
+    /// `isBusy`: a terminal or build task currently running. An idle terminal or exited build closes without asking.
     public static func `for`(_ entry: SmartEntry, isUnsaved: Bool, isBusy: Bool = false) -> Self? {
         if isUnsaved { return .saveOrDiscard }
         if entry.kind == .terminal { return isBusy ? .confirm("Terminate") : nil }
+        if entry.kind == .build { return isBusy ? .confirm("Stop") : nil }
         if entry.kind == .referenceFolder { return .confirm("Remove") }
         if entry.isPersistent { return .confirm("Hide") }
         return nil

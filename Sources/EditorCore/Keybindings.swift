@@ -7,7 +7,7 @@ public enum KeyScope: String, CaseIterable, Sendable {
     // The control with keyboard focus.
     case editor, terminal, inputBox, sidebar
     // The focused view's kind.
-    case explorer, find, changes, settings
+    case explorer, find, changes, problems, settings
 
     public var title: String {
         switch self {
@@ -19,6 +19,7 @@ public enum KeyScope: String, CaseIterable, Sendable {
         case .explorer: "File Explorer"
         case .find: "Find"
         case .changes: "Changes"
+        case .problems: "Problems"
         case .settings: "Settings"
         }
     }
@@ -50,6 +51,7 @@ public struct KeyContext: Equatable, Hashable, Sendable {
         case .mainFolder, .referenceFolder: .explorer
         case .find: .find
         case .changes, .diff: .changes
+        case .problems: .problems
         case .settings: .settings
         default: nil
         }

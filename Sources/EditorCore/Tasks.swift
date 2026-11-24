@@ -1,0 +1,736 @@
+import CryptoKit
+import Foundation
+
+/// Where a user-defined task came from. Workspace tasks win on label collisions.
+public enum TaskSource: String, Codable, Equatable, Hashable, Sendable {
+    case workspace
+    case global
+
+    public var displayName: String {
+        switch self {
+        case .workspace: "Workspace"
+        case .global: "Global"
+        }
+    }
+}
+
+/// One user-defined task loaded from `.pre/tasks.json` or the global tasks file.
+/// Tasks are always defined by the user, never inferred.
+public struct TaskDefinition: Equatable, Hashable, Sendable {
+    public let label: String
+    public let command: String
+    public let args: [String]
+    /// Working directory relative to the workspace root (or absolute / `~`), nil for workspace root.
+    public let cwd: String?
+    public let env: [String: String]
+    /// False (default) executes `command` directly with `args`; true runs via `<shell> -c`
+    /// with substituted variable values quoted.
+    public let shell: Bool
+    public let source: TaskSource
+
+    public init(
+        label: String,
+        command: String,
+        args: [String] = [],
+        cwd: String? = nil,
+        env: [String: String] = [:],
+        shell: Bool = false,
+        source: TaskSource = .workspace
+    ) {
+        self.label = label
+        self.command = command
+        self.args = args
+        self.cwd = cwd
+        self.env = env
+        self.shell = shell
+        self.source = source
+    }
+
+    /// Deterministic SHA-256 fingerprint of the task's execution definition (`command`, `args`,
+    /// `cwd`, `env`, `shell`). Any edit to those fields invalidates prior workspace trust.
+    public var trustFingerprint: String {
+        var payload = "v1\0"
+        payload += command + "\0"
+        payload += String(shell) + "\0"
+        payload += (cwd ?? "") + "\0"
+        payload += String(args.count) + "\0"
+        for arg in args { payload += arg + "\0" }
+        let sortedEnv = env.sorted { $0.key < $1.key }
+        payload += String(sortedEnv.count) + "\0"
+        for (key, value) in sortedEnv {
+            payload += key + "=" + value + "\0"
+        }
+        let digest = SHA256.hash(data: Data(payload.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+public struct TaskDiagnostic: Equatable, Hashable, Sendable, Identifiable {
+    public enum Severity: String, Equatable, Hashable, Sendable {
+        case warning
+        case error
+    }
+
+    public var id: String {
+        "\(sourceURL?.path ?? source.rawValue):\(taskIndex.map(String.init) ?? ""):\(severity.rawValue):\(message)"
+    }
+
+    public let sourceURL: URL?
+    public let source: TaskSource
+    public let taskIndex: Int?
+    public let severity: Severity
+    public let message: String
+
+    public init(
+        sourceURL: URL?,
+        source: TaskSource,
+        taskIndex: Int? = nil,
+        severity: Severity,
+        message: String
+    ) {
+        self.sourceURL = sourceURL
+        self.source = source
+        self.taskIndex = taskIndex
+        self.severity = severity
+        self.message = message
+    }
+
+    /// Formatted consistently with `SettingsDiagnostic.formatted`.
+    public var formatted: String {
+        let prefix = sourceURL?.path ?? "\(source.displayName) tasks"
+        if let taskIndex {
+            return "\(prefix): tasks[\(taskIndex)]: \(message)"
+        }
+        return "\(prefix): \(message)"
+    }
+}
+
+/// One loaded tasks file (workspace or global) with fault-isolated per-task validation.
+public struct TasksLayer: Equatable, Sendable {
+    public let source: TaskSource
+    public let sourceURL: URL?
+    public let tasks: [TaskDefinition]
+    public let isMalformed: Bool
+    public let diagnostics: [TaskDiagnostic]
+
+    public init(
+        source: TaskSource,
+        sourceURL: URL? = nil,
+        tasks: [TaskDefinition] = [],
+        isMalformed: Bool = false,
+        diagnostics: [TaskDiagnostic] = []
+    ) {
+        self.source = source
+        self.sourceURL = sourceURL
+        self.tasks = tasks
+        self.isMalformed = isMalformed
+        self.diagnostics = diagnostics
+    }
+
+    public static func empty(source: TaskSource, sourceURL: URL? = nil) -> TasksLayer {
+        TasksLayer(source: source, sourceURL: sourceURL)
+    }
+
+    /// Parses a raw top-level JSON object (`{"version": 1, "tasks": [...]}`),
+    /// isolating bad task entries so valid siblings and the other file stay usable.
+    public static func parse(
+        raw: [String: SettingValue],
+        source: TaskSource,
+        sourceURL: URL? = nil
+    ) -> TasksLayer {
+        var diagnostics: [TaskDiagnostic] = []
+
+        if let version = raw["version"] {
+            switch version {
+            case .int(let v) where v == 1:
+                break
+            case .int(let v):
+                diagnostics.append(TaskDiagnostic(
+                    sourceURL: sourceURL, source: source, severity: .warning,
+                    message: "unsupported tasks version \(v) (expected 1)"
+                ))
+            default:
+                diagnostics.append(TaskDiagnostic(
+                    sourceURL: sourceURL, source: source, severity: .warning,
+                    message: "expected integer \"version\", found \(version.typeName)"
+                ))
+            }
+        }
+
+        guard let tasksValue = raw["tasks"] else {
+            return TasksLayer(source: source, sourceURL: sourceURL, tasks: [], isMalformed: false, diagnostics: diagnostics)
+        }
+        guard case .array(let items) = tasksValue else {
+            diagnostics.append(TaskDiagnostic(
+                sourceURL: sourceURL, source: source, severity: .error,
+                message: "\"tasks\" must be an array, found \(tasksValue.typeName)"
+            ))
+            return TasksLayer(source: source, sourceURL: sourceURL, tasks: [], isMalformed: true, diagnostics: diagnostics)
+        }
+
+        var tasks: [TaskDefinition] = []
+        var seenLabels: Set<String> = []
+
+        for (index, item) in items.enumerated() {
+            guard case .object(let obj) = item else {
+                diagnostics.append(TaskDiagnostic(
+                    sourceURL: sourceURL, source: source, taskIndex: index, severity: .error,
+                    message: "expected task object, found \(item.typeName)"
+                ))
+                continue
+            }
+
+            guard case .string(let rawLabel)? = obj["label"] else {
+                diagnostics.append(TaskDiagnostic(
+                    sourceURL: sourceURL, source: source, taskIndex: index, severity: .error,
+                    message: "missing required string \"label\""
+                ))
+                continue
+            }
+            let label = rawLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !label.isEmpty else {
+                diagnostics.append(TaskDiagnostic(
+                    sourceURL: sourceURL, source: source, taskIndex: index, severity: .error,
+                    message: "\"label\" must not be empty"
+                ))
+                continue
+            }
+
+            guard case .string(let rawCommand)? = obj["command"] else {
+                diagnostics.append(TaskDiagnostic(
+                    sourceURL: sourceURL, source: source, taskIndex: index, severity: .error,
+                    message: "missing required string \"command\" for task \"\(label)\""
+                ))
+                continue
+            }
+            let command = rawCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !command.isEmpty else {
+                diagnostics.append(TaskDiagnostic(
+                    sourceURL: sourceURL, source: source, taskIndex: index, severity: .error,
+                    message: "\"command\" must not be empty for task \"\(label)\""
+                ))
+                continue
+            }
+
+            var args: [String] = []
+            if let argsVal = obj["args"] ?? obj["arguments"] {
+                guard case .array(let elements) = argsVal else {
+                    diagnostics.append(TaskDiagnostic(
+                        sourceURL: sourceURL, source: source, taskIndex: index, severity: .error,
+                        message: "\"args\" must be an array of strings for task \"\(label)\""
+                    ))
+                    continue
+                }
+                var valid = true
+                for element in elements {
+                    guard case .string(let s) = element else {
+                        diagnostics.append(TaskDiagnostic(
+                            sourceURL: sourceURL, source: source, taskIndex: index, severity: .error,
+                            message: "each item in \"args\" must be a string for task \"\(label)\""
+                        ))
+                        valid = false
+                        break
+                    }
+                    args.append(s)
+                }
+                if !valid { continue }
+            }
+
+            var cwd: String?
+            if let cwdVal = obj["cwd"] ?? obj["workingDirectory"], cwdVal != .null {
+                guard case .string(let s) = cwdVal else {
+                    diagnostics.append(TaskDiagnostic(
+                        sourceURL: sourceURL, source: source, taskIndex: index, severity: .error,
+                        message: "\"cwd\" must be a string for task \"\(label)\""
+                    ))
+                    continue
+                }
+                let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { cwd = trimmed }
+            }
+
+            var env: [String: String] = [:]
+            if let envVal = obj["env"] ?? obj["environment"], envVal != .null {
+                guard case .object(let dict) = envVal else {
+                    diagnostics.append(TaskDiagnostic(
+                        sourceURL: sourceURL, source: source, taskIndex: index, severity: .error,
+                        message: "\"env\" must be an object of string values for task \"\(label)\""
+                    ))
+                    continue
+                }
+                var valid = true
+                for (k, v) in dict {
+                    guard case .string(let s) = v else {
+                        diagnostics.append(TaskDiagnostic(
+                            sourceURL: sourceURL, source: source, taskIndex: index, severity: .error,
+                            message: "env[\"\(k)\"] must be a string for task \"\(label)\""
+                        ))
+                        valid = false
+                        break
+                    }
+                    env[k] = s
+                }
+                if !valid { continue }
+            }
+
+            var shell = false
+            if let shellVal = obj["shell"], shellVal != .null {
+                guard case .bool(let b) = shellVal else {
+                    diagnostics.append(TaskDiagnostic(
+                        sourceURL: sourceURL, source: source, taskIndex: index, severity: .error,
+                        message: "\"shell\" must be a boolean for task \"\(label)\""
+                    ))
+                    continue
+                }
+                shell = b
+            }
+
+            if !seenLabels.insert(label).inserted {
+                diagnostics.append(TaskDiagnostic(
+                    sourceURL: sourceURL, source: source, taskIndex: index, severity: .warning,
+                    message: "duplicate task label \"\(label)\" ignored"
+                ))
+                continue
+            }
+
+            tasks.append(TaskDefinition(
+                label: label,
+                command: command,
+                args: args,
+                cwd: cwd,
+                env: env,
+                shell: shell,
+                source: source
+            ))
+        }
+
+        return TasksLayer(
+            source: source,
+            sourceURL: sourceURL,
+            tasks: tasks,
+            isMalformed: false,
+            diagnostics: diagnostics
+        )
+    }
+}
+
+/// Merged workspace and global tasks. When labels collide, the workspace task wins.
+public struct TasksCatalog: Equatable, Sendable {
+    public let workspace: TasksLayer
+    public let global: TasksLayer
+    /// Effective tasks: workspace tasks first, followed by global tasks with non-colliding labels.
+    public let tasks: [TaskDefinition]
+
+    public init(workspace: TasksLayer = .empty(source: .workspace), global: TasksLayer = .empty(source: .global)) {
+        self.workspace = workspace
+        self.global = global
+        let workspaceLabels = Set(workspace.tasks.map(\.label))
+        self.tasks = workspace.tasks + global.tasks.filter { !workspaceLabels.contains($0.label) }
+    }
+
+    public func task(labeled label: String) -> TaskDefinition? {
+        tasks.first { $0.label == label }
+    }
+
+    public var diagnostics: [TaskDiagnostic] {
+        global.diagnostics + workspace.diagnostics
+    }
+
+    public var problemMessages: [String] {
+        diagnostics.map(\.formatted)
+    }
+}
+
+/// File I/O for global (`~/Library/Application Support/Pre/tasks.json`) and workspace
+/// (`<mainFolder>/.pre/tasks.json`) task definitions.
+public enum TasksFile {
+    public static let fileName = "tasks.json"
+
+    public static func globalURL(applicationSupport: URL = .applicationSupportDirectory) -> URL {
+        applicationSupport
+            .appending(path: "Pre", directoryHint: .isDirectory)
+            .appending(path: fileName, directoryHint: .notDirectory)
+    }
+
+    public static func workspaceURL(mainFolder: URL) -> URL {
+        PreFolder.url(main: mainFolder).appending(path: fileName, directoryHint: .notDirectory)
+    }
+
+    /// Commented JSONC template written by Edit Tasks / Create Example Tasks File.
+    public static let exampleTemplate = """
+    {
+      // User-defined tasks for Pre (JSONC: comments and trailing commas are allowed).
+      // Workspace tasks (.pre/tasks.json) override global tasks with the same label.
+      //
+      // Available variables (substituted into command, args, cwd, and env values):
+      //   ${workspaceRoot}  Absolute path to the window's main folder
+      //   ${file}           Absolute path to the active file (including reference folders)
+      //   ${line}           1-based cursor line in the active file
+      //   ${column}         1-based cursor column in the active file
+      //   ${selection}      Selected text in the active file
+      //
+      // Set "shell": true only when you need shell syntax (pipes, redirects, globs);
+      // substituted variable values are shell-quoted automatically.
+      "version": 1,
+      "tasks": [
+        {
+          "label": "Echo Workspace",
+          "command": "echo",
+          "args": ["Workspace:", "${workspaceRoot}"],
+          "cwd": ".",
+          "env": {},
+          "shell": false
+        }
+      ]
+    }
+    """
+
+    public static func load(
+        url: URL,
+        source: TaskSource,
+        fileManager: FileManager = .default
+    ) -> TasksLayer {
+        guard fileManager.fileExists(atPath: url.path) else {
+            return .empty(source: source, sourceURL: url)
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            return TasksLayer(
+                source: source,
+                sourceURL: url,
+                isMalformed: true,
+                diagnostics: [TaskDiagnostic(
+                    sourceURL: url,
+                    source: source,
+                    severity: .error,
+                    message: error.localizedDescription
+                )]
+            )
+        }
+
+        do {
+            let raw = try JSONC.parseObject(from: data)
+            return TasksLayer.parse(raw: raw, source: source, sourceURL: url)
+        } catch {
+            return TasksLayer(
+                source: source,
+                sourceURL: url,
+                isMalformed: true,
+                diagnostics: [TaskDiagnostic(
+                    sourceURL: url,
+                    source: source,
+                    severity: .error,
+                    message: error.localizedDescription
+                )]
+            )
+        }
+    }
+
+    public static func ensureExists(
+        at url: URL,
+        template: String = exampleTemplate,
+        createPreFolder: URL? = nil,
+        keepOutOfGit: Bool = true,
+        overwrite: Bool = false,
+        fileManager: FileManager = .default
+    ) throws {
+        if !overwrite, fileManager.fileExists(atPath: url.path) { return }
+        if let mainFolder = createPreFolder {
+            try PreFolder.prepare(main: mainFolder, keepOutOfGit: keepOutOfGit, fileManager: fileManager)
+        } else {
+            try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
+        let text = template.hasSuffix("\n") ? template : template + "\n"
+        try Data(text.utf8).write(to: url, options: .atomic)
+    }
+}
+
+/// Variable context captured from the active window when launching a task.
+public struct TaskVariables: Equatable, Sendable {
+    public let workspaceRoot: URL
+    /// Absolute URL of the active editor file (may be in a reference folder).
+    public let file: URL?
+    /// 1-based cursor line in `file`.
+    public let line: Int?
+    /// 1-based cursor column in `file`.
+    public let column: Int?
+    /// Non-empty selected text in `file`, or nil when nothing is selected.
+    public let selection: String?
+
+    public init(
+        workspaceRoot: URL,
+        file: URL? = nil,
+        line: Int? = nil,
+        column: Int? = nil,
+        selection: String? = nil
+    ) {
+        self.workspaceRoot = FileNode.canonical(workspaceRoot)
+        self.file = file.map(FileNode.canonical)
+        self.line = line
+        self.column = column
+        self.selection = selection.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    public func value(for name: String) -> String? {
+        switch name {
+        case "workspaceRoot": workspaceRoot.path
+        case "file": file?.path
+        case "line": line.map(String.init)
+        case "column": column.map(String.init)
+        case "selection": selection
+        default: nil
+        }
+    }
+
+    public static let knownNames: Set<String> = ["workspaceRoot", "file", "line", "column", "selection"]
+}
+
+public enum TaskResolutionError: Error, Equatable, LocalizedError, Sendable {
+    case unsetVariables([String])
+    case missingWorkingDirectory(String)
+    case missingExecutable(command: String, searchedPath: String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unsetVariables(let names):
+            let joined = names.joined(separator: ", ")
+            if names == ["${selection}"] {
+                return "This task requires ${selection}, but no text is selected."
+            }
+            if names.contains("${file}") || names.contains("${line}") || names.contains("${column}") {
+                return "This task requires \(joined), but no file editor is active."
+            }
+            return "This task requires unset variable(s): \(joined)."
+        case .missingWorkingDirectory(let path):
+            return "Working directory does not exist: \(path)"
+        case .missingExecutable(let command, _):
+            return "Executable not found: “\(command)”. Check your PATH in Settings › Environment or the task command."
+        }
+    }
+}
+
+/// Ready-to-launch command produced by `TaskResolver`.
+public struct ResolvedTaskLaunch: Equatable, Sendable {
+    public let launch: TerminalLaunch
+    /// Human-readable exact command shown in confirmation dialogs and build headers.
+    public let displayCommand: String
+    public let workingDirectory: URL
+    public let environmentAdditions: [String: String]
+    public let usesShell: Bool
+
+    public init(
+        launch: TerminalLaunch,
+        displayCommand: String,
+        workingDirectory: URL,
+        environmentAdditions: [String: String],
+        usesShell: Bool
+    ) {
+        self.launch = launch
+        self.displayCommand = displayCommand
+        self.workingDirectory = workingDirectory
+        self.environmentAdditions = environmentAdditions
+        self.usesShell = usesShell
+    }
+}
+
+/// Substitutes task variables after parsing, resolves working directory and executable,
+/// and prepares a direct (`shell: false`) or shell (`shell: true`) `TerminalLaunch`.
+public enum TaskResolver {
+    public static func resolve(
+        _ task: TaskDefinition,
+        variables: TaskVariables,
+        environment: [String: String],
+        fallbackShell: String = "/bin/zsh",
+        homeDirectory: String = NSHomeDirectory(),
+        fileManager: FileManager = .default
+    ) throws -> ResolvedTaskLaunch {
+        var missing: [String] = []
+
+        // Resolve working directory relative to workspaceRoot (expanding ~).
+        let cwdTemplate = task.cwd ?? "."
+        let substitutedCwd = substitute(cwdTemplate, variables: variables, shellQuote: false, missing: &missing)
+        let resolvedCwd = resolveWorkingDirectory(
+            substitutedCwd,
+            workspaceRoot: variables.workspaceRoot,
+            homeDirectory: homeDirectory
+        )
+
+        // Resolve environment additions.
+        var envAdditions: [String: String] = [:]
+        for key in task.env.keys.sorted() {
+            guard let rawValue = task.env[key] else { continue }
+            envAdditions[key] = substitute(rawValue, variables: variables, shellQuote: false, missing: &missing)
+        }
+
+        // Resolve command & arguments.
+        let resolvedCommand: String
+        let resolvedArgs: [String]
+        if task.shell {
+            resolvedCommand = substitute(task.command, variables: variables, shellQuote: true, missing: &missing)
+            resolvedArgs = task.args.map { substitute($0, variables: variables, shellQuote: false, missing: &missing) }
+        } else {
+            resolvedCommand = substitute(task.command, variables: variables, shellQuote: false, missing: &missing)
+            resolvedArgs = task.args.map { substitute($0, variables: variables, shellQuote: false, missing: &missing) }
+        }
+
+        if !missing.isEmpty {
+            throw TaskResolutionError.unsetVariables(missing)
+        }
+
+        var isDir: ObjCBool = false
+        guard fileManager.fileExists(atPath: resolvedCwd.path, isDirectory: &isDir), isDir.boolValue else {
+            throw TaskResolutionError.missingWorkingDirectory(resolvedCwd.path)
+        }
+
+        let mergedEnv = environment.merging(envAdditions) { $1 }
+
+        if task.shell {
+            let fullCommand = resolvedArgs.isEmpty
+                ? resolvedCommand
+                : resolvedCommand + " " + TerminalLaunch.quote(resolvedArgs)
+            let launch = TerminalLaunch.command(
+                fullCommand,
+                environment: mergedEnv,
+                workingDirectory: resolvedCwd,
+                fallbackShell: fallbackShell
+            )
+            return ResolvedTaskLaunch(
+                launch: launch,
+                displayCommand: fullCommand,
+                workingDirectory: resolvedCwd,
+                environmentAdditions: envAdditions,
+                usesShell: true
+            )
+        } else {
+            guard let executableURL = ShellEnvironment.resolveExecutable(
+                named: resolvedCommand,
+                in: mergedEnv,
+                workingDirectory: resolvedCwd,
+                homeDirectory: homeDirectory,
+                fileManager: fileManager
+            ) else {
+                throw TaskResolutionError.missingExecutable(
+                    command: resolvedCommand,
+                    searchedPath: mergedEnv["PATH"] ?? ""
+                )
+            }
+            let launch = TerminalLaunch.direct(
+                executable: executableURL.path,
+                arguments: resolvedArgs,
+                environment: mergedEnv,
+                workingDirectory: resolvedCwd,
+                fallbackShell: fallbackShell
+            )
+            let display = TerminalLaunch.quote([executableURL.path] + resolvedArgs)
+            return ResolvedTaskLaunch(
+                launch: launch,
+                displayCommand: display,
+                workingDirectory: resolvedCwd,
+                environmentAdditions: envAdditions,
+                usesShell: false
+            )
+        }
+    }
+
+    /// Substitutes `${workspaceRoot}`, `${file}`, `${line}`, `${column}`, `${selection}` in `template`.
+    /// Unknown `${...}` expressions are left untouched (e.g. shell env vars when `shell: true`).
+    public static func substitute(
+        _ template: String,
+        variables: TaskVariables,
+        shellQuote: Bool,
+        missing: inout [String]
+    ) -> String {
+        var result = ""
+        result.reserveCapacity(template.count)
+        var index = template.startIndex
+        while index < template.endIndex {
+            if template[index] == "$",
+               let next = template.index(index, offsetBy: 1, limitedBy: template.endIndex),
+               next < template.endIndex, template[next] == "{",
+               let close = template[next...].firstIndex(of: "}") {
+                let nameStart = template.index(after: next)
+                let name = String(template[nameStart..<close])
+                if TaskVariables.knownNames.contains(name) {
+                    if let value = variables.value(for: name) {
+                        result += shellQuote ? TerminalLaunch.quote([value]) : value
+                    } else {
+                        let token = "${\(name)}"
+                        if !missing.contains(token) { missing.append(token) }
+                    }
+                    index = template.index(after: close)
+                    continue
+                }
+            }
+            result.append(template[index])
+            index = template.index(after: index)
+        }
+        return result
+    }
+
+    static func resolveWorkingDirectory(_ raw: String, workspaceRoot: URL, homeDirectory: String) -> URL {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == "." { return FileNode.canonical(workspaceRoot) }
+        let expanded: String
+        let home = homeDirectory.hasSuffix("/") ? String(homeDirectory.dropLast()) : homeDirectory
+        if trimmed == "~" {
+            expanded = home
+        } else if trimmed.hasPrefix("~/") {
+            expanded = home + String(trimmed.dropFirst())
+        } else {
+            expanded = trimmed
+        }
+        if expanded.hasPrefix("/") {
+            return FileNode.canonical(URL(fileURLWithPath: expanded))
+        }
+        return FileNode.canonical(workspaceRoot.appendingPathComponent(expanded))
+    }
+}
+
+/// Remembers user approval for workspace-supplied tasks (stored in Application Support, never
+/// inside `.pre/`). Changing a task's command, args, cwd, env, or shell changes its fingerprint
+/// so Pre prompts again with the resolved command.
+public struct TaskTrustStore: Equatable, Codable, Sendable {
+    public static let fileName = "trusted-tasks.json"
+    public private(set) var approved: [String: String] = [:]
+
+    public init(approved: [String: String] = [:]) {
+        self.approved = approved
+    }
+
+    public static func defaultURL(applicationSupport: URL = .applicationSupportDirectory) -> URL {
+        applicationSupport
+            .appending(path: "Pre", directoryHint: .isDirectory)
+            .appending(path: fileName, directoryHint: .notDirectory)
+    }
+
+    public func isTrusted(_ task: TaskDefinition, workspaceRoot: URL) -> Bool {
+        if task.source == .global { return true }
+        return approved[Self.key(label: task.label, workspaceRoot: workspaceRoot)] == task.trustFingerprint
+    }
+
+    public mutating func trust(_ task: TaskDefinition, workspaceRoot: URL) {
+        guard task.source == .workspace else { return }
+        approved[Self.key(label: task.label, workspaceRoot: workspaceRoot)] = task.trustFingerprint
+    }
+
+    public static func load(from url: URL) -> TaskTrustStore {
+        guard let data = try? Data(contentsOf: url),
+              let store = try? JSONDecoder().decode(TaskTrustStore.self, from: data) else {
+            return TaskTrustStore()
+        }
+        return store
+    }
+
+    public func save(to url: URL, fileManager: FileManager = .default) throws {
+        try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try encoder.encode(self).write(to: url, options: .atomic)
+    }
+
+    private static func key(label: String, workspaceRoot: URL) -> String {
+        FileNode.canonical(workspaceRoot).path + "\n" + label
+    }
+}

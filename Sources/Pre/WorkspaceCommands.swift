@@ -364,6 +364,50 @@ struct CloseAndSaveCommands: Commands {
     }
 }
 
+/// Tasks menu: lists user-defined workspace and global tasks, Show Problems (⇧⌘M),
+/// and Edit Workspace / Global Tasks / Create Example Tasks File.
+struct TaskCommands: Commands {
+    @FocusedObject private var window: WorkspaceWindowModel?
+
+    var body: some Commands {
+        CommandMenu("Tasks") {
+            let tasks = window?.tasksCatalog.tasks ?? []
+            if tasks.isEmpty {
+                Text("No Tasks Defined")
+            } else {
+                ForEach(tasks, id: \.label) { task in
+                    Button(task.label) {
+                        window?.runTask(task)
+                    }
+                    .disabled(window?.mainFolder == nil)
+                }
+            }
+            Divider()
+            Button(EditorCommand.showProblems.descriptor.title) {
+                window?.showProblems()
+            }
+            .commandShortcut(.showProblems, window?.commands ?? CommandRegistry())
+            .disabled(window == nil)
+            Divider()
+            Button(EditorCommand.editWorkspaceTasks.descriptor.title) {
+                window?.editWorkspaceTasks()
+            }
+            .commandShortcut(.editWorkspaceTasks, window?.commands ?? CommandRegistry())
+            .disabled(window?.mainFolder == nil)
+            Button(EditorCommand.editGlobalTasks.descriptor.title) {
+                window?.editGlobalTasks()
+            }
+            .commandShortcut(.editGlobalTasks, window?.commands ?? CommandRegistry())
+            .disabled(window == nil)
+            Button(EditorCommand.createExampleTasks.descriptor.title) {
+                window?.createExampleTasks()
+            }
+            .commandShortcut(.createExampleTasks, window?.commands ?? CommandRegistry())
+            .disabled(window?.mainFolder == nil)
+        }
+    }
+}
+
 /// Edit › Undo and Redo. With text focused they send the standard actions; otherwise they
 /// undo/redo workspace file operations, sidebar closes, or the focused view's file buffer.
 struct UndoCommands: Commands {

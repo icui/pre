@@ -56,6 +56,20 @@ final class WorkspaceWindowModel: ObservableObject {
     var showTerminalReturn: (entry: SmartEntry.ID, responder: NSResponder?)?
     /// Environment additions a command terminal was started with, for Rerun.
     var commandAdditions: [SmartEntry.ID: [String: String]] = [:]
+    /// User-defined tasks merged from `.pre/tasks.json` and global `tasks.json` (PLAN step 14).
+    @Published var tasksCatalog = TasksCatalog()
+    /// Running and exited tasks, listed as persistent running-build smart entries.
+    @Published var taskRuns = TaskRuns()
+    /// Detected `path:line[:column]` problems collected from task runs.
+    @Published var problems = WindowProblems()
+    /// Each task run's SwiftTerm view and PTY, kept while the build entry stays open.
+    var taskControllers: [SmartEntry.ID: TerminalController] = [:]
+    /// Last resolved launch for each task run, used as fallback on Rerun.
+    var taskLaunches: [SmartEntry.ID: ResolvedTaskLaunch] = [:]
+    /// Line scanner per task run for incremental `path:line[:column]` detection.
+    var taskScanners: [SmartEntry.ID: IncrementalOutputScanner] = [:]
+    /// Bounded raw output log per task run (off `@Published` to avoid per-chunk view rebuilds).
+    var taskOutputLogs: [SmartEntry.ID: String] = [:]
 
     func change(for entry: SmartEntry) -> GitChange? {
         guard fixture == nil, entry.kind == .file, let url = entry.url, let mainFolder,
@@ -135,7 +149,7 @@ final class WorkspaceWindowModel: ObservableObject {
     private var workspaceSettingsURL: URL? { mainFolder.map { SettingsFile.workspaceURL(mainFolder: $0) } }
 
     var configurationProblems: [String] {
-        languageProblems + settingsProblems + [terminalHistoryError].compactMap { $0 }
+        languageProblems + settingsProblems + tasksCatalog.problemMessages + [terminalHistoryError].compactMap { $0 }
     }
 
     init() {
@@ -147,8 +161,12 @@ final class WorkspaceWindowModel: ObservableObject {
         SettingsManager.shared.globalChanged.sink { [weak self] in
             self?.reloadSettings()
         }.store(in: &subscriptions)
+        TasksManager.shared.globalChanged.sink { [weak self] in
+            self?.reloadTasks()
+        }.store(in: &subscriptions)
         reloadLanguages()
         reloadSettings()
+        reloadTasks()
     }
 
     private func reloadLanguages() {
@@ -182,6 +200,7 @@ final class WorkspaceWindowModel: ObservableObject {
         settingsProblems = resolved.problemMessages + commandRegistry.problems
         let optionAsMeta = resolved.bool(for: .terminalOptionAsMeta)
         for controller in terminalControllers.values { controller.view.optionAsMetaKey = optionAsMeta }
+        for controller in taskControllers.values { controller.view.optionAsMetaKey = optionAsMeta }
         applyThemeAndEditorSettingsToBuffers()
 
         let nextKeepOut = resolved.bool(for: .workspaceKeepPreOutOfGit)
@@ -255,7 +274,7 @@ final class WorkspaceWindowModel: ObservableObject {
     private var buffers: [URL: FileBuffer] = [:]
     /// Per-window Back/Forward cursor history across files (`⌃⌘←` / `⌃⌘→`).
     @Published private(set) var navigationHistory = NavigationHistory()
-    private var isNavigatingHistory = false
+    var isNavigatingHistory = false
     /// File entries with unsaved edits: their sidebar rows show the unsaved badge.
     @Published private(set) var unsavedEntries: Set<SmartEntry.ID> = []
     /// The window, for sheets, first-responder lookup and the close button's edited dot.
@@ -527,10 +546,12 @@ final class WorkspaceWindowModel: ObservableObject {
         if let entry = gitEntry(id) { return entry }
         if let history = terminalHistory.first(where: { $0.id == id }) { return history.entry }
         if let session = terminals.session(id) { return session.entry }
+        if let run = taskRuns.run(id) { return run.entry }
         if id == SmartEntry.terminalLauncherID, folders.main != nil { return .terminalLauncher }
         if id == SmartEntry.homeID { return .home(pinned: folders.main == nil) }
         if id == SmartEntry.settingsID { return .settings(pinned: false) }
         if id == SmartEntry.findID { return .find(pinned: false) }
+        if id == SmartEntry.problemsID { return .problems(pinned: false, count: problems.totalCount) }
         return nil
     }
 
@@ -815,6 +836,7 @@ final class WorkspaceWindowModel: ObservableObject {
     func open(main url: URL) {
         guard folders.setMain(url), let main = folders.main else { return }
         reloadSettings()
+        reloadTasks()
         folders.setReferences(ReferenceStore.load(main: main))
         // Follows the setting for an existing `.pre/`; a new one gets it when first written.
         try? PreFolder.applyGitSetting(main: main, keepOutOfGit: keepsDotPreOutOfGit)
@@ -874,6 +896,10 @@ final class WorkspaceWindowModel: ObservableObject {
             || restoredPins.pinned.contains(SmartEntry.findID) {
             folders.isFindShown = true
         }
+        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.problemsID })
+            || restoredPins.pinned.contains(SmartEntry.problemsID) {
+            folders.isProblemsShown = true
+        }
         sidebarPins = restoredPins
         sidebarClose = SidebarClose(hidden: Set(file.hidden ?? []))
         area = state
@@ -897,7 +923,7 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
-    private func saveArea() {
+    func saveArea() {
         guard !isRestoringArea, !deferAreaSave, persistsArea, let main = folders.main else { return }
         do {
             try MainAreaStore.save(.init(state: area, recentFiles: recentFiles.entries.compactMap { $0.url?.path },
@@ -934,6 +960,10 @@ final class WorkspaceWindowModel: ObservableObject {
     func restoreReference(_ url: URL, at index: Int) {
         folders.insertReference(url, at: index)
         saveReferences()
+    }
+
+    func markProblemsShown() {
+        if !folders.isProblemsShown { folders.isProblemsShown = true }
     }
 
     /// Go › Home: pinned without a folder, otherwise shown as an ordinary entry.
@@ -1107,6 +1137,7 @@ final class WorkspaceWindowModel: ObservableObject {
         watchedFolders = wanted
         reloadLanguages()
         reloadSettings()
+        reloadTasks()
         watcher?.stop()
         watcher = FolderWatcher(folders: wanted) { [weak self] events in self?.diskChanged(events) }
     }
@@ -1116,6 +1147,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let mainFolder, events.contains(where: { DiskChanges.url($0.url, isAtOrUnder: mainFolder) }) { refreshGit() }
         if let workspaceLanguages, SyntaxPreferences.affects(workspaceLanguages, events) { reloadLanguages() }
         if let workspaceSettingsURL, SettingsManager.affects(workspaceSettingsURL, events) { reloadSettings() }
+        if let workspaceTasksURL, SettingsManager.affects(workspaceTasksURL, events) { reloadTasks() }
         let fileManager = FileManager.default
         let changes = DiskChanges(events) { fileManager.fileExists(atPath: $0.path) }
         guard !changes.isEmpty else { return }
@@ -1292,9 +1324,9 @@ enum SidebarSource {
 
     static func entries(for name: String, folders: WindowFolders, recentFiles: [SmartEntry] = [],
                         unsaved: Set<SmartEntry.ID> = [], git: GitWorkspace? = nil,
-                        terminals: [SmartEntry] = []) -> [SmartEntry] {
+                        terminals: [SmartEntry] = [], builds: [SmartEntry] = []) -> [SmartEntry] {
         if let fixture = SidebarFixture(rawValue: name) { return fixture.entries }
-        return folders.entries + (git.map { [$0.changes] } ?? []) + terminals + recentFiles.map { entry in
+        return folders.entries + (git.map { [$0.changes] } ?? []) + terminals + builds + recentFiles.map { entry in
             var entry = entry
             if unsaved.contains(entry.id) { entry.badge = .unsaved }
             return entry
@@ -1449,8 +1481,19 @@ struct WorkspaceWindow: View {
         .onChange(of: model.terminals) { refreshEntries() }
     }
 
-    var body: some View {
+    private var observedSplit: some View {
         configuredSplit
+            .onChange(of: model.taskRuns) {
+                refreshEntries()
+                if let id = swipe.revealedCloseID, model.swipeActions(id) != swipe.revealedActions {
+                    swipe.cancelRevealedClose()
+                }
+            }
+            .onChange(of: model.problems) { refreshEntries() }
+    }
+
+    var body: some View {
+        observedSplit
         // Popups float over the whole window so the transform can start at a sidebar row.
         // The title bar band (drag strip and unified input box) goes above the content and
         // popups and below the toolbar's own items.
@@ -1488,6 +1531,7 @@ struct WorkspaceWindow: View {
             model.gitRefresh?.cancel()
             model.findViewState.cancelSearch()
             model.closeAllTerminals()
+            model.closeAllTaskRuns()
             WorkspaceRegistry.shared.windowClosed(model)
         }
     }
@@ -1508,7 +1552,8 @@ struct WorkspaceWindow: View {
         let raw = SidebarSource.entries(for: sourceName, folders: model.folders,
                                         recentFiles: model.recentFiles.entries,
                                         unsaved: model.unsavedEntries, git: model.git,
-                                        terminals: model.terminalSidebarEntries)
+                                        terminals: model.terminalSidebarEntries,
+                                        builds: model.buildSidebarEntries)
         let applied = model.sidebarPins.apply(to: raw)
         let currentlyPersistent = applied.filter(\.isPersistent)
         let currentlyPersistentIDs = Set(currentlyPersistent.map(\.id))

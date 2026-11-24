@@ -1,0 +1,763 @@
+import Foundation
+
+/// A clickable `path:line[:column]` location detected in task output.
+public struct DetectedOutputLink: Equatable, Hashable, Sendable {
+    public let range: Range<String.Index>
+    /// 0-based character offsets within the stripped line (matching terminal buffer columns).
+    public let characterRange: Range<Int>
+    public let rawPath: String
+    public let fileURL: URL
+    public let line: Int
+    public let column: Int?
+    public let severity: TaskProblem.Severity
+    public let message: String
+
+    public init(
+        range: Range<String.Index>,
+        characterRange: Range<Int>,
+        rawPath: String,
+        fileURL: URL,
+        line: Int,
+        column: Int?,
+        severity: TaskProblem.Severity,
+        message: String
+    ) {
+        self.range = range
+        self.characterRange = characterRange
+        self.rawPath = rawPath
+        self.fileURL = fileURL
+        self.line = line
+        self.column = column
+        self.severity = severity
+        self.message = message
+    }
+}
+
+/// One problem collected from task output for the window's Problems list and future agents.
+public struct TaskProblem: Identifiable, Equatable, Hashable, Codable, Sendable {
+    public enum Severity: String, Equatable, Hashable, Codable, Sendable, CaseIterable {
+        case error
+        case warning
+        case info
+
+        public var rank: Int {
+            switch self {
+            case .error: 0
+            case .warning: 1
+            case .info: 2
+            }
+        }
+    }
+
+    public let id: String
+    public let taskRunID: SmartEntry.ID
+    public let taskLabel: String
+    public let fileURL: URL
+    public let displayPath: String
+    public let line: Int
+    public let column: Int?
+    public let severity: Severity
+    public let message: String
+    public let rawLine: String
+
+    public init(
+        id: String,
+        taskRunID: SmartEntry.ID,
+        taskLabel: String,
+        fileURL: URL,
+        displayPath: String,
+        line: Int,
+        column: Int? = nil,
+        severity: Severity = .info,
+        message: String,
+        rawLine: String
+    ) {
+        self.id = id
+        self.taskRunID = taskRunID
+        self.taskLabel = taskLabel
+        self.fileURL = FileNode.canonical(fileURL)
+        self.displayPath = displayPath
+        self.line = line
+        self.column = column
+        self.severity = severity
+        self.message = message
+        self.rawLine = rawLine
+    }
+
+    public var locationLabel: String {
+        if let column { return "\(line):\(column)" }
+        return "\(line)"
+    }
+}
+
+/// Per-file build-error signal collected from task output for Step 16 curated sidebar ranking.
+public struct BuildErrorSignal: Equatable, Hashable, Codable, Sendable {
+    public let fileURL: URL
+    public let taskRunID: SmartEntry.ID
+    public let taskLabel: String
+    public let errorCount: Int
+    public let warningCount: Int
+    public let firstLine: Int
+    public let recordedAt: Date
+
+    public init(
+        fileURL: URL,
+        taskRunID: SmartEntry.ID,
+        taskLabel: String,
+        errorCount: Int,
+        warningCount: Int,
+        firstLine: Int,
+        recordedAt: Date
+    ) {
+        self.fileURL = FileNode.canonical(fileURL)
+        self.taskRunID = taskRunID
+        self.taskLabel = taskLabel
+        self.errorCount = errorCount
+        self.warningCount = warningCount
+        self.firstLine = firstLine
+        self.recordedAt = recordedAt
+    }
+}
+
+/// Structured Problems snapshot readable by future coding agents (PLAN steps 17–20).
+public struct ProblemsSnapshot: Equatable, Codable, Sendable {
+    public let errorCount: Int
+    public let warningCount: Int
+    public let totalCount: Int
+    public let problems: [TaskProblem]
+    public let buildErrorSignals: [BuildErrorSignal]
+
+    public init(
+        errorCount: Int,
+        warningCount: Int,
+        totalCount: Int,
+        problems: [TaskProblem],
+        buildErrorSignals: [BuildErrorSignal]
+    ) {
+        self.errorCount = errorCount
+        self.warningCount = warningCount
+        self.totalCount = totalCount
+        self.problems = problems
+        self.buildErrorSignals = buildErrorSignals
+    }
+}
+
+/// Generic `path:line[:column]` link detector (never tied to a specific compiler or toolchain).
+/// Resolves relative paths against the task's working directory and supports paths with spaces.
+public enum OutputLinkDetector {
+    /// Strips ANSI CSI, OSC, and simple ESC sequences and resolves terminal carriage returns.
+    public static func stripANSI(_ text: String) -> String {
+        var result = ""
+        result.reserveCapacity(text.count)
+        let scalars = Array(text.unicodeScalars)
+        let count = scalars.count
+        var i = 0
+        while i < count {
+            let s = scalars[i]
+            if s.value == 0x1B { // ESC
+                if i + 1 < count {
+                    let next = scalars[i + 1].value
+                    if next == 0x5B { // CSI: ESC [ ... final byte 0x40...0x7E
+                        i += 2
+                        while i < count {
+                            let b = scalars[i].value
+                            i += 1
+                            if b >= 0x40 && b <= 0x7E { break }
+                        }
+                        continue
+                    } else if next == 0x5D { // OSC: ESC ] ... BEL or ESC \
+                        i += 2
+                        while i < count {
+                            let b = scalars[i].value
+                            if b == 0x07 { i += 1; break }
+                            if b == 0x1B, i + 1 < count, scalars[i + 1].value == 0x5C {
+                                i += 2
+                                break
+                            }
+                            i += 1
+                        }
+                        continue
+                    } else if next == 0x28 || next == 0x29 || next == 0x2A || next == 0x2B {
+                        // Charset designation ESC ( B etc.
+                        i += min(3, count - i)
+                        continue
+                    } else {
+                        i += 2
+                        continue
+                    }
+                }
+                i += 1
+                continue
+            }
+            if s.value == 0x0D { // CR
+                if i + 1 < count, scalars[i + 1].value == 0x0A {
+                    i += 1
+                    continue
+                }
+                // Bare CR resets to start of current line.
+                if let lastNL = result.lastIndex(of: "\n") {
+                    result.removeSubrange(result.index(after: lastNL)..<result.endIndex)
+                } else {
+                    result.removeAll(keepingCapacity: true)
+                }
+                i += 1
+                continue
+            }
+            result.unicodeScalars.append(s)
+            i += 1
+        }
+        return result
+    }
+
+    public static func defaultRegularFileExists(_ path: String) -> Bool {
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && !isDir.boolValue
+    }
+
+    /// Detects every `path:line` or `path:line:column` reference in `line` whose resolved path
+    /// satisfies `fileExists`. Relative paths resolve against `workingDirectory`.
+    public static func detect(
+        in line: String,
+        workingDirectory: URL,
+        homeDirectory: String = NSHomeDirectory(),
+        fileExists: (String) -> Bool = defaultRegularFileExists
+    ) -> [DetectedOutputLink] {
+        guard !line.isEmpty else { return [] }
+        let chars = Array(line)
+        let indices = Array(line.indices)
+        let count = chars.count
+        var links: [DetectedOutputLink] = []
+        var i = 0
+        var minimumStart = 0
+
+        while i < count {
+            guard chars[i] == ":" else {
+                i += 1
+                continue
+            }
+            // Skip `://` URL schemes.
+            if i + 2 < count, chars[i + 1] == "/", chars[i + 2] == "/" {
+                i += 3
+                continue
+            }
+            // Parse `:line`
+            let lineStart = i + 1
+            var cursor = lineStart
+            while cursor < count, chars[cursor].isASCII, chars[cursor].isNumber {
+                cursor += 1
+            }
+            guard cursor > lineStart,
+                  let lineNumber = Int(String(chars[lineStart..<cursor])),
+                  lineNumber > 0 else {
+                i += 1
+                continue
+            }
+
+            // Optional `:column`
+            var matchEnd = cursor
+            var columnNumber: Int?
+            if cursor < count, chars[cursor] == ":" {
+                let colStart = cursor + 1
+                var colCursor = colStart
+                while colCursor < count, chars[colCursor].isASCII, chars[colCursor].isNumber {
+                    colCursor += 1
+                }
+                if colCursor > colStart,
+                   let parsedCol = Int(String(chars[colStart..<colCursor])),
+                   parsedCol > 0 {
+                    // Only accept `:col` if followed by end-of-line or a valid delimiter (not `/`).
+                    if colCursor == count || isValidAfterLocation(chars[colCursor]) {
+                        columnNumber = parsedCol
+                        matchEnd = colCursor
+                    }
+                }
+            }
+
+            guard matchEnd == count || isValidAfterLocation(chars[matchEnd]) else {
+                i += 1
+                continue
+            }
+
+            // Candidate start indices to the left of `i`, leftmost (longest path) first so paths
+            // containing spaces win over suffixes after a space.
+            let candidates = candidateStarts(in: chars, from: minimumStart, before: i)
+            var matched: DetectedOutputLink?
+            for start in candidates {
+                let rawPath = String(chars[start..<i])
+                guard !rawPath.isEmpty,
+                      !rawPath.first!.isWhitespace,
+                      !rawPath.last!.isWhitespace,
+                      !rawPath.contains("://") else { continue }
+                guard let resolved = resolvePath(rawPath, workingDirectory: workingDirectory, homeDirectory: homeDirectory),
+                      fileExists(resolved.path) else { continue }
+                let strStart = indices[start]
+                let strEnd = matchEnd < count ? indices[matchEnd] : line.endIndex
+                let after = matchEnd < count ? String(chars[matchEnd..<count]) : ""
+                let message = extractMessage(after: after, fullLine: line)
+                let severity = inferSeverity(from: line, after: after)
+                matched = DetectedOutputLink(
+                    range: strStart..<strEnd,
+                    characterRange: start..<matchEnd,
+                    rawPath: rawPath,
+                    fileURL: FileNode.canonical(resolved),
+                    line: lineNumber,
+                    column: columnNumber,
+                    severity: severity,
+                    message: message
+                )
+                break
+            }
+
+            if let matched {
+                links.append(matched)
+                minimumStart = matchEnd
+                i = matchEnd
+            } else {
+                i += 1
+            }
+        }
+        return links
+    }
+
+    /// Returns the detected link spanning 0-based character column `column` in `line`, if any.
+    public static func link(
+        atColumn column: Int,
+        in line: String,
+        workingDirectory: URL,
+        homeDirectory: String = NSHomeDirectory(),
+        fileExists: (String) -> Bool = defaultRegularFileExists
+    ) -> DetectedOutputLink? {
+        guard column >= 0 else { return nil }
+        return detect(in: line, workingDirectory: workingDirectory, homeDirectory: homeDirectory, fileExists: fileExists)
+            .first { $0.characterRange.contains(column) }
+    }
+
+    private static func isValidAfterLocation(_ ch: Character) -> Bool {
+        if ch.isWhitespace { return true }
+        return ":)]>,;\"'.".contains(ch)
+    }
+
+    private static func candidateStarts(in chars: [Character], from minStart: Int, before colonIndex: Int) -> [Int] {
+        guard minStart < colonIndex else { return [] }
+        var starts: [Int] = []
+        var seen = Set<Int>()
+        func add(_ idx: Int) {
+            if idx >= minStart, idx < colonIndex, seen.insert(idx).inserted {
+                starts.append(idx)
+            }
+        }
+        // Start of remaining slice (trimmed of leading whitespace/delimiters).
+        var first = minStart
+        while first < colonIndex, chars[first].isWhitespace { first += 1 }
+        add(first)
+
+        let delimiters: Set<Character> = [" ", "\t", "\"", "'", "`", "(", "[", "<", "{", ",", ";", "="]
+        var idx = first
+        while idx < colonIndex {
+            let c = chars[idx]
+            if delimiters.contains(c) {
+                var next = idx + 1
+                while next < colonIndex, chars[next].isWhitespace { next += 1 }
+                add(next)
+            } else if c == ":", idx + 1 < colonIndex, chars[idx + 1].isWhitespace {
+                var next = idx + 1
+                while next < colonIndex, chars[next].isWhitespace { next += 1 }
+                add(next)
+            } else if c == "/", idx > first, delimiters.contains(chars[idx - 1]) {
+                add(idx)
+            }
+            idx += 1
+        }
+        return starts
+    }
+
+    private static func resolvePath(_ raw: String, workingDirectory: URL, homeDirectory: String) -> URL? {
+        guard !raw.isEmpty else { return nil }
+        let home = homeDirectory.hasSuffix("/") ? String(homeDirectory.dropLast()) : homeDirectory
+        if raw == "~" { return URL(fileURLWithPath: home) }
+        if raw.hasPrefix("~/") { return URL(fileURLWithPath: home + String(raw.dropFirst())) }
+        if raw.hasPrefix("/") { return URL(fileURLWithPath: raw) }
+        return workingDirectory.appendingPathComponent(raw)
+    }
+
+    private static func extractMessage(after: String, fullLine: String) -> String {
+        var trimmed = after.trimmingCharacters(in: .whitespacesAndNewlines)
+        while let first = trimmed.first, ":)]>,-".contains(first) || first.isWhitespace {
+            trimmed.removeFirst()
+        }
+        trimmed = trimmed.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? fullLine.trimmingCharacters(in: .whitespacesAndNewlines) : trimmed
+    }
+
+    private static func inferSeverity(from line: String, after: String) -> TaskProblem.Severity {
+        let lowerAfter = after.lowercased()
+        let lowerLine = line.lowercased()
+        if containsWord("error", in: lowerAfter) || containsWord("fatal", in: lowerAfter)
+            || containsWord("error", in: lowerLine) || containsWord("fatal", in: lowerLine) {
+            return .error
+        }
+        if containsWord("warning", in: lowerAfter) || containsWord("warn", in: lowerAfter)
+            || containsWord("warning", in: lowerLine) {
+            return .warning
+        }
+        return .info
+    }
+
+    private static func containsWord(_ word: String, in text: String) -> Bool {
+        var searchStart = text.startIndex
+        while let range = text.range(of: word, range: searchStart..<text.endIndex) {
+            let leftOK = range.lowerBound == text.startIndex
+                || !text[text.index(before: range.lowerBound)].isLetter
+            let rightOK = range.upperBound == text.endIndex
+                || !text[range.upperBound].isLetter
+            if leftOK && rightOK { return true }
+            searchStart = range.upperBound
+        }
+        return false
+    }
+}
+
+/// Incrementally decodes streamed PTY bytes into ANSI-stripped complete lines.
+public struct IncrementalOutputScanner: Sendable {
+    private var decoder = LineStreamDecoder()
+
+    public init() {}
+
+    public mutating func append(_ bytes: ArraySlice<UInt8>) -> [String] {
+        decoder.append(Data(bytes)).map { OutputLinkDetector.stripANSI($0) }
+    }
+
+    public mutating func finish() -> [String] {
+        guard let tail = decoder.finish() else { return [] }
+        let stripped = OutputLinkDetector.stripANSI(tail)
+        return stripped.isEmpty ? [] : [stripped]
+    }
+}
+
+/// Per-window Problems store collected from task runs, with build-error signals for Step 16 ranking
+/// and an agent-readable snapshot for Steps 17–20.
+public struct WindowProblems: Equatable, Sendable {
+    public private(set) var runOrder: [SmartEntry.ID] = []
+    public private(set) var problemsByRun: [SmartEntry.ID: [TaskProblem]] = [:]
+    private var signalsByRun: [SmartEntry.ID: [BuildErrorSignal]] = [:]
+
+    public init() {}
+
+    public var all: [TaskProblem] {
+        runOrder.flatMap { problemsByRun[$0] ?? [] }
+    }
+
+    public var errorCount: Int {
+        all.reduce(0) { $0 + ($1.severity == .error ? 1 : 0) }
+    }
+
+    public var warningCount: Int {
+        all.reduce(0) { $0 + ($1.severity == .warning ? 1 : 0) }
+    }
+
+    public var totalCount: Int { all.count }
+
+    public var isEmpty: Bool { totalCount == 0 }
+
+    public struct FileGroup: Identifiable, Equatable, Sendable {
+        public var id: URL { fileURL }
+        public let fileURL: URL
+        public let displayPath: String
+        public let problems: [TaskProblem]
+
+        public var errorCount: Int { problems.reduce(0) { $0 + ($1.severity == .error ? 1 : 0) } }
+        public var warningCount: Int { problems.reduce(0) { $0 + ($1.severity == .warning ? 1 : 0) } }
+    }
+
+    /// Problems grouped by file, preserving first-seen file order.
+    public var byFile: [FileGroup] {
+        var order: [URL] = []
+        var map: [URL: (displayPath: String, items: [TaskProblem])] = [:]
+        for problem in all {
+            if map[problem.fileURL] == nil {
+                order.append(problem.fileURL)
+                map[problem.fileURL] = (problem.displayPath, [problem])
+            } else {
+                map[problem.fileURL]?.items.append(problem)
+            }
+        }
+        return order.compactMap { url in
+            guard let entry = map[url] else { return nil }
+            return FileGroup(fileURL: url, displayPath: entry.displayPath, problems: entry.items)
+        }
+    }
+
+    /// Build-error signals across active/kept task runs, newest runs last, for Step 16 ranking.
+    public var buildErrorSignals: [BuildErrorSignal] {
+        runOrder.flatMap { signalsByRun[$0] ?? [] }
+    }
+
+    public func problems(for runID: SmartEntry.ID) -> [TaskProblem] {
+        problemsByRun[runID] ?? []
+    }
+
+    public func snapshotForAgent() -> ProblemsSnapshot {
+        ProblemsSnapshot(
+            errorCount: errorCount,
+            warningCount: warningCount,
+            totalCount: totalCount,
+            problems: all,
+            buildErrorSignals: buildErrorSignals
+        )
+    }
+
+    /// Resets problems for `runID` (called when a task starts or reruns).
+    public mutating func resetRun(_ runID: SmartEntry.ID) {
+        if !runOrder.contains(runID) { runOrder.append(runID) }
+        problemsByRun[runID] = []
+        signalsByRun[runID] = []
+    }
+
+    /// Appends newly detected problems for `runID`, deduplicating identical locations/messages.
+    public mutating func append(
+        _ newProblems: [TaskProblem],
+        for runID: SmartEntry.ID,
+        taskLabel: String,
+        recordedAt: Date = Date()
+    ) {
+        guard !newProblems.isEmpty else { return }
+        if !runOrder.contains(runID) { runOrder.append(runID) }
+        var existing = problemsByRun[runID] ?? []
+        for problem in newProblems {
+            let duplicate = existing.contains {
+                $0.fileURL == problem.fileURL && $0.line == problem.line
+                    && $0.column == problem.column && $0.message == problem.message
+            }
+            if !duplicate { existing.append(problem) }
+        }
+        problemsByRun[runID] = existing
+        rebuildSignals(for: runID, taskLabel: taskLabel, recordedAt: recordedAt)
+    }
+
+    public mutating func removeRun(_ runID: SmartEntry.ID) {
+        runOrder.removeAll { $0 == runID }
+        problemsByRun.removeValue(forKey: runID)
+        signalsByRun.removeValue(forKey: runID)
+    }
+
+    public mutating func clear() {
+        runOrder.removeAll()
+        problemsByRun.removeAll()
+        signalsByRun.removeAll()
+    }
+
+    private mutating func rebuildSignals(for runID: SmartEntry.ID, taskLabel: String, recordedAt: Date) {
+        let items = problemsByRun[runID] ?? []
+        var fileOrder: [URL] = []
+        var counts: [URL: (errors: Int, warnings: Int, firstLine: Int)] = [:]
+        for item in items {
+            if counts[item.fileURL] == nil {
+                fileOrder.append(item.fileURL)
+                counts[item.fileURL] = (
+                    item.severity == .error ? 1 : 0,
+                    item.severity == .warning ? 1 : 0,
+                    item.line
+                )
+            } else {
+                var current = counts[item.fileURL]!
+                if item.severity == .error { current.errors += 1 }
+                if item.severity == .warning { current.warnings += 1 }
+                current.firstLine = min(current.firstLine, item.line)
+                counts[item.fileURL] = current
+            }
+        }
+        signalsByRun[runID] = fileOrder.compactMap { url in
+            guard let c = counts[url] else { return nil }
+            return BuildErrorSignal(
+                fileURL: url,
+                taskRunID: runID,
+                taskLabel: taskLabel,
+                errorCount: c.errors,
+                warningCount: c.warnings,
+                firstLine: c.firstLine,
+                recordedAt: recordedAt
+            )
+        }
+    }
+
+    /// Formats `fileURL` relative to `workspaceRoot` when inside it, else abbreviated path.
+    public static func displayPath(for fileURL: URL, workspaceRoot: URL?) -> String {
+        let canonical = FileNode.canonical(fileURL)
+        if let workspaceRoot {
+            let prefix = FileNode.canonical(workspaceRoot).path + "/"
+            if canonical.path.hasPrefix(prefix) {
+                return String(canonical.path.dropFirst(prefix.count))
+            }
+        }
+        return TerminalSession.abbreviate(canonical)
+    }
+}
+
+/// One running or exited task in a window, represented as a persistent running-build smart entry.
+public struct TaskRun: Identifiable, Equatable, Sendable {
+    public enum State: Equatable, Sendable {
+        case running
+        case exited(Int32)
+        case stopped
+    }
+
+    public static let maxRawOutputBytes = 2 * 1024 * 1024
+
+    public let id: SmartEntry.ID
+    /// Monotonic generation incremented on every rerun so a late exit from a prior run is ignored.
+    public var generation: UInt64
+    public var task: TaskDefinition
+    public var title: String
+    public var resolvedCommand: String
+    public var workingDirectory: URL
+    public var state: State
+    public var problemCount: Int
+    public var rawOutput: String
+
+    public var isRunning: Bool { state == .running }
+
+    public var entry: SmartEntry {
+        let badge: SmartEntry.Badge = switch state {
+        case .running: .running
+        case .exited(let code): .exited(code: code)
+        case .stopped: .stopped
+        }
+        let statusText: String = switch state {
+        case .running: "Running"
+        case .exited(0): "Succeeded"
+        case .exited(let code): "Exited (\(code))"
+        case .stopped: "Stopped"
+        }
+        let detail: String
+        if problemCount > 0 {
+            let noun = problemCount == 1 ? "problem" : "problems"
+            detail = "\(statusText) · \(problemCount) \(noun)"
+        } else {
+            detail = statusText
+        }
+        return SmartEntry(
+            id: id,
+            kind: .build,
+            title: title,
+            detail: detail,
+            badge: badge,
+            isPersistent: true
+        )
+    }
+}
+
+/// Tracks every running-build smart entry in one window.
+public struct TaskRuns: Equatable, Sendable {
+    public private(set) var runs: [TaskRun] = []
+    private var nextNumber = 1
+    private var nextGeneration: UInt64 = 1
+
+    public init() {}
+
+    public static let idPrefix = "build:"
+
+    public static func isBuildID(_ id: SmartEntry.ID) -> Bool { id.hasPrefix(idPrefix) }
+
+    public var entries: [SmartEntry] { runs.map(\.entry) }
+
+    public var running: [TaskRun] { runs.filter(\.isRunning) }
+
+    public func run(_ id: SmartEntry.ID) -> TaskRun? {
+        runs.first { $0.id == id }
+    }
+
+    @discardableResult
+    public mutating func add(
+        task: TaskDefinition,
+        resolvedCommand: String,
+        workingDirectory: URL
+    ) -> TaskRun {
+        let baseTitle = task.label
+        let taken = Set(runs.map(\.title))
+        var title = baseTitle
+        var n = 2
+        while taken.contains(title) { title = "\(baseTitle) \(n)"; n += 1 }
+        let run = TaskRun(
+            id: Self.idPrefix + String(nextNumber),
+            generation: nextGeneration,
+            task: task,
+            title: title,
+            resolvedCommand: resolvedCommand,
+            workingDirectory: FileNode.canonical(workingDirectory),
+            state: .running,
+            problemCount: 0,
+            rawOutput: ""
+        )
+        nextNumber += 1
+        nextGeneration += 1
+        runs.append(run)
+        return run
+    }
+
+    /// Starts a fresh generation in an existing build entry (Rerun), returning the updated run.
+    @discardableResult
+    public mutating func prepareRerun(
+        _ id: SmartEntry.ID,
+        task: TaskDefinition? = nil,
+        resolvedCommand: String,
+        workingDirectory: URL
+    ) -> TaskRun? {
+        guard let index = runs.firstIndex(where: { $0.id == id }) else { return nil }
+        if let task { runs[index].task = task }
+        runs[index].generation = nextGeneration
+        nextGeneration += 1
+        runs[index].resolvedCommand = resolvedCommand
+        runs[index].workingDirectory = FileNode.canonical(workingDirectory)
+        runs[index].state = .running
+        runs[index].problemCount = 0
+        runs[index].rawOutput = ""
+        return runs[index]
+    }
+
+    /// Appends raw output only when `generation` matches the run's active generation.
+    public mutating func appendOutput(_ text: String, to id: SmartEntry.ID, generation: UInt64) {
+        guard !text.isEmpty,
+              let index = runs.firstIndex(where: { $0.id == id }),
+              runs[index].generation == generation else { return }
+        runs[index].rawOutput += text
+        if runs[index].rawOutput.utf8.count > TaskRun.maxRawOutputBytes {
+            let overflow = runs[index].rawOutput.utf8.count - TaskRun.maxRawOutputBytes
+            let dropIdx = runs[index].rawOutput.utf8.index(runs[index].rawOutput.startIndex, offsetBy: overflow)
+            let safeIdx = dropIdx.samePosition(in: runs[index].rawOutput)
+                ?? runs[index].rawOutput.index(after: dropIdx)
+            runs[index].rawOutput.removeSubrange(runs[index].rawOutput.startIndex..<safeIdx)
+        }
+    }
+
+    @discardableResult
+    public mutating func setProblemCount(_ count: Int, for id: SmartEntry.ID, generation: UInt64) -> Bool {
+        guard let index = runs.firstIndex(where: { $0.id == id }),
+              runs[index].generation == generation,
+              runs[index].problemCount != count else { return false }
+        runs[index].problemCount = count
+        return true
+    }
+
+    /// Marks the run exited only when `generation` matches and it wasn't already explicitly stopped.
+    @discardableResult
+    public mutating func finish(_ id: SmartEntry.ID, generation: UInt64, exitCode: Int32) -> Bool {
+        guard let index = runs.firstIndex(where: { $0.id == id }),
+              runs[index].generation == generation,
+              runs[index].state == .running else { return false }
+        runs[index].state = .exited(exitCode)
+        return true
+    }
+
+    @discardableResult
+    public mutating func markStopped(_ id: SmartEntry.ID, generation: UInt64) -> Bool {
+        guard let index = runs.firstIndex(where: { $0.id == id }),
+              runs[index].generation == generation,
+              runs[index].state == .running else { return false }
+        runs[index].state = .stopped
+        return true
+    }
+
+    public mutating func remove(_ id: SmartEntry.ID) {
+        runs.removeAll { $0.id == id }
+    }
+}

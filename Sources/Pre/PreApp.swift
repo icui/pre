@@ -25,6 +25,7 @@ struct PreApp: App {
             FindCommands()
             GoCommands()
             ContextCommands()
+            TaskCommands()
             PrototypeCommands()
         }
     }

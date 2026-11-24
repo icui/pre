@@ -9,6 +9,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
     case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch
     case newTerminal, showTerminal, clearTerminal, clearTerminalScrollback
+    case showProblems, editWorkspaceTasks, editGlobalTasks, createExampleTasks
 
     public var descriptor: (title: String, category: String, shortcut: String?) {
         switch self {
@@ -62,6 +63,10 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .showTerminal: ("Show Terminal", "File", "cmd+j")
         case .clearTerminal: ("Clear Screen", "Edit", "cmd+k")
         case .clearTerminalScrollback: ("Clear Scrollback", "Edit", "cmd+opt+k")
+        case .showProblems: ("Show Problems", "Tasks", "cmd+shift+m")
+        case .editWorkspaceTasks: ("Edit Workspace Tasks…", "Tasks", nil)
+        case .editGlobalTasks: ("Edit Global Tasks…", "Tasks", nil)
+        case .createExampleTasks: ("Create Example Tasks File…", "Tasks", nil)
         }
     }
 

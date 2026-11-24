@@ -9,15 +9,16 @@ extension WorkspaceWindowModel {
     func sidebarList(source: String) -> SidebarList {
         let raw = SidebarSource.entries(for: source, folders: folders,
                                         recentFiles: gitFiles, unsaved: unsavedEntries, git: git,
-                                        terminals: terminalSidebarEntries)
+                                        terminals: terminalSidebarEntries,
+                                        builds: buildSidebarEntries)
         return SidebarList(entries: sidebarPins.apply(to: raw), close: sidebarClose)
     }
 
     /// What a left swipe on `entryID` reveals instead of closing it straight away.
     func swipeActions(_ entryID: SmartEntry.ID) -> SidebarSwipeActions? {
         guard let entry = entry(id: entryID) else { return nil }
-        return SidebarSwipeActions.for(entry, isUnsaved: unsavedEntries.contains(entryID),
-                                       isBusy: terminals.session(entryID)?.state == .busy)
+        let isBusy = terminals.session(entryID)?.state == .busy || taskRuns.run(entryID)?.isRunning == true
+        return SidebarSwipeActions.for(entry, isUnsaved: unsavedEntries.contains(entryID), isBusy: isBusy)
     }
 
     /// Closes `entry`, asking first about an unsaved file (used by context-menu Close and
@@ -33,6 +34,16 @@ extension WorkspaceWindowModel {
                 return false
             }
             if bySwipe { closeTerminal(entry.id) } else { withAnimation(Motion.layout) { closeTerminal(entry.id) } }
+            return true
+        }
+        if let run = taskRuns.run(entry.id) {
+            if !bySwipe, run.isRunning {
+                confirmTerminate([entry.id], scope: .view) { [weak self] in
+                    withAnimation(Motion.layout) { self?.closeTaskRun(entry.id) }
+                }
+                return false
+            }
+            if bySwipe { closeTaskRun(entry.id) } else { withAnimation(Motion.layout) { closeTaskRun(entry.id) } }
             return true
         }
         if entry.kind == .file, unsavedEntries.contains(entry.id), let url = entry.url,
@@ -86,6 +97,7 @@ extension WorkspaceWindowModel {
         if let fixture { return fixture.entries.contains { $0.id == id } }
         return gitEntry(id) != nil || folders.entries.contains { $0.id == id } || recentFiles.index(of: id) != nil
             || terminalSidebarEntries.contains { $0.id == id }
+            || buildSidebarEntries.contains { $0.id == id }
     }
 
     private func close(_ entry: SmartEntry) {

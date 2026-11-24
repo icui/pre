@@ -14,10 +14,23 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
     /// The shell or command exited on its own (`exit`, ⌃D, the command finished) or was
     /// killed; the exit code as a shell reports it.
     var exited: (Int32) -> Void = { _ in }
+    /// Raw bytes received from the PTY (used by tasks to scan output for `path:line[:column]` links).
+    var onDataReceived: ((ArraySlice<UInt8>) -> Void)? {
+        didSet { view.onDataReceived = onDataReceived }
+    }
+    /// Called when the user clicks a detected `path:line[:column]` link in the terminal output.
+    var onOpenLink: ((DetectedOutputLink) -> Void)? {
+        didSet { view.onOpenLink = onOpenLink }
+    }
     private(set) var state: TerminalSession.State = .idle
     let started = Date()
     private(set) var directory: URL?
     private(set) var shell = ""
+
+    func configureLinks(workingDirectory: URL, singleClick: Bool) {
+        view.linkWorkingDirectory = workingDirectory
+        view.singleClickOpensLinks = singleClick
+    }
 
     func refreshDirectory() {
         guard shellPid > 0 else { return }
@@ -33,6 +46,7 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
     private var poll: Timer?
     private var shellPid: pid_t = 0
     private var isClosing = false
+    private var isStopping = false
 
     init(id: SmartEntry.ID, title: String) {
         self.id = id
@@ -45,7 +59,7 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
     }
 
     /// `pollsForeground`: interactive shells report busy while a job holds the foreground;
-    /// a command terminal is busy until it exits, so it skips the poll.
+    /// a command or task terminal is busy until it exits, so it skips the poll.
     func start(_ launch: TerminalLaunch, pollsForeground: Bool = true) {
         view.startProcess(executable: launch.executable, args: launch.arguments,
                           environment: launch.environment, execName: launch.execName,
@@ -70,8 +84,38 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         stateChanged(next)
     }
 
+    /// Stops a running task's process group (`SIGTERM` then `SIGKILL` after grace period),
+    /// keeping the terminal view and its scrollback visible. Checks `kill(-pid, 0)` so child
+    /// jobs that outlive the parent or trap `SIGTERM` are still terminated.
+    func stop() {
+        guard !isClosing, !isStopping else { return }
+        isStopping = true
+        poll?.invalidate()
+        poll = nil
+        let pid = shellPid
+        let fd = view.process.childfd
+        let foreground = fd >= 0 ? tcgetpgrp(fd) : -1
+        guard pid > 0 else { return }
+        if foreground > 0, foreground != pid { kill(-foreground, SIGTERM) }
+        kill(-pid, SIGTERM)
+        kill(pid, SIGTERM)
+        DispatchQueue.global(qos: .utility).async {
+            for _ in 0..<15 {
+                let parentAlive = kill(pid, 0) == 0 || errno != ESRCH
+                let groupAlive = kill(-pid, 0) == 0 || errno != ESRCH
+                let fgAlive = foreground > 0 && foreground != pid && (kill(-foreground, 0) == 0 || errno != ESRCH)
+                if !parentAlive && !groupAlive && !fgAlive { return }
+                usleep(100_000)
+            }
+            if foreground > 0, foreground != pid { kill(-foreground, SIGKILL) }
+            kill(-pid, SIGKILL)
+            kill(pid, SIGKILL)
+        }
+    }
+
     /// Hangs up the shell and its foreground job, as closing a Terminal window does, then
-    /// kills whatever is left and reaps the shell off the main thread.
+    /// kills whatever is left (including stubborn child jobs in the process group) and reaps
+    /// the shell off the main thread.
     func close() {
         guard !isClosing else { return }
         isClosing = true
@@ -80,21 +124,30 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         let pid = shellPid
         let fd = view.process.childfd
         let foreground = fd >= 0 ? tcgetpgrp(fd) : -1
-        if foreground > 0, foreground != pid { kill(-foreground, SIGHUP) }
-        if pid > 0 { kill(pid, SIGHUP) }
+        if foreground > 0, foreground != pid { kill(-foreground, SIGHUP); kill(-foreground, SIGTERM) }
+        if pid > 0 { kill(-pid, SIGHUP); kill(-pid, SIGTERM); kill(pid, SIGHUP) }
         view.processDelegate = nil
+        view.onDataReceived = nil
+        view.onOpenLink = nil
         if view.process.running { view.process.terminate() }
-        // Already reaped by SwiftTerm when the process exited on its own.
-        guard pid > 0, kill(pid, 0) == 0 else { return }
+        guard pid > 0 else { return }
+        let parentExists = kill(pid, 0) == 0 || errno != ESRCH
+        let groupExists = kill(-pid, 0) == 0 || errno != ESRCH
+        guard parentExists || groupExists else { return }
         DispatchQueue.global(qos: .utility).async {
             var status: Int32 = 0
+            var reaped = !parentExists
             for _ in 0..<20 {
-                if waitpid(pid, &status, WNOHANG) != 0 { return }
+                if !reaped, waitpid(pid, &status, WNOHANG) != 0 { reaped = true }
+                let groupAlive = kill(-pid, 0) == 0 || errno != ESRCH
+                let fgAlive = foreground > 0 && foreground != pid && (kill(-foreground, 0) == 0 || errno != ESRCH)
+                if reaped && !groupAlive && !fgAlive { return }
                 usleep(100_000)
             }
+            if foreground > 0, foreground != pid { kill(-foreground, SIGKILL) }
             kill(-pid, SIGKILL)
             kill(pid, SIGKILL)
-            waitpid(pid, &status, 0)
+            if !reaped { waitpid(pid, &status, 0) }
         }
     }
 
@@ -133,9 +186,40 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
 }
 
 /// SwiftTerm's view with Pre's appearance: the system text colors and monospaced font,
-/// following light and dark mode.
+/// following light and dark mode, plus raw output streaming and `path:line[:column]` link clicks.
 final class PreTerminalView: LocalProcessTerminalView {
     var sessionID: SmartEntry.ID?
+    var onDataReceived: ((ArraySlice<UInt8>) -> Void)?
+    var onOpenLink: ((DetectedOutputLink) -> Void)?
+    var linkWorkingDirectory: URL?
+    /// True in task/build views so plain single clicks open file:line links; false in interactive
+    /// shells where ⌘-click opens file:line links without interfering with normal selection.
+    var singleClickOpensLinks = false
+
+    private var linkPressPoint: NSPoint?
+    private var linkDragged = false
+    private var isHoveringLink = false
+    nonisolated(unsafe) private var mouseMoveMonitor: Any?
+
+    deinit {
+        if let mouseMoveMonitor { NSEvent.removeMonitor(mouseMoveMonitor) }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let mouseMoveMonitor {
+            NSEvent.removeMonitor(mouseMoveMonitor)
+            self.mouseMoveMonitor = nil
+        }
+        guard window != nil else { return }
+        mouseMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+            MainActor.assumeIsolated {
+                self?.updateLinkHoverCursor(for: event)
+            }
+            return event
+        }
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -144,6 +228,11 @@ final class PreTerminalView: LocalProcessTerminalView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override func dataReceived(slice: ArraySlice<UInt8>) {
+        super.dataReceived(slice: slice)
+        onDataReceived?(slice)
+    }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -158,6 +247,118 @@ final class PreTerminalView: LocalProcessTerminalView {
             selectedTextBackgroundColor = NSColor.selectedTextBackgroundColor.usingColorSpace(.sRGB) ?? .selectedTextBackgroundColor
         }
         needsDisplay = true
+    }
+
+    // MARK: Clickable path:line[:column] links
+
+    override func mouseDown(with event: NSEvent) {
+        linkPressPoint = convert(event.locationInWindow, from: nil)
+        linkDragged = false
+        super.mouseDown(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if let start = linkPressPoint {
+            let now = convert(event.locationInWindow, from: nil)
+            if hypot(now.x - start.x, now.y - start.y) > 3 {
+                linkDragged = true
+            }
+        }
+        super.mouseDragged(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let shouldCheckLink = !linkDragged && event.clickCount == 1
+            && (singleClickOpensLinks || event.modifierFlags.contains(.command))
+        linkPressPoint = nil
+        linkDragged = false
+        if shouldCheckLink, let link = detectedLink(at: event) {
+            onOpenLink?(link)
+            return
+        }
+        super.mouseUp(with: event)
+    }
+
+    private func updateLinkHoverCursor(for event: NSEvent) {
+        guard let window, event.window === window, onOpenLink != nil else {
+            if isHoveringLink {
+                NSCursor.iBeam.set()
+                isHoveringLink = false
+            }
+            return
+        }
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point) else {
+            if isHoveringLink {
+                NSCursor.iBeam.set()
+                isHoveringLink = false
+            }
+            return
+        }
+        let active = singleClickOpensLinks || event.modifierFlags.contains(.command)
+        let hovering = active && detectedLink(at: event) != nil
+        if hovering {
+            NSCursor.pointingHand.set()
+            isHoveringLink = true
+        } else if isHoveringLink {
+            NSCursor.iBeam.set()
+            isHoveringLink = false
+        }
+    }
+
+    private func detectedLink(at event: NSEvent) -> DetectedOutputLink? {
+        guard onOpenLink != nil, let workingDirectory = linkWorkingDirectory, let terminal = getTerminal() as Terminal? else {
+            return nil
+        }
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point) else { return nil }
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let cellW: CGFloat
+        let cellH: CGFloat
+        if let px = cellSizeInPixels(source: terminal), px.width > 0, px.height > 0, scale > 0 {
+            cellW = CGFloat(px.width) / scale
+            cellH = CGFloat(px.height) / scale
+        } else {
+            guard terminal.cols > 0, terminal.rows > 0 else { return nil }
+            cellW = bounds.width / CGFloat(terminal.cols)
+            cellH = bounds.height / CGFloat(terminal.rows)
+        }
+        guard cellW > 0, cellH > 0 else { return nil }
+        let col = min(max(0, Int(point.x / cellW)), max(0, terminal.cols - 1))
+        let viewRow = min(max(0, Int((bounds.height - point.y) / cellH)), max(0, terminal.rows - 1))
+        let absRow = terminal.getTopVisibleRow() + viewRow
+        guard let (logicalLine, logicalCol) = unwrappedLogicalLine(atAbsoluteRow: absRow, column: col, in: terminal) else {
+            return nil
+        }
+        return OutputLinkDetector.link(atColumn: logicalCol, in: logicalLine, workingDirectory: workingDirectory)
+    }
+
+    /// Reconstructs a wrapped logical line across adjacent `BufferLine` rows so long paths
+    /// that wrap across terminal columns still resolve and open cleanly on click.
+    private func unwrappedLogicalLine(atAbsoluteRow absRow: Int, column: Int, in terminal: Terminal) -> (String, Int)? {
+        guard let current = terminal.getScrollInvariantLine(row: absRow) else { return nil }
+        var startRow = absRow
+        var walk = current
+        while walk.isWrapped, startRow > 0, let prev = terminal.getScrollInvariantLine(row: startRow - 1) {
+            startRow -= 1
+            walk = prev
+        }
+        var endRow = absRow
+        while let next = terminal.getScrollInvariantLine(row: endRow + 1), next.isWrapped {
+            endRow += 1
+        }
+        var combined = ""
+        var logicalCol = column
+        for row in startRow...endRow {
+            guard let line = terminal.getScrollInvariantLine(row: row) else { break }
+            let isLast = row == endRow
+            let segment = line.translateToString(trimRight: isLast)
+            if row < absRow {
+                logicalCol += segment.count
+            }
+            combined += segment
+        }
+        return (combined, logicalCol)
     }
 }
 

@@ -266,6 +266,41 @@ struct EntryCardContent: View {
                     .disabled(session.isRunning)
                     .help("Rerun")
                     .accessibilityLabel("Rerun")
+                } else if let entry, entry.kind == .build, let run = window.taskRuns.run(entry.id) {
+                    HStack(spacing: 4) {
+                        if run.isRunning {
+                            Button {
+                                window.stopTaskRun(entry.id)
+                            } label: {
+                                Image(systemName: "stop.fill")
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle())
+                            .help("Stop Task")
+                            .accessibilityLabel("Stop Task")
+                            .accessibilityIdentifier("PreTaskStopButton")
+                        } else {
+                            Button {
+                                window.rerunTaskRun(entry.id)
+                            } label: {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle())
+                            .help("Rerun Task")
+                            .accessibilityLabel("Rerun Task")
+                            .accessibilityIdentifier("PreTaskRerunButton")
+                        }
+                        if run.problemCount > 0 {
+                            Button {
+                                window.showProblems()
+                            } label: {
+                                Image(systemName: "exclamationmark.triangle")
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle())
+                            .help("Show Problems (\(run.problemCount))")
+                            .accessibilityLabel("Show Problems")
+                        }
+                    }
+                    .fixedSize()
                 } else if let entry, (entry.kind == .mainFolder || entry.kind == .referenceFolder), let url = entry.url {
                     let explorer = window.explorer(for: url)
                     HStack(spacing: 4) {

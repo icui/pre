@@ -597,6 +597,17 @@ struct SidebarEntryRow: View {
                     Divider()
                     Button("Rerun") { window.rerunTerminal(entry.id) }
                 }
+                if entry.kind == .build, let run = window.taskRuns.run(entry.id) {
+                    Divider()
+                    if run.isRunning {
+                        Button("Stop") { window.stopTaskRun(entry.id) }
+                    } else {
+                        Button("Rerun") { window.rerunTaskRun(entry.id) }
+                    }
+                    if run.problemCount > 0 {
+                        Button("Show Problems") { window.showProblems() }
+                    }
+                }
                 if entry.kind == .file, let url = entry.url {
                     Divider()
                     if window.canMutateFileItem(url) {
@@ -623,7 +634,9 @@ struct SidebarEntryRow: View {
                 // The left swipe's equivalent: a reference leaves the window, any other
                 // persistent entry is hidden, and the rest are closed. ⌘Z undoes it.
                 Button(entry.kind == .referenceFolder ? "Remove Reference"
-                       : entry.kind == .terminal ? "Close Terminal" : entry.isPersistent ? "Hide" : "Close") {
+                       : entry.kind == .terminal ? "Close Terminal"
+                       : entry.kind == .build ? "Close Build"
+                       : entry.isPersistent ? "Hide" : "Close") {
                     window.closeFromSidebar(entry, bySwipe: false)
                 }
             }
@@ -1286,6 +1299,9 @@ struct SmartEntryBadge: View {
         case .exited(let code):
             Image(systemName: code == 0 ? "checkmark.circle" : "xmark.octagon.fill")
                 .foregroundStyle(code == 0 ? (emphasized ? Color.white.opacity(0.8) : Color.secondary) : Color.red)
+        case .stopped:
+            Image(systemName: "stop.circle")
+                .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.8)) : AnyShapeStyle(.secondary))
         }
     }
 }
@@ -1327,6 +1343,7 @@ extension SmartEntry.Badge {
         case .running: "running"
         case .needsYou: "needs you"
         case .exited(let code): code == 0 ? "succeeded" : "failed with exit code \(code)"
+        case .stopped: "stopped"
         }
     }
 }
@@ -1343,6 +1360,7 @@ extension SmartEntry.Kind {
         case .chat: "bubble.left.and.bubble.right"
         case .terminal: "terminal"
         case .build: "hammer"
+        case .problems: "exclamationmark.triangle"
         case .settings: "gearshape"
         case .find: "magnifyingglass.circle"
         case .file: "doc.text"
