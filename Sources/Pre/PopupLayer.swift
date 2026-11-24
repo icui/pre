@@ -194,6 +194,38 @@ private struct FileModeSegment: View {
     }
 }
 
+private struct ExplorerModePicker: View {
+    @ObservedObject var explorer: FileExplorerModel
+
+    private func symbol(for mode: FileExplorerModel.Mode) -> String {
+        switch mode {
+        case .columns: "rectangle.split.3x1"
+        case .icons: "square.grid.2x2"
+        case .list: "list.bullet"
+        case .outline: "list.bullet.indent"
+        }
+    }
+
+    var body: some View {
+        Menu {
+            Picker("Explorer view", selection: $explorer.mode) {
+                ForEach(FileExplorerModel.Mode.allCases, id: \.self) { mode in
+                    Label(mode.rawValue, systemImage: symbol(for: mode)).tag(mode)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Image(systemName: symbol(for: explorer.mode))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel("Explorer view")
+        .accessibilityValue(explorer.mode.rawValue)
+        .help("Change explorer view (\(explorer.mode.rawValue))")
+    }
+}
+
 /// Shared header, toolbar buttons, divider and `MainArea` used by both `EntryCard` and
 /// `CoreAnimationCardOpener` so every entry kind renders identically during open and at rest.
 struct EntryCardContent: View {
@@ -239,6 +271,7 @@ struct EntryCardContent: View {
                 } else if let entry, (entry.kind == .mainFolder || entry.kind == .referenceFolder), let url = entry.url {
                     let explorer = window.explorer(for: url)
                     HStack(spacing: 4) {
+                        ExplorerModePicker(explorer: explorer)
                         Button {
                             let folder = window.targetFolder(in: explorer, selection: explorer.selection)
                             window.promptNewFile(in: folder)

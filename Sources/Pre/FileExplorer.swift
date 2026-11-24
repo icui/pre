@@ -7,6 +7,11 @@ import SwiftUI
 /// and the selection survive switching to another entry and back.
 @MainActor
 final class FileExplorerModel: ObservableObject {
+    enum Mode: String, CaseIterable {
+        case columns = "Columns", icons = "Icons", list = "List", outline = "Outline"
+    }
+
+    @Published var mode = Mode.columns
     @Published var outline: FileOutline
     @Published var selection: URL?
     /// Window-coordinate frame (top-left origin) of the explorer's list, used to tell whether
@@ -25,8 +30,7 @@ final class FileExplorerModel: ObservableObject {
     }
 }
 
-/// A flat `List` of the outline's visible rows, with the disclosure chevrons drawn here.
-/// Nested `DisclosureGroup`s left stale rows on screen after collapsing and re-expanding.
+/// Each presentation shares the workspace outline, selection, and file operations.
 struct FileExplorer: View {
     @ObservedObject var model: FileExplorerModel
     @ObservedObject var window: WorkspaceWindowModel
@@ -37,13 +41,148 @@ struct FileExplorer: View {
     }
 
     var body: some View {
-        let git = window.fixture == nil && model.root == window.mainFolder ? window.git : nil
+        VStack(spacing: 0) {
+            if model.mode == .icons || model.mode == .list {
+                HStack {
+                    Button {
+                        let parent = FileNode.canonical(currentFolder.deletingLastPathComponent())
+                        model.selection = parent == model.root ? nil : parent
+                    } label: { Image(systemName: "chevron.up") }
+                    .disabled(currentFolder == model.root)
+                    .accessibilityLabel("Enclosing folder")
+                    Text(currentFolder.lastPathComponent).lineLimit(1)
+                    Spacer()
+                }
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                Divider()
+            }
+            Group {
+                switch model.mode {
+                case .outline: outlineList
+                case .icons: icons
+                case .list: folderList(currentFolder)
+                case .columns:
+                    ScrollViewReader { reader in
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 0) {
+                                ForEach(folders, id: \.self) { folder in
+                                    folderList(folder).frame(width: 210).id(folder)
+                                    Divider()
+                                }
+                            }
+                        }
+                        .onChange(of: currentFolder, initial: true) { _, folder in
+                            reader.scrollTo(folder, anchor: .trailing)
+                        }
+                    }
+                }
+            }
+            .background { WindowFrameReader { model.listFrame = $0 } }
+        }
+        .onChange(of: model.mode) { _, mode in
+            if mode != .outline, currentFolder != model.root { model.outline.expand(currentFolder) }
+        }
+        .onExitCommand { window.escape() }
+    }
+
+    private var folders: [URL] {
+        var result = [model.root]
+        guard var item = model.selection else { return result }
+        var path: [URL] = []
+        while item != model.root {
+            let parent = FileNode.canonical(item.deletingLastPathComponent())
+            guard parent != item, let node = model.outline.children[parent]?.first(where: { $0.url == item }) else { break }
+            if node.isDirectory { path.append(item) }
+            item = parent
+        }
+        if item == model.root { result.append(contentsOf: path.reversed()) }
+        return result
+    }
+
+    private var currentFolder: URL { folders.last ?? model.root }
+
+    private func select(_ node: FileNode) {
+        if node.isDirectory { model.outline.expand(node.url) }
+        model.selection = node.url
+    }
+
+    private func badge(_ node: FileNode) -> String? {
+        guard window.fixture == nil, model.root == window.mainFolder else { return nil }
+        return window.git?.badge(for: node.url)
+    }
+
+    private func folderList(_ folder: URL) -> some View {
+        let nodes = model.outline.children[folder] ?? []
+        let selection = Binding<URL?>(get: {
+            if let index = folders.firstIndex(of: folder), index + 1 < folders.count { return folders[index + 1] }
+            return nodes.contains(where: { $0.url == model.selection }) ? model.selection : nil
+        }, set: { url in
+            if let node = nodes.first(where: { $0.url == url }) { select(node) }
+        })
+        return List(nodes, selection: selection) { node in
+            HStack {
+                Label(node.name, systemImage: node.isDirectory ? "folder" : "doc").lineLimit(1)
+                Spacer()
+                if let code = badge(node) { GitStatusLabel(code: code, emphasized: false) }
+                if node.isDirectory { Image(systemName: "chevron.right").foregroundStyle(.secondary) }
+            }
+            .tag(node.url)
+        }
+        .scrollContentBackground(model.mode == .columns ? .hidden : .automatic)
+        .contextMenu(forSelectionType: URL.self) { urls in
+            actions(nodes.first { urls.contains($0.url) }, folder: folder)
+        } primaryAction: { urls in
+            if let node = nodes.first(where: { urls.contains($0.url) }) { activate(node) }
+        }
+        .overlay { folderStatus(folder) }
+        .accessibilityLabel("Files in \(folder.lastPathComponent)")
+    }
+
+    @ViewBuilder private func folderStatus(_ folder: URL) -> some View {
+        if let failure = model.outline.failures[folder] {
+            Text(failure).foregroundStyle(.secondary)
+        } else if model.outline.children[folder]?.isEmpty == true {
+            Text("Empty Folder").foregroundStyle(.secondary)
+        }
+    }
+
+    private func activate(_ node: FileNode) {
+        select(node)
+        if !node.isDirectory { window.openFile(node.url, relativeTo: model.root) }
+    }
+
+    private var icons: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))], alignment: .leading) {
+                ForEach(model.outline.children[currentFolder] ?? []) { node in
+                    Button {
+                        activate(node)
+                    } label: {
+                        VStack {
+                            Image(systemName: node.isDirectory ? "folder.fill" : "doc").font(.largeTitle)
+                            Text(node.name).lineLimit(2).truncationMode(.middle)
+                            if let code = badge(node) { GitStatusLabel(code: code, emphasized: false) }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 76)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu { actions(node, folder: currentFolder) }
+                }
+            }.padding(8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay { folderStatus(currentFolder) }
+        .contextMenu { actions(nil, folder: currentFolder) }
+    }
+
+    private var outlineList: some View {
         let isFocused = listHasKeyFocus
-        List(selection: $model.selection) {
+        return List(selection: $model.selection) {
             ForEach(model.outline.rows) { row in
                 FileExplorerRow(
                     row: row,
-                    gitStatus: git?.badge(for: row.node.url),
+                    gitStatus: badge(row.node),
                     isSelected: model.selection == row.node.url,
                     isListFocused: isFocused
                 ) {
@@ -54,60 +193,11 @@ struct FileExplorer: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background {
-            WindowFrameReader { model.listFrame = $0 }
-        }
+
         // Double-click or Return: a folder opens or closes, a file opens in the main area.
         // Right-click: file operations on the clicked row or empty explorer area.
         .contextMenu(forSelectionType: URL.self) { urls in
-            if let url = urls.first, let row = model.outline.rows.first(where: { $0.id == url }) {
-                let targetFolder = row.node.isDirectory
-                    ? row.node.url
-                    : FileNode.canonical(row.node.url.deletingLastPathComponent())
-                if !row.node.isDirectory {
-                    Button("Open") {
-                        window.openFile(row.node.url, relativeTo: model.root)
-                    }
-                    Button("Open as Popup") {
-                        let entry = SmartEntry.file(row.node.url, relativeTo: model.root)
-                        window.sidebarClose.unhide(entry.id)
-                        window.recentFiles.record(entry)
-                        window.presentViewPopup(entry, nil)
-                    }
-                    Divider()
-                }
-                Button(EditorCommand.newFile.descriptor.title) {
-                    window.promptNewFile(in: targetFolder)
-                }
-                Button(EditorCommand.newFolder.descriptor.title) {
-                    window.promptNewFolder(in: targetFolder)
-                }
-                Divider()
-                Button(EditorCommand.renameFile.descriptor.title) {
-                    window.promptRename(row.node.url)
-                }
-                Button(EditorCommand.duplicateFile.descriptor.title) {
-                    window.duplicateItem(row.node.url)
-                }
-                Button(EditorCommand.moveToTrash.descriptor.title, role: .destructive) {
-                    window.requestMoveToTrash(row.node.url)
-                }
-                Divider()
-                Button(EditorCommand.revealInFinder.descriptor.title) {
-                    window.revealInFinder(row.node.url)
-                }
-            } else {
-                Button(EditorCommand.newFile.descriptor.title) {
-                    window.promptNewFile(in: model.root)
-                }
-                Button(EditorCommand.newFolder.descriptor.title) {
-                    window.promptNewFolder(in: model.root)
-                }
-                Divider()
-                Button(EditorCommand.revealInFinder.descriptor.title) {
-                    window.revealInFinder(model.root)
-                }
-            }
+            actions(model.outline.rows.first { urls.contains($0.id) }?.node, folder: model.root)
         } primaryAction: { urls in
             for url in urls {
                 guard let row = model.outline.rows.first(where: { $0.id == url }) else { continue }
@@ -131,6 +221,57 @@ struct FileExplorer: View {
             }
         }
         .accessibilityLabel("Files in \(model.root.lastPathComponent)")
+    }
+
+    @ViewBuilder private func actions(_ node: FileNode?, folder: URL) -> some View {
+        if let node {
+            let targetFolder = node.isDirectory
+                ? node.url
+                : FileNode.canonical(node.url.deletingLastPathComponent())
+            if !node.isDirectory {
+                Button("Open") {
+                    window.openFile(node.url, relativeTo: model.root)
+                }
+                Button("Open as Popup") {
+                    let entry = SmartEntry.file(node.url, relativeTo: model.root)
+                    window.sidebarClose.unhide(entry.id)
+                    window.recentFiles.record(entry)
+                    window.presentViewPopup(entry, nil)
+                }
+                Divider()
+            }
+            Button(EditorCommand.newFile.descriptor.title) {
+                window.promptNewFile(in: targetFolder)
+            }
+            Button(EditorCommand.newFolder.descriptor.title) {
+                window.promptNewFolder(in: targetFolder)
+            }
+            Divider()
+            Button(EditorCommand.renameFile.descriptor.title) {
+                window.promptRename(node.url)
+            }
+            Button(EditorCommand.duplicateFile.descriptor.title) {
+                window.duplicateItem(node.url)
+            }
+            Button(EditorCommand.moveToTrash.descriptor.title, role: .destructive) {
+                window.requestMoveToTrash(node.url)
+            }
+            Divider()
+            Button(EditorCommand.revealInFinder.descriptor.title) {
+                window.revealInFinder(node.url)
+            }
+        } else {
+            Button(EditorCommand.newFile.descriptor.title) {
+                window.promptNewFile(in: folder)
+            }
+            Button(EditorCommand.newFolder.descriptor.title) {
+                window.promptNewFolder(in: folder)
+            }
+            Divider()
+            Button(EditorCommand.revealInFinder.descriptor.title) {
+                window.revealInFinder(folder)
+            }
+        }
     }
 
     private func moveSelection(_ move: (inout FileOutline, URL) -> URL) -> KeyPress.Result {

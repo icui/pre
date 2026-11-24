@@ -17,6 +17,8 @@ In agentic work, a developer spends less time typing and more time **directing**
 
 Everything the user can look at is a smart entry in one sidebar. A curated algorithm decides what shows up and in what order. An on-device model helps in three places only: interpreting free-form intent in the unified input box's popover sheet (its intent preview), turning a question into a proposed search in find in files, and optionally boosting the sidebar ranking.
 
+**Native macOS conventions.** When a new UI element has a familiar macOS counterpart, use it as the starting point for placement, appearance, and interaction. For example, the explorer follows Finder by showing the current view’s icon in a toolbar menu and marking the selected view in that menu.
+
 ## Planning, project management and review
 
 **Decided.** Pre should help a developer decide what to build, keep track of the project across sessions, and judge whether the work achieved its goal.

@@ -2851,3 +2851,73 @@ Quit Pre and verified exit.
 **Note** — Uncommitted per standing rule ("commit only when the human asks"). `5f7ac80` holds the prior pin/unpin commit. (Note: parallel `scripts/test.sh` intermittently hung on an unrelated `GitIndexCommandTests` git subprocess; `scripts/test.sh --no-parallel` and `--filter SidebarPinsTests` both completed cleanly.)
 
 **Next** — Step 9 (Settings); see Current state.
+
+## Step 10 · Previous menu appearance at the centered width
+
+**Request** — Retain the centered fixed-width layout and restore the previous suggestions-menu style.
+
+**Changes** — `CommandResultsPopover.swift` presents the native table in a nonactivating rounded menu-material panel. The selected row uses the system accent and follows keyboard or pointer movement. `UnifiedInputBox.swift` provides the field width and updates the panel anchor on geometry changes.
+
+**Verification** — `scripts/build-app.sh` passed. In the signed midTask fixture, ⌘K and then “lexer” produced the same screen x (798) and width (480 pt) for the field and panel. Filtering reduced the panel height from 296 to 80 pt. Inspected `build/screenshots/unified-input-menu-style.png`; exercised Down/Return, mouse selection of Settings and Esc. Quit Pre and verified exit.
+
+**Next** — Begin Step 11 with Go to Line from the focused editor.
+
+## Step 10 · Centered fixed-width command results
+
+**Request** — Commit Step 10 first, then center the native chooser and give it a fixed width.
+
+**Changed** — Commit `03531b3` records the previous native suggestions implementation. The follow-up uses an `NSPopover` anchored to the title field with an `NSTableView` in `Sources/Pre/CommandResultsPopover.swift`. The field and results share 480 points of content width with a narrow-window clamp. AppKit handles the popover placement; typing, arrow keys and Return continue through the field. Esc dismisses results before returning focus.
+
+**Verification** — `scripts/build-app.sh` built and signed Pre. In the midTask fixture opened ⌘K and filtered to “lexer”; the field center and popover center were both at screen x = 1038. The AppKit window measured 510 points wide including its frame and kept that width as it shrank from 358 to 118 points tall. Visually inspected `build/screenshots/unified-input-centered.png`. Used Down/Return and clicked a Settings result, confirming the Settings popup opened.
+
+**Next** — Begin Step 11 with Go to Line from the focused editor.
+
+## Step 10 · Native ⌘K suggestions
+
+**Request** — Make the ⌘K menu native.
+
+**Changed** — `Sources/Pre/UnifiedInputBox.swift` supplies the existing ranked matches to AppKit through `NSTextSuggestionsDelegate`. AppKit sizes and presents the suggestions, tracks selection, and handles mouse and keyboard input. The coordinator updates the active query when background file indexing finishes.
+
+**Verified** — `scripts/build-app.sh` built and signed the app. In the midTask fixture, ⌘K opened a native suggestions window. Typed `lexer` and inspected the screen-region capture in `build/screenshots/unified-input-native.png`, showing both results below the field. Tested Down/Return and opened Settings through `/settings` using Return and a pointer click. Quit Pre and verified exit.
+
+**Note** — The first Esc dismisses the native suggestions and keeps the query editable. A second Esc clears the field and returns focus.
+
+**Next** — Begin step 11 with Go to Line.
+
+## Step 10 · Unified input sheet placement follow-up
+
+**Request** — Correct the clipped search results and inspect the running app during implementation.
+
+**Changed** — `Sources/Pre/TitlebarDragArea.swift` anchors the input and sheet at the top of the workspace. `Sources/Pre/UnifiedInputBox.swift` lays them out in a vertical stack, with a four-point gap and a viewport sized for whole 24-point rows. The sheet spans the main area with 12-point side margins.
+
+**Verification** — Opened `build/Pre.app --args -PreSidebarFixture midTask` with ⌘K. A cropped capture showed the input above the window and only fragments of results visible. Ran `scripts/build-app.sh`, reopened the same fixture and visually inspected `scripts/capture-window.sh build/screenshots/unified-input-layout.png 0,0,1320,265`. The field and eight complete rows were visible. Typing `lexer` produced two whole rows and the field stayed in place. Quit Pre and verified exit.
+
+**Next** — Begin step 11 with Go to Line from the focused editor.
+
+## Step 10 · Commands and deterministic unified input · 2026-11-23
+
+**Request** — Implement Step 10, aim for coverage of every applicable command and prepare the structure for future AFM integration. PLAN.md records this scope and defers AFM implementation to Step 16.
+
+**Changes** — `Sources/EditorCore/CommandRegistry.swift` defines command descriptors, string IDs and concrete argument dictionaries, keybinding validation, Git availability, path ranking and creation checks. `Sources/Pre/CommandRouting.swift`, `WorkspaceCommands.swift`, `SmartEntrySidebar.swift` and `GitWorkspace.swift` route menu/entry/Git actions. `UnifiedMatches.swift` combines enabled native menu actions with bound file, branch and Git actions, smart entries and quick open. `UnifiedInputBox.swift` presents a scrollable sheet under the title field, with Up/Down, Return, mouse selection and Esc. A window-tail responder passes original printable key events into the field editor. Global Settings → General → Command Keybindings accepts edits on Return. JSON uses e.g. `"commands.keybindings": {"unifiedInput":"cmd+shift+j"}`. Empty string unbinds; Reset restores the default.
+
+**Verification** — `scripts/test.sh --no-parallel` passed 257 tests in 26 suites. `scripts/build-app.sh` built and signed Pre. In a temporary Git repo and reference folder: typing from Home produced the complete word; ⌘K → /stage staged MapleNotes.txt; partial paths opened the main and reference files; Return created new-step10.txt; hiding Changes then choosing the sidebar match restored it. A settings file edit updated the Go menu shortcut to J and ⇧⌘J opened the box. A conflicting override displayed both command IDs. On the final bundle, /Stage Maple selected the per-file action and git status showed the file staged, with another untracked file untouched. Mouse selection opened a reference match; Esc cleared the field and returned AX focus to the editor. Typed editor text was saved to the scratch file. Quit Pre and checked process exit.
+
+**Needs human check** — Confirm hardware dead keys and IME composition on Home and selectable read-only patches, and VoiceOver navigation.
+
+**Note** — Registered app commands have editable bindings. Native/dynamic menu actions retain their menu routing. Operations that need a transient view selection, such as a specific diff hunk, still belong to that view. Step 16 can use the available command IDs and target arguments for a confirmed intent preview.
+
+**Next** — Start step 11 with Go to Line and verify both its shortcut and its unified-input route against the focused editor.
+
+## Step 9 · In-window Settings smart-entry popup & two-column layout · 2026-11-23
+
+**Request** — Move Settings out of a separate macOS `Settings` scene into the main window as a popup by default (`⌘,` / `Pre › Settings…`) with a sidebar smart entry, two-column searchable layout, and room for Step 16 AFM3 visual setting proposals.
+
+**Changed** — `PLAN.md` (Native behavior checklist + Step 9) and `DESIGN.md` (§6 Main area `**Settings.**`): updated design and plan to specify Settings as a dynamic in-window smart entry opened as a popup by default. `Sources/EditorCore/SmartEntry.swift`, `WindowFolders.swift`: added `SmartEntry.Kind.settings`, `SmartEntry.settingsID`, `SmartEntry.settings(pinned:)`, and `WindowFolders.isSettingsShown` (works with or without a main folder). `Tests/EditorCoreTests/SettingsTests.swift`: added `settingsSmartEntryLifecycle` covering Home/workspace visibility, pinning, left-swipe actions, sidebar close/undo with popup restoration, and `DefaultLocation`. `Sources/Pre/PreApp.swift`, `WorkspaceCommands.swift`, `WorkspaceRegistry.swift`: replaced the SwiftUI `Settings` scene with `SettingsCommands` (`CommandGroup(replacing: .appSettings)`, `⌘,`), routing to the focused/active window or opening a Home window with Settings when zero windows are open (`requestOpenSettingsOnNextWindow` / `consumePendingOpenSettings`). `Sources/Pre/SmartEntrySidebar.swift`, `MainArea.swift`, `WorkspaceWindow.swift`, `SettingsManager.swift`: mapped `.settings` to `"gearshape"` (has `.fill` variant), rendered `SettingsView(window:store:)` in `MainArea`, added `WorkspaceWindowModel.showSettings(focusKey:scope:)`, `settingsViewState` (`SettingsViewState`), `dismissSettingsPopupIfOpen()`, `.pre/main-area.json` restore support for docked/pinned Settings, and `SettingsManager.setWorkspace`/`resetWorkspace`/`revealWorkspaceSettingsInFinder` (dismissing the Settings popup before `Open JSON` opens the file). `Sources/Pre/PopupLayer.swift`: extracted shared `CardHeaderCapsule` / `CardHeaderCapsuleStyle` / `CardHeaderCapsuleDivider` from `FileModePicker` and added `SettingsHeaderControls` (standalone `FlatToolbarButtonStyle` `curlybraces` Open JSON and `folder` Reveal in Finder buttons to the left of the `Global | Workspace` scope toggle inside `CardHeaderCapsule`) directly in `EntryCardContent`'s card title bar next to Expand/Close. `Sources/Pre/SettingsView.swift`: removed the redundant top sub-bar and refactored into an adaptive two-column searchable native SwiftUI form (`≥ 500 pt`: 178 pt left search + category sidebar + active file footer, right grouped `Form` with `ScrollViewReader`; `< 500 pt`: compact top search + segmented category picker), direct `.pre/settings.json` editing (`Overridden` pill + `Reset`), `"Global only"` disabled controls with `"Edit in Global"` link in Workspace scope, and `settingRowHighlight(key:highlightedKey:)` hook for Step 16 AFM3 visual confirmation.
+
+**Verification** — `scripts/test.sh --no-parallel`: 251 tests in 25 suites passed (8.166 s), including `settingsSmartEntryLifecycle`. `scripts/build-app.sh` built and signed `build/Pre.app` (exit 0). Verified live in `build/Pre.app` with isolated `-PreSettingsPath /tmp/pre-step9-popup/global.json`: (1) `⌘,` inside `ws-a` kept window count at 1, added the dynamic `Settings` sidebar entry, and opened Settings as a popup (`Expand Popup to View` enabled; `build/screenshots/settings-popup.png`); (2) switching to `Workspace` scope disabled `On-Device Model` (global-only), kept `Keep .pre/ out of Git` enabled, and decrementing `Tab Width` (`4 -> 2`) in `Editor` wrote `ws-a/.pre/settings.json` (`{ "editor.tabSize" : 2 }`) while leaving `global.json` at `4` and showing `Overridden` + `Reset` (`build/screenshots/settings-popup-v2.png`); (3) typing `"tab"` into `PreSettingsSearchField` filtered down to `Tab Width` (`foundTab=1`, `foundWrap=0`); (4) `⌘Return` expanded the popup into a docked view, and `Open JSON` opened `settings.json`; (5) closing all windows (`zeroWins=0`) and triggering `Pre › Settings…` opened a new Home window (`Pre`) with the Settings popup presented (`Expand Popup to View` enabled). Quit Pre and verified exit (`pgrep -x Pre` empty); removed `/tmp/pre-step9-popup`.
+
+**Needs human check** — Visual review of the in-window Settings popup and docked split view in light and dark mode, narrow-split collapse (`< 500 pt`), scrolling feel across categories, and physical trackpad swipe-to-minimize / expand gestures on the Settings popup.
+
+**Note** — Removed the redundant outer `ScrollView` around macOS `Form { ... }.formStyle(.grouped)` so the grouped form fills the card edge-to-edge without nested scroll views.
+
+**Next** — Step 10 (Command system and deterministic unified input); see Current state.
