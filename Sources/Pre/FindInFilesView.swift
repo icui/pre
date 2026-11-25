@@ -583,18 +583,18 @@ struct FindInFilesView: View {
         VStack(spacing: 0) {
             searchBar
             if state.showFilters {
-                Divider()
+                PaneDivider()
                 filterBar
             }
             if let proposal = state.modelProposal {
-                Divider()
+                PaneDivider()
                 proposalBanner(proposal)
             }
             if let errorMessage = state.errorMessage {
-                Divider()
+                PaneDivider()
                 errorBanner(errorMessage)
             }
-            Divider()
+            PaneDivider()
             resultsArea
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

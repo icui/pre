@@ -117,7 +117,7 @@ enum SyntaxColors {
                            blue: CGFloat(rgb & 255) / 255, alpha: 1)
         case .system(let name):
             return ["red": .systemRed, "blue": .systemBlue, "green": .systemGreen, "teal": .systemTeal,
-                    "orange": .systemOrange, "purple": .systemPurple, "secondaryLabel": .secondaryLabelColor][name] ?? .textColor
+                    "orange": .systemOrange, "purple": .systemPurple, "secondaryLabel": .paneSecondaryLabel][name] ?? .textColor
         case nil:
             return fallback
         }

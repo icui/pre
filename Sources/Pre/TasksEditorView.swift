@@ -323,7 +323,7 @@ struct TasksEditorView: View {
             VStack(spacing: 0) {
                 if activeLayer.isMalformed {
                     malformedBanner
-                    Divider()
+                    PaneDivider()
                 }
 
                 if state.drafts.isEmpty {
@@ -332,13 +332,13 @@ struct TasksEditorView: View {
                     HStack(spacing: 0) {
                         taskListColumn
                             .frame(width: 210)
-                        Divider()
+                        PaneDivider()
                         taskDetailColumn
                     }
                 } else {
                     VStack(spacing: 0) {
                         compactTaskPickerBar
-                        Divider()
+                        PaneDivider()
                         taskDetailColumn
                     }
                 }
@@ -439,7 +439,7 @@ struct TasksEditorView: View {
                 .padding(8)
             }
 
-            Divider()
+            PaneDivider()
 
             HStack(spacing: 6) {
                 Button {
@@ -618,7 +618,7 @@ struct TasksEditorView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            Divider()
+            PaneDivider()
 
             footerActionBar
         }

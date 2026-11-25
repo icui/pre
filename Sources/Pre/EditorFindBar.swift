@@ -83,11 +83,11 @@ struct EditorFindBar: View {
         VStack(spacing: 0) {
             findRow
             if state.showReplace {
-                Divider()
+                PaneDivider()
                 replaceRow
             }
             if let errorMessage = state.errorMessage {
-                Divider()
+                PaneDivider()
                 errorBanner(errorMessage)
             }
         }

@@ -153,14 +153,14 @@ struct TaskRunView: View {
             .padding(.vertical, 6)
             .background(.bar)
 
-            Divider()
+            PaneDivider()
 
             TerminalHostView(controller: controller)
                 .id(ObjectIdentifier(controller))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if !runProblems.isEmpty {
-                Divider()
+                PaneDivider()
                 HStack(spacing: 8) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -325,7 +325,7 @@ struct ProblemsView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
 
-            Divider()
+            PaneDivider()
 
             if filteredCount == 0 {
                 ContentUnavailableView {

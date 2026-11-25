@@ -1138,7 +1138,7 @@ extension SyntaxKind {
     /// Used when the active theme has no matching color.
     var defaultColor: NSColor {
         switch root {
-        case .comment: .secondaryLabelColor
+        case .comment: .paneSecondaryLabel
         case .string: .systemRed
         case .keyword: .systemPurple
         case .number: .systemBlue

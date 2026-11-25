@@ -16,7 +16,7 @@ struct HistoryButtons: NSViewRepresentable {
         for (index, name) in ["Back", "Forward"].enumerated() {
             let image = NSImage(systemSymbolName: index == 0 ? "chevron.left" : "chevron.right",
                                 accessibilityDescription: name)
-            control.setImage(image?.withSymbolConfiguration(.init(paletteColors: [.secondaryLabelColor])),
+            control.setImage(image?.withSymbolConfiguration(.init(paletteColors: [.paneSecondaryLabel])),
                              forSegment: index)
             control.setWidth(25, forSegment: index)
             control.setToolTip(name + " (press and hold for history)", forSegment: index)

@@ -59,7 +59,7 @@ struct MainArea: View {
                     Button("New Terminal Here") { model.newTerminal(in: history.directory) }
                         .disabled(!FileManager.default.fileExists(atPath: history.directory.path))
                 }
-                Divider()
+                PaneDivider()
                 ScrollView([.horizontal, .vertical]) {
                     Text(verbatim: history.output).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                 }
@@ -165,11 +165,11 @@ struct FileEditor: View {
         VStack(spacing: 0) {
             if buffer.diskState != .inSync {
                 DiskBanner(buffer: buffer, model: model)
-                Divider()
+                PaneDivider()
             }
             if findState.isPresented {
                 EditorFindBar(buffer: buffer, state: findState)
-                Divider()
+                PaneDivider()
             }
             TextEditorView(buffer: buffer)
         }

@@ -123,7 +123,7 @@ final class LineNumberGutter: NSView {
         func draw(_ number: Int, fragmentTop: CGFloat, baseline: CGFloat) {
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: font,
-                .foregroundColor: number == current ? NSColor.labelColor : NSColor.tertiaryLabelColor,
+                .foregroundColor: number == current ? NSColor.paneLabel : NSColor.paneTertiaryLabel,
             ]
             let label = String(number) as NSString
             let size = label.size(withAttributes: attributes)

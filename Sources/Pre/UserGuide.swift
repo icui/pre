@@ -85,7 +85,7 @@ struct UserGuide: View {
                         }
                     }
                     .frame(width: 190)
-                    Divider()
+                    PaneDivider()
                     article
                 }
             } else {
@@ -100,7 +100,7 @@ struct UserGuide: View {
                         .padding(.horizontal, 10)
                         .padding(.bottom, 6)
                     }
-                    Divider()
+                    PaneDivider()
                     article
                 }
             }

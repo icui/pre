@@ -260,13 +260,13 @@ private struct SettingsContent: View {
                 HStack(spacing: 0) {
                     sidebarColumn
                         .frame(width: 178)
-                    Divider()
+                    PaneDivider()
                     detailPane
                 }
             } else {
                 VStack(spacing: 0) {
                     compactNavigationBar
-                    Divider()
+                    PaneDivider()
                     detailPane
                 }
             }
@@ -343,7 +343,7 @@ private struct SettingsContent: View {
 
             Spacer(minLength: 8)
 
-            Divider()
+            PaneDivider()
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(activeScope == .workspace ? "Workspace file" : "Global file")

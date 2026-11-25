@@ -371,7 +371,7 @@ struct WorktreesView: View {
         if let repo = model.git {
             VStack(spacing: 0) {
                 header(repo: repo)
-                Divider()
+                PaneDivider()
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         if let mainCheckout = repo.mainCheckout {

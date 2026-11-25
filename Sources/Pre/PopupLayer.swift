@@ -38,7 +38,7 @@ struct CardHeaderCapsule<Content: View>: View {
                 .fill(Color(nsColor: CardHeaderCapsuleStyle.fill))
                 .shadow(color: .black.opacity(0.06), radius: 1.5, y: 0.5)
         }
-        .overlay { Capsule().strokeBorder(.separator.opacity(0.6), lineWidth: 0.5) }
+        .overlay { Capsule().strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityLabel)
     }
@@ -46,7 +46,7 @@ struct CardHeaderCapsule<Content: View>: View {
 
 private struct CardHeaderCapsuleDivider: View {
     var body: some View {
-        Rectangle().fill(.separator).frame(width: 1, height: 16).padding(.horizontal, 2)
+        Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1, height: 16).padding(.horizontal, 2)
     }
 }
 
@@ -388,7 +388,7 @@ struct EntryCardContent: View {
             }
             .padding(.horizontal, PopupMetrics.titleInset)
             .frame(height: PopupMetrics.headerHeight)
-            Divider()
+            PaneDivider()
             MainArea(entry: entry, model: window, openWindowAction: openWindowAction,
                      deferNativeEditor: deferNativeEditor, fileModeOverride: peekMode)
                 .id(window.mainAreaContentID(for: entry, fileModeOverride: peekMode))
@@ -403,7 +403,7 @@ struct EntryCardContent: View {
         } icon: {
             Image(systemName: entry?.kind.symbolName ?? "rectangle")
                 .symbolRenderingMode(.monochrome)
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .foregroundStyle(Color(nsColor: .paneSecondaryLabel))
         }
             .lineLimit(1)
             .font(.headline)
@@ -458,6 +458,7 @@ struct EntryCard: View {
                     beginDrag: beginDrag,
                     endDrag: endDrag
                 )
+                .paneTextHierarchy()
                 .frame(width: fullSize.width, height: fullSize.height)
                 .scaleEffect(scale, anchor: .topLeading)
                 .frame(width: size.width, height: size.height, alignment: rawScale > 1 ? .center : .topLeading)
@@ -530,6 +531,7 @@ struct CoreAnimationCardOpener: View {
                 minimize: presentation.isPane ? { controller.minimizeView(entry) } : nil,
                 expand: presentation.isPane ? nil : { controller.expandPopup() }
             )
+            .paneTextHierarchy()
             .environmentObject(model)
             .environment(\.isOccludedByPopup, true),
             onOpenFinished: { id in

@@ -17,6 +17,22 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 
 ## Log
 
+## Stronger dark card text (branch `dark-text-contrast`) · 2026-11-25
+
+- **Request** — Dark Mode text on cards lacks contrast; try a stronger set of text colors (surfaces unchanged).
+- **Changes** — `Sources/Pre/PaneSurfaces.swift`: `NSColor.paneLabel` / `paneSecondaryLabel` / `paneTertiaryLabel` (dark: white at 92/68/40% vs system 85/55/25%; light: system colors) and `View.paneTextHierarchy()`, which sets the three-level foreground style so `.primary/.secondary/.tertiary` inside cards resolve to them. Applied to both `EntryCardContent` hosts in `PopupLayer.swift`. AppKit spots switched directly: card title icon, `HistoryButtons`, `LineNumberGutter`, default comment color (`FileBuffer.swift`) and the theme name `secondaryLabel` (`SyntaxPreferences.swift`). Measured contrast on the ≈RGB 50 card: secondary 5.1 → ~7:1, tertiary 2.2 → ~3.3:1.
+- **Verified** — `swift build`, `scripts/build-app.sh`, opened `-PreSidebarFixture minimal`, ⌘, and checked one Settings capture: descriptions and category labels read brighter. Quit Pre (`pgrep -x Pre` empty).
+- **Needs human check** — Code editor (comments, line numbers), Find, Tasks, Problems, Help; whether 92% primary is too bright. Sidebar, unified-input popover (`CommandResultsPopover`) and Color.secondary call sites are not on cards and are unchanged.
+- **Follow-up (dividers)** — The human found the separators inside cards too bright. Under a three-level `foregroundStyle`, `Divider`, `.separator` and `.quaternary` resolve to the tertiary level (header divider measured 152 vs 91 on `main`). Added `PaneDivider` (`Divider().hidden().overlay(Color(nsColor: .separatorColor))`; `Divider().foregroundStyle(Color.primary)` did not work in the app) and used it for non-menu card dividers; `.separator` strokes in `PaneSurfaces`/`PopupLayer` use `separatorColor`. Measured header divider 95 after. Menu/context-menu dividers keep `Divider()`.
+- **Finding** — Measured text on the Settings card: titles 230 → 243 (brighter) but secondary descriptions 181 → 165 and category labels 179 → 163 (dimmer). SwiftUI resolves `.secondary` as the primary style at its own opacity, not the given secondary color, so the root hierarchy cannot raise secondary text. Raising it needs explicit `paneSecondaryLabel` at the call sites.
+- **Note** — Uncommitted on branch `dark-text-contrast`.
+
+## Dark Mode surface swap tried and rejected · 2026-11-25
+
+- **Request** — Try swapping dark card and main-area colors for more contrast; then revert to the old look.
+- **Changes** — None kept. The swap (cards at under-page RGB 40, main area lifted to ≈ RGB 50, inputs at text background RGB 30) was built on a throwaway branch, reviewed, and discarded.
+- **Note** — The human prefers lifted cards on the darker under-page surface. Do not retry the inversion; raise contrast another way.
+
 ## Monochrome Help topic icons · 2026-11-25
 
 - **Request** — Match the colors of the Help topic icons to the monochrome Settings category icons.

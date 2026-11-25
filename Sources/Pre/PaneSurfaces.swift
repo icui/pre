@@ -2,6 +2,20 @@ import AppKit
 import SwiftUI
 
 extension NSColor {
+    /// Card text, one notch stronger than the system label colors in Dark Mode (white at 92 /
+    /// 68 / 40% instead of 85 / 55 / 25%), because the lifted card lowers their contrast.
+    /// Light Mode keeps the system colors.
+    static let paneLabel = paneText(dark: 0.92, light: .labelColor)
+    static let paneSecondaryLabel = paneText(dark: 0.68, light: .secondaryLabelColor)
+    static let paneTertiaryLabel = paneText(dark: 0.40, light: .tertiaryLabelColor)
+
+    private static func paneText(dark alpha: CGFloat, light: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(white: 1, alpha: alpha) : light
+        }
+    }
+
     /// Soft recessed surface for editable form and filter fields on `entryCardBackground`.
     /// Lighter than raw `.textBackgroundColor` in Dark Mode so inputs read comfortably without
     /// looking harsh, while staying clearly recessed beneath cards and wells.
@@ -20,6 +34,13 @@ extension NSColor {
 /// 2. **Contained card / read-only well** (`.paneCardSurface`): `.fill.quaternary` lift + hairline `.separator` border.
 /// 3. **Editable text input** (`.paneInputSurface`): soft recessed `NSColor.paneInputBackground` + hairline `.separator` border (`.tint` when focused).
 extension View {
+    /// Resolves `.primary`, `.secondary` and `.tertiary` inside an entry card to the stronger
+    /// `paneLabel` colors.
+    func paneTextHierarchy() -> some View {
+        foregroundStyle(Color(nsColor: .paneLabel), Color(nsColor: .paneSecondaryLabel),
+                        Color(nsColor: .paneTertiaryLabel))
+    }
+
     /// Contained card, inline form container, or read-only code/command well on `entryCardBackground`.
     func paneCardSurface(cornerRadius: CGFloat = 10) -> some View {
         background(
@@ -28,7 +49,7 @@ extension View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(.separator.opacity(0.7), lineWidth: 0.5)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.7), lineWidth: 0.5)
         )
     }
 
@@ -41,10 +62,20 @@ extension View {
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(
-                    isFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator.opacity(0.8)),
+                    isFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(nsColor: .separatorColor).opacity(0.8)),
                     lineWidth: isFocused ? 1.5 : 0.5
                 )
         )
+    }
+}
+
+/// `Divider` for card content. Under `paneTextHierarchy()` a plain `Divider` (and any
+/// `.separator` style) draws with the tertiary text color, far brighter than a separator.
+/// The hidden `Divider` keeps its stack-dependent orientation and thickness; the overlay
+/// paints it in the system separator color. Not for menus, which need a real `Divider`.
+struct PaneDivider: View {
+    var body: some View {
+        Divider().hidden().overlay(Color(nsColor: .separatorColor))
     }
 }
 

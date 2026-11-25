@@ -54,7 +54,7 @@ struct FileExplorer: View {
                     Spacer()
                 }
                 .padding(.horizontal, 8).padding(.vertical, 4)
-                Divider()
+                PaneDivider()
             }
             Group {
                 switch model.mode {
@@ -67,7 +67,7 @@ struct FileExplorer: View {
                             HStack(spacing: 0) {
                                 ForEach(folders, id: \.self) { folder in
                                     folderList(folder).frame(width: 210).id(folder)
-                                    Divider()
+                                    PaneDivider()
                                 }
                             }
                         }
