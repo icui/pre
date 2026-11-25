@@ -59,6 +59,18 @@ final class SettingsViewState: ObservableObject {
 
     private var clearHighlightTask: Task<Void, Never>?
 
+    /// Back to a fresh Settings view (closing its view).
+    func reset() {
+        clearHighlightTask?.cancel()
+        clearHighlightTask = nil
+        selectedCategory = .general
+        scope = .global
+        searchQuery = ""
+        highlightedKey = nil
+        pendingProposal = nil
+        workspaceWriteError = nil
+    }
+
     func focus(key: String, in registry: SettingsRegistry) {
         if let descriptor = registry.descriptor(forKey: key) {
             selectedCategory = SettingsCategory.category(for: descriptor.section)

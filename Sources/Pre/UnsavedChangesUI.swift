@@ -59,37 +59,107 @@ extension WorkspaceWindowModel {
         return true
     }
 
-    /// Closes a view, asking first when it is the only view of an unsaved file.
+    /// Closes a view (× or ⌘W) and ends or resets what it shows (`ViewCloseAction`): a terminal
+    /// or chat ends, a task stops and clears, a persistent view starts fresh next time, and
+    /// unsaved work asks first. − (Minimize to Sidebar) is the way to keep things as they are.
     func requestCloseView(_ view: MainAreaLayout.ViewID? = nil) {
         guard let view = view ?? area.layout.focusedView else { return }
-        // Closing a terminal or an active chat ends it, as a left swipe does (− minimizes instead):
-        // a terminal becomes a past terminal, a chat a past chat. Running work asks first.
-        if let id = area.layout.entry(in: view) {
-            if terminals.session(id) != nil {
-                confirmTerminate([id], scope: .view) { [weak self] in
-                    withAnimation(Motion.layout) { self?.closeTerminal(id) }
-                }
+        guard let id = area.layout.entry(in: view), let entry = entry(id: id) else { return closeView(view) }
+        let close = { [weak self] in withAnimation(Motion.layout) { self?.closeView(view) } }
+        switch ViewCloseAction.for(entry, viewCloseContext(entry)) {
+        case .closeView:
+            closeView(view)
+        case .saveOrDiscard:
+            if entry.kind == .tasksEditor {
+                askAboutTaskDrafts { [weak self] in self?.resetViewState(entry); close() }
                 return
             }
-            if let chat = chats.session(id), !chat.isFinished {
-                confirmStopChat(id) { [weak self] in
-                    self?.finishChat(id)
-                    withAnimation(Motion.layout) { self?.closeView(view) }
+            guard let buffer = unsavedBuffers.first(where: { SmartEntry.file($0.url, relativeTo: nil).id == id })
+            else { return closeView(view) }
+            ask(about: [buffer], scope: .view) { [weak self] decision in
+                guard let self else { return }
+                switch decision {
+                case .save: if self.save([buffer]) { self.closeView(view) }
+                case .discard: buffer.revert(); self.closeView(view)
+                case .cancel: break
                 }
-                return
+            }
+        case .reset:
+            resetViewState(entry)
+            closeView(view)
+        case .endTerminal:
+            confirmTerminate([id], scope: .view) { [weak self] in
+                withAnimation(Motion.layout) { self?.closeTerminal(id) }
+            }
+        case .finishChat:
+            confirmStopChat(id) { [weak self] in self?.finishChat(id); close() }
+        case .resetTask:
+            confirmTerminate([id], scope: .view) { [weak self] in self?.resetConfiguredTask(id); close() }
+        case .endTaskRun:
+            confirmTerminate([id], scope: .view) { [weak self] in
+                withAnimation(Motion.layout) { self?.closeTaskRun(id) }
             }
         }
-        guard let id = UnsavedChanges.needsDecision(closing: view, in: area.layout, unsaved: unsavedEntries),
-              let buffer = unsavedBuffers.first(where: { SmartEntry.file($0.url, relativeTo: nil).id == id })
-        else { return closeView(view) }
-        ask(about: [buffer], scope: .view) { [weak self] decision in
+    }
+
+    func viewCloseContext(_ entry: SmartEntry) -> ViewCloseAction.Context {
+        let id = entry.id
+        if let session = terminals.session(id) {
+            return .init(isBusy: session.state == .busy, isLive: true)
+        }
+        if let chat = chats.session(id) {
+            return .init(isBusy: chat.isRunning, isLive: !chat.isFinished)
+        }
+        if entry.kind == .build, let run = taskRuns.run(id) {
+            return .init(isBusy: run.isRunning, isLive: true)
+        }
+        if entry.kind == .tasksEditor { return .init(isUnsaved: tasksEditorState.hasUnsavedChanges) }
+        return .init(isUnsaved: unsavedEntries.contains(id))
+    }
+
+    /// Puts a persistent view's state back to how a fresh window shows it.
+    func resetViewState(_ entry: SmartEntry) {
+        switch entry.kind {
+        case .mainFolder, .referenceFolder:
+            if let url = entry.url { resetExplorer(for: url) }
+        case .changes:
+            commitMessage = ""
+            commitOptions = CommitOptions()
+            gitActionError = nil
+        case .worktrees:
+            if !worktreeCreationState.isCreating {
+                worktreeCreationState.isPresented = false
+                worktreeCreationState.validationError = nil
+            }
+        case .find: findViewState.reset()
+        case .settings: settingsViewState.reset()
+        case .help:
+            guideLibrary.filter = ""
+            guideLibrary.selection = nil
+        case .tasksEditor: tasksEditorState.reset()
+        default: break
+        }
+    }
+
+    /// The task editor has unsaved drafts: Save, Discard or Cancel; `proceed` runs after Save or Discard.
+    private func askAboutTaskDrafts(proceed: @escaping () -> Void) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Save changes to your tasks?"
+        alert.informativeText = "Closing the task editor discards edits you haven't saved."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Discard").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard let self else { return }
-            switch decision {
-            case .save: if self.save([buffer]) { self.closeView(view) }
-            case .discard: buffer.revert(); self.closeView(view)
-            case .cancel: break
+            switch response {
+            case .alertFirstButtonReturn:
+                if self.saveTasksEditor(scope: self.tasksEditorState.scope) { proceed() }
+            case .alertSecondButtonReturn: proceed()
+            default: break
             }
         }
+        if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
     }
 
     /// Before the window closes: true to close now; otherwise `proceed` runs once the person

@@ -212,6 +212,33 @@ final class WorkspaceFindState: ObservableObject {
         isModelReordered = false
     }
 
+    /// Back to a fresh Find view: no query, default options, no results (closing its view).
+    func reset() {
+        searchTask?.cancel(); searchTask = nil
+        prewarmTask?.cancel(); prewarmTask = nil
+        clearModelState()
+        searchGeneration += 1
+        queryText = ""
+        isCaseSensitive = false
+        isWholeWord = false
+        isRegex = false
+        includeGlobsText = ""
+        excludeGlobsText = ""
+        respectGitignore = true
+        showFilters = false
+        results = []
+        isSearching = false
+        filesScanned = 0
+        summary = nil
+        errorMessage = nil
+        collapsedFiles = []
+        selectedMatchID = nil
+        lastExecutedQuery = nil
+        originalPathOrderResults = []
+        activeNaturalQuestion = nil
+        hasActedOnCurrentResults = false
+    }
+
     func clearModelState() {
         proposalTask?.cancel()
         proposalTask = nil

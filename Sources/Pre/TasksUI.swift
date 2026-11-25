@@ -424,6 +424,16 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// Stops a configured task and clears its output and problems; its entry stays, ready to run.
+    func resetConfiguredTask(_ id: SmartEntry.ID) {
+        taskControllers.removeValue(forKey: id)?.close()
+        taskLaunches.removeValue(forKey: id)
+        taskScanners.removeValue(forKey: id)
+        taskOutputLogs.removeValue(forKey: id)
+        problems.removeRun(id)
+        taskRuns.remove(id)
+    }
+
     /// Closes an ad-hoc build smart entry, terminating its process group if still running and removing its problems.
     func closeTaskRun(_ id: SmartEntry.ID) {
         taskControllers.removeValue(forKey: id)?.close()

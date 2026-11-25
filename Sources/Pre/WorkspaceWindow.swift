@@ -1419,6 +1419,11 @@ final class WorkspaceWindowModel: ObservableObject {
         return explorer
     }
 
+    /// A fresh explorer for `folder` next time it shows: collapsed, default layout, nothing selected.
+    func resetExplorer(for folder: URL) {
+        explorers.removeValue(forKey: FileNode.canonical(folder))
+    }
+
     private func saveReferences() {
         guard let main = folders.main else { return }
         do {

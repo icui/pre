@@ -112,6 +112,18 @@ final class TasksEditorState: ObservableObject {
         return drafts.first { $0.id == selectedID }
     }
 
+    /// Back to a fresh task editor (closing its view): drafts dropped, workspace scope; the
+    /// next appearance loads tasks from disk.
+    func reset() {
+        scope = .workspace
+        drafts = []
+        selectedID = nil
+        statusError = nil
+        statusNotice = nil
+        loadedSource = nil
+        loadedTasks = []
+    }
+
     func sync(from layer: TasksLayer, selectingLabel: String? = nil, force: Bool = false) {
         let switchingScope = loadedSource != layer.source
         if !force && !switchingScope && hasUnsavedChanges {

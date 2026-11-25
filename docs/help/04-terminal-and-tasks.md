@@ -4,6 +4,8 @@ Press ⌘J to show or hide the terminal. Use **New Terminal** for another shell.
 
 Closing a terminal's view with ⌘W or its × button ends the shell, and the terminal moves to past terminals. If a command is still running, Pre asks before terminating it. To put the view away and keep the shell, click − (Minimize to Sidebar) instead.
 
+Closing a task's view stops the task if it's running (Pre asks first) and clears its output and problems. The task stays in the sidebar, ready to run again.
+
 ## Define a task
 
 Choose **Tasks → Configure Tasks** to create a task, or **Tasks → Edit Workspace Tasks** to edit `.pre/tasks.json`. For example, this file defines a task for a Swift package.
