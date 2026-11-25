@@ -56,8 +56,16 @@ public struct DynamicSidebarOrder: Sendable {
         if let time = activity.removeValue(forKey: old) { activity[new] = time } else { record(new) }
     }
 
+    /// Past terminals (`.history`) must arrive newest-closed first. They are chosen and ordered
+    /// by closing time; their activity only places the group (or the rows in `.entries` mode).
     public func sorted(_ entries: [SmartEntry], mode: DynamicSidebarMode, custom: [String],
                        heldOrder: [String]? = nil, limits: [DynamicSidebarGroup: Int] = [:]) -> [SmartEntry] {
+        var limits = limits
+        var entries = entries
+        if let count = limits.removeValue(forKey: .history), count >= 0 {
+            let kept = Set(entries.filter { DynamicSidebarGroup($0) == .history }.prefix(count).map(\.id))
+            entries.removeAll { DynamicSidebarGroup($0) == .history && !kept.contains($0.id) }
+        }
         // Choose the most recently used members even when group positions are fixed.
         // A held sidebar keeps its current members first until interaction ends.
         func limited(_ candidates: [SmartEntry]) -> [SmartEntry] {
@@ -79,12 +87,28 @@ public struct DynamicSidebarOrder: Sendable {
             let group = DynamicSidebarGroup(entry)
             return mode == .groups && group == .problems ? .builds : group
         }
+        // A past terminal ranks at least as recent as any terminal closed before it,
+        // ties going to the newer one, so rows keep closing order.
+        var historyTime: [String: Int] = [:], historyRank: [String: Int] = [:]
+        let history = entries.filter { DynamicSidebarGroup($0) == .history }
+        var newest = -1
+        for (rank, entry) in history.enumerated().reversed() {
+            newest = max(newest, activity[entry.id] ?? -1)
+            historyTime[entry.id] = newest
+            historyRank[entry.id] = rank
+        }
         func time(_ entry: SmartEntry) -> Int {
-            activity[entry.id] ?? (group(entry) == .history ? -1 : 0)
+            historyTime[entry.id] ?? activity[entry.id] ?? 0
+        }
+        func newer(_ lhs: SmartEntry, _ rhs: SmartEntry) -> Bool {
+            let a = time(lhs), b = time(rhs)
+            if a != b { return a > b }
+            if let l = historyRank[lhs.id], let r = historyRank[rhs.id] { return l < r }
+            return false
         }
         let visible: [SmartEntry]
         if limits.values.contains(where: { $0 >= 0 }) {
-            let candidates = limited(entries.sorted { time($0) > time($1) })
+            let candidates = limited(entries.sorted(by: newer))
             let ids = Set(candidates.map(\.id))
             visible = entries.filter { ids.contains($0.id) }
         } else {
@@ -98,10 +122,12 @@ public struct DynamicSidebarOrder: Sendable {
         return visible.sorted { lhs, rhs in
             let a = group(lhs), b = group(rhs)
             switch mode {
-            case .entries: return time(lhs) > time(rhs)
-            case .custom: return groups.firstIndex(of: a)! < groups.firstIndex(of: b)!
+            case .entries: return newer(lhs, rhs)
+            case .custom:
+                if a == b { return (historyRank[lhs.id] ?? 0) < (historyRank[rhs.id] ?? 0) }
+                return groups.firstIndex(of: a)! < groups.firstIndex(of: b)!
             case .groups:
-                if a == b { return time(lhs) > time(rhs) }
+                if a == b { return newer(lhs, rhs) }
                 if latest[a] != latest[b] { return latest[a]! > latest[b]! }
                 return DynamicSidebarGroup.allCases.firstIndex(of: a)! < DynamicSidebarGroup.allCases.firstIndex(of: b)!
             }

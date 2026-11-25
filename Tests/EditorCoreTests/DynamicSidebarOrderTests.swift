@@ -41,7 +41,8 @@ func sidebarLimitsApplyToDynamicRows(mode: DynamicSidebarMode) {
                                      limits: [.files: fileCount, .history: terminalCount])
         return Set(ranked.map(\.id))
     }
-    #expect(visible(1, 1) == [files[2].id, archives[1].id, problems.id])
+    // Past terminals arrive newest-closed first and are chosen by closing time, not access.
+    #expect(visible(1, 1) == [files[2].id, archives[0].id, problems.id])
     #expect(visible(0, 0) == [problems.id])
     #expect(visible(-1, -1) == Set(list.recent.map(\.id)))
     #expect(visible(1, 0, held: [files[1].id]) == [files[1].id, problems.id])
@@ -49,18 +50,18 @@ func sidebarLimitsApplyToDynamicRows(mode: DynamicSidebarMode) {
     #expect(list.visiblePersistent == [pinned])
 }
 
-@Test func archivedTerminalTakesTerminalActivity() {
-    let old = SmartEntry(id: "terminal-history:old", kind: .terminal, title: "Old")
-    let new = SmartEntry(id: "terminal-history:new", kind: .terminal, title: "New")
+@Test(arguments: DynamicSidebarMode.allCases)
+func pastTerminalsFollowClosingOrder(mode: DynamicSidebarMode) {
+    // Newest closed first, as `.pre/terminal-history.json` stores them.
+    let history = (1...3).map { SmartEntry(id: "terminal-history:\($0)", kind: .terminal, title: "Shell \($0)") }
+    let file = SmartEntry(id: "f", kind: .file, title: "F")
     var activity = DynamicSidebarOrder()
-    activity.record("terminal:1")
-    activity.record(old.id)
-    activity.record("terminal:1")
-    activity.transfer(from: "terminal:1", to: new.id)
-    for mode in DynamicSidebarMode.allCases {
-        #expect(activity.sorted([old, new], mode: mode, custom: [], limits: [.history: 1]) == [new])
-    }
-    activity.transfer(from: "terminal:2", to: "terminal-history:newer")
-    let newer = SmartEntry(id: "terminal-history:newer", kind: .terminal, title: "Newer")
-    #expect(activity.sorted([newer, new, old], mode: .groups, custom: [], limits: [.history: 1]) == [newer])
+    activity.record(history[2].id)
+    activity.record(file.id)
+    activity.record(history[1].id)
+    let all = activity.sorted([file] + history, mode: mode, custom: [])
+    #expect(all.filter { $0.id.hasPrefix("terminal-history:") } == history)
+    #expect(activity.sorted([file] + history, mode: mode, custom: [], limits: [.history: 1]).contains(history[0]))
+    #expect(!activity.sorted([file] + history, mode: mode, custom: [], limits: [.history: 1]).contains(history[1]))
+    if mode != .custom { #expect(all.first == history[0]) }  // Viewing an old one still raises the group.
 }
