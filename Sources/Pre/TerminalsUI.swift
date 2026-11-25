@@ -144,9 +144,13 @@ extension WorkspaceWindowModel {
            settings.int(for: .terminalHistoryLimit) > 0 {
             let exitCode: Int32? = if case .exited(let code) = session.state { code } else { nil }
             controller.refreshDirectory()
-            updateTerminalHistory(adding: TerminalHistory(title: session.title, command: session.command,
+            let record = TerminalHistory(title: session.title, command: session.command,
                 shell: controller.shell, directory: controller.directory ?? session.workingDirectory,
-                started: controller.started, exitCode: exitCode, buffer: controller.view.getTerminal().getBufferAsData()))
+                started: controller.started, exitCode: exitCode, buffer: controller.view.getTerminal().getBufferAsData())
+            // The archive takes the terminal's rank and held row, so it shows as the latest past terminal.
+            sidebarActivity.transfer(from: id, to: record.id)
+            heldSidebarOrder = heldSidebarOrder?.map { $0 == id ? record.id : $0 }
+            updateTerminalHistory(adding: record)
         }
         terminalControllers.removeValue(forKey: id)?.close()
         commandAdditions.removeValue(forKey: id)

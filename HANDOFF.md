@@ -26,6 +26,13 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 
 ## Log
 
+## Past terminal shows the latest archive · 2026-11-24
+
+- **Request** — The past-terminal sidebar row didn't update to the terminal just closed.
+- **Cause** — Archiving gives the closed terminal a new `terminal-history:<UUID>` ID with no sidebar activity, so with the one-row limit an older archive the user had viewed kept the slot; while the sidebar was hovered, the held order also lacked the new ID and sorted it last.
+- **Change** — `DynamicSidebarOrder.transfer(from:to:)` (`Sources/EditorCore/DynamicSidebarOrder.swift`) passes the terminal's activity to its archive (or records it as latest); `closeTerminal` (`Sources/Pre/TerminalsUI.swift`) calls it and swaps the ID in `heldSidebarOrder`. Test `archivedTerminalTakesTerminalActivity`.
+- **Verified** — `scripts/test.sh --filter DynamicSidebar` passes. In `build/Pre.app` on `/tmp/pre-scratch`: ⌃⇧\` + `exit`, clicked the archive, then ⌃⇧\` + `exit` again with the pointer over the sidebar; the single past-terminal row showed the new 10:04 PM archive.
+
 ## Consistent pane search fields · 2026-11-24
 
 - **Request:** the Problems filter field had less contrast than the Find in Files query row. Make them consistent and check the other views.

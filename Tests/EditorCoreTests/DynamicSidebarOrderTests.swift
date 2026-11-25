@@ -48,3 +48,19 @@ func sidebarLimitsApplyToDynamicRows(mode: DynamicSidebarMode) {
     list.setRecent(activity.sorted(list.recent, mode: mode, custom: [], limits: [.files: 0]))
     #expect(list.visiblePersistent == [pinned])
 }
+
+@Test func archivedTerminalTakesTerminalActivity() {
+    let old = SmartEntry(id: "terminal-history:old", kind: .terminal, title: "Old")
+    let new = SmartEntry(id: "terminal-history:new", kind: .terminal, title: "New")
+    var activity = DynamicSidebarOrder()
+    activity.record("terminal:1")
+    activity.record(old.id)
+    activity.record("terminal:1")
+    activity.transfer(from: "terminal:1", to: new.id)
+    for mode in DynamicSidebarMode.allCases {
+        #expect(activity.sorted([old, new], mode: mode, custom: [], limits: [.history: 1]) == [new])
+    }
+    activity.transfer(from: "terminal:2", to: "terminal-history:newer")
+    let newer = SmartEntry(id: "terminal-history:newer", kind: .terminal, title: "Newer")
+    #expect(activity.sorted([newer, new, old], mode: .groups, custom: [], limits: [.history: 1]) == [newer])
+}

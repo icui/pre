@@ -50,6 +50,12 @@ public struct DynamicSidebarOrder: Sendable {
         activity[id] = clock
     }
 
+    /// Gives `new` the activity of `old` (or makes it the latest when `old` has none),
+    /// so an archive of a closed terminal ranks where the terminal did.
+    public mutating func transfer(from old: String, to new: String) {
+        if let time = activity.removeValue(forKey: old) { activity[new] = time } else { record(new) }
+    }
+
     public func sorted(_ entries: [SmartEntry], mode: DynamicSidebarMode, custom: [String],
                        heldOrder: [String]? = nil, limits: [DynamicSidebarGroup: Int] = [:]) -> [SmartEntry] {
         // Choose the most recently used members even when group positions are fixed.
