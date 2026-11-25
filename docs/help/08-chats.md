@@ -1,0 +1,34 @@
+# Chats
+
+Ask a question about your code, or about how Pre works, without leaving the window. Each chat is an entry in the sidebar.
+
+## Start a chat
+
+Choose **File → New Chat** (⌘K). If a file is open, the chat opens beside it, with your selection attached, or the whole file if nothing is selected. You can also:
+
+- Right-click a file in the sidebar and choose **New Chat with File**.
+- Right-click in the editor and choose **New Chat with Selection**.
+- Type a question in the unified input box (⌘L) and choose **Ask in New Chat**.
+
+Attached context appears as pills above the message field. Click a pill's × to remove it before you send.
+
+## Send, follow up and stop
+
+Press Return to send. While a reply is streaming, anything you send is queued and goes out when the reply finishes. Press Stop (⌘.) to end a reply early. The partial reply stays, and any queued messages return to the message field.
+
+Code in a reply has a **Copy** button.
+
+## Providers
+
+Before the first message, use the menu next to the message field to choose who answers:
+
+- **On-Device Model** — Apple's on-device model. It sees only your message, the attached context and earlier messages in the chat. It can't open files or run commands.
+- **Fixture Transcript** — plays back a recorded reply, so you can try chats without a model.
+
+When you ask how Pre works (for example "How do I configure a build task?"), the matching section of this guide is passed along, and the message shows a **Guide** pill naming it.
+
+## Status in the sidebar
+
+An active chat stays pinned near the top of the sidebar. Its badge shows a spinner while it runs, an eye when it reported edits you haven't reviewed, and a warning when it failed. Click **Mark as Reviewed** in the chat to clear the eye.
+
+Choose **Finish Chat** from the row's context menu, or swipe it away, to move it to past chats below the separator. Its transcript stays readable. Closing a past chat removes it.

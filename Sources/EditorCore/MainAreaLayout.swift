@@ -303,6 +303,13 @@ public enum DefaultLocation {
         switch kind {
         case .file:
             layout.leadingView.map { .replace($0) }
+        case .chat:
+            // Next to the file being discussed, so the code stays in view.
+            if let focused = layout.focusedView, layout.entry(in: focused)?.hasPrefix("file:") == true {
+                .split(focused, .right)
+            } else {
+                layout.focusedView.map { .replace($0) } ?? layout.leadingView.map { .replace($0) }
+            }
         default:
             layout.focusedView.map { .replace($0) } ?? layout.leadingView.map { .replace($0) }
         }

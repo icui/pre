@@ -32,6 +32,17 @@ import Testing
         SmartEntry(id: name, kind: kind, title: name)
     }
 
+    @Test func chatOpensBesideAFocusedFileAndReplacesOtherViews() {
+        var layout = MainAreaLayout()
+        let editor = layout.open("file:/p/A.swift")
+        let chat = layout.openAtDefault(SmartEntry(id: "chat:1", kind: .chat, title: "c"))
+        #expect(chat != editor)
+        #expect(layout.entry(in: editor) == "file:/p/A.swift")
+        layout.open("persistent.changes", at: .replace(chat))
+        let second = layout.openAtDefault(SmartEntry(id: "chat:2", kind: .chat, title: "c"))
+        #expect(second == chat)
+    }
+
     @Test func emptyLayoutGetsOneView() {
         var layout = MainAreaLayout()
         let id = layout.openAtDefault(entry("a", .file))

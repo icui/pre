@@ -1,0 +1,255 @@
+import Foundation
+
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+
+/// One turn sent to a chat adapter: the earlier transcript, the new message with its attached
+/// context, and the bundled Help passage chosen for it (if the question is about Pre).
+public struct ChatTurnRequest: Sendable {
+    public var history: [ChatMessage]
+    public var message: ChatDraft
+    public var help: HelpPassage?
+
+    public init(history: [ChatMessage], message: ChatDraft, help: HelpPassage? = nil) {
+        self.history = history
+        self.message = message
+        self.help = help
+    }
+}
+
+/// A chat provider behind the common `AgentEvent` model. The chat view consumes the stream;
+/// cancelling the consuming task stops the turn.
+public protocol ChatAdapter: Sendable {
+    var provider: ChatProvider { get }
+    func availability() -> InterfaceModelAvailability
+    func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent>
+}
+
+// MARK: - Fixture
+
+/// Replays a recorded-style transcript with delays: text deltas, a tool call and, for requests
+/// that ask for a change, a reported (not real) edit, so the badge passes running → review.
+public struct FixtureChatAdapter: ChatAdapter {
+    public let provider = ChatProvider.fixture
+    public var delay: Duration
+
+    public init(delay: Duration = .milliseconds(60)) {
+        self.delay = delay
+    }
+
+    public func availability() -> InterfaceModelAvailability {
+        .available(variant: "Fixture", contextSize: 8192)
+    }
+
+    public func events(for request: ChatTurnRequest) -> [AgentEvent] {
+        let text = request.message.text
+        let lowered = text.lowercased()
+        let asksForChange = ["fix", "edit", "change", "add", "rename", "refactor"].contains { lowered.contains($0) }
+        var events: [AgentEvent] = [
+            .sessionStarted(sessionID: "fixture-session", model: "fixture", permissionMode: "read-only"),
+            .turnStarted(turnID: nil),
+        ]
+        let reply: String
+        if let help = request.help {
+            reply = "From the Pre User Guide (\(help.topicTitle) › \(help.heading)):\n\n\(help.text)"
+        } else {
+            let context = request.message.attachments.map(\.title)
+            let seen = context.isEmpty ? "no attached context" : "the attached " + context.joined(separator: ", ")
+            reply = "This is a fixture reply to “\(ChatSession.title(for: text))”, written with \(seen).\n\n"
+                + "```swift\nlet answer = 42\n```\n\nSend a follow-up or press Stop to try the chat controls."
+        }
+        events.append(.toolStarted(AgentToolActivity(id: "fixture-read", name: "Read",
+            summary: request.message.attachments.first?.title ?? "workspace summary", status: .running)))
+        events.append(.toolCompleted(AgentToolActivity(id: "fixture-read", name: "Read",
+            summary: request.message.attachments.first?.title ?? "workspace summary", status: .completed)))
+        events += Self.chunks(reply).map { .assistantTextDelta(messageID: "fixture-reply", text: $0) }
+        if asksForChange {
+            events.append(.fileEdited([AgentFileEdit(path: "Fixture/Example.swift", kind: .update)]))
+        }
+        events.append(.turnCompleted(summary: nil, usage: AgentUsage(inputTokens: text.count / 3, outputTokens: reply.count / 3)))
+        return events
+    }
+
+    /// Splits text into word-sized pieces, keeping whitespace, as a provider streams deltas.
+    public static func chunks(_ text: String) -> [String] {
+        var pieces: [String] = []
+        var current = ""
+        for character in text {
+            current.append(character)
+            if character == " " || character == "\n" {
+                pieces.append(current)
+                current = ""
+            }
+        }
+        if !current.isEmpty { pieces.append(current) }
+        return pieces
+    }
+
+    public func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent> {
+        let events = events(for: request)
+        let delay = delay
+        return AsyncStream { continuation in
+            let task = Task {
+                for event in events {
+                    try? await Task.sleep(for: delay)
+                    if Task.isCancelled { break }
+                    continuation.yield(event)
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+
+// MARK: - Prompt
+
+/// Builds the on-device model's prompt within its context window: the new message and its
+/// attachments first, then the Help passage, then as much earlier conversation as fits.
+public enum ChatPromptBuilder {
+    public static let instructions = """
+        You are the on-device assistant inside Pre, a native macOS code editor. Answer the user's \
+        question directly and concisely. Use Markdown, and put code in fenced code blocks with a language. \
+        You cannot see files, edit files or run commands; use only the context included in the prompt. \
+        When a Pre User Guide passage is included, base answers about Pre on it and don't invent menus or settings.
+        """
+
+    /// Tokens kept free for the reply.
+    public static let responseTokens = 1024
+
+    /// A conservative estimate (about 3 bytes per token for code and English).
+    public static func estimatedTokens(_ text: String) -> Int { (text.utf8.count + 2) / 3 }
+
+    public static func prompt(for request: ChatTurnRequest, contextTokens: Int) -> String {
+        var budget = contextTokens - responseTokens - estimatedTokens(instructions) - 64
+        var question = request.message.text
+        let questionLimit = max(256, budget / 2) * 3
+        if question.utf8.count > questionLimit { question = String(question.prefix(questionLimit)) + " …" }
+        let questionPart = "Question:\n" + question
+        budget -= estimatedTokens(questionPart)
+
+        var helpPart = ""
+        if let help = request.help {
+            let candidate = "Pre User Guide — \(help.topicTitle) › \(help.heading):\n\(help.text)\n\n"
+            if estimatedTokens(candidate) <= budget / 2 {
+                helpPart = candidate
+                budget -= estimatedTokens(candidate)
+            }
+        }
+
+        // Keep room for earlier turns so a large attachment doesn't cut the conversation off.
+        let historyReserve = request.history.isEmpty ? 0 : budget / 4
+        budget -= historyReserve
+        var attachmentParts: [String] = []
+        for attachment in request.message.attachments {
+            let header = "[\(attachment.kind.rawValue): \(attachment.title)]\n```\n"
+            let footer = "\n```\n"
+            let room = (budget - estimatedTokens(header + footer)) * 3
+            guard room > 200 else { break }
+            var text = attachment.text
+            if text.utf8.count > room { text = String(text.prefix(room)) + "\n… (truncated)" }
+            let part = header + text + footer
+            attachmentParts.append(part)
+            budget -= estimatedTokens(part)
+        }
+        let attachmentsPart = attachmentParts.isEmpty ? "" : "Attached context:\n" + attachmentParts.joined() + "\n"
+        budget += historyReserve
+
+        // Earlier turns, newest first, until the budget runs out.
+        var historyLines: [String] = []
+        for message in request.history.reversed() where message.role != .notice {
+            var text = message.text
+            if text.count > 1500 { text = String(text.prefix(1500)) + " …" }
+            let line = (message.role == .user ? "User: " : "Assistant: ") + text + "\n"
+            let cost = estimatedTokens(line)
+            guard cost <= budget else { break }
+            historyLines.insert(line, at: 0)
+            budget -= cost
+        }
+        let historyPart = historyLines.isEmpty ? "" : "Earlier conversation:\n" + historyLines.joined() + "\n"
+        return historyPart + helpPart + attachmentsPart + questionPart
+    }
+}
+
+// MARK: - On-device model
+
+/// Chat with Apple's on-device Foundation Model: a fresh single-turn session per message (the
+/// prompt carries the bounded earlier conversation), streamed snapshots turned into deltas,
+/// and cancellation through the consuming task.
+public struct OnDeviceChatAdapter: ChatAdapter {
+    public let provider = ChatProvider.onDevice
+
+    public init() {}
+
+    public func availability() -> InterfaceModelAvailability {
+        AFM3InterfaceIntelligence.shared.availability()
+    }
+
+    public func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent> {
+        let status = availability()
+        return AsyncStream { continuation in
+            guard case let .available(variant, contextSize) = status else {
+                continuation.yield(.failed(kind: .other, message: status.statusSummary))
+                continuation.finish()
+                return
+            }
+            #if canImport(FoundationModels)
+            let task = Task {
+                continuation.yield(.sessionStarted(sessionID: UUID().uuidString, model: variant, permissionMode: nil))
+                let prompt = ChatPromptBuilder.prompt(for: request, contextTokens: contextSize)
+                let session = LanguageModelSession(model: SystemLanguageModel.default,
+                                                   instructions: ChatPromptBuilder.instructions)
+                let options = GenerationOptions(maximumResponseTokens: ChatPromptBuilder.responseTokens)
+                var sent = ""
+                do {
+                    for try await snapshot in session.streamResponse(to: prompt, options: options) {
+                        if Task.isCancelled { break }
+                        let text = snapshot.content
+                        if text.hasPrefix(sent) {
+                            let delta = String(text.dropFirst(sent.count))
+                            if !delta.isEmpty { continuation.yield(.assistantTextDelta(messageID: nil, text: delta)) }
+                        } else {
+                            continuation.yield(.assistantMessage(messageID: nil, text: text))
+                        }
+                        sent = text
+                    }
+                    if Task.isCancelled {
+                        continuation.yield(.cancelled(message: nil))
+                    } else {
+                        continuation.yield(.turnCompleted(summary: nil, usage: nil))
+                    }
+                } catch is CancellationError {
+                    continuation.yield(.cancelled(message: nil))
+                } catch let error as LanguageModelSession.GenerationError {
+                    continuation.yield(.failed(kind: .other, message: Self.message(for: error)))
+                } catch {
+                    continuation.yield(.failed(kind: .other, message: error.localizedDescription))
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+            #else
+            continuation.yield(.failed(kind: .other, message: InterfaceModelUnavailableReason.unsupportedOS.displayMessage))
+            continuation.finish()
+            #endif
+        }
+    }
+
+    #if canImport(FoundationModels)
+    static func message(for error: LanguageModelSession.GenerationError) -> String {
+        switch error {
+        case .exceededContextWindowSize:
+            "The conversation is too long for the on-device model. Start a new chat or attach less context."
+        case .guardrailViolation:
+            "The on-device model declined to answer this request."
+        case .assetsUnavailable:
+            InterfaceModelUnavailableReason.modelNotReady.displayMessage
+        case .rateLimited:
+            "The on-device model is busy. Try again in a moment."
+        default:
+            "The on-device model couldn't answer: \(error.localizedDescription)"
+        }
+    }
+    #endif
+}

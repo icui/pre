@@ -31,3 +31,9 @@ A chat is a smart entry, not a panel. Map the common events to its badge (`Agent
 Keep "Is it running?" separate from "Have I reviewed its edits?": a stopped or failed run keeps its transcript, changed files and last reported action reachable together. Start with one writing run per workspace and queue a second one with a visible reason. Review a run against its pre-run snapshot, not against Git, so edits made before the prompt aren't attributed to the agent; label changes "observed during this run" when their author is uncertain.
 
 Before Send, describe the effective permissions in ordinary language (whether edits apply immediately, which actions prompt), based only on what was verified for the installed version. Keep the agreed goal and intended outcome with the chat so review can judge the run against it, and so a saved plan's priorities and blockers can be read without the transcript.
+
+## Chat implementation (Step 17)
+
+- `ChatSession` (`ChatSessions.swift`) reduces `AgentEvent`s into the transcript and `AgentRunState`. Deltas append to the streaming assistant message, notices (tools, edits, stop, failure) break it, and a running turn queues follow-ups. `ChatSession.entry` maps the badge: running, needs you, review (eye), failed (warning). A finished chat is non-persistent with "Finished …".
+- Chat adapters conform to `ChatAdapter` (`ChatAdapters.swift`) and return `AsyncStream<AgentEvent>`. Step 18 and later should add CLI providers to `ChatProvider` and implement the same protocol over the process runner and the step 8 parsers.
+- Help context: `HelpContextSelector` picks a `docs/help` section only when the question shares a word with a topic title or section heading. For CLI agents, pass the topic's bundled path rather than the text.

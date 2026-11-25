@@ -349,6 +349,7 @@ extension WorkspaceWindowModel {
             (.showProblems, true),
             (.configureTasks, true),
             (.newTerminal, mainFolder != nil),
+            (.newChat, true),
             (.showTerminal, mainFolder != nil),
             (.newWorktree, git != nil),
             (.settings, true),

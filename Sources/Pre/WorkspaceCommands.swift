@@ -57,6 +57,11 @@ struct FolderCommands: Commands {
                     .disabled(registry.recents.urls.isEmpty)
             }
             Divider()
+            Button(EditorCommand.newChat.descriptor.title) {
+                window?.newChat()
+            }
+            .commandShortcut(.newChat, window?.commands ?? CommandRegistry())
+            .disabled(window == nil)
             Button(EditorCommand.newTerminal.descriptor.title) {
                 window?.newTerminal()
             }

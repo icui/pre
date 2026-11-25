@@ -10,7 +10,8 @@ extension WorkspaceWindowModel {
         let raw = SidebarSource.entries(for: source, folders: folders,
                                         recentFiles: gitFiles, unsaved: unsavedEntries, git: git,
                                         terminals: terminalSidebarEntries,
-                                        builds: buildSidebarEntries)
+                                        builds: buildSidebarEntries,
+                                        chats: chatSidebarEntries)
         var list = SidebarList(entries: sidebarPins.apply(to: raw), close: sidebarClose)
         if source == SidebarSource.workspace {
             let mode = DynamicSidebarMode(rawValue: settings.string(for: .sidebarOrder)) ?? .groups
@@ -36,6 +37,16 @@ extension WorkspaceWindowModel {
     /// clean left swipes). True when it closed straight away; false when it asked or can't close.
     @discardableResult
     func closeFromSidebar(_ entry: SmartEntry, bySwipe: Bool) -> Bool {
+        if let chat = chats.session(entry.id) {
+            // Closing an active chat finishes it (it moves to past chats); closing a past chat removes it.
+            if chat.isFinished {
+                if bySwipe { removeChat(entry.id) } else { withAnimation(Motion.layout) { removeChat(entry.id) } }
+            } else {
+                clearClosingRow(entry.id)
+                finishChat(entry.id)
+            }
+            return true
+        }
         if terminals.session(entry.id) != nil {
             // A swipe has already confirmed (or the terminal is idle); the context menu asks.
             if !bySwipe, terminals.session(entry.id)?.state == .busy {
@@ -112,6 +123,7 @@ extension WorkspaceWindowModel {
         if let fixture { return fixture.entries.contains { $0.id == id } }
         return gitEntry(id) != nil || folders.entries.contains { $0.id == id } || recentFiles.index(of: id) != nil
             || terminalSidebarEntries.contains { $0.id == id }
+            || chatSidebarEntries.contains { $0.id == id }
             || buildSidebarEntries.contains { $0.id == id }
     }
 

@@ -118,6 +118,7 @@ extension WorkspaceWindowModel {
         case .settings: showSettings()
         case .addReference: WorkspaceRegistry.shared.chooseReferences(for: self)
         case .newTerminal: newTerminal()
+        case .newChat: newChat()
         case .showTerminal: guard mainFolder != nil else { return false }; showTerminal()
         case .clearTerminal: guard let terminal = focusedTerminal else { return false }; terminal.clearScreen()
         case .clearTerminalScrollback: guard let terminal = focusedTerminal else { return false }; terminal.clearScrollback()

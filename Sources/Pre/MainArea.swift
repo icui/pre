@@ -76,6 +76,9 @@ struct MainArea: View {
         } else if let entry, entry.kind == .terminal, let controller = model.terminalControllers[entry.id] {
             TerminalHostView(controller: controller)
                 .id(ObjectIdentifier(controller))
+        } else if let entry, entry.kind == .chat, model.chats.session(entry.id) != nil {
+            ChatView(chatID: entry.id, window: model, composer: model.chatComposer(for: entry.id))
+                .id(entry.id)
         } else if let entry, entry.kind == .tasksEditor {
             TasksEditorView(window: model, state: model.tasksEditorState)
         } else if let entry, entry.kind == .build, let run = model.taskRuns.run(entry.id),

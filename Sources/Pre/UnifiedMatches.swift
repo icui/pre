@@ -332,6 +332,13 @@ extension WorkspaceWindowModel {
                 _ = self.createFile(named: query, in: root)
             })
         }
+        // Free text can always start a chat; the composer shows the message and its context before Send.
+        if !commandsOnly, !query.isEmpty {
+            result.append(UnifiedMatch(id: CommandInvocation(EditorCommand.newChat.rawValue, ["prompt": query]),
+                                       title: "Ask in New Chat: “\(query)”", category: "Chat") { [weak self] in
+                self?.newChat(prompt: query)
+            })
+        }
         return result
     }
 }

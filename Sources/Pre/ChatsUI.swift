@@ -1,0 +1,433 @@
+import AppKit
+import EditorCore
+import SwiftUI
+
+/// What the person is typing in one chat, with the context pills attached to it.
+@MainActor
+final class ChatComposer: ObservableObject {
+    @Published var text = ""
+    @Published var attachments: [ChatAttachment] = []
+    /// Bumped to move keyboard focus into the field.
+    @Published var focusRequest = 0
+}
+
+/// Chats in a window (PLAN step 17): starting, sending, streaming, stopping and finishing.
+extension WorkspaceWindowModel {
+    var chatSidebarEntries: [SmartEntry] { fixture == nil ? chats.sidebarEntries : [] }
+
+    func chatComposer(for id: SmartEntry.ID) -> ChatComposer {
+        if let composer = chatComposers[id] { return composer }
+        let composer = ChatComposer()
+        chatComposers[id] = composer
+        return composer
+    }
+
+    /// The provider a new chat starts with: the on-device model when it's available, else the
+    /// fixture transcript, so the chat view always works.
+    var defaultChatProvider: ChatProvider {
+        settings.bool(for: .intelligenceEnabled) && OnDeviceChatAdapter().availability().isAvailable ? .onDevice : .fixture
+    }
+
+    func chatAdapter(for provider: ChatProvider) -> any ChatAdapter {
+        switch provider {
+        case .onDevice: OnDeviceChatAdapter()
+        case .fixture: FixtureChatAdapter()
+        }
+    }
+
+    /// File › New Chat (⌘K): a chat with the editor's selection (or its file) attached, opened
+    /// next to the file. `prompt` fills the composer; `send` sends it straight away.
+    func newChat(prompt: String = "", attachments: [ChatAttachment]? = nil, send: Bool = false,
+                 splitting edge: MainAreaLayout.Edge? = nil) {
+        let session = chats.add(provider: defaultChatProvider)
+        let composer = chatComposer(for: session.id)
+        composer.text = prompt
+        composer.attachments = attachments ?? activeEditorContext().map { [$0] } ?? []
+        sidebarClose.unhide(session.id)
+        if let popup = area.popup, popup.entry != session.id { _ = dismissPopupForEscape() }
+        open(session.entry, splitting: edge)
+        if send { sendChat(session.id) } else { composer.focusRequest += 1 }
+    }
+
+    /// The focused editor's selection, or its whole file when nothing is selected.
+    func activeEditorContext(wholeFileWithoutSelection: Bool = true) -> ChatAttachment? {
+        guard let buffer = activeEditorBuffer, buffer.failure == nil else { return nil }
+        let path = chatPath(for: buffer.url)
+        let text = buffer.storage.mutableString as NSString
+        if let range = buffer.textView?.selectedRange(), range.length > 0, NSMaxRange(range) <= text.length {
+            let first = buffer.lineIndex.lineAndColumn(at: range.location).line
+            let last = buffer.lineIndex.lineAndColumn(at: max(range.location, NSMaxRange(range) - 1)).line
+            return .selection(text.substring(with: range), path: path, firstLine: first, lastLine: last)
+        }
+        guard wholeFileWithoutSelection else { return nil }
+        return .file(text as String, path: path)
+    }
+
+    /// A path relative to the main folder when the file is inside it.
+    func chatPath(for url: URL) -> String {
+        let file = FileNode.canonical(url).path
+        if let main = mainFolder.map({ FileNode.canonical($0).path + "/" }), file.hasPrefix(main) {
+            return String(file.dropFirst(main.count))
+        }
+        return file
+    }
+
+    /// Attaches a file from disk (a sidebar or explorer file) to a new chat.
+    func newChat(with url: URL) {
+        let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        newChat(attachments: [.file(text, path: chatPath(for: url))])
+    }
+
+    /// Sends the composer's text, or queues it while a turn runs.
+    func sendChat(_ id: SmartEntry.ID) {
+        let composer = chatComposer(for: id)
+        let text = composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, chats.session(id) != nil else { return }
+        let draft = ChatDraft(text: text, attachments: composer.attachments)
+        composer.text = ""
+        composer.attachments = []
+        if chats.session(id)?.isRunning == true {
+            chats.update(id) { $0.send(draft) }
+        } else {
+            startChatTurn(id, draft)
+        }
+    }
+
+    private func startChatTurn(_ id: SmartEntry.ID, _ draft: ChatDraft) {
+        guard let session = chats.session(id) else { return }
+        let help = helpSelector.passage(for: draft.text)
+        let history = session.messages
+        chats.update(id) { $0.send(draft, helpTopic: help.map { "\($0.topicTitle) › \($0.heading)" }) }
+        sidebarActivity.record(id)
+        let stream = chatAdapter(for: session.provider).stream(ChatTurnRequest(history: history, message: draft, help: help))
+        chatTasks[id] = Task { [weak self] in
+            for await event in stream {
+                guard let self, !Task.isCancelled else { return }
+                self.chats.update(id) { $0.apply(event) }
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.chatTasks[id] = nil
+            if self.chats.session(id)?.isRunning == true {
+                // The stream ended without saying how; treat it as finished.
+                self.chats.update(id) { $0.apply(.turnCompleted(summary: nil, usage: nil)) }
+            }
+            if let next = self.chats.session(id).flatMap({ var copy = $0; return copy.dequeue() }) {
+                self.chats.update(id) { _ = $0.dequeue() }
+                self.startChatTurn(id, next)
+            }
+        }
+    }
+
+    /// Stops the running turn. The transcript so far stays; queued follow-ups return to the composer.
+    func stopChat(_ id: SmartEntry.ID) {
+        guard let session = chats.session(id), session.isRunning else { return }
+        chatTasks.removeValue(forKey: id)?.cancel()
+        let queued = session.queue
+        chats.update(id) { session in
+            session.queue.removeAll()
+            session.apply(.cancelled(message: nil))
+        }
+        if !queued.isEmpty {
+            let composer = chatComposer(for: id)
+            let restored = queued.map(\.text) + (composer.text.isEmpty ? [] : [composer.text])
+            composer.text = restored.joined(separator: "\n\n")
+            composer.attachments = queued.flatMap(\.attachments) + composer.attachments
+        }
+    }
+
+    /// Finish: an active chat becomes a past chat (stopping it first); its transcript stays.
+    func finishChat(_ id: SmartEntry.ID) {
+        stopChat(id)
+        withAnimation(Motion.layout) { chats.finish(id) }
+    }
+
+    /// Closing a past chat removes it and its views.
+    func removeChat(_ id: SmartEntry.ID) {
+        stopChat(id)
+        chatComposers.removeValue(forKey: id)
+        clearClosingRow(id)
+        var area = self.area
+        area.remove(id)
+        chats.remove(id)
+        self.area = area
+        syncSelection()
+    }
+
+    func closeAllChats() {
+        for task in chatTasks.values { task.cancel() }
+        chatTasks.removeAll()
+    }
+}
+
+// MARK: - View
+
+/// A chat in a view or popup: the streamed transcript, then the composer with context pills.
+struct ChatView: View {
+    let chatID: SmartEntry.ID
+    @ObservedObject var window: WorkspaceWindowModel
+    @ObservedObject var composer: ChatComposer
+    @FocusState private var composerFocused: Bool
+
+    private var session: ChatSession? { window.chats.session(chatID) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            transcript
+            Divider()
+            composerBar
+        }
+        .onAppear { if session?.messages.isEmpty == true { focusComposer() } }
+        .onChange(of: composer.focusRequest) { focusComposer() }
+    }
+
+    private func focusComposer() {
+        DispatchQueue.main.async { composerFocused = true }
+    }
+
+    private var transcript: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if let session {
+                        if session.messages.isEmpty {
+                            emptyState(session)
+                        }
+                        ForEach(session.messages) { message in
+                            ChatMessageView(message: message)
+                                .id(message.id)
+                        }
+                        if session.isRunning, session.streamingMessageID == nil {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.small)
+                                Text("Working…").foregroundStyle(.paneSecondary)
+                            }
+                        }
+                        if !session.queue.isEmpty {
+                            Label(session.queue.count == 1 ? "1 follow-up queued" : "\(session.queue.count) follow-ups queued",
+                                  systemImage: "text.badge.plus")
+                                .font(.callout)
+                                .foregroundStyle(.paneSecondary)
+                        }
+                        if session.run.badge == .review {
+                            HStack {
+                                Label("Edited \(session.run.touchedFiles.joined(separator: ", "))", systemImage: "eye")
+                                    .font(.callout)
+                                Spacer()
+                                Button("Mark as Reviewed") {
+                                    window.chats.update(chatID) { $0.run.markEditsReviewed() }
+                                }
+                            }
+                            .padding(10)
+                            .paneCardSurface(cornerRadius: 8)
+                        }
+                        Color.clear.frame(height: 1).id("bottom")
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onChange(of: session?.messages.last?.text.count) { proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: session?.messages.count) { proxy.scrollTo("bottom", anchor: .bottom) }
+        }
+    }
+
+    private func emptyState(_ session: ChatSession) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(session.provider.displayName).font(.headline)
+            Text(session.provider == .onDevice
+                 ? "Answers come from Apple's on-device model. It sees only your message, the context shown below and, for questions about Pre, a passage from the User Guide. It can't edit files or run commands."
+                 : "Replays a recorded transcript so you can try the chat view without a model. Ask it to fix or change something to see the review badge.")
+                .foregroundStyle(.paneSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var composerBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !composer.attachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(composer.attachments) { attachment in
+                            ChatAttachmentPill(attachment: attachment) {
+                                composer.attachments.removeAll { $0.id == attachment.id }
+                            }
+                        }
+                    }
+                }
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField(session?.isRunning == true ? "Queue a follow-up" : "Message", text: $composer.text, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .lineLimit(1...8)
+                    .focused($composerFocused)
+                    .onSubmit { window.sendChat(chatID) }
+                    .accessibilityLabel("Chat message")
+                providerMenu
+                if session?.isRunning == true {
+                    Button {
+                        window.stopChat(chatID)
+                    } label: {
+                        Image(systemName: "stop.circle.fill").font(.title2)
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(".", modifiers: .command)
+                    .help("Stop (⌘.)")
+                    .accessibilityLabel("Stop")
+                }
+                Button {
+                    window.sendChat(chatID)
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill").font(.title2)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tint)
+                .disabled(composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .help(session?.isRunning == true ? "Queue follow-up (Return)" : "Send (Return)")
+                .accessibilityLabel(session?.isRunning == true ? "Queue follow-up" : "Send")
+            }
+            if let session, session.provider == .onDevice, case let status = window.chatAdapter(for: .onDevice).availability(),
+               !status.isAvailable {
+                Text(status.statusSummary + " Switch to the fixture transcript to try the chat view.")
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+            }
+        }
+        .padding(12)
+    }
+
+    /// The provider can change until the first message; later turns stay with one provider.
+    private var providerMenu: some View {
+        Menu {
+            ForEach(ChatProvider.allCases, id: \.self) { provider in
+                Button {
+                    window.chats.update(chatID) { $0.provider = provider }
+                } label: {
+                    if session?.provider == provider { Label(provider.displayName, systemImage: "checkmark") } else { Text(provider.displayName) }
+                }
+            }
+        } label: {
+            Text(session?.provider.shortName ?? "")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(session?.messages.isEmpty == false)
+        .help("Provider")
+    }
+}
+
+private struct ChatAttachmentPill: View {
+    let attachment: ChatAttachment
+    var remove: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+            Text(attachment.title).lineLimit(1)
+            if let remove {
+                Button(action: remove) { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.paneSecondary)
+                    .accessibilityLabel("Remove \(attachment.title)")
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Color.secondary.opacity(0.15)))
+        .help(attachment.path ?? attachment.title)
+    }
+
+    private var symbol: String {
+        switch attachment.kind {
+        case .file: "doc.text"
+        case .selection: "text.cursor"
+        case .findResults: "magnifyingglass"
+        case .problems: "exclamationmark.triangle"
+        case .helpTopic: "book"
+        }
+    }
+}
+
+private struct ChatMessageView: View {
+    let message: ChatMessage
+
+    var body: some View {
+        switch message.role {
+        case .user:
+            VStack(alignment: .trailing, spacing: 6) {
+                Text(message.text)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.15)))
+                if !message.attachments.isEmpty || message.helpTopic != nil {
+                    HStack(spacing: 6) {
+                        ForEach(message.attachments) { ChatAttachmentPill(attachment: $0) }
+                        if let topic = message.helpTopic {
+                            ChatAttachmentPill(attachment: ChatAttachment(kind: .helpTopic, title: "Guide: " + topic, text: ""))
+                        }
+                    }
+                    .foregroundStyle(.paneSecondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        case .assistant:
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(ChatSegment.parse(message.text).enumerated()), id: \.offset) { _, segment in
+                    switch segment {
+                    case .prose(let text):
+                        Text(Self.markdown(text))
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    case let .code(language, text):
+                        ChatCodeBlock(language: language, code: text)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        case .notice:
+            Text(message.text)
+                .font(.callout)
+                .foregroundStyle(.paneSecondary)
+                .textSelection(.enabled)
+        }
+    }
+
+    static func markdown(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(text)
+    }
+}
+
+private struct ChatCodeBlock: View {
+    let language: String?
+    let code: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(language ?? "code").font(.caption).foregroundStyle(.paneSecondary)
+                Spacer()
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(code, forType: .string)
+                } label: {
+                    Label("Copy", systemImage: "doc.on.doc")
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .help("Copy Code")
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            Divider()
+            ScrollView(.horizontal) {
+                Text(verbatim: code)
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(10)
+            }
+        }
+        .paneCardSurface(cornerRadius: 8)
+    }
+}

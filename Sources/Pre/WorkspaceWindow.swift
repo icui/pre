@@ -53,6 +53,13 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var terminalHistory: [TerminalHistory] = []
     @Published var terminalHistoryError: String?
     @Published var terminals = TerminalSessions()
+    /// Chats: active ones are persistent entries, finished ones past chats (PLAN step 17).
+    @Published var chats = ChatSessions()
+    var chatTasks: [SmartEntry.ID: Task<Void, Never>] = [:]
+    var chatComposers: [SmartEntry.ID: ChatComposer] = [:]
+    /// Chooses the bundled Help passage for chat questions about Pre.
+    lazy var helpSelector = HelpContextSelector(
+        folder: Bundle.main.resourceURL?.appendingPathComponent("Help") ?? URL(fileURLWithPath: "/nonexistent"))
     /// Each terminal's view and PTY, kept for the session's lifetime.
     var terminalControllers: [SmartEntry.ID: TerminalController] = [:]
     /// The terminal that last had keyboard focus, which Show Terminal (⌘J) brings back.
@@ -579,6 +586,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let entry = gitEntry(id) { return entry }
         if let history = terminalHistory.first(where: { $0.id == id }) { return history.entry }
         if let session = terminals.session(id) { return session.entry }
+        if let chat = chats.session(id) { return chat.entry }
         if let run = taskRuns.run(id) { return run.entry }
         if let task = configuredTask(for: id) { return .configuredTask(task, pinned: true) }
         if id == SmartEntry.configureBuildID {
@@ -1426,9 +1434,10 @@ enum SidebarSource {
 
     static func entries(for name: String, folders: WindowFolders, recentFiles: [SmartEntry] = [],
                         unsaved: Set<SmartEntry.ID> = [], git: GitWorkspace? = nil,
-                        terminals: [SmartEntry] = [], builds: [SmartEntry] = []) -> [SmartEntry] {
+                        terminals: [SmartEntry] = [], builds: [SmartEntry] = [],
+                        chats: [SmartEntry] = []) -> [SmartEntry] {
         if let fixture = SidebarFixture(rawValue: name) { return fixture.entries }
-        return folders.entries + (git.map { [$0.changes, $0.worktreesEntry] } ?? []) + terminals + builds + recentFiles.map { entry in
+        return folders.entries + (git.map { [$0.changes, $0.worktreesEntry] } ?? []) + chats + terminals + builds + recentFiles.map { entry in
             var entry = entry
             if unsaved.contains(entry.id) { entry.badge = .unsaved }
             return entry
@@ -1609,6 +1618,7 @@ struct WorkspaceWindow: View {
                 refreshEntries()
             }
             .onChange(of: model.problems) { refreshEntries() }
+            .onChange(of: model.chats.sidebarEntries) { refreshEntries() }
     }
 
     var body: some View {
@@ -1653,6 +1663,7 @@ struct WorkspaceWindow: View {
             model.findViewState.cancelSearch()
             model.intelligence.resetForWorkspaceChange()
             model.closeAllTerminals()
+            model.closeAllChats()
             model.closeAllTaskRuns()
             WorkspaceRegistry.shared.windowClosed(model)
         }
@@ -1675,7 +1686,8 @@ struct WorkspaceWindow: View {
                                         recentFiles: model.recentFiles.entries,
                                         unsaved: model.unsavedEntries, git: model.git,
                                         terminals: model.terminalSidebarEntries,
-                                        builds: model.buildSidebarEntries)
+                                        builds: model.buildSidebarEntries,
+                                        chats: model.chatSidebarEntries)
         let applied = model.sidebarPins.apply(to: raw)
         let currentlyPersistent = applied.filter(\.isPersistent)
         let currentlyPersistentIDs = Set(currentlyPersistent.map(\.id))

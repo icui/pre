@@ -1235,6 +1235,21 @@ private final class EditorTextView: NSTextView, CodeEditorTextView {
         }
     }
 
+    /// Adds New Chat with Selection to the editor's context menu.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event) ?? NSMenu()
+        let title = selectedRange().length > 0 ? "New Chat with Selection" : "New Chat with File"
+        let item = NSMenuItem(title: title, action: #selector(newChatWithContext(_:)), keyEquivalent: "")
+        item.target = self
+        menu.insertItem(item, at: 0)
+        menu.insertItem(.separator(), at: 1)
+        return menu
+    }
+
+    @objc private func newChatWithContext(_ sender: Any?) {
+        WorkspaceRegistry.shared.windows.first { $0.window === window }?.newChat()
+    }
+
     /// Escape closes an open popup, or gives the keys back to the window, instead of offering
     /// completions (NSTextView's default). The input method takes Escape while text is marked.
     override func cancelOperation(_ sender: Any?) {

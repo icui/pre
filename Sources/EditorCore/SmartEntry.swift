@@ -18,6 +18,10 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
         case needsYou
         case exited(code: Int32)
         case stopped
+        /// A chat's run reported edits that haven't been reviewed yet.
+        case review
+        /// A chat's last turn failed.
+        case failed
     }
 
     public let id: String

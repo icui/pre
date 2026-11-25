@@ -660,8 +660,18 @@ struct SidebarEntryRow: View {
                     }
                     Button("Edit Global tasks.json Directly") { window.editGlobalTasks() }
                 }
+                if entry.kind == .chat, let chat = window.chats.session(entry.id) {
+                    Divider()
+                    if chat.isRunning { Button("Stop") { window.stopChat(entry.id) } }
+                    if chat.isFinished {
+                        Button("Remove Chat") { window.removeChat(entry.id) }
+                    } else {
+                        Button("Finish Chat") { window.finishChat(entry.id) }
+                    }
+                }
                 if entry.kind == .file, let url = entry.url {
                     Divider()
+                    Button("New Chat with File") { window.newChat(with: url) }
                     if window.canMutateFileItem(url) {
                         Button(EditorCommand.renameFile.descriptor.title) { window.promptRename(url) }
                         Button(EditorCommand.duplicateFile.descriptor.title) { _ = window.duplicateItem(url) }
@@ -1426,6 +1436,12 @@ struct SmartEntryBadge: View {
         case .stopped:
             Image(systemName: "stop.circle")
                 .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.8)) : AnyShapeStyle(.secondary))
+        case .review:
+            Image(systemName: "eye.circle.fill")
+                .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.tint))
+        case .failed:
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(emphasized ? Color.white : Color.red)
         }
     }
 }
@@ -1475,6 +1491,8 @@ extension SmartEntry.Badge {
         case .needsYou: "needs you"
         case .exited(let code): code == 0 ? "succeeded" : "failed with exit code \(code)"
         case .stopped: "stopped"
+        case .review: "ready for review"
+        case .failed: "failed"
         }
     }
 }

@@ -1,0 +1,316 @@
+import Foundation
+
+/// Who answers a chat. CLI agents (Claude Code, Codex, Antigravity) join in steps 18–19b.
+public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
+    /// Apple's on-device Foundation Model (AFM3) through `FoundationModels`.
+    case onDevice
+    /// A recorded transcript replayed with delays, for trying the chat view without a model.
+    case fixture
+
+    public var displayName: String {
+        switch self {
+        case .onDevice: "On-Device Model"
+        case .fixture: "Fixture Transcript"
+        }
+    }
+
+    /// Short label for the sidebar row's detail.
+    public var shortName: String {
+        switch self {
+        case .onDevice: "On-device"
+        case .fixture: "Fixture"
+        }
+    }
+}
+
+/// Context the person attached to a chat message: shown as a removable pill before Send
+/// and listed with the message afterwards, so it's clear exactly what the agent saw.
+public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        case file, selection, findResults, problems, helpTopic
+    }
+
+    public var id: UUID
+    public var kind: Kind
+    /// Pill label: a file name, `Parser.swift:12–30`, `Find “tasks.json”`.
+    public var title: String
+    /// The text passed to the agent (already bounded by the caller).
+    public var text: String
+    /// The file the context came from, relative to the main folder when inside it.
+    public var path: String?
+
+    public init(id: UUID = UUID(), kind: Kind, title: String, text: String, path: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.text = text
+        self.path = path
+    }
+
+    /// The most text one attachment may carry; longer selections and files are cut here.
+    public static let textLimit = 12_000
+
+    /// A selection in a file, with its 1-based line range in the title.
+    public static func selection(_ text: String, path: String, firstLine: Int, lastLine: Int) -> ChatAttachment {
+        let name = (path as NSString).lastPathComponent
+        let range = firstLine == lastLine ? "\(firstLine)" : "\(firstLine)–\(lastLine)"
+        return ChatAttachment(kind: .selection, title: "\(name):\(range)", text: bounded(text), path: path)
+    }
+
+    public static func file(_ text: String, path: String) -> ChatAttachment {
+        ChatAttachment(kind: .file, title: (path as NSString).lastPathComponent, text: bounded(text), path: path)
+    }
+
+    public static func bounded(_ text: String, limit: Int = textLimit) -> String {
+        guard text.count > limit else { return text }
+        return String(text.prefix(limit)) + "\n… (truncated)"
+    }
+}
+
+/// One message in a chat transcript.
+public struct ChatMessage: Identifiable, Hashable, Sendable {
+    public enum Role: String, Codable, Sendable {
+        case user, assistant
+        /// Pre's own line in the transcript: a tool call, an edit, a stop or a failure.
+        case notice
+    }
+
+    public var id: UUID
+    public var role: Role
+    public var text: String
+    public var attachments: [ChatAttachment]
+    /// The bundled Help topic passed to the model with this message, if any.
+    public var helpTopic: String?
+
+    public init(id: UUID = UUID(), role: Role, text: String, attachments: [ChatAttachment] = [], helpTopic: String? = nil) {
+        self.id = id
+        self.role = role
+        self.text = text
+        self.attachments = attachments
+        self.helpTopic = helpTopic
+    }
+}
+
+/// A queued follow-up, sent when the running turn ends.
+public struct ChatDraft: Hashable, Sendable {
+    public var text: String
+    public var attachments: [ChatAttachment]
+
+    public init(text: String, attachments: [ChatAttachment] = []) {
+        self.text = text
+        self.attachments = attachments
+    }
+}
+
+/// One chat in a window: its transcript, run state and place in the sidebar. Active chats are
+/// persistent entries; a finished chat becomes a non-persistent past chat (DESIGN.md §3–4).
+public struct ChatSession: Identifiable, Equatable, Sendable {
+    public let id: SmartEntry.ID
+    public var title: String
+    public var provider: ChatProvider
+    public var messages: [ChatMessage] = []
+    public var run = AgentRunState()
+    /// Follow-ups typed while a turn runs, sent in order when it ends.
+    public var queue: [ChatDraft] = []
+    /// When the person finished the chat; it is a past chat from then on.
+    public var finished: Date?
+    /// The assistant message receiving streamed text in the current turn.
+    public var streamingMessageID: UUID?
+
+    public init(id: SmartEntry.ID, title: String, provider: ChatProvider) {
+        self.id = id
+        self.title = title
+        self.provider = provider
+    }
+
+    public static func == (lhs: ChatSession, rhs: ChatSession) -> Bool {
+        lhs.id == rhs.id && lhs.title == rhs.title && lhs.provider == rhs.provider
+            && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
+            && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
+    }
+
+    public var isFinished: Bool { finished != nil }
+    public var isRunning: Bool { run.isRunning }
+
+    public var entry: SmartEntry {
+        if let finished {
+            return SmartEntry(id: id, kind: .chat, title: title,
+                              detail: "Finished " + finished.formatted(.relative(presentation: .named)))
+        }
+        let badge: SmartEntry.Badge? = switch run.badge {
+        case .running: .running
+        case .needsYou: .needsYou
+        case .review: .review
+        case .failed: .failed
+        case .idle, .done: nil
+        }
+        return SmartEntry(id: id, kind: .chat, title: title, detail: provider.shortName,
+                          badge: badge, isPersistent: true)
+    }
+
+    /// A chat's title: the first line of its first message, shortened.
+    public static func title(for prompt: String, limit: Int = 40) -> String {
+        let line = prompt.split(whereSeparator: \.isNewline).first.map(String.init)?
+            .trimmingCharacters(in: .whitespaces) ?? ""
+        guard !line.isEmpty else { return "New Chat" }
+        guard line.count > limit else { return line }
+        let cut = line.prefix(limit)
+        let word = cut.lastIndex(of: " ").map { cut[..<$0] } ?? cut
+        return word.trimmingCharacters(in: .whitespaces) + "…"
+    }
+
+    // MARK: Turns
+
+    /// Adds the person's message and starts a turn. A turn already running queues it instead;
+    /// returns false then.
+    @discardableResult
+    public mutating func send(_ draft: ChatDraft, helpTopic: String? = nil) -> Bool {
+        if run.isRunning {
+            queue.append(draft)
+            return false
+        }
+        if messages.isEmpty { title = Self.title(for: draft.text) }
+        finished = nil
+        messages.append(ChatMessage(role: .user, text: draft.text, attachments: draft.attachments, helpTopic: helpTopic))
+        streamingMessageID = nil
+        run.apply(.turnStarted(turnID: nil))
+        return true
+    }
+
+    /// The next queued follow-up, once the running turn has ended.
+    public mutating func dequeue() -> ChatDraft? {
+        guard !run.isRunning, !queue.isEmpty else { return nil }
+        return queue.removeFirst()
+    }
+
+    /// Applies an adapter event to the transcript and the run state (badge).
+    public mutating func apply(_ event: AgentEvent) {
+        switch event {
+        case let .assistantTextDelta(_, text):
+            appendAssistant(text, replacing: false)
+        case let .assistantMessage(_, text):
+            appendAssistant(text, replacing: true)
+        case let .toolStarted(tool):
+            notice("\(tool.name): \(tool.summary)")
+        case let .toolCompleted(tool) where tool.isError || tool.status == .failed || tool.status == .declined:
+            notice("\(tool.name) \(tool.status == .declined ? "declined" : "failed"): \(tool.summary)")
+        case let .fileEdited(edits):
+            let paths = edits.map(\.path).joined(separator: ", ")
+            notice("Edited \(paths)")
+        case let .approvalRequested(request):
+            notice("Waiting for approval: \(request.summary)")
+        case let .permissionDenied(denial):
+            notice("Denied \(denial.toolName): \(denial.summary)")
+        case let .failed(_, message):
+            notice(message)
+        case let .cancelled(message):
+            notice(message ?? "Stopped.")
+        default:
+            break
+        }
+        switch event {
+        case .turnCompleted, .failed, .cancelled: streamingMessageID = nil
+        default: break
+        }
+        run.apply(event)
+    }
+
+    private mutating func appendAssistant(_ text: String, replacing: Bool) {
+        if let id = streamingMessageID, let index = messages.lastIndex(where: { $0.id == id }),
+           index == messages.count - 1 {
+            if replacing { messages[index].text = text } else { messages[index].text += text }
+            return
+        }
+        let message = ChatMessage(role: .assistant, text: text)
+        streamingMessageID = message.id
+        messages.append(message)
+    }
+
+    private mutating func notice(_ text: String) {
+        messages.append(ChatMessage(role: .notice, text: text))
+        // Text after a notice starts a new assistant message.
+        streamingMessageID = nil
+    }
+}
+
+/// The window's chats: active ones first in the order started, then past chats.
+public struct ChatSessions: Equatable, Sendable {
+    public private(set) var sessions: [ChatSession] = []
+    private var nextNumber = 1
+
+    public init() {}
+
+    public static let idPrefix = "chat:"
+
+    public var active: [ChatSession] { sessions.filter { !$0.isFinished } }
+    public var past: [ChatSession] { sessions.filter(\.isFinished) }
+    public var sidebarEntries: [SmartEntry] { sessions.map(\.entry) }
+
+    public func session(_ id: SmartEntry.ID) -> ChatSession? { sessions.first { $0.id == id } }
+
+    @discardableResult
+    public mutating func add(provider: ChatProvider, title: String = "New Chat") -> ChatSession {
+        let session = ChatSession(id: Self.idPrefix + String(nextNumber), title: title, provider: provider)
+        nextNumber += 1
+        sessions.append(session)
+        return session
+    }
+
+    public mutating func update(_ id: SmartEntry.ID, _ change: (inout ChatSession) -> Void) {
+        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        change(&sessions[index])
+    }
+
+    /// Finishing an active chat makes it a past chat; its transcript stays readable.
+    public mutating func finish(_ id: SmartEntry.ID, at date: Date = Date()) {
+        update(id) { session in
+            guard session.finished == nil else { return }
+            session.queue.removeAll()
+            session.finished = date
+        }
+    }
+
+    public mutating func remove(_ id: SmartEntry.ID) {
+        sessions.removeAll { $0.id == id }
+    }
+}
+
+/// A chat message split into prose and fenced code blocks, so code gets a Copy button.
+/// An unclosed fence (a reply still streaming) is a code block up to the end.
+public enum ChatSegment: Equatable, Sendable {
+    case prose(String)
+    case code(language: String?, text: String)
+
+    public static func parse(_ markdown: String) -> [ChatSegment] {
+        var segments: [ChatSegment] = []
+        var prose: [Substring] = []
+        var code: [Substring]?
+        var language: String?
+        func flushProse() {
+            let text = prose.joined(separator: "\n").trimmingCharacters(in: .newlines)
+            if !text.isEmpty { segments.append(.prose(text)) }
+            prose = []
+        }
+        for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") {
+                if let lines = code {
+                    segments.append(.code(language: language, text: lines.joined(separator: "\n")))
+                    code = nil
+                } else {
+                    flushProse()
+                    let tag = trimmed.dropFirst(3).trimmingCharacters(in: .whitespaces)
+                    language = tag.isEmpty ? nil : tag
+                    code = []
+                }
+            } else if code != nil {
+                code!.append(line)
+            } else {
+                prose.append(line)
+            }
+        }
+        if let lines = code { segments.append(.code(language: language, text: lines.joined(separator: "\n"))) }
+        flushProse()
+        return segments
+    }
+}

@@ -44,3 +44,8 @@ Measured on **AFM 3 Core Advanced (8192 tokens)** with `samplingMode: .greedy`:
   - `"where do we parse tasks.json"` → regex `tasks\.json`, include `Sources/**` (`1439 ms`)
   - `"find sidebar swipe close handling"` → regex `swipeClose|SidebarHandler`, include `Sources/**/*.swift` (`1773 ms`)
 - **Find in Files result-file reordering** (`3` matched files): `1628 ms`; promoted implementation `Sources/EditorCore/Tasks.swift` above `README.md` and `Tests/EditorCoreTests/TasksTests.swift` with one-line reasons grounded strictly in matched lines.
+
+## On-device chat (Step 17)
+
+- `OnDeviceChatAdapter` uses a fresh `LanguageModelSession` per turn with `streamResponse(to:options:)`. Snapshots carry the cumulative `String` so far: emit the suffix as a delta while it extends the previous snapshot, otherwise send the whole text as `assistantMessage` (replace). Cancelling the consuming task ends the stream; map `CancellationError` to `.cancelled` and `GenerationError.exceededContextWindowSize` / `.guardrailViolation` to plain-language failures.
+- Budget the prompt with `ChatPromptBuilder` (about 3 bytes per token): `contextSize` minus 1024 reply tokens minus instructions. Put the question last, give the Help passage at most half of what's left, reserve a quarter for earlier turns before attachments, and drop the oldest turns first. Verified live on AFM 3 Core Advanced: "How do I configure a build task?" with the Define a task passage answered with the bundled `tasks.json` example.
