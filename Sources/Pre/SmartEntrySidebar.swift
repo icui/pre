@@ -390,6 +390,7 @@ struct SidebarEntryRow: View {
     var moveDown: (() -> Void)? = nil
     @StateObject private var badgeInteraction = BadgeInteractionState()
     @StateObject private var pinInteraction = PinInteractionState()
+    @StateObject private var buildActionInteraction = PinInteractionState()
 
     private func open(splitting edge: MainAreaLayout.Edge? = nil) {
         window.openSidebarCommand(entry, edge)
@@ -410,6 +411,15 @@ struct SidebarEntryRow: View {
         pinInteraction.isPressed = false
         swipe.clearAllSidebarHover()
         window.togglePin(entry)
+        swipe.refreshHoverAfterLayout()
+    }
+
+    private func toggleConfiguredBuild() {
+        swipe.cancelRevealedClose()
+        buildActionInteraction.isHovered = false
+        buildActionInteraction.isPressed = false
+        swipe.clearAllSidebarHover()
+        window.stopOrRunConfiguredTask(id: entry.id)
         swipe.refreshHoverAfterLayout()
     }
     @EnvironmentObject private var window: WorkspaceWindowModel
@@ -439,11 +449,16 @@ struct SidebarEntryRow: View {
             guard let mode = changesMode, case .git(let code) = entry.badge else { return nil }
             return (code, mode)
         }()
+        let isConfiguredBuild = entry.kind == .build && SmartEntry.isConfiguredTaskID(entry.id)
+        let isBuildRunning = isConfiguredBuild && window.taskRuns.run(entry.id)?.isRunning == true
+        let isBuildActionInteractive = isConfiguredBuild && !isClosing && !isRevealed && !isLeftSwiping && window.area.popup == nil
         SmartEntryRow(entry: entry, isSelected: isSelected,
                       selectionIsEmphasized: popupSelected ? false : (isMovingHighlight ? movingEmphasized : nil),
                       isInView: isInView,
                       badgeInteraction: gitBadge != nil ? badgeInteraction : nil,
-                      pinInteraction: canTogglePin ? pinInteraction : nil)
+                      pinInteraction: canTogglePin ? pinInteraction : nil,
+                      buildActionInteraction: isConfiguredBuild ? buildActionInteraction : nil,
+                      isBuildRunning: isBuildRunning)
             .accessibilityValue(isInView ? "open in a view" : "")
             .background {
                 // Selection pill that moves with the row during a left swipe (and while Save /
@@ -532,6 +547,23 @@ struct SidebarEntryRow: View {
                         .padding(.trailing, -12)
                         .padding(.vertical, -6)
                         .allowsHitTesting(isBadgeInteractive)
+                } else if isConfiguredBuild {
+                    Color.clear
+                        .frame(width: 28, height: 32)
+                        .overlay {
+                            PinButtonHitRepresentable(
+                                entryID: entry.id,
+                                title: isBuildRunning ? "Stop \(entry.title)" : "Run \(entry.title)",
+                                tooltip: isBuildRunning ? "Stop \(entry.title)" : "Run \(entry.title)",
+                                isInteractive: isBuildActionInteractive,
+                                swipe: swipe,
+                                interaction: buildActionInteraction,
+                                action: { toggleConfiguredBuild() }
+                            )
+                        }
+                        .padding(.trailing, -6.5)
+                        .padding(.vertical, -6)
+                        .allowsHitTesting(isBuildActionInteractive)
                 }
             }
             .overlay(alignment: .trailing) {
@@ -597,16 +629,36 @@ struct SidebarEntryRow: View {
                     Divider()
                     Button("Rerun") { window.rerunTerminal(entry.id) }
                 }
-                if entry.kind == .build, let run = window.taskRuns.run(entry.id) {
+                if entry.kind == .build {
+                    let run = window.taskRuns.run(entry.id)
+                    let configuredTask = window.configuredTask(for: entry.id)
+                    if run != nil || configuredTask != nil {
+                        Divider()
+                        if let run {
+                            if run.isRunning {
+                                Button("Stop") { window.stopTaskRun(entry.id) }
+                            } else {
+                                Button("Rerun") { window.rerunTaskRun(entry.id) }
+                            }
+                            if run.problemCount > 0 {
+                                Button("Show Problems") { window.showProblems() }
+                            }
+                        } else if let task = configuredTask {
+                            Button("Run") { window.runTask(task) }
+                        }
+                        if let task = configuredTask {
+                            Button("Edit Task…") {
+                                window.showTasksEditor(scope: task.source, selectingLabel: task.label, asPopup: true)
+                            }
+                        }
+                    }
+                }
+                if entry.kind == .tasksEditor {
                     Divider()
-                    if run.isRunning {
-                        Button("Stop") { window.stopTaskRun(entry.id) }
-                    } else {
-                        Button("Rerun") { window.rerunTaskRun(entry.id) }
+                    if window.mainFolder != nil {
+                        Button("Edit Workspace tasks.json Directly") { window.editWorkspaceTasks() }
                     }
-                    if run.problemCount > 0 {
-                        Button("Show Problems") { window.showProblems() }
-                    }
+                    Button("Edit Global tasks.json Directly") { window.editGlobalTasks() }
                 }
                 if entry.kind == .file, let url = entry.url {
                     Divider()
@@ -635,7 +687,7 @@ struct SidebarEntryRow: View {
                 // persistent entry is hidden, and the rest are closed. ⌘Z undoes it.
                 Button(entry.kind == .referenceFolder ? "Remove Reference"
                        : entry.kind == .terminal ? "Close Terminal"
-                       : entry.kind == .build ? "Close Build"
+                       : (entry.kind == .build && !SmartEntry.isConfiguredTaskID(entry.id)) ? "Close Build"
                        : entry.isPersistent ? "Hide" : "Close") {
                     window.closeFromSidebar(entry, bySwipe: false)
                 }
@@ -1141,6 +1193,9 @@ struct SmartEntryRow: View {
     var badgeInteraction: BadgeInteractionState? = nil
     /// Hover/press state when the leading icon swaps to pin/unpin on button hover.
     var pinInteraction: PinInteractionState? = nil
+    /// Hover/press state when a configured build row shows a trailing quick Run/Stop action.
+    var buildActionInteraction: PinInteractionState? = nil
+    var isBuildRunning = false
 
     var body: some View {
         let selected = isSelected ?? ((window.area.popup?.entry ?? window.selection) == entry.id)
@@ -1180,7 +1235,10 @@ struct SmartEntryRow: View {
                 }
             }
             Spacer(minLength: 4)
-            if let badge = entry.badge {
+            if let buildActionInteraction {
+                TrailingBuildAction(badge: entry.badge, isRunning: isBuildRunning,
+                                    emphasized: emphasized, interaction: buildActionInteraction)
+            } else if let badge = entry.badge {
                 SmartEntryBadge(badge: badge, emphasized: emphasized, interaction: badgeInteraction)
             }
         }
@@ -1251,6 +1309,58 @@ private struct LeadingEntryIcon: View {
                     .fill(pillFill)
                     .frame(width: 24, height: 24)
             }
+    }
+
+    private var pillFill: Color {
+        if emphasized {
+            if interaction.isPressed { return .white.opacity(0.32) }
+            if interaction.isHovered { return .white.opacity(0.20) }
+            return .clear
+        }
+        if interaction.isPressed { return .primary.opacity(0.16) }
+        if interaction.isHovered { return .primary.opacity(0.08) }
+        return .clear
+    }
+}
+
+/// Trailing quick Run/Stop button on configured workspace build rows: shows the run status badge
+/// when active, and swaps to `play.fill` / `stop.fill` inside a subtle pill on hover or press
+/// (or shows a quiet `play.fill` when idle).
+private struct TrailingBuildAction: View {
+    let badge: SmartEntry.Badge?
+    let isRunning: Bool
+    let emphasized: Bool
+    @ObservedObject var interaction: PinInteractionState
+
+    private var showsActionIcon: Bool {
+        badge == nil || interaction.isHovered || interaction.isPressed
+    }
+
+    var body: some View {
+        ZStack {
+            if let badge, !showsActionIcon {
+                SmartEntryBadge(badge: badge, emphasized: emphasized)
+            } else {
+                Image(systemName: isRunning ? "stop.fill" : "play.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(iconStyle)
+            }
+        }
+        .frame(width: 22, height: 22)
+        .background {
+            RoundedRectangle(cornerRadius: 5)
+                .fill(pillFill)
+        }
+    }
+
+    private var iconStyle: AnyShapeStyle {
+        if emphasized {
+            return AnyShapeStyle(Color.white.opacity(interaction.isHovered || interaction.isPressed ? 1.0 : 0.85))
+        }
+        if interaction.isHovered || interaction.isPressed {
+            return AnyShapeStyle(.primary)
+        }
+        return AnyShapeStyle(.secondary)
     }
 
     private var pillFill: Color {
@@ -1360,6 +1470,7 @@ extension SmartEntry.Kind {
         case .chat: "bubble.left.and.bubble.right"
         case .terminal: "terminal"
         case .build: "hammer"
+        case .tasksEditor: "wrench.and.screwdriver"
         case .problems: "exclamationmark.triangle"
         case .settings: "gearshape"
         case .find: "magnifyingglass.circle"

@@ -144,6 +144,8 @@ final class WorkspaceWindowModel: ObservableObject {
     let settingsViewState = SettingsViewState()
     /// Per-window UI state for the Find in Files smart entry (`⇧⌘F`).
     let findViewState = WorkspaceFindState()
+    /// Per-window UI state for the GUI `tasks.json` editor (`Configure Build`).
+    let tasksEditorState = TasksEditorState()
     private var subscriptions = Set<AnyCancellable>()
     private var workspaceLanguages: URL? { mainFolder?.appending(path: ".pre/languages") }
     private var workspaceSettingsURL: URL? { mainFolder.map { SettingsFile.workspaceURL(mainFolder: $0) } }
@@ -547,6 +549,11 @@ final class WorkspaceWindowModel: ObservableObject {
         if let history = terminalHistory.first(where: { $0.id == id }) { return history.entry }
         if let session = terminals.session(id) { return session.entry }
         if let run = taskRuns.run(id) { return run.entry }
+        if let task = configuredTask(for: id) { return .configuredTask(task, pinned: true) }
+        if id == SmartEntry.configureBuildID {
+            return .configureBuild(pinned: folders.main != nil && !hasWorkspaceTasks,
+                                   hasError: folders.main != nil ? tasksCatalog.workspace.isMalformed : tasksCatalog.global.isMalformed)
+        }
         if id == SmartEntry.terminalLauncherID, folders.main != nil { return .terminalLauncher }
         if id == SmartEntry.homeID { return .home(pinned: folders.main == nil) }
         if id == SmartEntry.settingsID { return .settings(pinned: false) }
@@ -902,6 +909,10 @@ final class WorkspaceWindowModel: ObservableObject {
             || restoredPins.pinned.contains(SmartEntry.problemsID) {
             folders.isProblemsShown = true
         }
+        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.configureBuildID })
+            || restoredPins.pinned.contains(SmartEntry.configureBuildID) {
+            folders.isTasksEditorShown = true
+        }
         sidebarPins = restoredPins
         sidebarClose = SidebarClose(hidden: Set(file.hidden ?? []))
         area = state
@@ -966,6 +977,10 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func markProblemsShown() {
         if !folders.isProblemsShown { folders.isProblemsShown = true }
+    }
+
+    func markTasksEditorShown() {
+        if !folders.isTasksEditorShown { folders.isTasksEditorShown = true }
     }
 
     /// Go › Home: pinned without a folder, otherwise shown as an ordinary entry.
@@ -1485,6 +1500,7 @@ struct WorkspaceWindow: View {
 
     private var observedSplit: some View {
         configuredSplit
+            .onChange(of: model.tasksCatalog) { refreshEntries() }
             .onChange(of: model.taskRuns) {
                 refreshEntries()
                 if let id = swipe.revealedCloseID, model.swipeActions(id) != swipe.revealedActions {

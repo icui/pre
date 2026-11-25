@@ -2,6 +2,124 @@ import AppKit
 import EditorCore
 import SwiftUI
 
+/// Main-area view for an idle configured workspace build entry (`task:<label>`) before it has been
+/// run in this session: shows the command, working directory, execution mode, and quick actions to
+/// run or edit the task.
+struct ConfiguredTaskReadyView: View {
+    let task: TaskDefinition
+    @ObservedObject var window: WorkspaceWindowModel
+
+    private var sortedEnv: [(key: String, value: String)] {
+        task.env.sorted { $0.key < $1.key }.map { (key: $0.key, value: $0.value) }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: "hammer")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(task.label)
+                            .font(.title2.weight(.semibold))
+                        Text(task.source == .workspace ? "Workspace build target · .pre/tasks.json" : "Global task")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Command")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .textCase(.uppercase)
+                    Text(verbatim: task.commandPreview)
+                        .font(.system(.body, design: .monospaced))
+                        .popupSafeTextSelection()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    detailRow("Working Directory", value: task.cwd?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? task.cwd! : "${workspaceRoot}")
+                    detailRow("Execution", value: task.shell == true ? "Runs in a shell" : "Runs directly (no shell)")
+                    if !sortedEnv.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Environment")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 3) {
+                                ForEach(sortedEnv, id: \.key) { row in
+                                    Text(verbatim: "\(row.key)=\(row.value)")
+                                        .font(.system(.caption, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                        .popupSafeTextSelection()
+                                }
+                            }
+                            .padding(8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        window.runTask(task)
+                    } label: {
+                        Label("Run", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .accessibilityIdentifier("PreConfiguredTaskRunButton")
+
+                    Button {
+                        window.showTasksEditor(scope: task.source, selectingLabel: task.label, asPopup: true)
+                    } label: {
+                        Label("Edit Task…", systemImage: "slider.horizontal.3")
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("PreConfiguredTaskEditButton")
+
+                    Button {
+                        if task.source == .workspace {
+                            window.editWorkspaceTasks()
+                        } else {
+                            window.editGlobalTasks()
+                        }
+                    } label: {
+                        Label("Open tasks.json", systemImage: "curlybraces")
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("PreConfiguredTaskOpenJSONButton")
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 640, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onExitCommand { window.escape() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("PreConfiguredTaskReadyView")
+    }
+
+    private func detailRow(_ title: String, value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(title)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(width: 130, alignment: .leading)
+            Text(verbatim: value)
+                .font(.system(.callout, design: .monospaced))
+                .popupSafeTextSelection()
+        }
+    }
+}
+
 /// Main-area view for a running-build smart entry (`SmartEntry.Kind.build`):
 /// shows the resolved command strip, the live SwiftTerm terminal with single-click
 /// `path:line[:column]` links, and a compact clickable locations bar when problems are detected.

@@ -46,6 +46,7 @@ struct TasksTests {
         try Data(jsonc.utf8).write(to: url)
 
         let layer = TasksFile.load(url: url, source: .workspace)
+        #expect(layer.fileExists)
         #expect(!layer.isMalformed)
         #expect(layer.diagnostics.isEmpty)
         #expect(layer.tasks.count == 2)
@@ -65,9 +66,14 @@ struct TasksTests {
         defer { try? FileManager.default.removeItem(at: root) }
 
         let url = TasksFile.workspaceURL(mainFolder: root)
+        let missing = TasksFile.load(url: url, source: .workspace)
+        #expect(!missing.fileExists)
+        #expect(missing.tasks.isEmpty)
+
         try TasksFile.ensureExists(at: url, createPreFolder: root, keepOutOfGit: true)
 
         let layer = TasksFile.load(url: url, source: .workspace)
+        #expect(layer.fileExists)
         #expect(!layer.isMalformed)
         #expect(layer.diagnostics.isEmpty)
         #expect(!layer.tasks.isEmpty)
@@ -142,6 +148,7 @@ struct TasksTests {
         let glLayer = TasksFile.load(url: partialGlobal, source: .global)
         let catalog = TasksCatalog(workspace: wsLayer, global: glLayer)
 
+        #expect(wsLayer.fileExists)
         #expect(wsLayer.isMalformed)
         #expect(wsLayer.tasks.isEmpty)
         #expect(wsLayer.diagnostics.count == 1)
@@ -152,6 +159,115 @@ struct TasksTests {
 
         #expect(catalog.tasks.map(\.label) == ["Good Global"])
         #expect(catalog.problemMessages.count == 3)
+    }
+
+    @Test("TasksFile validate, encode, save round-trip, and malformed-file overwrite protection")
+    func saveValidationAndRoundTrip() throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let wsURL = TasksFile.workspaceURL(mainFolder: root)
+        let tasks = [
+            TaskDefinition(
+                label: "Build Pre",
+                command: "scripts/build-app.sh",
+                args: ["--debug", "my arg"],
+                cwd: ".",
+                env: ["B_VAR": "2", "A_VAR": "1"],
+                shell: false,
+                source: .workspace
+            ),
+            TaskDefinition(
+                label: "Shell Check",
+                command: "echo ${workspaceRoot}",
+                shell: true,
+                source: .workspace
+            ),
+        ]
+
+        try TasksFile.save(tasks, to: wsURL, source: .workspace, createPreFolder: root, keepOutOfGit: true)
+        let reloaded = TasksFile.load(url: wsURL, source: .workspace)
+        #expect(reloaded.fileExists)
+        #expect(!reloaded.isMalformed)
+        #expect(reloaded.diagnostics.isEmpty)
+        #expect(reloaded.tasks.count == 2)
+        #expect(reloaded.tasks[0].label == "Build Pre")
+        #expect(reloaded.tasks[0].args == ["--debug", "my arg"])
+        #expect(reloaded.tasks[0].env == ["A_VAR": "1", "B_VAR": "2"])
+        #expect(reloaded.tasks[0].commandPreview == "scripts/build-app.sh --debug 'my arg'")
+        #expect(reloaded.tasks[1].shell == true)
+
+        // Validation catches empty label, empty command, and duplicate labels.
+        #expect(throws: TasksSaveError.emptyLabel(index: 0)) {
+            try TasksFile.validate([TaskDefinition(label: "   ", command: "echo")])
+        }
+        #expect(throws: TasksSaveError.emptyCommand(label: "Broken")) {
+            try TasksFile.validate([TaskDefinition(label: "Broken", command: "  ")])
+        }
+        #expect(throws: TasksSaveError.duplicateLabel("Dup")) {
+            try TasksFile.validate([
+                TaskDefinition(label: "Dup", command: "echo"),
+                TaskDefinition(label: "Dup", command: "ls"),
+            ])
+        }
+
+        // Refuses to silently overwrite a malformed file unless explicitly requested.
+        try Data("{ broken json".utf8).write(to: wsURL)
+        do {
+            try TasksFile.save(tasks, to: wsURL, source: .workspace)
+            Issue.record("Expected malformedExistingFile error")
+        } catch let error as TasksSaveError {
+            if case .malformedExistingFile = error {} else { Issue.record("Wrong error: \(error)") }
+        }
+        try TasksFile.save(tasks, to: wsURL, source: .workspace, allowOverwriteMalformed: true)
+        #expect(!TasksFile.load(url: wsURL, source: .workspace).isMalformed)
+    }
+
+    @Test("Persistent configured build entries and Configure Build entry IDs, swipe actions, and ID reuse")
+    func configuredBuildEntriesAndReuse() throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let task = TaskDefinition(label: "Build App", command: "swift", args: ["build"], source: .workspace)
+        let configuredEntry = SmartEntry.configuredTask(task, pinned: true)
+        #expect(configuredEntry.id == "task:Build App")
+        #expect(SmartEntry.isConfiguredTaskID(configuredEntry.id))
+        #expect(SmartEntry.configuredTaskLabel(from: configuredEntry.id) == "Build App")
+        #expect(configuredEntry.kind == .build)
+        #expect(configuredEntry.isPersistent)
+        #expect(configuredEntry.badge == nil)
+        #expect(configuredEntry.detail == nil)
+
+        // Idle configured build hides with confirmation; running configured build stops with confirmation.
+        #expect(SidebarSwipeActions.for(configuredEntry, isUnsaved: false, isBusy: false) == .confirm("Hide"))
+        #expect(SidebarSwipeActions.for(configuredEntry, isUnsaved: false, isBusy: true) == .confirm("Stop"))
+
+        // Configure Build entry is persistent with .tasksEditor kind and hides with confirmation.
+        let configureEntry = SmartEntry.configureBuild(pinned: true, hasError: true)
+        #expect(configureEntry.id == SmartEntry.configureBuildID)
+        #expect(configureEntry.kind == .tasksEditor)
+        #expect(configureEntry.isPersistent)
+        #expect(configureEntry.badge == .exited(code: 1))
+        #expect(configureEntry.detail == "Invalid tasks.json")
+        #expect(SidebarSwipeActions.for(configureEntry, isUnsaved: false, isBusy: false) == .confirm("Hide"))
+
+        // TaskRuns reuses the explicit configured task ID in place without numbering, while a
+        // concurrent run gets an ad-hoc build:N ID that closes cleanly once finished.
+        var runs = TaskRuns()
+        let primary = runs.add(id: configuredEntry.id, task: task, resolvedCommand: "swift build", workingDirectory: root)
+        #expect(primary.id == "task:Build App")
+        #expect(primary.title == "Build App")
+        #expect(primary.entry.badge == .running)
+
+        let concurrent = runs.add(task: task, resolvedCommand: "swift build", workingDirectory: root)
+        #expect(concurrent.id == "build:1")
+        #expect(concurrent.title == "Build App 2")
+        #expect(!SmartEntry.isConfiguredTaskID(concurrent.id))
+
+        _ = runs.finish(primary.id, generation: primary.generation, exitCode: 0)
+        _ = runs.finish(concurrent.id, generation: concurrent.generation, exitCode: 0)
+        #expect(SidebarSwipeActions.for(runs.run(primary.id)!.entry, isUnsaved: false, isBusy: false) == .confirm("Hide"))
+        #expect(SidebarSwipeActions.for(runs.run(concurrent.id)!.entry, isUnsaved: false, isBusy: false) == nil)
     }
 
     @Test("Variable substitution handles paths with spaces, reference folders, direct vs shell quoting")

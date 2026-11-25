@@ -118,6 +118,7 @@ extension WorkspaceWindowModel {
         case .clearTerminal: guard let terminal = focusedTerminal else { return false }; terminal.clearScreen()
         case .clearTerminalScrollback: guard let terminal = focusedTerminal else { return false }; terminal.clearScrollback()
         case .showProblems: showProblems()
+        case .configureTasks: showTasksEditor(asPopup: true)
         case .editWorkspaceTasks: guard mainFolder != nil else { return false }; editWorkspaceTasks()
         case .editGlobalTasks: editGlobalTasks()
         case .createExampleTasks: guard mainFolder != nil else { return false }; createExampleTasks()

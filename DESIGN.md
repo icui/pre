@@ -129,7 +129,8 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 - **Worktrees** (Proposed): the Git worktrees of the main folder's repository, so separate lines of work (a branch, an isolated agent run) are listed in one place. Opening one opens its own window with the worktree as main folder (decided 2026-11-23).
 - **Active chats**: agent conversations in progress.
 - **Terminal sessions**: running terminals. While none runs, a persistent **Terminal** entry stands in their place (like Home without a folder); opening it starts a shell in the main folder, whose entry replaces it (decided 2026-11-24).
-- **Running builds**: builds and tasks in progress.
+- **Configured build targets and running builds**: workspace tasks defined in `.pre/tasks.json` appear as persistent build entries by default (clicking opens a ready-to-run view; a trailing quick action runs or stops in place, reusing the entry while running or finished). When `.pre/tasks.json` is absent or has no tasks, a persistent **Configure Build** entry takes their place and opens the GUI `tasks.json` editor (with direct raw JSON editing). Ad-hoc runs (global tasks or concurrent runs) also appear as persistent running-build entries until closed.
+- **Tests** (Proposed): user-configured test targets and test run results (pass/fail badges, rerun failed, jump to failure).
 
 Rules:
 

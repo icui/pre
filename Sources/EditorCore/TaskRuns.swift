@@ -666,19 +666,34 @@ public struct TaskRuns: Equatable, Sendable {
         runs.first { $0.id == id }
     }
 
+    /// Adds a new run. When `id` is provided (e.g., `SmartEntry.configuredTaskID(label:)`),
+    /// reuses that stable entry ID and exact label so the configured sidebar entry transitions
+    /// in place; otherwise allocates an ad-hoc `build:N` entry with numbered titles.
     @discardableResult
     public mutating func add(
+        id explicitID: SmartEntry.ID? = nil,
         task: TaskDefinition,
         resolvedCommand: String,
         workingDirectory: URL
     ) -> TaskRun {
-        let baseTitle = task.label
-        let taken = Set(runs.map(\.title))
-        var title = baseTitle
-        var n = 2
-        while taken.contains(title) { title = "\(baseTitle) \(n)"; n += 1 }
+        let runID: SmartEntry.ID
+        let title: String
+        if let explicitID {
+            runs.removeAll { $0.id == explicitID }
+            runID = explicitID
+            title = task.label
+        } else {
+            let baseTitle = task.label
+            let taken = Set(runs.map(\.title))
+            var candidate = baseTitle
+            var n = 2
+            while taken.contains(candidate) { candidate = "\(baseTitle) \(n)"; n += 1 }
+            runID = Self.idPrefix + String(nextNumber)
+            nextNumber += 1
+            title = candidate
+        }
         let run = TaskRun(
-            id: Self.idPrefix + String(nextNumber),
+            id: runID,
             generation: nextGeneration,
             task: task,
             title: title,
@@ -688,7 +703,6 @@ public struct TaskRuns: Equatable, Sendable {
             problemCount: 0,
             rawOutput: ""
         )
-        nextNumber += 1
         nextGeneration += 1
         runs.append(run)
         return run

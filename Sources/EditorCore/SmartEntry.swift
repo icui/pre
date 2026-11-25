@@ -4,7 +4,7 @@ import Foundation
 public struct SmartEntry: Identifiable, Hashable, Sendable {
     public enum Kind: String, Sendable, CaseIterable {
         case home, mainFolder, referenceFolder, changes
-        case chat, terminal, build, problems, settings, find
+        case chat, terminal, build, tasksEditor, problems, settings, find
         case file, folder, diff, commit, recentlyClosed
     }
 
@@ -56,9 +56,46 @@ public extension SmartEntry {
     static let findID = "find"
     static let problemsID = "problems"
     static let terminalLauncherID = "terminal"
+    static let configureBuildID = "configure-build"
+    static let configuredTaskIDPrefix = "task:"
 
     /// Persistent while no terminal runs; opening it starts one in the main folder.
     static let terminalLauncher = SmartEntry(id: terminalLauncherID, kind: .terminal, title: "Terminal", isPersistent: true)
+
+    /// Stable ID for a configured workspace build target in `.pre/tasks.json`.
+    static func configuredTaskID(label: String) -> ID { configuredTaskIDPrefix + label }
+
+    static func isConfiguredTaskID(_ id: ID) -> Bool { id.hasPrefix(configuredTaskIDPrefix) }
+
+    static func configuredTaskLabel(from id: ID) -> String? {
+        guard isConfiguredTaskID(id) else { return nil }
+        return String(id.dropFirst(configuredTaskIDPrefix.count))
+    }
+
+    /// Persistent entry for a configured workspace task when idle (before its first run).
+    static func configuredTask(_ task: TaskDefinition, pinned: Bool = true) -> SmartEntry {
+        SmartEntry(
+            id: configuredTaskID(label: task.label),
+            kind: .build,
+            title: task.label,
+            detail: nil,
+            badge: nil,
+            isPersistent: pinned
+        )
+    }
+
+    /// Persistent while the workspace has no configured tasks in `.pre/tasks.json`; otherwise
+    /// dynamic while open from `Tasks › Configure Tasks…` or a build view's Edit button.
+    static func configureBuild(pinned: Bool = true, hasError: Bool = false) -> SmartEntry {
+        SmartEntry(
+            id: configureBuildID,
+            kind: .tasksEditor,
+            title: "Configure Build",
+            detail: hasError ? "Invalid tasks.json" : nil,
+            badge: hasError ? .exited(code: 1) : nil,
+            isPersistent: pinned
+        )
+    }
 
     /// Pinned while the window has no folder; afterwards an ordinary entry, shown once opened.
     static func home(pinned: Bool) -> SmartEntry {

@@ -365,7 +365,7 @@ struct CloseAndSaveCommands: Commands {
 }
 
 /// Tasks menu: lists user-defined workspace and global tasks, Show Problems (⇧⌘M),
-/// and Edit Workspace / Global Tasks / Create Example Tasks File.
+/// Configure Tasks…, and Edit Workspace / Global Tasks / Create Example Tasks File.
 struct TaskCommands: Commands {
     @FocusedObject private var window: WorkspaceWindowModel?
 
@@ -389,6 +389,11 @@ struct TaskCommands: Commands {
             .commandShortcut(.showProblems, window?.commands ?? CommandRegistry())
             .disabled(window == nil)
             Divider()
+            Button(EditorCommand.configureTasks.descriptor.title) {
+                window?.showTasksEditor(asPopup: true)
+            }
+            .commandShortcut(.configureTasks, window?.commands ?? CommandRegistry())
+            .disabled(window == nil)
             Button(EditorCommand.editWorkspaceTasks.descriptor.title) {
                 window?.editWorkspaceTasks()
             }

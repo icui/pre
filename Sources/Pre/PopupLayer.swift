@@ -252,6 +252,9 @@ struct EntryCardContent: View {
                 } else if let entry, entry.kind == .settings {
                     SettingsHeaderControls(window: window, state: window.settingsViewState)
                         .fixedSize()
+                } else if let entry, entry.kind == .tasksEditor {
+                    TasksEditorHeaderControls(window: window, state: window.tasksEditorState)
+                        .fixedSize()
                 } else if let entry, entry.kind == .find {
                     FindHeaderControls(window: window, state: window.findViewState)
                         .fixedSize()
@@ -266,38 +269,64 @@ struct EntryCardContent: View {
                     .disabled(session.isRunning)
                     .help("Rerun")
                     .accessibilityLabel("Rerun")
-                } else if let entry, entry.kind == .build, let run = window.taskRuns.run(entry.id) {
+                } else if let entry, entry.kind == .build,
+                          (window.taskRuns.run(entry.id) != nil || window.configuredTask(for: entry.id) != nil) {
+                    let run = window.taskRuns.run(entry.id)
+                    let configuredTask = window.configuredTask(for: entry.id)
                     HStack(spacing: 4) {
-                        if run.isRunning {
+                        if let run {
+                            if run.isRunning {
+                                Button {
+                                    window.stopTaskRun(entry.id)
+                                } label: {
+                                    Image(systemName: "stop.fill")
+                                }
+                                .buttonStyle(FlatToolbarButtonStyle())
+                                .help("Stop Task")
+                                .accessibilityLabel("Stop Task")
+                                .accessibilityIdentifier("PreTaskStopButton")
+                            } else {
+                                Button {
+                                    window.rerunTaskRun(entry.id)
+                                } label: {
+                                    Image(systemName: "arrow.clockwise")
+                                }
+                                .buttonStyle(FlatToolbarButtonStyle())
+                                .help("Rerun Task")
+                                .accessibilityLabel("Rerun Task")
+                                .accessibilityIdentifier("PreTaskRerunButton")
+                            }
+                            if run.problemCount > 0 {
+                                Button {
+                                    window.showProblems()
+                                } label: {
+                                    Image(systemName: "exclamationmark.triangle")
+                                }
+                                .buttonStyle(FlatToolbarButtonStyle())
+                                .help("Show Problems (\(run.problemCount))")
+                                .accessibilityLabel("Show Problems")
+                            }
+                        } else if let task = configuredTask {
                             Button {
-                                window.stopTaskRun(entry.id)
+                                window.runTask(task)
                             } label: {
-                                Image(systemName: "stop.fill")
+                                Image(systemName: "play.fill")
                             }
                             .buttonStyle(FlatToolbarButtonStyle())
-                            .help("Stop Task")
-                            .accessibilityLabel("Stop Task")
-                            .accessibilityIdentifier("PreTaskStopButton")
-                        } else {
-                            Button {
-                                window.rerunTaskRun(entry.id)
-                            } label: {
-                                Image(systemName: "arrow.clockwise")
-                            }
-                            .buttonStyle(FlatToolbarButtonStyle())
-                            .help("Rerun Task")
-                            .accessibilityLabel("Rerun Task")
-                            .accessibilityIdentifier("PreTaskRerunButton")
+                            .help("Run \(task.label)")
+                            .accessibilityLabel("Run Task")
+                            .accessibilityIdentifier("PreTaskRunButton")
                         }
-                        if run.problemCount > 0 {
+                        if let task = configuredTask {
                             Button {
-                                window.showProblems()
+                                window.showTasksEditor(scope: task.source, selectingLabel: task.label, asPopup: true)
                             } label: {
-                                Image(systemName: "exclamationmark.triangle")
+                                Image(systemName: "slider.horizontal.3")
                             }
                             .buttonStyle(FlatToolbarButtonStyle())
-                            .help("Show Problems (\(run.problemCount))")
-                            .accessibilityLabel("Show Problems")
+                            .help("Edit Task…")
+                            .accessibilityLabel("Edit Task")
+                            .accessibilityIdentifier("PreTaskEditButton")
                         }
                     }
                     .fixedSize()

@@ -36,14 +36,18 @@ extension WorkspaceWindowModel {
             if bySwipe { closeTerminal(entry.id) } else { withAnimation(Motion.layout) { closeTerminal(entry.id) } }
             return true
         }
-        if let run = taskRuns.run(entry.id) {
-            if !bySwipe, run.isRunning {
+        if entry.kind == .build {
+            if !bySwipe, taskRuns.run(entry.id)?.isRunning == true {
                 confirmTerminate([entry.id], scope: .view) { [weak self] in
-                    withAnimation(Motion.layout) { self?.closeTaskRun(entry.id) }
+                    withAnimation(Motion.layout) { self?.closeBuildEntryFromSidebar(entry) }
                 }
                 return false
             }
-            if bySwipe { closeTaskRun(entry.id) } else { withAnimation(Motion.layout) { closeTaskRun(entry.id) } }
+            if bySwipe {
+                closeBuildEntryFromSidebar(entry)
+            } else {
+                withAnimation(Motion.layout) { closeBuildEntryFromSidebar(entry) }
+            }
             return true
         }
         if entry.kind == .file, unsavedEntries.contains(entry.id), let url = entry.url,
@@ -100,7 +104,7 @@ extension WorkspaceWindowModel {
             || buildSidebarEntries.contains { $0.id == id }
     }
 
-    private func close(_ entry: SmartEntry) {
+    func close(_ entry: SmartEntry) {
         guard isVisibleInSidebar(entry.id) else { return }
         var area = self.area
         var recents = recentFiles

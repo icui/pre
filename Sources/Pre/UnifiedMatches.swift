@@ -157,6 +157,7 @@ extension WorkspaceWindowModel {
         }
         let taskCommands: [(EditorCommand, Bool, () -> Void)] = [
             (.showProblems, true, { [weak self] in self?.showProblems() }),
+            (.configureTasks, true, { [weak self] in self?.showTasksEditor(asPopup: true) }),
             (.editWorkspaceTasks, mainFolder != nil, { [weak self] in self?.editWorkspaceTasks() }),
             (.editGlobalTasks, true, { [weak self] in self?.editGlobalTasks() }),
             (.createExampleTasks, mainFolder != nil, { [weak self] in self?.createExampleTasks() }),

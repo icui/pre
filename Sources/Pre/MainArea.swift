@@ -72,9 +72,13 @@ struct MainArea: View {
         } else if let entry, entry.kind == .terminal, let controller = model.terminalControllers[entry.id] {
             TerminalHostView(controller: controller)
                 .id(ObjectIdentifier(controller))
+        } else if let entry, entry.kind == .tasksEditor {
+            TasksEditorView(window: model, state: model.tasksEditorState)
         } else if let entry, entry.kind == .build, let run = model.taskRuns.run(entry.id),
                   let controller = model.taskControllers[entry.id] {
             TaskRunView(run: run, controller: controller, window: model)
+        } else if let entry, entry.kind == .build, let task = model.configuredTask(for: entry.id) {
+            ConfiguredTaskReadyView(task: task, window: model)
         } else if let entry, entry.kind == .problems {
             ProblemsView(window: model)
         } else if let entry, entry.kind == .find {

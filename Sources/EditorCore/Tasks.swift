@@ -46,6 +46,14 @@ public struct TaskDefinition: Equatable, Hashable, Sendable {
         self.source = source
     }
 
+    /// Compact preview of the configured command and arguments (before variable substitution).
+    public var commandPreview: String {
+        if shell {
+            return args.isEmpty ? command : command + " " + TerminalLaunch.quote(args)
+        }
+        return TerminalLaunch.quote([command] + args)
+    }
+
     /// Deterministic SHA-256 fingerprint of the task's execution definition (`command`, `args`,
     /// `cwd`, `env`, `shell`). Any edit to those fields invalidates prior workspace trust.
     public var trustFingerprint: String {
@@ -109,6 +117,8 @@ public struct TaskDiagnostic: Equatable, Hashable, Sendable, Identifiable {
 public struct TasksLayer: Equatable, Sendable {
     public let source: TaskSource
     public let sourceURL: URL?
+    /// True when the backing `tasks.json` existed on disk at load time.
+    public let fileExists: Bool
     public let tasks: [TaskDefinition]
     public let isMalformed: Bool
     public let diagnostics: [TaskDiagnostic]
@@ -116,19 +126,21 @@ public struct TasksLayer: Equatable, Sendable {
     public init(
         source: TaskSource,
         sourceURL: URL? = nil,
+        fileExists: Bool = false,
         tasks: [TaskDefinition] = [],
         isMalformed: Bool = false,
         diagnostics: [TaskDiagnostic] = []
     ) {
         self.source = source
         self.sourceURL = sourceURL
+        self.fileExists = fileExists
         self.tasks = tasks
         self.isMalformed = isMalformed
         self.diagnostics = diagnostics
     }
 
-    public static func empty(source: TaskSource, sourceURL: URL? = nil) -> TasksLayer {
-        TasksLayer(source: source, sourceURL: sourceURL)
+    public static func empty(source: TaskSource, sourceURL: URL? = nil, fileExists: Bool = false) -> TasksLayer {
+        TasksLayer(source: source, sourceURL: sourceURL, fileExists: fileExists)
     }
 
     /// Parses a raw top-level JSON object (`{"version": 1, "tasks": [...]}`),
@@ -136,7 +148,8 @@ public struct TasksLayer: Equatable, Sendable {
     public static func parse(
         raw: [String: SettingValue],
         source: TaskSource,
-        sourceURL: URL? = nil
+        sourceURL: URL? = nil,
+        fileExists: Bool = true
     ) -> TasksLayer {
         var diagnostics: [TaskDiagnostic] = []
 
@@ -158,14 +171,20 @@ public struct TasksLayer: Equatable, Sendable {
         }
 
         guard let tasksValue = raw["tasks"] else {
-            return TasksLayer(source: source, sourceURL: sourceURL, tasks: [], isMalformed: false, diagnostics: diagnostics)
+            return TasksLayer(
+                source: source, sourceURL: sourceURL, fileExists: fileExists,
+                tasks: [], isMalformed: false, diagnostics: diagnostics
+            )
         }
         guard case .array(let items) = tasksValue else {
             diagnostics.append(TaskDiagnostic(
                 sourceURL: sourceURL, source: source, severity: .error,
                 message: "\"tasks\" must be an array, found \(tasksValue.typeName)"
             ))
-            return TasksLayer(source: source, sourceURL: sourceURL, tasks: [], isMalformed: true, diagnostics: diagnostics)
+            return TasksLayer(
+                source: source, sourceURL: sourceURL, fileExists: fileExists,
+                tasks: [], isMalformed: true, diagnostics: diagnostics
+            )
         }
 
         var tasks: [TaskDefinition] = []
@@ -307,6 +326,7 @@ public struct TasksLayer: Equatable, Sendable {
         return TasksLayer(
             source: source,
             sourceURL: sourceURL,
+            fileExists: fileExists,
             tasks: tasks,
             isMalformed: false,
             diagnostics: diagnostics
@@ -338,6 +358,26 @@ public struct TasksCatalog: Equatable, Sendable {
 
     public var problemMessages: [String] {
         diagnostics.map(\.formatted)
+    }
+}
+
+public enum TasksSaveError: Error, Equatable, LocalizedError, Sendable {
+    case emptyLabel(index: Int)
+    case emptyCommand(label: String)
+    case duplicateLabel(String)
+    case malformedExistingFile(URL)
+
+    public var errorDescription: String? {
+        switch self {
+        case .emptyLabel(let index):
+            "Task #\(index + 1) needs a non-empty label."
+        case .emptyCommand(let label):
+            "Task “\(label)” needs a non-empty command."
+        case .duplicateLabel(let label):
+            "Duplicate task label “\(label)”. Each task in the same file must have a unique label."
+        case .malformedExistingFile(let url):
+            "Refusing to overwrite malformed \(url.lastPathComponent). Open JSON directly to fix the syntax error first."
+        }
     }
 }
 
@@ -391,7 +431,7 @@ public enum TasksFile {
         fileManager: FileManager = .default
     ) -> TasksLayer {
         guard fileManager.fileExists(atPath: url.path) else {
-            return .empty(source: source, sourceURL: url)
+            return .empty(source: source, sourceURL: url, fileExists: false)
         }
         let data: Data
         do {
@@ -400,6 +440,7 @@ public enum TasksFile {
             return TasksLayer(
                 source: source,
                 sourceURL: url,
+                fileExists: true,
                 isMalformed: true,
                 diagnostics: [TaskDiagnostic(
                     sourceURL: url,
@@ -412,11 +453,12 @@ public enum TasksFile {
 
         do {
             let raw = try JSONC.parseObject(from: data)
-            return TasksLayer.parse(raw: raw, source: source, sourceURL: url)
+            return TasksLayer.parse(raw: raw, source: source, sourceURL: url, fileExists: true)
         } catch {
             return TasksLayer(
                 source: source,
                 sourceURL: url,
+                fileExists: true,
                 isMalformed: true,
                 diagnostics: [TaskDiagnostic(
                     sourceURL: url,
@@ -426,6 +468,97 @@ public enum TasksFile {
                 )]
             )
         }
+    }
+
+    /// Validates a task list before writing it from the GUI tasks editor.
+    public static func validate(_ tasks: [TaskDefinition]) throws -> [TaskDefinition] {
+        var normalized: [TaskDefinition] = []
+        var seen: Set<String> = []
+        for (index, task) in tasks.enumerated() {
+            let label = task.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !label.isEmpty else { throw TasksSaveError.emptyLabel(index: index) }
+            let command = task.command.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !command.isEmpty else { throw TasksSaveError.emptyCommand(label: label) }
+            guard seen.insert(label).inserted else { throw TasksSaveError.duplicateLabel(label) }
+            let cwd = task.cwd?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleanedEnv = task.env.reduce(into: [String: String]()) { acc, pair in
+                let k = pair.key.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !k.isEmpty { acc[k] = pair.value }
+            }
+            normalized.append(TaskDefinition(
+                label: label,
+                command: command,
+                args: task.args,
+                cwd: (cwd?.isEmpty == false) ? cwd : nil,
+                env: cleanedEnv,
+                shell: task.shell,
+                source: task.source
+            ))
+        }
+        return normalized
+    }
+
+    private struct EncodableTask: Encodable {
+        let label: String
+        let command: String
+        let args: [String]?
+        let cwd: String?
+        let env: [String: String]?
+        let shell: Bool?
+    }
+
+    private struct EncodableFile: Encodable {
+        let version: Int
+        let tasks: [EncodableTask]
+    }
+
+    /// Serializes tasks to clean pretty-printed JSON (`version: 1`, `tasks: [...]`).
+    public static func encode(_ tasks: [TaskDefinition]) throws -> Data {
+        let valid = try validate(tasks)
+        let payload = EncodableFile(
+            version: 1,
+            tasks: valid.map { task in
+                EncodableTask(
+                    label: task.label,
+                    command: task.command,
+                    args: task.args.isEmpty ? nil : task.args,
+                    cwd: task.cwd,
+                    env: task.env.isEmpty ? nil : task.env,
+                    shell: task.shell ? true : nil
+                )
+            }
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        var data = try encoder.encode(payload)
+        data.append(0x0A)
+        return data
+    }
+
+    /// Writes tasks to `url` atomically, creating `.pre/` when `createPreFolder` is given.
+    /// Refuses to overwrite an existing malformed file unless `allowOverwriteMalformed` is true.
+    public static func save(
+        _ tasks: [TaskDefinition],
+        to url: URL,
+        source: TaskSource,
+        createPreFolder: URL? = nil,
+        keepOutOfGit: Bool = true,
+        allowOverwriteMalformed: Bool = false,
+        fileManager: FileManager = .default
+    ) throws {
+        if !allowOverwriteMalformed, fileManager.fileExists(atPath: url.path) {
+            let existing = load(url: url, source: source, fileManager: fileManager)
+            if existing.isMalformed {
+                throw TasksSaveError.malformedExistingFile(url)
+            }
+        }
+        let data = try encode(tasks)
+        if let mainFolder = createPreFolder {
+            try PreFolder.prepare(main: mainFolder, keepOutOfGit: keepOutOfGit, fileManager: fileManager)
+        } else {
+            try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
+        try data.write(to: url, options: .atomic)
     }
 
     public static func ensureExists(
@@ -485,6 +618,7 @@ public struct TaskVariables: Equatable, Sendable {
     }
 
     public static let knownNames: Set<String> = ["workspaceRoot", "file", "line", "column", "selection"]
+    public static let orderedNames: [String] = ["workspaceRoot", "file", "line", "column", "selection"]
 }
 
 public enum TaskResolutionError: Error, Equatable, LocalizedError, Sendable {

@@ -12,17 +12,58 @@ extension FileBuffer {
     }
 }
 
-/// User-defined tasks, running-build entries, clickable output locations, and Problems (PLAN step 14).
+/// User-defined tasks, configured build entries, GUI tasks editor, clickable output locations,
+/// and Problems (PLAN step 14).
 extension WorkspaceWindowModel {
     var workspaceTasksURL: URL? {
         mainFolder.map { TasksFile.workspaceURL(mainFolder: $0) }
     }
 
-    /// Persistent running-build entries plus the dynamic Problems entry when open or populated.
+    var hasWorkspaceTasks: Bool {
+        !tasksCatalog.workspace.tasks.isEmpty
+    }
+
     var problemCount: Int { problems.totalCount + configurationProblems.count }
 
+    /// Configured workspace task for a `task:<label>` smart entry ID, if still defined in `.pre/tasks.json`.
+    func configuredTask(for id: SmartEntry.ID) -> TaskDefinition? {
+        guard let label = SmartEntry.configuredTaskLabel(from: id) else { return nil }
+        return tasksCatalog.workspace.tasks.first { $0.label == label }
+    }
+
+    /// Persistent configured workspace build targets (or `Configure Build` when `.pre/tasks.json`
+    /// is absent or has no tasks), any extra ad-hoc running/exited builds (global tasks or concurrent
+    /// runs), and the dynamic Problems / Tasks Editor entries when open or populated.
     var buildSidebarEntries: [SmartEntry] {
-        var result = taskRuns.entries
+        var result: [SmartEntry] = []
+        var emittedIDs = Set<SmartEntry.ID>()
+
+        if mainFolder != nil {
+            let workspaceTasks = tasksCatalog.workspace.tasks
+            if !workspaceTasks.isEmpty {
+                for task in workspaceTasks {
+                    let id = SmartEntry.configuredTaskID(label: task.label)
+                    emittedIDs.insert(id)
+                    if let run = taskRuns.run(id) {
+                        result.append(run.entry)
+                    } else {
+                        result.append(.configuredTask(task, pinned: true))
+                    }
+                }
+                if folders.isTasksEditorShown {
+                    result.append(.configureBuild(pinned: false, hasError: tasksCatalog.workspace.isMalformed))
+                }
+            } else {
+                result.append(.configureBuild(pinned: true, hasError: tasksCatalog.workspace.isMalformed))
+            }
+        } else if folders.isTasksEditorShown {
+            result.append(.configureBuild(pinned: false, hasError: tasksCatalog.global.isMalformed))
+        }
+
+        for run in taskRuns.runs where !emittedIDs.contains(run.id) {
+            result.append(run.entry)
+        }
+
         if folders.isProblemsShown || problemCount > 0 {
             result.append(.problems(pinned: false, count: problemCount))
         }
@@ -67,9 +108,9 @@ extension WorkspaceWindowModel {
         )
     }
 
-    /// Runs a user-defined task. Resolves variables after parsing, asks for confirmation with the
-    /// exact resolved command before the first run of a workspace task (or whenever its definition
-    /// changes), and starts it as a persistent running-build smart entry.
+    /// Runs a user-defined task. Workspace tasks reuse their persistent `task:<label>` entry in
+    /// place (unless already running, in which case an extra concurrent `build:N` run is added).
+    /// Global tasks run in ad-hoc `build:N` entries.
     func runTask(_ task: TaskDefinition) {
         guard let mainFolder, let variables = currentTaskVariables() else {
             NSSound.beep()
@@ -99,7 +140,66 @@ extension WorkspaceWindowModel {
         launchTask(task, resolved: resolved)
     }
 
+    /// Runs or reruns a configured workspace build entry (`task:<label>`) from the sidebar or ready view.
+    func runConfiguredTask(id: SmartEntry.ID) {
+        if let run = taskRuns.run(id) {
+            if !run.isRunning { rerunTaskRun(id) }
+            return
+        }
+        if let task = configuredTask(for: id) {
+            runTask(task)
+        }
+    }
+
+    /// Quick-action toggle for the sidebar row's trailing button: stops a running build, or runs an idle/finished one.
+    func stopOrRunConfiguredTask(id: SmartEntry.ID) {
+        if taskRuns.run(id)?.isRunning == true {
+            stopTaskRun(id)
+        } else {
+            runConfiguredTask(id: id)
+        }
+    }
+
     private func launchTask(_ task: TaskDefinition, resolved: ResolvedTaskLaunch) {
+        if task.source == .workspace,
+           tasksCatalog.workspace.tasks.contains(where: { $0.label == task.label }) {
+            let configuredID = SmartEntry.configuredTaskID(label: task.label)
+            sidebarClose.unhide(configuredID)
+            if let existing = taskRuns.run(configuredID) {
+                if !existing.isRunning {
+                    taskControllers.removeValue(forKey: configuredID)?.close()
+                    taskScanners.removeValue(forKey: configuredID)
+                    taskOutputLogs[configuredID] = ""
+                    problems.resetRun(configuredID)
+                    if let updated = taskRuns.prepareRerun(
+                        configuredID,
+                        task: task,
+                        resolvedCommand: resolved.displayCommand,
+                        workingDirectory: resolved.workingDirectory
+                    ) {
+                        taskLaunches[configuredID] = resolved
+                        startTaskController(for: updated, resolved: resolved)
+                        showTaskRun(configuredID)
+                        return
+                    }
+                }
+                // Already running: spawn an additional concurrent `build:N` run.
+            } else {
+                let run = taskRuns.add(
+                    id: configuredID,
+                    task: task,
+                    resolvedCommand: resolved.displayCommand,
+                    workingDirectory: resolved.workingDirectory
+                )
+                taskLaunches[run.id] = resolved
+                taskOutputLogs[run.id] = ""
+                problems.resetRun(run.id)
+                startTaskController(for: run, resolved: resolved)
+                showTaskRun(run.id)
+                return
+            }
+        }
+
         let run = taskRuns.add(
             task: task,
             resolvedCommand: resolved.displayCommand,
@@ -175,6 +275,8 @@ extension WorkspaceWindowModel {
             self.startTaskController(for: updated, resolved: resolved)
             if self.area.layout.view(containing: id) != nil || self.area.popup?.entry == id {
                 self.focusTaskTerminal(id)
+            } else {
+                self.showTaskRun(id)
             }
         }
 
@@ -303,7 +405,24 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Closes a build smart entry, terminating its process group if still running and removing its problems.
+    /// Closes a build entry from the sidebar: ad-hoc `build:N` entries terminate and leave the list,
+    /// while configured workspace build entries (`task:<label>`) terminate any active process and
+    /// hide as persistent entries (undoable with ⌘Z and restorable from the unified input box).
+    func closeBuildEntryFromSidebar(_ entry: SmartEntry) {
+        if SmartEntry.isConfiguredTaskID(entry.id) {
+            taskControllers.removeValue(forKey: entry.id)?.close()
+            taskLaunches.removeValue(forKey: entry.id)
+            taskScanners.removeValue(forKey: entry.id)
+            taskOutputLogs.removeValue(forKey: entry.id)
+            problems.removeRun(entry.id)
+            taskRuns.remove(entry.id)
+            close(entry)
+        } else {
+            closeTaskRun(entry.id)
+        }
+    }
+
+    /// Closes an ad-hoc build smart entry, terminating its process group if still running and removing its problems.
     func closeTaskRun(_ id: SmartEntry.ID) {
         taskControllers.removeValue(forKey: id)?.close()
         taskLaunches.removeValue(forKey: id)
@@ -378,8 +497,109 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// Opens the GUI `tasks.json` editor (`Configure Build`), optionally targeting a scope and task label.
+    func showTasksEditor(
+        scope: TaskSource? = nil,
+        selectingLabel: String? = nil,
+        asPopup: Bool = true
+    ) {
+        let resolvedScope: TaskSource = if let scope {
+            (scope == .workspace && mainFolder == nil) ? .global : scope
+        } else {
+            mainFolder != nil ? .workspace : .global
+        }
+        tasksEditorState.scope = resolvedScope
+        let layer = resolvedScope == .workspace ? tasksCatalog.workspace : tasksCatalog.global
+        tasksEditorState.sync(from: layer, selectingLabel: selectingLabel, force: false)
+
+        markTasksEditorShown()
+        sidebarClose.unhide(SmartEntry.configureBuildID)
+        let editorEntry = entry(id: SmartEntry.configureBuildID)
+            ?? .configureBuild(pinned: !hasWorkspaceTasks, hasError: tasksCatalog.workspace.isMalformed)
+
+        if let view = area.layout.view(containing: SmartEntry.configureBuildID) {
+            focusView(view)
+        } else if area.popup?.entry == SmartEntry.configureBuildID {
+            // Already open as a popup; keep presented.
+        } else if asPopup {
+            presentCommandPopup(editorEntry)
+        } else {
+            open(editorEntry)
+        }
+    }
+
+    /// Saves the GUI `tasks.json` editor's drafts for `scope` to disk and reloads the catalog immediately.
+    @discardableResult
+    func saveTasksEditor(scope: TaskSource) -> Bool {
+        let definitions = tasksEditorState.definitions(for: scope)
+        let targetURL: URL
+        let createPreFolder: URL?
+        if scope == .workspace {
+            guard let mainFolder, let url = workspaceTasksURL else {
+                tasksEditorState.statusError = "Open a folder to save workspace tasks."
+                return false
+            }
+            targetURL = url
+            createPreFolder = mainFolder
+        } else {
+            targetURL = TasksManager.shared.globalURL
+            createPreFolder = nil
+        }
+
+        do {
+            try TasksFile.save(
+                definitions,
+                to: targetURL,
+                source: scope,
+                createPreFolder: createPreFolder,
+                keepOutOfGit: keepsDotPreOutOfGit
+            )
+            if scope == .global {
+                TasksManager.shared.reloadGlobal()
+            }
+            reloadTasks()
+            let updatedLayer = scope == .workspace ? tasksCatalog.workspace : tasksCatalog.global
+            tasksEditorState.markSaved(updatedLayer.tasks, source: scope)
+            return true
+        } catch {
+            tasksEditorState.statusError = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Creates the commented example `.pre/tasks.json` and loads it into the GUI Tasks Editor.
+    func createExampleTasksInEditor() {
+        guard let mainFolder, let url = workspaceTasksURL else {
+            NSSound.beep()
+            return
+        }
+        do {
+            try TasksFile.ensureExists(
+                at: url,
+                createPreFolder: mainFolder,
+                keepOutOfGit: keepsDotPreOutOfGit,
+                overwrite: false
+            )
+            reloadTasks()
+            tasksEditorState.scope = .workspace
+            tasksEditorState.sync(from: tasksCatalog.workspace, force: true)
+            tasksEditorState.statusNotice = "Created .pre/tasks.json"
+        } catch {
+            tasksEditorState.statusError = error.localizedDescription
+        }
+    }
+
+    func revealTasksFileInFinder(scope: TaskSource) {
+        let url = scope == .workspace ? workspaceTasksURL : TasksManager.shared.globalURL
+        guard let url, FileManager.default.fileExists(atPath: url.path) else {
+            NSSound.beep()
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
     /// Tasks › Edit Workspace Tasks…: creates `.pre/tasks.json` from the example template if needed
-    /// and opens it in this window's editor.
+    /// and opens it directly in this window's code editor.
     func editWorkspaceTasks() {
         guard let mainFolder, let url = workspaceTasksURL else {
             NSSound.beep()
@@ -392,6 +612,9 @@ extension WorkspaceWindowModel {
                 keepOutOfGit: keepsDotPreOutOfGit
             )
             reloadTasks()
+            if area.popup?.entry == SmartEntry.configureBuildID {
+                _ = dismissPopupForEscape()
+            }
             openFile(url, relativeTo: mainFolder)
             window?.makeKeyAndOrderFront(nil)
         } catch {
@@ -400,13 +623,16 @@ extension WorkspaceWindowModel {
     }
 
     /// Tasks › Edit Global Tasks…: creates `~/Library/Application Support/Pre/tasks.json` if needed
-    /// and opens it in this window's editor.
+    /// and opens it directly in this window's code editor.
     func editGlobalTasks() {
         let url = TasksManager.shared.globalURL
         do {
             try TasksFile.ensureExists(at: url)
             TasksManager.shared.reloadGlobal()
             reloadTasks()
+            if area.popup?.entry == SmartEntry.configureBuildID {
+                _ = dismissPopupForEscape()
+            }
             openFile(url, relativeTo: nil)
             window?.makeKeyAndOrderFront(nil)
         } catch {

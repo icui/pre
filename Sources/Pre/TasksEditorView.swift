@@ -1,0 +1,880 @@
+import AppKit
+import EditorCore
+import SwiftUI
+
+/// Editable row for one task argument in `TasksEditorView`.
+struct EditableTaskArg: Identifiable, Equatable {
+    let id: UUID
+    var value: String
+
+    init(id: UUID = UUID(), value: String = "") {
+        self.id = id
+        self.value = value
+    }
+}
+
+/// Editable key/value row for one task environment variable in `TasksEditorView`.
+struct EditableTaskEnvRow: Identifiable, Equatable {
+    let id: UUID
+    var key: String
+    var value: String
+
+    init(id: UUID = UUID(), key: String = "", value: String = "") {
+        self.id = id
+        self.key = key
+        self.value = value
+    }
+}
+
+/// Editable draft for one `TaskDefinition` in the GUI `tasks.json` editor.
+struct EditableTaskDraft: Identifiable, Equatable {
+    let id: UUID
+    var label: String
+    var command: String
+    var args: [EditableTaskArg]
+    var cwd: String
+    var env: [EditableTaskEnvRow]
+    var shell: Bool
+
+    init(
+        id: UUID = UUID(),
+        label: String,
+        command: String,
+        args: [EditableTaskArg] = [],
+        cwd: String = ".",
+        env: [EditableTaskEnvRow] = [],
+        shell: Bool = false
+    ) {
+        self.id = id
+        self.label = label
+        self.command = command
+        self.args = args
+        self.cwd = cwd
+        self.env = env
+        self.shell = shell
+    }
+
+    init(from task: TaskDefinition) {
+        self.id = UUID()
+        self.label = task.label
+        self.command = task.command
+        self.args = task.args.map { EditableTaskArg(value: $0) }
+        self.cwd = task.cwd ?? "."
+        self.env = task.env.keys.sorted().map { EditableTaskEnvRow(key: $0, value: task.env[$0] ?? "") }
+        self.shell = task.shell
+    }
+
+    func toDefinition(source: TaskSource) -> TaskDefinition {
+        let trimmedCwd = cwd.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedCwd: String? = (trimmedCwd.isEmpty || trimmedCwd == ".") ? nil : trimmedCwd
+        var envDict: [String: String] = [:]
+        for row in env {
+            let k = row.key.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !k.isEmpty { envDict[k] = row.value }
+        }
+        return TaskDefinition(
+            label: label.trimmingCharacters(in: .whitespacesAndNewlines),
+            command: command.trimmingCharacters(in: .whitespacesAndNewlines),
+            args: args.map(\.value),
+            cwd: normalizedCwd,
+            env: envDict,
+            shell: shell,
+            source: source
+        )
+    }
+}
+
+/// Per-window UI state for the GUI `tasks.json` editor (`SmartEntry.Kind.tasksEditor`).
+/// Owned by `WorkspaceWindowModel` (no `@State` for CLT compatibility).
+@MainActor
+final class TasksEditorState: ObservableObject {
+    @Published var scope: TaskSource = .workspace
+    @Published var drafts: [EditableTaskDraft] = []
+    @Published var selectedID: UUID?
+    @Published var statusError: String?
+    @Published var statusNotice: String?
+
+    private var loadedSource: TaskSource?
+    private var loadedTasks: [TaskDefinition] = []
+
+    var hasUnsavedChanges: Bool {
+        let current = drafts.map { $0.toDefinition(source: scope) }
+        return current != loadedTasks
+    }
+
+    var selectedIndex: Int? {
+        guard let selectedID else { return nil }
+        return drafts.firstIndex { $0.id == selectedID }
+    }
+
+    func sync(from layer: TasksLayer, selectingLabel: String? = nil, force: Bool = false) {
+        let switchingScope = loadedSource != layer.source
+        if !force && !switchingScope && hasUnsavedChanges {
+            if let selectingLabel,
+               let match = drafts.first(where: { $0.label == selectingLabel }) {
+                selectedID = match.id
+            }
+            return
+        }
+
+        let previousLabel = selectedIndex.map { drafts[$0].label }
+        loadedSource = layer.source
+        loadedTasks = layer.tasks
+        drafts = layer.tasks.map(EditableTaskDraft.init(from:))
+        statusError = nil
+        if switchingScope { statusNotice = nil }
+
+        let desiredLabel = selectingLabel ?? previousLabel
+        if let desiredLabel, let match = drafts.first(where: { $0.label == desiredLabel }) {
+            selectedID = match.id
+        } else {
+            selectedID = drafts.first?.id
+        }
+    }
+
+    func markSaved(_ saved: [TaskDefinition], source: TaskSource, notice: String? = "Saved tasks.json") {
+        let previousLabel = selectedIndex.map { drafts[$0].label }
+        loadedSource = source
+        loadedTasks = saved
+        drafts = saved.map(EditableTaskDraft.init(from:))
+        if let previousLabel, let match = drafts.first(where: { $0.label == previousLabel }) {
+            selectedID = match.id
+        } else {
+            selectedID = drafts.first?.id
+        }
+        statusError = nil
+        statusNotice = notice
+    }
+
+    func addTask() {
+        let existing = Set(drafts.map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) })
+        var base = "Build"
+        var n = 2
+        while existing.contains(base) {
+            base = "Build \(n)"
+            n += 1
+        }
+        let draft = EditableTaskDraft(
+            label: base,
+            command: "",
+            args: [],
+            cwd: ".",
+            env: [],
+            shell: false
+        )
+        drafts.append(draft)
+        selectedID = draft.id
+        statusError = nil
+        statusNotice = nil
+    }
+
+    func deleteSelectedTask() {
+        guard let idx = selectedIndex else { return }
+        drafts.remove(at: idx)
+        if drafts.isEmpty {
+            selectedID = nil
+        } else {
+            selectedID = drafts[min(idx, drafts.count - 1)].id
+        }
+        statusError = nil
+        statusNotice = nil
+    }
+
+    func appendArgument(to index: Int, value: String = "") {
+        guard drafts.indices.contains(index) else { return }
+        drafts[index].args.append(EditableTaskArg(value: value))
+        statusNotice = nil
+    }
+
+    func removeArgument(at argID: UUID, from index: Int) {
+        guard drafts.indices.contains(index) else { return }
+        drafts[index].args.removeAll { $0.id == argID }
+        statusNotice = nil
+    }
+
+    func appendEnvRow(to index: Int) {
+        guard drafts.indices.contains(index) else { return }
+        drafts[index].env.append(EditableTaskEnvRow())
+        statusNotice = nil
+    }
+
+    func removeEnvRow(at rowID: UUID, from index: Int) {
+        guard drafts.indices.contains(index) else { return }
+        drafts[index].env.removeAll { $0.id == rowID }
+        statusNotice = nil
+    }
+
+    func insertVariable(_ token: String, into index: Int) {
+        guard drafts.indices.contains(index) else { return }
+        if drafts[index].shell {
+            let sep = drafts[index].command.isEmpty || drafts[index].command.hasSuffix(" ") ? "" : " "
+            drafts[index].command += sep + token
+        } else {
+            drafts[index].args.append(EditableTaskArg(value: token))
+        }
+        statusNotice = nil
+    }
+
+    func definitions(for source: TaskSource) -> [TaskDefinition] {
+        drafts.map { $0.toDefinition(source: source) }
+    }
+}
+
+/// Controls for the Configure Build / Tasks Editor card header, matching `SettingsHeaderControls`:
+/// standalone Open JSON and Reveal in Finder buttons, plus a Workspace | Global scope capsule.
+struct TasksEditorHeaderControls: View {
+    @ObservedObject var window: WorkspaceWindowModel
+    @ObservedObject var state: TasksEditorState
+
+    private var activeScope: TaskSource {
+        window.mainFolder == nil ? .global : state.scope
+    }
+
+    private var activeURL: URL? {
+        activeScope == .workspace ? window.workspaceTasksURL : TasksManager.shared.globalURL
+    }
+
+    private var fileExists: Bool {
+        guard let url = activeURL else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button {
+                if activeScope == .workspace {
+                    window.editWorkspaceTasks()
+                } else {
+                    window.editGlobalTasks()
+                }
+            } label: {
+                Image(systemName: "curlybraces")
+            }
+            .buttonStyle(FlatToolbarButtonStyle())
+            .help(activeScope == .workspace
+                  ? "Edit .pre/tasks.json directly in the editor"
+                  : "Edit global tasks.json directly in the editor")
+            .accessibilityLabel("Edit tasks.json Directly")
+            .accessibilityIdentifier("PreOpenTasksJSONButton")
+
+            Button {
+                window.revealTasksFileInFinder(scope: activeScope)
+            } label: {
+                Image(systemName: "folder")
+            }
+            .buttonStyle(FlatToolbarButtonStyle())
+            .disabled(!fileExists)
+            .help(activeScope == .workspace
+                  ? "Reveal .pre/tasks.json in Finder"
+                  : "Reveal global tasks.json in Finder")
+            .accessibilityLabel("Reveal in Finder")
+
+            if let mainFolder = window.mainFolder {
+                CardHeaderCapsule(accessibilityLabel: "Tasks scope") {
+                    ToolbarTextSegment(
+                        title: "Workspace",
+                        isSelected: activeScope == .workspace,
+                        helpText: "Edit \(mainFolder.lastPathComponent)/.pre/tasks.json"
+                    ) {
+                        state.scope = .workspace
+                        state.sync(from: window.tasksCatalog.workspace, force: true)
+                    }
+                    ToolbarTextSegment(
+                        title: "Global",
+                        isSelected: activeScope == .global,
+                        helpText: "Edit global \(TasksManager.shared.globalURL.path)"
+                    ) {
+                        state.scope = .global
+                        state.sync(from: window.tasksCatalog.global, force: true)
+                    }
+                }
+                .accessibilityIdentifier("PreTasksScopePicker")
+            }
+        }
+    }
+}
+
+/// GUI `tasks.json` editor (`SmartEntry.Kind.tasksEditor`): lets users create, edit, delete, save,
+/// and run build targets in `.pre/tasks.json` or global `tasks.json`, with direct raw-JSON editing
+/// always one click away.
+struct TasksEditorView: View {
+    @ObservedObject var window: WorkspaceWindowModel
+    @ObservedObject var state: TasksEditorState
+
+    private var activeScope: TaskSource {
+        window.mainFolder == nil ? .global : state.scope
+    }
+
+    private var activeLayer: TasksLayer {
+        activeScope == .workspace ? window.tasksCatalog.workspace : window.tasksCatalog.global
+    }
+
+    private var activeURL: URL? {
+        activeScope == .workspace ? window.workspaceTasksURL : TasksManager.shared.globalURL
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            VStack(spacing: 0) {
+                if activeLayer.isMalformed {
+                    malformedBanner
+                    Divider()
+                }
+
+                if state.drafts.isEmpty {
+                    emptyStateView
+                } else if proxy.size.width >= 520 {
+                    HStack(spacing: 0) {
+                        taskListColumn
+                            .frame(width: 210)
+                        Divider()
+                        taskDetailColumn
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        compactTaskPickerBar
+                        Divider()
+                        taskDetailColumn
+                    }
+                }
+            }
+        }
+        .onAppear {
+            if window.mainFolder == nil && state.scope == .workspace {
+                state.scope = .global
+            }
+            state.sync(from: activeLayer)
+        }
+        .onChange(of: window.tasksCatalog) {
+            state.sync(from: activeLayer)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("PreTasksEditorView")
+    }
+
+    // MARK: - Malformed Banner
+
+    private var malformedBanner: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Couldn’t parse \(activeScope == .workspace ? ".pre/tasks.json" : "global tasks.json")")
+                    .font(.callout.weight(.semibold))
+                ForEach(activeLayer.diagnostics) { diag in
+                    Text(diag.message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            Button("Edit tasks.json Directly") {
+                openDirectJSON()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color.orange.opacity(0.08))
+    }
+
+    // MARK: - Empty State
+
+    private var emptyStateView: some View {
+        ContentUnavailableView {
+            Label(activeScope == .workspace ? "Configure Build Tasks" : "No Global Tasks",
+                  systemImage: "wrench.and.screwdriver")
+        } description: {
+            Text(activeScope == .workspace
+                 ? "Add build targets for \(window.mainFolder?.lastPathComponent ?? "this workspace"). Configured workspace tasks appear in the sidebar and save to .pre/tasks.json."
+                 : "Global tasks are available from the Tasks menu and unified input box in every workspace.")
+        } actions: {
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Button {
+                        state.addTask()
+                    } label: {
+                        Label("Add Build Target", systemImage: "plus")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(activeLayer.isMalformed)
+                    .accessibilityIdentifier("PreTasksEditorAddButton")
+
+                    if activeScope == .workspace {
+                        Button("Create Example tasks.json") {
+                            window.createExampleTasksInEditor()
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(activeLayer.isMalformed)
+                    }
+                }
+
+                Button("Edit tasks.json Directly") {
+                    openDirectJSON()
+                }
+                .buttonStyle(.link)
+                .accessibilityIdentifier("PreTasksEditorOpenJSONLink")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Left Task List Column (Wide)
+
+    private var taskListColumn: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(state.drafts) { draft in
+                        taskRow(draft)
+                    }
+                }
+                .padding(8)
+            }
+
+            Divider()
+
+            HStack(spacing: 6) {
+                Button {
+                    state.addTask()
+                } label: {
+                    Image(systemName: "plus")
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(FlatToolbarButtonStyle())
+                .disabled(activeLayer.isMalformed)
+                .help("Add Build Target")
+                .accessibilityLabel("Add Build Target")
+                .accessibilityIdentifier("PreTasksEditorAddButton")
+
+                Button {
+                    state.deleteSelectedTask()
+                } label: {
+                    Image(systemName: "minus")
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(FlatToolbarButtonStyle())
+                .disabled(state.selectedIndex == nil || activeLayer.isMalformed)
+                .help("Remove Selected Target")
+                .accessibilityLabel("Remove Selected Target")
+                .accessibilityIdentifier("PreTasksEditorRemoveButton")
+
+                Spacer(minLength: 4)
+
+                Button("Edit JSON") {
+                    openDirectJSON()
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .help("Open tasks.json directly in the editor")
+                .accessibilityIdentifier("PreTasksEditorOpenJSONLink")
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(.bar)
+        }
+    }
+
+    private func taskRow(_ draft: EditableTaskDraft) -> some View {
+        let isSelected = state.selectedID == draft.id
+        let title = draft.label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cmd = draft.command.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Button {
+            state.selectedID = draft.id
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "hammer")
+                    .font(.system(size: 13))
+                    .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                    .frame(width: 16)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title.isEmpty ? "Untitled Task" : title)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(isSelected ? Color.white : Color.primary)
+                        .lineLimit(1)
+                    if !cmd.isEmpty {
+                        Text(cmd)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(isSelected ? Color.accentColor : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Compact Task Picker (Narrow)
+
+    private var compactTaskPickerBar: some View {
+        HStack(spacing: 8) {
+            Picker("Task", selection: Binding(
+                get: { state.selectedID ?? state.drafts.first?.id ?? UUID() },
+                set: { state.selectedID = $0 }
+            )) {
+                ForEach(state.drafts) { draft in
+                    let title = draft.label.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Text(title.isEmpty ? "Untitled Task" : title).tag(draft.id)
+                }
+            }
+            .labelsHidden()
+            .frame(maxWidth: .infinity)
+
+            Button {
+                state.addTask()
+            } label: {
+                Image(systemName: "plus")
+            }
+            .buttonStyle(FlatToolbarButtonStyle())
+            .disabled(activeLayer.isMalformed)
+            .help("Add Build Target")
+
+            Button {
+                state.deleteSelectedTask()
+            } label: {
+                Image(systemName: "minus")
+            }
+            .buttonStyle(FlatToolbarButtonStyle())
+            .disabled(state.selectedIndex == nil || activeLayer.isMalformed)
+            .help("Remove Selected Target")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    // MARK: - Right Inspector Column
+
+    @ViewBuilder
+    private var taskDetailColumn: some View {
+        VStack(spacing: 0) {
+            if let index = state.selectedIndex {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        fieldSection("Label", caption: "Shown in the sidebar, Tasks menu, and unified input box.") {
+                            TextField("e.g. Build Pre", text: binding(index, \.label))
+                                .textFieldStyle(.roundedBorder)
+                                .accessibilityIdentifier("PreTaskLabelField")
+                        }
+
+                        fieldSection("Command", caption: state.drafts[index].shell
+                                     ? "Shell command line run with your login shell (-c)."
+                                     : "Executable name on PATH or path relative to working directory.") {
+                            TextField("e.g. scripts/build-app.sh", text: binding(index, \.command))
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(.body, design: .monospaced))
+                                .accessibilityIdentifier("PreTaskCommandField")
+                        }
+
+                        argumentsSection(index: index)
+
+                        fieldSection("Working Directory", caption: "Relative to workspace root, absolute path, or ~.") {
+                            TextField(".", text: binding(index, \.cwd))
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(.body, design: .monospaced))
+                                .accessibilityIdentifier("PreTaskCwdField")
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Toggle("Run through shell (shell: true)", isOn: binding(index, \.shell))
+                                .toggleStyle(.checkbox)
+                            Text("Off by default: runs the executable directly with its arguments. Enable only when you need shell pipes, redirects, or globs.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        environmentSection(index: index)
+
+                        variablesSection(index: index)
+                    }
+                    .padding(16)
+                }
+            } else {
+                ContentUnavailableView("Select a Task", systemImage: "hammer",
+                                       description: Text("Choose a build target on the left or click + to add one."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            Divider()
+
+            footerActionBar
+        }
+    }
+
+    private func fieldSection<Content: View>(
+        _ title: String,
+        caption: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.callout.weight(.medium))
+            content()
+            if let caption {
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func argumentsSection(index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Arguments")
+                    .font(.callout.weight(.medium))
+                Spacer()
+                Button {
+                    state.appendArgument(to: index)
+                } label: {
+                    Label("Add Argument", systemImage: "plus")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+            }
+
+            if state.drafts[index].args.isEmpty {
+                Text("No arguments")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(Array(state.drafts[index].args.enumerated()), id: \.element.id) { argIdx, arg in
+                        HStack(spacing: 6) {
+                            TextField("Argument \(argIdx + 1)", text: Binding(
+                                get: {
+                                    guard state.drafts.indices.contains(index),
+                                          state.drafts[index].args.indices.contains(argIdx) else { return "" }
+                                    return state.drafts[index].args[argIdx].value
+                                },
+                                set: { newValue in
+                                    guard state.drafts.indices.contains(index),
+                                          state.drafts[index].args.indices.contains(argIdx) else { return }
+                                    state.drafts[index].args[argIdx].value = newValue
+                                    state.statusNotice = nil
+                                }
+                            ))
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(.body, design: .monospaced))
+
+                            Button {
+                                state.removeArgument(at: arg.id, from: index)
+                            } label: {
+                                Image(systemName: "minus.circle")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Remove Argument")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func environmentSection(index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Environment Variables")
+                    .font(.callout.weight(.medium))
+                Spacer()
+                Button {
+                    state.appendEnvRow(to: index)
+                } label: {
+                    Label("Add Variable", systemImage: "plus")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+            }
+
+            if state.drafts[index].env.isEmpty {
+                Text("Inherits login-shell environment")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(Array(state.drafts[index].env.enumerated()), id: \.element.id) { rowIdx, row in
+                        HStack(spacing: 6) {
+                            TextField("NAME", text: Binding(
+                                get: {
+                                    guard state.drafts.indices.contains(index),
+                                          state.drafts[index].env.indices.contains(rowIdx) else { return "" }
+                                    return state.drafts[index].env[rowIdx].key
+                                },
+                                set: { newValue in
+                                    guard state.drafts.indices.contains(index),
+                                          state.drafts[index].env.indices.contains(rowIdx) else { return }
+                                    state.drafts[index].env[rowIdx].key = newValue
+                                    state.statusNotice = nil
+                                }
+                            ))
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(.body, design: .monospaced))
+                            .frame(maxWidth: 160)
+
+                            Text("=")
+                                .foregroundStyle(.secondary)
+                                .font(.system(.body, design: .monospaced))
+
+                            TextField("value", text: Binding(
+                                get: {
+                                    guard state.drafts.indices.contains(index),
+                                          state.drafts[index].env.indices.contains(rowIdx) else { return "" }
+                                    return state.drafts[index].env[rowIdx].value
+                                },
+                                set: { newValue in
+                                    guard state.drafts.indices.contains(index),
+                                          state.drafts[index].env.indices.contains(rowIdx) else { return }
+                                    state.drafts[index].env[rowIdx].value = newValue
+                                    state.statusNotice = nil
+                                }
+                            ))
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(.body, design: .monospaced))
+
+                            Button {
+                                state.removeEnvRow(at: row.id, from: index)
+                            } label: {
+                                Image(systemName: "minus.circle")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Remove Variable")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func variablesSection(index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Insert Variable")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                ForEach(TaskVariables.orderedNames, id: \.self) { name in
+                    let token = "${\(name)}"
+                    Button {
+                        state.insertVariable(token, into: index)
+                    } label: {
+                        Text(token)
+                            .font(.system(.caption2, design: .monospaced))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    .buttonStyle(.plain)
+                    .help(variableDescription(name))
+                }
+            }
+        }
+    }
+
+    private var footerActionBar: some View {
+        HStack(spacing: 8) {
+            if let error = state.statusError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
+            } else if let notice = state.statusNotice {
+                Label(notice, systemImage: "checkmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            } else if let url = activeURL {
+                Text(TerminalSession.abbreviate(url))
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            Spacer(minLength: 8)
+
+            if state.hasUnsavedChanges {
+                Button("Revert") {
+                    state.sync(from: activeLayer, force: true)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+
+            if let idx = state.selectedIndex {
+                Button {
+                    if state.hasUnsavedChanges {
+                        guard window.saveTasksEditor(scope: activeScope) else { return }
+                    }
+                    if state.drafts.indices.contains(idx) {
+                        let def = state.drafts[idx].toDefinition(source: activeScope)
+                        window.runTask(def)
+                    }
+                } label: {
+                    Label("Run", systemImage: "play.fill")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(window.mainFolder == nil || activeLayer.isMalformed)
+                .accessibilityIdentifier("PreTasksEditorRunButton")
+            }
+
+            Button("Save") {
+                _ = window.saveTasksEditor(scope: activeScope)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .disabled(!state.hasUnsavedChanges || activeLayer.isMalformed)
+            .accessibilityIdentifier("PreTasksEditorSaveButton")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    // MARK: - Helpers
+
+    private func binding<T>(_ index: Int, _ keyPath: WritableKeyPath<EditableTaskDraft, T>) -> Binding<T> {
+        Binding(
+            get: { state.drafts[index][keyPath: keyPath] },
+            set: { newValue in
+                guard state.drafts.indices.contains(index) else { return }
+                state.drafts[index][keyPath: keyPath] = newValue
+                state.statusError = nil
+                state.statusNotice = nil
+            }
+        )
+    }
+
+    private func openDirectJSON() {
+        if activeScope == .workspace {
+            window.editWorkspaceTasks()
+        } else {
+            window.editGlobalTasks()
+        }
+    }
+
+    private func variableDescription(_ name: String) -> String {
+        switch name {
+        case "workspaceRoot": "Absolute path to the window’s main folder"
+        case "file": "Absolute path to the active editor file"
+        case "line": "1-based cursor line in the active file"
+        case "column": "1-based cursor column in the active file"
+        case "selection": "Selected text in the active file"
+        default: name
+        }
+    }
+}
