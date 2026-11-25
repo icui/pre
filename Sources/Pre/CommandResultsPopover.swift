@@ -481,6 +481,7 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         case .commitMessage: "plusminus.circle"
         case .findInFiles: "magnifyingglass"
         case .settingChange: "gearshape"
+        case .chatMessage: "bubble.left.and.bubble.right"
         }
     }
 

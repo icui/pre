@@ -299,7 +299,8 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
     4. command: when User input asks to open or perform a listed Command (e.g. "open settings" -> targetID="settings") -> kind=command, targetID=EXACT id from Commands.
     5. findInFiles: when User input asks where/how something is defined or used in the codebase -> kind=findInFiles, targetID="", payload=short code term or filename (e.g. "tasks.json", never the full English question), includeGlob=optional wildcard glob like "*.swift" or "".
     6. terminalCommand: when User input asks to run a shell command in terminal (e.g. "list files in terminal" -> payload="ls -la") -> kind=terminalCommand, payload=exact matching single-line shell command.
-    7. none: for greetings, unclear text, or requests targeting unlisted settings/commands -> kind=none.
+    7. chatMessage: when User input is a question or asks for an explanation, review or advice that no rule above performs (e.g. "why does the parser skip empty lines", "explain the retry logic") -> kind=chatMessage, targetID=EXACT title from Chats when the input continues or names that chat, otherwise "", payload="".
+    8. none: for greetings, unclear text, or requests targeting unlisted settings/commands -> kind=none.
     Never invent command IDs, task labels, or setting keys.
     """
 
@@ -375,6 +376,8 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         if request.isGitRepo {
             allowedKinds.append(RawIntentProposal.Kind.commitMessage.rawValue)
         }
+        allowedKinds.append(RawIntentProposal.Kind.chatMessage.rawValue)
+        let selectedChats = Array(request.availableChats.prefix(6))
 
         if readingHelp {
             allowedKinds = [RawIntentProposal.Kind.command.rawValue, RawIntentProposal.Kind.none.rawValue]
@@ -392,6 +395,12 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             for s in selectedSettings {
                 let choices = s.allowedValues.isEmpty ? s.valueType : "enum[\(s.allowedValues.joined(separator: ","))]"
                 promptLines.append("- \(s.key): \(s.title) (\(choices), current=\(s.currentValue))")
+            }
+        }
+        if !readingHelp && !selectedChats.isEmpty {
+            promptLines.append("Chats (use exact title as targetID):")
+            for chat in selectedChats {
+                promptLines.append("- \(chat.title)")
             }
         }
         promptLines.append("")
@@ -420,7 +429,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                 description: "Classified user intent for confirmation before acting",
                 properties: [
                     DynamicGenerationSchema.Property(name: "kind", description: "Action kind or none if unclear", schema: kindSchema),
-                    DynamicGenerationSchema.Property(name: "targetID", description: "Exact command id, task label, or setting key; empty string if not applicable", schema: targetSchema),
+                    DynamicGenerationSchema.Property(name: "targetID", description: "Exact command id, task label, setting key, or chat title; empty string if not applicable", schema: targetSchema),
                     DynamicGenerationSchema.Property(name: "payload", description: "Shell command, commit message, search pattern, or setting value; empty string if not applicable", schema: DynamicGenerationSchema(type: String.self)),
                     DynamicGenerationSchema.Property(name: "includeGlob", description: "Optional file glob for findInFiles (e.g. *.swift) or empty string", schema: DynamicGenerationSchema(type: String.self)),
                     DynamicGenerationSchema.Property(name: "settingScope", description: "global or workspace for settingChange", schema: scopeSchema)

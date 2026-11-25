@@ -40,6 +40,7 @@ Measured on **AFM 3 Core Advanced (8192 tokens)** with `samplingMode: .greedy`:
   - `"open settings"` → `command("settings", "Settings…")` (`1685 ms`)
   - `"set claude cli path to /usr/local/bin/claude"` → `nil` (`readOnly` setting blocked, `1640 ms`)
   - `"hello there"` → `nil` (ambiguous rejected, `1673 ms`)
+- **Chat message target (Step 17)**: rule 7 `chatMessage` (questions or requests for explanation no other rule performs), `targetID` = exact title from a `Chats:` list of up to 6 active chats (in the per-call prompt, not the warm prefix), else new chat. The validator always sends the typed text (the model once shortened "what does ChatPromptBuilder reserve for history" to "ChatPromptBuilder") and an unknown title falls back to a new chat. Live on this repo all 10 scenarios above kept their kinds; "explain how chat profiles are stored" → new chat, "in the explain how chat profiles are stored chat, ask which scope wins" → that chat. "run the test suite" picks "Build Pre" when the test task is named "Test EditorCore" (pre-existing). `PreIntelligenceDebug` NSLog lines didn't show in `log show` this time; read the suggestion row through the AX tree instead (row value starts with "Suggested action:").
 - **Find in Files natural-language search proposal**:
   - `"where do we parse tasks.json"` → regex `tasks\.json`, include `Sources/**` (`1439 ms`)
   - `"find sidebar swipe close handling"` → regex `swipeClose|SidebarHandler`, include `Sources/**/*.swift` (`1773 ms`)

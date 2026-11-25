@@ -4,9 +4,11 @@ Pre uses Apple’s Foundation Model (AFM) on your Mac to suggest actions, refine
 
 ## Preview an action
 
-Press ⌘L and describe what you want, such as “run the test suite”. Press Tab to request or select a **Suggested Action**. Read the proposed action and its target, then press Return to confirm. Suggestions can invoke an editor command, run a configured task or terminal command, start a file search, or draft a Git commit message.
+Press ⌘L and describe what you want, such as “run the test suite”. Press Tab to request or select a **Suggested Action**. Read the proposed action and its target, then press Return to confirm. Suggestions can invoke an editor command, run a configured task or terminal command, start a file search, draft a Git commit message, or send a message to a chat.
 
 To read instructions, ask “How do I use worktrees in Pre?” Press Tab to preview the suggested Help topic, then Return to open it.
+
+Ask a question about your code, such as “why does the sidebar reorder”, and the suggestion is **Ask in Chat**: Return starts a chat and sends your words as typed. Name an active chat, as in “in the parser chat, ask which case fails”, and the suggestion is **Send** to that chat instead. Anything you had typed in that chat stays in its message field.
 
 For a preference, try “make font size 15”. Open the suggestion to see the current value, proposed value, and scope in Settings. Choose **Apply** to save it or **Cancel** to keep the current value.
 

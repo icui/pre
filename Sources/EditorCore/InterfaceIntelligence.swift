@@ -516,6 +516,17 @@ public struct IntentCandidateSetting: Equatable, Hashable, Sendable, Codable {
     }
 }
 
+/// An active chat the intent preview may address by its title.
+public struct IntentCandidateChat: Equatable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+
+    public init(id: String, title: String) {
+        self.id = id
+        self.title = title
+    }
+}
+
 /// Bounded workspace context passed to `InterfaceIntelligenceProvider.classifyIntent(_:)`.
 public struct IntentPreviewRequest: Equatable, Hashable, Sendable {
     public let query: String
@@ -527,6 +538,8 @@ public struct IntentPreviewRequest: Equatable, Hashable, Sendable {
     public let availableCommands: [IntentCandidateCommand]
     public let availableTasks: [IntentCandidateTask]
     public let availableSettings: [IntentCandidateSetting]
+    /// Active chats, so a message can go to one of them instead of a new chat.
+    public let availableChats: [IntentCandidateChat]
 
     public init(
         query: String,
@@ -537,7 +550,8 @@ public struct IntentPreviewRequest: Equatable, Hashable, Sendable {
         gitBranch: String? = nil,
         availableCommands: [IntentCandidateCommand] = [],
         availableTasks: [IntentCandidateTask] = [],
-        availableSettings: [IntentCandidateSetting] = []
+        availableSettings: [IntentCandidateSetting] = [],
+        availableChats: [IntentCandidateChat] = []
     ) {
         self.query = query
         self.workspaceName = workspaceName
@@ -548,6 +562,7 @@ public struct IntentPreviewRequest: Equatable, Hashable, Sendable {
         self.availableCommands = availableCommands
         self.availableTasks = availableTasks
         self.availableSettings = availableSettings
+        self.availableChats = availableChats
     }
 
     /// Returns true when the query is eligible for free-form intent interpretation.
@@ -568,6 +583,7 @@ public struct IntentPreviewRequest: Equatable, Hashable, Sendable {
         let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let cmdSig = availableCommands.map(\.id).joined(separator: ",")
         let taskSig = availableTasks.map(\.label).joined(separator: ",")
+        let chatSig = availableChats.map { $0.id + "=" + $0.title }.joined(separator: ",")
         return [
             normalizedQuery,
             workspaceName ?? "-",
@@ -576,7 +592,8 @@ public struct IntentPreviewRequest: Equatable, Hashable, Sendable {
             hasGitChanges ? "dirty" : "clean",
             gitBranch ?? "-",
             cmdSig,
-            taskSig
+            taskSig,
+            chatSig
         ].joined(separator: "|")
     }
 }
@@ -590,6 +607,8 @@ public enum IntentAction: Equatable, Hashable, Sendable {
     case commitMessage(message: String)
     case findInFiles(query: SearchQuery)
     case settingChange(key: String, value: SettingValue, scope: SettingsLayerKind)
+    /// A message for a chat: an active one by id, or a new chat when `chatID` is nil.
+    case chatMessage(message: String, chatID: String?)
 }
 
 /// Interpreted free-form intent displayed in the unified input box's popover sheet for user confirmation.
@@ -627,14 +646,17 @@ public struct RawIntentProposal: Equatable, Hashable, Sendable, Codable {
         case commitMessage
         case findInFiles
         case settingChange
+        case chatMessage
         case none
     }
 
     public let kind: Kind
-    /// Command ID (for `.command`), task label (for `.task`), or setting key (for `.settingChange`).
+    /// Command ID (for `.command`), task label (for `.task`), setting key (for `.settingChange`),
+    /// or an active chat's title (for `.chatMessage`; empty for a new chat).
     public let targetID: String?
     /// Shell command (for `.terminalCommand`), commit message (for `.commitMessage`),
-    /// search pattern (for `.findInFiles`), or serialized setting value (for `.settingChange`).
+    /// search pattern (for `.findInFiles`), or serialized setting value (for `.settingChange`);
+    /// unused for `.chatMessage`, which always sends the typed text.
     public let payload: String?
     /// Optional include glob when `kind == .findInFiles`.
     public let includeGlob: String?
@@ -783,6 +805,35 @@ public enum IntentPreviewValidator {
                 subtitle: "Find in Files · \(request.workspaceName ?? "Workspace")",
                 reason: reason.isEmpty ? "Searches workspace files" : reason,
                 confirmLabel: "Search Files",
+                latencyMilliseconds: latencyMilliseconds
+            )
+
+        case .chatMessage:
+            // Always the person's own words: the model only picks the chat, it never rewrites the message.
+            let message = request.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !message.isEmpty else { return nil }
+            let target = (raw.targetID ?? "")
+                .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"\'")))
+            let chat = target.isEmpty ? nil : request.availableChats.first {
+                $0.id == target || $0.title.caseInsensitiveCompare(target) == .orderedSame
+            }
+            let short = sanitizeSingleLine(message, maxLength: 60)
+            if let chat {
+                return IntentPreview(
+                    action: .chatMessage(message: message, chatID: chat.id),
+                    title: "Send “\(short)” to \(chat.title)",
+                    subtitle: "Chat · \(chat.title)",
+                    reason: reason.isEmpty ? "Sends your message to this chat" : reason,
+                    confirmLabel: "Send",
+                    latencyMilliseconds: latencyMilliseconds
+                )
+            }
+            return IntentPreview(
+                action: .chatMessage(message: message, chatID: nil),
+                title: "Ask “\(short)” in a New Chat",
+                subtitle: "Chat · New",
+                reason: reason.isEmpty ? "Starts a chat with your question" : reason,
+                confirmLabel: "Ask in Chat",
                 latencyMilliseconds: latencyMilliseconds
             )
 

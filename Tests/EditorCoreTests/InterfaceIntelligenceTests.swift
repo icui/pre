@@ -193,6 +193,31 @@ struct InterfaceIntelligenceTests {
         #expect(setting?.action == .settingChange(key: "editor.fontSize", value: .double(15), scope: .workspace))
     }
 
+    @Test("Chat message intent targets a listed active chat, else a new chat, and sends the typed words")
+    func chatMessageIntent() {
+        let chats = [IntentCandidateChat(id: "chat:1", title: "Parser crash")]
+        let typed = "why does the parser skip empty lines"
+        let request = IntentPreviewRequest(query: typed, workspaceName: "pre", availableChats: chats)
+
+        let existing = IntentPreviewValidator.validate(
+            RawIntentProposal(kind: .chatMessage, targetID: "parser crash"), against: request)
+        #expect(existing?.action == .chatMessage(message: typed, chatID: "chat:1"))
+        #expect(existing?.confirmLabel == "Send")
+
+        // An unknown chat title never invents a chat; the message starts a new one.
+        let unknown = IntentPreviewValidator.validate(
+            RawIntentProposal(kind: .chatMessage, targetID: "Release notes"), against: request)
+        #expect(unknown?.action == .chatMessage(message: typed, chatID: nil))
+
+        // The model's payload never replaces the typed words, even a shortened copy of them.
+        let rewritten = IntentPreviewValidator.validate(
+            RawIntentProposal(kind: .chatMessage, payload: "Explain lexer"), against: request)
+        #expect(rewritten?.action == .chatMessage(message: typed, chatID: nil))
+        let shortened = IntentPreviewValidator.validate(
+            RawIntentProposal(kind: .chatMessage, payload: "parser"), against: request)
+        #expect(shortened?.action == .chatMessage(message: typed, chatID: nil))
+    }
+
     @Test("Intent validator rejects invented commands/tasks, readOnly settings, bad types, and commits outside Git repos")
     func intentValidatorSafetyChecks() {
         let request = sampleIntentRequest(query: "anything", isGitRepo: true)

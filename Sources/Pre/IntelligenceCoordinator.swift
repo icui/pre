@@ -395,7 +395,8 @@ extension WorkspaceWindowModel {
             gitBranch: git?.status.branch,
             availableCommands: commands,
             availableTasks: tasks,
-            availableSettings: candidateSettings
+            availableSettings: candidateSettings,
+            availableChats: chats.active.map { IntentCandidateChat(id: $0.id, title: $0.title) }
         )
     }
 
@@ -441,6 +442,20 @@ extension WorkspaceWindowModel {
             }
             showFindInFiles()
             findViewState.scheduleSearch(in: self, immediate: true)
+
+        case let .chatMessage(message, chatID):
+            guard let chatID, let session = chats.session(chatID), !session.isFinished else {
+                newChat(prompt: message, send: true)
+                return
+            }
+            open(session.entry)
+            // Send just the message, then put back anything already typed in that chat.
+            let composer = chatComposer(for: chatID)
+            let draft = (composer.text, composer.attachments)
+            composer.text = message
+            composer.attachments = []
+            sendChat(chatID)
+            (composer.text, composer.attachments) = draft
 
         case let .settingChange(key, value, scope):
             let registry = SettingsManager.shared.registry
