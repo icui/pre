@@ -223,7 +223,7 @@ struct TasksTests {
         #expect(!TasksFile.load(url: wsURL, source: .workspace).isMalformed)
     }
 
-    @Test("Persistent configured build entries and Configure Build entry IDs, swipe actions, and ID reuse")
+    @Test("Persistent configured task entries and Configure Task entry IDs, swipe actions, and ID reuse")
     func configuredBuildEntriesAndReuse() throws {
         let root = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -242,9 +242,10 @@ struct TasksTests {
         #expect(SidebarSwipeActions.for(configuredEntry, isUnsaved: false, isBusy: false) == .confirm("Hide"))
         #expect(SidebarSwipeActions.for(configuredEntry, isUnsaved: false, isBusy: true) == .confirm("Stop"))
 
-        // Configure Build entry is persistent with .tasksEditor kind and hides with confirmation.
+        // Configure Task entry is persistent with .tasksEditor kind and hides with confirmation.
         let configureEntry = SmartEntry.configureBuild(pinned: true, hasError: true)
         #expect(configureEntry.id == SmartEntry.configureBuildID)
+        #expect(configureEntry.title == "Configure Task")
         #expect(configureEntry.kind == .tasksEditor)
         #expect(configureEntry.isPersistent)
         #expect(configureEntry.badge == .exited(code: 1))

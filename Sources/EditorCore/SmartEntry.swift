@@ -62,7 +62,7 @@ public extension SmartEntry {
     /// Persistent while no terminal runs; opening it starts one in the main folder.
     static let terminalLauncher = SmartEntry(id: terminalLauncherID, kind: .terminal, title: "Terminal", isPersistent: true)
 
-    /// Stable ID for a configured workspace build target in `.pre/tasks.json`.
+    /// Stable ID for a configured workspace task in `.pre/tasks.json`.
     static func configuredTaskID(label: String) -> ID { configuredTaskIDPrefix + label }
 
     static func isConfiguredTaskID(_ id: ID) -> Bool { id.hasPrefix(configuredTaskIDPrefix) }
@@ -85,12 +85,12 @@ public extension SmartEntry {
     }
 
     /// Persistent while the workspace has no configured tasks in `.pre/tasks.json`; otherwise
-    /// dynamic while open from `Tasks › Configure Tasks…` or a build view's Edit button.
+    /// dynamic while open from `Tasks › Configure Tasks…` or a task view's Edit button.
     static func configureBuild(pinned: Bool = true, hasError: Bool = false) -> SmartEntry {
         SmartEntry(
             id: configureBuildID,
             kind: .tasksEditor,
-            title: "Configure Build",
+            title: "Configure Task",
             detail: hasError ? "Invalid tasks.json" : nil,
             badge: hasError ? .exited(code: 1) : nil,
             isPersistent: pinned

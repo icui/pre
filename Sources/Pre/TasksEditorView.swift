@@ -153,10 +153,10 @@ final class TasksEditorState: ObservableObject {
 
     func addTask() {
         let existing = Set(drafts.map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) })
-        var base = "Build"
+        var base = "Task"
         var n = 2
         while existing.contains(base) {
-            base = "Build \(n)"
+            base = "Task \(n)"
             n += 1
         }
         let draft = EditableTaskDraft(
@@ -225,7 +225,7 @@ final class TasksEditorState: ObservableObject {
     }
 }
 
-/// Controls for the Configure Build / Tasks Editor card header, matching `SettingsHeaderControls`:
+/// Controls for the Configure Task / Tasks Editor card header, matching `SettingsHeaderControls`:
 /// standalone Open JSON and Reveal in Finder buttons, plus a Workspace | Global scope capsule.
 struct TasksEditorHeaderControls: View {
     @ObservedObject var window: WorkspaceWindowModel
@@ -300,7 +300,7 @@ struct TasksEditorHeaderControls: View {
 }
 
 /// GUI `tasks.json` editor (`SmartEntry.Kind.tasksEditor`): lets users create, edit, delete, save,
-/// and run build targets in `.pre/tasks.json` or global `tasks.json`, with direct raw-JSON editing
+/// and run tasks in `.pre/tasks.json` or global `tasks.json`, with direct raw-JSON editing
 /// always one click away.
 struct TasksEditorView: View {
     @ObservedObject var window: WorkspaceWindowModel
@@ -389,11 +389,11 @@ struct TasksEditorView: View {
 
     private var emptyStateView: some View {
         ContentUnavailableView {
-            Label(activeScope == .workspace ? "Configure Build Tasks" : "No Global Tasks",
+            Label(activeScope == .workspace ? "Configure Tasks" : "No Global Tasks",
                   systemImage: "wrench.and.screwdriver")
         } description: {
             Text(activeScope == .workspace
-                 ? "Add build targets for \(window.mainFolder?.lastPathComponent ?? "this workspace"). Configured workspace tasks appear in the sidebar and save to .pre/tasks.json."
+                 ? "Add tasks for \(window.mainFolder?.lastPathComponent ?? "this workspace"). Configured workspace tasks appear in the sidebar and save to .pre/tasks.json."
                  : "Global tasks are available from the Tasks menu and unified input box in every workspace.")
         } actions: {
             VStack(spacing: 10) {
@@ -401,7 +401,7 @@ struct TasksEditorView: View {
                     Button {
                         state.addTask()
                     } label: {
-                        Label("Add Build Target", systemImage: "plus")
+                        Label("Add Task", systemImage: "plus")
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(activeLayer.isMalformed)
@@ -450,8 +450,8 @@ struct TasksEditorView: View {
                 }
                 .buttonStyle(FlatToolbarButtonStyle())
                 .disabled(activeLayer.isMalformed)
-                .help("Add Build Target")
-                .accessibilityLabel("Add Build Target")
+                .help("Add Task")
+                .accessibilityLabel("Add Task")
                 .accessibilityIdentifier("PreTasksEditorAddButton")
 
                 Button {
@@ -462,8 +462,8 @@ struct TasksEditorView: View {
                 }
                 .buttonStyle(FlatToolbarButtonStyle())
                 .disabled(state.selectedIndex == nil || activeLayer.isMalformed)
-                .help("Remove Selected Target")
-                .accessibilityLabel("Remove Selected Target")
+                .help("Remove Selected Task")
+                .accessibilityLabel("Remove Selected Task")
                 .accessibilityIdentifier("PreTasksEditorRemoveButton")
 
                 Spacer(minLength: 4)
@@ -545,7 +545,7 @@ struct TasksEditorView: View {
             }
             .buttonStyle(FlatToolbarButtonStyle())
             .disabled(activeLayer.isMalformed)
-            .help("Add Build Target")
+            .help("Add Task")
 
             Button {
                 state.deleteSelectedTask()
@@ -554,7 +554,7 @@ struct TasksEditorView: View {
             }
             .buttonStyle(FlatToolbarButtonStyle())
             .disabled(state.selectedIndex == nil || activeLayer.isMalformed)
-            .help("Remove Selected Target")
+            .help("Remove Selected Task")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -610,7 +610,7 @@ struct TasksEditorView: View {
                 .id(draft.id)
             } else {
                 ContentUnavailableView("Select a Task", systemImage: "hammer",
-                                       description: Text("Choose a build target on the left or click + to add one."))
+                                       description: Text("Choose a task on the left or click + to add one."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 

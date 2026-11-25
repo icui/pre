@@ -23,7 +23,7 @@ struct ConfiguredTaskReadyView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(task.label)
                             .font(.title2.weight(.semibold))
-                        Text(task.source == .workspace ? "Workspace build target · .pre/tasks.json" : "Global task")
+                        Text(task.source == .workspace ? "Workspace task · .pre/tasks.json" : "Global task")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
