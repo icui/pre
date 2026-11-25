@@ -528,12 +528,17 @@ private struct SettingsContent: View {
 
     @ViewBuilder
     private func generalSections(filtering: Bool) -> some View {
-        if !filtering || matches(key: .sidebarOrder) || matches(key: .sidebarGroupOrder) {
+        if !filtering || matches(key: .sidebarOrder) || matches(key: .sidebarGroupOrder)
+            || matches(key: .sidebarFileLimit) || matches(key: .sidebarHistoryLimit) {
             Section("Sidebar") {
                 SettingEnumPickerRow(key: .sidebarOrder, context: editContext)
                 if editContext.stringValue(for: .sidebarOrder) == DynamicSidebarMode.custom.rawValue {
                     groupOrderControls
                 }
+                SettingIntStepperRow(key: .sidebarFileLimit, unitSingular: "file", unitPlural: "files",
+                    range: -1...20, context: editContext, unlimitedValue: -1)
+                SettingIntStepperRow(key: .sidebarHistoryLimit, unitSingular: "terminal", unitPlural: "terminals",
+                    range: -1...100, context: editContext, unlimitedValue: -1)
             }
         }
         let showKeepPreOutOfGit = !filtering || matches(key: .workspaceKeepPreOutOfGit)
@@ -1279,6 +1284,7 @@ private struct SettingIntStepperRow: View {
     let range: ClosedRange<Int>
     let context: SettingsEditContext
     var accessibilityID: String? = nil
+    var unlimitedValue: Int? = nil
 
     var body: some View {
         if let descriptor = context.settings.registry.descriptor(forKey: key.rawValue) {
@@ -1317,7 +1323,7 @@ private struct SettingIntStepperRow: View {
 
     @ViewBuilder
     private func stepperView(value: Int, binding: Binding<Int>) -> some View {
-        let label = "\(value) \(value == 1 ? unitSingular : unitPlural)"
+        let label = value == unlimitedValue ? "Unlimited" : "\(value) \(value == 1 ? unitSingular : unitPlural)"
         if let accessibilityID {
             Stepper(label, value: binding, in: range).accessibilityIdentifier(accessibilityID)
         } else {

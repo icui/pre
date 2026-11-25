@@ -284,6 +284,8 @@ public extension SettingKey where Value == Double {
 }
 
 public extension SettingKey where Value == Int {
+    static let sidebarFileLimit = SettingKey<Int>("sidebar.visibleRecentFiles")
+    static let sidebarHistoryLimit = SettingKey<Int>("sidebar.visibleTerminalHistory")
     static let terminalHistoryLimit = SettingKey<Int>("terminal.historyLimit")
     static let editorTabSize = SettingKey<Int>("editor.tabSize")
 }
@@ -544,6 +546,14 @@ public struct SettingsRegistry: Equatable, Sendable {
             agentPolicy: .proposeChange
         ),
 
+        SettingDescriptor(key: SettingKey.sidebarFileLimit.rawValue, title: "Visible Recent Files",
+            description: "How many unpinned files appear in the sidebar. Other recent files remain searchable.",
+            section: .workspace, valueType: .int(min: -1, max: 20), defaultValue: .int(8),
+            scope: .workspace, agentPolicy: .proposeChange),
+        SettingDescriptor(key: SettingKey.sidebarHistoryLimit.rawValue, title: "Visible Past Terminals",
+            description: "How many archived terminals appear in the sidebar. Search all retained terminals in the unified input.",
+            section: .workspace, valueType: .int(min: -1, max: 100), defaultValue: .int(1),
+            scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarOrder.rawValue, title: "Dynamic Entry Order",
             description: "Order the sidebar entries below the divider.",
             section: .workspace, valueType: .enumeration(DynamicSidebarMode.allCases.map {

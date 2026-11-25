@@ -150,7 +150,7 @@ Rules:
 - **Past chats.**
 - **Git commits.**
 
-**Dynamic ordering settings.** Settings › General › Sidebar defaults to Groups by Recent Activity. New diagnostics promote Problems, followed by the associated build when it is dynamic. Entries by Recent Activity ranks each visible row individually. Custom Group Order uses an editable sequence independent of persistent rows. Terminal History is a separate group and archiving a terminal adds no activity. Activity is local to the open window.
+**Dynamic ordering settings.** Settings › General › Sidebar defaults to Groups by Recent Activity. New diagnostics promote Problems, followed by the associated build when it is dynamic. Entries by Recent Activity ranks each visible row individually. Custom Group Order uses an editable sequence independent of persistent rows. Terminal History is a separate group and archiving a terminal adds no activity. Activity is local to the open window. All three modes default to eight recent files and one past terminal below the divider. Global and workspace visibility settings accept zero through the retention maximum, or Unlimited. Pinned rows have their own section, and the unified input searches the full retained history. Other dynamic groups have no sidebar limit.
 
 **Ordering.** Whether an entry turns up, and in what order, is decided by a **curated algorithm**: deterministic, explainable signals such as recency, frequency, Git status, agent activity and errors in output. **AFM3 is an optional smart boost**: it can reorder the curated candidates, never invent entries, and can be turned off.
 

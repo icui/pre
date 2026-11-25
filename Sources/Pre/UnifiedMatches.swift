@@ -218,7 +218,7 @@ extension WorkspaceWindowModel {
             }
         }
         if !commandsOnly {
-            let list = sidebarList(source: fixture?.rawValue ?? SidebarSource.workspace)
+            let list = sidebarList(source: fixture?.rawValue ?? SidebarSource.workspace, limitVisibleRows: false)
             let historyIDs = Set(terminalHistory.map(\.id))
             for history in terminalHistory {
                 let match = UnifiedMatch(id: CommandInvocation("openEntry", ["entryID": history.id]),

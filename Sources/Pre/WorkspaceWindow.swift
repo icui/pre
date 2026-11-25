@@ -1498,7 +1498,7 @@ struct WorkspaceWindow: View {
         .focusedSceneObject(swipe.commandState)
         // Selecting an entry opens it at its kind's default location.
         .onChange(of: model.selection) {
-            if let id = model.selection, let entry = list.entry(id: id) {
+            if let id = model.selection, let entry = model.entry(id: id) {
                 model.selectionChanged(to: entry)
             }
         }

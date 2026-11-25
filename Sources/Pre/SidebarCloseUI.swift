@@ -6,7 +6,7 @@ import SwiftUI
 /// undoing it with ⌘Z. The state is `SidebarClose`.
 extension WorkspaceWindowModel {
     /// The sidebar's rows for `source` (a `SidebarSource` name), after pin overrides and sidebar closes.
-    func sidebarList(source: String) -> SidebarList {
+    func sidebarList(source: String, limitVisibleRows: Bool = true) -> SidebarList {
         let raw = SidebarSource.entries(for: source, folders: folders,
                                         recentFiles: gitFiles, unsaved: unsavedEntries, git: git,
                                         terminals: terminalSidebarEntries,
@@ -15,7 +15,9 @@ extension WorkspaceWindowModel {
         if source == SidebarSource.workspace {
             let mode = DynamicSidebarMode(rawValue: settings.string(for: .sidebarOrder)) ?? .groups
             list.setRecent(sidebarActivity.sorted(list.recent, mode: mode,
-                custom: settings.stringArray(for: .sidebarGroupOrder), heldOrder: heldSidebarOrder))
+                custom: settings.stringArray(for: .sidebarGroupOrder), heldOrder: heldSidebarOrder,
+                limits: limitVisibleRows ? [.files: settings.int(for: .sidebarFileLimit),
+                                            .history: settings.int(for: .sidebarHistoryLimit)] : [:]))
         }
         return list
     }

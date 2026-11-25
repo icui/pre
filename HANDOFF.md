@@ -6,7 +6,7 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 
 - **Done** — Steps 1–14 (including 13b scoped shortcuts and terminal archive). Plan order: core editor (9–15), then AFM3 (16), then agents (17–20). Private repo `icui/pre` (`origin`, SSH).
 - **Terminal & Archive** — SwiftTerm 1.18.0 vendored in `Vendor/SwiftTerm` (local `waitpid` fix). `⌘J`/`⌃\`` toggles last terminal; `⌃⇧\`` opens a new one; persistent `terminal` launcher shows while none runs. Go › Terminal restores a hidden launcher on the first selection. `$ <cmd>` and `runInTerminal` run command terminals (`Exited` + Rerun). Past terminals archive to `.pre/terminal-history.json` (64 KiB cap, retention default 20 in Settings › Environment).
-- **Dynamic sidebar** — Settings › General › Sidebar supports groups by activity (default), individual activity, and custom group order. Window-local activity promotes new diagnostics. Terminal history has its own group.
+- **Dynamic sidebar** — Settings › General › Sidebar supports groups by activity (default), individual activity, and custom group order. Window-local activity promotes new diagnostics. Default visible limits are eight recent files and one past terminal in all three modes. Global and workspace settings support zero and Unlimited. Pinned entries use separate slots and unified search includes all retained entries.
 - **Tasks & Problems** — JSONC task files at `<mainFolder>/.pre/tasks.json` (workspace, ignored by `.pre/.gitignore`) and `~/Library/Application Support/Pre/tasks.json` (global; `-PreTasksPath` override for tests), live-reloaded via `FolderWatcher`. Configured workspace tasks appear by default as persistent `task:<label>` build entries (clicking opens `ConfiguredTaskReadyView` with command, Run, Edit Task…, and Open tasks.json; trailing quick Run/Stop button runs or stops in place without duplicating rows; concurrent runs spawn ad-hoc `build:N` entries). When `.pre/tasks.json` is absent or has 0 workspace tasks, a persistent `Configure Build` entry (`configure-build`, `.tasksEditor`) opens the GUI `tasks.json` editor (`TasksEditorView`, also via `Tasks › Configure Tasks…`) with `Workspace | Global` scope switcher and direct raw JSON editing (`Open JSON` / `Edit tasks.json Directly`). Runs support Stop (process-group `SIGTERM`→`SIGKILL`), Rerun, single-click `path:line[:column]` links, window Problems (`⇧⌘M` with All/Errors/Warnings capsule, agent `problemsSnapshot`), and `BuildErrorSignal` for step 16. `.pre/tasks.json` in this repo defines `Build Pre` and `Test EditorCore`.
 - **Next** — Begin PLAN step 14b (Tests) with the `build-tasks`, `process-runner`, and `native-editor` skills: extend `.pre/tasks.json` and the GUI tasks editor for user-configured test targets (including optional single-test filter template and output format such as Swift Testing / XCTest, TAP, JUnit XML, or generic line output; no bundled toolchains or project-type detection), add a persistent `Tests` smart entry/view listing suites and cases with pass/fail/skipped status, duration, per-test output, Run All / Rerun Failed / Run Single Test / Stop, jump to failing `file:line`, Problems integration, step 16 ranking signals, and a structured snapshot for coding agents.
 - **Agent CLI policy** — Never send automated prompts through the user's `claude`/`codex` CLIs. Use `--help`/`--version`, schemas and fixtures; live runs are the human's.
@@ -25,6 +25,18 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - Real remotes (HTTPS keychain, SSH passphrase), Finder launch prompts, disk sync with real agents and Git, and an optional live Claude run at step 18.
 
 ## Log
+
+## Dynamic sidebar visibility limits · 2026-11-24
+
+Added Recent Files and Terminal History limits to Settings › General › Sidebar using the settings schema and existing scope-aware stepper. DynamicSidebarOrder selects members by activity and preserves held rows during interaction. SidebarCloseUI applies limits to dynamic display rows, UnifiedMatches searches the full list, and WorkspaceWindow resolves a selected file even when its group is hidden.
+
+**Verified** — `scripts/test.sh --no-parallel` passed all 341 tests. `scripts/build-app.sh` signed the repository bundle. Opened a temporary workspace with seven recent files and three archived terminals. AX showed five and one. Pinning a file brought in the sixth. At zero, only the pinned file stayed and ⌘L opened both a hidden file and an archived terminal. Unlimited showed all seven files and three terminals. Quit Pre and checked `pgrep -x Pre`.
+
+**Final default** — The user selected eight recent files. Ran `scripts/test.sh --no-parallel` (341 passed) and `scripts/build-app.sh`. Opened a temporary workspace with ten recent files and no settings override. Accessibility reported exactly eight dynamic file rows. Quit Pre and verified exit.
+
+**Note** — One past terminal gives quick access to the last session. Other groups have no additional display limit. Git already supplies five recent commits.
+
+**Next** — Resume PLAN step 14b (Tests) from Current state.
 
 ## Dynamic sidebar ordering · 2026-11-24
 

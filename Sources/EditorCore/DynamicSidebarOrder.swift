@@ -51,10 +51,22 @@ public struct DynamicSidebarOrder: Sendable {
     }
 
     public func sorted(_ entries: [SmartEntry], mode: DynamicSidebarMode, custom: [String],
-                       heldOrder: [String]? = nil) -> [SmartEntry] {
+                       heldOrder: [String]? = nil, limits: [DynamicSidebarGroup: Int] = [:]) -> [SmartEntry] {
+        // Choose the most recently used members even when group positions are fixed.
+        // A held sidebar keeps its current members first until interaction ends.
+        func limited(_ candidates: [SmartEntry]) -> [SmartEntry] {
+            var remaining = limits
+            return candidates.filter { entry in
+                let key = DynamicSidebarGroup(entry)
+                guard let count = remaining[key], count >= 0 else { return true }
+                guard count > 0 else { return false }
+                remaining[key] = count - 1
+                return true
+            }
+        }
         if let heldOrder {
             let positions = Dictionary(uniqueKeysWithValues: heldOrder.enumerated().map { ($1, $0) })
-            return entries.sorted { positions[$0.id, default: .max] < positions[$1.id, default: .max] }
+            return limited(entries.sorted { positions[$0.id, default: .max] < positions[$1.id, default: .max] })
         }
         let groups = DynamicSidebarGroup.normalized(custom)
         func group(_ entry: SmartEntry) -> DynamicSidebarGroup {
@@ -64,12 +76,20 @@ public struct DynamicSidebarOrder: Sendable {
         func time(_ entry: SmartEntry) -> Int {
             activity[entry.id] ?? (group(entry) == .history ? -1 : 0)
         }
+        let visible: [SmartEntry]
+        if limits.values.contains(where: { $0 >= 0 }) {
+            let candidates = limited(entries.sorted { time($0) > time($1) })
+            let ids = Set(candidates.map(\.id))
+            visible = entries.filter { ids.contains($0.id) }
+        } else {
+            visible = entries
+        }
         var latest: [DynamicSidebarGroup: Int] = [:]
-        for entry in entries {
+        for entry in visible {
             let key = group(entry)
             latest[key] = max(latest[key] ?? .min, time(entry))
         }
-        return entries.sorted { lhs, rhs in
+        return visible.sorted { lhs, rhs in
             let a = group(lhs), b = group(rhs)
             switch mode {
             case .entries: return time(lhs) > time(rhs)
