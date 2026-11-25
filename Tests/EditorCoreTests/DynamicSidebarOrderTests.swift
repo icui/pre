@@ -1,3 +1,4 @@
+import Foundation
 import EditorCore
 import Testing
 
@@ -64,4 +65,29 @@ func pastTerminalsFollowClosingOrder(mode: DynamicSidebarMode) {
     #expect(activity.sorted([file] + history, mode: mode, custom: [], limits: [.history: 1]).contains(history[0]))
     #expect(!activity.sorted([file] + history, mode: mode, custom: [], limits: [.history: 1]).contains(history[1]))
     if mode != .custom { #expect(all.first == history[0]) }  // Viewing an old one still raises the group.
+}
+
+@Test(arguments: DynamicSidebarMode.allCases)
+func commitAndPastChatLimitsKeepTheNewest(mode: DynamicSidebarMode) {
+    // Commits arrive newest first (git log); past chats newest finished first.
+    let commits = (1...5).map { SmartEntry(id: "git-commit/\($0)", kind: .commit, title: "C\($0)") }
+    let chats = (1...4).map { SmartEntry(id: "chat:\($0)", kind: .chat, title: "Chat \($0)") }
+    var activity = DynamicSidebarOrder()
+    activity.record(commits[4].id)  // opening an old commit doesn't keep it visible
+    activity.record(chats[3].id)
+    let ranked = activity.sorted(commits + chats, mode: mode, custom: [],
+                                 limits: [.commits: 3, .chats: 3])
+    #expect(Set(ranked.map(\.id)) == Set((commits.prefix(3) + chats.prefix(3)).map(\.id)))
+    let unlimited = activity.sorted(commits + chats, mode: mode, custom: [], limits: [.chats: -1])
+    #expect(unlimited.count == commits.count + chats.count)
+}
+
+@Test func pastChatsListNewestFinishedFirst() {
+    var chats = ChatSessions()
+    let first = chats.add(provider: .fixture)
+    let second = chats.add(provider: .fixture)
+    let active = chats.add(provider: .fixture)
+    chats.finish(second.id, at: Date(timeIntervalSince1970: 100))
+    chats.finish(first.id, at: Date(timeIntervalSince1970: 200))
+    #expect(chats.sidebarEntries.map(\.id) == [active.id, first.id, second.id])
 }

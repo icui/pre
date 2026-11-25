@@ -286,7 +286,11 @@ public extension SettingKey where Value == Double {
 public extension SettingKey where Value == Int {
     static let sidebarFileLimit = SettingKey<Int>("sidebar.visibleRecentFiles")
     static let sidebarHistoryLimit = SettingKey<Int>("sidebar.visibleTerminalHistory")
+    static let sidebarCommitLimit = SettingKey<Int>("sidebar.visibleRecentCommits")
+    static let sidebarChatLimit = SettingKey<Int>("sidebar.visiblePastChats")
     static let terminalHistoryLimit = SettingKey<Int>("terminal.historyLimit")
+    /// How many recent commits Git loads; the sidebar shows up to `sidebarCommitLimit` of them.
+    static let loadedCommitCount = 20
     static let editorTabSize = SettingKey<Int>("editor.tabSize")
 }
 
@@ -554,6 +558,14 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(key: SettingKey.sidebarHistoryLimit.rawValue, title: "Visible Past Terminals",
             description: "How many archived terminals appear in the sidebar. Search all retained terminals in the unified input.",
             section: .workspace, valueType: .int(min: -1, max: 100), defaultValue: .int(1),
+            scope: .workspace, agentPolicy: .proposeChange),
+        SettingDescriptor(key: SettingKey.sidebarCommitLimit.rawValue, title: "Visible Recent Commits",
+            description: "How many of the latest commits appear in the sidebar. Search the latest \(SettingKey.loadedCommitCount) in the unified input.",
+            section: .workspace, valueType: .int(min: 0, max: SettingKey.loadedCommitCount), defaultValue: .int(3),
+            scope: .workspace, agentPolicy: .proposeChange),
+        SettingDescriptor(key: SettingKey.sidebarChatLimit.rawValue, title: "Visible Past Chats",
+            description: "How many finished chats appear in the sidebar. Search all past chats in the unified input.",
+            section: .workspace, valueType: .int(min: -1, max: 100), defaultValue: .int(3),
             scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarOrder.rawValue, title: "Dynamic Entry Order",
             description: "Order the sidebar entries below the divider.",

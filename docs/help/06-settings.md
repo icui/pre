@@ -4,6 +4,10 @@ Press ⌘, and search for a setting. Pick **Global** for your defaults or **Work
 
 Adjust editor font, tab width, line numbers, and wrapping under editor settings. Use **Keyboard Shortcuts** to customize commands. Shortcuts can depend on which view has focus.
 
+## Sidebar
+
+Under **General › Sidebar**, choose how many entries appear below the divider. The defaults are 8 recent files, 1 past terminal, 3 recent commits and 3 past chats. The newest commits, terminals and chats are shown. The unified input box (⌘L) still finds the hidden ones, including the latest 20 commits.
+
 ## Customize syntax highlighting
 
 Save a language definition in `.pre/languages/` for one workspace or in `~/Library/Application Support/Pre/Languages/` for all windows. For example, this definition highlights a keyword in files ending in `.recipe`.

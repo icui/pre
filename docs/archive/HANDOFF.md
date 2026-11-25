@@ -3550,3 +3550,65 @@ The user reported seeing the older view. Updated the toolbar in TaskViews.swift 
 **Note** — `SwiftTerm.TerminalView.mouseMoved(with:)` is `public` (not `open`), so hover link detection uses a local `.mouseMoved` monitor installed in `PreTerminalView.viewDidMoveToWindow()` and removed in `deinit`. Streaming task logs (`taskOutputLogs`) are stored off `@Published` so high-volume output does not rebuild SwiftUI per chunk. Changes are uncommitted per standing rule.
 
 **Next** — Begin PLAN step 15 (Worktrees) using the `source-control` and `native-editor` skills: add a persistent `Worktrees` smart entry for Git repositories listing `git worktree list --porcelain`, support creating (existing or new branch, optional copy of personal `.pre/` files), opening (one window per main folder with a link back to the main checkout), and removing worktrees (confirming on uncommitted changes), plus an isolated-worktree hook for step 20 agents. Verify in a scratch repo (create on new branch, commit in new window, merge from main window, remove clean and dirty worktrees, and confirm non-repo folders show no Worktrees entry).
+
+## Live terminal scroller · 2026-11-24
+
+- **Request:** commit the margin change (`6c7a3c9`), then fix the right-hand bar in terminal and task views that did nothing.
+- **Cause:** SwiftTerm's standalone `NSScroller` used `.overlay` style, so its knob never faded in. The track showed, but there was nothing to drag, and it stayed disabled until there was scrollback.
+- **Changes:** `Vendor/SwiftTerm/.../Mac/MacTerminalView.swift` adds `hidesScrollerUntilScrollable` (alpha 0 while `!canScroll`, width still reserved). `PreTerminalView.init` (`Sources/Pre/TerminalController.swift`) sets `scrollerStyle = .legacy` and turns that option on. The quirk is now in the process-runner skill.
+- **Verified:** in `build/Pre.app`: opened this repo, New Terminal. With only a prompt, there was no bar. After `seq 300`, a knob appeared at the bottom of the track. A synthetic click on the track above the knob paged up (the last visible line went from 300 to 250) and the knob moved up.
+- **Follow-up (thinner bar, cursor):** `SlimTerminalScroller` (`Sources/Pre/TerminalController.swift`) is 10 pt wide, with no slot and a 5 pt tertiary-colour knob that grows to 7 pt and darkens while hovered or dragged. Vendored patches: `scrollerClass`, plus arrow cursor rects over the visible scroller. Verified with a synthetic mouse move: the arrow showed over the knob and track (hotspot 5,5) and the I-beam over the text. A synthetic drag of the knob from y 838 to 500 scrolled to around line 167.
+- **Follow-up (cutoff, right edge):** AppKit's `rect(for: .knob)` is sized for the system scroller (x −3.6, width 11 in a 10 pt view), so centring on it clipped the knob. `SlimTerminalScroller` now anchors the knob 3 pt from its right edge and clears before drawing. The terminal `FillView` right inset is 0, because the reserved scroller strip already keeps text off the border. Verified: after a hover and un-hover, the knob was about 3 pt from the card border, with no clipped or leftover pixels.
+- **Follow-up (Terminal.app width):** the system overlay knob measured offscreen is 6 pt wide, 3 pt from the right edge, and about 10 pt when expanded. `SlimTerminalScroller` now reserves 14 pt and draws 6 pt, or 10 pt while hovered or dragged. Built, but not visually verified: the run used a stale Pre process (`ps` start time was before the binary), and the relaunch lost focus to Terminal.
+- **Note:** before scripting keystrokes, check `ps -o lstart=` against the binary's mtime and confirm Pre is frontmost.
+- **Needs human check:** knob width (6 pt, 10 pt on hover) against Terminal.app, the task run view, light-mode knob contrast, and how the hover feels.
+
+
+## Terminal and task output margins · 2026-11-24
+
+- **Request:** terminal and build/task text sat against the pane border; add a reasonable margin.
+- **Changes:** `FillView` (`Sources/Pre/FileBuffer.swift`) takes optional `insets` and paints the margin as a clipped layer background (`textBackgroundColor`, refreshed on appearance change); `TerminalHostView` (`Sources/Pre/TerminalController.swift`) uses top 8, left 12, bottom 8, right 8. That covers both terminal panes and task run views. The editor's `FillView` stays at zero insets.
+- **Verified:** `swift build`, `scripts/build-app.sh`; opened this repo, File > New Terminal, ran `ls -la`, captured `build/screenshots/terminal-margin2.png`: there's a 12 pt left margin, and the margin color matches the terminal background in dark mode.
+- **Note:** the first version used an opaque `draw(_:)` override, and the card header (back/forward, title, close) disappeared above terminals. The layer-background version shows the header; checked with fixture `minimal`, opened folder, New Terminal, `ls`.
+- **Needs human check:** a task run view, and light mode.
+
+## Configure Task rename & defer dedicated test runner · 2026-11-24
+
+**Request** — Keep tests as ordinary configured tasks in `.pre/tasks.json`, rename `Configure Build` to `Configure Task`, defer step 14b (Tests) out of the MVP sequence, and point Next to step 15 (Worktrees).
+
+**Changes**
+- `Sources/EditorCore/SmartEntry.swift`: renamed `SmartEntry.configureBuild` display title from `"Configure Build"` to `"Configure Task"` (keeping the persisted raw ID `"configure-build"` for `.pre/main-area.json` compatibility).
+- `Sources/Pre/TasksEditorView.swift`, `Sources/Pre/TaskViews.swift`: generalized build-only UI copy (`Configure Build Tasks` → `Configure Tasks`, `Add Build Target` → `Add Task`, `Remove Selected Target` → `Remove Selected Task`, default new draft label `"Build"` → `"Task"`, `Workspace build target · .pre/tasks.json` → `Workspace task · .pre/tasks.json`).
+- `Tests/EditorCoreTests/TasksTests.swift`: asserted `configureEntry.title == "Configure Task"` and updated test description.
+- `DESIGN.md`, `PLAN.md`: updated configured task copy, removed the separate `Tests` persistent entry proposal, moved step 14b to low-priority **Step 24 (Dedicated test runner)** after step 23, and updated step 14's Next to Worktrees.
+
+**Verification**
+- `scripts/test.sh --no-parallel`: **341 tests in 38 suites passed**.
+- `scripts/build-app.sh`: assembled and signed `build/Pre.app`.
+- Live in signed `build/Pre.app` against a fresh workspace without `.pre/tasks.json` (`-PreTasksPath` isolated): sidebar and `Go` menu showed `Configure Task`; clicking `Go › Configure Task` opened `View: Configure Task` (`PreTasksEditorView`); pressing `Add Task` created a draft labeled `Task` with `Add Task` and `Remove Selected Task` controls. Quit Pre and verified exit (`pgrep -x Pre` empty).
+
+**Note** — Raw ID `SmartEntry.configureBuildID = "configure-build"` is intentionally preserved so existing `.pre/main-area.json` layouts/pins stay compatible.
+
+**Next** — Begin PLAN step 15 (Worktrees) from Current state.
+
+## Dynamic sidebar visibility limits · 2026-11-24
+
+Added Recent Files and Terminal History limits to Settings › General › Sidebar using the settings schema and existing scope-aware stepper. DynamicSidebarOrder selects members by activity and preserves held rows during interaction. SidebarCloseUI applies limits to dynamic display rows, UnifiedMatches searches the full list, and WorkspaceWindow resolves a selected file even when its group is hidden.
+
+**Verified** — `scripts/test.sh --no-parallel` passed all 341 tests. `scripts/build-app.sh` signed the repository bundle. Opened a temporary workspace with seven recent files and three archived terminals. AX showed five and one. Pinning a file brought in the sixth. At zero, only the pinned file stayed and ⌘L opened both a hidden file and an archived terminal. Unlimited showed all seven files and three terminals. Quit Pre and checked `pgrep -x Pre`.
+
+**Final default** — The user selected eight recent files. Ran `scripts/test.sh --no-parallel` (341 passed) and `scripts/build-app.sh`. Opened a temporary workspace with ten recent files and no settings override. Accessibility reported exactly eight dynamic file rows. Quit Pre and verified exit.
+
+**Note** — One past terminal gives quick access to the last session. Other groups have no additional display limit. Git already supplies five recent commits.
+
+**Next** — Resume PLAN step 14b (Tests) from Current state.
+
+## Dynamic sidebar ordering · 2026-11-24
+
+Fast-forwarded this worktree to local main at b1e089a, then implemented the requested three modes in DynamicSidebarOrder, WorkspaceWindow, SidebarCloseUI and General settings. Activity uses window-local event order. Diagnostic ingestion records the originating run then Problems. Archived terminals start quietly and reopening one counts as activity. Hidden and persistent rows are excluded before ranking. Settings support global defaults and workspace overrides.
+
+**Verified** — `scripts/build-app.sh` signed `build/Pre.app`. In a temporary workspace, opened Settings and ran a global task printing `example.swift:2:1: error: sample` with exit code 1. AX reported Problems above Settings. Custom group arrows wrote the revised order to the isolated settings file. Moving the pointer over the sidebar, changing the custom order on disk, and moving out held then released the sort. `scripts/test.sh --no-parallel` passed 340 tests. Quit Pre and verified exit with `pgrep -x Pre`.
+
+**Needs human check** — Keyboard navigation feel while new diagnostics arrive.
+
+**Next** — Resume PLAN step 14b (Tests) from Current state.

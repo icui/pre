@@ -62,8 +62,9 @@ public struct DynamicSidebarOrder: Sendable {
         if let time = activity.removeValue(forKey: old) { activity[new] = time } else { record(new) }
     }
 
-    /// Past terminals (`.history`) must arrive newest-closed first. They are chosen and ordered
-    /// by closing time; their activity only places the group (or the rows in `.entries` mode).
+    /// Past terminals (`.history`) must arrive newest-closed first, commits newest first and
+    /// past chats newest-finished first; limits keep the first rows of each. Past terminals are
+    /// ordered by closing time; their activity only places the group (or the rows in `.entries` mode).
     ///
     /// When `preferredOrder` (from `CuratedSidebarRanker` + optional AFM3 smart boost) is supplied
     /// and `heldOrder` is nil, it refines entry ordering while preserving `limits`, `.custom` group
@@ -73,9 +74,12 @@ public struct DynamicSidebarOrder: Sendable {
                        preferredOrder: [String]? = nil) -> [SmartEntry] {
         var limits = limits
         var entries = entries
-        if let count = limits.removeValue(forKey: .history), count >= 0 {
-            let kept = Set(entries.filter { DynamicSidebarGroup($0) == .history }.prefix(count).map(\.id))
-            entries.removeAll { DynamicSidebarGroup($0) == .history && !kept.contains($0.id) }
+        // Past terminals, commits and past chats arrive newest first; their limits keep the
+        // newest rows, whatever was opened since.
+        for fixed in [DynamicSidebarGroup.history, .commits, .chats] {
+            guard let count = limits.removeValue(forKey: fixed), count >= 0 else { continue }
+            let kept = Set(entries.filter { DynamicSidebarGroup($0) == fixed }.prefix(count).map(\.id))
+            entries.removeAll { DynamicSidebarGroup($0) == fixed && !kept.contains($0.id) }
         }
         // Choose the most recently used members even when group positions are fixed.
         // A held sidebar keeps its current members first until interaction ends.

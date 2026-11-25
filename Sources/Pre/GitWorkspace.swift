@@ -498,7 +498,7 @@ extension WorkspaceWindowModel {
             let status = GitStatus(porcelain: result.stdout)
             var commits: [SmartEntry] = []
             if status.oid != "(initial)" {
-                let log = await gitCommand(["log", "-5", "-z", "--format=%H%x00%s"], at: root)
+                let log = await gitCommand(["log", "-\(SettingKey.loadedCommitCount)", "-z", "--format=%H%x00%s"], at: root)
                 var fields = log.stdout.split(separator: 0, omittingEmptySubsequences: false).makeIterator()
                 while let hash = fields.next(), let subject = fields.next() {
                     let sha = String(decoding: hash, as: UTF8.self)
