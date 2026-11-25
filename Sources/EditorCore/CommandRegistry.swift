@@ -2,7 +2,7 @@ import Foundation
 
 /// Stable descriptors shared by the menu bar, contextual actions and quick open.
 public enum EditorCommand: String, CaseIterable, Sendable {
-    case settings, openFolder, addReference, save, saveAll, closeWindow, expandPopup
+    case settings, userGuide, openFolder, addReference, save, saveAll, closeWindow, expandPopup
     case newFile, newFolder, renameFile, duplicateFile, moveToTrash, revealInFinder
     case compare, previousCursorPosition, nextCursorPosition, home, unifiedInput, goToLine, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
     case close, undo, redo, toggleComment, indent, outdent, toggleWordWrap
@@ -13,6 +13,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
 
     public var descriptor: (title: String, category: String, shortcut: String?) {
         switch self {
+        case .userGuide: ("Pre User Guide", "Help", "cmd+shift+/")
         case .settings: ("Settings…", "Pre", "cmd+,")
         case .openFolder: ("Open Folder…", "File", "cmd+o")
         case .addReference: ("Add Reference Folder…", "File", "cmd+opt+o")

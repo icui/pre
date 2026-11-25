@@ -1,43 +1,25 @@
+import EditorCore
 import Foundation
 import SwiftUI
 
-private struct GuideTopic: Identifiable {
-    let id: URL
-    let title: String
-    let blocks: [Block]
-
-    var icon: (symbol: String, color: Color) {
+private extension GuideTopic {
+    var symbolName: String {
         switch id.deletingPathExtension().lastPathComponent {
-        case "01-workspaces": ("folder.fill", .blue)
-        case "02-editing": ("pencil", .orange)
-        case "03-unified-input": ("magnifyingglass", .indigo)
-        case "04-terminal-and-tasks": ("terminal.fill", .gray)
-        case "05-git": ("arrow.triangle.branch", .green)
-        case "06-settings": ("gearshape.fill", .gray)
-        case "07-on-device-intelligence": ("sparkles", .purple)
-        default: ("book.fill", .blue)
-        }
-    }
-
-    struct Block {
-        let kind: PresentationIntent.Kind
-        let text: AttributedString
-    }
-
-    init(url: URL) throws {
-        let source = try String(contentsOf: url, encoding: .utf8)
-        let article = try AttributedString(markdown: source)
-        id = url
-        title = String(source.prefix(while: { !$0.isNewline }).dropFirst(2))
-        blocks = article.runs[\.presentationIntent].compactMap { intent, range in
-            guard let kind = intent?.components.first?.kind else { return nil }
-            return Block(kind: kind, text: AttributedString(article[range]))
+        case "01-workspaces": "folder"
+        case "02-editing": "pencil"
+        case "03-unified-input": "magnifyingglass"
+        case "04-terminal-and-tasks": "terminal"
+        case "05-git": "arrow.triangle.branch"
+        case "06-settings": "gearshape"
+        case "07-on-device-intelligence": "sparkles"
+        default: "book"
         }
     }
 }
 
-private final class GuideLibrary: ObservableObject {
+final class GuideLibrary: ObservableObject {
     let topics: [GuideTopic]
+    @Published var filter = ""
     @Published var selection: URL?
     let error: String?
 
@@ -55,49 +37,103 @@ private final class GuideLibrary: ObservableObject {
 }
 
 struct UserGuide: View {
-    @StateObject private var library = GuideLibrary()
+    @ObservedObject var library: GuideLibrary
+
+    private var topics: [GuideTopic] {
+        library.filter.isEmpty ? library.topics : library.topics.filter { $0.score(library.filter) != nil }
+    }
+
+    private var selected: GuideTopic? {
+        topics.first { $0.id == library.selection } ?? topics.first
+    }
 
     var body: some View {
-        HSplitView {
-            List(library.topics, selection: Binding(
-                get: { library.selection },
-                set: { if let topic = $0 { library.selection = topic } }
-            )) { topic in
-                Label {
-                    Text(topic.title)
-                } icon: {
-                    Image(systemName: topic.icon.symbol)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 24, height: 24)
-                        .background(topic.icon.color.gradient, in: RoundedRectangle(cornerRadius: 6))
-                        .accessibilityHidden(true)
-                }
-                .padding(.vertical, 3)
-                .tag(topic.id)
-            }
-            .listStyle(.sidebar)
-            .accessibilityLabel("Guide topics")
-            .frame(minWidth: 210, idealWidth: 245, maxWidth: 310, maxHeight: .infinity)
-
-            if let topic = library.topics.first(where: { $0.id == library.selection }) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(topic.blocks.indices, id: \.self) { index in
-                            block(topic.blocks[index])
+        GeometryReader { geometry in
+            if geometry.size.width >= 500 {
+                HStack(spacing: 0) {
+                    VStack(spacing: 4) {
+                        search
+                        ScrollView {
+                            VStack(spacing: 2) {
+                                ForEach(topics) { topic in
+                                    Button {
+                                        library.selection = topic.id
+                                    } label: {
+                                        let isSelected = topic.id == selected?.id
+                                        HStack(spacing: 8) {
+                                            Image(systemName: topic.symbolName)
+                                                .font(.system(size: 13))
+                                                .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                                                .frame(width: 18)
+                                            Text(topic.title)
+                                                .font(.callout)
+                                                .foregroundStyle(isSelected ? .primary : .secondary)
+                                                .multilineTextAlignment(.leading)
+                                            Spacer(minLength: 0)
+                                        }
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 6)
+                                        .background(isSelected ? Color.accentColor.opacity(0.14) : .clear,
+                                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityAddTraits(topic.id == selected?.id ? .isSelected : [])
+                                }
+                            }
+                            .padding(.horizontal, 8)
                         }
                     }
-                    .textSelection(.enabled)
-                    .padding(24)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(width: 190)
+                    Divider()
+                    article
                 }
-                .id(topic.id)
-                .frame(minWidth: 340)
             } else {
-                Text(library.error ?? "Choose a topic.").frame(maxWidth: .infinity)
+                VStack(spacing: 0) {
+                    search
+                    if let selected {
+                        Menu(selected.title) {
+                            ForEach(topics) { topic in
+                                Button(topic.title) { library.selection = topic.id }
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 6)
+                    }
+                    Divider()
+                    article
+                }
             }
         }
-        .frame(minHeight: 320, maxHeight: .infinity)
+        .accessibilityIdentifier("PreUserGuide")
+    }
+
+    private var search: some View {
+        PaneSearchField(placeholder: "Filter help…", text: $library.filter,
+                        accessibilityID: "PreGuideSearchField")
+            .padding(.horizontal, 8)
+            .paneInputSurface(cornerRadius: 6)
+            .padding(8)
+    }
+
+    @ViewBuilder
+    private var article: some View {
+        if let topic = selected {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(topic.blocks.indices, id: \.self) { index in
+                        block(topic.blocks[index])
+                    }
+                }
+                .popupSafeTextSelection()
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .id(topic.id)
+        } else {
+            Text(library.error ?? "No matching topics").foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 
     @ViewBuilder
@@ -118,19 +154,22 @@ struct UserGuide: View {
 }
 
 struct GuideCommands: Commands {
-    @MainActor private static let controller: NSWindowController = {
-        let window = NSWindow(contentViewController: NSHostingController(rootView: UserGuide()))
-        window.title = "Pre User Guide"
-        window.setContentSize(NSSize(width: 790, height: 530))
-        window.center()
-        window.setFrameAutosaveName("Pre User Guide")
-        return NSWindowController(window: window)
-    }()
+    @FocusedObject private var window: WorkspaceWindowModel?
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .help) {
-            Button("Pre User Guide") { Self.controller.showWindow(nil) }
-                .keyboardShortcut("?", modifiers: .command)
+            Button(EditorCommand.userGuide.descriptor.title) {
+                let registry = WorkspaceRegistry.shared
+                if let target = window ?? registry.activeWindow ?? registry.windows.first {
+                    target.window?.makeKeyAndOrderFront(nil)
+                    target.showGuide()
+                } else {
+                    registry.pendingUtility = .userGuide
+                    openWindow(id: WorkspaceWindow.sceneID)
+                }
+            }
+            .commandShortcut(.userGuide, window?.commands ?? CommandRegistry())
         }
     }
 }

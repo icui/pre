@@ -47,6 +47,8 @@ struct MainArea: View {
             GitContent(entry: entry, model: model, openWindowAction: openWindowAction).id(entry.id)
         } else if let entry, model.fixture == nil, entry.kind == .worktrees {
             WorktreesView(model: model, openWindowAction: openWindowAction)
+        } else if entry?.kind == .help {
+            UserGuide(library: model.guideLibrary)
         } else if let entry, entry.kind == .settings {
             SettingsView(window: model, store: .shared)
         } else if let entry, let history = model.terminalHistory.first(where: { $0.id == entry.id }) {

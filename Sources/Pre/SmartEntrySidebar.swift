@@ -1494,6 +1494,7 @@ extension SmartEntry.Kind {
         case .build: "hammer"
         case .tasksEditor: "wrench.and.screwdriver"
         case .problems: "exclamationmark.triangle"
+        case .help: "book"
         case .settings: "gearshape"
         case .find: "magnifyingglass.circle"
         case .file: "doc.text"

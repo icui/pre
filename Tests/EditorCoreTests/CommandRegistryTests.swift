@@ -12,6 +12,20 @@ struct CommandRegistryTests {
         #expect(!repo.allows(.push))
     }
 
+    @Test func guideTopicSearch() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try "# Git and worktrees\n\n## Switch branches\n\nUse Open Main Checkout.".write(to: url, atomically: true, encoding: .utf8)
+        let topic = try GuideTopic(url: url)
+        let title = try #require(topic.score("worktrees"))
+        let heading = try #require(topic.score("switch branches"))
+        let body = try #require(topic.score("main checkout"))
+        #expect(title > heading && heading > body)
+        let explicit = try #require(topic.score("help worktrees"))
+        #expect(explicit > title)
+        #expect(topic.score("no such topic") == nil)
+    }
+
     @Test func fuzzyPathRanking() throws {
         let straight = try #require(CommandRegistry.score("core", in: "src/Core.swift"))
         let scattered = try #require(CommandRegistry.score("core", in: "compose/render"))

@@ -352,6 +352,7 @@ extension WorkspaceWindowModel {
             (.showTerminal, mainFolder != nil),
             (.newWorktree, git != nil),
             (.settings, true),
+            (.userGuide, true),
             (.toggleWordWrap, activeEditorBuffer != nil),
             (.toggleComment, activeEditorBuffer != nil),
             (.save, activeEditorBuffer != nil),
@@ -372,6 +373,11 @@ extension WorkspaceWindowModel {
                 source: task.source.displayName,
                 commandPreview: task.commandPreview
             )
+        }
+
+        commands += guideLibrary.topics.map { topic in
+            IntentCandidateCommand(id: topic.commandID, title: "Read help: " + topic.title,
+                                   category: "Help")
         }
 
         let candidateSettings = IntentCandidateSetting.from(
@@ -396,7 +402,9 @@ extension WorkspaceWindowModel {
     func confirmIntentPreview(_ preview: IntentPreview, menus: [UnifiedMatch]) {
         switch preview.action {
         case let .command(commandID, _):
-            if let menuMatch = menus.first(where: { $0.id.commandID == commandID }) {
+            if let topic = guideLibrary.topics.first(where: { $0.commandID == commandID }) {
+                showGuide(topic: topic)
+            } else if let menuMatch = menus.first(where: { $0.id.commandID == commandID }) {
                 menuMatch.run()
             } else if let editorCommand = EditorCommand(rawValue: commandID) {
                 perform(editorCommand)

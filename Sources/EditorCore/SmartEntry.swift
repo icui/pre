@@ -4,7 +4,7 @@ import Foundation
 public struct SmartEntry: Identifiable, Hashable, Sendable {
     public enum Kind: String, Codable, Sendable, CaseIterable {
         case home, mainFolder, referenceFolder, changes, worktrees
-        case chat, terminal, build, tasksEditor, problems, settings, find
+        case chat, terminal, build, tasksEditor, problems, settings, help, find
         case file, folder, diff, commit, recentlyClosed
     }
 
@@ -52,6 +52,7 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
 
 public extension SmartEntry {
     static let homeID = "home"
+    static let userGuide = SmartEntry(id: "user-guide", kind: .help, title: "Pre User Guide")
     static let settingsID = "settings"
     static let findID = "find"
     static let problemsID = "problems"

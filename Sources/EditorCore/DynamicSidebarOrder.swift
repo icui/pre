@@ -11,7 +11,7 @@ public enum DynamicSidebarMode: String, CaseIterable, Sendable {
 }
 
 public enum DynamicSidebarGroup: String, CaseIterable, Sendable {
-    case folders = "Folders", home = "Home", find = "Find", settings = "Settings"
+    case folders = "Folders", home = "Home", find = "Find", settings = "Settings", help = "Help"
     case changes = "Changes", terminals = "Terminals", history = "Terminal History"
     case builds = "Builds", problems = "Problems", files = "Files", commits = "Commits"
     case chats = "Chats", closed = "Recently Closed"
@@ -20,6 +20,7 @@ public enum DynamicSidebarGroup: String, CaseIterable, Sendable {
         switch entry.kind {
         case .mainFolder, .referenceFolder, .folder: self = .folders
         case .home: self = .home
+        case .help: self = .help
         case .settings: self = .settings
         case .find: self = .find
         case .changes, .diff, .worktrees: self = .changes

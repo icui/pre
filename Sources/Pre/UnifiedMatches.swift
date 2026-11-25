@@ -172,6 +172,21 @@ extension WorkspaceWindowModel {
             }
         }
 
+        if !commandItems.contains(where: { $0.id.commandID == EditorCommand.userGuide.rawValue }) {
+            commandItems.append(UnifiedMatch(id: CommandInvocation(EditorCommand.userGuide.rawValue),
+                                             title: EditorCommand.userGuide.descriptor.title, category: "Help") {
+                self.showGuide()
+            })
+        }
+        if !query.isEmpty {
+            for topic in guideLibrary.topics {
+                if let score = topic.score(query) {
+                    ranked.append((score, UnifiedMatch(id: CommandInvocation(topic.commandID),
+                        title: topic.title, category: "Help") { self.showGuide(topic: topic) }))
+                }
+            }
+        }
+
         for command in commandItems {
             let bonus = !query.isEmpty && (command.id == findID || command.id == findInFilesID) ? 6 : 0
             add(command, bonus: bonus)

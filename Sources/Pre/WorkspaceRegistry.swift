@@ -13,9 +13,8 @@ final class WorkspaceRegistry: ObservableObject {
     @Published private(set) var recents: RecentFolders
     /// Most recently focused workspace window, for routing app-level commands such as `⌘,`.
     @Published private(set) var activeWindow: WorkspaceWindowModel?
-    /// Set when `Pre › Settings…` (`⌘,`) is invoked with zero workspace windows open, so the
-    /// newly opened Home window immediately presents the Settings popup.
-    private var pendingOpenSettingsOnNextWindow = false
+    /// App command to present after opening a Home window from a zero-window state.
+    var pendingUtility: EditorCommand?
     private var openFolders: [ObjectIdentifier: URL] = [:]
     private var resolvedFolders: [ObjectIdentifier: String] = [:]
     private let models = NSHashTable<WorkspaceWindowModel>.weakObjects()
@@ -45,15 +44,6 @@ final class WorkspaceRegistry: ObservableObject {
         var recents = RecentFolders(paths: UserDefaults.standard.stringArray(forKey: Self.recentsKey) ?? [])
         recents.removeMissing()
         self.recents = recents
-    }
-
-    func requestOpenSettingsOnNextWindow() {
-        pendingOpenSettingsOnNextWindow = true
-    }
-
-    func consumePendingOpenSettings() -> Bool {
-        defer { pendingOpenSettingsOnNextWindow = false }
-        return pendingOpenSettingsOnNextWindow
     }
 
     /// Resolves symlinks so `/tmp/repo` and `/private/tmp/repo` match the same open window.

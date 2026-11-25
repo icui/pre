@@ -7,7 +7,7 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - **Done** — Steps 1–16 complete (Step 16 AFM3 committed at `6f31918`, followed by Intent/Proposal layout fixes and future PLAN items 25–26). Next phase: Agents (`17` Chat smart entries & AFM adapter → `18` Claude Code → `19` Codex → `19b` Antigravity → `20` Orchestration). Repo `icui/pre` (`origin`, SSH).
 - **Interface Intelligence / AFM3 (Step 16)** — `InterfaceIntelligenceProvider` (`InterfaceIntelligence.swift`, `AFM3Intelligence.swift`): `CuratedInterfaceIntelligence`, `AFM3InterfaceIntelligence` (`SystemLanguageModel.default`, greedy LRU cache, one-shot `IntentSessionWarmPool` prewarm on input focus + compact 5-field schema cutting intent latency to `1225–1505 ms`, `DynamicGenerationSchema` with `dependencies: []` and zero macros, live availability re-check), and `FixtureInterfaceIntelligence`. Surfaces: (1) curated sidebar ranking + async AFM3 smart boost (deferred while `heldSidebarOrder != nil`, reasons in tooltip/AX), (2) unified input Intent Preview (`Tab` triggers immediately / attaches to in-flight inference with `Interpreting intent…` and auto-selects or jumps to `Suggested Action`; auto-trigger on 180 ms pause configurable via global `intelligence.intentAutoTrigger`, default `true`; confirm-before-acting, bypasses `$`/`/`/`:`/bare lines, inline `PreSettingProposalBanner` in Settings for `.proposeChange`), (3) Find in Files NL search proposals (`PreFindProposalBanner`, prewarmed on open/focus via `prewarmSearchProposal` and auto-trigger gated by `intelligence.intentAutoTrigger`, with manual ✨ `Propose` always available) + bounded post-search reordering (`PreFindOrderToggle`, never reorders after user clicks a match). Model surfaces omit cleanly when off/unavailable; `find.openResultIn` stays deterministic.
 - **Terminal, Tasks & Worktrees (13–15)** — Vendored SwiftTerm 1.18.0 (`Vendor/SwiftTerm`). `⌘J`/`⌃\`` terminal toggle, `⌃⇧\`` new, `$ <cmd>` command terminals, `.pre/terminal-history.json`. Tasks in `.pre/tasks.json` + global (`TasksEditorView`, Problems `⇧⌘M` -> `BuildErrorSignal`). `Worktrees` (`persistent.worktrees`) manages linked worktrees (one window per main folder via `WorkspaceRegistry`, selective `.pre/` copy, `Open Main Checkout`, `Changes` Merge/Cherry-Pick, Step 20 `WorktreeProvisioning` hook).
-- **Help** — Help → Pre User Guide opens seven bundled topics, including a dedicated AFM reference, from `docs/help/`. The full-height native sidebar keeps the active topic selected on blank clicks. Update the matching topic with user-facing changes. Step 17 includes selective manual context for agents.
+- **Help** — In-window smart entry view (`MainArea` hosts `UserGuide`), popup by default, with a topic filter, Settings-style monochrome topic column, and compact picker below 500 pt. No separate window or native sidebar. ⌘L searches `docs/help/`; AFM can propose a bundled topic. Update the relevant Markdown with user-facing changes. Step 17 adds selective manual context for chats.
 - **Next** — Begin PLAN step 17 (Chat smart entries and AFM adapter) with `agent-sessions`, `interface-intelligence`, and `native-editor` skills: add non-persistent chat smart entries, build the main-area chat UI (streaming messages, composer, context pills, copyable code blocks, cancel), and implement an on-device AFM3 (`FoundationModels`) chat adapter behind the agent adapter protocol.
 - **Policies & Toolchain** — Never run automated prompts through `claude`/`codex` CLIs (on-device AFM3 is fine). Keep builds in `build/Pre.app`; quit Pre before `open build/Pre.app` and at task end. Numbers before pictures, cropped captures, max 3 visual rounds. Sidebar icons gray; color = state; springs bounce 0; unified 3-level `PaneSurfaces.swift`; bundle ID `dev.ccui.pre`, `"Pre Local Signing"`, target macOS 26; macOS 27.2.1, CLT, Swift 6.4.2, SDK 27.2 (no `@State`, `@Entry`, `#Preview`, SwiftPM plugins, or Metal).
 
@@ -17,12 +17,13 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 
 ## Log
 
-## Help sidebar selection and appearance · 2026-11-25
+## Monochrome Help topic icons · 2026-11-25
 
-- **Request** — Fix the collapsed guide after clicking empty space and style topic navigation like System Settings.
-- **Changes** — In `Sources/Pre/UserGuide.swift`, ignore empty selection writes, expand the split to the available height, and use a native sidebar list with colored SF Symbol tiles.
-- **Verified** — Built with `scripts/build-app.sh` and opened Help → Pre User Guide. At 680 × 380, selected AFM and ran `swift scripts/pointer.swift click 110 355` below the rows. Accessibility still showed the AFM row selected and its article visible. Switched to Folders and views, resized to 790 × 560, and clicked blank article space at 655,520. Its row and article stayed selected. Inspected a cropped sidebar capture, verified the signature with `codesign --verify --strict build/Pre.app`, and quit Pre (`pgrep -x Pre` empty).
-- **Next** — Begin PLAN step 17 with the chat smart entry and AFM adapter. Verify a task setup question receives its matching bundled help topic.
+- **Request** — Match the colors of the Help topic icons to the monochrome Settings category icons.
+- **Changes** — In `Sources/Pre/UserGuide.swift`, replaced the per-topic colored filled symbols with outline symbols (`GuideTopic.symbolName`). Rows now copy `SettingsView.categoryRow`: 13 pt icon in the accent color when selected and secondary otherwise, title in primary or secondary, and 8/6 padding on a continuous rounded selection. Long titles wrap instead of truncating. Help is intentionally an in-window view, not a window with a native sidebar. Removed the superseded "Integrated Help title bar" and "Help sidebar selection" log entries and corrected the Help note in `.agents/skills/native-editor/references/toolchain-and-titlebar.md` and Current state.
+- **Verified** — Ran `scripts/build-app.sh`, opened Help → Pre User Guide with the `minimal` fixture, and checked a cropped capture of the topic list. The selected row has a blue outline icon and the others are gray. "Unified input and suggestions" wraps to two lines. Quit Pre and confirmed `pgrep -x Pre` was empty.
+- **Needs human check** — Light appearance.
+- **Next** — Begin PLAN step 17 with the chat smart entry and AFM adapter.
 
 ## AFM help topic · 2026-11-25
 
@@ -34,7 +35,7 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 ## Markdown user guide · 2026-11-25
 
 - **Request** — Ship concise Markdown help for existing features, keep it current, and plan for agents to consult it.
-- **Changes** — Added six topics in `docs/help/`. The build copies the Markdown to `Contents/Resources/Help` before signing. Help → Pre User Guide opens a selectable, offline reference window (`UserGuide.swift`). Added the documentation rule to AGENTS.md and selective CLI/AFM help context to PLAN step 17.
+- **Changes** — Added six topics in `docs/help/`. The build copies the Markdown to `Contents/Resources/Help` before signing. Help → Pre User Guide opens a selectable, offline reference (`UserGuide.swift`), since reworked into an in-window view. Added the documentation rule to AGENTS.md and selective CLI/AFM help context to PLAN step 17.
 - **Verified** — Ran `scripts/build-app.sh`, `diff -r docs/help build/Pre.app/Contents/Resources/Help`, and `codesign --verify --strict build/Pre.app`. Opened the guide through the Help menu in the signed app, selected each of six topics via Accessibility, and read each article and the Swift task JSON from the window. Parsed the fenced JSON examples. Quit Pre and verified `pgrep -x Pre` was empty.
 - **Note** — Topics use a level-one title, section headings, short paragraphs and occasional fenced examples. The source files are also readable directly by tools.
 - **Next** — Begin PLAN step 17 at the chat entry and AFM adapter. Verify a task setup question receives the bundled task reference and an unrelated coding question receives no guide text.
@@ -256,99 +257,3 @@ Fast-forwarded this worktree to local main at b1e089a, then implemented the requ
 **Needs human check** — Keyboard navigation feel while new diagnostics arrive.
 
 **Next** — Resume PLAN step 14b (Tests) from Current state.
-
-## Step 14 follow-up bugfix · Fix crash removing task draft in TasksEditorView · 2026-11-24
-
-**Request** — Commit the Step 14 follow-up (`4057f3e`), then fix a crash when clicking `-` on a new build config in the GUI tasks editor.
-
-**Changes**
-- `Sources/Pre/TasksEditorView.swift`: replaced array-index-based `Binding` closures and state mutators (`binding(_:_:)`, `argumentsSection`, `environmentSection`, `variablesSection`, `Run` button, and `TasksEditorState` arg/env/variable mutators) with `UUID`-keyed lookups and safe default fallbacks, and keyed the inspector `ScrollView` with `.id(draft.id)`. Previously `binding(_:_:)` did an unguarded `state.drafts[index]` read in `get`, trapping with `Index out of range` (`Pre-2026-11-24-192904.ips`) during SwiftUI's transaction flush when `deleteSelectedTask()` shrank `drafts`.
-
-**Verification**
-- `scripts/build-app.sh`: rebuilt and signed `build/Pre.app`.
-- Live in signed `build/Pre.app` against a fresh workspace without `.pre/tasks.json`: opened `Configure Build`, added a target, typed in `Label`, clicked `-` (`PreTasksEditorRemoveButton`); then added two targets, added an argument and an environment variable on the second target, and clicked `-` twice back to the empty state (`ALIVE_EMPTY_STATE=true`). Quit Pre and verified exit (`pgrep -x Pre` empty).
-
-**Next** — Continue with PLAN step 14b (Tests) from Current state.
-
-## Step 14 follow-up · Persistent configured build targets, Configure Build GUI editor, and Step 14b (Tests) plan · 2026-11-24
-
-**Request** — Configured build targets should by default show up as persistent entries; when there is no `tasks.json`, show a `Configure Build` entry opening a GUI `tasks.json` editor with an option to edit `tasks.json` directly; add Tests as the next step in `PLAN.md`.
-
-**Changes**
-- `Sources/EditorCore/{SmartEntry,Tasks,TaskRuns,SidebarClose,WindowFolders,CommandRegistry}.swift`: added `.tasksEditor` kind, `configureBuildID`, `task:<label>` configured build IDs/factories, `TasksLayer.fileExists`, `TaskDefinition.commandPreview`, `TasksFile.validate`/`encode`/`save` (with malformed-file overwrite protection), `TaskVariables.orderedNames`, `TaskRuns.add(id:)` for in-place reuse of `task:<label>`, `SidebarSwipeActions` (`Hide` for idle configured builds & `Configure Build`, `Stop` for running builds, immediate close for exited ad-hoc `build:N`), `WindowFolders.isTasksEditorShown`, and `EditorCommand.configureTasks` (`Configure Tasks…`).
-- `Sources/Pre/TasksEditorView.swift` (new): native SwiftUI GUI `tasks.json` editor (`TasksEditorView`, `TasksEditorHeaderControls`, `TasksEditorState`) with wide two-column and compact layouts, `Workspace | Global` scope capsule, `Open JSON` and `Reveal in Finder`, malformed-file recovery banner, empty-state actions (`Add Build Target`, `Create Example tasks.json`, `Edit tasks.json Directly`), label/command/args/cwd/shell/env form with variable insertion chips, `Revert`, `Run`, and `Save`.
-- `Sources/Pre/{TasksUI,TaskViews,MainArea,PopupLayer,SmartEntrySidebar,SidebarCloseUI,WorkspaceWindow,WorkspaceCommands,CommandRouting,UnifiedMatches}.swift`: emitted workspace tasks from `.pre/tasks.json` as persistent `task:<label>` sidebar entries by default (or persistent `Configure Build` when `.pre/tasks.json` is absent/empty); added `ConfiguredTaskReadyView` (command preview, cwd, execution mode, `Run`, `Edit Task…`, `Open tasks.json`), header `Run Task` / `Edit Task` controls, trailing quick Run/Stop button on configured build sidebar rows (reusing `PinButtonHitRepresentable` with hover pill & `AXButton`), in-place `task:<label>` reuse on Run/Rerun (spawning concurrent `build:N` only if already running), `Hide` vs `Close Build` handling, and `Tasks › Configure Tasks…` menu & unified input command.
-- `Tests/EditorCoreTests/TasksTests.swift`: added tests for `TasksLayer.fileExists`, `TasksFile.validate`/`encode`/`save` round-trip and malformed-file protection, configured build & `Configure Build` smart entries/swipe actions, and `TaskRuns.add(id:)` reuse alongside concurrent `build:N`.
-- `PLAN.md`, `DESIGN.md`: added **Step 14b. Tests** right before Step 15 (Worktrees) and documented persistent configured build targets and `Configure Build`.
-
-**Verification**
-- `scripts/test.sh --no-parallel`: **339 tests in 38 suites passed**.
-- `scripts/build-app.sh`: assembled and signed `build/Pre.app`.
-- Live in signed `build/Pre.app` (`-PreTasksPath "/tmp/pre build ui test/global-tasks.json"`):
-  - Opened empty workspace `/tmp/pre build ui test/empty proj` (no `.pre/tasks.json`): sidebar showed persistent `Configure Build` (`Unpin Configure Build`, also listed in `Go` menu).
-  - Opened `Configure Build` → verified `PreTasksEditorView`, `PreOpenTasksJSONButton`, `PreTasksScopePicker`, `PreTasksEditorOpenJSONLink`; added `Say Hi` (`echo`) via GUI and saved → `.pre/tasks.json` written, `Configure Build` disappeared, and persistent `Say Hi` appeared with trailing `Run Say Hi` button.
-  - Opened `Say Hi` → verified `ConfiguredTaskReadyView` (`PreConfiguredTaskRunButton`, `PreConfiguredTaskEditButton`, `PreConfiguredTaskOpenJSONButton`, header `PreTaskRunButton` + `PreTaskEditButton`); triggered sidebar quick `Run Say Hi` → ran in place (`SAY_HI_ROWS=1`, `SUCCEEDED=true`, `PreTaskRunView`); clicked `PreTaskEditButton` → opened `TasksEditorView` popup → clicked `PreOpenTasksJSONButton` → opened `.pre/tasks.json` directly in editor.
-  - Opened `/Users/ccui/Documents/pre` → verified `Build Pre` and `Test EditorCore` appear as persistent entries with trailing `Run` buttons (no `Configure Build`); inspected one window capture (`Build Pre` selected, `ConfiguredTaskReadyView` visible).
-  - Quit Pre and verified exit (`pgrep -x Pre` empty); removed temp folder and capture.
-
-**Needs human check** — Hover feel on the trailing sidebar quick Run/Stop button, trackpad left-swipe Hide/Stop on configured builds, and `TasksEditorView` + `ConfiguredTaskReadyView` polish in light and dark mode.
-
-**Note** — Changes are uncommitted on top of `4e26095` per standing rule. Reusing `PinButtonHitRepresentable` on the trailing side of configured build rows automatically participates in `SwipeController`'s hover tracking and overflow click handling without flashing sidebar selection.
-
-**Next** — Begin PLAN step 14b (Tests) using the `build-tasks`, `process-runner`, and `native-editor` skills: extend `.pre/tasks.json` and `TasksEditorView` for user-configured test targets (including optional single-test filter template and output parser selection: Swift Testing/XCTest, TAP, JUnit XML, or generic line-based output), build the persistent `Tests` smart entry/view (suite/case tree with pass/fail/skipped status, duration, per-test output, Run All / Rerun Failed / Run Single Test / Stop, jump to failing `file:line`), and feed failures into Problems, step 16 ranking signals, and an agent-readable snapshot. Verify with `scripts/test.sh --no-parallel` and live in `build/Pre.app` against both this repo's `scripts/test.sh --no-parallel` and a scratch project with an intentional failure.
-
-## Build location preference · 2026-11-24
-
-Use the signed repository bundle after building. Recorded the user’s preference in AGENTS.md. Documentation-only change. Next remains PLAN step 15.
-
-## Problems severity segments · 2026-11-24
-
-Requested the file-view switch appearance and one-click severity changes. TaskViews uses the shared capsule and text segments from PopupLayer. Configuration diagnostics count as errors and follow the severity and search filters.
-
-Verified with `scripts/build-app.sh`, installed the signed bundle in ~/Applications, and opened Problems in an error-only temporary workspace. `swift scripts/ax-press.swift Warnings` produced No Matching Problems. Accessibility exposed All, Errors and Warnings as buttons and accepted a direct press on Errors. Quit Pre and verified it exited. Next remains PLAN step 15.
-
-## Problems toolbar and installation · 2026-11-24
-
-The user reported seeing the older view. Updated the toolbar in TaskViews.swift with a full-width filter field, compact severity menu and the shared flat toolbar button style. The earlier bundle was only in build/. Built with `scripts/build-app.sh`, copied with `ditto build/Pre.app ~/Applications/Pre.app`, and verified with `codesign --verify --strict ~/Applications/Pre.app`. Launched that installed bundle, opened a temporary malformed-task workspace and pressed ⇧⌘M. Accessibility reported Popup: Problems, Severity: All and Clear Task Problems. Quit Pre and verified it exited. Next remains PLAN step 15.
-
-## Problems follow-up · 2026-11-24
-
-**Request** — Surface Problems automatically and use Find-style modern rows. Updated TasksUI, TaskViews, WorkspaceWindow and the shared Find row hover state. DESIGN.md records the result-list convention.
-
-**Verified** — `scripts/build-app.sh` signed the app. Opened a temporary workspace containing malformed `.pre/tasks.json`. Accessibility inspection showed Pin Problems and a count of one before invoking Show Problems. ⇧⌘M displayed the parsing error inside the Problems popup. Quit Pre and checked `pgrep -x Pre` returned no PID.
-
-**Needs human check** — Hover appearance in light and dark modes. The shared sidebar accessibility description still announces a count badge as “changes.”
-
-**Next** — Begin PLAN step 15 (Worktrees) from Current state.
-
-## Step 14 · Tasks and running-build entries · 2026-11-24
-
-**Request** — Proceed to the next step (PLAN step 14: Tasks and running-build entries).
-
-**Changes**
-- `Sources/EditorCore/Tasks.swift`: JSONC task file parser (`TasksFile`, stripping comments/trailing commas via existing JSONC support), schema (`{ "version": 1, "tasks": [{ "label", "command", "args", "cwd", "env", "shell" }] }`, optional `version`, direct execution by default and shell execution when `shell: true`), file locations (`<mainFolder>/.pre/tasks.json` workspace, `~/Library/Application Support/Pre/tasks.json` global), `TasksCatalog` (workspace overrides global on duplicate label; per-file fault isolation with readable `TasksLoadError`), `TaskResolver` (post-parse substitution for `${workspaceRoot}`, `${file}`, `${relativeFile}`, `${fileBasename}`, `${fileDirname}`, `${line}`, `${column}`, `${selection}`; rejects unset variables rather than substituting blanks), `TaskTrustStore` (SHA-256 fingerprint of task definition keyed by canonical workspace + label, persisted to `trusted-tasks.json`), and commented example generator.
-- `Sources/EditorCore/TaskRuns.swift`: `TaskRun` (`build:N` persistent smart entries with state `.running`/`.succeeded`/`.failed(Int32)`/`.stopped`, generation counter, problem count, 64 KiB raw output cap), `OutputLinkDetector` & `IncrementalOutputScanner` (generic `path:line[:column]` detection across ANSI-stripped lines, absolute/relative/parent paths and paths with spaces, skipping URLs/timestamps), `ProblemsModel` & `TaskProblem` (window-wide deduplicated locations grouped by file/task with severity inference, `ProblemsSnapshot` for steps 17–20 agents, and `BuildErrorSignal` for step 16 curated ranking).
-- `Sources/EditorCore/{SmartEntry,TerminalSessions,SidebarClose,WindowFolders,Keybindings,CommandRegistry}.swift`: added `.problems` entry kind, `.stopped` badge, `TerminalLaunch.direct(...)`, sidebar swipe `"Stop"` confirmation for running builds, `WindowFolders.isProblemsShown` / `WindowFolders.problems`, and `EditorCommand` entries `.showProblems` (`⇧⌘M`), `.editWorkspaceTasks`, `.editGlobalTasks`, `.createExampleTasks`.
-- `Sources/Pre/{TasksManager,TasksUI,TaskViews}.swift`: app-wide global tasks + trust store with `-PreTasksPath` override and `FolderWatcher` live reload; workspace task loading/reloading, trust confirmation sheet showing exact resolved command/cwd/execution mode, running-build lifecycle (`runTask`, `stopTaskRun`, `rerunTaskRun`, `openProblemLocation`, `clearProblems`), `TaskRunView` (SwiftTerm + bottom problems summary bar), and `ProblemsView` (`⇧⌘M` with All/Errors/Warnings filter, search, Clear, configuration errors banner, and click-to-open).
-- `Sources/Pre/{TerminalController,TerminalsUI,WorkspaceWindow,MainArea,PopupLayer,SmartEntrySidebar,SidebarCloseUI,UnsavedChangesUI,WorkspaceCommands,PreApp,CommandRouting,UnifiedMatches}.swift`: `TerminalController` PTY streaming callback, wrapped-line `path:line[:column]` link detection (single-click in build views, ⌘-click in interactive shells, hover cursor via local `.mouseMoved` monitor), hardened process-group `stop()`/`close()` (`SIGTERM`→`SIGKILL` on `-pid` and `-foreground`), `Tasks` menu, build card Stop/Rerun header buttons, sidebar context menu & busy close/quit confirmations, and unified input box task matches (`Task · Workspace` / `Task · Global`).
-- `.pre/tasks.json` (git-ignored via `.pre/.gitignore`): added `Build Pre` (`scripts/build-app.sh`) and `Test EditorCore` (`scripts/test.sh --no-parallel`).
-- `Tests/EditorCoreTests/TasksTests.swift`: unit tests covering JSONC parsing, fault isolation, workspace-over-global precedence, variable substitution & unset-variable rejection, direct vs shell launches, trust fingerprinting & invalidation, link detection with spaces/ANSI/wrapped lines, Problems aggregation, agent snapshot, and `BuildErrorSignal`.
-
-**Verification**
-- `scripts/test.sh --no-parallel`: **337 tests in 38 suites passed** (including all new `TasksTests`).
-- `scripts/build-app.sh`: built and signed `build/Pre.app`.
-- Live in signed `build/Pre.app` with `-PreTasksPath "/tmp/pre tasks step14/global-tasks.json"` and workspace `"/tmp/pre tasks step14/my project"`:
-  - `Tasks` menu merged workspace + global tasks with workspace winning on `Duplicate Label`.
-  - Unset `${file}` blocked launch with readable native sheet (`Couldn’t Run “Emit Problem”`).
-  - With `src/Hello World.swift` open, trust sheet showed exact resolved command with spaces (`'/tmp/pre tasks step14/my project/src/Hello World.swift' '/tmp/pre tasks step14/my project'`). Running created persistent build entry, detected `src/Hello World.swift:6:5` in Problems (`⇧⌘M`) and bottom bar (inspected once in cropped capture); clicking both the Problems row and the link directly inside terminal output opened `Hello World.swift`.
-  - Running a 2nd time reused cached trust (`trusted-tasks.json`, 0 sheets); editing `.pre/tasks.json` live-reloaded `Tasks` menu and re-prompted trust when `"Emit Problem"`'s definition changed.
-  - `Long Job` (`trap '' TERM; sleep 47 & wait`): Stop escalated to `SIGKILL` and killed both parent shell and stubborn child (`pgrep -f "sleep 47"` empty within 2.5 s); Rerun started fresh PIDs and Stop killed them again cleanly.
-  - Corrupting `.pre/tasks.json` (`{ invalid json`) surfaced the exact file/line parse error in Problems while global `Global Echo` and `Duplicate Label` remained available and ran with 0 trust sheets.
-- Live on `/Users/ccui/Documents/pre` (via isolated copy + `-PreTasksPath` to avoid touching user Application Support): `Tasks` menu and unified input box listed `Build Pre` (`Task · Workspace`) and `Test EditorCore`; running `Build Pre` showed `/Users/ccui/Documents/pre/scripts/build-app.sh`, executed it to completion, and produced a freshly signed `build/Pre.app`.
-- Quit Pre and verified exit (`pgrep -x Pre` empty); removed temp fixtures and capture.
-
-**Needs human check** — Trackpad left-swipe reveal `"Stop"` on a running build, hover pointing-hand cursor over wrapped `path:line:column` links, and `TaskRunView`/`ProblemsView` spacing and contrast in light and dark mode.
-
-**Note** — `SwiftTerm.TerminalView.mouseMoved(with:)` is `public` (not `open`), so hover link detection uses a local `.mouseMoved` monitor installed in `PreTerminalView.viewDidMoveToWindow()` and removed in `deinit`. Streaming task logs (`taskOutputLogs`) are stored off `@Published` so high-volume output does not rebuild SwiftUI per chunk. Changes are uncommitted per standing rule.
-
-**Next** — Begin PLAN step 15 (Worktrees) using the `source-control` and `native-editor` skills: add a persistent `Worktrees` smart entry for Git repositories listing `git worktree list --porcelain`, support creating (existing or new branch, optional copy of personal `.pre/` files), opening (one window per main folder with a link back to the main checkout), and removing worktrees (confirming on uncommitted changes), plus an isolated-worktree hook for step 20 agents. Verify in a scratch repo (create on new branch, commit in new window, merge from main window, remove clean and dirty worktrees, and confirm non-repo folders show no Worktrees entry).

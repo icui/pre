@@ -6,6 +6,8 @@ Pre uses Apple’s Foundation Model (AFM) on your Mac to suggest actions, refine
 
 Press ⌘L and describe what you want, such as “run the test suite”. Press Tab to request or select a **Suggested Action**. Read the proposed action and its target, then press Return to confirm. Suggestions can invoke an editor command, run a configured task or terminal command, start a file search, or draft a Git commit message.
 
+To read instructions, ask “How do I use worktrees in Pre?” Press Tab to preview the suggested Help topic, then Return to open it.
+
 For a preference, try “make font size 15”. Open the suggestion to see the current value, proposed value, and scope in Settings. Choose **Apply** to save it or **Cancel** to keep the current value.
 
 ## Turn a question into a search

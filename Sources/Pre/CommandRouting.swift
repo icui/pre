@@ -114,6 +114,7 @@ extension WorkspaceWindowModel {
     func perform(_ command: EditorCommand) -> Bool {
         let buffer = activeEditorBuffer
         switch command {
+        case .userGuide: showGuide()
         case .settings: showSettings()
         case .addReference: WorkspaceRegistry.shared.chooseReferences(for: self)
         case .newTerminal: newTerminal()

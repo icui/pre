@@ -4,4 +4,6 @@ Press ⌘L, or start typing when no text field or editor has focus. Enter part o
 
 Prefix a query with `/` to search commands. With a file open, enter `:42:5` to jump to line 42, column 5. Type `find in files TODO` to start a workspace search. Enter `$ git status` to run a command in a terminal.
 
-For natural-language requests and the Tab shortcut, see **On-device intelligence (AFM)** in the guide sidebar.
+Type `help worktrees` to open the Git article directly. Help results match topic titles, headings, and article text. In **Help → Pre User Guide**, use **Filter help** to narrow the topics. Expand the popup to read alongside your work.
+
+For natural-language requests and the Tab shortcut, see **On-device intelligence (AFM)** in the guide.

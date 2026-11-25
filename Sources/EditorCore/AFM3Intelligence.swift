@@ -291,6 +291,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
 
     private static let intentClassificationInstructions = """
     Classify the developer's User input into ONE proposed action for confirmation.
+    For questions about using Pre, choose the command to read the matching help topic. For requests to perform an action, choose the action itself.
     Match the User input directly — never invent an unrelated action:
     1. commitMessage: when User input starts with "commit" or asks to commit with a message -> kind=commitMessage, payload=clean commit subject (without the word "commit").
     2. task: when User input asks to build, test, or run one of the listed Tasks -> kind=task, targetID=EXACT task label from Tasks (e.g. "Build Pre").
@@ -349,7 +350,13 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         let commandLimit = contextSize >= 8192 ? 16 : 12
         let settingLimit = contextSize >= 8192 ? 12 : 8
 
-        let selectedCommands = selectRelevantCommands(request.availableCommands, for: trimmedQuery, limit: commandLimit)
+        let words = trimmedQuery.lowercased()
+        let asksForInstructions = ["how do i ", "how can i ", "how to ", "show me how to ", "help ",
+                                   "open help ", "show help "].contains(where: words.hasPrefix)
+        let helpTopics = request.availableCommands.filter { $0.id.hasPrefix(GuideTopic.commandPrefix) }
+        let readingHelp = asksForInstructions && !helpTopics.isEmpty
+        let selectedCommands = selectRelevantCommands(readingHelp ? helpTopics : request.availableCommands,
+                                                     for: trimmedQuery, limit: commandLimit)
         let selectedSettings = selectRelevantSettings(request.availableSettings, for: trimmedQuery, limit: settingLimit)
         let selectedTasks = Array(request.availableTasks.prefix(10))
 
@@ -369,7 +376,10 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             allowedKinds.append(RawIntentProposal.Kind.commitMessage.rawValue)
         }
 
-        let stablePrefix = stableIntentPrefix(for: request)
+        if readingHelp {
+            allowedKinds = [RawIntentProposal.Kind.command.rawValue, RawIntentProposal.Kind.none.rawValue]
+        }
+        let stablePrefix = readingHelp ? "Select a Pre User Guide article." : stableIntentPrefix(for: request)
         var promptLines: [String] = [stablePrefix]
         if !selectedCommands.isEmpty {
             promptLines.append("Commands (use exact id as targetID):")
@@ -377,7 +387,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                 promptLines.append("- \(cmd.id): \(cmd.title)")
             }
         }
-        if !selectedSettings.isEmpty {
+        if !readingHelp && !selectedSettings.isEmpty {
             promptLines.append("Editable settings (use exact key as targetID):")
             for s in selectedSettings {
                 let choices = s.allowedValues.isEmpty ? s.valueType : "enum[\(s.allowedValues.joined(separator: ","))]"
@@ -395,6 +405,9 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                 description: "The user's intended action kind",
                 anyOf: allowedKinds
             )
+            let targetSchema = readingHelp
+                ? DynamicGenerationSchema(name: "HelpTopicID", anyOf: selectedCommands.map(\.id) + [""])
+                : DynamicGenerationSchema(type: String.self)
             let scopeSchema = DynamicGenerationSchema(
                 name: "SettingScopeChoice",
                 description: "Setting scope",
@@ -407,7 +420,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                 description: "Classified user intent for confirmation before acting",
                 properties: [
                     DynamicGenerationSchema.Property(name: "kind", description: "Action kind or none if unclear", schema: kindSchema),
-                    DynamicGenerationSchema.Property(name: "targetID", description: "Exact command id, task label, or setting key; empty string if not applicable", schema: DynamicGenerationSchema(type: String.self)),
+                    DynamicGenerationSchema.Property(name: "targetID", description: "Exact command id, task label, or setting key; empty string if not applicable", schema: targetSchema),
                     DynamicGenerationSchema.Property(name: "payload", description: "Shell command, commit message, search pattern, or setting value; empty string if not applicable", schema: DynamicGenerationSchema(type: String.self)),
                     DynamicGenerationSchema.Property(name: "includeGlob", description: "Optional file glob for findInFiles (e.g. *.swift) or empty string", schema: DynamicGenerationSchema(type: String.self)),
                     DynamicGenerationSchema.Property(name: "settingScope", description: "global or workspace for settingChange", schema: scopeSchema)
@@ -416,7 +429,9 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             let schema = try GenerationSchema(root: rootSchema, dependencies: [])
             let (session, wasWarm) = await intentWarmPool.take(
                 prefixKey: stablePrefix,
-                instructions: Self.intentClassificationInstructions
+                instructions: readingHelp
+                    ? "Route a reader to a manual article. Return kind=command and its exact targetID for the topic that covers the question. Settings covers editor preferences such as fonts. Use kind=none only if the question is unrelated to the available topics. Leave payload and includeGlob empty."
+                    : Self.intentClassificationInstructions
             )
             let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 110)
             let response = try await session.respond(to: prompt, schema: schema, options: options)

@@ -408,7 +408,9 @@ struct InterfaceIntelligenceTests {
         #expect(ranked1.orderedIDs == ranked2.orderedIDs)
 
         // 2. Intent Preview Scenarios (realistic workspace commands, tasks, and editable settings)
+        let settingsHelp = IntentCandidateCommand(id: "help.06-settings", title: "Read help: Settings and highlighting", category: "Help")
         let benchCommands: [IntentCandidateCommand] = [
+            settingsHelp,
             IntentCandidateCommand(id: "settings", title: "Settings…", category: "Pre"),
             IntentCandidateCommand(id: "findInFiles", title: "Find in Files…", category: "Edit"),
             IntentCandidateCommand(id: "showProblems", title: "Show Problems", category: "Tasks"),
@@ -425,7 +427,9 @@ struct InterfaceIntelligenceTests {
             IntentCandidateTask(label: "Run Tests", source: "Workspace", commandPreview: "scripts/test.sh --no-parallel")
         ]
         let benchSettings = IntentCandidateSetting.from(registry: .builtIn, resolved: ResolvedSettings())
+        let helpQuestion = "How do I change the editor font size in Pre?"
         let scenarios: [String] = [
+            helpQuestion,
             "build the app",
             "run the test suite",
             "make font size 15",
@@ -454,6 +458,9 @@ struct InterfaceIntelligenceTests {
             let start = ContinuousClock.now
             let preview = await provider.classifyIntent(req)
             let elapsed = start.duration(to: .now)
+            if query == helpQuestion {
+                #expect(preview?.action == .command(commandID: settingsHelp.id, title: settingsHelp.title))
+            }
             if let preview {
                 print("[BENCH] intent \"\(query)\" -> \(preview.action) | title=\"\(preview.title)\" | reason=\"\(preview.reason)\" | ms=\(preview.latencyMilliseconds) wall=\(elapsed)")
             } else {

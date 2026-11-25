@@ -23,4 +23,4 @@
 
 A local key monitor that calls `MainActor.assumeIsolated` can return a consumed flag from the actor-isolated closure, then return nil or the original event from the monitor. Returning the event through `assumeIsolated` fails the Swift 6 Sendable check for NSEvent.
 
-- The Help command is attached to the workspace scene and shows a retained NSWindowController hosting SwiftUI. In a bundled-app check, introducing a second SwiftUI Window scene for the guide left the standard Pre Help item in place of the replacement command. Verify the Help menu from a workspace after adding scenes.
+- Help → Pre User Guide is an in-window smart entry (`WorkspaceWindow.showGuide`), presented as a popup, not a separate window. With no workspace window open, `GuideCommands` sets `WorkspaceRegistry.pendingUtility` and opens one. Introducing a second SwiftUI Window scene left the standard Pre Help item in place of the replacement command, so verify the Help menu from a workspace after adding scenes.

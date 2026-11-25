@@ -148,6 +148,7 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published private(set) var settings: ResolvedSettings = SettingsManager.shared.resolved()
     @Published private(set) var settingsProblems: [String] = []
     /// Per-window UI state for the Settings smart entry (scope, category, search, AFM3 highlight).
+    let guideLibrary = GuideLibrary()
     let settingsViewState = SettingsViewState()
     /// Per-window UI state for the Find in Files smart entry (`⇧⌘F`).
     let findViewState = WorkspaceFindState()
@@ -586,6 +587,7 @@ final class WorkspaceWindowModel: ObservableObject {
         }
         if id == SmartEntry.terminalLauncherID, folders.main != nil { return .terminalLauncher }
         if id == SmartEntry.homeID { return .home(pinned: folders.main == nil) }
+        if id == SmartEntry.userGuide.id { return .userGuide }
         if id == SmartEntry.settingsID { return .settings(pinned: false) }
         if id == SmartEntry.findID { return .find(pinned: false) }
         if id == SmartEntry.problemsID { return .problems(pinned: false, count: problemCount) }
@@ -955,6 +957,9 @@ final class WorkspaceWindowModel: ObservableObject {
             || restoredPins.pinned.contains(SmartEntry.homeID) {
             folders.isHomeShown = true
         }
+        if state.layout.view(containing: SmartEntry.userGuide.id) != nil || restoredPins.pinned.contains(SmartEntry.userGuide.id) {
+            folders.isGuideShown = true
+        }
         if state.layout.leaves.contains(where: { $0.entry == SmartEntry.settingsID })
             || restoredPins.pinned.contains(SmartEntry.settingsID) {
             folders.isSettingsShown = true
@@ -1046,6 +1051,21 @@ final class WorkspaceWindowModel: ObservableObject {
         if folders.main != nil { folders.isHomeShown = true }
         sidebarClose.unhide(SmartEntry.homeID)
         open(entry(id: SmartEntry.homeID) ?? .home(pinned: folders.main == nil))
+    }
+
+    func showGuide(topic: GuideTopic? = nil) {
+        if let topic {
+            guideLibrary.filter = ""
+            guideLibrary.selection = topic.id
+        }
+        let guide = SmartEntry.userGuide
+        folders.isGuideShown = true
+        sidebarClose.unhide(guide.id)
+        if let view = area.layout.view(containing: guide.id) {
+            focusView(view)
+        } else if area.popup?.entry != guide.id {
+            presentCommandPopup(guide)
+        }
     }
 
     /// Pre › Settings… (`⌘,`): opens Settings inside this window as a dynamic smart entry,
@@ -1620,9 +1640,10 @@ struct WorkspaceWindow: View {
             WorkspaceRegistry.shared.window(model, holds: model.mainFolder)
             refreshEntries()
             model.refreshKeyResponder()
-            if WorkspaceRegistry.shared.consumePendingOpenSettings() {
+            if let command = WorkspaceRegistry.shared.pendingUtility {
+                WorkspaceRegistry.shared.pendingUtility = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                    model.showSettings()
+                    _ = model.perform(command)
                 }
             }
         }

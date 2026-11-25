@@ -23,7 +23,7 @@ struct SettingsCommands: Commands {
             target.window?.makeKeyAndOrderFront(nil)
             target.showSettings()
         } else {
-            registry.requestOpenSettingsOnNextWindow()
+            registry.pendingUtility = .settings
             openWindow(id: WorkspaceWindow.sceneID)
         }
     }
