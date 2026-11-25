@@ -29,6 +29,17 @@ struct ChatSessionsTests {
         #expect(chats.active.isEmpty && chats.past.count == 1)
     }
 
+    @Test func chatLauncherShowsWhileNoChatIsActive() {
+        var chats = ChatSessions()
+        #expect(chats.sidebarEntries.map(\.id) == [SmartEntry.chatLauncherID])
+        #expect(SmartEntry.chatLauncher.isPersistent && SmartEntry.chatLauncher.kind == .chat)
+        let id = chats.add(provider: .fixture).id
+        #expect(chats.sidebarEntries.map(\.id) == [id])
+        chats.finish(id)
+        #expect(chats.sidebarEntries.map(\.id) == [SmartEntry.chatLauncherID, id])
+        #expect(chats.entries.map(\.id) == [id])
+    }
+
     @Test func badgeFollowsApprovalEditsAndFailure() {
         var session = ChatSession(id: "chat:1", title: "t", provider: .fixture)
         session.send(ChatDraft(text: "edit it"))

@@ -13,7 +13,11 @@ final class ChatComposer: ObservableObject {
 
 /// Chats in a window (PLAN step 17): starting, sending, streaming, stopping and finishing.
 extension WorkspaceWindowModel {
-    var chatSidebarEntries: [SmartEntry] { fixture == nil ? chats.sidebarEntries : [] }
+    /// The sidebar's chat rows: chats, led by the Chat entry while none is active (with a main folder, as Terminal).
+    var chatSidebarEntries: [SmartEntry] {
+        guard fixture == nil else { return [] }
+        return mainFolder == nil ? chats.entries : chats.sidebarEntries
+    }
 
     func chatComposer(for id: SmartEntry.ID) -> ChatComposer {
         if let composer = chatComposers[id] { return composer }
@@ -45,6 +49,10 @@ extension WorkspaceWindowModel {
         composer.attachments = attachments ?? activeEditorContext().map { [$0] } ?? []
         sidebarClose.unhide(session.id)
         if let popup = area.popup, popup.entry != session.id { _ = dismissPopupForEscape() }
+        // A view showing the Chat entry becomes this chat.
+        if edge == nil, let view = area.layout.view(containing: SmartEntry.chatLauncherID) {
+            area.focus(view)
+        }
         open(session.entry, splitting: edge)
         if send { sendChat(session.id) } else { composer.focusRequest += 1 }
     }

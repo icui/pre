@@ -61,12 +61,16 @@ public extension SmartEntry {
     static let findID = "find"
     static let problemsID = "problems"
     static let terminalLauncherID = "terminal"
+    static let chatLauncherID = "chat"
     static let configureBuildID = "configure-build"
     static let configuredTaskIDPrefix = "task:"
     static let worktreesID = "persistent.worktrees"
 
     /// Persistent while no terminal runs; opening it starts one in the main folder.
     static let terminalLauncher = SmartEntry(id: terminalLauncherID, kind: .terminal, title: "Terminal", isPersistent: true)
+
+    /// Persistent while no chat is active; opening it starts a new chat.
+    static let chatLauncher = SmartEntry(id: chatLauncherID, kind: .chat, title: "Chat", isPersistent: true)
 
     /// Stable ID for a configured workspace task in `.pre/tasks.json`.
     static func configuredTaskID(label: String) -> ID { configuredTaskIDPrefix + label }

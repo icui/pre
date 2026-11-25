@@ -76,6 +76,15 @@ struct MainArea: View {
         } else if let entry, entry.kind == .terminal, let controller = model.terminalControllers[entry.id] {
             TerminalHostView(controller: controller)
                 .id(ObjectIdentifier(controller))
+        } else if let entry, entry.id == SmartEntry.chatLauncherID {
+            ContentUnavailableView {
+                Label("Chat", systemImage: entry.kind.symbolName)
+            } description: {
+                Text("Ask about your code or about Pre.")
+            } actions: {
+                Button(EditorCommand.newChat.descriptor.title) { model.newChat() }
+                    .buttonStyle(.borderedProminent)
+            }
         } else if let entry, entry.kind == .chat, model.chats.session(entry.id) != nil {
             ChatView(chatID: entry.id, window: model, composer: model.chatComposer(for: entry.id))
                 .id(entry.id)

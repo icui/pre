@@ -244,7 +244,10 @@ public struct ChatSessions: Equatable, Sendable {
 
     public var active: [ChatSession] { sessions.filter { !$0.isFinished } }
     public var past: [ChatSession] { sessions.filter(\.isFinished) }
-    public var sidebarEntries: [SmartEntry] { sessions.map(\.entry) }
+    /// Every chat's entry, active and past.
+    public var entries: [SmartEntry] { sessions.map(\.entry) }
+    /// The chats, led by the Chat launcher while none is active (as the Terminal entry).
+    public var sidebarEntries: [SmartEntry] { (active.isEmpty ? [SmartEntry.chatLauncher] : []) + entries }
 
     public func session(_ id: SmartEntry.ID) -> ChatSession? { sessions.first { $0.id == id } }
 

@@ -4,7 +4,7 @@ Ask a question about your code, or about how Pre works, without leaving the wind
 
 ## Start a chat
 
-Choose **File → New Chat** (⌘K). If a file is open, the chat opens beside it, with your selection attached, or the whole file if nothing is selected. You can also:
+Click **Chat** in the sidebar, or choose **File → New Chat** (⌘K). If a file is open, the chat opens beside it, with your selection attached, or the whole file if nothing is selected. You can also:
 
 - Right-click a file in the sidebar and choose **New Chat with File**.
 - Right-click in the editor and choose **New Chat with Selection**.
@@ -29,6 +29,6 @@ When you ask how Pre works (for example "How do I configure a build task?"), the
 
 ## Status in the sidebar
 
-An active chat stays pinned near the top of the sidebar. Its badge shows a spinner while it runs, an eye when it reported edits you haven't reviewed, and a warning when it failed. Click **Mark as Reviewed** in the chat to clear the eye.
+While no chat is active, the sidebar shows a pinned **Chat** entry, just like **Terminal**. Click it to start a chat, which then takes its place. An active chat stays pinned near the top of the sidebar. Its badge shows a spinner while it runs, an eye when it reported edits you haven't reviewed, and a warning when it failed. Click **Mark as Reviewed** in the chat to clear the eye.
 
 Choose **Finish Chat** from the row's context menu, or swipe it away, to move it to past chats below the separator. Its transcript stays readable. Closing a past chat removes it.

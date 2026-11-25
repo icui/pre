@@ -594,6 +594,7 @@ final class WorkspaceWindowModel: ObservableObject {
                                    hasError: folders.main != nil ? tasksCatalog.workspace.isMalformed : tasksCatalog.global.isMalformed)
         }
         if id == SmartEntry.terminalLauncherID, folders.main != nil { return .terminalLauncher }
+        if id == SmartEntry.chatLauncherID, folders.main != nil { return .chatLauncher }
         if id == SmartEntry.homeID { return .home(pinned: folders.main == nil) }
         if id == SmartEntry.userGuide.id { return .userGuide }
         if id == SmartEntry.settingsID { return .settings(pinned: false) }
@@ -658,6 +659,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// The selection already follows the focus, so a focus-driven change does nothing here.
     func selectionChanged(to entry: SmartEntry) {
         if entry.id == SmartEntry.terminalLauncherID { return newTerminal() }
+        if entry.id == SmartEntry.chatLauncherID { return newChat() }
         guard entry.id != area.focusedEntry else { return }
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
@@ -680,9 +682,10 @@ final class WorkspaceWindowModel: ObservableObject {
         // Go › Terminal restores a dismissed launcher so it can be used again.
         if sidebarClose.hidden.contains(entry.id) {
             sidebarClose.unhide(entry.id)
-            if entry.id == SmartEntry.terminalLauncherID && edge == nil { return }
+            if [SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID].contains(entry.id) && edge == nil { return }
         }
         if entry.id == SmartEntry.terminalLauncherID { return newTerminal(splitting: edge) }
+        if entry.id == SmartEntry.chatLauncherID { return newChat(splitting: edge) }
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
         if let popup = area.popup, popup.entry != entry.id { area.closePopup() }
