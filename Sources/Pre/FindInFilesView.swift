@@ -765,61 +765,76 @@ struct FindInFilesView: View {
 
     private func proposalBanner(_ proposal: SearchQueryProposal) -> some View {
         let q = proposal.proposedQuery
-        return HStack(spacing: 10) {
-            Image(systemName: "sparkles")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 3) {
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 1)
                 Text(proposal.explanation)
                     .font(.caption)
                     .foregroundStyle(.primary)
                     .lineLimit(2)
-                HStack(spacing: 6) {
-                    Text(q.pattern)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    if q.isRegex {
-                        proposalChip("Regex")
-                    }
-                    if q.isCaseSensitive {
-                        proposalChip("Case")
-                    }
-                    if q.isWholeWord {
-                        proposalChip("Word")
-                    }
-                    if !q.includeGlobs.isEmpty {
-                        proposalChip("in: \(q.includeGlobs.joined(separator: ", "))")
-                    }
-                    if !q.excludeGlobs.isEmpty {
-                        proposalChip("not: \(q.excludeGlobs.joined(separator: ", "))")
-                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                    state.dismissModelProposal()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption)
+                        .frame(width: 16, height: 16)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Dismiss Proposed Search")
+                .accessibilityIdentifier("PreFindDismissProposalButton")
+            }
+
+            ProposalChipFlow(spacing: 5, lineSpacing: 4) {
+                Text(q.pattern)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(.fill.quaternary))
+                    .help(q.pattern)
+                if q.isRegex {
+                    proposalChip("Regex")
+                }
+                if q.isCaseSensitive {
+                    proposalChip("Case")
+                }
+                if q.isWholeWord {
+                    proposalChip("Word")
+                }
+                if !q.includeGlobs.isEmpty {
+                    proposalChip("in: \(q.includeGlobs.joined(separator: ", "))")
+                }
+                if !q.excludeGlobs.isEmpty {
+                    proposalChip("not: \(q.excludeGlobs.joined(separator: ", "))")
                 }
             }
-            Spacer(minLength: 8)
-            Button("Edit") {
-                state.editModelProposal()
+            .padding(.leading, 20)
+
+            HStack(spacing: 6) {
+                Spacer(minLength: 0)
+                Button("Edit") {
+                    state.editModelProposal()
+                }
+                .controlSize(.small)
+                .buttonStyle(.bordered)
+                .fixedSize()
+                .accessibilityIdentifier("PreFindEditProposalButton")
+                Button("Use Search") {
+                    state.applyModelProposal(in: window)
+                }
+                .controlSize(.small)
+                .buttonStyle(.borderedProminent)
+                .fixedSize()
+                .accessibilityIdentifier("PreFindApplyProposalButton")
             }
-            .controlSize(.small)
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("PreFindEditProposalButton")
-            Button("Use Search") {
-                state.applyModelProposal(in: window)
-            }
-            .controlSize(.small)
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("PreFindApplyProposalButton")
-            Button {
-                state.dismissModelProposal()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.caption)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .accessibilityLabel("Dismiss Proposed Search")
-            .accessibilityIdentifier("PreFindDismissProposalButton")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -832,9 +847,12 @@ struct FindInFilesView: View {
         Text(text)
             .font(.caption2)
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(Capsule().fill(.fill.quaternary))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(.fill.quaternary))
+            .help(text)
     }
 
     private func errorBanner(_ message: String) -> some View {
@@ -1431,5 +1449,80 @@ struct FindSearchField: NSViewRepresentable {
                 return false
             }
         }
+    }
+}
+
+/// Compact wrapping flow layout for Find in Files search proposal chips so single-line pills
+/// wrap onto new rows cleanly in narrow splits instead of squeezing into tall multi-line ovals.
+private struct ProposalChipFlow: Layout {
+    var spacing: CGFloat = 5
+    var lineSpacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .greatestFiniteMagnitude
+        let rows = layoutRows(maxWidth: maxWidth, subviews: subviews)
+        let height = rows.reduce(CGFloat(0)) { acc, row in
+            acc + row.height
+        } + CGFloat(max(0, rows.count - 1)) * lineSpacing
+        let width = proposal.width ?? (rows.map(\.width).max() ?? 0)
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let rows = layoutRows(maxWidth: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for row in rows {
+            var x = bounds.minX
+            for item in row.items {
+                let itemY = y + (row.height - item.size.height) * 0.5
+                subviews[item.index].place(
+                    at: CGPoint(x: x, y: itemY),
+                    proposal: ProposedViewSize(width: item.size.width, height: item.size.height)
+                )
+                x += item.size.width + spacing
+            }
+            y += row.height + lineSpacing
+        }
+    }
+
+    private struct PlacedItem {
+        let index: Int
+        let size: CGSize
+    }
+
+    private struct Row {
+        var items: [PlacedItem] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func layoutRows(maxWidth: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var current = Row()
+        let boundedProposal = ProposedViewSize(width: maxWidth.isFinite ? maxWidth : nil, height: nil)
+
+        for (index, subview) in subviews.enumerated() {
+            let ideal = subview.sizeThatFits(.unspecified)
+            let size: CGSize
+            if maxWidth.isFinite && ideal.width > maxWidth {
+                let clamped = subview.sizeThatFits(boundedProposal)
+                size = CGSize(width: min(clamped.width, maxWidth), height: clamped.height)
+            } else {
+                size = ideal
+            }
+
+            let nextWidth = current.items.isEmpty ? size.width : current.width + spacing + size.width
+            if !current.items.isEmpty && nextWidth > maxWidth {
+                rows.append(current)
+                current = Row()
+            }
+            current.items.append(PlacedItem(index: index, size: size))
+            current.width = current.items.count == 1 ? size.width : current.width + spacing + size.width
+            current.height = max(current.height, size.height)
+        }
+        if !current.items.isEmpty {
+            rows.append(current)
+        }
+        return rows
     }
 }

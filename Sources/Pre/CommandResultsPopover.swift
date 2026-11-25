@@ -21,7 +21,7 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
             switch self {
             case .match: 36
             case .intentHeader: 22
-            case .intentPreview: 46
+            case .intentPreview: 48
             case .emptyNote: 38
             }
         }
@@ -215,32 +215,105 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         }
     }
 
+    private final class TwoLinePopoverCellView: NSTableCellView {
+        let titleLabel = NSTextField(labelWithString: "")
+        let detailLabel = NSTextField(labelWithString: "")
+        let leadingIcon: NSImageView?
+        let trailingHint: NSTextField?
+
+        init(identifier: NSUserInterfaceItemIdentifier, includeIconAndHint: Bool) {
+            self.leadingIcon = includeIconAndHint ? NSImageView() : nil
+            self.trailingHint = includeIconAndHint ? NSTextField(labelWithString: "") : nil
+            super.init(frame: .zero)
+            self.identifier = identifier
+
+            titleLabel.font = NSFont.menuFont(ofSize: 0)
+            titleLabel.textColor = .labelColor
+            titleLabel.maximumNumberOfLines = 1
+            titleLabel.lineBreakMode = .byTruncatingTail
+            titleLabel.cell?.usesSingleLineMode = true
+            titleLabel.allowsDefaultTighteningForTruncation = true
+            titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+            detailLabel.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+            detailLabel.textColor = .secondaryLabelColor
+            detailLabel.maximumNumberOfLines = 1
+            detailLabel.lineBreakMode = .byTruncatingTail
+            detailLabel.cell?.usesSingleLineMode = true
+            detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            detailLabel.translatesAutoresizingMaskIntoConstraints = false
+
+            let textStack = NSStackView(views: [titleLabel, detailLabel])
+            textStack.orientation = .vertical
+            textStack.alignment = .leading
+            textStack.spacing = includeIconAndHint ? 2 : 1
+            textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            textStack.translatesAutoresizingMaskIntoConstraints = false
+
+            addSubview(textStack)
+            self.textField = titleLabel
+
+            if let icon = leadingIcon, let hint = trailingHint {
+                icon.contentTintColor = .secondaryLabelColor
+                icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+                icon.translatesAutoresizingMaskIntoConstraints = false
+
+                hint.font = .systemFont(ofSize: 11, weight: .medium)
+                hint.textColor = .secondaryLabelColor
+                hint.maximumNumberOfLines = 1
+                hint.cell?.usesSingleLineMode = true
+                hint.setContentHuggingPriority(.required, for: .horizontal)
+                hint.setContentCompressionResistancePriority(.required, for: .horizontal)
+                hint.translatesAutoresizingMaskIntoConstraints = false
+
+                addSubview(icon)
+                addSubview(hint)
+
+                NSLayoutConstraint.activate([
+                    icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+                    icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+                    icon.widthAnchor.constraint(equalToConstant: 18),
+                    icon.heightAnchor.constraint(equalToConstant: 18),
+                    textStack.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+                    textStack.trailingAnchor.constraint(lessThanOrEqualTo: hint.leadingAnchor, constant: -10),
+                    textStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+                    hint.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+                    hint.centerYAnchor.constraint(equalTo: centerYAnchor)
+                ])
+            } else {
+                NSLayoutConstraint.activate([
+                    textStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+                    textStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+                    textStack.centerYAnchor.constraint(equalTo: centerYAnchor)
+                ])
+            }
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { nil }
+
+        override var backgroundStyle: NSView.BackgroundStyle {
+            didSet {
+                let emphasized = backgroundStyle == .emphasized
+                titleLabel.textColor = emphasized ? .alternateSelectedControlTextColor : .labelColor
+                detailLabel.textColor = emphasized
+                    ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.82)
+                    : .secondaryLabelColor
+                trailingHint?.textColor = emphasized
+                    ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.92)
+                    : .secondaryLabelColor
+                leadingIcon?.contentTintColor = emphasized ? .alternateSelectedControlTextColor : .secondaryLabelColor
+            }
+        }
+    }
+
     private func makeMatchCell(_ match: UnifiedMatch) -> NSView {
         let id = NSUserInterfaceItemIdentifier("CommandResultCell")
-        let cell: NSTableCellView
-        if let recycled = table.makeView(withIdentifier: id, owner: self) as? NSTableCellView {
-            cell = recycled
-        } else {
-            cell = NSTableCellView()
-            cell.identifier = id
-            let label = NSTextField(labelWithString: "")
-            label.maximumNumberOfLines = 2
-            label.lineBreakMode = .byTruncatingTail
-            label.translatesAutoresizingMaskIntoConstraints = false
-            cell.addSubview(label)
-            cell.textField = label
-            NSLayoutConstraint.activate([
-                label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
-                label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -8),
-                label.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
-            ])
-        }
-        let label = NSMutableAttributedString(string: match.title, attributes: [.font: NSFont.menuFont(ofSize: 0)])
-        label.append(NSAttributedString(string: "\n" + match.category, attributes: [
-            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
-            .foregroundColor: NSColor.secondaryLabelColor
-        ]))
-        cell.textField?.attributedStringValue = label
+        let cell = (table.makeView(withIdentifier: id, owner: self) as? TwoLinePopoverCellView)
+            ?? TwoLinePopoverCellView(identifier: id, includeIconAndHint: false)
+        cell.titleLabel.stringValue = match.title
+        cell.detailLabel.stringValue = match.category
         cell.toolTip = match.title
         cell.setAccessibilityIdentifier("PreCommandMatchRow")
         return cell
@@ -288,60 +361,18 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
     }
 
     private func makeIntentPreviewCell(_ preview: IntentPreview) -> NSView {
-        let cell = NSTableCellView()
-        cell.identifier = NSUserInterfaceItemIdentifier("IntentPreviewCell")
-
-        let icon = NSImageView()
-        icon.image = NSImage(systemSymbolName: symbolName(for: preview.action), accessibilityDescription: nil)
-        icon.contentTintColor = .secondaryLabelColor
-        icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
-        icon.translatesAutoresizingMaskIntoConstraints = false
-
-        let text = NSTextField(labelWithString: "")
-        text.maximumNumberOfLines = 2
-        text.lineBreakMode = .byTruncatingTail
-        text.translatesAutoresizingMaskIntoConstraints = false
+        let id = NSUserInterfaceItemIdentifier("IntentPreviewCell")
+        let cell = (table.makeView(withIdentifier: id, owner: self) as? TwoLinePopoverCellView)
+            ?? TwoLinePopoverCellView(identifier: id, includeIconAndHint: true)
 
         let detailLine = preview.reason.isEmpty
             ? preview.subtitle
             : "\(preview.subtitle) · \(preview.reason)"
-        let attr = NSMutableAttributedString(
-            string: preview.title,
-            attributes: [.font: NSFont.menuFont(ofSize: 0)]
-        )
-        attr.append(NSAttributedString(
-            string: "\n" + detailLine,
-            attributes: [
-                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
-                .foregroundColor: NSColor.secondaryLabelColor
-            ]
-        ))
-        text.attributedStringValue = attr
 
-        let hint = NSTextField(labelWithString: "↩ \(preview.confirmLabel)")
-        hint.font = .systemFont(ofSize: 11, weight: .medium)
-        hint.textColor = .secondaryLabelColor
-        hint.setContentHuggingPriority(.required, for: .horizontal)
-        hint.setContentCompressionResistancePriority(.required, for: .horizontal)
-        hint.translatesAutoresizingMaskIntoConstraints = false
-
-        cell.addSubview(icon)
-        cell.addSubview(text)
-        cell.addSubview(hint)
-        cell.textField = text
-
-        NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
-            icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 18),
-            icon.heightAnchor.constraint(equalToConstant: 18),
-            text.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 7),
-            text.trailingAnchor.constraint(lessThanOrEqualTo: hint.leadingAnchor, constant: -8),
-            text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            hint.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -8),
-            hint.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
-        ])
-
+        cell.leadingIcon?.image = NSImage(systemSymbolName: symbolName(for: preview.action), accessibilityDescription: nil)
+        cell.titleLabel.stringValue = preview.title
+        cell.detailLabel.stringValue = detailLine
+        cell.trailingHint?.stringValue = "↩ \(preview.confirmLabel)"
         cell.toolTip = "\(preview.title) — \(detailLine)"
         cell.setAccessibilityIdentifier("PreIntentPreviewRow")
         cell.setAccessibilityLabel("Suggested action: \(preview.title), \(detailLine). Press Return to \(preview.confirmLabel).")
