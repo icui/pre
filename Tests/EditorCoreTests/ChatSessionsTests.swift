@@ -170,4 +170,42 @@ struct ChatSegmentTests {
     @Test func unclosedFenceWhileStreamingIsCode() {
         #expect(ChatSegment.parse("Here\n```\nlet x") == [.prose("Here"), .code(language: nil, text: "let x")])
     }
+
+    @Test func findResultsAttachmentListsMatchedLinesAndBoundsFiles() {
+        let root = URL(fileURLWithPath: "/w")
+        func file(_ path: String, _ lines: [Int]) -> SearchFileResult {
+            SearchFileResult(rootURL: root, rootLabel: "w", fileURL: root.appendingPathComponent(path), relativePath: path,
+                             matches: lines.map { SearchMatch(line: $0, column: 1, utf16Length: 4, previewText: "let tasks = load()",
+                                                              previewMatchStart: 4, previewMatchLength: 5) })
+        }
+        var query = SearchQuery(pattern: "tasks")
+        query.includeGlobs = ["*.swift"]
+        let attachment = ChatAttachment.findResults(query, results: [file("A.swift", [3, 9]), file("B.swift", [1])])
+        #expect(attachment.kind == .findResults)
+        #expect(attachment.title == "Find “tasks”")
+        #expect(attachment.text.hasPrefix("Find in Files for “tasks” (include *.swift): 3 matches in 2 files."))
+        #expect(attachment.text.contains("A.swift\n  3: let tasks = load()\n  9: let tasks = load()\n"))
+        #expect(attachment.text.contains("B.swift\n  1: "))
+
+        let many = (0..<50).map { file("F\($0).swift", [1, 2, 3]) }
+        let bounded = ChatAttachment.findResults(query, results: many, limit: 600)
+        #expect(bounded.text.count < 700)
+        #expect(bounded.text.contains("more files not included"))
+        #expect(!bounded.text.contains("F49.swift"))
+    }
+
+    @Test func problemsAttachmentPutsErrorsFirst() {
+        func problem(_ id: String, _ severity: TaskProblem.Severity, line: Int, column: Int? = nil) -> TaskProblem {
+            TaskProblem(id: id, taskRunID: "task:build", taskLabel: "Build", fileURL: URL(fileURLWithPath: "/w/A.swift"),
+                        displayPath: "A.swift", line: line, column: column, severity: severity, message: "msg \(id)",
+                        rawLine: "")
+        }
+        let attachment = ChatAttachment.problems([problem("w", .warning, line: 2), problem("e", .error, line: 5, column: 7)],
+                                                 configurationErrors: ["Unknown key"])
+        #expect(attachment.kind == .problems)
+        #expect(attachment.title == "3 Problems")
+        let lines = attachment.text.split(separator: "\n").map(String.init)
+        #expect(lines == ["Problems: 3 problems.", "tasks.json: error: Unknown key",
+                          "A.swift:5:7: error: msg e [Build]", "A.swift:2: warning: msg w [Build]"])
+    }
 }

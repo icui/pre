@@ -61,6 +61,65 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
         ChatAttachment(kind: .file, title: (path as NSString).lastPathComponent, text: bounded(text), path: path)
     }
 
+    /// Find in Files results: the search, then each file's matched lines (never whole files).
+    /// Stops adding files at `textLimit` and says how many were left out.
+    public static func findResults(_ query: SearchQuery, results: [SearchFileResult], wasTruncated: Bool = false,
+                                   limit: Int = textLimit) -> ChatAttachment {
+        let matchCount = results.reduce(0) { $0 + $1.matches.count }
+        var options: [String] = []
+        if query.isRegex { options.append("regex") }
+        if query.isCaseSensitive { options.append("case-sensitive") }
+        if query.isWholeWord { options.append("whole word") }
+        if !query.includeGlobs.isEmpty { options.append("include " + query.includeGlobs.joined(separator: ", ")) }
+        if !query.excludeGlobs.isEmpty { options.append("exclude " + query.excludeGlobs.joined(separator: ", ")) }
+        let plus = wasTruncated ? "+" : ""
+        var text = "Find in Files for “\(query.pattern)”" + (options.isEmpty ? "" : " (\(options.joined(separator: "; ")))")
+            + ": \(matchCount)\(plus) \(matchCount == 1 ? "match" : "matches") in \(results.count) "
+            + (results.count == 1 ? "file" : "files") + ".\n"
+        var omitted = 0
+        for (index, file) in results.enumerated() {
+            var block = "\n" + file.relativePath + "\n"
+            for match in file.matches {
+                block += "  \(match.line): \(match.previewText)\n"
+            }
+            if file.wasTruncated { block += "  … more matches in this file\n" }
+            if text.count + block.count > limit {
+                omitted = results.count - index
+                break
+            }
+            text += block
+        }
+        if omitted > 0 { text += "\n… \(omitted) more \(omitted == 1 ? "file" : "files") not included\n" }
+        return ChatAttachment(kind: .findResults, title: "Find “\(query.pattern)”", text: text)
+    }
+
+    /// The Problems list: one `path:line:column: severity: message` line each, errors first,
+    /// after any task-configuration errors.
+    public static func problems(_ problems: [TaskProblem], configurationErrors: [String] = [],
+                                limit: Int = textLimit) -> ChatAttachment {
+        let sorted = problems.enumerated().sorted {
+            ($0.element.severity.rank, $0.offset) < ($1.element.severity.rank, $1.offset)
+        }.map(\.element)
+        let count = sorted.count + configurationErrors.count
+        var text = "Problems: \(count) \(count == 1 ? "problem" : "problems").\n"
+        var lines = configurationErrors.map { "tasks.json: error: \($0)" }
+        lines += sorted.map { problem in
+            let column = problem.column.map { ":\($0)" } ?? ""
+            return "\(problem.displayPath):\(problem.line)\(column): \(problem.severity.rawValue): \(problem.message)"
+                + " [\(problem.taskLabel)]"
+        }
+        for (index, line) in lines.enumerated() {
+            if text.count + line.count + 1 > limit {
+                let left = lines.count - index
+                text += "… \(left) more not included\n"
+                break
+            }
+            text += line + "\n"
+        }
+        let title = count == 1 ? "1 Problem" : "\(count) Problems"
+        return ChatAttachment(kind: .problems, title: title, text: text)
+    }
+
     public static func bounded(_ text: String, limit: Int = textLimit) -> String {
         guard text.count > limit else { return text }
         return String(text.prefix(limit)) + "\n… (truncated)"

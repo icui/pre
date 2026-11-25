@@ -9,6 +9,7 @@ Click **Chat** in the sidebar, or choose **File → New Chat** (⌘K). If a file
 - Right-click a file in the sidebar and choose **New Chat with File**.
 - Right-click in the editor and choose **New Chat with Selection**.
 - Type a question in the unified input box (⌘L) and choose **Ask in New Chat**.
+- Click **Ask in Chat** (the speech bubbles) in the Find in Files header or the Problems view, or press ⌘K while one of them is focused. The chat gets the search and its matched lines, or every problem with its file and line, errors first. Very long lists are cut off, and the attachment says how many files or problems it left out.
 
 Attached context appears as pills above the message field. Click a pill's × to remove it before you send.
 

@@ -48,7 +48,7 @@ extension WorkspaceWindowModel {
         let session = chats.add(provider: profile.provider, profile: profile.name)
         let composer = chatComposer(for: session.id)
         composer.text = prompt
-        composer.attachments = attachments ?? activeEditorContext().map { [$0] } ?? []
+        composer.attachments = attachments ?? activeChatContext().map { [$0] } ?? []
         sidebarClose.unhide(session.id)
         if let popup = area.popup, popup.entry != session.id { _ = dismissPopupForEscape() }
         // A view showing the Chat entry becomes this chat.
@@ -57,6 +57,28 @@ extension WorkspaceWindowModel {
         }
         open(session.entry, splitting: edge)
         if send { sendChat(session.id) } else { composer.focusRequest += 1 }
+    }
+
+    /// What New Chat attaches: the focused Find results or Problems list, else the editor's context.
+    func activeChatContext() -> ChatAttachment? {
+        switch area.activeEntry.flatMap(entry(id:))?.kind {
+        case .find: findChatContext()
+        case .problems: problemsChatContext()
+        default: activeEditorContext()
+        }
+    }
+
+    /// The current Find in Files results (matched lines only), or nil with none.
+    func findChatContext() -> ChatAttachment? {
+        let state = findViewState
+        guard !state.results.isEmpty else { return nil }
+        return .findResults(state.currentQuery, results: state.results, wasTruncated: state.summary?.wasTruncated == true)
+    }
+
+    /// The window's Problems, or nil with none.
+    func problemsChatContext() -> ChatAttachment? {
+        guard problemCount > 0 else { return nil }
+        return .problems(problems.all, configurationErrors: configurationProblems)
     }
 
     /// The focused editor's selection, or its whole file when nothing is selected.

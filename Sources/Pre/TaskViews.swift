@@ -312,6 +312,16 @@ struct ProblemsView: View {
                     .foregroundStyle(.paneSecondary)
 
                 Button {
+                    window.newChat(attachments: window.problemsChatContext().map { [$0] } ?? [])
+                } label: {
+                    Label("Ask in Chat", systemImage: "bubble.left.and.bubble.right")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(FlatToolbarButtonStyle())
+                .help("Ask in Chat: start a chat with these problems attached")
+                .disabled(window.problemCount == 0)
+
+                Button {
                     window.clearProblems()
                 } label: {
                     Label("Clear Task Problems", systemImage: "trash")

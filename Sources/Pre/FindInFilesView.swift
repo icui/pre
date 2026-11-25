@@ -576,6 +576,16 @@ struct FindHeaderControls: View {
             }
 
             Button {
+                window.newChat(attachments: window.findChatContext().map { [$0] } ?? [])
+            } label: {
+                Image(systemName: "bubble.left.and.bubble.right")
+            }
+            .buttonStyle(FlatToolbarButtonStyle())
+            .disabled(state.results.isEmpty)
+            .help("Ask in Chat: start a chat with these results attached")
+            .accessibilityLabel("Ask in Chat")
+
+            Button {
                 state.scheduleSearch(in: window, immediate: true)
             } label: {
                 Image(systemName: "arrow.clockwise")
