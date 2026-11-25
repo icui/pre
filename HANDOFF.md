@@ -6,6 +6,7 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 
 - **Done** — Steps 1–14 (including 13b scoped shortcuts and terminal archive). Plan order: core editor (9–15), then AFM3 (16), then agents (17–20). Private repo `icui/pre` (`origin`, SSH).
 - **Terminal & Archive** — SwiftTerm 1.18.0 vendored in `Vendor/SwiftTerm` (local `waitpid` fix). `⌘J`/`⌃\`` toggles last terminal; `⌃⇧\`` opens a new one; persistent `terminal` launcher shows while none runs. Go › Terminal restores a hidden launcher on the first selection. `$ <cmd>` and `runInTerminal` run command terminals (`Exited` + Rerun). Past terminals archive to `.pre/terminal-history.json` (64 KiB cap, retention default 20 in Settings › Environment).
+- **Dynamic sidebar** — Settings › General › Sidebar supports groups by activity (default), individual activity, and custom group order. Window-local activity promotes new diagnostics. Terminal history has its own group.
 - **Tasks & Problems** — JSONC task files at `<mainFolder>/.pre/tasks.json` (workspace, ignored by `.pre/.gitignore`) and `~/Library/Application Support/Pre/tasks.json` (global; `-PreTasksPath` override for tests), live-reloaded via `FolderWatcher`. Configured workspace tasks appear by default as persistent `task:<label>` build entries (clicking opens `ConfiguredTaskReadyView` with command, Run, Edit Task…, and Open tasks.json; trailing quick Run/Stop button runs or stops in place without duplicating rows; concurrent runs spawn ad-hoc `build:N` entries). When `.pre/tasks.json` is absent or has 0 workspace tasks, a persistent `Configure Build` entry (`configure-build`, `.tasksEditor`) opens the GUI `tasks.json` editor (`TasksEditorView`, also via `Tasks › Configure Tasks…`) with `Workspace | Global` scope switcher and direct raw JSON editing (`Open JSON` / `Edit tasks.json Directly`). Runs support Stop (process-group `SIGTERM`→`SIGKILL`), Rerun, single-click `path:line[:column]` links, window Problems (`⇧⌘M` with All/Errors/Warnings capsule, agent `problemsSnapshot`), and `BuildErrorSignal` for step 16. `.pre/tasks.json` in this repo defines `Build Pre` and `Test EditorCore`.
 - **Next** — Begin PLAN step 14b (Tests) with the `build-tasks`, `process-runner`, and `native-editor` skills: extend `.pre/tasks.json` and the GUI tasks editor for user-configured test targets (including optional single-test filter template and output format such as Swift Testing / XCTest, TAP, JUnit XML, or generic line output; no bundled toolchains or project-type detection), add a persistent `Tests` smart entry/view listing suites and cases with pass/fail/skipped status, duration, per-test output, Run All / Rerun Failed / Run Single Test / Stop, jump to failing `file:line`, Problems integration, step 16 ranking signals, and a structured snapshot for coding agents.
 - **Agent CLI policy** — Never send automated prompts through the user's `claude`/`codex` CLIs. Use `--help`/`--version`, schemas and fixtures; live runs are the human's.
@@ -24,6 +25,16 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - Real remotes (HTTPS keychain, SSH passphrase), Finder launch prompts, disk sync with real agents and Git, and an optional live Claude run at step 18.
 
 ## Log
+
+## Dynamic sidebar ordering · 2026-11-24
+
+Fast-forwarded this worktree to local main at b1e089a, then implemented the requested three modes in DynamicSidebarOrder, WorkspaceWindow, SidebarCloseUI and General settings. Activity uses window-local event order. Diagnostic ingestion records the originating run then Problems. Archived terminals start quietly and reopening one counts as activity. Hidden and persistent rows are excluded before ranking. Settings support global defaults and workspace overrides.
+
+**Verified** — `scripts/build-app.sh` signed `build/Pre.app`. In a temporary workspace, opened Settings and ran a global task printing `example.swift:2:1: error: sample` with exit code 1. AX reported Problems above Settings. Custom group arrows wrote the revised order to the isolated settings file. Moving the pointer over the sidebar, changing the custom order on disk, and moving out held then released the sort. `scripts/test.sh --no-parallel` passed 340 tests. Quit Pre and verified exit with `pgrep -x Pre`.
+
+**Needs human check** — Keyboard navigation feel while new diagnostics arrive.
+
+**Next** — Resume PLAN step 14b (Tests) from Current state.
 
 ## Step 14 follow-up bugfix · Fix crash removing task draft in TasksEditorView · 2026-11-24
 
@@ -261,95 +272,3 @@ Moved the explorer view selector into the shared pane and popup header in `Sourc
 **Needs human check** — Toolbar spacing in narrow popups.
 
 **Next** — Resume PLAN.md step 13 from Current state.
-
-## Explorer views · 2026-11-24
-
-**Request** — Make Columns the default and add Icons and other useful explorer views.
-
-**Changed** — `Sources/Pre/FileExplorer.swift` adds the view picker, horizontally scrolling folder columns, an adaptive icon grid and a single-folder List. Outline keeps its disclosure tree. Folder navigation and file context menus reuse the existing explorer model and operations.
-
-**Verification** — `swift build` and `scripts/build-app.sh` succeeded. In the signed bundle, opened Go › pre, read the picker through Accessibility and switched through all four values. Selecting the Sources row produced both “Files in pre” and “Files in Sources”, with EditorCore in the child list. Quit Pre and confirmed `pgrep -x Pre` returned no process.
-
-**Needs human check** — Trackpad scrolling through deep columns and icon spacing in narrow splits.
-
-**Note** — Mode is remembered for the lifetime of the folder explorer in its window.
-
-**Next** — Resume PLAN.md step 13 from Current state.
-
-Older entries are in `docs/archive/HANDOFF.md`.
-
-## Step 12 follow-up (8) · Automatic Find in Page with live match count · 2026-11-24
-
-**Request** — Commit the previous Find actions step (`262dfc3`), then make Find in Page in the top input bar automatic: only show the Find in Page option when there is a match, and show the number of matches while typing.
-
-**Changed**
-- `Sources/EditorCore/DocumentSearch.swift`: added `DocumentMatchCount` (with singular/plural `+` `summary`) and allocation-free `DocumentSearch.countMatches(pattern:in:options:maxMatches:)` with early exit at `maxMatches`.
-- `Sources/EditorCore/CommandRegistry.swift`: added `matchCount: DocumentMatchCount?` to `UnifiedFindAction` and `inPageMatchCount` to `CommandRegistry.findActions`; when supplied, parameterized Find in Page actions are omitted whenever the active document has 0 matches (or invalid regex) and carry the live match count otherwise.
-- `Sources/Pre/UnifiedMatches.swift`: passed `DocumentSearch.countMatches(pattern:in:buffer.storage.mutableString, options: buffer.findState.options, maxMatches: 1_000)` to `CommandRegistry.findActions` (zero-copy against `NSTextStorage`) and formatted the subtitle as `<fileName> · <count> match(es)`.
-- `Tests/EditorCoreTests/DocumentSearchTests.swift` & `Tests/EditorCoreTests/CommandRegistryTests.swift`: added `matchCounting` and expanded `findCommandsAndUnifiedFindActions` to cover live counts, singular/plural/capped summaries, zero-match omission, invalid regex handling, and explicit vs. automatic Find in Page.
-
-**Verification**
-- `scripts/test.sh --no-parallel`: **312 tests in 33 suites passed** (8.305 s).
-- `scripts/build-app.sh`: built and signed `build/Pre.app` cleanly.
-- Verified live in signed `build/Pre.app` with `Sources/Pre/FileBuffer.swift` open:
-  - `⌘K` → `presentFindBar` showed `Find “presentFindBar” in Page` (`FileBuffer.swift · 2 matches`) #1 and `Find “presentFindBar” in Files` (`pre · Find in Files`) #2.
-  - Typing `X` (`presentFindBarX`, 0 matches) removed `Find “presentFindBarX” in Page` automatically, promoting `Find “presentFindBarX” in Files` to #1.
-  - Pressing Backspace restored `Find “presentFindBar” in Page` (`FileBuffer.swift · 2 matches`); pressing Return opened `EditorFindBar` focused on `PreEditorFindQueryField` with `presentFindBar`.
-  - Quit Pre cleanly (`pgrep -x Pre` empty).
-
-**Needs human check** — Confirm the live match-count appearance (`<file> · N matches`) and responsiveness while typing in a large file feel right.
-
-**Note** — Uncommitted per standing rule (`262dfc3` holds the prior Find actions commit). Archived the two oldest log entries to `docs/archive/HANDOFF.md`.
-
-**Next** — Begin PLAN.md step 13 (Terminal smart entries and archive); see Current state.
-
-## Step 12 follow-up (7) · Find in Page & Find in Files actions in unified input bar · 2026-11-24
-
-**Request** — Add Find in Page and Find in Files actions to available commands so both are accessible through the top input bar (human confirmed: rename `Find…` to `Find in Page…` everywhere, and support both standalone commands and query-seeded `"Find ‘<query>’ in Page"` / `"Find ‘<query>’ in Files"` actions).
-
-**Changed**
-- `Sources/EditorCore/CommandRegistry.swift`: renamed `EditorCommand.find` to `"Find in Page…"` (applies to `Edit › Find`, Settings keybindings, and the top input bar), declared `["query"]` arguments for `.find` alongside `.findInFiles`, and added `UnifiedFindAction` + `CommandRegistry.findActions(for:commandsOnly:canFindInPage:canFindInFiles:)` handling explicit `find in page <term>` / `find in files <term>` prefixes (with or without `/`) and non-command fallback query actions.
-- `Sources/Pre/FileBuffer.swift`: extended `presentFindBar(showReplace:query:)` to accept an optional query, sync `.find` pasteboard, immediately jump to the nearest match, and focus the Find bar query field.
-- `Sources/Pre/UnifiedMatches.swift`: guaranteed deduped availability of standalone `Find in Page…` (when `activeEditorBuffer != nil`) and `Find in Files…` (when `mainFolder != nil`) with a small non-empty query boost so `/find` ranks them ahead of `Find Next`/`Find Previous`, prepended explicit prefixed Find actions, and appended fallback `Find “<query>” in Page` (`<file> · Find in Page`) and `Find “<query>” in Files` (`<workspace> · Find in Files`) before `Create <query>`.
-- `Tests/EditorCoreTests/CommandRegistryTests.swift`: added `findCommandsAndUnifiedFindActions` covering command titles, arguments, fuzzy scoring, availability gating, `/` commands-only behavior, and explicit vs. fallback actions.
-
-**Verification**
-- `scripts/test.sh --no-parallel`: **311 tests in 33 suites passed** (7.913 s).
-- `scripts/build-app.sh`: built and signed `build/Pre.app` cleanly.
-- Verified live in signed `build/Pre.app` on this repo via System Events:
-  - `Edit › Find` shows `Find in Page…` (`true`) and `Find in Files…` (`true`).
-  - `⌘K` → `/find` ranks `Find in Page…` #1 and `Find in Files…` #2 above `Find Next` / `Find Previous`.
-  - `⌘K` → `find in page` ranks `Find in Page…` #1.
-  - `⌘K` → `presentFindBar` shows `Find “presentFindBar” in Page` (`SKILL.md · Find in Page`) #1, `Find “presentFindBar” in Files` (`pre · Find in Files`) #2, `Create presentFindBar` #3; pressing Return opened the in-page Find bar and focused `PreEditorFindQueryField` with value `presentFindBar`.
-  - `⌘K` → `/find in files presentFindBar` shows `Find “presentFindBar” in Files` #1; pressing Return opened Find in Files and focused `PreFindQueryField` with value `presentFindBar`.
-  - Quit Pre cleanly (`pgrep -x Pre` empty).
-
-**Needs human check** — Confirm the top input bar ordering when typing arbitrary text (`Find “<query>” in Page` / `Find “<query>” in Files` ahead of `Create <query>`) and the `"Find in Page…"` menu title feel right.
-
-**Note** — Uncommitted per standing rule.
-
-**Next** — Begin PLAN.md step 13 (Terminal smart entries and archive); see Current state.
-
-## Step 12 follow-up (6) · Find in Files opens matches in Find-in-page mode · 2026-11-24
-
-**Request** — The yellow `showFindIndicator` flash in Find-result popups could only fire after the Core Animation opener hands the text view to the live card (moving the view dismisses the indicator). After trying to shorten that wait (synchronous settle, deferring the flash to `textViewDidMoveToWindow`, handing off at 95% spring progress: ~0.43 s from click to flash, still too long), the human chose to keep Core Animation, drop the flash, and open matches in Find-in-page mode instead.
-
-**Changed**
-- `Sources/Pre/FileBuffer.swift`: `revealSearchMatch(line:column:length:query:lineFraction:)` copies the Find in Files query and options (`Aa`, `ab`, `.*`) into the buffer's `EditorFindState`, presents the bar, selects the match (scrolling it level with the click via `lineFraction` in popups), and makes it the active match with `updateFindMatches(jumpToNearest: false)`. Focus stays in the text, not the Find field.
-- `Sources/Pre/WorkspaceWindow.swift`: `openSearchMatch` calls it (now and again after 80 ms, once the bar has pushed the text down); no indicator. Removed `whenPopupSettles` from the model and `SwipeController` (it existed only for the flash). The flash-timing experiments were reverted and never committed.
-
-**Verification**
-- `swift build`; signed `build/Pre.app` on this repo. ⇧⌘F popup → "revealSearchMatch" → ↓ Return (opens in main area from a Find popup): `WorkspaceWindow.swift` showed the Find bar with the query and "1 of 1", line 1037 active-highlighted, focus `AXTextArea`. ⇧⌘F → ⌘Return to dock → clicked the `FileBuffer.swift` line-530 result at window y 179: popup 760×560 at (285, 48), Find bar with "1 of 1", line 530 drawn at y≈172 and active-highlighted. Quit Pre.
-- Driving note: after launch, keystrokes can land in the unified input box or a restored editor. Open the folder with File › Open Recent through System Events and check `AXFocusedUIElement` before typing.
-
-**Needs human check** — Whether the Find bar should take focus (so Return steps matches right away) instead of leaving it in the text; Esc in a popup now closes the Find bar before the popup.
-
-**Next** — Begin PLAN.md step 13 (Terminal smart entries and archive); see Current state.
-
-## Step 13 follow-up — Restore a dismissed Terminal launcher
-
-The human reported that Go › Terminal opened a shell while leaving the default sidebar entry hidden. In `Sources/Pre/WorkspaceWindow.swift`, opening the dismissed launcher now clears its saved hidden state and returns. Opening the visible launcher starts a shell.
-
-**Verification** — Ran `scripts/build-app.sh` and opened the signed bundle on a scratch workspace with `terminal` in its saved hidden list. Selected Go › Terminal and checked that the saved list cleared and the folder remained the active view. Selected Go › Terminal again and observed the zsh session in Go. Quit Pre and confirmed `pgrep -x Pre` found no process.
-
-**Next** — Begin PLAN step 15 as described in Current state.

@@ -11,7 +11,13 @@ extension WorkspaceWindowModel {
                                         recentFiles: gitFiles, unsaved: unsavedEntries, git: git,
                                         terminals: terminalSidebarEntries,
                                         builds: buildSidebarEntries)
-        return SidebarList(entries: sidebarPins.apply(to: raw), close: sidebarClose)
+        var list = SidebarList(entries: sidebarPins.apply(to: raw), close: sidebarClose)
+        if source == SidebarSource.workspace {
+            let mode = DynamicSidebarMode(rawValue: settings.string(for: .sidebarOrder)) ?? .groups
+            list.setRecent(sidebarActivity.sorted(list.recent, mode: mode,
+                custom: settings.stringArray(for: .sidebarGroupOrder), heldOrder: heldSidebarOrder))
+        }
+        return list
     }
 
     /// What a left swipe on `entryID` reveals instead of closing it straight away.

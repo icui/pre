@@ -381,6 +381,8 @@ extension WorkspaceWindowModel {
             }
         }
         guard !detected.isEmpty else { return }
+        sidebarActivity.record(runID)
+        sidebarActivity.record(SmartEntry.problemsID)
         if sidebarClose.hidden.contains(SmartEntry.problemsID) { sidebarClose.unhide(SmartEntry.problemsID) }
         problems.append(detected, for: runID, taskLabel: taskLabel)
         let count = problems.problems(for: runID).count

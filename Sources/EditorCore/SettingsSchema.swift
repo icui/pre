@@ -257,7 +257,12 @@ public enum FindResultOpenMode: String, CaseIterable, Equatable, Hashable, Senda
     }
 }
 
+public extension SettingKey where Value == [String] {
+    static let sidebarGroupOrder = SettingKey<[String]>("sidebar.groupOrder")
+}
+
 public extension SettingKey where Value == String {
+    static let sidebarOrder = SettingKey<String>("sidebar.order")
     static let editorTheme = SettingKey<String>("editor.theme")
     static let findOpenResultIn = SettingKey<String>("find.openResultIn")
     static let editorFontFamily = SettingKey<String>("editor.fontFamily")
@@ -538,6 +543,17 @@ public struct SettingsRegistry: Equatable, Sendable {
             scope: .language,
             agentPolicy: .proposeChange
         ),
+
+        SettingDescriptor(key: SettingKey.sidebarOrder.rawValue, title: "Dynamic Entry Order",
+            description: "Order the sidebar entries below the divider.",
+            section: .workspace, valueType: .enumeration(DynamicSidebarMode.allCases.map {
+                SettingEnumOption(value: $0.rawValue, label: $0.title)
+            }), defaultValue: .string(DynamicSidebarMode.groups.rawValue), scope: .workspace, agentPolicy: .proposeChange),
+        SettingDescriptor(key: SettingKey.sidebarGroupOrder.rawValue, title: "Custom Group Order",
+            description: "Move dynamic groups up or down in Custom Group Order mode.",
+            section: .workspace, valueType: .stringArray,
+            defaultValue: .array(DynamicSidebarGroup.allCases.map { .string($0.rawValue) }),
+            scope: .workspace, agentPolicy: .proposeChange),
 
         // MARK: Workspace
         SettingDescriptor(

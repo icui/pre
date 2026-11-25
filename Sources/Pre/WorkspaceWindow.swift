@@ -401,7 +401,10 @@ final class WorkspaceWindowModel: ObservableObject {
         if focusedTerminalID != terminalID { focusedTerminalID = terminalID }
         if let terminalID { lastTerminalID = terminalID }
         let scope = Self.keyFocusScope(of: responder) ?? ((responder as? NSView).map(isSidebarResponder) == true ? .sidebar : nil)
-        if keyFocusScope != scope { keyFocusScope = scope }
+        if keyFocusScope != scope {
+            keyFocusScope = scope
+            updateSidebarHold()
+        }
         guard let view = responder as? NSView, view !== window.contentView, let content = window.contentView else {
             if keyResponderFrame != nil { keyResponderFrame = nil }
             if isSidebarFocused { isSidebarFocused = false }
@@ -537,6 +540,7 @@ final class WorkspaceWindowModel: ObservableObject {
     func openFile(_ url: URL, relativeTo folder: URL?) {
         let entry = SmartEntry.file(url, relativeTo: folder)
         sidebarClose.unhide(entry.id)
+        sidebarActivity.record(entry.id)
         recentFiles.record(entry)
         selection = entry.id
         saveArea()
@@ -596,6 +600,21 @@ final class WorkspaceWindowModel: ObservableObject {
         return resolved
     }
 
+    @Published var sidebarActivity = DynamicSidebarOrder()
+    @Published var heldSidebarOrder: [String]?
+    private var sidebarHovered = false
+
+    func updateSidebarHold(hovered: Bool? = nil) {
+        if let hovered { sidebarHovered = hovered }
+        if sidebarHovered || keyFocusScope == .sidebar {
+            if heldSidebarOrder == nil {
+                heldSidebarOrder = sidebarList(source: SidebarSource.workspace).recent.map(\.id)
+            }
+        } else if heldSidebarOrder != nil {
+            heldSidebarOrder = nil
+        }
+    }
+
     var selectedEntry: SmartEntry? { selection.flatMap(entry(id:)) }
 
     /// Selecting an entry in the sidebar: shows it where it was last shown (or its default).
@@ -603,6 +622,7 @@ final class WorkspaceWindowModel: ObservableObject {
     func selectionChanged(to entry: SmartEntry) {
         if entry.id == SmartEntry.terminalLauncherID { return newTerminal() }
         guard entry.id != area.focusedEntry else { return }
+        sidebarActivity.record(entry.id)
         area.open(entry)
         syncSelection()
     }
@@ -611,6 +631,7 @@ final class WorkspaceWindowModel: ObservableObject {
     func focusView(_ view: MainAreaLayout.ViewID) {
         guard area.layout.focusedView != view else { return }
         area.focus(view)
+        if let id = area.layout.entry(in: view) { sidebarActivity.record(id) }
         syncSelection()
     }
 
@@ -623,6 +644,7 @@ final class WorkspaceWindowModel: ObservableObject {
             if entry.id == SmartEntry.terminalLauncherID && edge == nil { return }
         }
         if entry.id == SmartEntry.terminalLauncherID { return newTerminal(splitting: edge) }
+        sidebarActivity.record(entry.id)
         if let popup = area.popup, popup.entry != entry.id { area.closePopup() }
         if let edge, let focused = area.layout.focusedView {
             area.open(entry, at: .split(focused, edge))
@@ -637,6 +659,7 @@ final class WorkspaceWindowModel: ObservableObject {
     func drop(entryID: SmartEntry.ID, on view: MainAreaLayout.ViewID?, zone: DropZone,
               committingMode: FileViewMode? = nil) {
         guard let entry = entry(id: entryID) else { return }
+        sidebarActivity.record(entry.id)
         if let mode = committingMode {
             fileModes[entryID] = mode == .file ? nil : mode
         }
@@ -651,6 +674,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// A popup opened: the entry leaves its view unless `keepsView` is true (a read-only Git
     /// diff peek over an open file). The sidebar selection stays on it as the row becomes the popup.
     func popupOpened(_ entry: SmartEntry, keepsView: Bool = false) {
+        sidebarActivity.record(entry.id)
         area.openPopup(entry, keepsView: keepsView)
     }
 
@@ -1406,6 +1430,13 @@ struct WorkspaceWindow: View {
     private var workspaceSplit: some View {
         NavigationSplitView(columnVisibility: $model.columnVisibility) {
             SidebarColumn(list: list, model: model, swipe: swipe, swipeSelection: swipe.selectionState)
+                .onChange(of: list.recent.map(\.id)) { _, ids in
+                    if model.heldSidebarOrder != nil && model.heldSidebarOrder != ids {
+                        model.heldSidebarOrder = ids
+                    }
+                }
+                .onHover { model.updateSidebarHold(hovered: $0) }
+                .onDisappear { model.updateSidebarHold(hovered: false) }
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 360)
                 // Without this, every window after the first opened with a 144 pt sidebar:
                 // the column width alone wasn't applied to new windows.
@@ -1508,7 +1539,10 @@ struct WorkspaceWindow: View {
                 }
             }
             .onChange(of: model.configurationProblems) { old, new in
-                if new.contains(where: { !old.contains($0) }) { model.sidebarClose.unhide(SmartEntry.problemsID) }
+                if new.contains(where: { !old.contains($0) }) {
+                    model.sidebarActivity.record(SmartEntry.problemsID)
+                    model.sidebarClose.unhide(SmartEntry.problemsID)
+                }
                 refreshEntries()
             }
             .onChange(of: model.problems) { refreshEntries() }

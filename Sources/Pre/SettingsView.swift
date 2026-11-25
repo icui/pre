@@ -492,10 +492,50 @@ private struct SettingsContent: View {
         }
     }
 
+    @ViewBuilder
+    private var groupOrderControls: some View {
+        let context = editContext
+        let key = SettingKey.sidebarGroupOrder.rawValue
+        let resolved = context.scope == .global ? settings.globalResolved() : context.effective
+        let groups = DynamicSidebarGroup.normalized(resolved.stringArray(for: .sidebarGroupOrder))
+        if let descriptor = settings.registry.descriptor(forKey: key) {
+            ForEach(groups.indices, id: \.self) { index in
+                HStack {
+                    Text(groups[index].rawValue)
+                    Spacer()
+                    ForEach([-1, 1], id: \.self) { offset in
+                        Button {
+                            var reordered = groups
+                            reordered.swapAt(index, index + offset)
+                            context.set(.array(reordered.map { .string($0.rawValue) }), forKey: key)
+                        } label: {
+                            Image(systemName: offset < 0 ? "chevron.up" : "chevron.down")
+                        }
+                        .accessibilityLabel("Move \(groups[index].rawValue) \(offset < 0 ? "up" : "down")")
+                        .disabled(!groups.indices.contains(index + offset))
+                    }
+                }
+                .disabled(context.isReadOnly(descriptor))
+            }
+            if context.hasExplicitValue(forKey: key) {
+                Button("Reset Group Order") { context.reset(key: key) }
+                    .disabled(context.isReadOnly(descriptor))
+            }
+        }
+    }
+
     // MARK: - General Category
 
     @ViewBuilder
     private func generalSections(filtering: Bool) -> some View {
+        if !filtering || matches(key: .sidebarOrder) || matches(key: .sidebarGroupOrder) {
+            Section("Sidebar") {
+                SettingEnumPickerRow(key: .sidebarOrder, context: editContext)
+                if editContext.stringValue(for: .sidebarOrder) == DynamicSidebarMode.custom.rawValue {
+                    groupOrderControls
+                }
+            }
+        }
         let showKeepPreOutOfGit = !filtering || matches(key: .workspaceKeepPreOutOfGit)
         let showFindOpenResultIn = !filtering || matches(key: .findOpenResultIn)
         if showKeepPreOutOfGit || showFindOpenResultIn {
