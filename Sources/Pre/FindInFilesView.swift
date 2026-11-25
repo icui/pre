@@ -506,18 +506,18 @@ struct FindHeaderControls: View {
                 if state.totalMatches > 0 {
                     Text("\(state.totalMatches) in \(state.results.count) files…")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                         .monospacedDigit()
                 } else if state.filesScanned > 0 {
                     Text("\(state.filesScanned) files…")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                         .monospacedDigit()
                 }
             } else if let summary = state.summary, !state.queryText.isEmpty {
                 Text(statusLabel(summary))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .monospacedDigit()
                     .accessibilityIdentifier("PreFindStatusLabel")
             }
@@ -537,7 +537,7 @@ struct FindHeaderControls: View {
                         Text("Relevance")
                             .font(.caption)
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(Capsule().fill(.fill.quaternary))
@@ -583,18 +583,18 @@ struct FindInFilesView: View {
         VStack(spacing: 0) {
             searchBar
             if state.showFilters {
-                PaneDivider()
+                Divider()
                 filterBar
             }
             if let proposal = state.modelProposal {
-                PaneDivider()
+                Divider()
                 proposalBanner(proposal)
             }
             if let errorMessage = state.errorMessage {
-                PaneDivider()
+                Divider()
                 errorBanner(errorMessage)
             }
-            PaneDivider()
+            Divider()
             resultsArea
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -618,7 +618,7 @@ struct FindInFilesView: View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
 
             FindSearchField(
                 text: $state.queryText,
@@ -642,7 +642,7 @@ struct FindInFilesView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 12))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.paneTertiary)
                 }
                 .buttonStyle(.plain)
                 .help("Clear Search")
@@ -723,7 +723,7 @@ struct FindInFilesView: View {
             HStack(spacing: 8) {
                 Text("Include")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .frame(width: 48, alignment: .trailing)
                 FindSearchField(
                     text: $state.includeGlobsText,
@@ -740,7 +740,7 @@ struct FindInFilesView: View {
 
                 Text("Exclude")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .frame(width: 48, alignment: .trailing)
                 FindSearchField(
                     text: $state.excludeGlobsText,
@@ -785,7 +785,7 @@ struct FindInFilesView: View {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "sparkles")
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .padding(.top, 1)
                 Text(proposal.explanation)
                     .font(.caption)
@@ -801,7 +801,7 @@ struct FindInFilesView: View {
                         .frame(width: 16, height: 16)
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
                 .accessibilityLabel("Dismiss Proposed Search")
                 .accessibilityIdentifier("PreFindDismissProposalButton")
             }
@@ -862,7 +862,7 @@ struct FindInFilesView: View {
     private func proposalChip(_ text: String) -> some View {
         Text(text)
             .font(.caption2)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.paneSecondary)
             .lineLimit(1)
             .truncationMode(.tail)
             .padding(.horizontal, 6)
@@ -878,7 +878,7 @@ struct FindInFilesView: View {
                 .foregroundStyle(.orange)
             Text(message)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
                 .lineLimit(2)
             Spacer()
         }
@@ -979,7 +979,7 @@ struct FindInFilesView: View {
                                 if file.wasTruncated {
                                     Text("Showing first \(file.matches.count) matches in this file.")
                                         .font(.caption2)
-                                        .foregroundStyle(.tertiary)
+                                        .foregroundStyle(.paneTertiary)
                                         .padding(.leading, 56)
                                         .padding(.vertical, 3)
                                 }
@@ -988,7 +988,7 @@ struct FindInFilesView: View {
                         if state.summary?.wasTruncated == true {
                             Text("Result limit reached. Refine your query or add include/exclude filters to narrow matches.")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 10)
                         }
@@ -1101,12 +1101,12 @@ private struct FindFileGroupHeader: View {
             HStack(spacing: 6) {
                 Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .frame(width: 12)
 
                 Image(systemName: "doc.text")
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
 
                 Text(file.fileName)
                     .font(.system(size: 12.5, weight: .semibold))
@@ -1116,7 +1116,7 @@ private struct FindFileGroupHeader: View {
                 if let dir = file.relativeDirectory {
                     Text(dir)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -1124,7 +1124,7 @@ private struct FindFileGroupHeader: View {
                 if showRootLabel {
                     Text(file.rootLabel)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(Capsule().fill(.fill.quaternary))
@@ -1135,7 +1135,7 @@ private struct FindFileGroupHeader: View {
                 Text("\(file.matches.count)")
                     .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
                     .background(Capsule().fill(.fill.quaternary))
@@ -1164,7 +1164,7 @@ private struct FindFileGroupHeader: View {
             if let modelReason, !modelReason.isEmpty {
                 Text(modelReason)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .lineLimit(1)
                     .padding(.leading, 36)
                     .padding(.trailing, 12)
@@ -1190,7 +1190,7 @@ private struct FindMatchRow: View {
                 Text("\(match.line)")
                     .font(.system(size: 11, design: .monospaced))
                     .monospacedDigit()
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.paneTertiary)
                     .frame(width: 36, alignment: .trailing)
 
                 Text(highlightedPreview)
@@ -1279,7 +1279,7 @@ private struct FindMatchRow: View {
         } label: {
             Image(systemName: symbol)
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
                 .frame(width: 20, height: 20)
                 .contentShape(Rectangle())
         }

@@ -260,13 +260,13 @@ private struct SettingsContent: View {
                 HStack(spacing: 0) {
                     sidebarColumn
                         .frame(width: 178)
-                    PaneDivider()
+                    Divider()
                     detailPane
                 }
             } else {
                 VStack(spacing: 0) {
                     compactNavigationBar
-                    PaneDivider()
+                    Divider()
                     detailPane
                 }
             }
@@ -279,7 +279,7 @@ private struct SettingsContent: View {
         HStack(alignment: .center, spacing: 10) {
             Image(systemName: "sparkles")
                 .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Proposed Change · \(proposal.scope == .workspace ? "Workspace" : "Global")")
                     .font(.caption.weight(.semibold))
@@ -290,7 +290,7 @@ private struct SettingsContent: View {
                 if !proposal.reason.isEmpty {
                     Text(proposal.reason)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                         .lineLimit(2)
                 }
             }
@@ -343,15 +343,15 @@ private struct SettingsContent: View {
 
             Spacer(minLength: 8)
 
-            PaneDivider()
+            Divider()
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(activeScope == .workspace ? "Workspace file" : "Global file")
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                 Text(shortFilePath)
                     .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.paneTertiary)
                     .lineLimit(2)
                     .truncationMode(.middle)
             }
@@ -385,7 +385,7 @@ private struct SettingsContent: View {
                 if isSearching && count > 0 {
                     Text("\(count)")
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(.quaternary, in: Capsule())
@@ -534,7 +534,7 @@ private struct SettingsContent: View {
             HStack {
                 Text("Shortcuts apply in every window. A shortcut for a specific place (Text Editor, Terminal…) wins over one for Everywhere, and yours win over the built-in ones.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                 Spacer()
                 Button("Open JSON") { settings.openGlobalSettings(in: window) }
             }
@@ -635,7 +635,7 @@ private struct SettingsContent: View {
                     LabeledContent("Model Status") {
                         Text(availability.statusSummary)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.paneSecondary)
                             .accessibilityIdentifier("PreIntelligenceStatusLabel")
                     }
                 }
@@ -661,7 +661,7 @@ private struct SettingsContent: View {
 
                 Text(settings.globalURL.path)
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .popupSafeTextSelection()
                     .lineLimit(2)
                     .truncationMode(.middle)
@@ -684,7 +684,7 @@ private struct SettingsContent: View {
                     }
                     Text(workspaceURL.path)
                         .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                         .popupSafeTextSelection()
                         .lineLimit(2)
                         .truncationMode(.middle)
@@ -692,7 +692,7 @@ private struct SettingsContent: View {
                     LabeledContent("Workspace Settings") {
                         Text("Open a folder to edit .pre/settings.json")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.paneSecondary)
                     }
                 }
             }
@@ -704,7 +704,7 @@ private struct SettingsContent: View {
                     ScrollView {
                         Text(allProblems.joined(separator: "\n"))
                             .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.paneSecondary)
                             .popupSafeTextSelection()
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -726,7 +726,7 @@ private struct SettingsContent: View {
                         HStack(spacing: 8) {
                             Text(item.descriptor.format(item.value))
                                 .font(.system(.body, design: .monospaced))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                             Button("Reset") {
                                 settings.resetWorkspace(key: item.descriptor.key, in: window)
                             }
@@ -738,7 +738,7 @@ private struct SettingsContent: View {
                             Text(item.descriptor.title)
                             Text(item.descriptor.key)
                                 .font(.system(.caption, design: .monospaced))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                         }
                     }
                 }
@@ -746,13 +746,13 @@ private struct SettingsContent: View {
                     LabeledContent {
                         Text(item.descriptor.format(item.value))
                             .font(.system(.body, design: .monospaced))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.paneSecondary)
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("[\(item.language)] · \(item.descriptor.title)")
                             Text(item.descriptor.key)
                                 .font(.system(.caption, design: .monospaced))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                         }
                     }
                 }
@@ -929,7 +929,7 @@ private struct SettingsContent: View {
                         ProgressView()
                             .controlSize(.small)
                         Text("Capturing login shell…")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.paneSecondary)
                     } else {
                         sourceLabel
                             .fixedSize(horizontal: true, vertical: false)
@@ -953,7 +953,7 @@ private struct SettingsContent: View {
                         .labelsHidden()
                         .font(.system(.body, design: .monospaced))
                         .multilineTextAlignment(.leading)
-                        .textFieldStyle(.roundedBorder)
+                        .paneTextField()
                         .frame(maxWidth: 260)
                         .disabled(isDisabled)
                         .onSubmit {
@@ -979,7 +979,7 @@ private struct SettingsContent: View {
             LabeledContent("Effective PATH") {
                 Text(store.effectivePath.isEmpty ? "—" : store.effectivePath)
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .popupSafeTextSelection()
                     .lineLimit(3)
                     .truncationMode(.middle)
@@ -997,7 +997,7 @@ private struct SettingsContent: View {
                     ProgressView()
                         .controlSize(.small)
                     Text("Checking installed tools…")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                 }
             } else {
                 ForEach(store.resolvedTools) { tool in
@@ -1098,7 +1098,7 @@ private struct SettingsContent: View {
                         if let firstDiag = activeDiagnostics.first {
                             Text(firstDiag.message)
                                 .font(.system(.caption, design: .monospaced))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                                 .popupSafeTextSelection()
                         }
                     }
@@ -1117,7 +1117,7 @@ private struct SettingsContent: View {
         switch store.shellEnvironment?.source {
         case .loginShell(let shell):
             Label("Captured from \(shell)", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
                 .symbolRenderingMode(.hierarchical)
                 .accessibilityIdentifier("PreShellSourceLabel")
         case .fallback(let shell, let reason):
@@ -1126,12 +1126,12 @@ private struct SettingsContent: View {
                     .foregroundStyle(.orange)
                 Text(reason)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
             }
             .accessibilityIdentifier("PreShellSourceLabel")
         case nil:
             Text("Pending")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
                 .accessibilityIdentifier("PreShellSourceLabel")
         }
     }
@@ -1243,7 +1243,7 @@ private struct SettingScopePill: View {
                 } label: {
                     Text("Workspace: \(resolved.descriptor.format(wsValue))")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(.quaternary, in: Capsule())
@@ -1253,7 +1253,7 @@ private struct SettingScopePill: View {
             } else {
                 Text("Workspace: \(resolved.descriptor.format(wsValue))")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(.quaternary, in: Capsule())
@@ -1281,11 +1281,11 @@ private struct SettingCaptionRow: View {
         HStack(spacing: 6) {
             Text(descriptor.description)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
             if descriptor.scope == .global {
                 Text("Global only")
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.paneTertiary)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
                     .background(.quaternary, in: Capsule())
@@ -1592,7 +1592,7 @@ private struct SettingTextRowInner: View {
                         fieldView(descriptor: descriptor)
                             .labelsHidden()
                             .multilineTextAlignment(.leading)
-                            .textFieldStyle(.roundedBorder)
+                            .paneTextField()
                             .frame(maxWidth: 240)
                             .disabled(isReadOnly)
                             .onChange(of: draft.text) {
@@ -1673,7 +1673,7 @@ private struct ToolRow: View {
                 if let path = tool.executablePath {
                     Text(path)
                         .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                         .popupSafeTextSelection()
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -1697,7 +1697,7 @@ private struct ToolRow: View {
                 .foregroundStyle(.orange)
         case .notFound:
             Image(systemName: "minus.circle")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
         }
     }
 

@@ -371,7 +371,7 @@ struct WorktreesView: View {
         if let repo = model.git {
             VStack(spacing: 0) {
                 header(repo: repo)
-                PaneDivider()
+                Divider()
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         if let mainCheckout = repo.mainCheckout {
@@ -390,7 +390,7 @@ struct WorktreesView: View {
                         }
                         if repo.worktrees.isEmpty {
                             Text("No worktrees reported by Git.")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                                 .padding(.vertical, 12)
                         } else {
                             VStack(spacing: 4) {
@@ -427,12 +427,12 @@ struct WorktreesView: View {
             let count = repo.worktrees.count
             Text(count == 1 ? "1 worktree" : "\(count) worktrees")
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
 
             if !repo.status.branch.isEmpty {
                 Label(repo.status.branch, systemImage: "arrow.triangle.branch")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .lineLimit(1)
             }
 
@@ -477,13 +477,13 @@ struct WorktreesView: View {
     private func linkedWorktreeBanner(mainCheckout: GitWorktree) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "arrow.turn.up.left")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Linked worktree of \(mainCheckout.name)")
                     .font(.callout.weight(.medium))
                 Text(abbreviateHome(mainCheckout.path))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -516,7 +516,7 @@ struct WorktreesView: View {
                     .font(.caption)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.paneSecondary)
             .help("Dismiss")
             .accessibilityLabel("Dismiss Error")
         }
@@ -597,7 +597,7 @@ private struct CreateWorktreeForm: View {
                         HStack(spacing: 8) {
                             Text("Based on")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                             Picker("Based on", selection: $state.startPoint) {
                                 Text("HEAD (\(repo.status.branch))").tag("")
                                 ForEach(repo.branches, id: \.self) { branch in
@@ -614,12 +614,12 @@ private struct CreateWorktreeForm: View {
                 if freeExistingBranches.isEmpty {
                     Text("Every local branch is already checked out in a worktree. Switch to New Branch to create another.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                 } else {
                     HStack(spacing: 8) {
                         Text("Branch")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.paneSecondary)
                         Picker("Branch", selection: $state.existingBranch) {
                             ForEach(freeExistingBranches, id: \.self) { branch in
                                 Text(branch).tag(branch)
@@ -639,7 +639,7 @@ private struct CreateWorktreeForm: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Location")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                 HStack(spacing: 6) {
                     PaneInputField(
                         text: Binding(
@@ -672,11 +672,11 @@ private struct CreateWorktreeForm: View {
                 if state.availableDotPre.isEmpty {
                     Text("No personal .pre/settings.json or .pre/tasks.json in this checkout to copy.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                 } else {
                     Text("Copy personal .pre/ files")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                     HStack(spacing: 14) {
                         if state.availableDotPre.hasSettings {
                             Toggle("settings.json", isOn: $state.copySettings)
@@ -779,7 +779,7 @@ private struct WorktreeRow: View {
         HStack(spacing: 10) {
             Image(systemName: worktree.isMain ? "folder" : SmartEntry.Kind.worktrees.symbolName)
                 .font(.system(size: 14))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
                 .frame(width: 18)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -790,7 +790,7 @@ private struct WorktreeRow: View {
 
                     Label(worktree.displayRef, systemImage: "arrow.triangle.branch")
                         .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                         .lineLimit(1)
 
                     if worktree.isMain {
@@ -817,7 +817,7 @@ private struct WorktreeRow: View {
 
                 Text(abbreviateHome(worktree.path))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -926,7 +926,7 @@ private struct WorktreeRow: View {
     private func pill(_ text: String) -> some View {
         Text(text)
             .font(.caption2.weight(.medium))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.paneSecondary)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
             .background(

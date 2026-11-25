@@ -716,10 +716,10 @@ struct GitContent: View {
                     if let mainCheckout = repo.mainCheckout {
                         HStack(spacing: 8) {
                             Image(systemName: "square.stack.3d.up")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                             Text("Worktree of \(mainCheckout.name)")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                             Spacer()
                             Button("Open Main Checkout") {
                                 model.openMainCheckout(openWindow: openWindow)
@@ -745,7 +745,7 @@ struct GitContent: View {
                             Text(repo.status.changes.contains(where: \.conflicted)
                                  ? "Resolve conflicts, then \(operation == .merge ? "commit" : "continue")."
                                  : nextStep)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                             Spacer()
                             if operation.continueArguments != nil {
                                 Button("Continue") { model.continueOperation() }
@@ -831,6 +831,7 @@ struct GitContent: View {
                         }
                     }
                 }
+                .scrollContentBackground(.hidden)
             } else {
                 Group {
                     if let hunks = patch.hunks {
@@ -886,7 +887,7 @@ private struct RemoteButtons: View {
         HStack(spacing: 10) {
             if let action = model.remoteAction {
                 ProgressView().controlSize(.small)
-                Text(action).foregroundStyle(.secondary)
+                Text(action).foregroundStyle(.paneSecondary)
             }
             Button { model.fetch() } label: {
                 Image(systemName: "arrow.triangle.2.circlepath")
@@ -935,7 +936,7 @@ private struct CommitBox: View {
             TextField(options.amend ? "Message for the amended commit" : "Commit message",
                       text: $model.commitMessage, axis: .vertical)
                 .lineLimit(1...8)
-                .textFieldStyle(.roundedBorder)
+                .paneTextField()
                 .accessibilityLabel("Commit message")
             HStack(spacing: 10) {
                 Menu {
@@ -993,7 +994,7 @@ private struct CommitBox: View {
                 }
             }
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.paneSecondary)
         }
         .padding(.vertical, 4)
     }

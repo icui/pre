@@ -14,3 +14,9 @@
   4. Never use bare `.textSelection(.enabled)` in main-area views (Git diffs, Settings, etc.); use `.popupSafeTextSelection()` so SwiftUI selectable-text cursor rects disable while behind a popup.
   5. To probe the live system cursor from a CLI Swift script, initialize `_ = NSApplication.shared` first (otherwise `NSCursor.arrow.hotSpot` returns `(0, 0)`), then compare `NSCursor.currentSystem?.hotSpot` against `NSCursor.arrow.hotSpot` and `NSCursor.iBeam.hotSpot`.
 - A buffer's scroll view can be hosted by two `FillView`s during a handoff (a popup and its returning pane). Let the container that joined the window last claim it, let a layout pass reclaim only an orphaned view, and when the owner leaves the window, hand the view to another live container. Without the handback, the returning pane stayed blank after the popup closed.
+
+## Card colors
+
+- Card content sits on `NSColor.entryCardBackground`. Anything that paints its own fill must hide it or use that color: SwiftUI `List` needs `.scrollContentBackground(.hidden)`, and text fields use `paneTextField()` / `PaneInputField` (on `paneInputSurface`), not `.roundedBorder`.
+- Secondary and tertiary card text use `.paneSecondary` / `.paneTertiary` (stronger in Dark Mode), not `.secondary` / `.tertiary`. Don't set a multi-level `foregroundStyle` on a container to recolor text: SwiftUI resolves `.secondary` as the primary style at its own opacity, and `Divider`, `.separator`, `.quaternary` fills, button bezels and `.link` buttons all derive from it (measured: dividers 91 → 152, bezels ~86 → 155).
+- Measure colors from a cropped capture (`NSBitmapImageRep.colorAt`, the 99th-percentile pixel of a text line, the most common pixel of a background) before looking at it.

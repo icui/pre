@@ -323,7 +323,7 @@ struct TasksEditorView: View {
             VStack(spacing: 0) {
                 if activeLayer.isMalformed {
                     malformedBanner
-                    PaneDivider()
+                    Divider()
                 }
 
                 if state.drafts.isEmpty {
@@ -332,13 +332,13 @@ struct TasksEditorView: View {
                     HStack(spacing: 0) {
                         taskListColumn
                             .frame(width: 210)
-                        PaneDivider()
+                        Divider()
                         taskDetailColumn
                     }
                 } else {
                     VStack(spacing: 0) {
                         compactTaskPickerBar
-                        PaneDivider()
+                        Divider()
                         taskDetailColumn
                     }
                 }
@@ -370,7 +370,7 @@ struct TasksEditorView: View {
                 ForEach(activeLayer.diagnostics) { diag in
                     Text(diag.message)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                 }
             }
             Spacer(minLength: 8)
@@ -439,7 +439,7 @@ struct TasksEditorView: View {
                 .padding(8)
             }
 
-            PaneDivider()
+            Divider()
 
             HStack(spacing: 6) {
                 Button {
@@ -473,7 +473,7 @@ struct TasksEditorView: View {
                 }
                 .buttonStyle(.borderless)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
                 .help("Open tasks.json directly in the editor")
                 .accessibilityIdentifier("PreTasksEditorOpenJSONLink")
             }
@@ -502,7 +502,7 @@ struct TasksEditorView: View {
                     if !cmd.isEmpty {
                         Text(cmd)
                             .font(.system(.caption2, design: .monospaced))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.paneSecondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -602,7 +602,7 @@ struct TasksEditorView: View {
                                 .toggleStyle(.checkbox)
                             Text("Off by default: runs the executable directly with its arguments. Enable only when you need shell pipes, redirects, or globs.")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                         }
 
                         environmentSection(for: draft)
@@ -618,7 +618,7 @@ struct TasksEditorView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            PaneDivider()
+            Divider()
 
             footerActionBar
         }
@@ -636,7 +636,7 @@ struct TasksEditorView: View {
             if let caption {
                 Text(caption)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
             }
         }
     }
@@ -660,7 +660,7 @@ struct TasksEditorView: View {
             if draft.args.isEmpty {
                 Text("No arguments")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.paneTertiary)
             } else {
                 VStack(spacing: 6) {
                     ForEach(Array(draft.args.enumerated()), id: \.element.id) { argIdx, arg in
@@ -687,7 +687,7 @@ struct TasksEditorView: View {
                                 state.removeArgument(at: argID, from: draftID)
                             } label: {
                                 Image(systemName: "minus.circle")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.paneSecondary)
                             }
                             .buttonStyle(.plain)
                             .help("Remove Argument")
@@ -717,7 +717,7 @@ struct TasksEditorView: View {
             if draft.env.isEmpty {
                 Text("Inherits login-shell environment")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.paneTertiary)
             } else {
                 VStack(spacing: 6) {
                     ForEach(draft.env) { row in
@@ -742,7 +742,7 @@ struct TasksEditorView: View {
                             .frame(maxWidth: 160)
 
                             Text("=")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                                 .font(.system(.body, design: .monospaced))
 
                             PaneInputField(
@@ -766,7 +766,7 @@ struct TasksEditorView: View {
                                 state.removeEnvRow(at: rowID, from: draftID)
                             } label: {
                                 Image(systemName: "minus.circle")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.paneSecondary)
                             }
                             .buttonStyle(.plain)
                             .help("Remove Variable")
@@ -781,7 +781,7 @@ struct TasksEditorView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Insert Variable")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
             HStack(spacing: 6) {
                 ForEach(TaskVariables.orderedNames, id: \.self) { name in
                     let token = "${\(name)}"
@@ -811,12 +811,12 @@ struct TasksEditorView: View {
             } else if let notice = state.statusNotice {
                 Label(notice, systemImage: "checkmark.circle")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .lineLimit(1)
             } else if let url = activeURL {
                 Text(TerminalSession.abbreviate(url))
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.paneTertiary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }

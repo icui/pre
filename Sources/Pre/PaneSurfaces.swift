@@ -34,13 +34,6 @@ extension NSColor {
 /// 2. **Contained card / read-only well** (`.paneCardSurface`): `.fill.quaternary` lift + hairline `.separator` border.
 /// 3. **Editable text input** (`.paneInputSurface`): soft recessed `NSColor.paneInputBackground` + hairline `.separator` border (`.tint` when focused).
 extension View {
-    /// Resolves `.primary`, `.secondary` and `.tertiary` inside an entry card to the stronger
-    /// `paneLabel` colors.
-    func paneTextHierarchy() -> some View {
-        foregroundStyle(Color(nsColor: .paneLabel), Color(nsColor: .paneSecondaryLabel),
-                        Color(nsColor: .paneTertiaryLabel))
-    }
-
     /// Contained card, inline form container, or read-only code/command well on `entryCardBackground`.
     func paneCardSurface(cornerRadius: CGFloat = 10) -> some View {
         background(
@@ -69,14 +62,31 @@ extension View {
     }
 }
 
-/// `Divider` for card content. Under `paneTextHierarchy()` a plain `Divider` (and any
-/// `.separator` style) draws with the tertiary text color, far brighter than a separator.
-/// The hidden `Divider` keeps its stack-dependent orientation and thickness; the overlay
-/// paints it in the system separator color. Not for menus, which need a real `Divider`.
-struct PaneDivider: View {
-    var body: some View {
-        Divider().hidden().overlay(Color(nsColor: .separatorColor))
+/// A SwiftUI `TextField` drawn like `PaneInputField` (plain field on `paneInputSurface`, tint
+/// border while focused). Use it instead of `.roundedBorder`, whose own fill doesn't match cards.
+private struct PaneTextFieldStyle: ViewModifier {
+    @FocusState private var isFocused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .focused($isFocused)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .paneInputSurface(isFocused: isFocused, cornerRadius: 6)
     }
+}
+
+extension ShapeStyle where Self == Color {
+    /// Secondary and tertiary text inside entry cards. Use these instead of `.secondary` /
+    /// `.tertiary`: SwiftUI derives those from the primary style's opacity, so a card-wide
+    /// `foregroundStyle` can't raise them without also brightening dividers and control fills.
+    static var paneSecondary: Color { Color(nsColor: .paneSecondaryLabel) }
+    static var paneTertiary: Color { Color(nsColor: .paneTertiaryLabel) }
+}
+
+extension View {
+    func paneTextField() -> some View { modifier(PaneTextFieldStyle()) }
 }
 
 @MainActor

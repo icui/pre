@@ -388,7 +388,7 @@ struct EntryCardContent: View {
             }
             .padding(.horizontal, PopupMetrics.titleInset)
             .frame(height: PopupMetrics.headerHeight)
-            PaneDivider()
+            Divider()
             MainArea(entry: entry, model: window, openWindowAction: openWindowAction,
                      deferNativeEditor: deferNativeEditor, fileModeOverride: peekMode)
                 .id(window.mainAreaContentID(for: entry, fileModeOverride: peekMode))
@@ -458,7 +458,6 @@ struct EntryCard: View {
                     beginDrag: beginDrag,
                     endDrag: endDrag
                 )
-                .paneTextHierarchy()
                 .frame(width: fullSize.width, height: fullSize.height)
                 .scaleEffect(scale, anchor: .topLeading)
                 .frame(width: size.width, height: size.height, alignment: rawScale > 1 ? .center : .topLeading)
@@ -531,7 +530,6 @@ struct CoreAnimationCardOpener: View {
                 minimize: presentation.isPane ? { controller.minimizeView(entry) } : nil,
                 expand: presentation.isPane ? nil : { controller.expandPopup() }
             )
-            .paneTextHierarchy()
             .environmentObject(model)
             .environment(\.isOccludedByPopup, true),
             onOpenFinished: { id in
@@ -1144,7 +1142,7 @@ struct PaneSearchField: View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
@@ -1156,7 +1154,7 @@ struct PaneSearchField: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 12))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.paneTertiary)
                 }
                 .buttonStyle(.plain)
                 .help("Clear Filter")

@@ -31,7 +31,7 @@ struct MainArea: View {
                     GitContent(entry: diff, model: model, openWindowAction: openWindowAction).id(diff.id)
                 }
             } else {
-                Text(mode.emptyMessage).foregroundStyle(.secondary)
+                Text(mode.emptyMessage).foregroundStyle(.paneSecondary)
             }
         } else if let entry, entry.kind == .file, let url = entry.url {
             let buffer = model.buffer(for: url)
@@ -59,7 +59,7 @@ struct MainArea: View {
                     Button("New Terminal Here") { model.newTerminal(in: history.directory) }
                         .disabled(!FileManager.default.fileExists(atPath: history.directory.path))
                 }
-                PaneDivider()
+                Divider()
                 ScrollView([.horizontal, .vertical]) {
                     Text(verbatim: history.output).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                 }
@@ -165,11 +165,11 @@ struct FileEditor: View {
         VStack(spacing: 0) {
             if buffer.diskState != .inSync {
                 DiskBanner(buffer: buffer, model: model)
-                PaneDivider()
+                Divider()
             }
             if findState.isPresented {
                 EditorFindBar(buffer: buffer, state: findState)
-                PaneDivider()
+                Divider()
             }
             TextEditorView(buffer: buffer)
         }
@@ -183,7 +183,7 @@ struct DiskBanner: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: symbol)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
             Text(message)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)

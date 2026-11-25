@@ -19,13 +19,13 @@ struct ConfiguredTaskReadyView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: "hammer")
                         .font(.title2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(task.label)
                             .font(.title2.weight(.semibold))
                         Text(task.source == .workspace ? "Workspace task · .pre/tasks.json" : "Global task")
                             .font(.callout)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.paneSecondary)
                     }
                     Spacer(minLength: 8)
                 }
@@ -33,7 +33,7 @@ struct ConfiguredTaskReadyView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Command")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                         .textCase(.uppercase)
                     Text(verbatim: task.commandPreview)
                         .font(.system(.body, design: .monospaced))
@@ -50,12 +50,12 @@ struct ConfiguredTaskReadyView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Environment")
                                 .font(.callout)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.paneSecondary)
                             VStack(alignment: .leading, spacing: 3) {
                                 ForEach(sortedEnv, id: \.key) { row in
                                     Text(verbatim: "\(row.key)=\(row.value)")
                                         .font(.system(.caption, design: .monospaced))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.paneSecondary)
                                         .popupSafeTextSelection()
                                 }
                             }
@@ -111,7 +111,7 @@ struct ConfiguredTaskReadyView: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(title)
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
                 .frame(width: 130, alignment: .leading)
             Text(verbatim: value)
                 .font(.system(.callout, design: .monospaced))
@@ -138,14 +138,14 @@ struct TaskRunView: View {
                 statusLabel
                 Text(run.resolvedCommand)
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .help("\(run.resolvedCommand)\n\(run.workingDirectory.path)")
                 Spacer(minLength: 8)
                 Text(TerminalSession.abbreviate(run.workingDirectory))
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.paneTertiary)
                     .lineLimit(1)
                     .truncationMode(.head)
             }
@@ -153,14 +153,14 @@ struct TaskRunView: View {
             .padding(.vertical, 6)
             .background(.bar)
 
-            PaneDivider()
+            Divider()
 
             TerminalHostView(controller: controller)
                 .id(ObjectIdentifier(controller))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if !runProblems.isEmpty {
-                PaneDivider()
+                Divider()
                 HStack(spacing: 8) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -211,7 +211,7 @@ struct TaskRunView: View {
         case .running:
             HStack(spacing: 4) {
                 ProgressView().controlSize(.mini)
-                Text("Running").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Text("Running").font(.caption.weight(.medium)).foregroundStyle(.paneSecondary)
             }
         case .exited(0):
             Label("Succeeded", systemImage: "checkmark.circle.fill")
@@ -224,7 +224,7 @@ struct TaskRunView: View {
         case .stopped:
             Label("Stopped", systemImage: "stop.circle.fill")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
         }
     }
 }
@@ -309,7 +309,7 @@ struct ProblemsView: View {
 
                 Text(summaryText)
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
 
                 Button {
                     window.clearProblems()
@@ -325,7 +325,7 @@ struct ProblemsView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
 
-            PaneDivider()
+            Divider()
 
             if filteredCount == 0 {
                 ContentUnavailableView {
@@ -358,7 +358,7 @@ struct ProblemsView: View {
                             } header: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "doc.text")
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.paneSecondary)
                                     Text(group.displayPath)
                                         .font(.callout.weight(.medium))
                                         .lineLimit(1)
@@ -366,7 +366,7 @@ struct ProblemsView: View {
                                     Spacer()
                                     Text("\(group.problems.count)")
                                         .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.paneSecondary)
                                 }
                             }
                         }
@@ -424,15 +424,15 @@ private struct ProblemRow: View {
                     HStack(spacing: 6) {
                         Text("\(problem.displayPath):\(problem.locationLabel)")
                             .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.paneSecondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Text("·")
                             .font(.caption)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.paneTertiary)
                         Text(problem.taskLabel)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.paneSecondary)
                     }
                 }
             }

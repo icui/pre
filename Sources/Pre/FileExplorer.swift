@@ -54,7 +54,7 @@ struct FileExplorer: View {
                     Spacer()
                 }
                 .padding(.horizontal, 8).padding(.vertical, 4)
-                PaneDivider()
+                Divider()
             }
             Group {
                 switch model.mode {
@@ -67,7 +67,7 @@ struct FileExplorer: View {
                             HStack(spacing: 0) {
                                 ForEach(folders, id: \.self) { folder in
                                     folderList(folder).frame(width: 210).id(folder)
-                                    PaneDivider()
+                                    Divider()
                                 }
                             }
                         }
@@ -124,11 +124,11 @@ struct FileExplorer: View {
                 Label(node.name, systemImage: node.isDirectory ? "folder" : "doc").lineLimit(1)
                 Spacer()
                 if let code = badge(node) { GitStatusLabel(code: code, emphasized: false) }
-                if node.isDirectory { Image(systemName: "chevron.right").foregroundStyle(.secondary) }
+                if node.isDirectory { Image(systemName: "chevron.right").foregroundStyle(.paneSecondary) }
             }
             .tag(node.url)
         }
-        .scrollContentBackground(model.mode == .columns ? .hidden : .automatic)
+        .scrollContentBackground(.hidden)
         .contextMenu(forSelectionType: URL.self) { urls in
             actions(nodes.first { urls.contains($0.url) }, folder: folder)
         } primaryAction: { urls in
@@ -142,9 +142,9 @@ struct FileExplorer: View {
 
     @ViewBuilder private func folderStatus(_ folder: URL) -> some View {
         if let failure = model.outline.failures[folder] {
-            Text(failure).foregroundStyle(.secondary)
+            Text(failure).foregroundStyle(.paneSecondary)
         } else if model.outline.children[folder]?.isEmpty == true {
-            Text("Empty Folder").foregroundStyle(.secondary)
+            Text("Empty Folder").foregroundStyle(.paneSecondary)
         }
     }
 
@@ -337,7 +337,7 @@ struct FileExplorerRow: View {
                 Button(action: toggle) {
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                         .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
                         .frame(width: 16, height: 16)
                         .contentShape(Rectangle())

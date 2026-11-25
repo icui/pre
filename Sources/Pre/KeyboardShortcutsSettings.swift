@@ -206,11 +206,11 @@ private struct ShortcutPill: View {
             if binding.scope != .global {
                 Text(binding.scope.title)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
             }
             Button(action: remove) {
                 Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
             }
             .buttonStyle(.plain)
             .help("Remove this shortcut")

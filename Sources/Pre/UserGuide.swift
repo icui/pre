@@ -85,7 +85,7 @@ struct UserGuide: View {
                         }
                     }
                     .frame(width: 190)
-                    PaneDivider()
+                    Divider()
                     article
                 }
             } else {
@@ -100,7 +100,7 @@ struct UserGuide: View {
                         .padding(.horizontal, 10)
                         .padding(.bottom, 6)
                     }
-                    PaneDivider()
+                    Divider()
                     article
                 }
             }
@@ -131,7 +131,7 @@ struct UserGuide: View {
             }
             .id(topic.id)
         } else {
-            Text(library.error ?? "No matching topics").foregroundStyle(.secondary)
+            Text(library.error ?? "No matching topics").foregroundStyle(.paneSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }

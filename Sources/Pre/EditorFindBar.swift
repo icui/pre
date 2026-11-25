@@ -83,11 +83,11 @@ struct EditorFindBar: View {
         VStack(spacing: 0) {
             findRow
             if state.showReplace {
-                PaneDivider()
+                Divider()
                 replaceRow
             }
             if let errorMessage = state.errorMessage {
-                PaneDivider()
+                Divider()
                 errorBanner(errorMessage)
             }
         }
@@ -120,7 +120,7 @@ struct EditorFindBar: View {
 
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
                 .frame(width: 14)
 
             FindSearchField(
@@ -146,7 +146,7 @@ struct EditorFindBar: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 12))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.paneTertiary)
                 }
                 .buttonStyle(.plain)
                 .help("Clear Find")
@@ -236,7 +236,7 @@ struct EditorFindBar: View {
 
             Image(systemName: "arrow.turn.down.right")
                 .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
                 .frame(width: 14)
 
             HStack(spacing: 4) {
@@ -261,7 +261,7 @@ struct EditorFindBar: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 11))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.paneTertiary)
                     }
                     .buttonStyle(.plain)
                     .help("Clear Replacement")
@@ -305,7 +305,7 @@ struct EditorFindBar: View {
                 .foregroundStyle(.orange)
             Text(message)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
                 .lineLimit(2)
             Spacer()
         }
@@ -331,7 +331,7 @@ private struct FindBarIconButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: symbolSize, weight: symbolWeight))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.paneSecondary)
                 .frame(width: size.width, height: size.height)
                 .background {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
