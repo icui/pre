@@ -204,6 +204,19 @@ extension WorkspaceWindowModel {
         syncSelection()
     }
 
+    /// Reads the folder's saved chats (`.pre/chats/`) into the sidebar.
+    func restoreChats(main: URL) {
+        let saved = ChatArchive.load(main: main)
+        chats.restore(saved)
+        savedChats = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Writes changed chats to `.pre/chats/` and deletes removed ones. Needs a main folder.
+    func saveChats() {
+        guard fixture == nil, let mainFolder else { return }
+        savedChats = ChatArchive.sync(chats, saved: savedChats, main: mainFolder, keepOutOfGit: keepsDotPreOutOfGit)
+    }
+
     func closeAllChats() {
         for task in chatTasks.values { task.cancel() }
         chatTasks.removeAll()

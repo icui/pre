@@ -285,6 +285,7 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated {
             AppEnvironmentStore.shared.cancelPendingProbes()
             for window in WorkspaceRegistry.shared.windows {
+                window.saveChats()
                 window.closeAllTerminals()
                 window.closeAllTaskRuns()
             }

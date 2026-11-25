@@ -1,0 +1,76 @@
+import Foundation
+import Testing
+@testable import EditorCore
+
+struct ChatArchiveTests {
+    private func scratch() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: "chat-archive-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    @Test func savedChatsComeBackWithTranscriptsAndFinishedState() throws {
+        let main = try scratch()
+        defer { try? FileManager.default.removeItem(at: main) }
+        var chats = ChatSessions()
+        let first = chats.add(provider: .onDevice, profile: ChatProfile.planName)
+        chats.update(first.id) { session in
+            session.send(ChatDraft(text: "Plan a notes app", attachments: [.file("let x = 1", path: "Main.swift")]),
+                         helpTopic: "Chats › Plan your project")
+            session.apply(.assistantTextDelta(messageID: nil, text: "Goal: notes"))
+            session.apply(.turnCompleted(summary: nil, usage: nil))
+        }
+        let finishedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        chats.finish(first.id, at: finishedAt)
+        let second = chats.add(provider: .fixture)
+        chats.update(second.id) { $0.send(ChatDraft(text: "Still streaming")) }
+        _ = chats.add(provider: .onDevice) // empty: not written
+
+        let saved = ChatArchive.sync(chats, saved: [:], main: main)
+        #expect(Set(saved.keys) == [first.id, second.id])
+        #expect(FileManager.default.fileExists(atPath: main.appending(path: ".pre/.gitignore").path))
+
+        let loaded = ChatArchive.load(main: main)
+        #expect(loaded.map(\.id) == [first.id, second.id])
+        #expect(loaded[0].messages == chats.session(first.id)!.messages)
+        #expect(loaded[0].finished == finishedAt)
+        #expect(loaded[0].profile == ChatProfile.planName)
+        #expect(loaded[0].messages[0].attachments.first?.title == "Main.swift")
+        #expect(!loaded[1].isRunning)
+        #expect(loaded[1].messages.last?.text == ChatArchive.interruptedNotice)
+
+        var restored = ChatSessions()
+        restored.restore(loaded)
+        #expect(restored.past.map(\.id) == [first.id])
+        #expect(restored.active.map(\.id) == [second.id])
+        #expect(restored.add(provider: .onDevice).id == "chat:3")
+    }
+
+    @Test func newChatsAreNumberedAfterRestoredOnesAndRemovedChatsAreDeleted() throws {
+        let main = try scratch()
+        defer { try? FileManager.default.removeItem(at: main) }
+        var chats = ChatSessions()
+        var session = ChatSession(id: "chat:7", title: "Old", provider: .onDevice)
+        session.send(ChatDraft(text: "Old"))
+        session.apply(.turnCompleted(summary: nil, usage: nil))
+        chats.restore([session])
+        #expect(chats.add(provider: .onDevice).id == "chat:8")
+
+        var saved = ChatArchive.sync(chats, saved: [:], main: main)
+        #expect(saved.keys.sorted() == ["chat:7"])
+        chats.remove("chat:7")
+        saved = ChatArchive.sync(chats, saved: saved, main: main)
+        #expect(saved.isEmpty)
+        #expect(ChatArchive.load(main: main).isEmpty)
+    }
+
+    @Test func unreadableFilesAreSkipped() throws {
+        let main = try scratch()
+        defer { try? FileManager.default.removeItem(at: main) }
+        let folder = ChatArchive.folder(main: main)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: folder.appending(path: "1.json"))
+        try Data(#"{"version":99}"#.utf8).write(to: folder.appending(path: "2.json"))
+        #expect(ChatArchive.load(main: main).isEmpty)
+    }
+}

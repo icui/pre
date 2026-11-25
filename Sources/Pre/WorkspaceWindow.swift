@@ -59,6 +59,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var projectPlan: ProjectPlan?
     var chatTasks: [SmartEntry.ID: Task<Void, Never>] = [:]
     var chatComposers: [SmartEntry.ID: ChatComposer] = [:]
+    /// What `.pre/chats/` holds, per chat, so only changed chats are rewritten.
+    var savedChats: [SmartEntry.ID: ChatSession] = [:]
     /// Built-in chat profiles plus those from `agent.chatProfiles`.
     @Published private(set) var chatProfiles = ChatProfiles(ChatProfile.builtIn)
     /// Chooses the bundled Help passage for chat questions about Pre.
@@ -186,6 +188,10 @@ final class WorkspaceWindowModel: ObservableObject {
         }.store(in: &subscriptions)
         TasksManager.shared.globalChanged.sink { [weak self] in
             self?.reloadTasks()
+        }.store(in: &subscriptions)
+        // Streaming changes the transcript many times a second; write at most once a second.
+        $chats.dropFirst().debounce(for: .seconds(1), scheduler: RunLoop.main).sink { [weak self] _ in
+            self?.saveChats()
         }.store(in: &subscriptions)
         intelligence.$boostRevision.dropFirst().sink { [weak self] _ in
             self?.objectWillChange.send()
@@ -924,6 +930,7 @@ final class WorkspaceWindowModel: ObservableObject {
         reloadSettings()
         reloadTasks()
         reloadPlan()
+        restoreChats(main: main)
         folders.setReferences(ReferenceStore.load(main: main))
         // Follows the setting for an existing `.pre/`; a new one gets it when first written.
         try? PreFolder.applyGitSetting(main: main, keepOutOfGit: keepsDotPreOutOfGit)
@@ -1680,6 +1687,7 @@ struct WorkspaceWindow: View {
             model.findViewState.cancelSearch()
             model.intelligence.resetForWorkspaceChange()
             model.closeAllTerminals()
+            model.saveChats()
             model.closeAllChats()
             model.closeAllTaskRuns()
             WorkspaceRegistry.shared.windowClosed(model)

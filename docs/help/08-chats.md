@@ -72,3 +72,7 @@ While no chat is active, the sidebar shows a pinned **Chat** entry, just like **
 Choose **Finish Chat** from the row's context menu, swipe left on it, or close its view with ⌘W or ×, to move it to past chats below the separator. Click − (Minimize to Sidebar) to put the view away and keep the chat active. Its transcript stays readable. If a reply is still running, swiping shows **Stop** and closing the view asks first; confirm to stop the reply and finish the chat. Swiping left on a past chat removes it.
 
 Swiping left on the **Chat** entry shows **Hide**. Choose **File → New Chat** to get a chat again.
+
+## Saved chats
+
+Chats in a folder are saved in its `.pre/chats/` folder, one file per chat, so active and past chats come back with their transcripts when you reopen the folder. A reply that was still running when Pre quit comes back stopped, with the note “Stopped when Pre quit.” Removing a past chat deletes its file. A chat you never sent a message in isn't saved.

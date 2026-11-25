@@ -127,7 +127,7 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
 }
 
 /// One message in a chat transcript.
-public struct ChatMessage: Identifiable, Hashable, Sendable {
+public struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
     public enum Role: String, Codable, Sendable {
         case user, assistant
         /// Pre's own line in the transcript: a tool call, an edit, a stop or a failure.
@@ -361,6 +361,15 @@ public struct ChatSessions: Equatable, Sendable {
 
     public mutating func remove(_ id: SmartEntry.ID) {
         sessions.removeAll { $0.id == id }
+    }
+
+    /// Adds chats read back from disk (`ChatArchive.load`), skipping ids already here;
+    /// new chats are numbered after them.
+    public mutating func restore(_ saved: [ChatSession]) {
+        for session in saved where self.session(session.id) == nil {
+            sessions.append(session)
+            if let number = ChatArchive.number(of: session.id) { nextNumber = max(nextNumber, number + 1) }
+        }
     }
 }
 
