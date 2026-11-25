@@ -7,6 +7,7 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - **Done** — Steps 1–16 complete (Step 16 AFM3 committed at `6f31918`, followed by Intent/Proposal layout fixes and future PLAN items 25–26). Next phase: Agents (`17` Chat smart entries & AFM adapter → `18` Claude Code → `19` Codex → `19b` Antigravity → `20` Orchestration). Repo `icui/pre` (`origin`, SSH).
 - **Interface Intelligence / AFM3 (Step 16)** — `InterfaceIntelligenceProvider` (`InterfaceIntelligence.swift`, `AFM3Intelligence.swift`): `CuratedInterfaceIntelligence`, `AFM3InterfaceIntelligence` (`SystemLanguageModel.default`, greedy LRU cache, one-shot `IntentSessionWarmPool` prewarm on input focus + compact 5-field schema cutting intent latency to `1225–1505 ms`, `DynamicGenerationSchema` with `dependencies: []` and zero macros, live availability re-check), and `FixtureInterfaceIntelligence`. Surfaces: (1) curated sidebar ranking + async AFM3 smart boost (deferred while `heldSidebarOrder != nil`, reasons in tooltip/AX), (2) unified input Intent Preview (`Tab` triggers immediately / attaches to in-flight inference with `Interpreting intent…` and auto-selects or jumps to `Suggested Action`; auto-trigger on 180 ms pause configurable via global `intelligence.intentAutoTrigger`, default `true`; confirm-before-acting, bypasses `$`/`/`/`:`/bare lines, inline `PreSettingProposalBanner` in Settings for `.proposeChange`), (3) Find in Files NL search proposals (`PreFindProposalBanner`, prewarmed on open/focus via `prewarmSearchProposal` and auto-trigger gated by `intelligence.intentAutoTrigger`, with manual ✨ `Propose` always available) + bounded post-search reordering (`PreFindOrderToggle`, never reorders after user clicks a match). Model surfaces omit cleanly when off/unavailable; `find.openResultIn` stays deterministic.
 - **Terminal, Tasks & Worktrees (13–15)** — Vendored SwiftTerm 1.18.0 (`Vendor/SwiftTerm`). `⌘J`/`⌃\`` terminal toggle, `⌃⇧\`` new, `$ <cmd>` command terminals, `.pre/terminal-history.json`. Tasks in `.pre/tasks.json` + global (`TasksEditorView`, Problems `⇧⌘M` -> `BuildErrorSignal`). `Worktrees` (`persistent.worktrees`) manages linked worktrees (one window per main folder via `WorkspaceRegistry`, selective `.pre/` copy, `Open Main Checkout`, `Changes` Merge/Cherry-Pick, Step 20 `WorktreeProvisioning` hook).
+- **Help** — Help → Pre User Guide opens seven bundled topics, including a dedicated AFM reference, from `docs/help/`. The full-height native sidebar keeps the active topic selected on blank clicks. Update the matching topic with user-facing changes. Step 17 includes selective manual context for agents.
 - **Next** — Begin PLAN step 17 (Chat smart entries and AFM adapter) with `agent-sessions`, `interface-intelligence`, and `native-editor` skills: add non-persistent chat smart entries, build the main-area chat UI (streaming messages, composer, context pills, copyable code blocks, cancel), and implement an on-device AFM3 (`FoundationModels`) chat adapter behind the agent adapter protocol.
 - **Policies & Toolchain** — Never run automated prompts through `claude`/`codex` CLIs (on-device AFM3 is fine). Keep builds in `build/Pre.app`; quit Pre before `open build/Pre.app` and at task end. Numbers before pictures, cropped captures, max 3 visual rounds. Sidebar icons gray; color = state; springs bounce 0; unified 3-level `PaneSurfaces.swift`; bundle ID `dev.ccui.pre`, `"Pre Local Signing"`, target macOS 26; macOS 27.2.1, CLT, Swift 6.4.2, SDK 27.2 (no `@State`, `@Entry`, `#Preview`, SwiftPM plugins, or Metal).
 
@@ -15,6 +16,28 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - Steps 10–15: light/dark unified pane surfaces & lighter inputs, Worktrees/Merge/Cherry-Pick, swipe/hover feel, slim terminal scroller, IME/dead keys, real remotes, disk sync with agents/Git.
 
 ## Log
+
+## Help sidebar selection and appearance · 2026-11-25
+
+- **Request** — Fix the collapsed guide after clicking empty space and style topic navigation like System Settings.
+- **Changes** — In `Sources/Pre/UserGuide.swift`, ignore empty selection writes, expand the split to the available height, and use a native sidebar list with colored SF Symbol tiles.
+- **Verified** — Built with `scripts/build-app.sh` and opened Help → Pre User Guide. At 680 × 380, selected AFM and ran `swift scripts/pointer.swift click 110 355` below the rows. Accessibility still showed the AFM row selected and its article visible. Switched to Folders and views, resized to 790 × 560, and clicked blank article space at 655,520. Its row and article stayed selected. Inspected a cropped sidebar capture, verified the signature with `codesign --verify --strict build/Pre.app`, and quit Pre (`pgrep -x Pre` empty).
+- **Next** — Begin PLAN step 17 with the chat smart entry and AFM adapter. Verify a task setup question receives its matching bundled help topic.
+
+## AFM help topic · 2026-11-25
+
+- **Request** — Give all shipped AFM features a separate section in the manual.
+- **Changes** — Added `docs/help/07-on-device-intelligence.md` covering model controls, intent previews, setting changes, search proposals, result ordering and sidebar ranking. The unified input topic points readers there.
+- **Verified** — Ran `scripts/build-app.sh`, `diff -r docs/help build/Pre.app/Contents/Resources/Help`, and `codesign --verify --strict build/Pre.app`. Opened Help → Pre User Guide, selected the AFM topic, and read its four section headings through Accessibility. Quit Pre and verified `pgrep -x Pre` was empty.
+- **Next** — Begin PLAN step 17 with the chat entry and AFM adapter. Extend the AFM topic once chat works in the app.
+
+## Markdown user guide · 2026-11-25
+
+- **Request** — Ship concise Markdown help for existing features, keep it current, and plan for agents to consult it.
+- **Changes** — Added six topics in `docs/help/`. The build copies the Markdown to `Contents/Resources/Help` before signing. Help → Pre User Guide opens a selectable, offline reference window (`UserGuide.swift`). Added the documentation rule to AGENTS.md and selective CLI/AFM help context to PLAN step 17.
+- **Verified** — Ran `scripts/build-app.sh`, `diff -r docs/help build/Pre.app/Contents/Resources/Help`, and `codesign --verify --strict build/Pre.app`. Opened the guide through the Help menu in the signed app, selected each of six topics via Accessibility, and read each article and the Swift task JSON from the window. Parsed the fenced JSON examples. Quit Pre and verified `pgrep -x Pre` was empty.
+- **Note** — Topics use a level-one title, section headings, short paragraphs and occasional fenced examples. The source files are also readable directly by tools.
+- **Next** — Begin PLAN step 17 at the chat entry and AFM adapter. Verify a task setup question receives the bundled task reference and an unrelated coding question receives no guide text.
 
 ## Step 16 polish · Unified input Tab intent trigger, configurable auto-trigger & AFM3 prewarm · 2026-11-25
 

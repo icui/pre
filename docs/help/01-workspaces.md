@@ -1,0 +1,11 @@
+# Folders and views
+
+Choose **File → Open Folder** (⌘O) to open a workspace. Open a file from **Projects**. Use the file’s context menu to rename, duplicate, reveal it in Finder, or move it to the Trash.
+
+Choose **File → Add Reference Folder** to browse and edit another folder in the same window. Git commands and workspace tasks use the main folder.
+
+## Arrange your workspace
+
+Click a sidebar entry to open it. To keep two files visible, use the entry’s context menu to open it to the right, left, above, or below. Pin an entry to keep it handy.
+
+For a quick look, swipe right on a sidebar entry or choose **Open as Popup**. Press Esc to dismiss the popup or ⌘Return to expand it. Swipe left to close or hide an entry. Use ⌘Z to undo that action.

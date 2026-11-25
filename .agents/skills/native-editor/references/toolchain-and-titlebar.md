@@ -22,3 +22,5 @@
 - The fixed-width chooser uses a nonactivating child NSPanel with menu material. Use the field’s SwiftUI frame width and the AppKit field’s midpoint converted to screen coordinates. The editable field bounds can include additional cell padding. Reload the NSTableView after replacing results and before resizing because resizing synchronously requests visible rows.
 
 A local key monitor that calls `MainActor.assumeIsolated` can return a consumed flag from the actor-isolated closure, then return nil or the original event from the monitor. Returning the event through `assumeIsolated` fails the Swift 6 Sendable check for NSEvent.
+
+- The Help command is attached to the workspace scene and shows a retained NSWindowController hosting SwiftUI. In a bundled-app check, introducing a second SwiftUI Window scene for the guide left the standard Pre Help item in place of the replacement command. Verify the Help menu from a workspace after adding scenes.

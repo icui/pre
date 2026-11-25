@@ -1,0 +1,11 @@
+# Git and worktrees
+
+Open **Changes** in a Git workspace. Select a file to inspect its diff. Stage the file or individual hunks, review the staged changes, then enter a commit message and commit. Use Unstage to move a staged change back to the working tree.
+
+Use the branch controls in Changes to create or switch branches. Fetch to update remote information, pull to integrate incoming commits, and push to publish local commits.
+
+## Work on a separate checkout
+
+Open **Worktrees** and choose **New Worktree**. Pick a new or existing branch and a destination. Open the linked checkout in its own window to edit and run tasks there. Choose **Open Main Checkout** to return.
+
+To bring work across branches, use Merge for a branch or Cherry-Pick for an individual commit in Changes.

@@ -27,6 +27,7 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
 cp "$SCRATCH_DIR/release/Pre" "$MACOS_DIR/Pre"
 cp "$ROOT_DIR/Info.plist" "$CONTENTS_DIR/Info.plist"
+cp -R "$ROOT_DIR/docs/help" "$RESOURCES_DIR/Help"
 chmod +x "$MACOS_DIR/Pre"
 
 # Sign with a stable identity so TCC folder-access grants survive rebuilds.
