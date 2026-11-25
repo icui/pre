@@ -1340,9 +1340,12 @@ struct TextEditorView: NSViewRepresentable {
     }
 }
 
-/// Keeps its content at its bounds, and takes the content over when it joins a window.
+/// Keeps its content at its bounds (less `contentInsets`), and takes the content over when it
+/// joins a window. With insets, the margin is painted in the text background color so it reads
+/// as part of the content.
 final class FillView: NSView, PopupOccludableView {
     let content: NSView
+    let contentInsets: NSEdgeInsets
     var isOccludedByPopup: Bool { isOccluded }
     var isOccluded: Bool = false {
         didSet {
@@ -1357,9 +1360,33 @@ final class FillView: NSView, PopupOccludableView {
         }
     }
 
-    init(content: NSView) {
+    init(content: NSView, insets: NSEdgeInsets = NSEdgeInsetsZero) {
         self.content = content
+        self.contentInsets = insets
         super.init(frame: .zero)
+        if hasInsets {
+            // A clipped layer background, not `draw(_:)`: an opaque drawing view painted over the
+            // card header above it.
+            wantsLayer = true
+            layer?.masksToBounds = true
+            updateMarginColor()
+        }
+    }
+
+    private var hasInsets: Bool {
+        contentInsets.top != 0 || contentInsets.left != 0 || contentInsets.bottom != 0 || contentInsets.right != 0
+    }
+
+    private func updateMarginColor() {
+        guard hasInsets else { return }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateMarginColor()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -1409,7 +1436,12 @@ final class FillView: NSView, PopupOccludableView {
     override func layout() {
         super.layout()
         reclaimIfOrphaned()
-        if content.superview === self { content.frame = bounds }
+        if content.superview === self {
+            content.frame = NSRect(x: bounds.minX + contentInsets.left,
+                                   y: bounds.minY + contentInsets.bottom,
+                                   width: max(0, bounds.width - contentInsets.left - contentInsets.right),
+                                   height: max(0, bounds.height - contentInsets.top - contentInsets.bottom))
+        }
     }
 }
 

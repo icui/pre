@@ -368,7 +368,8 @@ struct TerminalHostView: NSViewRepresentable {
     @Environment(\.isOccludedByPopup) private var isOccluded
 
     func makeNSView(context: Context) -> NSView {
-        let view = FillView(content: controller.view)
+        // A margin so text doesn't sit against the pane border.
+        let view = FillView(content: controller.view, insets: NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 8))
         view.isOccluded = isOccluded
         return view
     }
