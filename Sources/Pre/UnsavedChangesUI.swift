@@ -62,6 +62,23 @@ extension WorkspaceWindowModel {
     /// Closes a view, asking first when it is the only view of an unsaved file.
     func requestCloseView(_ view: MainAreaLayout.ViewID? = nil) {
         guard let view = view ?? area.layout.focusedView else { return }
+        // Closing a terminal or an active chat ends it, as a left swipe does (− minimizes instead):
+        // a terminal becomes a past terminal, a chat a past chat. Running work asks first.
+        if let id = area.layout.entry(in: view) {
+            if terminals.session(id) != nil {
+                confirmTerminate([id], scope: .view) { [weak self] in
+                    withAnimation(Motion.layout) { self?.closeTerminal(id) }
+                }
+                return
+            }
+            if let chat = chats.session(id), !chat.isFinished {
+                confirmStopChat(id) { [weak self] in
+                    self?.finishChat(id)
+                    withAnimation(Motion.layout) { self?.closeView(view) }
+                }
+                return
+            }
+        }
         guard let id = UnsavedChanges.needsDecision(closing: view, in: area.layout, unsaved: unsavedEntries),
               let buffer = unsavedBuffers.first(where: { SmartEntry.file($0.url, relativeTo: nil).id == id })
         else { return closeView(view) }

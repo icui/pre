@@ -2,6 +2,8 @@
 
 Press ⌘J to show or hide the terminal. Use **New Terminal** for another shell. With the terminal focused, ⌘K clears the screen.
 
+Closing a terminal's view with ⌘W or its × button ends the shell, and the terminal moves to past terminals. If a command is still running, Pre asks before terminating it. To put the view away and keep the shell, click − (Minimize to Sidebar) instead.
+
 ## Define a task
 
 Choose **Tasks → Configure Tasks** to create a task, or **Tasks → Edit Workspace Tasks** to edit `.pre/tasks.json`. For example, this file defines a task for a Swift package.

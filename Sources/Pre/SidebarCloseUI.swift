@@ -42,6 +42,10 @@ extension WorkspaceWindowModel {
             // Closing an active chat finishes it (it moves to past chats); closing a past chat removes it.
             if chat.isFinished {
                 if bySwipe { removeChat(entry.id) } else { withAnimation(Motion.layout) { removeChat(entry.id) } }
+            } else if !bySwipe, chat.isRunning {
+                // A swipe has already confirmed; the context menu asks.
+                confirmStopChat(entry.id) { [weak self] in self?.finishChat(entry.id) }
+                return false
             } else {
                 clearClosingRow(entry.id)
                 finishChat(entry.id)

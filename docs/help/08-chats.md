@@ -31,6 +31,6 @@ When you ask how Pre works (for example "How do I configure a build task?"), the
 
 While no chat is active, the sidebar shows a pinned **Chat** entry, just like **Terminal**. Click it to start a chat, which then takes its place. An active chat stays pinned near the top of the sidebar. Its badge shows a spinner while it runs, an eye when it reported edits you haven't reviewed, and a warning when it failed. Click **Mark as Reviewed** in the chat to clear the eye.
 
-Choose **Finish Chat** from the row's context menu, or swipe left on it, to move it to past chats below the separator. Its transcript stays readable. If a reply is still running, swiping shows **Stop** first; click it to stop the reply and finish the chat. Swiping left on a past chat removes it.
+Choose **Finish Chat** from the row's context menu, swipe left on it, or close its view with ⌘W or ×, to move it to past chats below the separator. Click − (Minimize to Sidebar) to put the view away and keep the chat active. Its transcript stays readable. If a reply is still running, swiping shows **Stop** and closing the view asks first; confirm to stop the reply and finish the chat. Swiping left on a past chat removes it.
 
 Swiping left on the **Chat** entry shows **Hide**. Choose **File → New Chat** to get a chat again.

@@ -149,6 +149,22 @@ extension WorkspaceWindowModel {
         withAnimation(Motion.layout) { chats.finish(id) }
     }
 
+    /// Runs `stop` now if the chat is idle; while a reply is running, asks first.
+    func confirmStopChat(_ id: SmartEntry.ID, stop: @escaping () -> Void) {
+        guard let session = chats.session(id), session.isRunning else { return stop() }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Stop the reply in “\(session.title)”?"
+        alert.informativeText = "Closing the chat stops the running reply. The chat moves to past chats."
+        alert.addButton(withTitle: "Stop").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        if let window {
+            alert.beginSheetModal(for: window) { if $0 == .alertFirstButtonReturn { stop() } }
+        } else if alert.runModal() == .alertFirstButtonReturn {
+            stop()
+        }
+    }
+
     /// Closing a past chat removes it and its views.
     func removeChat(_ id: SmartEntry.ID) {
         stopChat(id)
