@@ -40,7 +40,7 @@ struct ConfiguredTaskReadyView: View {
                         .popupSafeTextSelection()
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
-                        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .paneCardSurface(cornerRadius: 8)
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -61,7 +61,7 @@ struct ConfiguredTaskReadyView: View {
                             }
                             .padding(8)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .paneCardSurface(cornerRadius: 6)
                         }
                     }
                 }

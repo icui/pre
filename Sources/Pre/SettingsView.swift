@@ -299,7 +299,6 @@ private struct SettingsContent: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
         }
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
     }
 
     private func categoryRow(_ category: SettingsCategory) -> some View {
@@ -356,14 +355,20 @@ private struct SettingsContent: View {
         VStack(spacing: 8) {
             searchField
             if !isSearching {
-                Picker("Category", selection: $state.selectedCategory) {
-                    ForEach(SettingsCategory.allCases) { category in
-                        Text(category.title).tag(category)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    CardHeaderCapsule(accessibilityLabel: "Settings category") {
+                        ForEach(SettingsCategory.allCases) { category in
+                            ToolbarTextSegment(
+                                title: category.title,
+                                isSelected: state.selectedCategory == category,
+                                helpText: "Show \(category.title) settings"
+                            ) {
+                                state.selectedCategory = category
+                            }
+                            .accessibilityIdentifier("PreSettingsCategory_\(category.rawValue)")
+                        }
                     }
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .controlSize(.small)
             }
         }
         .padding(.horizontal, 12)
@@ -375,11 +380,7 @@ private struct SettingsContent: View {
                         accessibilityID: "PreSettingsSearchField")
         .padding(.horizontal, 8)
         .padding(.vertical, 2)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(.separator.opacity(0.7), lineWidth: 0.5)
-        }
+        .paneInputSurface(cornerRadius: 6)
     }
 
     // MARK: - Right Detail Form
@@ -395,6 +396,7 @@ private struct SettingsContent: View {
                         categorySections(for: state.selectedCategory)
                     }
                     .formStyle(.grouped)
+                    .scrollContentBackground(.hidden)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -431,6 +433,7 @@ private struct SettingsContent: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
         }
     }
 

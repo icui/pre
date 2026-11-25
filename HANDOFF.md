@@ -4,7 +4,7 @@
 
 About 3 KB: what the next agent needs today. Durable findings go in `.agents/skills`, decided design in DESIGN.md, history in the log and `docs/archive/HANDOFF.md`.
 
-- **Done** — Steps 1–15 (core editor complete through Tasks, Problems, and Worktrees). Next phase: AFM3 (step 16), then agents (17–20). Private repo `icui/pre` (`origin`, SSH).
+- **Done** — Steps 1–15 (core editor complete through Tasks, Problems, and Worktrees; Step 15 committed at `0e032a9`, plus uncommitted unified 3-level pane surface styling across `Worktrees`, `Configure Task`, `Build Pre`, and `Settings`). Next phase: AFM3 (step 16), then agents (17–20). Private repo `icui/pre` (`origin`, SSH).
 - **Terminal, Tasks & Sidebar** — Vendored SwiftTerm 1.18.0 (`Vendor/SwiftTerm`). `⌘J`/`⌃\`` toggles terminal; `⌃⇧\`` opens new; `$ <cmd>` runs command terminals; archives in `.pre/terminal-history.json`. Dynamic sidebar supports groups by activity (default), individual activity, and custom order (default limits: 8 recent files, 1 past terminal newest-closed-first). Tasks live in `.pre/tasks.json` and global `tasks.json` (`TasksEditorView` + persistent `task:<label>` / `Configure Task` entries); Problems (`⇧⌘M`) feeds `BuildErrorSignal`.
 - **Worktrees (Step 15)** — Persistent `Worktrees` entry (`persistent.worktrees`) for Git repos only, backed by `git worktree list --porcelain -z` (`GitWorktree.swift`). Creates linked worktrees at `<parent>/<repo>-<branch>`, optionally copying `.pre/settings.json` and `.pre/tasks.json` (never window state). Opens one window per main folder (symlink-resolved `WorkspaceRegistry`) with `Open Main Checkout` back-link; work returns via `Changes` Merge/Cherry-Pick (`CHERRY_PICK_HEAD` supported). Dirty removal prompts with Cancel default. Step 20 hook: `IsolatedWorktreeRequest` + `WorktreeProvisioning`.
 - **Next** — Begin PLAN step 16 (Interface intelligence / AFM3) with `interface-intelligence` and `native-editor` skills: add the interface-intelligence protocol, deterministic curated ranking, AFM3 (`FoundationModels`) implementation, and fixture model in `EditorCore`; wire sidebar smart boost, unified input intent preview (mandatory confirmation), and Find in Files natural-language search proposals & result reordering, omitted cleanly when unavailable/off.
@@ -12,10 +12,31 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - **Decisions & Toolchain** — Sidebar icons gray; color means state only; springs bounce 0; left swipe latches Hide/Remove/Terminate/Stop. Input box in title bar (Just type, ⌘L fallback; ⌘K terminal Clear Screen only; Esc via `WorkspaceWindowModel.escape()`). One window per main folder; TextKit 1 + `LineNumberGutter`; bundle ID `dev.ccui.pre`, identity "Pre Local Signing", target macOS 26. macOS 27.2.1, CLT, Swift 6.4.2, SDK 27.2 — no `@State`, `@Entry`, `#Preview`, SwiftPM plugins, or Metal. Open questions in `DESIGN.md`.
 
 **Needs human check (carried forward; details in log)**
-- Worktrees (15): `WorktreesView`, `CreateWorktreeForm`, `Changes` back-link & Merge/Cherry-Pick in light/dark mode and narrow splits; keyboard/VoiceOver flow.
+- Worktrees & Pane Surfaces (15): unified 3-level surfaces across `Worktrees`, `Configure Task`, `Build Pre`, and `Settings` in light & dark mode and wide/compact splits; `Changes` back-link & Merge/Cherry-Pick; keyboard/VoiceOver flow.
 - Tasks (14), Terminal (13), Find (12), Editing (10–11b): light/dark polish, trackpad swipe/hover feel, slim terminal scroller width/hover, IME/dead keys, Settings search box style, real remotes, Finder launch prompts, disk sync with real agents/Git.
 
 ## Log
+
+## Step 15 commit & unified pane surface design · 2026-11-25
+
+- **Request** — Commit Step 15 first, then create a consistent, intuitive, readable visual design across `Configure Task`, `Build Pre`, `Worktrees` (preferring card-style form over full-width band), and `Settings`, including adding a hairline border to `Build Pre`'s command well.
+- **Commit** — Committed Step 15 (Worktrees + focus/non-blocking deletion fixes) at `0e032a9` (`Step 15: Add Git worktrees entry, creation, window isolation, and removal`).
+- **Design Pattern** (`Sources/Pre/PaneSurfaces.swift`) — Unified all four utility/form panes around three clear depth levels on `NSColor.entryCardBackground`:
+  1. **Pane canvas**: `entryCardBackground` directly for scroll areas, toolbars, and footers, separated by hairline `Divider()`s (eliminating `.bar` strips in `TasksEditorView` and opaque dark `Form` / sidebar backdrops in `SettingsView`).
+  2. **Contained card / read-only well** (`.paneCardSurface`): `.fill.quaternary` lift + `0.5 pt` `.separator.opacity(0.7)` hairline border — used for `Build Pre`'s `COMMAND` and `Environment` wells, `Worktrees`'s `CreateWorktreeForm` card and `linkedWorktreeBanner`, `TasksEditorView` variable chips, and matching `SettingsView`'s grouped `Form` section cards once `.scrollContentBackground(.hidden)` reveals `entryCardBackground`.
+  3. **Editable text input** (`.paneInputSurface`): recessed `NSColor.textBackgroundColor` + `0.5 pt` `.separator.opacity(0.8)` hairline border (`1.5 pt` `.tint` when focused) — matching macOS `.textFieldStyle(.roundedBorder)` across `Configure Task`, `Worktrees`, and `Settings`.
+- **Changes**
+  - `Sources/Pre/PaneSurfaces.swift` (new): shared `paneCardSurface(cornerRadius:)` and `paneInputSurface(isFocused:cornerRadius:)` view modifiers.
+  - `Sources/Pre/TaskViews.swift`: applied `.paneCardSurface` to `ConfiguredTaskReadyView`'s command (`8 pt`) and environment (`6 pt`) wells so they keep their calm contrast with crisp hairline borders.
+  - `Sources/Pre/WorktreesView.swift`: restored card-style `CreateWorktreeForm` (`10 pt`) and `linkedWorktreeBanner` (`8 pt`) via `.paneCardSurface`, switched `WorktreeInputField` to `.paneInputSurface(isFocused:)` for high-contrast recessed editing, and unified `WorktreeRow` hover/pill fills to `.fill.quaternary`.
+  - `Sources/Pre/TasksEditorView.swift`: removed mismatched `.background(.bar)` from top/bottom bars, aligned wide-mode selected task rows with `SettingsView`/`FindMatchRow` (`Color.accentColor.opacity(0.14)` + accent icon), and styled variable chips with `.paneCardSurface(cornerRadius: 5)`.
+  - `Sources/Pre/SettingsView.swift`: added `.scrollContentBackground(.hidden)` to both grouped `Form` views, removed the darker sidebar column tint so wide and compact layouts share `entryCardBackground`, used `.paneInputSurface` on `searchField`, and replaced the blue compact `.pickerStyle(.segmented)` category bar with `CardHeaderCapsule` + `ToolbarTextSegment`.
+- **Verified**
+  - `scripts/build-app.sh`: built and signed `build/Pre.app` with zero new warnings.
+  - Live in `build/Pre.app` on `/Users/ccui/Documents/pre`: opened all four views (`Configure Task`, `Build Pre`, `Worktrees` with `New Worktree` open, `Settings`) in a 2×2 grid, captured `build/screenshots/four-views-unified.png`, and confirmed all four panes now share the same canvas, elevated card/well border grammar, recessed editable inputs, and neutral capsule switchers; verified typing `demo` stayed focused in `PreWorktreeBranchField` (`focused=1`, `PreWorktreePathField=/Users/ccui/Documents/pre-demo`). Quit Pre and verified `pgrep -x Pre` empty.
+- **Needs human check** — Visual check of all four views in **light mode**, wide-mode `Settings`/`Configure Task` splits, and dark-mode contrast/feel.
+- **Note** — The unified surface changes (`PaneSurfaces.swift`, `TaskViews.swift`, `WorktreesView.swift`, `TasksEditorView.swift`, `SettingsView.swift`, `HANDOFF.md`) are uncommitted per standing rule.
+- **Next** — Begin PLAN step 16 (Interface intelligence / AFM3) from Current state.
 
 ## Step 15 follow-up · Worktree form focus/styling & non-blocking deletion · 2026-11-24
 
@@ -249,4 +270,3 @@ The user reported seeing the older view. Updated the toolbar in TaskViews.swift 
 **Note** — `SwiftTerm.TerminalView.mouseMoved(with:)` is `public` (not `open`), so hover link detection uses a local `.mouseMoved` monitor installed in `PreTerminalView.viewDidMoveToWindow()` and removed in `deinit`. Streaming task logs (`taskOutputLogs`) are stored off `@Published` so high-volume output does not rebuild SwiftUI per chunk. Changes are uncommitted per standing rule.
 
 **Next** — Begin PLAN step 15 (Worktrees) using the `source-control` and `native-editor` skills: add a persistent `Worktrees` smart entry for Git repositories listing `git worktree list --porcelain`, support creating (existing or new branch, optional copy of personal `.pre/` files), opening (one window per main folder with a link back to the main checkout), and removing worktrees (confirming on uncommitted changes), plus an isolated-worktree hook for step 20 agents. Verify in a scratch repo (create on new branch, commit in new window, merge from main window, remove clean and dirty worktrees, and confirm non-repo folders show no Worktrees entry).
-

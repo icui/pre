@@ -479,7 +479,6 @@ struct TasksEditorView: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
-            .background(.bar)
         }
     }
 
@@ -493,17 +492,17 @@ struct TasksEditorView: View {
             HStack(spacing: 8) {
                 Image(systemName: "hammer")
                     .font(.system(size: 13))
-                    .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title.isEmpty ? "Untitled Task" : title)
                         .font(.callout.weight(.medium))
-                        .foregroundStyle(isSelected ? Color.white : Color.primary)
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                     if !cmd.isEmpty {
                         Text(cmd)
                             .font(.system(.caption2, design: .monospaced))
-                            .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondary)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -514,8 +513,8 @@ struct TasksEditorView: View {
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(isSelected ? Color.accentColor : Color.clear)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
             )
             .contentShape(Rectangle())
         }
@@ -558,7 +557,6 @@ struct TasksEditorView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.bar)
     }
 
     // MARK: - Right Inspector Column
@@ -782,7 +780,7 @@ struct TasksEditorView: View {
                             .font(.system(.caption2, design: .monospaced))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
-                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+                            .paneCardSurface(cornerRadius: 5)
                     }
                     .buttonStyle(.plain)
                     .help(variableDescription(name))
@@ -852,7 +850,6 @@ struct TasksEditorView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(.bar)
     }
 
     // MARK: - Helpers

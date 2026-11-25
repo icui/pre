@@ -475,7 +475,7 @@ struct WorktreesView: View {
     }
 
     private func linkedWorktreeBanner(mainCheckout: GitWorktree) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Image(systemName: "arrow.turn.up.left")
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 1) {
@@ -496,31 +496,38 @@ struct WorktreesView: View {
             .accessibilityIdentifier("PreWorktreesOpenMainButton")
         }
         .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.04))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-        )
+        .paneCardSurface(cornerRadius: 8)
     }
 
     private func errorBanner(_ error: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Label(error, systemImage: "exclamationmark.triangle")
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.caption)
                 .foregroundStyle(.red)
+            Text(error)
                 .font(.callout)
+                .foregroundStyle(.primary)
                 .popupSafeTextSelection()
             Spacer()
-            Button("Dismiss") { model.gitActionError = nil }
-                .buttonStyle(.borderless)
-                .font(.caption)
+            Button {
+                model.gitActionError = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Dismiss")
+            .accessibilityLabel("Dismiss Error")
         }
         .padding(10)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.red.opacity(0.08))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.red.opacity(0.28), lineWidth: 0.5)
         )
     }
 }
@@ -711,14 +718,7 @@ private struct CreateWorktreeForm: View {
             }
         }
         .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(.fill.quaternary.opacity(0.5))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(.separator.opacity(0.7), lineWidth: 0.5)
-        )
+        .paneCardSurface(cornerRadius: 10)
     }
 
     private var canSubmit: Bool {
@@ -876,7 +876,7 @@ private struct WorktreeRow: View {
         .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(hover.isHovered && !isRemoving ? Color.primary.opacity(0.05) : Color.clear)
+                .fill(hover.isHovered && !isRemoving ? AnyShapeStyle(.fill.quaternary) : AnyShapeStyle(.clear))
         )
         .contentShape(Rectangle())
         .onHover { hover.isHovered = $0 }
@@ -931,7 +931,7 @@ private struct WorktreeRow: View {
             .padding(.vertical, 1)
             .background(
                 Capsule(style: .continuous)
-                    .fill(Color.primary.opacity(0.08))
+                    .fill(.fill.quaternary)
             )
     }
 }
@@ -959,8 +959,8 @@ private final class WorktreeInputFocusState: ObservableObject {
     }
 }
 
-/// Text input styled consistently with `UnifiedInputBox` and `FindInFilesView` filter fields
-/// (`.fill.quaternary` fill with `.separator` / `.tint` border), backed by `OccludableTextField`
+/// Text input using Pre's recessed `paneInputSurface` (`textBackgroundColor` + hairline border,
+/// `.tint` focus ring) to match `TasksEditorView` and `SettingsView`, backed by `OccludableTextField`
 /// so focus, IME, PopupCursorShield, Return/Esc, and Just-Type exclusion work reliably.
 private struct WorktreeInputField: View {
     @Binding var text: String
@@ -991,17 +991,7 @@ private struct WorktreeInputField: View {
         .frame(maxWidth: .infinity, minHeight: 20, maxHeight: 20)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(.fill.quaternary)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(
-                    focus.isFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator),
-                    lineWidth: focus.isFocused ? 2 : 0.5
-                )
-        )
+        .paneInputSurface(isFocused: focus.isFocused, cornerRadius: 6)
         .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .onTapGesture { focus.focus() }
     }
