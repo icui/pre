@@ -52,6 +52,8 @@ final class SettingsViewState: ObservableObject {
     @Published var searchQuery: String = ""
     /// Optional setting key to scroll to and highlight in the form (hook for Step 16 AFM3).
     @Published var highlightedKey: String?
+    /// Optional model-proposed setting edit waiting for explicit user confirmation inside Settings.
+    @Published var pendingProposal: ProposedSettingChange?
     /// Write error for this window's `.pre/settings.json` (e.g. refusing to overwrite malformed JSON).
     @Published var workspaceWriteError: String?
 
@@ -71,6 +73,16 @@ final class SettingsViewState: ObservableObject {
                 self?.highlightedKey = nil
             }
         }
+    }
+
+    func presentProposal(_ proposal: ProposedSettingChange, in registry: SettingsRegistry) {
+        scope = proposal.scope
+        pendingProposal = proposal
+        focus(key: proposal.key, in: registry)
+    }
+
+    func dismissProposal() {
+        pendingProposal = nil
     }
 }
 
@@ -263,6 +275,54 @@ private struct SettingsContent: View {
         .accessibilityIdentifier("PreSettingsView")
     }
 
+    private func settingProposalBanner(_ proposal: ProposedSettingChange) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Proposed Change · \(proposal.scope == .workspace ? "Workspace" : "Global")")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text("\(proposal.title): \(proposal.currentDisplayValue) → \(proposal.proposedDisplayValue)")
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                if !proposal.reason.isEmpty {
+                    Text(proposal.reason)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: 8)
+            Button("Cancel") {
+                state.dismissProposal()
+            }
+            .controlSize(.small)
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("PreSettingProposalCancelButton")
+
+            Button("Apply") {
+                switch proposal.scope {
+                case .global:
+                    settings.setGlobal(proposal.proposedValue, forKey: proposal.key)
+                case .workspace:
+                    settings.setWorkspace(proposal.proposedValue, forKey: proposal.key, in: window)
+                }
+                state.dismissProposal()
+                state.focus(key: proposal.key, in: settings.registry)
+            }
+            .controlSize(.small)
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("PreSettingProposalApplyButton")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .paneCardSurface(cornerRadius: 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("PreSettingProposalBanner")
+    }
+
     // MARK: - Left Category Column (Wide)
 
     private var sidebarColumn: some View {
@@ -387,16 +447,24 @@ private struct SettingsContent: View {
 
     private var detailPane: some View {
         ScrollViewReader { scrollProxy in
-            Group {
-                if isSearching {
-                    searchResultsContent
-                } else {
-                    Form {
-                        malformedBannerIfNeeded
-                        categorySections(for: state.selectedCategory)
+            VStack(spacing: 0) {
+                if let proposal = state.pendingProposal {
+                    settingProposalBanner(proposal)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+                        .padding(.bottom, 4)
+                }
+                Group {
+                    if isSearching {
+                        searchResultsContent
+                    } else {
+                        Form {
+                            malformedBannerIfNeeded
+                            categorySections(for: state.selectedCategory)
+                        }
+                        .formStyle(.grouped)
+                        .scrollContentBackground(.hidden)
                     }
-                    .formStyle(.grouped)
-                    .scrollContentBackground(.hidden)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -552,6 +620,13 @@ private struct SettingsContent: View {
                     key: .intelligenceEnabled,
                     context: editContext
                 )
+                let availability = window.intelligenceAvailability
+                LabeledContent("Model Status") {
+                    Text(availability.statusSummary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("PreIntelligenceStatusLabel")
+                }
             }
         }
 

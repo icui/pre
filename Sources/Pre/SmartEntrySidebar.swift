@@ -1260,9 +1260,22 @@ struct SmartEntryRow: View {
         }
     }
 
+    private var rankingReason: String? {
+        guard !entry.isPersistent else { return nil }
+        guard let reason = window.sidebarRankingReason(for: entry.id), !reason.isEmpty else { return nil }
+        if let detail = entry.detail, detail.caseInsensitiveCompare(reason) == .orderedSame { return nil }
+        return reason
+    }
+
     private var helpText: String {
-        let base = entry.detail.map { "\(entry.title) — \($0)" } ?? entry.title
-        return nonDefaultFileMode?.sidebarLabel.map { "\(base) (\($0))" } ?? base
+        var base = entry.detail.map { "\(entry.title) — \($0)" } ?? entry.title
+        if let modeLabel = nonDefaultFileMode?.sidebarLabel {
+            base += " (\(modeLabel))"
+        }
+        if let reason = rankingReason {
+            base += " · \(reason)"
+        }
+        return base
     }
 
     private var accessibilityLabel: String {
@@ -1270,6 +1283,7 @@ struct SmartEntryRow: View {
         if let mode = nonDefaultFileMode?.sidebarLabel { parts.append(mode) }
         if let detail = entry.detail { parts.append(detail) }
         if let badge = entry.badge { parts.append(badge.accessibilityText(for: entry.kind)) }
+        if let reason = rankingReason { parts.append(reason) }
         return parts.joined(separator: ", ")
     }
 }

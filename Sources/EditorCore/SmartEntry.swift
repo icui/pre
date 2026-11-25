@@ -2,7 +2,7 @@ import Foundation
 
 /// Anything that can open in the main area. The sidebar lists only smart entries.
 public struct SmartEntry: Identifiable, Hashable, Sendable {
-    public enum Kind: String, Sendable, CaseIterable {
+    public enum Kind: String, Codable, Sendable, CaseIterable {
         case home, mainFolder, referenceFolder, changes, worktrees
         case chat, terminal, build, tasksEditor, problems, settings, find
         case file, folder, diff, commit, recentlyClosed

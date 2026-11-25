@@ -13,6 +13,7 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var git: GitWorkspace? {
         didSet {
             gitRevision += 1
+            intelligence.scheduleSmartBoostIfNeeded(in: self)
             guard oldValue?.root != git?.root else { return }
             fileModes.removeAll()
             repositoryWatcher?.stop()
@@ -65,7 +66,9 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Running and exited tasks, listed as persistent running-build smart entries.
     @Published var taskRuns = TaskRuns()
     /// Detected `path:line[:column]` problems collected from task runs.
-    @Published var problems = WindowProblems()
+    @Published var problems = WindowProblems() {
+        didSet { intelligence.scheduleSmartBoostIfNeeded(in: self) }
+    }
     /// Each task run's SwiftTerm view and PTY, kept while the build entry stays open.
     var taskControllers: [SmartEntry.ID: TerminalController] = [:]
     /// Last resolved launch for each task run, used as fallback on Rerun.
@@ -150,6 +153,8 @@ final class WorkspaceWindowModel: ObservableObject {
     let findViewState = WorkspaceFindState()
     /// Per-window UI state for the GUI `tasks.json` editor (`Configure Build`).
     let tasksEditorState = TasksEditorState()
+    /// Per-window interface intelligence state (PLAN step 16: curated reasons & deferred AFM3 boost).
+    let intelligence = WorkspaceIntelligenceState()
     private var subscriptions = Set<AnyCancellable>()
     private var workspaceLanguages: URL? { mainFolder?.appending(path: ".pre/languages") }
     private var workspaceSettingsURL: URL? { mainFolder.map { SettingsFile.workspaceURL(mainFolder: $0) } }
@@ -169,6 +174,9 @@ final class WorkspaceWindowModel: ObservableObject {
         }.store(in: &subscriptions)
         TasksManager.shared.globalChanged.sink { [weak self] in
             self?.reloadTasks()
+        }.store(in: &subscriptions)
+        intelligence.$boostRevision.dropFirst().sink { [weak self] _ in
+            self?.objectWillChange.send()
         }.store(in: &subscriptions)
         reloadLanguages()
         reloadSettings()
@@ -208,6 +216,12 @@ final class WorkspaceWindowModel: ObservableObject {
         for controller in terminalControllers.values { controller.view.optionAsMetaKey = optionAsMeta }
         for controller in taskControllers.values { controller.view.optionAsMetaKey = optionAsMeta }
         applyThemeAndEditorSettingsToBuffers()
+        if resolved.bool(for: .intelligenceEnabled) {
+            intelligence.scheduleSmartBoostIfNeeded(in: self)
+        } else {
+            intelligence.clearSmartBoost()
+            findViewState.clearModelState()
+        }
 
         let nextKeepOut = resolved.bool(for: .workspaceKeepPreOutOfGit)
         if let main = folders.main {
@@ -535,8 +549,14 @@ final class WorkspaceWindowModel: ObservableObject {
 
     private func bufferDirtyChanged(_ buffer: FileBuffer) {
         let id = SmartEntry.file(buffer.url, relativeTo: nil).id
-        if buffer.isDirty { unsavedEntries.insert(id) } else { unsavedEntries.remove(id) }
+        if buffer.isDirty {
+            unsavedEntries.insert(id)
+            intelligence.recordFileEdited(id)
+        } else {
+            unsavedEntries.remove(id)
+        }
         window?.isDocumentEdited = !unsavedEntries.isEmpty
+        intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
     /// Opens a file from an explorer: lists it in the sidebar and selects it. The window's
@@ -545,9 +565,11 @@ final class WorkspaceWindowModel: ObservableObject {
         let entry = SmartEntry.file(url, relativeTo: folder)
         sidebarClose.unhide(entry.id)
         sidebarActivity.record(entry.id)
+        intelligence.recordEntryOpened(entry.id)
         recentFiles.record(entry)
         selection = entry.id
         saveArea()
+        intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
     private func rawEntry(id: SmartEntry.ID) -> SmartEntry? {
@@ -616,6 +638,7 @@ final class WorkspaceWindowModel: ObservableObject {
             }
         } else if heldSidebarOrder != nil {
             heldSidebarOrder = nil
+            intelligence.flushPendingBoostIfReady(held: false)
         }
     }
 
@@ -627,8 +650,10 @@ final class WorkspaceWindowModel: ObservableObject {
         if entry.id == SmartEntry.terminalLauncherID { return newTerminal() }
         guard entry.id != area.focusedEntry else { return }
         sidebarActivity.record(entry.id)
+        intelligence.recordEntryOpened(entry.id)
         area.open(entry)
         syncSelection()
+        intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
     /// Clicking in a view focuses it; the sidebar selection follows.
@@ -649,6 +674,7 @@ final class WorkspaceWindowModel: ObservableObject {
         }
         if entry.id == SmartEntry.terminalLauncherID { return newTerminal(splitting: edge) }
         sidebarActivity.record(entry.id)
+        intelligence.recordEntryOpened(entry.id)
         if let popup = area.popup, popup.entry != entry.id { area.closePopup() }
         if let edge, let focused = area.layout.focusedView {
             area.open(entry, at: .split(focused, edge))
@@ -700,9 +726,13 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func closeView(_ view: MainAreaLayout.ViewID? = nil) {
         guard let view = view ?? area.layout.focusedView else { return }
-        if let id = area.layout.entry(in: view) { fileModes.removeValue(forKey: id) }
+        if let id = area.layout.entry(in: view) {
+            fileModes.removeValue(forKey: id)
+            intelligence.recordViewClosed(id)
+        }
         area.close(view)
         syncSelection()
+        intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
     func destinations(in view: Int, forward: Bool) -> [(offset: Int, title: String)] {
@@ -1600,6 +1630,7 @@ struct WorkspaceWindow: View {
             model.stopWatcher()
             model.gitRefresh?.cancel()
             model.findViewState.cancelSearch()
+            model.intelligence.resetForWorkspaceChange()
             model.closeAllTerminals()
             model.closeAllTaskRuns()
             WorkspaceRegistry.shared.windowClosed(model)

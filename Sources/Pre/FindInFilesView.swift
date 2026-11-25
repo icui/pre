@@ -42,10 +42,18 @@ final class WorkspaceFindState: ObservableObject {
     @Published var modelProposal: SearchQueryProposal?
     /// Optional one-line relevance reasons attached to result files by Step 16's on-device model.
     @Published private(set) var modelReasons: [String: String] = [:]
+    @Published private(set) var isProposingSearch: Bool = false
+    @Published private(set) var isReorderingResults: Bool = false
+    @Published private(set) var isModelReordered: Bool = false
 
     private var searchTask: Task<Void, Never>?
+    private var proposalTask: Task<Void, Never>?
+    private var reorderTask: Task<Void, Never>?
     private var searchGeneration: Int = 0
     private var lastExecutedQuery: SearchQuery?
+    private var originalPathOrderResults: [SearchFileResult] = []
+    private var activeNaturalQuestion: String?
+    private var hasActedOnCurrentResults: Bool = false
 
     var totalMatches: Int {
         results.reduce(0) { $0 + $1.matches.count }
@@ -139,10 +147,12 @@ final class WorkspaceFindState: ObservableObject {
         modelProposal = proposal
     }
 
-    /// Applies the model's proposed structured search into the editable controls and runs it.
-    func applyModelProposal(in window: WorkspaceWindowModel) {
+    /// Copies the model's proposed structured search into the editable controls without running it yet,
+    /// so the user can tweak pattern, flags, or globs first.
+    func editModelProposal() {
         guard let proposal = modelProposal else { return }
         let q = proposal.proposedQuery
+        activeNaturalQuestion = proposal.question
         queryText = q.pattern
         isRegex = q.isRegex
         isCaseSensitive = q.isCaseSensitive
@@ -154,11 +164,149 @@ final class WorkspaceFindState: ObservableObject {
             showFilters = true
         }
         modelProposal = nil
-        scheduleSearch(in: window, immediate: true)
+        focusRequest += 1
+    }
+
+    /// Applies the model's proposed structured search into the editable controls and runs it.
+    func applyModelProposal(in window: WorkspaceWindowModel) {
+        guard let proposal = modelProposal else { return }
+        let q = proposal.proposedQuery
+        activeNaturalQuestion = proposal.question
+        queryText = q.pattern
+        isRegex = q.isRegex
+        isCaseSensitive = q.isCaseSensitive
+        isWholeWord = q.isWholeWord
+        includeGlobsText = q.includeGlobs.joined(separator: ", ")
+        excludeGlobsText = q.excludeGlobs.joined(separator: ", ")
+        respectGitignore = q.respectGitignore
+        if !q.includeGlobs.isEmpty || !q.excludeGlobs.isEmpty || !q.respectGitignore {
+            showFilters = true
+        }
+        modelProposal = nil
+        scheduleSearch(in: window, immediate: true, preserveNaturalQuestion: true)
     }
 
     func dismissModelProposal() {
+        proposalTask?.cancel()
+        proposalTask = nil
+        isProposingSearch = false
         modelProposal = nil
+    }
+
+    func noteUserActedOnResults() {
+        hasActedOnCurrentResults = true
+        reorderTask?.cancel()
+        reorderTask = nil
+        isReorderingResults = false
+    }
+
+    func restorePathOrder() {
+        reorderTask?.cancel()
+        reorderTask = nil
+        isReorderingResults = false
+        if !originalPathOrderResults.isEmpty {
+            results = originalPathOrderResults
+        }
+        modelReasons = [:]
+        isModelReordered = false
+    }
+
+    func clearModelState() {
+        proposalTask?.cancel()
+        proposalTask = nil
+        reorderTask?.cancel()
+        reorderTask = nil
+        isProposingSearch = false
+        isReorderingResults = false
+        modelProposal = nil
+        if isModelReordered && !originalPathOrderResults.isEmpty {
+            results = originalPathOrderResults
+        }
+        modelReasons = [:]
+        isModelReordered = false
+    }
+
+    func requestSearchProposal(in window: WorkspaceWindowModel, immediate: Bool = false) {
+        let question = queryText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty, window.mainFolder != nil, window.intelligenceAvailability.isAvailable else {
+            proposalTask?.cancel()
+            proposalTask = nil
+            isProposingSearch = false
+            return
+        }
+        let generation = searchGeneration
+        let provider = window.intelligenceProvider
+        let proposalRequest = window.makeSearchProposalRequest(question: question, respectGitignore: respectGitignore)
+
+        proposalTask?.cancel()
+        isProposingSearch = true
+        proposalTask = Task { @MainActor [weak self, weak window] in
+            if !immediate {
+                try? await Task.sleep(for: .milliseconds(220))
+            }
+            guard !Task.isCancelled, let self, let window,
+                  self.searchGeneration == generation,
+                  self.queryText.trimmingCharacters(in: .whitespacesAndNewlines) == question,
+                  window.intelligenceAvailability.isAvailable else {
+                self?.isProposingSearch = false
+                return
+            }
+
+            let proposal = await Task.detached(priority: .userInitiated) {
+                await provider.proposeSearch(proposalRequest)
+            }.value
+
+            guard !Task.isCancelled,
+                  self.searchGeneration == generation,
+                  self.queryText.trimmingCharacters(in: .whitespacesAndNewlines) == question,
+                  window.intelligenceAvailability.isAvailable else {
+                self.isProposingSearch = false
+                return
+            }
+            self.isProposingSearch = false
+            self.proposalTask = nil
+            if let proposal {
+                self.presentModelProposal(proposal)
+            }
+        }
+    }
+
+    private func scheduleResultReordering(in window: WorkspaceWindowModel, generation: Int, query: SearchQuery) {
+        guard results.count >= 2, !hasActedOnCurrentResults, window.intelligenceAvailability.isAvailable else {
+            return
+        }
+        let provider = window.intelligenceProvider
+        let boundedContext = SearchModelContext.build(
+            query: query,
+            results: results,
+            maxFiles: 16,
+            maxSamplesPerFile: 3,
+            maxLineLength: 100
+        )
+        let reorderRequest = SearchReorderRequest(originalQuestion: activeNaturalQuestion, context: boundedContext)
+
+        reorderTask?.cancel()
+        isReorderingResults = true
+        reorderTask = Task { @MainActor [weak self, weak window] in
+            guard let self, let window else { return }
+            let reordering = await Task.detached(priority: .utility) {
+                await provider.reorderSearchResults(reorderRequest)
+            }.value
+
+            guard !Task.isCancelled,
+                  self.searchGeneration == generation,
+                  !self.hasActedOnCurrentResults,
+                  window.intelligenceAvailability.isAvailable else {
+                self.isReorderingResults = false
+                return
+            }
+            self.isReorderingResults = false
+            self.reorderTask = nil
+            if let reordering {
+                self.applyModelReordering(reordering)
+                self.isModelReordered = true
+            }
+        }
     }
 
     /// Hook for Step 16 (AFM3): reorders existing result files with one-line reasons without inventing files.
@@ -178,14 +326,31 @@ final class WorkspaceFindState: ObservableObject {
         searchGeneration += 1
         searchTask?.cancel()
         searchTask = nil
+        proposalTask?.cancel()
+        proposalTask = nil
+        reorderTask?.cancel()
+        reorderTask = nil
         isSearching = false
+        isProposingSearch = false
+        isReorderingResults = false
     }
 
-    func scheduleSearch(in window: WorkspaceWindowModel, immediate: Bool = false) {
+    func scheduleSearch(in window: WorkspaceWindowModel, immediate: Bool = false, preserveNaturalQuestion: Bool = false) {
         searchGeneration += 1
         let generation = searchGeneration
         searchTask?.cancel()
         searchTask = nil
+        proposalTask?.cancel()
+        proposalTask = nil
+        reorderTask?.cancel()
+        reorderTask = nil
+        isProposingSearch = false
+        isReorderingResults = false
+        isModelReordered = false
+        hasActedOnCurrentResults = false
+        originalPathOrderResults = []
+        if !preserveNaturalQuestion { activeNaturalQuestion = nil }
+        modelProposal = nil
         errorMessage = nil
         modelReasons = [:]
 
@@ -212,6 +377,11 @@ final class WorkspaceFindState: ObservableObject {
 
         let openOverrides = window.dirtyBufferTexts
         lastExecutedQuery = query
+
+        if window.intelligenceAvailability.isAvailable,
+           WorkspaceSearchEngine.looksLikeNaturalLanguageQuery(query.pattern, isRegex: query.isRegex) {
+            requestSearchProposal(in: window, immediate: false)
+        }
 
         searchTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -274,6 +444,10 @@ final class WorkspaceFindState: ObservableObject {
                     self.isSearching = false
                     self.filesScanned = summary.filesScanned
                     self.summary = summary
+                    self.originalPathOrderResults = self.results
+                    if self.results.count >= 2 && !self.hasActedOnCurrentResults {
+                        self.scheduleResultReordering(in: window, generation: generation, query: query)
+                    }
                     if UserDefaults.standard.bool(forKey: "PreFindDebug") {
                         let firstMs = summary.timeToFirstResultMilliseconds.map { String(format: "%.1f", $0) } ?? "none"
                         NSLog("PreFind: query=%@ files=%d matches=%d scanned=%d binSkip=%d largeSkip=%d firstMs=%@ totalMs=%.1f truncated=%@",
@@ -334,6 +508,32 @@ struct FindHeaderControls: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                     .accessibilityIdentifier("PreFindStatusLabel")
+            }
+
+            if state.isReorderingResults {
+                ProgressView()
+                    .controlSize(.small)
+                    .scaleEffect(0.65)
+                    .help("Ranking matched files by relevance")
+            } else if state.isModelReordered {
+                Button {
+                    state.restorePathOrder()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 10))
+                        Text("Relevance")
+                            .font(.caption)
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(.fill.quaternary))
+                }
+                .buttonStyle(.plain)
+                .help("Sorted by on-device relevance · Click to restore path order")
+                .accessibilityLabel("Sorted by relevance. Activate to restore path order.")
+                .accessibilityIdentifier("PreFindOrderToggle")
             }
 
             Button {
@@ -431,6 +631,31 @@ struct FindInFilesView: View {
                 .buttonStyle(.plain)
                 .help("Clear Search")
                 .accessibilityLabel("Clear Search")
+            }
+
+            if window.intelligenceAvailability.isAvailable && !state.queryText.isEmpty {
+                Button {
+                    state.requestSearchProposal(in: window, immediate: true)
+                } label: {
+                    Group {
+                        if state.isProposingSearch {
+                            ProgressView()
+                                .controlSize(.small)
+                                .scaleEffect(0.65)
+                        } else {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(state.modelProposal != nil ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                        }
+                    }
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(state.isProposingSearch || window.mainFolder == nil)
+                .help("Propose Structured Search from Question (On-Device Model)")
+                .accessibilityLabel("Propose Structured Search")
+                .accessibilityIdentifier("PreFindProposeButton")
             }
 
             HStack(spacing: 2) {
@@ -539,23 +764,52 @@ struct FindInFilesView: View {
     }
 
     private func proposalBanner(_ proposal: SearchQueryProposal) -> some View {
-        HStack(spacing: 10) {
+        let q = proposal.proposedQuery
+        return HStack(spacing: 10) {
             Image(systemName: "sparkles")
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(proposal.explanation)
                     .font(.caption)
                     .foregroundStyle(.primary)
-                Text(proposal.proposedQuery.pattern)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                HStack(spacing: 6) {
+                    Text(q.pattern)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if q.isRegex {
+                        proposalChip("Regex")
+                    }
+                    if q.isCaseSensitive {
+                        proposalChip("Case")
+                    }
+                    if q.isWholeWord {
+                        proposalChip("Word")
+                    }
+                    if !q.includeGlobs.isEmpty {
+                        proposalChip("in: \(q.includeGlobs.joined(separator: ", "))")
+                    }
+                    if !q.excludeGlobs.isEmpty {
+                        proposalChip("not: \(q.excludeGlobs.joined(separator: ", "))")
+                    }
+                }
             }
-            Spacer()
+            Spacer(minLength: 8)
+            Button("Edit") {
+                state.editModelProposal()
+            }
+            .controlSize(.small)
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("PreFindEditProposalButton")
             Button("Use Search") {
                 state.applyModelProposal(in: window)
             }
             .controlSize(.small)
             .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("PreFindApplyProposalButton")
             Button {
                 state.dismissModelProposal()
             } label: {
@@ -565,10 +819,22 @@ struct FindInFilesView: View {
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .accessibilityLabel("Dismiss Proposed Search")
+            .accessibilityIdentifier("PreFindDismissProposalButton")
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.vertical, 8)
         .background(.background.secondary)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("PreFindProposalBanner")
+    }
+
+    private func proposalChip(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(.fill.quaternary))
     }
 
     private func errorBanner(_ message: String) -> some View {
@@ -646,6 +912,7 @@ struct FindInFilesView: View {
                                 modelReason: state.modelReasons[file.modelKey],
                                 onToggle: { state.toggleFileCollapsed(file.fileURL) },
                                 onOpenFile: { placement in
+                                    state.noteUserActedOnResults()
                                     if let first = file.matches.first {
                                         window.openSearchMatch(file, match: first, placement: placement)
                                     }
@@ -665,6 +932,7 @@ struct FindInFilesView: View {
                                         defaultOpenMode: window.effectiveFindResultOpenMode,
                                         onSelect: { state.selectedMatchID = rowID },
                                         onOpen: { placement in
+                                            state.noteUserActedOnResults()
                                             state.selectedMatchID = rowID
                                             window.openSearchMatch(file, match: match, placement: placement)
                                         },
@@ -720,6 +988,7 @@ struct FindInFilesView: View {
 
     private func submitFromSearchField() {
         if let target = state.selectedTarget(), !state.isSearching {
+            state.noteUserActedOnResults()
             let placement = placementFromCurrentModifiers(defaultMode: window.effectiveFindResultOpenMode)
             window.openSearchMatch(target.file, match: target.match, placement: placement)
         } else {

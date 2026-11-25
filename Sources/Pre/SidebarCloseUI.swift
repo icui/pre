@@ -14,10 +14,13 @@ extension WorkspaceWindowModel {
         var list = SidebarList(entries: sidebarPins.apply(to: raw), close: sidebarClose)
         if source == SidebarSource.workspace {
             let mode = DynamicSidebarMode(rawValue: settings.string(for: .sidebarOrder)) ?? .groups
+            let curated = intelligence.curatedRanking(for: list.recent, in: self, mode: mode)
+            let preferredOrder: [String] = (settings.bool(for: .intelligenceEnabled) ? intelligence.boostedOrder : nil) ?? curated.orderedIDs
             list.setRecent(sidebarActivity.sorted(list.recent, mode: mode,
                 custom: settings.stringArray(for: .sidebarGroupOrder), heldOrder: heldSidebarOrder,
                 limits: limitVisibleRows ? [.files: settings.int(for: .sidebarFileLimit),
-                                            .history: settings.int(for: .sidebarHistoryLimit)] : [:]))
+                                            .history: settings.int(for: .sidebarHistoryLimit)] : [:],
+                preferredOrder: preferredOrder))
         }
         return list
     }

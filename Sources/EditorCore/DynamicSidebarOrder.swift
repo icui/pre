@@ -50,6 +50,11 @@ public struct DynamicSidebarOrder: Sendable {
         activity[id] = clock
     }
 
+    /// Monotonic interaction counter for `id` (0 if never recorded).
+    public func rank(for id: String) -> Int {
+        activity[id] ?? 0
+    }
+
     /// Gives `new` the activity of `old` (or makes it the latest when `old` has none),
     /// so an archive of a closed terminal ranks where the terminal did.
     public mutating func transfer(from old: String, to new: String) {
@@ -58,8 +63,13 @@ public struct DynamicSidebarOrder: Sendable {
 
     /// Past terminals (`.history`) must arrive newest-closed first. They are chosen and ordered
     /// by closing time; their activity only places the group (or the rows in `.entries` mode).
+    ///
+    /// When `preferredOrder` (from `CuratedSidebarRanker` + optional AFM3 smart boost) is supplied
+    /// and `heldOrder` is nil, it refines entry ordering while preserving `limits`, `.custom` group
+    /// positions, and past-terminal closing order.
     public func sorted(_ entries: [SmartEntry], mode: DynamicSidebarMode, custom: [String],
-                       heldOrder: [String]? = nil, limits: [DynamicSidebarGroup: Int] = [:]) -> [SmartEntry] {
+                       heldOrder: [String]? = nil, limits: [DynamicSidebarGroup: Int] = [:],
+                       preferredOrder: [String]? = nil) -> [SmartEntry] {
         var limits = limits
         var entries = entries
         if let count = limits.removeValue(forKey: .history), count >= 0 {
@@ -97,10 +107,19 @@ public struct DynamicSidebarOrder: Sendable {
             historyTime[entry.id] = newest
             historyRank[entry.id] = rank
         }
+        let preferredPositions: [String: Int]? = preferredOrder.map { order in
+            Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        }
         func time(_ entry: SmartEntry) -> Int {
             historyTime[entry.id] ?? activity[entry.id] ?? 0
         }
         func newer(_ lhs: SmartEntry, _ rhs: SmartEntry) -> Bool {
+            if let l = historyRank[lhs.id], let r = historyRank[rhs.id], l != r { return l < r }
+            if let positions = preferredPositions {
+                let lp = positions[lhs.id, default: .max]
+                let rp = positions[rhs.id, default: .max]
+                if lp != rp { return lp < rp }
+            }
             let a = time(lhs), b = time(rhs)
             if a != b { return a > b }
             if let l = historyRank[lhs.id], let r = historyRank[rhs.id] { return l < r }
@@ -115,19 +134,36 @@ public struct DynamicSidebarOrder: Sendable {
             visible = entries
         }
         var latest: [DynamicSidebarGroup: Int] = [:]
+        var bestPreferred: [DynamicSidebarGroup: Int] = [:]
         for entry in visible {
             let key = group(entry)
             latest[key] = max(latest[key] ?? .min, time(entry))
+            if let pos = preferredPositions?[entry.id] {
+                bestPreferred[key] = min(bestPreferred[key] ?? .max, pos)
+            }
         }
         return visible.sorted { lhs, rhs in
             let a = group(lhs), b = group(rhs)
             switch mode {
             case .entries: return newer(lhs, rhs)
             case .custom:
-                if a == b { return (historyRank[lhs.id] ?? 0) < (historyRank[rhs.id] ?? 0) }
+                if a == b {
+                    if let l = historyRank[lhs.id], let r = historyRank[rhs.id], l != r { return l < r }
+                    if let positions = preferredPositions {
+                        let lp = positions[lhs.id, default: .max]
+                        let rp = positions[rhs.id, default: .max]
+                        if lp != rp { return lp < rp }
+                    }
+                    return (historyRank[lhs.id] ?? 0) < (historyRank[rhs.id] ?? 0)
+                }
                 return groups.firstIndex(of: a)! < groups.firstIndex(of: b)!
             case .groups:
                 if a == b { return newer(lhs, rhs) }
+                if preferredPositions != nil {
+                    let la = bestPreferred[a, default: .max]
+                    let lb = bestPreferred[b, default: .max]
+                    if la != lb { return la < lb }
+                }
                 if latest[a] != latest[b] { return latest[a]! > latest[b]! }
                 return DynamicSidebarGroup.allCases.firstIndex(of: a)! < DynamicSidebarGroup.allCases.firstIndex(of: b)!
             }

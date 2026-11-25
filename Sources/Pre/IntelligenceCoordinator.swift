@@ -1,0 +1,501 @@
+import AppKit
+import EditorCore
+import Foundation
+import SwiftUI
+
+/// Selects the active `InterfaceIntelligenceProvider` for a window based on Settings
+/// (`intelligence.enabled`) and optional `-PreIntelligenceFixture` launch argument for UI tests.
+enum AppIntelligence {
+    static let fixtureDefaultsKey = "PreIntelligenceFixture"
+    static let debugDefaultsKey = "PreIntelligenceDebug"
+
+    static var isDebugLoggingEnabled: Bool {
+        UserDefaults.standard.bool(forKey: debugDefaultsKey)
+    }
+
+    private static let sharedAFM3 = AFM3InterfaceIntelligence(
+        registry: SettingsRegistry.builtIn,
+        debugLog: { message in
+            if UserDefaults.standard.bool(forKey: AppIntelligence.debugDefaultsKey) {
+                NSLog("PreIntelligence: %@", message)
+            }
+        }
+    )
+
+    static func provider(for settings: ResolvedSettings) -> any InterfaceIntelligenceProvider {
+        guard settings.bool(for: .intelligenceEnabled) else {
+            return CuratedInterfaceIntelligence(availability: .disabledInSettings)
+        }
+        if let fixtureName = UserDefaults.standard.string(forKey: fixtureDefaultsKey), !fixtureName.isEmpty {
+            return fixtureProvider(named: fixtureName)
+        }
+        return sharedAFM3
+    }
+
+    /// Re-checks live availability (never caches `.unavailable` for the session).
+    static func availability(for settings: ResolvedSettings) -> InterfaceModelAvailability {
+        provider(for: settings).availability()
+    }
+
+    private static func fixtureProvider(named name: String) -> FixtureInterfaceIntelligence {
+        switch name.lowercased() {
+        case "unavailable":
+            return FixtureInterfaceIntelligence.unavailable(.appleIntelligenceNotEnabled)
+        default:
+            return FixtureInterfaceIntelligence(
+                availability: .available(variant: "Fixture AFM3", contextSize: 8192),
+                intentByQuery: [
+                    "build the app": RawIntentProposal(
+                        kind: .task,
+                        targetID: "Build Pre",
+                        reason: "Runs the workspace Build Pre task"
+                    ),
+                    "make font size 15": RawIntentProposal(
+                        kind: .settingChange,
+                        targetID: SettingKey.editorFontSize.rawValue,
+                        payload: "15",
+                        settingScope: "workspace",
+                        reason: "Changes editor font size to 15 pt"
+                    ),
+                    "commit fix sidebar boost": RawIntentProposal(
+                        kind: .commitMessage,
+                        payload: "Fix sidebar boost",
+                        reason: "Opens Changes with commit message prefilled"
+                    ),
+                    "where do we parse tasks.json": RawIntentProposal(
+                        kind: .findInFiles,
+                        payload: "tasks.json",
+                        includeGlob: "*.swift",
+                        reason: "Searches Swift files for tasks.json parsing"
+                    ),
+                    "list files in terminal": RawIntentProposal(
+                        kind: .terminalCommand,
+                        payload: "ls -la",
+                        reason: "Lists workspace files in a new terminal"
+                    )
+                ],
+                searchProposalByQuestion: [
+                    "where do we parse tasks.json": SearchQueryProposal(
+                        question: "where do we parse tasks.json",
+                        proposedQuery: SearchQuery(pattern: "tasks\\.json|TaskDefinition", isRegex: true, includeGlobs: ["*.swift"]),
+                        explanation: "Finds tasks.json loading and TaskDefinition parsing in Swift sources"
+                    )
+                ],
+                registry: SettingsRegistry.builtIn
+            )
+        }
+    }
+}
+
+/// Visual confirmation payload shown inside the Settings popup before applying a model-proposed edit.
+struct ProposedSettingChange: Equatable {
+    let key: String
+    let title: String
+    let currentDisplayValue: String
+    let proposedValue: SettingValue
+    let proposedDisplayValue: String
+    let scope: SettingsLayerKind
+    let reason: String
+}
+
+/// Per-window interface-intelligence state: deterministic curated reasons, optional AFM3 smart boost
+/// (deferred while pointer or focus is in the sidebar), and file edit/close signals.
+@MainActor
+final class WorkspaceIntelligenceState: ObservableObject {
+    @Published private(set) var boostRevision: Int = 0
+    @Published private(set) var isUsingSmartBoost: Bool = false
+
+    private(set) var curatedReasons: [SmartEntry.ID: String] = [:]
+    private(set) var boostedOrder: [SmartEntry.ID]?
+    private(set) var boostedReasons: [SmartEntry.ID: String] = [:]
+
+    /// Smart boost result waiting to apply once the pointer and keyboard focus leave the sidebar.
+    private var pendingBoost: SidebarRankingResult?
+
+    private var editClock: Int = 0
+    private var editRanks: [SmartEntry.ID: Int] = [:]
+    private var closedViewDates: [SmartEntry.ID: Date] = [:]
+    private var boostTask: Task<Void, Never>?
+    private var lastBoostContextKey: String?
+
+    func recordFileEdited(_ id: SmartEntry.ID) {
+        editClock += 1
+        editRanks[id] = editClock
+    }
+
+    func recordViewClosed(_ id: SmartEntry.ID) {
+        closedViewDates[id] = Date()
+    }
+
+    func recordEntryOpened(_ id: SmartEntry.ID) {
+        closedViewDates.removeValue(forKey: id)
+    }
+
+    func resetForWorkspaceChange() {
+        boostTask?.cancel()
+        boostTask = nil
+        curatedReasons = [:]
+        boostedOrder = nil
+        boostedReasons = [:]
+        pendingBoost = nil
+        isUsingSmartBoost = false
+        editClock = 0
+        editRanks = [:]
+        closedViewDates = [:]
+        lastBoostContextKey = nil
+        boostRevision += 1
+    }
+
+    func clearSmartBoost() {
+        boostTask?.cancel()
+        boostTask = nil
+        pendingBoost = nil
+        lastBoostContextKey = nil
+        if boostedOrder != nil || !boostedReasons.isEmpty || isUsingSmartBoost {
+            boostedOrder = nil
+            boostedReasons = [:]
+            isUsingSmartBoost = false
+            boostRevision += 1
+        }
+    }
+
+    func reason(for id: SmartEntry.ID) -> String? {
+        if isUsingSmartBoost, let boosted = boostedReasons[id], !boosted.isEmpty {
+            return boosted
+        }
+        return curatedReasons[id]
+    }
+
+    /// Computes synchronous deterministic curated ranking for non-persistent entries and refreshes
+    /// `curatedReasons` without triggering SwiftUI publish loops during view reads.
+    func curatedRanking(
+        for recentEntries: [SmartEntry],
+        in window: WorkspaceWindowModel,
+        mode: DynamicSidebarMode
+    ) -> SidebarRankingResult {
+        let request = makeSidebarRankingRequest(for: recentEntries, in: window, mode: mode)
+        let result = CuratedSidebarRanker.rank(request)
+        curatedReasons = result.reasons
+        return result
+    }
+
+    func makeSidebarRankingRequest(
+        for recentEntries: [SmartEntry],
+        in window: WorkspaceWindowModel,
+        mode: DynamicSidebarMode
+    ) -> SidebarRankingRequest {
+        let snapshot = window.problemsSnapshot
+        var errorSignalsByPath: [String: BuildErrorSignal] = [:]
+        for signal in snapshot.buildErrorSignals {
+            errorSignalsByPath[FileNode.canonical(signal.fileURL).path] = signal
+        }
+
+        let focusedID = window.area.activeEntry
+        let focusedTitle = focusedID.flatMap { window.entry(id: $0)?.title }
+        var commitIndex = 0
+        var historyIndex = 0
+
+        let candidates: [SidebarRankingCandidate] = recentEntries.map { entry in
+            let isOpen = window.area.layout.view(containing: entry.id) != nil || window.area.popup?.entry == entry.id
+            let isFocused = focusedID == entry.id
+            let isUnsaved = window.unsavedEntries.contains(entry.id)
+            let gitStatus: String? = {
+                if case .git(let code) = entry.badge { return code }
+                return nil
+            }()
+            let errorSignal: BuildErrorSignal? = entry.url.flatMap { errorSignalsByPath[FileNode.canonical($0).path] }
+            let seq: Int? = {
+                if entry.kind == .commit {
+                    defer { commitIndex += 1 }
+                    return commitIndex
+                }
+                if entry.kind == .terminal && entry.id.hasPrefix("terminal-history:") {
+                    defer { historyIndex += 1 }
+                    return historyIndex
+                }
+                return nil
+            }()
+
+            return SidebarRankingCandidate(
+                id: entry.id,
+                kind: entry.kind,
+                title: entry.title,
+                detail: entry.detail,
+                isOpenInMainArea: isOpen,
+                isFocusedInMainArea: isFocused,
+                isUnsaved: isUnsaved,
+                gitStatus: gitStatus,
+                activityRank: window.sidebarActivity.rank(for: entry.id),
+                editRecencyRank: editRanks[entry.id] ?? 0,
+                closedAt: closedViewDates[entry.id],
+                buildErrorCount: errorSignal?.errorCount ?? 0,
+                buildWarningCount: errorSignal?.warningCount ?? 0,
+                buildTaskLabel: errorSignal?.taskLabel,
+                sequenceIndex: seq
+            )
+        }
+
+        return SidebarRankingRequest(
+            workspaceName: window.mainFolder?.lastPathComponent ?? "Workspace",
+            focusedEntryID: focusedID,
+            focusedEntryTitle: focusedTitle,
+            activeBuildErrorCount: snapshot.errorCount,
+            mode: mode,
+            candidates: candidates
+        )
+    }
+
+    /// Runs optional AFM3 sidebar smart boost in the background. Never blocks clicks/typing and
+    /// defers applying while the pointer or keyboard focus is in the sidebar (`heldSidebarOrder != nil`).
+    func scheduleSmartBoostIfNeeded(in window: WorkspaceWindowModel) {
+        let provider = window.intelligenceProvider
+        let mode = DynamicSidebarMode(rawValue: window.settings.string(for: .sidebarOrder)) ?? .groups
+        guard window.settings.bool(for: .intelligenceEnabled),
+              provider.availability().isAvailable,
+              mode != .custom,
+              window.fixture == nil else {
+            clearSmartBoost()
+            return
+        }
+
+        let recentEntries = window.sidebarList(source: SidebarSource.workspace, limitVisibleRows: false).recent
+        guard recentEntries.count >= 2 else {
+            clearSmartBoost()
+            return
+        }
+
+        let request = makeSidebarRankingRequest(for: recentEntries, in: window, mode: mode)
+        let contextKey = request.cacheKey
+        if contextKey == lastBoostContextKey && (boostedOrder != nil || pendingBoost != nil) {
+            return
+        }
+
+        boostTask?.cancel()
+        boostTask = Task { @MainActor [weak self, weak window] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let self, let window else { return }
+            guard window.settings.bool(for: .intelligenceEnabled) else {
+                self.clearSmartBoost()
+                return
+            }
+
+            let result = await Task.detached(priority: .utility) {
+                await provider.rankSidebar(request)
+            }.value
+
+            guard !Task.isCancelled else { return }
+            guard window.settings.bool(for: .intelligenceEnabled), result.usedModel else { return }
+
+            self.lastBoostContextKey = contextKey
+            if window.heldSidebarOrder != nil {
+                // Defer reordering while pointer or keyboard focus is in the sidebar.
+                self.pendingBoost = result
+            } else {
+                self.applyBoostResult(result)
+            }
+        }
+    }
+
+    /// Applies any deferred smart boost once pointer and keyboard focus have left the sidebar.
+    func flushPendingBoostIfReady(held: Bool) {
+        guard !held, let pending = pendingBoost else { return }
+        pendingBoost = nil
+        applyBoostResult(pending)
+    }
+
+    private func applyBoostResult(_ result: SidebarRankingResult) {
+        let changed = boostedOrder != result.orderedIDs || boostedReasons != result.reasons || !isUsingSmartBoost
+        boostedOrder = result.orderedIDs
+        boostedReasons = result.reasons
+        isUsingSmartBoost = true
+        if changed {
+            boostRevision += 1
+        }
+    }
+}
+
+// MARK: - WorkspaceWindowModel Intelligence Helpers
+
+extension WorkspaceWindowModel {
+    var intelligenceProvider: any InterfaceIntelligenceProvider {
+        AppIntelligence.provider(for: settings)
+    }
+
+    var intelligenceAvailability: InterfaceModelAvailability {
+        AppIntelligence.availability(for: settings)
+    }
+
+    func sidebarRankingReason(for id: SmartEntry.ID) -> String? {
+        intelligence.reason(for: id)
+    }
+
+    func makeIntentPreviewRequest(query: String, menus: [UnifiedMatch]) -> IntentPreviewRequest {
+        let taskLabels = Set(tasksCatalog.tasks.map(\.label))
+        var seenCommandIDs = Set<String>()
+        var commands: [IntentCandidateCommand] = []
+
+        for item in menus {
+            if item.category == "Tasks" && taskLabels.contains(item.title) { continue }
+            let cid = item.id.commandID
+            if cid == "menu.perform" { continue }
+            guard seenCommandIDs.insert(cid).inserted else { continue }
+            commands.append(IntentCandidateCommand(id: cid, title: item.title, category: item.category))
+        }
+
+        // Ensure core registry commands are represented even if menu wasn't expanded.
+        let coreCommands: [(EditorCommand, Bool)] = [
+            (.findInFiles, mainFolder != nil),
+            (.find, activeEditorBuffer != nil),
+            (.showProblems, true),
+            (.configureTasks, true),
+            (.newTerminal, mainFolder != nil),
+            (.showTerminal, mainFolder != nil),
+            (.newWorktree, git != nil),
+            (.settings, true),
+            (.toggleWordWrap, activeEditorBuffer != nil),
+            (.toggleComment, activeEditorBuffer != nil),
+            (.save, activeEditorBuffer != nil),
+            (.newFile, mainFolder != nil)
+        ]
+        for (cmd, enabled) in coreCommands where enabled {
+            guard seenCommandIDs.insert(cmd.rawValue).inserted else { continue }
+            commands.append(IntentCandidateCommand(
+                id: cmd.rawValue,
+                title: cmd.descriptor.title,
+                category: cmd.descriptor.category
+            ))
+        }
+
+        let tasks = tasksCatalog.tasks.map { task in
+            IntentCandidateTask(
+                label: task.label,
+                source: task.source.displayName,
+                commandPreview: task.commandPreview
+            )
+        }
+
+        let candidateSettings = IntentCandidateSetting.from(
+            registry: SettingsManager.shared.registry,
+            resolved: settings
+        )
+
+        return IntentPreviewRequest(
+            query: query,
+            workspaceName: mainFolder?.lastPathComponent,
+            activeFileName: activeEditorBuffer?.url.lastPathComponent,
+            isGitRepo: git != nil,
+            hasGitChanges: (git?.status.changes.isEmpty == false),
+            gitBranch: git?.status.branch,
+            availableCommands: commands,
+            availableTasks: tasks,
+            availableSettings: candidateSettings
+        )
+    }
+
+    /// Executes a user-confirmed `IntentPreview` from the unified input box.
+    func confirmIntentPreview(_ preview: IntentPreview, menus: [UnifiedMatch]) {
+        switch preview.action {
+        case let .command(commandID, _):
+            if let menuMatch = menus.first(where: { $0.id.commandID == commandID }) {
+                menuMatch.run()
+            } else if let editorCommand = EditorCommand(rawValue: commandID) {
+                perform(editorCommand)
+            } else {
+                NSSound.beep()
+            }
+
+        case let .terminalCommand(command):
+            runInTerminal(command)
+
+        case let .task(label):
+            if let task = tasksCatalog.tasks.first(where: { $0.label == label }) {
+                runTask(task)
+            } else {
+                NSSound.beep()
+            }
+
+        case let .commitMessage(message):
+            guard let changesEntry = git?.changes else { NSSound.beep(); return }
+            commitMessage = message
+            open(changesEntry)
+
+        case let .findInFiles(query):
+            guard mainFolder != nil else { NSSound.beep(); return }
+            findViewState.queryText = query.pattern
+            findViewState.isRegex = query.isRegex
+            findViewState.isCaseSensitive = query.isCaseSensitive
+            findViewState.isWholeWord = query.isWholeWord
+            findViewState.includeGlobsText = query.includeGlobs.joined(separator: ", ")
+            findViewState.excludeGlobsText = query.excludeGlobs.joined(separator: ", ")
+            if !query.includeGlobs.isEmpty || !query.excludeGlobs.isEmpty {
+                findViewState.showFilters = true
+            }
+            showFindInFiles()
+            findViewState.scheduleSearch(in: self, immediate: true)
+
+        case let .settingChange(key, value, scope):
+            let registry = SettingsManager.shared.registry
+            guard let descriptor = registry.descriptor(forKey: key),
+                  descriptor.agentPolicy == .proposeChange else {
+                NSSound.beep()
+                return
+            }
+            let effectiveScope: SettingsLayerKind = (scope == .workspace && mainFolder != nil && descriptor.scope.allowsWorkspace)
+                ? .workspace
+                : .global
+            let currentResolved = effectiveScope == .global
+                ? SettingsManager.shared.globalResolved().resolve(descriptor: descriptor).value
+                : settings.resolve(descriptor: descriptor).value
+            let proposal = ProposedSettingChange(
+                key: descriptor.key,
+                title: descriptor.title,
+                currentDisplayValue: descriptor.format(currentResolved),
+                proposedValue: value,
+                proposedDisplayValue: descriptor.format(value),
+                scope: effectiveScope,
+                reason: preview.reason
+            )
+            settingsViewState.presentProposal(proposal, in: registry)
+            showSettings(focusKey: descriptor.key, scope: effectiveScope)
+        }
+    }
+
+    /// Collects a compact workspace shape (top-level names and common file extensions) for
+    /// Find in Files natural-language search proposals (bounded context, never file contents).
+    func makeSearchProposalRequest(question: String, respectGitignore: Bool) -> SearchProposalRequest {
+        let workspaceName = mainFolder?.lastPathComponent ?? "Workspace"
+        var topLevel: [String] = []
+        var extCounts: [String: Int] = [:]
+
+        if let root = mainFolder,
+           let items = try? FileManager.default.contentsOfDirectory(
+               at: root,
+               includingPropertiesForKeys: [.isDirectoryKey],
+               options: [.skipsHiddenFiles]
+           ) {
+            for item in items.prefix(24) {
+                let isDir = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+                topLevel.append(isDir ? item.lastPathComponent + "/" : item.lastPathComponent)
+                let ext = item.pathExtension.lowercased()
+                if !ext.isEmpty { extCounts[ext, default: 0] += 1 }
+            }
+        }
+        for entry in recentFiles.entries.prefix(24) {
+            if let ext = entry.url?.pathExtension.lowercased(), !ext.isEmpty {
+                extCounts[ext, default: 0] += 2
+            }
+        }
+        let commonExts = extCounts
+            .sorted { $0.value > $1.value }
+            .prefix(8)
+            .map { "." + $0.key }
+
+        return SearchProposalRequest(
+            question: question,
+            workspaceName: workspaceName,
+            topLevelEntries: topLevel.sorted(),
+            commonExtensions: commonExts,
+            respectGitignore: respectGitignore
+        )
+    }
+}

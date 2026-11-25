@@ -1,13 +1,46 @@
 import AppKit
+import EditorCore
 
 /// A nonactivating menu panel keeps the title field in charge of typing and IME composition.
 @MainActor
 final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+    private enum Row {
+        case match(UnifiedMatch)
+        case intentHeader
+        case intentPreview(IntentPreview)
+        case emptyNote(String)
+
+        var isSelectable: Bool {
+            switch self {
+            case .match, .intentPreview: true
+            case .intentHeader, .emptyNote: false
+            }
+        }
+
+        var height: CGFloat {
+            switch self {
+            case .match: 36
+            case .intentHeader: 22
+            case .intentPreview: 46
+            case .emptyNote: 38
+            }
+        }
+
+        var selectionKey: String? {
+            switch self {
+            case .match(let m): "match:\(m.id.commandID):\(m.title):\(m.category)"
+            case .intentPreview(let p): "intent:\(p.title):\(p.subtitle)"
+            case .intentHeader, .emptyNote: nil
+            }
+        }
+    }
+
     private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: true)
     private let table = ResultsTable()
-    private var matches: [UnifiedMatch] = []
+    private var rows: [Row] = []
     var choose: ((UnifiedMatch) -> Void)?
+    var chooseIntent: ((IntentPreview) -> Void)?
     var isShown: Bool { panel.isVisible }
 
     override init() {
@@ -26,6 +59,10 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         table.delegate = self
         table.target = self
         table.action = #selector(clicked)
+        table.canSelectRow = { [weak self] index in
+            guard let self, self.rows.indices.contains(index) else { return false }
+            return self.rows[index].isSelectable
+        }
         table.setAccessibilityLabel("Command results")
 
         let scroll = NSScrollView()
@@ -60,13 +97,40 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         panel.setAccessibilityLabel("Command results")
     }
 
-    func update(_ results: [UnifiedMatch], at field: NSTextField, width: CGFloat, preserveSelection: Bool = false) {
-        let previous = preserveSelection && matches.indices.contains(table.selectedRow) ? matches[table.selectedRow].id : nil
-        matches = results
+    func update(
+        _ results: [UnifiedMatch],
+        intentPreview: IntentPreview? = nil,
+        noMatchNote: String? = nil,
+        at field: NSTextField,
+        width: CGFloat,
+        preserveSelection: Bool = false
+    ) {
+        let previousKey: String? = {
+            guard preserveSelection, rows.indices.contains(table.selectedRow) else { return nil }
+            return rows[table.selectedRow].selectionKey
+        }()
+
+        var nextRows: [Row] = results.map(Row.match)
+        if let intentPreview {
+            let insertAt = min(nextRows.count, 4)
+            nextRows.insert(contentsOf: [.intentHeader, .intentPreview(intentPreview)], at: insertAt)
+        } else if nextRows.isEmpty, let noMatchNote, !noMatchNote.isEmpty {
+            nextRows.append(.emptyNote(noMatchNote))
+        }
+
+        rows = nextRows
         table.reloadData()
-        guard !matches.isEmpty, let host = field.window else { close(); return }
+        guard !rows.isEmpty, let host = field.window else { close(); return }
         position(at: field, width: width)
-        select(previous.flatMap { id in matches.firstIndex { $0.id == id } } ?? 0)
+
+        if let previousKey, let restored = rows.firstIndex(where: { $0.selectionKey == previousKey }) {
+            select(restored)
+        } else if let firstSelectable = rows.firstIndex(where: \.isSelectable) {
+            select(firstSelectable)
+        } else {
+            table.deselectAll(nil)
+        }
+
         if panel.parent !== host {
             panel.parent?.removeChildWindow(panel)
             host.addChildWindow(panel, ordered: .above)
@@ -77,7 +141,9 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
     func position(at field: NSTextField, width: CGFloat) {
         guard let host = field.window else { return }
         let anchor = host.convertToScreen(field.convert(field.bounds, to: nil))
-        let height = CGFloat(min(8, matches.count)) * table.rowHeight + 8
+        let totalHeight = rows.reduce(CGFloat(0)) { $0 + $1.height }
+        let maxHeight: CGFloat = 304
+        let height = min(maxHeight, totalHeight) + 8
         panel.setFrame(NSRect(x: (anchor.midX - width / 2).rounded(),
                               y: (anchor.midY - UnifiedInputBox.height / 2 - height - 2).rounded(),
                               width: width, height: height), display: true)
@@ -87,25 +153,69 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         panel.orderOut(nil)
         panel.parent?.removeChildWindow(panel)
     }
+
     func move(_ delta: Int) {
-        guard !matches.isEmpty else { return }
-        select(min(matches.count - 1, max(0, table.selectedRow + delta)))
+        let selectable = rows.indices.filter { rows[$0].isSelectable }
+        guard !selectable.isEmpty else { return }
+        if let currentPos = selectable.firstIndex(of: table.selectedRow) {
+            let nextPos = min(selectable.count - 1, max(0, currentPos + delta))
+            select(selectable[nextPos])
+        } else {
+            select(delta >= 0 ? selectable[0] : selectable[selectable.count - 1])
+        }
     }
+
     private func select(_ row: Int) {
+        guard rows.indices.contains(row), rows[row].isSelectable else { return }
         table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         table.scrollRowToVisible(row)
     }
+
     func accept() {
-        if matches.indices.contains(table.selectedRow) { choose?(matches[table.selectedRow]) }
-    }
-    @objc private func clicked() {
-        if matches.indices.contains(table.clickedRow) { choose?(matches[table.clickedRow]) }
+        activate(row: table.selectedRow)
     }
 
-    func numberOfRows(in tableView: NSTableView) -> Int { matches.count }
+    @objc private func clicked() {
+        activate(row: table.clickedRow)
+    }
+
+    private func activate(row: Int) {
+        guard rows.indices.contains(row) else { return }
+        switch rows[row] {
+        case .match(let match):
+            choose?(match)
+        case .intentPreview(let preview):
+            chooseIntent?(preview)
+        case .intentHeader, .emptyNote:
+            break
+        }
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        rows.indices.contains(row) ? rows[row].height : 36
+    }
+
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
+        rows.indices.contains(row) && rows[row].isSelectable
+    }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard matches.indices.contains(row) else { return nil }
+        guard rows.indices.contains(row) else { return nil }
+        switch rows[row] {
+        case .match(let match):
+            return makeMatchCell(match)
+        case .intentHeader:
+            return makeIntentHeaderCell(showDivider: row > 0)
+        case .intentPreview(let preview):
+            return makeIntentPreviewCell(preview)
+        case .emptyNote(let note):
+            return makeEmptyNoteCell(note)
+        }
+    }
+
+    private func makeMatchCell(_ match: UnifiedMatch) -> NSView {
         let id = NSUserInterfaceItemIdentifier("CommandResultCell")
         let cell: NSTableCellView
         if let recycled = table.makeView(withIdentifier: id, owner: self) as? NSTableCellView {
@@ -125,7 +235,6 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
                 label.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
             ])
         }
-        let match = matches[row]
         let label = NSMutableAttributedString(string: match.title, attributes: [.font: NSFont.menuFont(ofSize: 0)])
         label.append(NSAttributedString(string: "\n" + match.category, attributes: [
             .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
@@ -133,7 +242,145 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         ]))
         cell.textField?.attributedStringValue = label
         cell.toolTip = match.title
+        cell.setAccessibilityIdentifier("PreCommandMatchRow")
         return cell
+    }
+
+    private func makeIntentHeaderCell(showDivider: Bool) -> NSView {
+        let cell = NSTableCellView()
+        cell.identifier = NSUserInterfaceItemIdentifier("IntentHeaderCell")
+
+        if showDivider {
+            let line = NSBox()
+            line.boxType = .separator
+            line.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(line)
+            NSLayoutConstraint.activate([
+                line.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
+                line.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -8),
+                line.topAnchor.constraint(equalTo: cell.topAnchor, constant: 1)
+            ])
+        }
+
+        let icon = NSImageView()
+        icon.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+        icon.contentTintColor = .secondaryLabelColor
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
+
+        let title = NSTextField(labelWithString: "Suggested Action · Confirm to run")
+        title.font = .systemFont(ofSize: 10.5, weight: .medium)
+        title.textColor = .secondaryLabelColor
+        title.translatesAutoresizingMaskIntoConstraints = false
+
+        cell.addSubview(icon)
+        cell.addSubview(title)
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
+            icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor, constant: showDivider ? 2 : 0),
+            icon.widthAnchor.constraint(equalToConstant: 12),
+            icon.heightAnchor.constraint(equalToConstant: 12),
+            title.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 4),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -8),
+            title.centerYAnchor.constraint(equalTo: icon.centerYAnchor)
+        ])
+        return cell
+    }
+
+    private func makeIntentPreviewCell(_ preview: IntentPreview) -> NSView {
+        let cell = NSTableCellView()
+        cell.identifier = NSUserInterfaceItemIdentifier("IntentPreviewCell")
+
+        let icon = NSImageView()
+        icon.image = NSImage(systemSymbolName: symbolName(for: preview.action), accessibilityDescription: nil)
+        icon.contentTintColor = .secondaryLabelColor
+        icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+        icon.translatesAutoresizingMaskIntoConstraints = false
+
+        let text = NSTextField(labelWithString: "")
+        text.maximumNumberOfLines = 2
+        text.lineBreakMode = .byTruncatingTail
+        text.translatesAutoresizingMaskIntoConstraints = false
+
+        let detailLine = preview.reason.isEmpty
+            ? preview.subtitle
+            : "\(preview.subtitle) · \(preview.reason)"
+        let attr = NSMutableAttributedString(
+            string: preview.title,
+            attributes: [.font: NSFont.menuFont(ofSize: 0)]
+        )
+        attr.append(NSAttributedString(
+            string: "\n" + detailLine,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+                .foregroundColor: NSColor.secondaryLabelColor
+            ]
+        ))
+        text.attributedStringValue = attr
+
+        let hint = NSTextField(labelWithString: "↩ \(preview.confirmLabel)")
+        hint.font = .systemFont(ofSize: 11, weight: .medium)
+        hint.textColor = .secondaryLabelColor
+        hint.setContentHuggingPriority(.required, for: .horizontal)
+        hint.setContentCompressionResistancePriority(.required, for: .horizontal)
+        hint.translatesAutoresizingMaskIntoConstraints = false
+
+        cell.addSubview(icon)
+        cell.addSubview(text)
+        cell.addSubview(hint)
+        cell.textField = text
+
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
+            icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 18),
+            icon.heightAnchor.constraint(equalToConstant: 18),
+            text.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 7),
+            text.trailingAnchor.constraint(lessThanOrEqualTo: hint.leadingAnchor, constant: -8),
+            text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            hint.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -8),
+            hint.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
+        ])
+
+        cell.toolTip = "\(preview.title) — \(detailLine)"
+        cell.setAccessibilityIdentifier("PreIntentPreviewRow")
+        cell.setAccessibilityLabel("Suggested action: \(preview.title), \(detailLine). Press Return to \(preview.confirmLabel).")
+        return cell
+    }
+
+    private func makeEmptyNoteCell(_ note: String) -> NSView {
+        let cell = NSTableCellView()
+        cell.identifier = NSUserInterfaceItemIdentifier("EmptyNoteCell")
+
+        let label = NSTextField(labelWithString: note)
+        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        label.textColor = .secondaryLabelColor
+        label.maximumNumberOfLines = 2
+        label.lineBreakMode = .byWordWrapping
+        label.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(label)
+        cell.textField = label
+
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10),
+            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -10),
+            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
+        ])
+
+        cell.setAccessibilityIdentifier("PreNoMatchNoteRow")
+        cell.setAccessibilityLabel(note)
+        return cell
+    }
+
+    private func symbolName(for action: IntentAction) -> String {
+        switch action {
+        case .command: "command"
+        case .terminalCommand: "terminal"
+        case .task: "hammer"
+        case .commitMessage: "plusminus.circle"
+        case .findInFiles: "magnifyingglass"
+        case .settingChange: "gearshape"
+        }
     }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { MenuRow() }
@@ -149,6 +396,7 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
     /// Keyboard input stays in the search field while the user browses matches.
     private final class ResultsTable: NSTableView {
         override var acceptsFirstResponder: Bool { false }
+        var canSelectRow: ((Int) -> Bool)?
         private var hoverArea: NSTrackingArea?
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
@@ -160,7 +408,9 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         }
         override func mouseMoved(with event: NSEvent) {
             let index = row(at: convert(event.locationInWindow, from: nil))
-            if index >= 0 { selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false) }
+            if index >= 0, canSelectRow?(index) ?? true {
+                selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+            }
         }
     }
 }

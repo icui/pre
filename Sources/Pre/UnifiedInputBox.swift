@@ -1,4 +1,5 @@
 import AppKit
+import EditorCore
 import SwiftUI
 
 /// The single place to search, create and run, centered in the main area's title bar.
@@ -106,6 +107,10 @@ private struct InputTextField: NSViewRepresentable {
         context.coordinator.results.choose = { [weak coordinator = context.coordinator, weak field] match in
             guard let field else { return }
             coordinator?.choose(match, in: field)
+        }
+        context.coordinator.results.chooseIntent = { [weak coordinator = context.coordinator, weak field] preview in
+            guard let field else { return }
+            coordinator?.chooseIntent(preview, in: field)
         }
         state.repositionResults = { [weak coordinator = context.coordinator, weak field] in
             guard let coordinator, coordinator.results.isShown, let field else { return }
@@ -256,6 +261,9 @@ private struct InputTextField: NSViewRepresentable {
         private var files: [QuickOpenFile] = []
         private var scan: Task<[QuickOpenFile], Never>?
         private var request: Task<Void, Never>?
+        private var intentTask: Task<Void, Never>?
+        private var currentIntentQuery = ""
+        private var currentIntentPreview: IntentPreview?
         private var dismissed = false
 
         func beginSearch() {
@@ -278,8 +286,69 @@ private struct InputTextField: NSViewRepresentable {
 
         func refresh(preserveSelection: Bool = false) {
             guard let field = parent.state.textField else { return }
-            results.update(parent.model.matches(for: field.stringValue, menus: menus, files: files),
-                           at: field, width: parent.fieldWidth, preserveSelection: preserveSelection)
+            let query = field.stringValue
+            let matches = parent.model.matches(for: query, menus: menus, files: files)
+            let availability = parent.model.intelligenceAvailability
+
+            if query != currentIntentQuery || !availability.isAvailable {
+                currentIntentPreview = nil
+            }
+
+            let noMatchNote: String? = {
+                guard matches.isEmpty, currentIntentPreview == nil,
+                      IntentPreviewRequest.isEligibleFreeFormQuery(query),
+                      !availability.isAvailable else { return nil }
+                if availability == .disabledInSettings {
+                    return "No matching commands or files. On-device intelligence is off; use $ for Terminal or / for commands."
+                }
+                return "No matching commands or files. Use $ for Terminal or / for commands."
+            }()
+
+            results.update(
+                matches,
+                intentPreview: currentIntentPreview,
+                noMatchNote: noMatchNote,
+                at: field,
+                width: parent.fieldWidth,
+                preserveSelection: preserveSelection
+            )
+
+            scheduleIntentClassificationIfNeeded(for: query, availability: availability)
+        }
+
+        private func scheduleIntentClassificationIfNeeded(for query: String, availability: InterfaceModelAvailability) {
+            guard availability.isAvailable, IntentPreviewRequest.isEligibleFreeFormQuery(query) else {
+                intentTask?.cancel()
+                intentTask = nil
+                currentIntentQuery = ""
+                currentIntentPreview = nil
+                return
+            }
+            if query == currentIntentQuery && (intentTask != nil || currentIntentPreview != nil) {
+                return
+            }
+            intentTask?.cancel()
+            currentIntentQuery = query
+            currentIntentPreview = nil
+
+            let provider = parent.model.intelligenceProvider
+            let intentRequest = parent.model.makeIntentPreviewRequest(query: query, menus: menus)
+            intentTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(180))
+                guard !Task.isCancelled, let self, self.parent.state.isFocused, !self.dismissed,
+                      self.parent.state.textField?.stringValue == query else { return }
+
+                let preview = await Task.detached(priority: .userInitiated) {
+                    await provider.classifyIntent(intentRequest)
+                }.value
+
+                guard !Task.isCancelled, self.parent.state.isFocused, !self.dismissed,
+                      self.parent.state.textField?.stringValue == query else { return }
+                self.intentTask = nil
+                guard let preview else { return }
+                self.currentIntentPreview = preview
+                self.refresh(preserveSelection: true)
+            }
         }
 
         func choose(_ match: UnifiedMatch, in field: FocusReportingTextField) {
@@ -287,11 +356,27 @@ private struct InputTextField: NSViewRepresentable {
                 match.run()
                 return
             }
+            intentTask?.cancel()
+            intentTask = nil
+            currentIntentPreview = nil
+            currentIntentQuery = ""
             results.close()
             parent.text = ""
             field.stringValue = ""
             field.returnFocus()
             match.run()
+        }
+
+        func chooseIntent(_ preview: IntentPreview, in field: FocusReportingTextField) {
+            intentTask?.cancel()
+            intentTask = nil
+            currentIntentPreview = nil
+            currentIntentQuery = ""
+            results.close()
+            parent.text = ""
+            field.stringValue = ""
+            field.returnFocus()
+            parent.model.confirmIntentPreview(preview, menus: menus)
         }
 
         var parent: InputTextField
@@ -300,6 +385,10 @@ private struct InputTextField: NSViewRepresentable {
         func controlTextDidEndEditing(_ notification: Notification) {
             results.close()
             request?.cancel()
+            intentTask?.cancel()
+            intentTask = nil
+            currentIntentPreview = nil
+            currentIntentQuery = ""
             scan?.cancel()
             scan = nil
             parent.state.isFocused = false

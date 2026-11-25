@@ -13,10 +13,33 @@ Put every decision behind the interface-intelligence protocol in `EditorCore`, w
 - **Unavailable is normal.** Apple Intelligence may be off, unsupported, downloading or in low power. Then ranking uses the curated algorithm alone and the intent preview section is omitted, with a short note only when no deterministic result matches. Re-check availability when it changes; don't cache "unavailable" for the session.
 - **Rows don't move under the user.** Defer reordering while the pointer or keyboard focus is in the sidebar.
 
-## Framework findings (macOS 27.2 SDK, this Mac, 2026-11-21)
+## Framework findings (macOS 27.2 SDK, this Mac, 2026-11-21 / Step 16 verified 2026-11-25)
 
-- `SystemLanguageModel.default` (macOS 26+) is the only on-device entry point. The app can't choose the size: `variant` (macOS 27+, read-only) reports `.core3` ("AFM 3 Core") or `.coreAdvanced3` ("AFM 3 Core Advanced"). This Mac reports Core Advanced, available, with an 8192-token `contextSize`, tool calling and guided generation, but not `reasoning`. On macOS 26, `contextSize` is 4096.
+- `SystemLanguageModel.default` (macOS 26+) is the only on-device entry point. The app can't choose the size: `variant` (macOS 27+, read-only) reports `.core3` ("AFM 3 Core") or `.coreAdvanced3` ("AFM 3 Core Advanced"). This Mac reports **AFM 3 Core Advanced**, available, with an **8192-token** `contextSize`, tool calling and guided generation, but not `reasoning`. On macOS 26, `contextSize` is 4096.
 - The deployment target stays macOS 26; gate variant-dependent behavior with `#available(macOS 27, *)` and size prompts for the smaller context.
 - `PrivateCloudComputeLanguageModel` (macOS 27+) is off-device and out of scope: no workspace content leaves the Mac for interface decisions.
-- Proposed, not yet tried: guided generation into a small `Generable` type (intent kind, target entry ID, one-line reason) instead of parsing free text, validating the target ID against the current entries before showing it.
-- Record latency per variant and the intent preview scenario list results here when step 16 measures them.
+- **Guided generation without Swift macros**: use `DynamicGenerationSchema` + `GenerationSchema(root:dependencies:)` + `GeneratedContent` (macOS 26.0+, zero compiler macros, avoids CLT SwiftPM macro plugin issues) with `GenerationOptions(samplingMode: .greedy, maximumResponseTokens: ...)`.
+- **`GenerationSchema` dependency gotcha**: never pass inline nested `DynamicGenerationSchema` objects in `dependencies:`; `GenerationSchema` throws `"<Root> contains two or more types named <Nested>"`. Pass `dependencies: []` when child schemas are embedded inline, and only pass schemas in `dependencies:` when referenced via `DynamicGenerationSchema(referenceTo:)`.
+- **Prompt layout for 3B models**: place `User input: "..."` at the **end** of the prompt (after compact tasks/commands/settings lists capped to ≤10 tasks, ≤16 commands, ≤12 settings on 8192 tokens; tighter on 4096). Validate all target IDs, task labels, and `SettingsRegistry` keys (`agentPolicy == .proposeChange` only) strictly before showing any preview.
+- **Slot-number enums for reordering**: map sidebar candidate IDs and search result file keys to compact `"1"..."N"` strings in `DynamicGenerationSchema(anyOf: slots)` so guided decoding stays fast and immune to long paths or special characters.
+
+## Live benchmark results (`PRE_LIVE_AFM3=1 scripts/test.sh --no-parallel --filter liveAFM3ScenarioBenchmark`)
+
+Measured on **AFM 3 Core Advanced (8192 tokens)** with `samplingMode: .greedy`:
+
+- **Sidebar smart boost** (`5` candidates): `1314 ms` cold, `18 ms` cached; preserved unsaved + build-error priority (`Tasks.swift`, `TasksTests.swift`, `PaneSurfaces.swift`, `SettingsView.swift`, `README.md`) with grounded reasons (`unsaved edits`, `build errors`, `Modified in Git`, `Closed just now`, `Recently used`).
+- **Unified input Intent Preview** (`10/10` scenarios accurate, `1640–2007 ms` cold):
+  - `"build the app"` → `task("Build Pre")` (`1985 ms`)
+  - `"run the test suite"` → `task("Run Tests")` (`1917 ms`)
+  - `"make font size 15"` → `settingChange("editor.fontSize", 15, workspace)` (`1874 ms`)
+  - `"turn on word wrap"` → `settingChange("editor.wordWrap", true, workspace)` (`1858 ms`)
+  - `"commit fix sidebar ranking"` → `commitMessage("fix sidebar ranking")` (`1918 ms`)
+  - `"where do we parse tasks.json"` → `findInFiles("tasks.json")` (`2007 ms`)
+  - `"list files in terminal"` → `terminalCommand("ls -la")` (`1817 ms`)
+  - `"open settings"` → `command("settings", "Settings…")` (`1685 ms`)
+  - `"set claude cli path to /usr/local/bin/claude"` → `nil` (`readOnly` setting blocked, `1640 ms`)
+  - `"hello there"` → `nil` (ambiguous rejected, `1673 ms`)
+- **Find in Files natural-language search proposal**:
+  - `"where do we parse tasks.json"` → regex `tasks\.json`, include `Sources/**` (`1439 ms`)
+  - `"find sidebar swipe close handling"` → regex `swipeClose|SidebarHandler`, include `Sources/**/*.swift` (`1773 ms`)
+- **Find in Files result-file reordering** (`3` matched files): `1628 ms`; promoted implementation `Sources/EditorCore/Tasks.swift` above `README.md` and `Tests/EditorCoreTests/TasksTests.swift` with one-line reasons grounded strictly in matched lines.
