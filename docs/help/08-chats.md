@@ -18,12 +18,23 @@ Press Return to send. While a reply is streaming, anything you send is queued an
 
 Code in a reply has a **Copy** button.
 
-## Providers
+## Profiles
 
-Before the first message, use the menu next to the message field to choose who answers:
+A profile decides who answers and how. Use the menu next to the message field to pick one:
 
-- **On-Device Model** — Apple's on-device model. It sees only your message, the attached context and earlier messages in the chat. It can't open files or run commands.
-- **Fixture Transcript** — plays back a recorded reply, so you can try chats without a model.
+- **Ask** — Apple's on-device model. It sees only your message, the attached context and earlier messages in the chat. It can't open files or run commands.
+- **Plan** — the on-device model, asked to reply with a goal, ordered steps and blockers.
+- **Fixture** — plays back a recorded reply, so you can try chats without a model.
+
+You can switch profiles before any message. After the first message, the menu offers only profiles with the same provider. A new chat starts with **Ask** while the on-device model is available, otherwise **Fixture**.
+
+To add your own, open **Settings → Agents → Chat Profiles** and click **Add Profile**, or **Customize** on a built-in one. Give it a name, a provider and instructions; the instructions are added to every message sent with it. **New Chat Profile** picks the profile new chats start with. Profiles are stored in `agent.chatProfiles`, globally or in the workspace's `.pre/settings.json`:
+
+```json
+"agent.chatProfiles": [
+  {"name": "Reviewer", "provider": "onDevice", "instructions": "Point out bugs first."}
+]
+```
 
 When you ask how Pre works (for example "How do I configure a build task?"), the matching section of this guide is passed along, and the message shows a **Guide** pill naming it.
 

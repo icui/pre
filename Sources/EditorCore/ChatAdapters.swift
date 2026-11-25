@@ -10,11 +10,14 @@ public struct ChatTurnRequest: Sendable {
     public var history: [ChatMessage]
     public var message: ChatDraft
     public var help: HelpPassage?
+    /// The profile the message is sent with; its instructions join the provider's own.
+    public var profile: ChatProfile?
 
-    public init(history: [ChatMessage], message: ChatDraft, help: HelpPassage? = nil) {
+    public init(history: [ChatMessage], message: ChatDraft, help: HelpPassage? = nil, profile: ChatProfile? = nil) {
         self.history = history
         self.message = message
         self.help = help
+        self.profile = profile
     }
 }
 
@@ -115,6 +118,14 @@ public enum ChatPromptBuilder {
         When a Pre User Guide passage is included, base answers about Pre on it and don't invent menus or settings.
         """
 
+    /// The session instructions for a request: Pre's own, then the profile's.
+    public static func instructions(for request: ChatTurnRequest) -> String {
+        guard let extra = request.profile?.instructions.trimmingCharacters(in: .whitespacesAndNewlines), !extra.isEmpty else {
+            return instructions
+        }
+        return instructions + "\n\n" + extra
+    }
+
     /// Tokens kept free for the reply.
     public static let responseTokens = 1024
 
@@ -122,7 +133,7 @@ public enum ChatPromptBuilder {
     public static func estimatedTokens(_ text: String) -> Int { (text.utf8.count + 2) / 3 }
 
     public static func prompt(for request: ChatTurnRequest, contextTokens: Int) -> String {
-        var budget = contextTokens - responseTokens - estimatedTokens(instructions) - 64
+        var budget = contextTokens - responseTokens - estimatedTokens(instructions(for: request)) - 64
         var question = request.message.text
         let questionLimit = max(256, budget / 2) * 3
         if question.utf8.count > questionLimit { question = String(question.prefix(questionLimit)) + " …" }
@@ -199,7 +210,7 @@ public struct OnDeviceChatAdapter: ChatAdapter {
                 continuation.yield(.sessionStarted(sessionID: UUID().uuidString, model: variant, permissionMode: nil))
                 let prompt = ChatPromptBuilder.prompt(for: request, contextTokens: contextSize)
                 let session = LanguageModelSession(model: SystemLanguageModel.default,
-                                                   instructions: ChatPromptBuilder.instructions)
+                                                   instructions: ChatPromptBuilder.instructions(for: request))
                 let options = GenerationOptions(maximumResponseTokens: ChatPromptBuilder.responseTokens)
                 var sent = ""
                 do {

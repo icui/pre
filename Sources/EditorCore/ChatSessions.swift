@@ -81,13 +81,17 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var attachments: [ChatAttachment]
     /// The bundled Help topic passed to the model with this message, if any.
     public var helpTopic: String?
+    /// The profile a user message was sent with.
+    public var profile: String?
 
-    public init(id: UUID = UUID(), role: Role, text: String, attachments: [ChatAttachment] = [], helpTopic: String? = nil) {
+    public init(id: UUID = UUID(), role: Role, text: String, attachments: [ChatAttachment] = [], helpTopic: String? = nil,
+                profile: String? = nil) {
         self.id = id
         self.role = role
         self.text = text
         self.attachments = attachments
         self.helpTopic = helpTopic
+        self.profile = profile
     }
 }
 
@@ -108,6 +112,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public let id: SmartEntry.ID
     public var title: String
     public var provider: ChatProvider
+    /// The profile the next message is sent with (`ChatProfile.name`).
+    public var profile: String
     public var messages: [ChatMessage] = []
     public var run = AgentRunState()
     /// Follow-ups typed while a turn runs, sent in order when it ends.
@@ -117,14 +123,24 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// The assistant message receiving streamed text in the current turn.
     public var streamingMessageID: UUID?
 
-    public init(id: SmartEntry.ID, title: String, provider: ChatProvider) {
+    public init(id: SmartEntry.ID, title: String, provider: ChatProvider, profile: String? = nil) {
         self.id = id
         self.title = title
         self.provider = provider
+        self.profile = profile ?? (provider == .fixture ? ChatProfile.fixtureName : ChatProfile.askName)
+    }
+
+    /// Switches to a profile; after the first message only one with the same provider.
+    @discardableResult
+    public mutating func select(_ profile: ChatProfile) -> Bool {
+        guard messages.isEmpty || profile.provider == provider else { return false }
+        self.profile = profile.name
+        provider = profile.provider
+        return true
     }
 
     public static func == (lhs: ChatSession, rhs: ChatSession) -> Bool {
-        lhs.id == rhs.id && lhs.title == rhs.title && lhs.provider == rhs.provider
+        lhs.id == rhs.id && lhs.title == rhs.title && lhs.provider == rhs.provider && lhs.profile == rhs.profile
             && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
             && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
     }
@@ -144,8 +160,13 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         case .failed: .failed
         case .idle, .done: nil
         }
-        return SmartEntry(id: id, kind: .chat, title: title, detail: provider.shortName,
+        return SmartEntry(id: id, kind: .chat, title: title, detail: detail,
                           badge: badge, isPersistent: true)
+    }
+
+    /// The row detail: the provider for the plain profiles, else the profile's name.
+    public var detail: String {
+        [ChatProfile.askName, ChatProfile.fixtureName].contains(profile) ? provider.shortName : profile
     }
 
     /// A chat's title: the first line of its first message, shortened.
@@ -171,7 +192,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         }
         if messages.isEmpty { title = Self.title(for: draft.text) }
         finished = nil
-        messages.append(ChatMessage(role: .user, text: draft.text, attachments: draft.attachments, helpTopic: helpTopic))
+        messages.append(ChatMessage(role: .user, text: draft.text, attachments: draft.attachments, helpTopic: helpTopic,
+                                    profile: profile))
         streamingMessageID = nil
         run.apply(.turnStarted(turnID: nil))
         return true
@@ -257,8 +279,8 @@ public struct ChatSessions: Equatable, Sendable {
     public func session(_ id: SmartEntry.ID) -> ChatSession? { sessions.first { $0.id == id } }
 
     @discardableResult
-    public mutating func add(provider: ChatProvider, title: String = "New Chat") -> ChatSession {
-        let session = ChatSession(id: Self.idPrefix + String(nextNumber), title: title, provider: provider)
+    public mutating func add(provider: ChatProvider, profile: String? = nil, title: String = "New Chat") -> ChatSession {
+        let session = ChatSession(id: Self.idPrefix + String(nextNumber), title: title, provider: provider, profile: profile)
         nextNumber += 1
         sessions.append(session)
         return session

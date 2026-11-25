@@ -57,6 +57,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var chats = ChatSessions()
     var chatTasks: [SmartEntry.ID: Task<Void, Never>] = [:]
     var chatComposers: [SmartEntry.ID: ChatComposer] = [:]
+    /// Built-in chat profiles plus those from `agent.chatProfiles`.
+    @Published private(set) var chatProfiles = ChatProfiles(ChatProfile.builtIn)
     /// Chooses the bundled Help passage for chat questions about Pre.
     lazy var helpSelector = HelpContextSelector(
         folder: Bundle.main.resourceURL?.appendingPathComponent("Help") ?? URL(fileURLWithPath: "/nonexistent"))
@@ -219,7 +221,8 @@ final class WorkspaceWindowModel: ObservableObject {
         settings = resolved
         updateTerminalHistory()
         commandRegistry = CommandRegistry(overrides: resolved.resolve(key: "commands.keybindings")?.value)
-        settingsProblems = resolved.problemMessages + commandRegistry.problems
+        chatProfiles = ChatProfiles(setting: resolved.resolve(key: "agent.chatProfiles")?.value)
+        settingsProblems = resolved.problemMessages + commandRegistry.problems + chatProfiles.problems
         let optionAsMeta = resolved.bool(for: .terminalOptionAsMeta)
         for controller in terminalControllers.values { controller.view.optionAsMetaKey = optionAsMeta }
         for controller in taskControllers.values { controller.view.optionAsMetaKey = optionAsMeta }

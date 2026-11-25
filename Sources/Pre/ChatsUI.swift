@@ -26,10 +26,11 @@ extension WorkspaceWindowModel {
         return composer
     }
 
-    /// The provider a new chat starts with: the on-device model when it's available, else the
-    /// fixture transcript, so the chat view always works.
-    var defaultChatProvider: ChatProvider {
-        settings.bool(for: .intelligenceEnabled) && OnDeviceChatAdapter().availability().isAvailable ? .onDevice : .fixture
+    /// The profile a new chat starts with: the `agent.chatProfile` setting, else Ask while the
+    /// on-device model is available, else the fixture transcript, so the chat view always works.
+    var defaultChatProfile: ChatProfile {
+        let onDevice = settings.bool(for: .intelligenceEnabled) && OnDeviceChatAdapter().availability().isAvailable
+        return chatProfiles.defaultProfile(preferred: settings.string(for: .agentChatProfile), onDeviceAvailable: onDevice)
     }
 
     func chatAdapter(for provider: ChatProvider) -> any ChatAdapter {
@@ -41,9 +42,10 @@ extension WorkspaceWindowModel {
 
     /// File › New Chat (⌘K): a chat with the editor's selection (or its file) attached, opened
     /// next to the file. `prompt` fills the composer; `send` sends it straight away.
-    func newChat(prompt: String = "", attachments: [ChatAttachment]? = nil, send: Bool = false,
+    func newChat(prompt: String = "", attachments: [ChatAttachment]? = nil, profile: ChatProfile? = nil, send: Bool = false,
                  splitting edge: MainAreaLayout.Edge? = nil) {
-        let session = chats.add(provider: defaultChatProvider)
+        let profile = profile ?? defaultChatProfile
+        let session = chats.add(provider: profile.provider, profile: profile.name)
         let composer = chatComposer(for: session.id)
         composer.text = prompt
         composer.attachments = attachments ?? activeEditorContext().map { [$0] } ?? []
@@ -105,9 +107,11 @@ extension WorkspaceWindowModel {
         guard let session = chats.session(id) else { return }
         let help = helpSelector.passage(for: draft.text)
         let history = session.messages
+        let profile = chatProfiles.profile(named: session.profile)
         chats.update(id) { $0.send(draft, helpTopic: help.map { "\($0.topicTitle) › \($0.heading)" }) }
         sidebarActivity.record(id)
-        let stream = chatAdapter(for: session.provider).stream(ChatTurnRequest(history: history, message: draft, help: help))
+        let request = ChatTurnRequest(history: history, message: draft, help: help, profile: profile)
+        let stream = chatAdapter(for: session.provider).stream(request)
         chatTasks[id] = Task { [weak self] in
             for await event in stream {
                 guard let self, !Task.isCancelled else { return }
@@ -256,8 +260,12 @@ struct ChatView: View {
     }
 
     private func emptyState(_ session: ChatSession) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(session.provider.displayName).font(.headline)
+        let profile = window.chatProfiles.profile(named: session.profile)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("\(session.profile) · \(session.provider.displayName)").font(.headline)
+            if let summary = profile?.summary, !summary.isEmpty {
+                Text(summary)
+            }
             Text(session.provider == .onDevice
                  ? "Answers come from Apple's on-device model. It sees only your message, the context shown below and, for questions about Pre, a passage from the User Guide. It can't edit files or run commands."
                  : "Replays a recorded transcript so you can try the chat view without a model. Ask it to fix or change something to see the review badge.")
@@ -319,23 +327,33 @@ struct ChatView: View {
         .padding(12)
     }
 
-    /// The provider can change until the first message; later turns stay with one provider.
+    /// The profile for the next message. Any profile before the first message; after it, only
+    /// profiles with the chat's provider.
     private var providerMenu: some View {
         Menu {
-            ForEach(ChatProvider.allCases, id: \.self) { provider in
-                Button {
-                    window.chats.update(chatID) { $0.provider = provider }
-                } label: {
-                    if session?.provider == provider { Label(provider.displayName, systemImage: "checkmark") } else { Text(provider.displayName) }
+            if let session {
+                ForEach(window.chatProfiles.choices(for: session)) { profile in
+                    Button {
+                        window.chats.update(chatID) { $0.select(profile) }
+                    } label: {
+                        if session.profile == profile.name {
+                            Label(profile.name, systemImage: "checkmark")
+                        } else {
+                            Text(profile.name)
+                        }
+                        if !profile.summary.isEmpty { Text(profile.summary) }
+                    }
                 }
+                Divider()
+                Button("Edit Profiles…") { window.showSettings(focusKey: "agent.chatProfiles") }
             }
         } label: {
-            Text(session?.provider.shortName ?? "")
+            Text(session?.profile ?? "")
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .disabled(session?.messages.isEmpty == false)
-        .help("Provider")
+        .help("Profile: \(session.map { "\($0.profile) · \($0.provider.displayName)" } ?? "")")
+        .accessibilityLabel("Profile")
     }
 }
 

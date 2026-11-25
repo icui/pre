@@ -1042,6 +1042,9 @@ private struct SettingsContent: View {
 
     @ViewBuilder
     private func agentsSections(filtering: Bool) -> some View {
+        if !filtering || matches(key: .agentChatProfile) || matchesKeywords(["profile", "chat"]) {
+            ChatProfilesSection(context: editContext)
+        }
         if !filtering || matches(key: .agentDefaultProvider) {
             Section("Default") {
                 SettingEnumPickerRow(key: .agentDefaultProvider, context: editContext)
@@ -1517,6 +1520,152 @@ private struct SettingEnumPickerRow: View {
             }
             .settingRowHighlight(key: key.rawValue, highlightedKey: context.highlightedKey)
         }
+    }
+}
+
+// MARK: - Chat Profiles
+
+/// Settings › Agents › Chat Profiles: the built-in profiles, then the active layer's own
+/// (`agent.chatProfiles`), each editable in place.
+private struct ChatProfilesSection: View {
+    let context: SettingsEditContext
+
+    private var layerValue: SettingValue? {
+        switch context.scope {
+        case .global: context.settings.globalLayer.values["agent.chatProfiles"]
+        case .workspace: context.window.workspaceSettingsLayer?.values["agent.chatProfiles"]
+        }
+    }
+
+    /// The profiles written in the active settings file.
+    private var custom: [ChatProfile] {
+        let all = ChatProfiles(setting: layerValue ?? .array([]))
+        let names = Set(customNames)
+        return all.profiles.filter { names.contains($0.name.lowercased()) }
+    }
+
+    private var customNames: [String] {
+        guard case .array(let items)? = layerValue else { return [] }
+        return items.compactMap { $0.objectValue?["name"]?.stringValue?.trimmingCharacters(in: .whitespaces).lowercased() }
+    }
+
+    private func write(_ profiles: [ChatProfile]) {
+        if profiles.isEmpty { context.reset(key: "agent.chatProfiles") } else {
+            context.set(ChatProfiles.settingValue(profiles), forKey: "agent.chatProfiles")
+        }
+    }
+
+    var body: some View {
+        let custom = custom
+        let customNames = Set(custom.map { $0.name.lowercased() })
+        Section {
+            SettingTextRow(key: .agentChatProfile, context: context)
+            ForEach(ChatProfile.builtIn.filter { !customNames.contains($0.name.lowercased()) }) { profile in
+                LabeledContent {
+                    Button("Customize") { write(custom + [profile]) }
+                        .controlSize(.small)
+                        .disabled(context.isActiveFileMalformed)
+                } label: {
+                    Text(profile.name)
+                    Text("\(profile.provider.displayName) · \(profile.summary)")
+                }
+            }
+            ForEach(Array(custom.enumerated()), id: \.element.name) { index, profile in
+                ChatProfileEditor(profile: profile, isReadOnly: context.isActiveFileMalformed) { edited in
+                    var list = custom
+                    if let edited { list[index] = edited } else { list.remove(at: index) }
+                    write(list)
+                }
+            }
+            HStack {
+                Spacer()
+                Button("Add Profile") {
+                    var number = custom.count + 1
+                    while context.window.chatProfiles.profile(named: "Profile \(number)") != nil { number += 1 }
+                    write(custom + [ChatProfile(name: "Profile \(number)", provider: .onDevice)])
+                }
+                .disabled(context.isActiveFileMalformed)
+            }
+        } header: {
+            Text("Chat Profiles")
+        } footer: {
+            Text("Pick a profile from the menu next to a chat's Send button. Its instructions are added to every message sent with it. A custom profile named Ask, Plan or Fixture replaces the built-in one.")
+                .font(.caption)
+                .foregroundStyle(.paneSecondary)
+        }
+    }
+}
+
+@MainActor
+private final class ChatProfileDraft: ObservableObject {
+    @Published var profile: ChatProfile
+    private var commitTask: Task<Void, Never>?
+
+    init(_ profile: ChatProfile) { self.profile = profile }
+
+    func schedule(_ action: @escaping @MainActor (ChatProfile) -> Void) {
+        let current = profile
+        commitTask?.cancel()
+        commitTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            action(current)
+        }
+    }
+
+    func cancel() { commitTask?.cancel() }
+}
+
+private struct ChatProfileEditor: View {
+    let profile: ChatProfile
+    let isReadOnly: Bool
+    /// Writes the edited profile, or removes it when given nil.
+    let commit: @MainActor (ChatProfile?) -> Void
+    @StateObject private var draft: ChatProfileDraft
+
+    init(profile: ChatProfile, isReadOnly: Bool, commit: @escaping @MainActor (ChatProfile?) -> Void) {
+        self.profile = profile
+        self.isReadOnly = isReadOnly
+        self.commit = commit
+        _draft = StateObject(wrappedValue: ChatProfileDraft(profile))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                TextField("Name", text: $draft.profile.name)
+                    .paneTextField()
+                    .frame(maxWidth: 160)
+                    .accessibilityLabel("Profile name")
+                Picker("Provider", selection: $draft.profile.provider) {
+                    ForEach(ChatProvider.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                Spacer()
+                Button(role: .destructive) {
+                    draft.cancel()
+                    commit(nil)
+                } label: {
+                    Image(systemName: "minus.circle")
+                }
+                .buttonStyle(.borderless)
+                .help("Remove Profile")
+                .accessibilityLabel("Remove \(profile.name)")
+            }
+            TextField("What it's for", text: $draft.profile.summary)
+                .paneTextField()
+            TextField("Instructions added to every message", text: $draft.profile.instructions, axis: .vertical)
+                .lineLimit(2...8)
+                .paneTextField()
+        }
+        .disabled(isReadOnly)
+        .onChange(of: draft.profile) {
+            let edited = draft.profile
+            guard edited != profile, !edited.name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+            draft.schedule { commit($0) }
+        }
+        .onDisappear { draft.cancel() }
     }
 }
 

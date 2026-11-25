@@ -268,6 +268,7 @@ public extension SettingKey where Value == String {
     static let editorFontFamily = SettingKey<String>("editor.fontFamily")
     static let environmentPathOverride = SettingKey<String>("environment.pathOverride")
     static let agentDefaultProvider = SettingKey<String>("agent.defaultProvider")
+    static let agentChatProfile = SettingKey<String>("agent.chatProfile")
     static let agentClaudeBinary = SettingKey<String>("agent.claude.binary")
     static let agentClaudeModel = SettingKey<String>("agent.claude.model")
     static let agentClaudePermissionMode = SettingKey<String>("agent.claude.permissionMode")
@@ -641,6 +642,27 @@ public struct SettingsRegistry: Equatable, Sendable {
         ),
 
         // MARK: Agents (from Step 8)
+        SettingDescriptor(
+            key: SettingKey.agentChatProfile.rawValue,
+            title: "New Chat Profile",
+            description: "The profile a new chat starts with. Empty uses Ask while the on-device model is available, else Fixture.",
+            section: .agents,
+            valueType: .string,
+            defaultValue: .string(""),
+            scope: .workspace,
+            agentPolicy: .proposeChange,
+            placeholder: "Ask"
+        ),
+        SettingDescriptor(
+            key: "agent.chatProfiles",
+            title: "Chat Profiles",
+            description: "Extra chat profiles: a list of {\"name\": \"Reviewer\", \"provider\": \"onDevice\", \"instructions\": \"Point out bugs first.\", \"summary\": \"…\"}. provider is onDevice or fixture; a profile named Ask, Plan or Fixture replaces the built-in one.",
+            section: .agents,
+            valueType: .objectList,
+            defaultValue: .array([]),
+            scope: .workspace,
+            agentPolicy: .proposeChange
+        ),
         SettingDescriptor(
             key: SettingKey.agentDefaultProvider.rawValue,
             title: "Default Provider",
