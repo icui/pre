@@ -17,6 +17,7 @@ final class WorkspaceRegistry: ObservableObject {
     /// newly opened Home window immediately presents the Settings popup.
     private var pendingOpenSettingsOnNextWindow = false
     private var openFolders: [ObjectIdentifier: URL] = [:]
+    private var resolvedFolders: [ObjectIdentifier: String] = [:]
     private let models = NSHashTable<WorkspaceWindowModel>.weakObjects()
     /// Cancelling runs handed off by recently closed windows, kept visible to app quit
     /// until their process groups finish exiting (including any SIGKILL grace period).
@@ -55,8 +56,35 @@ final class WorkspaceRegistry: ObservableObject {
         return pendingOpenSettingsOnNextWindow
     }
 
+    /// Resolves symlinks so `/tmp/repo` and `/private/tmp/repo` match the same open window.
+    private static func resolvedPath(for url: URL) -> String {
+        FileNode.canonical(url).resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    /// Fast check for a path already resolved by Git (e.g. `GitWorktree.path`).
+    func isOpenResolvedPath(_ path: String) -> Bool {
+        if resolvedFolders.values.contains(path) { return true }
+        let target = Self.resolvedPath(for: URL(filePath: path))
+        return resolvedFolders.values.contains(target)
+    }
+
+    func window(for url: URL) -> WorkspaceWindowModel? {
+        let target = Self.resolvedPath(for: url)
+        return windows.first { model in
+            if let cached = resolvedFolders[ObjectIdentifier(model)] {
+                return cached == target
+            }
+            guard let main = model.mainFolder else { return false }
+            let resolved = Self.resolvedPath(for: main)
+            resolvedFolders[ObjectIdentifier(model)] = resolved
+            return resolved == target
+        }
+    }
+
     func isOpen(_ url: URL) -> Bool {
-        openFolders.values.contains { $0.path == url.standardizedFileURL.path }
+        let target = Self.resolvedPath(for: url)
+        if resolvedFolders.values.contains(target) { return true }
+        return window(for: url) != nil
     }
 
     func noteActive(_ window: WorkspaceWindowModel) {
@@ -69,6 +97,7 @@ final class WorkspaceRegistry: ObservableObject {
     func window(_ window: WorkspaceWindowModel, holds folder: URL?) {
         models.add(window)
         openFolders[ObjectIdentifier(window)] = folder?.standardizedFileURL
+        resolvedFolders[ObjectIdentifier(window)] = folder.map(Self.resolvedPath(for:))
         if activeWindow == nil || activeWindow === window {
             activeWindow = window
             objectWillChange.send()
@@ -79,6 +108,7 @@ final class WorkspaceRegistry: ObservableObject {
         trackDrainingRuns(window.processes.drainActiveRuns())
         models.remove(window)
         openFolders[ObjectIdentifier(window)] = nil
+        resolvedFolders[ObjectIdentifier(window)] = nil
         if activeWindow === window {
             activeWindow = windows.first(where: { $0.mainFolder != nil }) ?? windows.first
         }
@@ -102,10 +132,11 @@ final class WorkspaceRegistry: ObservableObject {
         UserDefaults.standard.set(recents.paths, forKey: Self.recentsKey)
     }
 
-    /// Shows the folder as a main folder: in the asking window if it has none yet, in the
-    /// window whose main folder it already is, or in a new window.
+    /// Shows the folder as a main folder: brings an existing window for that folder forward
+    /// (comparing resolved paths so symlinks never duplicate a window), opens in the asking
+    /// window if it has no main folder yet, or opens a new window.
     func open(_ url: URL, from window: WorkspaceWindowModel?, openWindow: OpenWindowAction) {
-        let url = url.standardizedFileURL
+        let url = FileNode.canonical(url)
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else {
             update { $0.remove(url) }
@@ -113,6 +144,10 @@ final class WorkspaceRegistry: ObservableObject {
             return
         }
         noteRecent(url)
+        if let existing = self.window(for: url) {
+            existing.window?.makeKeyAndOrderFront(nil)
+            return
+        }
         if let window, window.mainFolder == nil, !isOpen(url) {
             window.open(main: url)
         } else {

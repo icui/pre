@@ -3,7 +3,7 @@ import Foundation
 /// Anything that can open in the main area. The sidebar lists only smart entries.
 public struct SmartEntry: Identifiable, Hashable, Sendable {
     public enum Kind: String, Sendable, CaseIterable {
-        case home, mainFolder, referenceFolder, changes
+        case home, mainFolder, referenceFolder, changes, worktrees
         case chat, terminal, build, tasksEditor, problems, settings, find
         case file, folder, diff, commit, recentlyClosed
     }
@@ -58,6 +58,7 @@ public extension SmartEntry {
     static let terminalLauncherID = "terminal"
     static let configureBuildID = "configure-build"
     static let configuredTaskIDPrefix = "task:"
+    static let worktreesID = "persistent.worktrees"
 
     /// Persistent while no terminal runs; opening it starts one in the main folder.
     static let terminalLauncher = SmartEntry(id: terminalLauncherID, kind: .terminal, title: "Terminal", isPersistent: true)
@@ -149,5 +150,12 @@ public extension SmartEntry {
     static func changes(count: Int) -> SmartEntry {
         SmartEntry(id: "persistent.changes", kind: .changes, title: "Changes",
                    badge: count > 0 ? .count(count) : nil, isPersistent: true)
+    }
+
+    /// Persistent for Git repositories (hidden for non-repo folders). Shows the total count
+    /// badge once at least one linked worktree exists alongside the main checkout.
+    static func worktrees(count: Int) -> SmartEntry {
+        SmartEntry(id: worktreesID, kind: .worktrees, title: "Worktrees",
+                   badge: count > 1 ? .count(count) : nil, isPersistent: true)
     }
 }

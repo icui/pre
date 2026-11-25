@@ -1,6 +1,6 @@
 import Foundation
 
-/// Listing, creating and switching local branches. Run with `--literal-pathspecs`.
+/// Listing, creating, switching, merging and cherry-picking local branches. Run with `--literal-pathspecs`.
 public enum GitBranch {
     /// Lists local branch names, NUL-terminated so any name parses. `lstrip=2` rather than
     /// `short`, which turns a branch into `heads/x` when a tag shares its name.
@@ -25,6 +25,22 @@ public enum GitBranch {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, !name.hasPrefix("-") else { return nil }
         return ["switch", "--create", name]
+    }
+
+    /// Merges `name` into the current branch without launching an editor.
+    /// Returns nil for an empty name or one Git would read as an option.
+    public static func mergeArguments(_ name: String) -> [String]? {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, !name.hasPrefix("-") else { return nil }
+        return ["merge", "--no-edit", name]
+    }
+
+    /// Cherry-picks a commit or branch tip onto the current branch.
+    /// Returns nil for an empty ref or one Git would read as an option.
+    public static func cherryPickArguments(_ ref: String) -> [String]? {
+        let ref = ref.trimmingCharacters(in: .whitespaces)
+        guard !ref.isEmpty, !ref.hasPrefix("-") else { return nil }
+        return ["cherry-pick", ref]
     }
 
     /// `git branch -d`, which refuses a branch whose commits aren't merged into HEAD or its

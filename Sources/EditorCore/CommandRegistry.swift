@@ -7,7 +7,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     case compare, previousCursorPosition, nextCursorPosition, home, unifiedInput, goToLine, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
     case close, undo, redo, toggleComment, indent, outdent, toggleWordWrap
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
-    case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch
+    case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch, newWorktree, openMainCheckout
     case newTerminal, showTerminal, clearTerminal, clearTerminalScrollback
     case showProblems, configureTasks, editWorkspaceTasks, editGlobalTasks, createExampleTasks
 
@@ -59,6 +59,8 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .pull: ("Pull", "Git", nil)
         case .push: ("Push", "Git", nil)
         case .newBranch: ("New Branch…", "Git", nil)
+        case .newWorktree: ("New Worktree…", "Git", nil)
+        case .openMainCheckout: ("Open Main Checkout", "Git", nil)
         case .newTerminal: ("New Terminal", "File", "ctrl+shift+`")
         case .showTerminal: ("Show Terminal", "File", "cmd+j")
         case .clearTerminal: ("Clear Screen", "Edit", "cmd+k")
@@ -368,12 +370,14 @@ public struct GitCommandContext {
     public let hasRemotes: Bool
     public let canPush: Bool
     public let remoteBusy: Bool
+    public let isLinkedWorktree: Bool
 
-    public init(status: GitStatus, hasRemotes: Bool, canPush: Bool, remoteBusy: Bool) {
+    public init(status: GitStatus, hasRemotes: Bool, canPush: Bool, remoteBusy: Bool, isLinkedWorktree: Bool = false) {
         self.status = status
         self.hasRemotes = hasRemotes
         self.canPush = canPush
         self.remoteBusy = remoteBusy
+        self.isLinkedWorktree = isLinkedWorktree
     }
 
     public func allows(_ command: EditorCommand) -> Bool {
@@ -384,6 +388,8 @@ public struct GitCommandContext {
         case .pull: !status.upstream.isEmpty && !remoteBusy
         case .push: canPush && !remoteBusy
         case .newBranch: true
+        case .newWorktree: true
+        case .openMainCheckout: isLinkedWorktree
         default: false
         }
     }

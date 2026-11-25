@@ -48,21 +48,28 @@ struct GitWorkspace: Equatable {
     let branches: [String]
     /// Remote names, for publishing a branch that has no upstream yet.
     let remotes: [String]
-    /// A merge or rebase Git stopped in the middle of.
+    /// A merge, rebase or cherry-pick Git stopped in the middle of.
     let operation: GitOperation?
+    /// Worktrees reported by `git worktree list --porcelain -z`.
+    let worktrees: [GitWorktree]
+    /// Uncommitted change counts keyed by `GitWorktree.path`.
+    let worktreeChangeCounts: [String: Int]
 
     let badges: [String: String]
     /// Changed files by absolute path.
     let changesByPath: [String: GitChange]
 
     init(root: URL, status: GitStatus, commits: [SmartEntry], branches: [String] = [],
-         remotes: [String] = [], operation: GitOperation? = nil) {
+         remotes: [String] = [], operation: GitOperation? = nil,
+         worktrees: [GitWorktree] = [], worktreeChangeCounts: [String: Int] = [:]) {
         self.root = root
         self.status = status
         self.commits = commits
         self.branches = branches
         self.remotes = remotes
         self.operation = operation
+        self.worktrees = worktrees
+        self.worktreeChangeCounts = worktreeChangeCounts
         self.changesByPath = Dictionary(status.changes.map {
             (root.appending(path: $0.path).standardizedFileURL.path, $0)
         }, uniquingKeysWith: { first, _ in first })
@@ -91,6 +98,11 @@ struct GitWorkspace: Equatable {
     }
 
     var changes: SmartEntry { .changes(count: status.changes.count) }
+    var worktreesEntry: SmartEntry { .worktrees(count: worktrees.count) }
+    var mainWorktree: GitWorktree? { GitWorktree.mainWorktree(in: worktrees) }
+    var currentWorktree: GitWorktree? { GitWorktree.current(for: root, in: worktrees) }
+    /// Non-nil when this window's folder is a linked worktree rather than the main checkout.
+    var mainCheckout: GitWorktree? { GitWorktree.mainCheckout(for: root, in: worktrees) }
 
     var pushArguments: [String]? { GitRemote.pushArguments(status: status, remotes: remotes) }
 
@@ -150,13 +162,13 @@ extension WorkspaceWindowModel {
     /// A Git command the user asked for. Unlike background reads it may take the index lock;
     /// it refreshes status when done and reports Git's message if it fails.
     @discardableResult
-    func runGitAction(_ args: [String], stdin: Data? = nil, environment: [String: String] = [:]) async -> Bool {
+    func runGitAction(_ args: [String], stdin: Data? = nil, environment: [String: String] = [:], refreshStatus: Bool = true) async -> Bool {
         guard let root = git?.root else { return false }
         // No editor can open without a terminal; `true` accepts Git's prepared message.
         let output = await runProcess("git", arguments: ["--literal-pathspecs", "--no-pager"] + args,
                                       workingDirectory: root, environmentAdditions: [
                                         "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", "GIT_EDITOR": "true"
-                                      ].merging(environment) { $1 }, stdin: stdin)
+                                      ].merging(environment) { $1 }, stdin: stdin, refreshStatus: refreshStatus)
         if output.outcome.isSuccess {
             gitActionError = nil
         } else {
@@ -260,7 +272,13 @@ extension WorkspaceWindowModel {
 
     func abortOperation() {
         guard let operation = git?.operation else { return }
-        confirmDestructive(message: operation == .merge ? "Abort the merge?" : "Abort the rebase?",
+        let title: String
+        switch operation {
+        case .merge: title = "Abort the merge?"
+        case .rebase: title = "Abort the rebase?"
+        case .cherryPick: title = "Abort the cherry-pick?"
+        }
+        confirmDestructive(message: title,
                            information: "The branch goes back to where it was before, and conflict resolutions are lost.",
                            confirmTitle: "Abort") { [weak self] in
             Task {
@@ -319,6 +337,46 @@ extension WorkspaceWindowModel {
     func switchBranch(_ name: String) {
         guard name != git?.status.branch else { return }
         Task { await runGitAction(GitBranch.switchArguments(name)) }
+    }
+
+    /// Merges `name` into the current branch. Conflicts leave Git mid-merge, which Changes shows.
+    func mergeBranch(_ name: String) {
+        guard name != git?.status.branch, git?.operation == nil else { return }
+        guard let args = GitBranch.mergeArguments(name) else {
+            gitActionError = "“\(name)” is not a valid branch name."
+            return
+        }
+        Task { await runGitAction(args) }
+    }
+
+    /// Cherry-picks a commit or branch tip onto the current branch.
+    func cherryPick(_ ref: String) {
+        guard git?.operation == nil else { return }
+        guard let args = GitBranch.cherryPickArguments(ref) else {
+            gitActionError = "“\(ref)” is not a valid commit or branch."
+            return
+        }
+        Task { await runGitAction(args) }
+    }
+
+    /// Prompts for a commit SHA or branch name to cherry-pick onto the current branch.
+    func promptCherryPick() {
+        let alert = NSAlert()
+        alert.messageText = "Cherry-Pick Commit"
+        alert.informativeText = "Enter a commit hash or branch name to apply its commit onto the current branch."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.placeholderString = "Commit hash or branch"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Cherry-Pick")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        alert.window.initialFirstResponder = field
+        let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            MainActor.assumeIsolated {
+                self?.cherryPick(field.stringValue)
+            }
+        }
+        if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
     }
 
     /// Asks, then deletes a local branch with `git branch -d`. If Git refuses because the
@@ -399,8 +457,8 @@ extension WorkspaceWindowModel {
     }
 
     /// A warning sheet whose destructive button is not the Return default.
-    private func confirmDestructive(message: String, information: String, confirmTitle: String,
-                                    confirmed: @escaping @MainActor () -> Void) {
+    func confirmDestructive(message: String, information: String, confirmTitle: String,
+                            confirmed: @escaping @MainActor () -> Void) {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = message
@@ -417,11 +475,13 @@ extension WorkspaceWindowModel {
         if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
     }
 
-    func refreshGit() {
+    func refreshGit(immediate: Bool = false) {
         gitRefresh?.cancel()
         guard let mainFolder else { return }
         gitRefresh = Task {
-            try? await Task.sleep(for: .milliseconds(200))
+            if !immediate {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
             guard !Task.isCancelled else { return }
             let probe = await gitCommand(["rev-parse", "--show-toplevel"], at: mainFolder)
             guard !Task.isCancelled else { return }
@@ -454,6 +514,35 @@ extension WorkspaceWindowModel {
             let operation = GitOperation.inProgress(paths: paths) {
                 FileManager.default.fileExists(atPath: $0.hasPrefix("/") ? $0 : root.appending(path: $0).path)
             }
+            let wtOutput = await gitCommand(GitWorktree.listArguments, at: root)
+            let worktrees = wtOutput.outcome.isSuccess ? GitWorktree.parse(porcelainZ: wtOutput.stdout) : []
+            let removing = worktreeCreationState.removingPaths
+            var worktreeChangeCounts: [String: Int] = [:]
+            var othersToCheck: [GitWorktree] = []
+            for wt in worktrees where !wt.isBare && !wt.isPrunable && !removing.contains(wt.path) {
+                if wt.matches(folder: root) {
+                    worktreeChangeCounts[wt.path] = status.changes.count
+                } else {
+                    othersToCheck.append(wt)
+                }
+            }
+            if !othersToCheck.isEmpty {
+                let counts = await withTaskGroup(of: (String, Int?).self) { group in
+                    for wt in othersToCheck {
+                        group.addTask {
+                            let wtStatus = await self.gitCommand(["status", "--porcelain=v2", "-z", "-uall"], at: wt.url)
+                            guard wtStatus.outcome.isSuccess else { return (wt.path, nil) }
+                            return (wt.path, GitStatus(porcelain: wtStatus.stdout).changes.count)
+                        }
+                    }
+                    var result: [String: Int] = [:]
+                    for await (path, count) in group {
+                        if let count { result[path] = count }
+                    }
+                    return result
+                }
+                for (path, count) in counts { worktreeChangeCounts[path] = count }
+            }
             var mergeMessage: String?
             if operation == .merge, git?.operation != .merge, GitCommit.isBlank(commitMessage),
                let file = paths.first.map({ $0.hasPrefix("/") ? URL(filePath: $0) : root.appending(path: $0) }),
@@ -463,7 +552,8 @@ extension WorkspaceWindowModel {
             guard !Task.isCancelled else { return }
             gitProblem = ""
             git = GitWorkspace(root: root, status: status, commits: commits, branches: branches,
-                               remotes: remotes, operation: operation)
+                               remotes: remotes, operation: operation,
+                               worktrees: worktrees, worktreeChangeCounts: worktreeChangeCounts)
             // Fill in Git's merge message once, when a merge stops on a conflict.
             if let mergeMessage, GitCommit.isBlank(commitMessage) {
                 commitMessage = mergeMessage
@@ -475,6 +565,7 @@ extension WorkspaceWindowModel {
     func gitEntry(_ id: String) -> SmartEntry? {
         guard let git else { return nil }
         if id == git.changes.id { return git.changes }
+        if id == git.worktreesEntry.id { return git.worktreesEntry }
         if id.hasPrefix("git-commit/") {
             let hash = id.dropFirst("git-commit/".count)
             guard [40, 64].contains(hash.count), hash.allSatisfy(\.isHexDigit) else { return nil }
@@ -566,7 +657,11 @@ private final class PatchContent: ObservableObject {
 struct GitContent: View {
     let entry: SmartEntry
     @ObservedObject var model: WorkspaceWindowModel
+    var openWindowAction: OpenWindowAction? = nil
+    @Environment(\.openWindow) private var envOpenWindow
     @StateObject private var patch = PatchContent()
+
+    private var openWindow: OpenWindowAction { openWindowAction ?? envOpenWindow }
 
     var body: some View {
         if let repo = model.git {
@@ -582,6 +677,25 @@ struct GitContent: View {
                             Button("New Branch…") { model.newBranch() }
                             let others = repo.branches.filter { $0 != repo.status.branch }
                             if !others.isEmpty {
+                                Menu("Merge Branch") {
+                                    ForEach(others, id: \.self) { name in
+                                        Button("Merge “\(name)” into “\(repo.status.branch)”") {
+                                            model.mergeBranch(name)
+                                        }
+                                        .disabled(repo.operation != nil)
+                                    }
+                                }
+                                Menu("Cherry-Pick Branch Tip") {
+                                    ForEach(others, id: \.self) { name in
+                                        Button(name) { model.cherryPick(name) }
+                                            .disabled(repo.operation != nil)
+                                    }
+                                }
+                            }
+                            Button("Cherry-Pick Commit…") { model.promptCherryPick() }
+                                .disabled(repo.operation != nil)
+                            if !others.isEmpty {
+                                Divider()
                                 Menu("Delete Branch") {
                                     ForEach(others, id: \.self) { name in
                                         Button(name + "…") { model.deleteBranch(name) }
@@ -595,25 +709,51 @@ struct GitContent: View {
                         }
                         .menuStyle(.borderlessButton)
                         .fixedSize()
-                        .help("Switch, create or delete a branch")
+                        .help("Switch, create, merge, cherry-pick or delete a branch")
                         Spacer()
                         RemoteButtons(model: model, repo: repo)
                     }
+                    if let mainCheckout = repo.mainCheckout {
+                        HStack(spacing: 8) {
+                            Image(systemName: "square.stack.3d.up")
+                                .foregroundStyle(.secondary)
+                            Text("Worktree of \(mainCheckout.name)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Open Main Checkout") {
+                                model.openMainCheckout(openWindow: openWindow)
+                            }
+                            .buttonStyle(.link)
+                            .font(.caption)
+                            .accessibilityIdentifier("PreChangesOpenMainCheckoutButton")
+                        }
+                    }
                     if let operation = repo.operation {
                         HStack {
-                            Label(operation == .merge ? "Merging" : "Rebasing", systemImage: "arrow.triangle.merge")
+                            let labelTitle = switch operation {
+                            case .merge: "Merging"
+                            case .rebase: "Rebasing"
+                            case .cherryPick: "Cherry-picking"
+                            }
+                            let nextStep = switch operation {
+                            case .merge: "Commit to finish the merge."
+                            case .rebase: "Continue to the next commit."
+                            case .cherryPick: "Continue to finish the cherry-pick."
+                            }
+                            Label(labelTitle, systemImage: "arrow.triangle.merge")
                             Text(repo.status.changes.contains(where: \.conflicted)
                                  ? "Resolve conflicts, then \(operation == .merge ? "commit" : "continue")."
-                                 : operation == .merge ? "Commit to finish the merge." : "Continue to the next commit.")
+                                 : nextStep)
                                 .foregroundStyle(.secondary)
                             Spacer()
                             if operation.continueArguments != nil {
                                 Button("Continue") { model.continueOperation() }
                                     .disabled(repo.status.changes.contains(where: \.conflicted))
-                                    .help("Commit the resolved changes and go on with the rebase")
+                                    .help(operation == .cherryPick ? "Commit the resolved cherry-pick" : "Commit the resolved changes and go on with the rebase")
                             }
                             Button("Abort…") { model.abortOperation() }
-                                .help(operation == .merge ? "Go back to before the merge" : "Go back to before the rebase")
+                                .help("Go back to before the \(operation == .merge ? "merge" : operation == .rebase ? "rebase" : "cherry-pick")")
                         }
                     }
                     if let error = model.gitActionError {

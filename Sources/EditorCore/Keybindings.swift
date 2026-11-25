@@ -50,7 +50,7 @@ public struct KeyContext: Equatable, Hashable, Sendable {
         switch kind {
         case .mainFolder, .referenceFolder: .explorer
         case .find: .find
-        case .changes, .diff: .changes
+        case .changes, .diff, .worktrees: .changes
         case .problems: .problems
         case .settings: .settings
         default: nil

@@ -1269,7 +1269,7 @@ struct SmartEntryRow: View {
         var parts = [entry.title]
         if let mode = nonDefaultFileMode?.sidebarLabel { parts.append(mode) }
         if let detail = entry.detail { parts.append(detail) }
-        if let badge = entry.badge { parts.append(badge.accessibilityText) }
+        if let badge = entry.badge { parts.append(badge.accessibilityText(for: entry.kind)) }
         return parts.joined(separator: ", ")
     }
 }
@@ -1444,9 +1444,16 @@ private struct InteractiveGitBadge: View {
 }
 
 extension SmartEntry.Badge {
-    var accessibilityText: String {
+    var accessibilityText: String { accessibilityText(for: .changes) }
+
+    func accessibilityText(for kind: SmartEntry.Kind) -> String {
         switch self {
-        case .count(let count): "\(count) changes"
+        case .count(let count):
+            switch kind {
+            case .worktrees: count == 1 ? "1 worktree" : "\(count) worktrees"
+            case .problems: count == 1 ? "1 problem" : "\(count) problems"
+            default: "\(count) changes"
+            }
         case .git(let status): GitStatusColors.badge(for: status).accessibilityDescription
         case .modified: "modified"
         case .unsaved: "unsaved"
@@ -1467,6 +1474,7 @@ extension SmartEntry.Kind {
         case .mainFolder: "folder"
         case .referenceFolder: "books.vertical"
         case .changes: "plusminus.circle"
+        case .worktrees: "square.stack.3d.up"
         case .chat: "bubble.left.and.bubble.right"
         case .terminal: "terminal"
         case .build: "hammer"

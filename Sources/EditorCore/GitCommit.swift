@@ -92,8 +92,8 @@ public struct CommitPlan: Equatable, Sendable {
 }
 
 extension GitCommit {
-    /// `operation` is a merge or rebase Git stopped in: committing concludes a merge (even
-    /// with nothing new staged) but would only add a stray commit to a rebase.
+    /// `operation` is a merge, rebase or cherry-pick Git stopped in: committing concludes a merge
+    /// (even with nothing new staged) but would only add a stray commit to a rebase or cherry-pick.
     public static func plan(message: String, status: GitStatus, options: CommitOptions, head: CommitHead?,
                             operation: GitOperation? = nil) -> CommitPlan {
         let merging = operation == .merge
@@ -125,6 +125,8 @@ extension GitCommit {
             "Resolve conflicts before committing."
         } else if operation == .rebase {
             "Continue or abort the rebase."
+        } else if operation == .cherryPick {
+            "Continue or abort the cherry-pick."
         } else if options.amend && head == nil {
             "There is no commit to amend yet."
         } else if count == 0 && !amend && !merging {

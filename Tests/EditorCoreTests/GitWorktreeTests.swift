@@ -1,0 +1,328 @@
+import Foundation
+import Testing
+@testable import EditorCore
+
+@Suite struct GitWorktreeTests {
+    private func git(_ args: [String], in dir: URL) async -> ProcessOutput {
+        let request = ProcessRequest(
+            executable: "/usr/bin/git",
+            arguments: ["--literal-pathspecs", "--no-pager"] + args,
+            workingDirectory: dir,
+            environmentAdditions: [
+                "GIT_TERMINAL_PROMPT": "0",
+                "LC_ALL": "C",
+                "GIT_EDITOR": "true",
+                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_AUTHOR_NAME": "Test User",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test User",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            ]
+        )
+        return await ProcessRunner.shared.startBuffered(request).wait()
+    }
+
+    @Test func parsesPorcelainZAndNewlineFormats() {
+        let porcelain = """
+        worktree /tmp/my repo
+        HEAD 1111111111111111111111111111111111111111
+        branch refs/heads/main
+
+        worktree /tmp/my repo-feat
+        HEAD 2222222222222222222222222222222222222222
+        branch refs/heads/feature/auth
+        locked Pre agent run 42
+
+        worktree /tmp/my repo-detached
+        HEAD 3333333333333333333333333333333333333333
+        detached
+        locked
+
+        worktree /tmp/my repo-gone
+        HEAD 4444444444444444444444444444444444444444
+        detached
+        prunable gitdir file points to non-existent location
+
+        """
+        let fromText = GitWorktree.parse(porcelain: porcelain)
+        let nulData = Data(porcelain.replacingOccurrences(of: "\n", with: "\0").utf8)
+        let fromZ = GitWorktree.parse(porcelainZ: nulData)
+
+        #expect(fromText == fromZ)
+        #expect(fromText.count == 4)
+
+        #expect(fromText[0].path == "/tmp/my repo")
+        #expect(fromText[0].isMain)
+        #expect(fromText[0].branch == "main")
+        #expect(fromText[0].displayRef == "main")
+        #expect(!fromText[0].isLocked)
+        #expect(!fromText[0].isPrunable)
+
+        #expect(!fromText[1].isMain)
+        #expect(fromText[1].branch == "feature/auth")
+        #expect(fromText[1].isLocked)
+        #expect(fromText[1].lockedReason == "Pre agent run 42")
+
+        #expect(fromText[2].isDetached)
+        #expect(fromText[2].branch == nil)
+        #expect(fromText[2].displayRef == "detached (3333333)")
+        #expect(fromText[2].isLocked)
+        #expect(fromText[2].lockedReason == "")
+
+        #expect(fromText[3].isPrunable)
+        #expect(fromText[3].prunableReason == "gitdir file points to non-existent location")
+
+        #expect(GitWorktree.checkedOutBranches(in: fromText) == ["main", "feature/auth"])
+        #expect(GitWorktree.mainWorktree(in: fromText) == fromText[0])
+        #expect(GitWorktree.mainCheckout(for: URL(filePath: "/tmp/my repo"), in: fromText) == nil)
+        #expect(GitWorktree.mainCheckout(for: URL(filePath: "/tmp/my repo-feat"), in: fromText) == fromText[0])
+    }
+
+    @Test func bareRepositoryHasNoMainCheckoutLink() {
+        let porcelain = """
+        worktree /tmp/repo.git
+        bare
+
+        worktree /tmp/repo-main
+        HEAD 1111111111111111111111111111111111111111
+        branch refs/heads/main
+
+        """
+        let trees = GitWorktree.parse(porcelain: porcelain)
+        #expect(trees.count == 2)
+        #expect(trees[0].isMain && trees[0].isBare)
+        #expect(trees[0].displayRef == "bare")
+        #expect(GitWorktree.mainWorktree(in: trees) == nil)
+        #expect(GitWorktree.mainCheckout(for: URL(filePath: "/tmp/repo-main"), in: trees) == nil)
+    }
+
+    @Test func defaultPathSanitizesAndAvoidsCollisions() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "pre-wt-path-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let repo = root.appending(path: "My App", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        #expect(GitWorktree.sanitizeFolderComponent("feature/login:v2") == "feature-login-v2")
+        #expect(GitWorktree.sanitizeFolderComponent("  ///  ") == "worktree")
+
+        let first = GitWorktree.defaultPath(forBranch: "feature/login", mainCheckout: repo)
+        #expect(first.lastPathComponent == "My App-feature-login")
+
+        try FileManager.default.createDirectory(at: first, withIntermediateDirectories: true)
+        let second = GitWorktree.defaultPath(forBranch: "feature/login", mainCheckout: repo)
+        #expect(second.lastPathComponent == "My App-feature-login-2")
+    }
+
+    @Test func commandArgumentsAndErrorDetectors() {
+        #expect(
+            GitWorktree.addArguments(destination: "/tmp/wt", mode: .newBranch(name: "feat", startPoint: nil))
+                == ["worktree", "add", "-b", "feat", "--", "/tmp/wt"]
+        )
+        #expect(
+            GitWorktree.addArguments(destination: "/tmp/wt", mode: .newBranch(name: "feat", startPoint: "main"), lockReason: "agent")
+                == ["worktree", "add", "--lock", "--reason", "agent", "-b", "feat", "--", "/tmp/wt", "main"]
+        )
+        #expect(
+            GitWorktree.addArguments(destination: "/tmp/wt", mode: .existingBranch(name: "release"))
+                == ["worktree", "add", "--", "/tmp/wt", "release"]
+        )
+        #expect(
+            GitWorktree.addArguments(destination: "/tmp/wt", mode: .detached(startPoint: "HEAD~1"))
+                == ["worktree", "add", "--detach", "--", "/tmp/wt", "HEAD~1"]
+        )
+        #expect(GitWorktree.addArguments(destination: "", mode: .newBranch(name: "feat")) == nil)
+        #expect(GitWorktree.addArguments(destination: "/tmp/wt", mode: .newBranch(name: "-bad")) == nil)
+        #expect(GitWorktree.addArguments(destination: "/tmp/wt", mode: .existingBranch(name: "-bad")) == nil)
+
+        #expect(GitWorktree.removeArguments(path: "/tmp/wt") == ["worktree", "remove", "--", "/tmp/wt"])
+        #expect(GitWorktree.removeArguments(path: "/tmp/wt", force: true) == ["worktree", "remove", "--force", "--", "/tmp/wt"])
+        #expect(GitWorktree.lockArguments(path: "/tmp/wt", reason: "busy") == ["worktree", "lock", "--reason", "busy", "--", "/tmp/wt"])
+        #expect(GitWorktree.unlockArguments(path: "/tmp/wt") == ["worktree", "unlock", "--", "/tmp/wt"])
+
+        #expect(GitWorktree.failedAsDirty("fatal: '/tmp/wt' contains modified or untracked files, use --force to delete it"))
+        #expect(!GitWorktree.failedAsDirty("fatal: '/tmp/wt' is not a working tree"))
+        #expect(GitWorktree.failedAsLocked("fatal: cannot remove a locked working tree, lock reason: agent run"))
+    }
+
+    @Test func copiesPersonalDotPreFilesSelectively() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "pre-wt-copy-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let source = root.appending(path: "main", directoryHint: .isDirectory)
+        let dest = root.appending(path: "linked", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        #expect(GitWorktreeDotPreCopy.available(in: source).isEmpty)
+        let copiedNone = try GitWorktreeDotPreCopy.copyPersonalFiles(from: source, to: dest, options: .all)
+        #expect(copiedNone.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: PreFolder.url(main: dest).path))
+
+        try PreFolder.prepare(main: source, keepOutOfGit: true)
+        try "{\"editor.tabWidth\": 2}\n".write(
+            to: PreFolder.url(main: source).appending(path: "settings.json"),
+            atomically: true, encoding: .utf8
+        )
+        try "{\"tasks\": []}\n".write(
+            to: PreFolder.url(main: source).appending(path: "tasks.json"),
+            atomically: true, encoding: .utf8
+        )
+        try "{\"version\": 1}\n".write(
+            to: PreFolder.url(main: source).appending(path: "main-area.json"),
+            atomically: true, encoding: .utf8
+        )
+
+        let available = GitWorktreeDotPreCopy.available(in: source)
+        #expect(available.hasSettings && available.hasTasks && !available.isEmpty)
+
+        let copied = try GitWorktreeDotPreCopy.copyPersonalFiles(
+            from: source,
+            to: dest,
+            options: .init(copySettings: true, copyTasks: false),
+            keepOutOfGit: true
+        )
+        #expect(copied == ["settings.json"])
+        #expect(FileManager.default.fileExists(atPath: PreFolder.url(main: dest).appending(path: "settings.json").path))
+        #expect(FileManager.default.fileExists(atPath: PreFolder.url(main: dest).appending(path: ".gitignore").path))
+        #expect(!FileManager.default.fileExists(atPath: PreFolder.url(main: dest).appending(path: "tasks.json").path))
+        #expect(!FileManager.default.fileExists(atPath: PreFolder.url(main: dest).appending(path: "main-area.json").path))
+
+        // Running again with `.all` copies tasks.json without overwriting existing settings.json.
+        try "{\"editor.tabWidth\": 8}\n".write(
+            to: PreFolder.url(main: dest).appending(path: "settings.json"),
+            atomically: true, encoding: .utf8
+        )
+        let copiedSecond = try GitWorktreeDotPreCopy.copyPersonalFiles(from: source, to: dest, options: .all)
+        #expect(copiedSecond == ["tasks.json"])
+        let keptSettings = try String(contentsOf: PreFolder.url(main: dest).appending(path: "settings.json"), encoding: .utf8)
+        #expect(keptSettings.contains("8"))
+    }
+
+    @Test func isolatedAgentWorktreeRequestBuildsDeterministicHook() {
+        let main = URL(filePath: "/Users/dev/project", directoryHint: .isDirectory)
+        let req = IsolatedWorktreeRequest.make(runID: "run/01", mainCheckout: main, baseRef: "main")
+        #expect(req.branchName == "pre/agent/run-01")
+        #expect(req.destination.path == "/Users/dev/project-worktrees/run-01")
+        #expect(req.lockReason == "Pre agent run run-01")
+        #expect(
+            req.addArguments == [
+                "worktree", "add", "--lock", "--reason", "Pre agent run run-01",
+                "-b", "pre/agent/run-01", "--", "/Users/dev/project-worktrees/run-01", "main",
+            ]
+        )
+    }
+
+    @Test func mergeCherryPickAndWorktreeCommands() {
+        #expect(GitBranch.mergeArguments("feature/a") == ["merge", "--no-edit", "feature/a"])
+        #expect(GitBranch.mergeArguments("-bad") == nil)
+        #expect(GitBranch.cherryPickArguments("abc1234") == ["cherry-pick", "abc1234"])
+        #expect(GitBranch.cherryPickArguments("-x") == nil)
+
+        #expect(GitOperation.inProgress(paths: ["m", "rm", "ra", "cp"]) { $0 == "cp" } == .cherryPick)
+        #expect(GitOperation.inProgress(paths: ["m", "rm", "ra"]) { $0 == "m" } == .merge)
+        #expect(GitOperation.cherryPick.abortArguments == ["cherry-pick", "--abort"])
+        #expect(GitOperation.cherryPick.continueArguments == ["cherry-pick", "--continue"])
+
+        let plan = GitCommit.plan(
+            message: "msg",
+            status: GitStatus(porcelain: Data()),
+            options: CommitOptions(),
+            head: CommitHead(shortHash: "1234567", pushed: false),
+            operation: .cherryPick
+        )
+        #expect(plan.blocker == "Continue or abort the cherry-pick.")
+
+        let mainCtx = GitCommandContext(status: GitStatus(porcelain: Data()), hasRemotes: false, canPush: false, remoteBusy: false, isLinkedWorktree: false)
+        #expect(mainCtx.allows(.newWorktree))
+        #expect(!mainCtx.allows(.openMainCheckout))
+
+        let linkedCtx = GitCommandContext(status: GitStatus(porcelain: Data()), hasRemotes: false, canPush: false, remoteBusy: false, isLinkedWorktree: true)
+        #expect(linkedCtx.allows(.newWorktree))
+        #expect(linkedCtx.allows(.openMainCheckout))
+
+        #expect(SmartEntry.worktrees(count: 1).badge == nil)
+        #expect(SmartEntry.worktrees(count: 2).badge == .count(2))
+        #expect(SmartEntry.worktrees(count: 2).isPersistent)
+    }
+
+    @Test func endToEndWorktreeLifecycleWithRealGit() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "pre worktree e2e \(UUID().uuidString)", directoryHint: .isDirectory)
+        let mainRepo = root.appending(path: "main checkout", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: mainRepo, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        #expect(await git(["init", "-q", "-b", "main"], in: mainRepo).outcome.isSuccess)
+        try "base\n".write(to: mainRepo.appending(path: "README.md"), atomically: true, encoding: .utf8)
+        #expect(await git(["add", "README.md"], in: mainRepo).outcome.isSuccess)
+        #expect(await git(["commit", "-q", "-m", "initial"], in: mainRepo).outcome.isSuccess)
+
+        try PreFolder.prepare(main: mainRepo, keepOutOfGit: true)
+        try "{\"tasks\": []}\n".write(
+            to: PreFolder.url(main: mainRepo).appending(path: "tasks.json"),
+            atomically: true, encoding: .utf8
+        )
+
+        // 1. Create linked worktree on a new branch and copy personal .pre/ files.
+        let linkedURL = GitWorktree.defaultPath(forBranch: "feature/wt", mainCheckout: mainRepo)
+        let addArgs = try #require(GitWorktree.addArguments(destination: linkedURL.path, mode: .newBranch(name: "feature/wt")))
+        let added = await git(addArgs, in: mainRepo)
+        #expect(added.outcome.isSuccess, "\(added.stderrText)")
+        let copied = try GitWorktreeDotPreCopy.copyPersonalFiles(from: mainRepo, to: linkedURL, options: .all)
+        #expect(copied == ["tasks.json"])
+
+        let listed = await git(GitWorktree.listArguments, in: mainRepo)
+        #expect(listed.outcome.isSuccess)
+        let trees = GitWorktree.parse(porcelainZ: listed.stdout)
+        #expect(trees.count == 2)
+        #expect(GitWorktree.mainCheckout(for: linkedURL, in: trees)?.matches(folder: mainRepo) == true)
+        #expect(GitWorktree.mainCheckout(for: mainRepo, in: trees) == nil)
+
+        // 2. Commit in the linked worktree and merge the branch back into main.
+        try "from worktree\n".write(to: linkedURL.appending(path: "feature.txt"), atomically: true, encoding: .utf8)
+        #expect(await git(["add", "feature.txt"], in: linkedURL).outcome.isSuccess)
+        #expect(await git(["commit", "-q", "-m", "add feature"], in: linkedURL).outcome.isSuccess)
+
+        let mergeArgs = try #require(GitBranch.mergeArguments("feature/wt"))
+        let merged = await git(mergeArgs, in: mainRepo)
+        #expect(merged.outcome.isSuccess, "\(merged.stderrText)")
+        let mergedContent = try String(contentsOf: mainRepo.appending(path: "feature.txt"), encoding: .utf8)
+        #expect(mergedContent == "from worktree\n")
+
+        // 3. Clean removal (with .pre/ present) succeeds without --force.
+        let cleanRemove = await git(GitWorktree.removeArguments(path: linkedURL.path), in: mainRepo)
+        #expect(cleanRemove.outcome.isSuccess, "\(cleanRemove.stderrText)")
+
+        // 4. Dirty worktree refuses non-force removal, then succeeds with --force.
+        let dirtyURL = GitWorktree.defaultPath(forBranch: "feature/dirty", mainCheckout: mainRepo)
+        let addDirty = try #require(GitWorktree.addArguments(destination: dirtyURL.path, mode: .newBranch(name: "feature/dirty")))
+        #expect(await git(addDirty, in: mainRepo).outcome.isSuccess)
+        try "unsaved\n".write(to: dirtyURL.appending(path: "scratch.txt"), atomically: true, encoding: .utf8)
+
+        let refused = await git(GitWorktree.removeArguments(path: dirtyURL.path), in: mainRepo)
+        #expect(!refused.outcome.isSuccess)
+        #expect(GitWorktree.failedAsDirty(refused.stderrText))
+
+        let forced = await git(GitWorktree.removeArguments(path: dirtyURL.path, force: true), in: mainRepo)
+        #expect(forced.outcome.isSuccess, "\(forced.stderrText)")
+
+        // 5. Step 20 hook: isolated agent worktree is created locked, refuses remove until unlocked.
+        let isolated = IsolatedWorktreeRequest.make(runID: "agent-1", mainCheckout: mainRepo)
+        try FileManager.default.createDirectory(at: isolated.destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let isoAdd = try #require(isolated.addArguments)
+        #expect(await git(isoAdd, in: mainRepo).outcome.isSuccess)
+
+        let isoList = GitWorktree.parse(porcelainZ: await git(GitWorktree.listArguments, in: mainRepo).stdout)
+        let isoTree = try #require(isoList.first { $0.matches(folder: isolated.destination) })
+        #expect(isoTree.isLocked)
+        #expect(isoTree.lockedReason == "Pre agent run agent-1")
+
+        let lockedRemove = await git(isolated.removeArguments(force: true), in: mainRepo)
+        #expect(!lockedRemove.outcome.isSuccess)
+        #expect(GitWorktree.failedAsLocked(lockedRemove.stderrText))
+
+        #expect(await git(isolated.unlockArguments, in: mainRepo).outcome.isSuccess)
+        #expect(await git(isolated.removeArguments(), in: mainRepo).outcome.isSuccess)
+    }
+}

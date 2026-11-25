@@ -22,7 +22,7 @@ public enum DynamicSidebarGroup: String, CaseIterable, Sendable {
         case .home: self = .home
         case .settings: self = .settings
         case .find: self = .find
-        case .changes, .diff: self = .changes
+        case .changes, .diff, .worktrees: self = .changes
         case .terminal: self = entry.id.hasPrefix("terminal-history:") ? .history : .terminals
         case .tasksEditor, .build: self = .builds
         case .problems: self = .problems

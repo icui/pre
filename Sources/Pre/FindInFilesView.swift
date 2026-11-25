@@ -1020,6 +1020,19 @@ final class OccludableTextField: NSTextField, PopupOccludableView {
         super.resetCursorRects()
     }
 
+    var onFocusChange: ((Bool) -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { onFocusChange?(true) }
+        return ok
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        onFocusChange?(false)
+    }
+
     override func cursorUpdate(with event: NSEvent) {
         if isOccludedByPopup { return }
         super.cursorUpdate(with: event)

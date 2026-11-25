@@ -28,7 +28,7 @@ struct MainArea: View {
                     let group = mode == .staged ? "Staged" :
                         (change.conflicted ? "Conflicts" : change.worktree == "?" ? "Untracked" : "Unstaged")
                     let diff = SmartEntry.gitDiff(group: group, path: change.path)
-                    GitContent(entry: diff, model: model).id(diff.id)
+                    GitContent(entry: diff, model: model, openWindowAction: openWindowAction).id(diff.id)
                 }
             } else {
                 Text(mode.emptyMessage).foregroundStyle(.secondary)
@@ -44,7 +44,9 @@ struct MainArea: View {
                     .id(ObjectIdentifier(buffer))
             }
         } else if let entry, model.fixture == nil, [.changes, .diff, .commit].contains(entry.kind) {
-            GitContent(entry: entry, model: model).id(entry.id)
+            GitContent(entry: entry, model: model, openWindowAction: openWindowAction).id(entry.id)
+        } else if let entry, model.fixture == nil, entry.kind == .worktrees {
+            WorktreesView(model: model, openWindowAction: openWindowAction)
         } else if let entry, entry.kind == .settings {
             SettingsView(window: model, store: .shared)
         } else if let entry, let history = model.terminalHistory.first(where: { $0.id == entry.id }) {

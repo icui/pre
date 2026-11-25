@@ -359,7 +359,14 @@ extension View {
     func forwardReadOnlyTyping() -> some View {
         onKeyPress(phases: [.down, .repeat]) { _ in
             guard let event = NSApp.currentEvent, event.isUnifiedInputText,
-                  let responder = event.window?.nextResponder as? InputTextField.FocusReportingTextField.TypingResponder else { return .ignored }
+                  let window = event.window,
+                  let responder = window.nextResponder as? InputTextField.FocusReportingTextField.TypingResponder else { return .ignored }
+            if let textView = window.firstResponder as? NSTextView, textView.isEditable {
+                return .ignored
+            }
+            if window.firstResponder is NSTextField {
+                return .ignored
+            }
             responder.keyDown(with: event)
             return .handled
         }

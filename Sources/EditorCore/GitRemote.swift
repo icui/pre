@@ -55,19 +55,20 @@ public enum GitRemote {
     }
 }
 
-/// A merge or rebase Git stopped in the middle of, usually on a conflict.
+/// A merge, rebase or cherry-pick Git stopped in the middle of, usually on a conflict.
 public enum GitOperation: Equatable, Sendable {
-    case merge, rebase
+    case merge, rebase, cherryPick
 
-    /// Asks Git where its state files live, as three lines in this order.
+    /// Asks Git where its state files live, as four lines in this order.
     public static let probeArguments = ["rev-parse", "--git-path", "MERGE_HEAD", "--git-path", "rebase-merge",
-                                        "--git-path", "rebase-apply"]
+                                        "--git-path", "rebase-apply", "--git-path", "CHERRY_PICK_HEAD"]
 
     /// The operation in progress, given the probe's paths and whether each exists.
     public static func inProgress(paths: [String], exists: (String) -> Bool) -> GitOperation? {
-        guard paths.count == 3 else { return nil }
+        guard paths.count >= 3 else { return nil }
         if exists(paths[1]) || exists(paths[2]) { return .rebase }
         if exists(paths[0]) { return .merge }
+        if paths.count >= 4, exists(paths[3]) { return .cherryPick }
         return nil
     }
 
@@ -75,12 +76,17 @@ public enum GitOperation: Equatable, Sendable {
         switch self {
         case .merge: ["merge", "--abort"]
         case .rebase: ["rebase", "--abort"]
+        case .cherryPick: ["cherry-pick", "--abort"]
         }
     }
 
-    /// Only a rebase continues by command; a merge concludes with an ordinary commit.
+    /// Rebase and cherry-pick continue by command; a merge concludes with an ordinary commit.
     public var continueArguments: [String]? {
-        self == .rebase ? ["rebase", "--continue"] : nil
+        switch self {
+        case .rebase: ["rebase", "--continue"]
+        case .cherryPick: ["cherry-pick", "--continue"]
+        case .merge: nil
+        }
     }
 
     /// `MERGE_MSG` without Git's comment lines, since Pre commits with `--cleanup=whitespace`.

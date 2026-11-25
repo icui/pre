@@ -48,7 +48,8 @@ extension WorkspaceWindowModel {
         default:
             guard let git else { return false }
             return GitCommandContext(status: git.status, hasRemotes: !git.remotes.isEmpty,
-                                     canPush: git.pushArguments != nil, remoteBusy: remoteAction != nil).allows(command)
+                                     canPush: git.pushArguments != nil, remoteBusy: remoteAction != nil,
+                                     isLinkedWorktree: git.mainCheckout != nil).allows(command)
         }
     }
 
@@ -72,6 +73,8 @@ extension WorkspaceWindowModel {
         case .pull: pull()
         case .push: push()
         case .newBranch: newBranch()
+        case .newWorktree: beginNewWorktree()
+        case .openMainCheckout: openMainCheckout()
         default: break
         }
     }
@@ -82,7 +85,7 @@ struct ContextCommands: Commands {
 
     var body: some Commands {
         CommandMenu("Workspace") {
-            ForEach([EditorCommand.openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow, .closeEntry, .stageAll, .unstageAll, .fetch, .pull, .push, .newBranch], id: \.self) { command in
+            ForEach([EditorCommand.openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow, .closeEntry, .stageAll, .unstageAll, .fetch, .pull, .push, .newBranch, .newWorktree, .openMainCheckout], id: \.self) { command in
                 Button(command.descriptor.title) { window?.runContextCommand(command, entry: window?.selectedEntry) }
                     .commandShortcut(command, window?.commands ?? CommandRegistry())
                     .disabled(window?.available(command, entry: window?.selectedEntry) != true)

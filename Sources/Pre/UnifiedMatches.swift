@@ -211,9 +211,22 @@ extension WorkspaceWindowModel {
                                  title: "Switch to " + branch, category: "Git") {
                     if self.git?.branches.contains(branch) == true { self.switchBranch(branch) }
                 })
+                if repo.operation == nil {
+                    add(UnifiedMatch(id: CommandInvocation("git.mergeBranch", ["branch": branch]),
+                                     title: "Merge " + branch + " into " + repo.status.branch, category: "Git") {
+                        if self.git?.branches.contains(branch) == true { self.mergeBranch(branch) }
+                    })
+                }
                 add(UnifiedMatch(id: CommandInvocation("git.deleteBranch", ["branch": branch]),
                                  title: "Delete Branch " + branch + "…", category: "Git") {
                     if self.git?.branches.contains(branch) == true { self.deleteBranch(branch) }
+                })
+            }
+            for worktree in repo.worktrees where !worktree.isBare && !worktree.isPrunable && !worktree.matches(folder: repo.root) {
+                add(UnifiedMatch(id: CommandInvocation("git.openWorktree", ["path": worktree.path]),
+                                 title: "Open Worktree " + worktree.name,
+                                 category: "Worktrees · " + worktree.displayRef) { [weak self] in
+                    self?.openWorktree(worktree)
                 })
             }
         }

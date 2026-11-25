@@ -42,6 +42,10 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var remoteAction: String?
     var gitRevision = 0
     var gitRefresh: Task<Void, Never>?
+    /// Inline New Worktree form state for the Worktrees view (PLAN step 15).
+    let worktreeCreationState = WorktreeCreationState()
+    /// Opens a folder in its own window (or focuses its existing window), injected from SwiftUI environment.
+    var openWindowHandler: ((URL) -> Void)?
 
     @Published var fileModes: [SmartEntry.ID: FileViewMode] = [:]
     /// Running terminals, listed as persistent terminal-session entries (PLAN step 13).
@@ -943,7 +947,7 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     static func isGitEntryID(_ id: String) -> Bool {
-        id == "persistent.changes" || id.hasPrefix("git-commit/") || id.hasPrefix("git-diff/")
+        id == "persistent.changes" || id == SmartEntry.worktreesID || id.hasPrefix("git-commit/") || id.hasPrefix("git-diff/")
     }
 
     func pruneUnavailableGitEntries() {
@@ -1183,6 +1187,13 @@ final class WorkspaceWindowModel: ObservableObject {
         watcher = FolderWatcher(folders: wanted) { [weak self] events in self?.diskChanged(events) }
     }
 
+    /// Stops FSEvents delivery immediately (non-blocking) so tearing down a window or removing
+    /// its worktree never floods the main actor with disk-change events.
+    func stopWatcher() {
+        watcher?.stop()
+        watcher = nil
+    }
+
     /// Files and folders changed on disk (by this app, an agent, Git, a task or Terminal).
     func diskChanged(_ events: [DiskEvent]) {
         if let mainFolder, events.contains(where: { DiskChanges.url($0.url, isAtOrUnder: mainFolder) }) { refreshGit() }
@@ -1367,7 +1378,7 @@ enum SidebarSource {
                         unsaved: Set<SmartEntry.ID> = [], git: GitWorkspace? = nil,
                         terminals: [SmartEntry] = [], builds: [SmartEntry] = []) -> [SmartEntry] {
         if let fixture = SidebarFixture(rawValue: name) { return fixture.entries }
-        return folders.entries + (git.map { [$0.changes] } ?? []) + terminals + builds + recentFiles.map { entry in
+        return folders.entries + (git.map { [$0.changes, $0.worktreesEntry] } ?? []) + terminals + builds + recentFiles.map { entry in
             var entry = entry
             if unsaved.contains(entry.id) { entry.badge = .unsaved }
             return entry
@@ -1424,6 +1435,7 @@ struct WorkspaceWindow: View {
     @AppStorage(SidebarSource.defaultsKey) private var sourceName = SidebarSource.workspace
     @StateObject private var model = WorkspaceWindowModel()
     @StateObject private var swipe = SwipeController()
+    @Environment(\.openWindow) private var openWindow
 
     private var list: SidebarList { model.sidebarList(source: sourceName) }
 
@@ -1531,6 +1543,7 @@ struct WorkspaceWindow: View {
 
     private var observedSplit: some View {
         configuredSplit
+            .onChange(of: model.git?.worktreesEntry) { refreshEntries() }
             .onChange(of: model.tasksCatalog) { refreshEntries() }
             .onChange(of: model.taskRuns) {
                 refreshEntries()
@@ -1584,6 +1597,7 @@ struct WorkspaceWindow: View {
             }
         }
         .onDisappear {
+            model.stopWatcher()
             model.gitRefresh?.cancel()
             model.findViewState.cancelSearch()
             model.closeAllTerminals()
@@ -1648,6 +1662,9 @@ struct WorkspaceWindow: View {
         swipe.discardAndCloseEntry = { [weak model] in model?.discardAndCloseFromSidebar($0) }
         model.clearClosingRow = { [weak swipe] in swipe?.clearClosingRow($0) }
         model.renamePopupEntry = { [weak swipe] oldID, renamed in swipe?.renamePopupEntry(from: oldID, to: renamed) }
+        model.openWindowHandler = { [weak model, openWindow] url in
+            WorkspaceRegistry.shared.open(url, from: model, openWindow: openWindow)
+        }
         model.dismissRevealedClose = { [weak swipe] in swipe?.cancelRevealedClose() ?? false }
         model.dismissPopupForEscape = { [weak swipe] in
             guard let swipe, let popup = swipe.popup, !popup.isDismissing else { return false }

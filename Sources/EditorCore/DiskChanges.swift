@@ -81,7 +81,10 @@ public struct DiskChanges: Equatable, Sendable {
 /// reports each batch on the main queue. Paths are reported under the folder as it was given,
 /// even when FSEvents reports the resolved path (`/tmp` is `/private/tmp`).
 public final class FolderWatcher: @unchecked Sendable {
+    private struct StreamBox: @unchecked Sendable { let ref: FSEventStreamRef }
+    private let stateLock = NSLock()
     private var stream: FSEventStreamRef?
+    private var stopped = false
     private let roots: [(given: URL, resolved: String)]
     private let handler: @MainActor ([DiskEvent]) -> Void
     private let queue = DispatchQueue(label: "dev.ccui.pre.folder-watcher")
@@ -114,14 +117,28 @@ public final class FolderWatcher: @unchecked Sendable {
     deinit { stop() }
 
     public func stop() {
-        guard let stream else { return }
-        FSEventStreamStop(stream)
-        FSEventStreamInvalidate(stream)
-        FSEventStreamRelease(stream)
-        self.stream = nil
+        stateLock.lock()
+        stopped = true
+        let active = stream
+        stream = nil
+        stateLock.unlock()
+        guard let active else { return }
+        let box = StreamBox(ref: active)
+        queue.async {
+            FSEventStreamStop(box.ref)
+            FSEventStreamInvalidate(box.ref)
+            FSEventStreamRelease(box.ref)
+        }
+    }
+
+    private var isStopped: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return stopped
     }
 
     private func deliver(_ items: [[String: Any]], flags: [FSEventStreamEventFlags]) {
+        guard !isStopped else { return }
         var events: [DiskEvent] = []
         for (item, flag) in zip(items, flags) {
             guard let path = item[kFSEventStreamEventExtendedDataPathKey as String] as? String,
@@ -134,7 +151,10 @@ public final class FolderWatcher: @unchecked Sendable {
         }
         guard !events.isEmpty else { return }
         let handler = handler
-        DispatchQueue.main.async { MainActor.assumeIsolated { handler(events) } }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.isStopped else { return }
+            MainActor.assumeIsolated { handler(events) }
+        }
     }
 
     /// FSEvents reports resolved paths. `resolvingSymlinksInPath` strips `/private` again, so
