@@ -8,12 +8,13 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         case match(UnifiedMatch)
         case intentHeader
         case intentPreview(IntentPreview)
+        case intentLoading
         case emptyNote(String)
 
         var isSelectable: Bool {
             switch self {
             case .match, .intentPreview: true
-            case .intentHeader, .emptyNote: false
+            case .intentHeader, .intentLoading, .emptyNote: false
             }
         }
 
@@ -22,6 +23,7 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
             case .match: 36
             case .intentHeader: 22
             case .intentPreview: 48
+            case .intentLoading: 34
             case .emptyNote: 38
             }
         }
@@ -30,7 +32,7 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
             switch self {
             case .match(let m): "match:\(m.id.commandID):\(m.title):\(m.category)"
             case .intentPreview(let p): "intent:\(p.title):\(p.subtitle)"
-            case .intentHeader, .emptyNote: nil
+            case .intentHeader, .intentLoading, .emptyNote: nil
             }
         }
     }
@@ -100,6 +102,7 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
     func update(
         _ results: [UnifiedMatch],
         intentPreview: IntentPreview? = nil,
+        isIntentLoading: Bool = false,
         noMatchNote: String? = nil,
         at field: NSTextField,
         width: CGFloat,
@@ -114,6 +117,9 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         if let intentPreview {
             let insertAt = min(nextRows.count, 4)
             nextRows.insert(contentsOf: [.intentHeader, .intentPreview(intentPreview)], at: insertAt)
+        } else if isIntentLoading {
+            let insertAt = min(nextRows.count, 4)
+            nextRows.insert(.intentLoading, at: insertAt)
         } else if nextRows.isEmpty, let noMatchNote, !noMatchNote.isEmpty {
             nextRows.append(.emptyNote(noMatchNote))
         }
@@ -165,6 +171,18 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         }
     }
 
+    @discardableResult
+    func selectIntentPreview() -> Bool {
+        guard let index = rows.firstIndex(where: {
+            if case .intentPreview = $0 { return true }
+            return false
+        }) else {
+            return false
+        }
+        select(index)
+        return true
+    }
+
     private func select(_ row: Int) {
         guard rows.indices.contains(row), rows[row].isSelectable else { return }
         table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
@@ -186,7 +204,7 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
             choose?(match)
         case .intentPreview(let preview):
             chooseIntent?(preview)
-        case .intentHeader, .emptyNote:
+        case .intentHeader, .intentLoading, .emptyNote:
             break
         }
     }
@@ -210,6 +228,8 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
             return makeIntentHeaderCell(showDivider: row > 0)
         case .intentPreview(let preview):
             return makeIntentPreviewCell(preview)
+        case .intentLoading:
+            return makeIntentLoadingCell(showDivider: row > 0)
         case .emptyNote(let note):
             return makeEmptyNoteCell(note)
         }
@@ -376,6 +396,56 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         cell.toolTip = "\(preview.title) — \(detailLine)"
         cell.setAccessibilityIdentifier("PreIntentPreviewRow")
         cell.setAccessibilityLabel("Suggested action: \(preview.title), \(detailLine). Press Return to \(preview.confirmLabel).")
+        return cell
+    }
+
+    private func makeIntentLoadingCell(showDivider: Bool) -> NSView {
+        let cell = NSTableCellView()
+        cell.identifier = NSUserInterfaceItemIdentifier("IntentLoadingCell")
+
+        if showDivider {
+            let line = NSBox()
+            line.boxType = .separator
+            line.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(line)
+            NSLayoutConstraint.activate([
+                line.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
+                line.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -8),
+                line.topAnchor.constraint(equalTo: cell.topAnchor, constant: 1)
+            ])
+        }
+
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
+        spinner.startAnimation(nil)
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+
+        let label = NSTextField(labelWithString: "Interpreting intent…")
+        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        label.textColor = .secondaryLabelColor
+        label.maximumNumberOfLines = 1
+        label.cell?.usesSingleLineMode = true
+        label.translatesAutoresizingMaskIntoConstraints = false
+
+        cell.addSubview(spinner)
+        cell.addSubview(label)
+        cell.textField = label
+
+        let yOffset: CGFloat = showDivider ? 2 : 0
+        NSLayoutConstraint.activate([
+            spinner.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10),
+            spinner.centerYAnchor.constraint(equalTo: cell.centerYAnchor, constant: yOffset),
+            spinner.widthAnchor.constraint(equalToConstant: 14),
+            spinner.heightAnchor.constraint(equalToConstant: 14),
+            label.leadingAnchor.constraint(equalTo: spinner.trailingAnchor, constant: 8),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -10),
+            label.centerYAnchor.constraint(equalTo: spinner.centerYAnchor)
+        ])
+
+        cell.setAccessibilityIdentifier("PreIntentLoadingRow")
+        cell.setAccessibilityLabel("Interpreting intent")
         return cell
     }
 

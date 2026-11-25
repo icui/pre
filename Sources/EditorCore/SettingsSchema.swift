@@ -298,6 +298,7 @@ public extension SettingKey where Value == Bool {
     static let workspaceKeepPreOutOfGit = SettingKey<Bool>("workspace.keepPreOutOfGit")
     static let terminalOptionAsMeta = SettingKey<Bool>("terminal.optionAsMeta")
     static let intelligenceEnabled = SettingKey<Bool>("intelligence.enabled")
+    static let intelligenceIntentAutoTrigger = SettingKey<Bool>("intelligence.intentAutoTrigger")
     static let agentClaudeInteractiveApprovals = SettingKey<Bool>("agent.claude.interactiveApprovals")
 }
 
@@ -597,6 +598,16 @@ public struct SettingsRegistry: Equatable, Sendable {
             key: SettingKey.intelligenceEnabled.rawValue,
             title: "On-Device Model",
             description: "Use Apple's on-device Foundation Model for intent previews, search proposals, and sidebar ranking.",
+            section: .intelligence,
+            valueType: .bool,
+            defaultValue: .bool(true),
+            scope: .global,
+            agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
+            key: SettingKey.intelligenceIntentAutoTrigger.rawValue,
+            title: "Auto-Predict Intent While Typing",
+            description: "Automatically interpret free-form input after a brief pause. Pressing Tab always triggers intent prediction immediately.",
             section: .intelligence,
             valueType: .bool,
             defaultValue: .bool(true),

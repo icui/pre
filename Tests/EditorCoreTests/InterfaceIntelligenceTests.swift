@@ -449,6 +449,8 @@ struct InterfaceIntelligenceTests {
                 availableTasks: benchTasks,
                 availableSettings: benchSettings
             )
+            await provider.prewarmIntentClassifier(for: req)
+            try? await Task.sleep(for: .milliseconds(350))
             let start = ContinuousClock.now
             let preview = await provider.classifyIntent(req)
             let elapsed = start.duration(to: .now)
@@ -523,5 +525,33 @@ struct InterfaceIntelligenceTests {
         } else {
             print("[BENCH] searchReorder -> nil | wall=\(dtReorder)")
         }
+    }
+
+    @Test("intelligence.intentAutoTrigger defaults to true, is global-only, and allows model proposals")
+    func intentAutoTriggerSettingSchema() {
+        let resolved = ResolvedSettings()
+        #expect(resolved.bool(for: .intelligenceIntentAutoTrigger) == true)
+
+        let descriptor = SettingsRegistry.builtIn.descriptor(forKey: SettingKey.intelligenceIntentAutoTrigger.rawValue)
+        #expect(descriptor != nil)
+        #expect(descriptor?.scope == .global)
+        #expect(descriptor?.agentPolicy == .proposeChange)
+        #expect(descriptor?.defaultValue == .bool(true))
+
+        let req = sampleIntentRequest(query: "turn off auto predict intent")
+        let proposed = IntentPreviewValidator.validate(
+            RawIntentProposal(
+                kind: .settingChange,
+                targetID: SettingKey.intelligenceIntentAutoTrigger.rawValue,
+                payload: "false",
+                settingScope: "workspace"
+            ),
+            against: req
+        )
+        #expect(proposed?.action == .settingChange(
+            key: SettingKey.intelligenceIntentAutoTrigger.rawValue,
+            value: .bool(false),
+            scope: .global
+        ))
     }
 }

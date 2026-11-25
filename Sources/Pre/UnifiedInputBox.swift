@@ -261,9 +261,14 @@ private struct InputTextField: NSViewRepresentable {
         private var files: [QuickOpenFile] = []
         private var scan: Task<[QuickOpenFile], Never>?
         private var request: Task<Void, Never>?
-        private var intentTask: Task<Void, Never>?
+        private var prewarmTask: Task<Void, Never>?
+        private var intentDebounceTask: Task<Void, Never>?
+        private var intentInferenceTask: Task<Void, Never>?
         private var currentIntentQuery = ""
         private var currentIntentPreview: IntentPreview?
+        private var isIntentLoading = false
+        private var intentRequestedExplicitly = false
+        private var intentNoActionQuery: String?
         private var dismissed = false
 
         func beginSearch() {
@@ -275,6 +280,18 @@ private struct InputTextField: NSViewRepresentable {
             let scan = Task.detached(priority: .utility) { QuickOpenFile.collect(roots) }
             self.scan = scan
             parent.state.isFocused = true
+
+            // Prewarm the on-device AFM3 session while the user types so intent prediction
+            // responds faster on both automatic pause and explicit Tab trigger.
+            if parent.model.intelligenceAvailability.isAvailable {
+                let provider = parent.model.intelligenceProvider
+                let baseRequest = parent.model.makeIntentPreviewRequest(query: "", menus: menus)
+                prewarmTask?.cancel()
+                prewarmTask = Task.detached(priority: .utility) {
+                    await provider.prewarmIntentClassifier(for: baseRequest)
+                }
+            }
+
             refresh()
             request = Task {
                 let indexed = await scan.value
@@ -284,71 +301,177 @@ private struct InputTextField: NSViewRepresentable {
             }
         }
 
+        private func resetIntentState() {
+            intentDebounceTask?.cancel()
+            intentDebounceTask = nil
+            intentInferenceTask?.cancel()
+            intentInferenceTask = nil
+            currentIntentQuery = ""
+            currentIntentPreview = nil
+            isIntentLoading = false
+            intentRequestedExplicitly = false
+            intentNoActionQuery = nil
+        }
+
         func refresh(preserveSelection: Bool = false) {
             guard let field = parent.state.textField else { return }
             let query = field.stringValue
             let matches = parent.model.matches(for: query, menus: menus, files: files)
             let availability = parent.model.intelligenceAvailability
+            let autoTrigger = parent.model.settings.bool(for: .intelligenceIntentAutoTrigger)
 
             if query != currentIntentQuery || !availability.isAvailable {
+                intentDebounceTask?.cancel()
+                intentDebounceTask = nil
+                intentInferenceTask?.cancel()
+                intentInferenceTask = nil
                 currentIntentPreview = nil
+                isIntentLoading = false
+                intentRequestedExplicitly = false
+                if query != currentIntentQuery {
+                    intentNoActionQuery = nil
+                }
             }
 
             let noMatchNote: String? = {
-                guard matches.isEmpty, currentIntentPreview == nil,
-                      IntentPreviewRequest.isEligibleFreeFormQuery(query),
-                      !availability.isAvailable else { return nil }
-                if availability == .disabledInSettings {
-                    return "No matching commands or files. On-device intelligence is off; use $ for Terminal or / for commands."
+                guard matches.isEmpty, currentIntentPreview == nil, !isIntentLoading,
+                      IntentPreviewRequest.isEligibleFreeFormQuery(query) else { return nil }
+                if !availability.isAvailable {
+                    if availability == .disabledInSettings {
+                        return "No matching commands or files. On-device intelligence is off; use $ for Terminal or / for commands."
+                    }
+                    return "No matching commands or files. Use $ for Terminal or / for commands."
                 }
-                return "No matching commands or files. Use $ for Terminal or / for commands."
+                if intentNoActionQuery == query {
+                    return "No matching commands, files, or suggested action."
+                }
+                if !autoTrigger {
+                    return "No matching commands or files. Press Tab to interpret with on-device intelligence."
+                }
+                return nil
             }()
 
             results.update(
                 matches,
                 intentPreview: currentIntentPreview,
+                isIntentLoading: isIntentLoading,
                 noMatchNote: noMatchNote,
                 at: field,
                 width: parent.fieldWidth,
                 preserveSelection: preserveSelection
             )
 
-            scheduleIntentClassificationIfNeeded(for: query, availability: availability)
+            scheduleAutoIntentIfNeeded(for: query, availability: availability, autoTrigger: autoTrigger)
         }
 
-        private func scheduleIntentClassificationIfNeeded(for query: String, availability: InterfaceModelAvailability) {
+        private func scheduleAutoIntentIfNeeded(
+            for query: String,
+            availability: InterfaceModelAvailability,
+            autoTrigger: Bool
+        ) {
             guard availability.isAvailable, IntentPreviewRequest.isEligibleFreeFormQuery(query) else {
-                intentTask?.cancel()
-                intentTask = nil
-                currentIntentQuery = ""
-                currentIntentPreview = nil
+                resetIntentState()
                 return
             }
-            if query == currentIntentQuery && (intentTask != nil || currentIntentPreview != nil) {
+            guard autoTrigger else {
+                if query != currentIntentQuery {
+                    currentIntentQuery = query
+                }
                 return
             }
-            intentTask?.cancel()
+            if query == currentIntentQuery && (
+                intentDebounceTask != nil
+                || intentInferenceTask != nil
+                || isIntentLoading
+                || currentIntentPreview != nil
+                || intentNoActionQuery == query
+            ) {
+                return
+            }
+            intentDebounceTask?.cancel()
+            intentInferenceTask?.cancel()
+            intentInferenceTask = nil
             currentIntentQuery = query
             currentIntentPreview = nil
+            isIntentLoading = false
+            intentRequestedExplicitly = false
+            intentNoActionQuery = nil
 
-            let provider = parent.model.intelligenceProvider
-            let intentRequest = parent.model.makeIntentPreviewRequest(query: query, menus: menus)
-            intentTask = Task { @MainActor [weak self] in
+            intentDebounceTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(180))
                 guard !Task.isCancelled, let self, self.parent.state.isFocused, !self.dismissed,
                       self.parent.state.textField?.stringValue == query else { return }
+                self.intentDebounceTask = nil
+                self.startIntentInference(for: query)
+            }
+        }
 
+        private func startIntentInference(for query: String) {
+            let provider = parent.model.intelligenceProvider
+            let intentRequest = parent.model.makeIntentPreviewRequest(query: query, menus: menus)
+            intentInferenceTask?.cancel()
+            currentIntentQuery = query
+            intentInferenceTask = Task { @MainActor [weak self] in
                 let preview = await Task.detached(priority: .userInitiated) {
                     await provider.classifyIntent(intentRequest)
                 }.value
 
-                guard !Task.isCancelled, self.parent.state.isFocused, !self.dismissed,
+                guard !Task.isCancelled, let self, self.parent.state.isFocused, !self.dismissed,
                       self.parent.state.textField?.stringValue == query else { return }
-                self.intentTask = nil
-                guard let preview else { return }
-                self.currentIntentPreview = preview
-                self.refresh(preserveSelection: true)
+                self.intentInferenceTask = nil
+                let shouldSelectIntent = self.intentRequestedExplicitly
+                self.intentRequestedExplicitly = false
+                self.isIntentLoading = false
+
+                if let preview {
+                    self.currentIntentPreview = preview
+                    self.intentNoActionQuery = nil
+                    self.refresh(preserveSelection: true)
+                    if shouldSelectIntent {
+                        _ = self.results.selectIntentPreview()
+                    }
+                } else {
+                    self.intentNoActionQuery = query
+                    self.refresh(preserveSelection: true)
+                }
             }
+        }
+
+        /// Explicit Tab trigger: jumps to an existing Intent Preview, or bypasses the 180 ms
+        /// debounce (reusing any in-flight classification for the same query) and shows an
+        /// immediate loading row until the suggestion arrives and auto-selects.
+        private func triggerIntentWithTab() -> Bool {
+            guard let field = parent.state.textField else { return false }
+            let query = field.stringValue
+            let availability = parent.model.intelligenceAvailability
+            guard availability.isAvailable, IntentPreviewRequest.isEligibleFreeFormQuery(query) else {
+                return false
+            }
+
+            dismissed = false
+            if currentIntentPreview != nil && currentIntentQuery == query {
+                if !results.isShown {
+                    refresh(preserveSelection: false)
+                }
+                return results.selectIntentPreview()
+            }
+
+            intentRequestedExplicitly = true
+            isIntentLoading = true
+            intentNoActionQuery = nil
+            intentDebounceTask?.cancel()
+            intentDebounceTask = nil
+
+            if intentInferenceTask != nil && currentIntentQuery == query {
+                // Attach to the already running inference instead of restarting it.
+                refresh(preserveSelection: true)
+            } else {
+                currentIntentQuery = query
+                currentIntentPreview = nil
+                startIntentInference(for: query)
+                refresh(preserveSelection: true)
+            }
+            return true
         }
 
         func choose(_ match: UnifiedMatch, in field: FocusReportingTextField) {
@@ -356,10 +479,7 @@ private struct InputTextField: NSViewRepresentable {
                 match.run()
                 return
             }
-            intentTask?.cancel()
-            intentTask = nil
-            currentIntentPreview = nil
-            currentIntentQuery = ""
+            resetIntentState()
             results.close()
             parent.text = ""
             field.stringValue = ""
@@ -368,10 +488,7 @@ private struct InputTextField: NSViewRepresentable {
         }
 
         func chooseIntent(_ preview: IntentPreview, in field: FocusReportingTextField) {
-            intentTask?.cancel()
-            intentTask = nil
-            currentIntentPreview = nil
-            currentIntentQuery = ""
+            resetIntentState()
             results.close()
             parent.text = ""
             field.stringValue = ""
@@ -385,10 +502,9 @@ private struct InputTextField: NSViewRepresentable {
         func controlTextDidEndEditing(_ notification: Notification) {
             results.close()
             request?.cancel()
-            intentTask?.cancel()
-            intentTask = nil
-            currentIntentPreview = nil
-            currentIntentQuery = ""
+            prewarmTask?.cancel()
+            prewarmTask = nil
+            resetIntentState()
             scan?.cancel()
             scan = nil
             parent.state.isFocused = false
@@ -402,6 +518,9 @@ private struct InputTextField: NSViewRepresentable {
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             guard !textView.hasMarkedText() else { return false }
+            if selector == #selector(NSResponder.insertTab(_:)) {
+                return triggerIntentWithTab()
+            }
             if results.isShown {
                 switch selector {
                 case #selector(NSResponder.moveUp(_:)): results.move(-1)
@@ -409,12 +528,14 @@ private struct InputTextField: NSViewRepresentable {
                 case #selector(NSResponder.insertNewline(_:)): results.accept()
                 case #selector(NSResponder.cancelOperation(_:)):
                     dismissed = true
+                    resetIntentState()
                     results.close()
                 default: return false
                 }
                 return true
             }
             guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+            resetIntentState()
             parent.text = ""
             control.stringValue = ""
             (control as? FocusReportingTextField)?.returnFocus()

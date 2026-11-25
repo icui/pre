@@ -753,9 +753,18 @@ public enum IntentPreviewValidator {
             )
 
         case .findInFiles:
-            guard request.workspaceName != nil,
-                  let pattern = raw.payload?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !pattern.isEmpty else {
+            let rawPayload = raw.payload?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let rawTarget = raw.targetID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let pattern: String = {
+                if !rawPayload.isEmpty,
+                   WorkspaceSearchEngine.looksLikeNaturalLanguageQuery(rawPayload),
+                   !rawTarget.isEmpty,
+                   !WorkspaceSearchEngine.looksLikeNaturalLanguageQuery(rawTarget) {
+                    return rawTarget
+                }
+                return !rawPayload.isEmpty ? rawPayload : rawTarget
+            }()
+            guard request.workspaceName != nil, !pattern.isEmpty else {
                 return nil
             }
             let isRegex: Bool = {
@@ -764,7 +773,7 @@ public enum IntentPreviewValidator {
             }()
             let globs = (raw.includeGlob.map(SearchQuery.parseGlobs) ?? []).filter { glob in
                 let hasWildcard = glob.contains("*") || glob.contains("?") || glob.contains("/")
-                return hasWildcard || glob.caseInsensitiveCompare(pattern) != .orderedSame
+                return hasWildcard && glob.caseInsensitiveCompare(pattern) != .orderedSame
             }
             let query = SearchQuery(pattern: pattern, isRegex: isRegex, includeGlobs: globs)
             let globSuffix = globs.isEmpty ? "" : " (\(globs.joined(separator: ", ")))"
@@ -1010,6 +1019,9 @@ public protocol InterfaceIntelligenceProvider: Sendable {
     /// Always runs the deterministic curated algorithm first; models may only reorder candidates.
     func rankSidebar(_ request: SidebarRankingRequest) async -> SidebarRankingResult
 
+    /// Optionally prewarms the on-device intent classifier session while the user types in the unified input box.
+    func prewarmIntentClassifier(for request: IntentPreviewRequest) async
+
     /// Interprets free-form text in the unified input box into an action preview for user confirmation.
     /// Returns `nil` when off, unavailable, or no confident valid action applies.
     func classifyIntent(_ request: IntentPreviewRequest) async -> IntentPreview?
@@ -1021,6 +1033,10 @@ public protocol InterfaceIntelligenceProvider: Sendable {
     /// Reorders existing Find in Files result files with one-line reasons from bounded matched lines.
     /// Returns `nil` when off, unavailable, or fewer than 2 files matched.
     func reorderSearchResults(_ request: SearchReorderRequest) async -> SearchModelReordering?
+}
+
+public extension InterfaceIntelligenceProvider {
+    func prewarmIntentClassifier(for request: IntentPreviewRequest) async {}
 }
 
 /// Deterministic curated-only implementation used when on-device intelligence is turned off

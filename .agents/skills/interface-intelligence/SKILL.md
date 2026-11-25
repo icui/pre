@@ -28,7 +28,8 @@ Put every decision behind the interface-intelligence protocol in `EditorCore`, w
 Measured on **AFM 3 Core Advanced (8192 tokens)** with `samplingMode: .greedy`:
 
 - **Sidebar smart boost** (`5` candidates): `1314 ms` cold, `18 ms` cached; preserved unsaved + build-error priority (`Tasks.swift`, `TasksTests.swift`, `PaneSurfaces.swift`, `SettingsView.swift`, `README.md`) with grounded reasons (`unsaved edits`, `build errors`, `Modified in Git`, `Closed just now`, `Recently used`).
-- **Unified input Intent Preview** (`10/10` scenarios accurate, `1640–2007 ms` cold):
+- **Prewarming + compact schema**: prewarm a single-shot `LanguageModelSession` (`prewarm(promptPrefix:)` with static instructions + workspace/git/tasks prefix) when the unified input box opens (`IntentSessionWarmPool`, consumed once per call so `transcript` stays single-turn), and use a compact 5-field schema (`kind`, `targetID`, `payload`, `includeGlob`, `settingScope`) while letting `IntentPreviewValidator` synthesize crisp deterministic reasons. This cuts `classifyIntent` latency from `1640–2007 ms` down to **`1225–1505 ms`** (`10/10` accurate).
+- **Unified input Intent Preview** (`10/10` scenarios accurate, **`1225–1505 ms`** prewarmed + compact schema; previously `1640–2007 ms` cold):
   - `"build the app"` → `task("Build Pre")` (`1985 ms`)
   - `"run the test suite"` → `task("Run Tests")` (`1917 ms`)
   - `"make font size 15"` → `settingChange("editor.fontSize", 15, workspace)` (`1874 ms`)

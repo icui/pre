@@ -614,18 +614,30 @@ private struct SettingsContent: View {
         }
 
 
-        if !filtering || matches(key: .intelligenceEnabled) {
+        let showIntelligenceEnabled = !filtering || matches(key: .intelligenceEnabled)
+        let showIntentAutoTrigger = !filtering || matches(key: .intelligenceIntentAutoTrigger)
+        if showIntelligenceEnabled || showIntentAutoTrigger {
             Section("On-Device Intelligence") {
-                SettingToggleRow(
-                    key: .intelligenceEnabled,
-                    context: editContext
-                )
-                let availability = window.intelligenceAvailability
-                LabeledContent("Model Status") {
-                    Text(availability.statusSummary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("PreIntelligenceStatusLabel")
+                if showIntelligenceEnabled {
+                    SettingToggleRow(
+                        key: .intelligenceEnabled,
+                        context: editContext
+                    )
+                }
+                if showIntentAutoTrigger {
+                    SettingToggleRow(
+                        key: .intelligenceIntentAutoTrigger,
+                        context: editContext
+                    )
+                }
+                if showIntelligenceEnabled {
+                    let availability = window.intelligenceAvailability
+                    LabeledContent("Model Status") {
+                        Text(availability.statusSummary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("PreIntelligenceStatusLabel")
+                    }
                 }
             }
         }
