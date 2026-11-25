@@ -371,28 +371,10 @@ private struct SettingsContent: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            TextField("Filter settings…", text: $state.searchQuery)
-                .textFieldStyle(.plain)
-                .font(.callout)
-                .accessibilityIdentifier("PreSettingsSearchField")
-            if !state.searchQuery.isEmpty {
-                Button {
-                    state.searchQuery = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear filter")
-            }
-        }
+        PaneSearchField(placeholder: "Filter settings…", text: $state.searchQuery,
+                        accessibilityID: "PreSettingsSearchField")
         .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .padding(.vertical, 2)
         .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 6, style: .continuous)

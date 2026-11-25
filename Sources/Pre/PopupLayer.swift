@@ -1130,3 +1130,36 @@ extension NSColor {
         return .controlBackgroundColor
     }
 }
+
+/// Plain search field used at the top of main-area views (Problems, Settings), matching the
+/// Find in Files query row: 13 pt secondary magnifier, 13 pt primary text, no fill, tertiary clear button.
+struct PaneSearchField: View {
+    let placeholder: String
+    @Binding var text: String
+    var accessibilityID: String? = nil
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+            TextField(placeholder, text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22)
+                .accessibilityIdentifier(accessibilityID ?? "")
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .help("Clear Filter")
+                .accessibilityLabel("Clear filter")
+            }
+        }
+    }
+}

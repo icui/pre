@@ -296,27 +296,7 @@ struct ProblemsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                HStack(spacing: 4) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                        .font(.caption)
-                    TextField("Filter problems…", text: $filter.query)
-                        .textFieldStyle(.plain)
-                        .font(.callout)
-                    if !filter.query.isEmpty {
-                        Button {
-                            filter.query = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Clear filter")
-                    }
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                PaneSearchField(placeholder: "Filter problems…", text: $filter.query)
 
                 CardHeaderCapsule(accessibilityLabel: "Severity") {
                     ForEach(ProblemsFilterState.SeverityFilter.allCases) { option in
