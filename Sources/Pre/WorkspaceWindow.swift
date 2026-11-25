@@ -55,6 +55,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var terminals = TerminalSessions()
     /// Chats: active ones are persistent entries, finished ones past chats (PLAN step 17).
     @Published var chats = ChatSessions()
+    /// The project plan from `.pre/plan.md` (PLAN step 17), shown as the Plan entry.
+    @Published var projectPlan: ProjectPlan?
     var chatTasks: [SmartEntry.ID: Task<Void, Never>] = [:]
     var chatComposers: [SmartEntry.ID: ChatComposer] = [:]
     /// Built-in chat profiles plus those from `agent.chatProfiles`.
@@ -598,6 +600,7 @@ final class WorkspaceWindowModel: ObservableObject {
         }
         if id == SmartEntry.terminalLauncherID, folders.main != nil { return .terminalLauncher }
         if id == SmartEntry.chatLauncherID, folders.main != nil { return .chatLauncher }
+        if id == SmartEntry.planID, let projectPlan { return planEntry(projectPlan) }
         if id == SmartEntry.homeID { return .home(pinned: folders.main == nil) }
         if id == SmartEntry.userGuide.id { return .userGuide }
         if id == SmartEntry.settingsID { return .settings(pinned: false) }
@@ -920,6 +923,7 @@ final class WorkspaceWindowModel: ObservableObject {
         guard folders.setMain(url), let main = folders.main else { return }
         reloadSettings()
         reloadTasks()
+        reloadPlan()
         folders.setReferences(ReferenceStore.load(main: main))
         // Follows the setting for an existing `.pre/`; a new one gets it when first written.
         try? PreFolder.applyGitSetting(main: main, keepOutOfGit: keepsDotPreOutOfGit)
@@ -1247,6 +1251,7 @@ final class WorkspaceWindowModel: ObservableObject {
         reloadLanguages()
         reloadSettings()
         reloadTasks()
+        reloadPlan()
         watcher?.stop()
         watcher = FolderWatcher(folders: wanted) { [weak self] events in self?.diskChanged(events) }
     }
@@ -1264,6 +1269,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let workspaceLanguages, SyntaxPreferences.affects(workspaceLanguages, events) { reloadLanguages() }
         if let workspaceSettingsURL, SettingsManager.affects(workspaceSettingsURL, events) { reloadSettings() }
         if let workspaceTasksURL, SettingsManager.affects(workspaceTasksURL, events) { reloadTasks() }
+        if let mainFolder, SettingsManager.affects(ProjectPlan.url(main: mainFolder), events) { reloadPlan() }
         let fileManager = FileManager.default
         let changes = DiskChanges(events) { fileManager.fileExists(atPath: $0.path) }
         guard !changes.isEmpty else { return }

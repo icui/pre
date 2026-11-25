@@ -95,6 +95,8 @@ struct MainArea: View {
             TaskRunView(run: run, controller: controller, window: model)
         } else if let entry, entry.kind == .build, let task = model.configuredTask(for: entry.id) {
             ConfiguredTaskReadyView(task: task, window: model)
+        } else if let entry, entry.kind == .plan {
+            PlanView(window: model)
         } else if let entry, entry.kind == .problems {
             ProblemsView(window: model)
         } else if let entry, entry.kind == .find {

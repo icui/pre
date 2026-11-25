@@ -4,7 +4,7 @@ import Foundation
 public struct SmartEntry: Identifiable, Hashable, Sendable {
     public enum Kind: String, Codable, Sendable, CaseIterable {
         case home, mainFolder, referenceFolder, changes, worktrees
-        case chat, terminal, build, tasksEditor, problems, settings, help, find
+        case chat, plan, terminal, build, tasksEditor, problems, settings, help, find
         case file, folder, diff, commit, recentlyClosed
     }
 
@@ -60,6 +60,7 @@ public extension SmartEntry {
     static let settingsID = "settings"
     static let findID = "find"
     static let problemsID = "problems"
+    static let planID = "plan"
     static let terminalLauncherID = "terminal"
     static let chatLauncherID = "chat"
     static let configureBuildID = "configure-build"
@@ -123,6 +124,12 @@ public extension SmartEntry {
     }
 
     /// Dynamic by default, opened as a popup via `⇧⌘M` (or from a build run) and expandable into a split view or pinnable.
+    /// The project plan saved in `.pre/plan.md`, pinned while it has one; the detail names the next step.
+    static func plan(nextStep: String?) -> SmartEntry {
+        SmartEntry(id: planID, kind: .plan, title: "Plan", detail: nextStep.map { "Next: " + $0 } ?? "All steps done",
+                   isPersistent: true)
+    }
+
     static func problems(pinned: Bool = false, count: Int = 0) -> SmartEntry {
         SmartEntry(id: problemsID, kind: .problems, title: "Problems",
                    badge: count > 0 ? .count(count) : nil, isPersistent: pinned)

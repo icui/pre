@@ -3612,3 +3612,99 @@ Fast-forwarded this worktree to local main at b1e089a, then implemented the requ
 **Needs human check** — Keyboard navigation feel while new diagnostics arrive.
 
 **Next** — Resume PLAN step 14b (Tests) from Current state.
+
+## Step 15 commit & unified pane surface design · 2026-11-25
+
+- **Request** — Commit Step 15 first, then create a consistent, intuitive, readable visual design across `Configure Task`, `Build Pre`, `Worktrees` (preferring card-style form over full-width band), and `Settings`, including adding a hairline border to `Build Pre`'s command well.
+- **Commit** — Committed Step 15 (Worktrees + focus/non-blocking deletion fixes) at `0e032a9` (`Step 15: Add Git worktrees entry, creation, window isolation, and removal`).
+- **Design Pattern** (`Sources/Pre/PaneSurfaces.swift`) — Unified all four utility/form panes around three clear depth levels on `NSColor.entryCardBackground`:
+  1. **Pane canvas**: `entryCardBackground` directly for scroll areas, toolbars, and footers, separated by hairline `Divider()`s (eliminating `.bar` strips in `TasksEditorView` and opaque dark `Form` / sidebar backdrops in `SettingsView`).
+  2. **Contained card / read-only well** (`.paneCardSurface`): `.fill.quaternary` lift + `0.5 pt` `.separator.opacity(0.7)` hairline border — used for `Build Pre`'s `COMMAND` and `Environment` wells, `Worktrees`'s `CreateWorktreeForm` card and `linkedWorktreeBanner`, `TasksEditorView` variable chips, and matching `SettingsView`'s grouped `Form` section cards once `.scrollContentBackground(.hidden)` reveals `entryCardBackground`.
+  3. **Editable text input** (`.paneInputSurface`): recessed `NSColor.textBackgroundColor` + `0.5 pt` `.separator.opacity(0.8)` hairline border (`1.5 pt` `.tint` when focused) — matching macOS `.textFieldStyle(.roundedBorder)` across `Configure Task`, `Worktrees`, and `Settings`.
+- **Changes**
+  - `Sources/Pre/PaneSurfaces.swift` (new): shared `paneCardSurface(cornerRadius:)` and `paneInputSurface(isFocused:cornerRadius:)` view modifiers.
+  - `Sources/Pre/TaskViews.swift`: applied `.paneCardSurface` to `ConfiguredTaskReadyView`'s command (`8 pt`) and environment (`6 pt`) wells so they keep their calm contrast with crisp hairline borders.
+  - `Sources/Pre/WorktreesView.swift`: restored card-style `CreateWorktreeForm` (`10 pt`) and `linkedWorktreeBanner` (`8 pt`) via `.paneCardSurface`, switched `WorktreeInputField` to `.paneInputSurface(isFocused:)` for high-contrast recessed editing, and unified `WorktreeRow` hover/pill fills to `.fill.quaternary`.
+  - `Sources/Pre/TasksEditorView.swift`: removed mismatched `.background(.bar)` from top/bottom bars, aligned wide-mode selected task rows with `SettingsView`/`FindMatchRow` (`Color.accentColor.opacity(0.14)` + accent icon), and styled variable chips with `.paneCardSurface(cornerRadius: 5)`.
+  - `Sources/Pre/SettingsView.swift`: added `.scrollContentBackground(.hidden)` to both grouped `Form` views, removed the darker sidebar column tint so wide and compact layouts share `entryCardBackground`, used `.paneInputSurface` on `searchField`, and replaced the blue compact `.pickerStyle(.segmented)` category bar with `CardHeaderCapsule` + `ToolbarTextSegment`.
+- **Verified**
+  - `scripts/build-app.sh`: built and signed `build/Pre.app` with zero new warnings.
+  - Live in `build/Pre.app` on `/Users/ccui/Documents/pre`: opened all four views (`Configure Task`, `Build Pre`, `Worktrees` with `New Worktree` open, `Settings`) in a 2×2 grid, captured `build/screenshots/four-views-unified.png`, and confirmed all four panes now share the same canvas, elevated card/well border grammar, recessed editable inputs, and neutral capsule switchers; verified typing `demo` stayed focused in `PreWorktreeBranchField` (`focused=1`, `PreWorktreePathField=/Users/ccui/Documents/pre-demo`). Quit Pre and verified `pgrep -x Pre` empty.
+- **Needs human check** — Visual check of all four views in **light mode**, wide-mode `Settings`/`Configure Task` splits, and dark-mode contrast/feel.
+- **Note** — The unified surface changes (`PaneSurfaces.swift`, `TaskViews.swift`, `WorktreesView.swift`, `TasksEditorView.swift`, `SettingsView.swift`, `HANDOFF.md`) are uncommitted per standing rule.
+- **Next** — Begin PLAN step 16 (Interface intelligence / AFM3) from Current state.
+
+## Step 15 follow-up · Worktree form focus/styling & non-blocking deletion · 2026-11-24
+
+- **Request** — Fix two issues in Worktrees: (1) the input boxes in Create Worktree had inconsistent colors and weren't treated as focused (typing triggered Just Type), and (2) deleting a worktree made the UI feel stuck briefly.
+- **Causes**
+  - `.forwardReadOnlyTyping()` was attached to `WorktreesView`'s parent `ScrollView`, and `forwardReadOnlyTyping()` (`UnifiedInputBox.swift`) intercepted `.onKeyPress` without checking if an editable `NSTextView` / `NSTextField` was first responder, stealing every typed character to the unified input box. `CreateWorktreeForm` also used `.textFieldStyle(.roundedBorder)` inside a custom card fill instead of matching `UnifiedInputBox` / `FindInFilesView`'s `.fill(.fill.quaternary)` + `.separator`/`.tint` border styling.
+  - On worktree deletion, `removeWorktree` ran a full `git status --porcelain=v2 -z -uall` before showing any progress state; `WorkspaceWindow.onDisappear` didn't stop `FolderWatcher` (`FSEventStreamStop` also ran synchronously on `@MainActor`), so deleting a worktree's files could flood `@MainActor` with `diskChanged` events; `runGitAction` + `refreshRelatedRepoWindows` triggered back-to-back debounced `refreshGit()` passes with sequential per-worktree `git status -uall` calls; and `WorkspaceRegistry.window(for:)` / `WorktreeRow` ran `resolvingSymlinksInPath()` and `FileManager.fileExists` during SwiftUI renders.
+- **Changes**
+  - `Sources/Pre/UnifiedInputBox.swift`: `forwardReadOnlyTyping()` now returns `.ignored` when `window.firstResponder` is an editable `NSTextView` or `NSTextField`.
+  - `Sources/Pre/FindInFilesView.swift`: added `onFocusChange` (`becomeFirstResponder` / `textDidEndEditing`) to `OccludableTextField`.
+  - `Sources/Pre/WorktreesView.swift`: removed `.forwardReadOnlyTyping()` from the `ScrollView`; replaced `CreateWorktreeForm`'s fields with `WorktreeInputField` (`.fill(.fill.quaternary)` + `.separator` / `.tint` focus border matching `UnifiedInputBox` and `FindInFilesView`, auto-focus on open, Return submits, Esc cancels, Tab moves to Location); added `removingPaths` inline spinner & disabled state; avoided upfront `git status` on click (`git worktree remove` refuses dirty worktrees without touching disk, and cached change counts / open-window unsaved+busy checks still prompt immediately); stopped the closing worktree window's watcher before closing; optimistically removed the row on `git worktree remove` success with a single immediate `refreshRelatedRepoWindows`; removed `FileManager.fileExists` from `WorktreeRow.body`.
+  - `Sources/EditorCore/DiskChanges.swift`: `FolderWatcher.stop()` sets a lock-protected stopped flag immediately (dropping in-flight events) and tears down `FSEventStream` asynchronously on its serial queue.
+  - `Sources/Pre/WorkspaceWindow.swift`, `WorkspaceRegistry.swift`, `GitWorkspace.swift`: added `stopWatcher()` (called in `.onDisappear`), cached resolved folder paths in `WorkspaceRegistry` (`isOpenResolvedPath`), added `refreshStatus` on `runGitAction` and `immediate` on `refreshGit`, and parallelized per-worktree status probes with `withTaskGroup`.
+- **Verified**
+  - `scripts/test.sh --no-parallel`: **350 tests in 39 suites passed**.
+  - `scripts/build-app.sh`: built and signed `build/Pre.app` with zero new warnings.
+  - Live in `build/Pre.app`: `Workspace › New Worktree…` auto-focused `PreWorktreeBranchField`; real `CGEvent` typing (`demo`) stayed in `PreWorktreeBranchField` (`path=/tmp/pre-wt-debug/repo-demo`, no Just Type); Esc dismissed the form; captured `build/screenshots/worktree-form-fixed.png` confirming `.fill.quaternary` fields match `UnifiedInputBox`; deleting an open 400-file worktree returned `AXPress` in 9.2 ms and removed the row in 68.1 ms (max AX poll latency 58.6 ms); dirty worktree removal still showed the warning sheet (`AXDefaultButton=Cancel`) and deleted on `"Remove Anyway"`. Quit Pre (`pgrep -x Pre` empty).
+- **Needs human check** — `CreateWorktreeForm` input box and focus-ring contrast in light and dark mode, and perceived responsiveness when deleting a large real-world worktree.
+- **Next** — Begin PLAN step 16 (Interface intelligence / AFM3) from Current state.
+
+## Step 15 · Worktrees · 2026-11-24
+
+- **Request** — Proceed on the plan (PLAN step 15: Worktrees).
+- **Decisions**
+  - **Path convention**: New linked worktrees default to a sibling folder `<parent>/<repo>-<sanitized-branch>` (with `-2`, `-3`, … collision suffix) and remain user-editable via text field or `NSOpenPanel` (`Choose…`).
+  - **What is copied into a new worktree**: Creating a worktree checks the source checkout's `.pre/` and offers opt-in checkboxes (default on when present) to copy only personal configuration files: `settings.json` and `tasks.json`. Window-specific state (`main-area.json`, `references.json`, `terminal-history.json`) is intentionally never copied, existing destination files are never overwritten, and `.pre/.gitignore` is prepared so `.pre/` stays out of Git when `git.keepDotPreOutOfGit` is enabled.
+  - **How work comes back**: Worktrees commit on their own branch in their own isolated window (`Changes`, `Tasks`, `Terminal`, buffers); work returns to the main checkout through `Changes` branch tools — `Merge Branch` (`git merge --no-edit <branch>`), `Cherry-Pick Branch Tip`, and `Cherry-Pick Commit…` (`git cherry-pick <ref>`), with `CHERRY_PICK_HEAD` conflict detection/Abort/Continue — plus Unified Input (`Merge <branch> into <current>`) and the worktree row context menu.
+  - **One window per main folder**: `WorkspaceRegistry.window(for:)` compares symlink-resolved canonical paths so Git's `/private/tmp/…` matches `/tmp/…`, focusing existing worktree/main windows without duplicates. Removing a worktree closes its open window first; dirty removals prompt with `NSAlert` (`Cancel` as default Return button, `"Remove Anyway"` runs `--force`).
+  - **Step 20 isolated-agent hook**: `IsolatedWorktreeRequest` (deterministic branch `pre/agent/<slug>`, sibling directory `<parent>/<repo>-worktrees/<slug>`, `--lock --reason "Pre agent run <slug>"`) and `WorktreeProvisioning` protocol implemented on `WorkspaceWindowModel` (`provisionIsolatedWorktree` / `removeIsolatedWorktree`).
+- **Changes**
+  - `Sources/EditorCore/GitWorktree.swift`: `GitWorktree` model, `git worktree list --porcelain -z` / newline parsers, `defaultPath`, `add`/`remove`/`lock`/`unlock`/`prune` argument builders, dirty/locked error detectors, `GitWorktreeDotPreCopy`, `IsolatedWorktreeRequest`, and `WorktreeProvisioning`.
+  - `Sources/EditorCore/GitBranch.swift`, `GitRemote.swift`, `GitCommit.swift`: `mergeArguments`, `cherryPickArguments`, `GitOperation.cherryPick` (`CHERRY_PICK_HEAD` 4th probe path, compatible with 3-path callers), and cherry-pick commit blocker.
+  - `Sources/EditorCore/SmartEntry.swift`, `DynamicSidebarOrder.swift`, `Keybindings.swift`, `CommandRegistry.swift`: `.worktrees` persistent entry (`persistent.worktrees`, count badge when >1), `.changes` sidebar group & scope, `newWorktree` and `openMainCheckout` commands, `GitCommandContext.isLinkedWorktree`.
+  - `Sources/Pre/WorktreesView.swift`: `WorktreeCreationState`, `WorkspaceWindowModel` worktree CRUD/open/refresh/Step 20 hooks, `WorktreesView` (header, linked-worktree banner, inline `CreateWorktreeForm`, `WorktreeRow` with monochrome icons/pills/context menu).
+  - `Sources/Pre/GitWorkspace.swift`, `WorkspaceRegistry.swift`, `SmartEntrySidebar.swift`, `MainArea.swift`, `WorkspaceWindow.swift`, `CommandRouting.swift`, `UnifiedMatches.swift`: worktree polling & per-worktree change counts, Merge/Cherry-Pick menus and `Open Main Checkout` back-link in `Changes`, symlink-resolved window lookup, `square.stack.3d.up` icon & `"N worktrees"` badge accessibility text, `Workspace` menu items, and Unified Input matches.
+  - `Tests/EditorCoreTests/GitWorktreeTests.swift`: 8 unit and live real-`git` E2E tests covering parsing, path collision numbering, selective `.pre/` copy, Step 20 requests, merge/cherry-pick/command availability, and full worktree lifecycle.
+  - `.agents/skills/source-control/SKILL.md`: added durable Worktrees & `CHERRY_PICK_HEAD` notes.
+- **Verified**
+  - `scripts/test.sh --no-parallel`: **350 tests in 39 suites passed** (up from 342).
+  - `scripts/build-app.sh`: assembled and signed `build/Pre.app` (`"Pre Local Signing"`).
+  - Live in `build/Pre.app`:
+    - Non-repo folder `/tmp/pre-wt-nonrepo`: `Go` menu showed `pre-wt-nonrepo`, `Terminal`, `Configure Task` — no `Worktrees` or `Changes`.
+    - Scratch Git repo `/tmp/pre-wt-scratch/mainrepo` (with `.pre/settings.json` and `.pre/tasks.json` defining `Echo OK`): `Go` showed `Worktrees` (`Worktrees, 2 worktrees` in AX); `Workspace › New Worktree…` opened inline form, auto-filled `/tmp/pre-wt-scratch/mainrepo-feature-demo` for `feature/demo`, created worktree, copied `.pre/settings.json` + `.pre/tasks.json` (leaving `git status` clean via `.pre/.gitignore`), and opened `mainrepo-feature-demo` in its own window with `Echo OK` in `Go` and `Open Main Checkout` enabled.
+    - Created `worktree-note.txt` in `mainrepo-feature-demo`, verified it appeared only in the worktree's `Changes`, staged and committed (`4701267 Add worktree note`) through `Changes`, clicked `Open Main Checkout` (`PreChangesOpenMainCheckoutButton`) and verified `mainrepo` came to front with no duplicate window.
+    - Merged `feature/demo` into `main` from `mainrepo`'s `Changes` branch menu (`Merge “feature/demo” into “main”`), confirming `worktree-note.txt` and `4701267` appeared in `mainrepo`.
+    - Removed clean `mainrepo-feature-demo` via `WorktreesView` (closed its window and removed cleanly with no prompt); created dirty `feature/dirty` (`dirty.txt`), clicked Remove, confirmed warning sheet appeared with `Cancel` as default button (`AXDefaultButton=Cancel`, kept worktree on Cancel), and `"Remove Anyway"` deleted it from disk and `git worktree list`.
+    - Caught & fixed a `FlatToolbarButtonStyle()` 32pt width truncation on `+ New Worktree` / `Prune` (switched to `.bordered` `.controlSize(.small)`) and `"N changes"` accessibility text on `.worktrees` badge; re-captured `build/screenshots/worktrees-view-fixed.png` and verified clean layout (`114x20` button, `Worktrees, 2 worktrees`).
+    - Quit Pre (`osascript`), verified `pgrep -x Pre` empty, removed `/tmp/pre-wt-*`.
+- **Needs human check** — `WorktreesView`, inline `CreateWorktreeForm`, and `Changes` linked-worktree banner & Merge/Cherry-Pick menus in light/dark mode and narrow splits; keyboard/VoiceOver navigation during worktree creation and removal.
+- **Note** — `FlatToolbarButtonStyle` enforces a 32pt width for icon-only toolbar buttons; text-labeled toolbar buttons should use `.buttonStyle(.bordered)` `.controlSize(.small)`. Older log entries (`Step 13 part 3` and earlier) archived to `docs/archive/HANDOFF.md`. Changes remain uncommitted per standing rule.
+- **Next** — Begin PLAN step 16 (Interface intelligence / AFM3) using the `interface-intelligence` and `native-editor` skills: define the interface-intelligence protocol, deterministic curated ranking, AFM3 (`FoundationModels`) implementation, and fixture model in `EditorCore`, then wire sidebar smart boost, unified input intent preview (with mandatory confirmation), and Find in Files natural-language search proposals & result reordering. Verify with `scripts/test.sh --no-parallel` and live in `build/Pre.app` with the model on and off.
+
+## Past terminals ordered by closing time · 2026-11-24
+
+- **Request** — The past-terminal sidebar row didn't update to the terminal just closed; then: sort past terminals by closing time, not access.
+- **Cause** — Archives were chosen by sidebar activity; a new `terminal-history:<UUID>` has none, so an older archive the user had viewed kept the one-row slot (and the held hover order sorted the new ID last).
+- **Change** — `DynamicSidebarOrder.sorted` (`Sources/EditorCore/DynamicSidebarOrder.swift`) now picks and orders `.history` rows by their input order (newest closed first, as stored); activity only places the group (or rows in Entries mode), with each archive ranking at least as recent as older ones. `transfer(from:to:)` hands the closed terminal's activity and held row to its archive (`closeTerminal`, `Sources/Pre/TerminalsUI.swift`). Tests `pastTerminalsFollowClosingOrder`, updated `sidebarLimitsApplyToDynamicRows`.
+- **Verified** — `scripts/test.sh --no-parallel`: 342 tests pass. In `build/Pre.app` on `/tmp/pre-scratch`: clicked the shown archive, then ⌃⇧\` + `exit` with the pointer over the sidebar; the row switched to the newly closed `zsh`.
+- **Note** — `SidebarSource` must keep passing `terminalHistory` newest first; ordering relies on it.
+
+## Consistent pane search fields · 2026-11-24
+
+- **Request:** the Problems filter field had less contrast than the Find in Files query row. Make them consistent and check the other views.
+- **Audit:** there were three header search styles. Find used a 13 pt secondary magnifier and 13 pt text with no fill. Problems used a caption-size icon, callout text and a `.fill.quaternary` box. Settings used caption and callout sizes in a bordered text-background box. The other main-area views (tasks editor, source control) have no header search field.
+- **Changes:** a new `PaneSearchField` (`Sources/Pre/PopupLayer.swift`) copies the Find row's sizes and colours and has a tertiary clear button. Problems (`TaskViews.swift`) uses it with no box. Settings (`SettingsView.swift`) uses it but keeps its bordered box, because it sits at the top of the category column rather than in a header row.
+- **Verified:** in `build/Pre.app` with the `minimal` fixture, I opened Problems with ⇧⌘M and captured the header. The field now has a 13 pt icon and 13 pt placeholder with no fill, the same as Find.
+- **Needs human check:** whether the bordered box in Settings should also go.
+
+## Stable text segment widths · 2026-11-24
+
+- **Request:** the Problems view's All / Errors / Warnings segments changed width with the selection.
+- **Cause:** `ToolbarTextSegment` (`Sources/Pre/PopupLayer.swift`) set the title to medium weight when selected and regular otherwise, so the selected label was wider.
+- **Changes:** the segment now sizes itself to a hidden medium-weight copy of the title and overlays the visible label. This applies to every `ToolbarTextSegment`.
+- **Verified:** `swift build` and `scripts/build-app.sh` succeed. Not checked visually.
+- **Needs human check:** in Problems (⇧⌘M), switching between All, Errors and Warnings should leave every segment the same width.

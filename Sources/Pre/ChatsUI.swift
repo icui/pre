@@ -16,7 +16,8 @@ extension WorkspaceWindowModel {
     /// The sidebar's chat rows: chats, led by the Chat entry while none is active (with a main folder, as Terminal).
     var chatSidebarEntries: [SmartEntry] {
         guard fixture == nil else { return [] }
-        return mainFolder == nil ? chats.entries : chats.sidebarEntries
+        let plan = projectPlan.map { [planEntry($0)] } ?? []
+        return mainFolder == nil ? chats.entries : plan + chats.sidebarEntries
     }
 
     func chatComposer(for id: SmartEntry.ID) -> ChatComposer {
@@ -245,6 +246,9 @@ struct ChatView: View {
                         ForEach(session.messages) { message in
                             ChatMessageView(message: message)
                                 .id(message.id)
+                            if let plan = savablePlan(message, in: session) {
+                                planSaveBar(plan)
+                            }
                         }
                         if session.isRunning, session.streamingMessageID == nil {
                             HStack(spacing: 6) {
@@ -279,6 +283,33 @@ struct ChatView: View {
             .onChange(of: session?.messages.last?.text.count) { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: session?.messages.count) { proxy.scrollTo("bottom", anchor: .bottom) }
         }
+    }
+
+    /// A finished reply shaped like a plan, in a window with a main folder.
+    private func savablePlan(_ message: ChatMessage, in session: ChatSession) -> ProjectPlan? {
+        guard message.role == .assistant, !(session.isRunning && session.streamingMessageID == message.id),
+              window.mainFolder != nil else { return nil }
+        return ProjectPlan.parse(message.text)
+    }
+
+    /// Under a reply shaped like a plan: save it to `.pre/plan.md`, or open the saved one.
+    private func planSaveBar(_ plan: ProjectPlan) -> some View {
+        HStack(spacing: 8) {
+            if window.isSavedPlan(plan) {
+                Label("Saved as the project plan", systemImage: "checkmark.circle")
+                    .foregroundStyle(.paneSecondary)
+                Button("Show Plan") { window.showPlan() }
+            } else {
+                Button {
+                    window.savePlanFromChat(plan)
+                } label: {
+                    Label("Save as Project Plan", systemImage: SmartEntry.Kind.plan.symbolName)
+                }
+                Text("\(plan.steps.count) steps · \(plan.blockers.isEmpty ? "no blockers" : "\(plan.blockers.count) blockers")")
+                    .foregroundStyle(.paneSecondary)
+            }
+        }
+        .font(.callout)
     }
 
     private func emptyState(_ session: ChatSession) -> some View {

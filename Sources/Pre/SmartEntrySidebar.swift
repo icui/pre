@@ -1508,6 +1508,7 @@ extension SmartEntry.Kind {
         case .changes: "plusminus.circle"
         case .worktrees: "square.stack.3d.up"
         case .chat: "bubble.left.and.bubble.right"
+        case .plan: "list.bullet.clipboard"
         case .terminal: "terminal"
         case .build: "hammer"
         case .tasksEditor: "wrench.and.screwdriver"

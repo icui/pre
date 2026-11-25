@@ -29,7 +29,7 @@ public enum DynamicSidebarGroup: String, CaseIterable, Sendable {
         case .problems: self = .problems
         case .file: self = .files
         case .commit: self = .commits
-        case .chat: self = .chats
+        case .chat, .plan: self = .chats
         case .recentlyClosed: self = .closed
         }
     }

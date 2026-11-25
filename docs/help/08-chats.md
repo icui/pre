@@ -24,7 +24,7 @@ Code in a reply has a **Copy** button.
 A profile decides who answers and how. Use the menu next to the message field to pick one:
 
 - **Ask** — Apple's on-device model. It sees only your message, the attached context and earlier messages in the chat. It can't open files or run commands.
-- **Plan** — the on-device model, asked to reply with a goal, ordered steps and blockers.
+- **Plan** — the on-device model, asked to reply with a goal, ordered steps and blockers that you can save as the project plan (see below).
 - **Fixture** — plays back a recorded reply, so you can try chats without a model.
 
 You can switch profiles before any message. After the first message, the menu offers only profiles with the same provider. A new chat starts with **Ask** while the on-device model is available, otherwise **Fixture**.
@@ -38,6 +38,31 @@ To add your own, open **Settings → Agents → Chat Profiles** and click **Add 
 ```
 
 When you ask how Pre works (for example "How do I configure a build task?"), the matching section of this guide is passed along, and the message shows a **Guide** pill naming it.
+
+## Plan your project
+
+Pick the **Plan** profile and describe what you want to build. The reply lists a goal, steps in priority order with how to tell each is done, and blockers. Ask for changes until it looks right, then click **Save as Project Plan** under the reply. Pre writes it to `.pre/plan.md`; if a different plan is already saved, it asks before replacing it, and steps with the same title keep their status.
+
+A saved plan appears as **Plan** near the top of the sidebar, with the next step under it, so you can see where you left off after reopening the project. Open it to see the goal, every step and the blockers:
+
+- Click a step's circle to mark it done, or click again to undo.
+- Click **Start in Chat** to open a chat with that step, how to tell it's done, and the goal in the message field. Pick a profile and press Return to send. The step shows as **Started**.
+- Click **Revise in Chat** to open a Plan chat with the saved plan attached.
+- Click **Open plan.md** to edit the file directly; the Plan view follows your edits.
+
+```text
+Goal: Ship a small notes app
+
+Steps:
+1. [x] List notes — Done when: the list shows saved notes
+2. [~] Edit a note — Done when: changes survive a relaunch
+3. [ ] Search notes — Done when: typing filters the list
+
+Blockers:
+- None
+```
+
+In `plan.md`, `[x]` marks a done step and `[~]` a started one.
 
 ## Status in the sidebar
 

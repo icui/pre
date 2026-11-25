@@ -47,7 +47,7 @@ public enum ViewCloseAction: Equatable, Sendable {
             return SmartEntry.isConfiguredTaskID(entry.id) ? .resetTask(confirm: context.isBusy)
                 : .endTaskRun(confirm: context.isBusy)
         case .home, .mainFolder, .referenceFolder, .changes, .worktrees, .tasksEditor,
-             .problems, .settings, .help, .find:
+             .problems, .settings, .help, .find, .plan:
             return .reset
         case .file, .folder, .diff, .commit, .recentlyClosed:
             return .closeView
