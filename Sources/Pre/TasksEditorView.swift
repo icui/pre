@@ -107,6 +107,11 @@ final class TasksEditorState: ObservableObject {
         return drafts.firstIndex { $0.id == selectedID }
     }
 
+    var selectedDraft: EditableTaskDraft? {
+        guard let selectedID else { return nil }
+        return drafts.first { $0.id == selectedID }
+    }
+
     func sync(from layer: TasksLayer, selectingLabel: String? = nil, force: Bool = false) {
         let switchingScope = loadedSource != layer.source
         if !force && !switchingScope && hasUnsavedChanges {
@@ -180,32 +185,32 @@ final class TasksEditorState: ObservableObject {
         statusNotice = nil
     }
 
-    func appendArgument(to index: Int, value: String = "") {
-        guard drafts.indices.contains(index) else { return }
+    func appendArgument(to draftID: UUID, value: String = "") {
+        guard let index = drafts.firstIndex(where: { $0.id == draftID }) else { return }
         drafts[index].args.append(EditableTaskArg(value: value))
         statusNotice = nil
     }
 
-    func removeArgument(at argID: UUID, from index: Int) {
-        guard drafts.indices.contains(index) else { return }
+    func removeArgument(at argID: UUID, from draftID: UUID) {
+        guard let index = drafts.firstIndex(where: { $0.id == draftID }) else { return }
         drafts[index].args.removeAll { $0.id == argID }
         statusNotice = nil
     }
 
-    func appendEnvRow(to index: Int) {
-        guard drafts.indices.contains(index) else { return }
+    func appendEnvRow(to draftID: UUID) {
+        guard let index = drafts.firstIndex(where: { $0.id == draftID }) else { return }
         drafts[index].env.append(EditableTaskEnvRow())
         statusNotice = nil
     }
 
-    func removeEnvRow(at rowID: UUID, from index: Int) {
-        guard drafts.indices.contains(index) else { return }
+    func removeEnvRow(at rowID: UUID, from draftID: UUID) {
+        guard let index = drafts.firstIndex(where: { $0.id == draftID }) else { return }
         drafts[index].env.removeAll { $0.id == rowID }
         statusNotice = nil
     }
 
-    func insertVariable(_ token: String, into index: Int) {
-        guard drafts.indices.contains(index) else { return }
+    func insertVariable(_ token: String, into draftID: UUID) {
+        guard let index = drafts.firstIndex(where: { $0.id == draftID }) else { return }
         if drafts[index].shell {
             let sep = drafts[index].command.isEmpty || drafts[index].command.hasSuffix(" ") ? "" : " "
             drafts[index].command += sep + token
@@ -561,47 +566,48 @@ struct TasksEditorView: View {
     @ViewBuilder
     private var taskDetailColumn: some View {
         VStack(spacing: 0) {
-            if let index = state.selectedIndex {
+            if let draft = state.selectedDraft {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         fieldSection("Label", caption: "Shown in the sidebar, Tasks menu, and unified input box.") {
-                            TextField("e.g. Build Pre", text: binding(index, \.label))
+                            TextField("e.g. Build Pre", text: binding(for: draft.id, \.label, default: ""))
                                 .textFieldStyle(.roundedBorder)
                                 .accessibilityIdentifier("PreTaskLabelField")
                         }
 
-                        fieldSection("Command", caption: state.drafts[index].shell
+                        fieldSection("Command", caption: draft.shell
                                      ? "Shell command line run with your login shell (-c)."
                                      : "Executable name on PATH or path relative to working directory.") {
-                            TextField("e.g. scripts/build-app.sh", text: binding(index, \.command))
+                            TextField("e.g. scripts/build-app.sh", text: binding(for: draft.id, \.command, default: ""))
                                 .textFieldStyle(.roundedBorder)
                                 .font(.system(.body, design: .monospaced))
                                 .accessibilityIdentifier("PreTaskCommandField")
                         }
 
-                        argumentsSection(index: index)
+                        argumentsSection(for: draft)
 
                         fieldSection("Working Directory", caption: "Relative to workspace root, absolute path, or ~.") {
-                            TextField(".", text: binding(index, \.cwd))
+                            TextField(".", text: binding(for: draft.id, \.cwd, default: "."))
                                 .textFieldStyle(.roundedBorder)
                                 .font(.system(.body, design: .monospaced))
                                 .accessibilityIdentifier("PreTaskCwdField")
                         }
 
                         VStack(alignment: .leading, spacing: 4) {
-                            Toggle("Run through shell (shell: true)", isOn: binding(index, \.shell))
+                            Toggle("Run through shell (shell: true)", isOn: binding(for: draft.id, \.shell, default: false))
                                 .toggleStyle(.checkbox)
                             Text("Off by default: runs the executable directly with its arguments. Enable only when you need shell pipes, redirects, or globs.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
 
-                        environmentSection(index: index)
+                        environmentSection(for: draft)
 
-                        variablesSection(index: index)
+                        variablesSection(draftID: draft.id)
                     }
                     .padding(16)
                 }
+                .id(draft.id)
             } else {
                 ContentUnavailableView("Select a Task", systemImage: "hammer",
                                        description: Text("Choose a build target on the left or click + to add one."))
@@ -631,14 +637,15 @@ struct TasksEditorView: View {
         }
     }
 
-    private func argumentsSection(index: Int) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func argumentsSection(for draft: EditableTaskDraft) -> some View {
+        let draftID = draft.id
+        return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Arguments")
                     .font(.callout.weight(.medium))
                 Spacer()
                 Button {
-                    state.appendArgument(to: index)
+                    state.appendArgument(to: draftID)
                 } label: {
                     Label("Add Argument", systemImage: "plus")
                         .font(.caption)
@@ -646,24 +653,24 @@ struct TasksEditorView: View {
                 .buttonStyle(.borderless)
             }
 
-            if state.drafts[index].args.isEmpty {
+            if draft.args.isEmpty {
                 Text("No arguments")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             } else {
                 VStack(spacing: 6) {
-                    ForEach(Array(state.drafts[index].args.enumerated()), id: \.element.id) { argIdx, arg in
+                    ForEach(Array(draft.args.enumerated()), id: \.element.id) { argIdx, arg in
+                        let argID = arg.id
                         HStack(spacing: 6) {
                             TextField("Argument \(argIdx + 1)", text: Binding(
                                 get: {
-                                    guard state.drafts.indices.contains(index),
-                                          state.drafts[index].args.indices.contains(argIdx) else { return "" }
-                                    return state.drafts[index].args[argIdx].value
+                                    state.drafts.first(where: { $0.id == draftID })?
+                                        .args.first(where: { $0.id == argID })?.value ?? ""
                                 },
                                 set: { newValue in
-                                    guard state.drafts.indices.contains(index),
-                                          state.drafts[index].args.indices.contains(argIdx) else { return }
-                                    state.drafts[index].args[argIdx].value = newValue
+                                    guard let dIdx = state.drafts.firstIndex(where: { $0.id == draftID }),
+                                          let aIdx = state.drafts[dIdx].args.firstIndex(where: { $0.id == argID }) else { return }
+                                    state.drafts[dIdx].args[aIdx].value = newValue
                                     state.statusNotice = nil
                                 }
                             ))
@@ -671,7 +678,7 @@ struct TasksEditorView: View {
                             .font(.system(.body, design: .monospaced))
 
                             Button {
-                                state.removeArgument(at: arg.id, from: index)
+                                state.removeArgument(at: argID, from: draftID)
                             } label: {
                                 Image(systemName: "minus.circle")
                                     .foregroundStyle(.secondary)
@@ -685,14 +692,15 @@ struct TasksEditorView: View {
         }
     }
 
-    private func environmentSection(index: Int) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func environmentSection(for draft: EditableTaskDraft) -> some View {
+        let draftID = draft.id
+        return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Environment Variables")
                     .font(.callout.weight(.medium))
                 Spacer()
                 Button {
-                    state.appendEnvRow(to: index)
+                    state.appendEnvRow(to: draftID)
                 } label: {
                     Label("Add Variable", systemImage: "plus")
                         .font(.caption)
@@ -700,24 +708,24 @@ struct TasksEditorView: View {
                 .buttonStyle(.borderless)
             }
 
-            if state.drafts[index].env.isEmpty {
+            if draft.env.isEmpty {
                 Text("Inherits login-shell environment")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             } else {
                 VStack(spacing: 6) {
-                    ForEach(Array(state.drafts[index].env.enumerated()), id: \.element.id) { rowIdx, row in
+                    ForEach(draft.env) { row in
+                        let rowID = row.id
                         HStack(spacing: 6) {
                             TextField("NAME", text: Binding(
                                 get: {
-                                    guard state.drafts.indices.contains(index),
-                                          state.drafts[index].env.indices.contains(rowIdx) else { return "" }
-                                    return state.drafts[index].env[rowIdx].key
+                                    state.drafts.first(where: { $0.id == draftID })?
+                                        .env.first(where: { $0.id == rowID })?.key ?? ""
                                 },
                                 set: { newValue in
-                                    guard state.drafts.indices.contains(index),
-                                          state.drafts[index].env.indices.contains(rowIdx) else { return }
-                                    state.drafts[index].env[rowIdx].key = newValue
+                                    guard let dIdx = state.drafts.firstIndex(where: { $0.id == draftID }),
+                                          let rIdx = state.drafts[dIdx].env.firstIndex(where: { $0.id == rowID }) else { return }
+                                    state.drafts[dIdx].env[rIdx].key = newValue
                                     state.statusNotice = nil
                                 }
                             ))
@@ -731,14 +739,13 @@ struct TasksEditorView: View {
 
                             TextField("value", text: Binding(
                                 get: {
-                                    guard state.drafts.indices.contains(index),
-                                          state.drafts[index].env.indices.contains(rowIdx) else { return "" }
-                                    return state.drafts[index].env[rowIdx].value
+                                    state.drafts.first(where: { $0.id == draftID })?
+                                        .env.first(where: { $0.id == rowID })?.value ?? ""
                                 },
                                 set: { newValue in
-                                    guard state.drafts.indices.contains(index),
-                                          state.drafts[index].env.indices.contains(rowIdx) else { return }
-                                    state.drafts[index].env[rowIdx].value = newValue
+                                    guard let dIdx = state.drafts.firstIndex(where: { $0.id == draftID }),
+                                          let rIdx = state.drafts[dIdx].env.firstIndex(where: { $0.id == rowID }) else { return }
+                                    state.drafts[dIdx].env[rIdx].value = newValue
                                     state.statusNotice = nil
                                 }
                             ))
@@ -746,7 +753,7 @@ struct TasksEditorView: View {
                             .font(.system(.body, design: .monospaced))
 
                             Button {
-                                state.removeEnvRow(at: row.id, from: index)
+                                state.removeEnvRow(at: rowID, from: draftID)
                             } label: {
                                 Image(systemName: "minus.circle")
                                     .foregroundStyle(.secondary)
@@ -760,7 +767,7 @@ struct TasksEditorView: View {
         }
     }
 
-    private func variablesSection(index: Int) -> some View {
+    private func variablesSection(draftID: UUID) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Insert Variable")
                 .font(.caption.weight(.medium))
@@ -769,7 +776,7 @@ struct TasksEditorView: View {
                 ForEach(TaskVariables.orderedNames, id: \.self) { name in
                     let token = "${\(name)}"
                     Button {
-                        state.insertVariable(token, into: index)
+                        state.insertVariable(token, into: draftID)
                     } label: {
                         Text(token)
                             .font(.system(.caption2, design: .monospaced))
@@ -814,13 +821,16 @@ struct TasksEditorView: View {
                 .controlSize(.small)
             }
 
-            if let idx = state.selectedIndex {
+            if let draft = state.selectedDraft {
+                let targetLabel = draft.label.trimmingCharacters(in: .whitespacesAndNewlines)
                 Button {
                     if state.hasUnsavedChanges {
                         guard window.saveTasksEditor(scope: activeScope) else { return }
                     }
-                    if state.drafts.indices.contains(idx) {
-                        let def = state.drafts[idx].toDefinition(source: activeScope)
+                    if let resolved = state.drafts.first(where: {
+                        $0.label.trimmingCharacters(in: .whitespacesAndNewlines) == targetLabel
+                    }) ?? state.selectedDraft {
+                        let def = resolved.toDefinition(source: activeScope)
                         window.runTask(def)
                     }
                 } label: {
@@ -847,11 +857,15 @@ struct TasksEditorView: View {
 
     // MARK: - Helpers
 
-    private func binding<T>(_ index: Int, _ keyPath: WritableKeyPath<EditableTaskDraft, T>) -> Binding<T> {
+    private func binding<T>(
+        for draftID: UUID,
+        _ keyPath: WritableKeyPath<EditableTaskDraft, T>,
+        default defaultValue: T
+    ) -> Binding<T> {
         Binding(
-            get: { state.drafts[index][keyPath: keyPath] },
+            get: { state.drafts.first(where: { $0.id == draftID })?[keyPath: keyPath] ?? defaultValue },
             set: { newValue in
-                guard state.drafts.indices.contains(index) else { return }
+                guard let index = state.drafts.firstIndex(where: { $0.id == draftID }) else { return }
                 state.drafts[index][keyPath: keyPath] = newValue
                 state.statusError = nil
                 state.statusNotice = nil
