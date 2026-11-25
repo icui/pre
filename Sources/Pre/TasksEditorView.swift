@@ -568,27 +568,33 @@ struct TasksEditorView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         fieldSection("Label", caption: "Shown in the sidebar, Tasks menu, and unified input box.") {
-                            TextField("e.g. Build Pre", text: binding(for: draft.id, \.label, default: ""))
-                                .textFieldStyle(.roundedBorder)
-                                .accessibilityIdentifier("PreTaskLabelField")
+                            PaneInputField(
+                                text: binding(for: draft.id, \.label, default: ""),
+                                placeholder: "e.g. Build Pre",
+                                accessibilityID: "PreTaskLabelField"
+                            )
                         }
 
                         fieldSection("Command", caption: draft.shell
                                      ? "Shell command line run with your login shell (-c)."
                                      : "Executable name on PATH or path relative to working directory.") {
-                            TextField("e.g. scripts/build-app.sh", text: binding(for: draft.id, \.command, default: ""))
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(.body, design: .monospaced))
-                                .accessibilityIdentifier("PreTaskCommandField")
+                            PaneInputField(
+                                text: binding(for: draft.id, \.command, default: ""),
+                                placeholder: "e.g. scripts/build-app.sh",
+                                font: .monospacedSystemFont(ofSize: 13, weight: .regular),
+                                accessibilityID: "PreTaskCommandField"
+                            )
                         }
 
                         argumentsSection(for: draft)
 
                         fieldSection("Working Directory", caption: "Relative to workspace root, absolute path, or ~.") {
-                            TextField(".", text: binding(for: draft.id, \.cwd, default: "."))
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(.body, design: .monospaced))
-                                .accessibilityIdentifier("PreTaskCwdField")
+                            PaneInputField(
+                                text: binding(for: draft.id, \.cwd, default: "."),
+                                placeholder: ".",
+                                font: .monospacedSystemFont(ofSize: 13, weight: .regular),
+                                accessibilityID: "PreTaskCwdField"
+                            )
                         }
 
                         VStack(alignment: .leading, spacing: 4) {
@@ -660,20 +666,22 @@ struct TasksEditorView: View {
                     ForEach(Array(draft.args.enumerated()), id: \.element.id) { argIdx, arg in
                         let argID = arg.id
                         HStack(spacing: 6) {
-                            TextField("Argument \(argIdx + 1)", text: Binding(
-                                get: {
-                                    state.drafts.first(where: { $0.id == draftID })?
-                                        .args.first(where: { $0.id == argID })?.value ?? ""
-                                },
-                                set: { newValue in
-                                    guard let dIdx = state.drafts.firstIndex(where: { $0.id == draftID }),
-                                          let aIdx = state.drafts[dIdx].args.firstIndex(where: { $0.id == argID }) else { return }
-                                    state.drafts[dIdx].args[aIdx].value = newValue
-                                    state.statusNotice = nil
-                                }
-                            ))
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(.body, design: .monospaced))
+                            PaneInputField(
+                                text: Binding(
+                                    get: {
+                                        state.drafts.first(where: { $0.id == draftID })?
+                                            .args.first(where: { $0.id == argID })?.value ?? ""
+                                    },
+                                    set: { newValue in
+                                        guard let dIdx = state.drafts.firstIndex(where: { $0.id == draftID }),
+                                              let aIdx = state.drafts[dIdx].args.firstIndex(where: { $0.id == argID }) else { return }
+                                        state.drafts[dIdx].args[aIdx].value = newValue
+                                        state.statusNotice = nil
+                                    }
+                                ),
+                                placeholder: "Argument \(argIdx + 1)",
+                                font: .monospacedSystemFont(ofSize: 13, weight: .regular)
+                            )
 
                             Button {
                                 state.removeArgument(at: argID, from: draftID)
@@ -715,40 +723,44 @@ struct TasksEditorView: View {
                     ForEach(draft.env) { row in
                         let rowID = row.id
                         HStack(spacing: 6) {
-                            TextField("NAME", text: Binding(
-                                get: {
-                                    state.drafts.first(where: { $0.id == draftID })?
-                                        .env.first(where: { $0.id == rowID })?.key ?? ""
-                                },
-                                set: { newValue in
-                                    guard let dIdx = state.drafts.firstIndex(where: { $0.id == draftID }),
-                                          let rIdx = state.drafts[dIdx].env.firstIndex(where: { $0.id == rowID }) else { return }
-                                    state.drafts[dIdx].env[rIdx].key = newValue
-                                    state.statusNotice = nil
-                                }
-                            ))
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(.body, design: .monospaced))
+                            PaneInputField(
+                                text: Binding(
+                                    get: {
+                                        state.drafts.first(where: { $0.id == draftID })?
+                                            .env.first(where: { $0.id == rowID })?.key ?? ""
+                                    },
+                                    set: { newValue in
+                                        guard let dIdx = state.drafts.firstIndex(where: { $0.id == draftID }),
+                                              let rIdx = state.drafts[dIdx].env.firstIndex(where: { $0.id == rowID }) else { return }
+                                        state.drafts[dIdx].env[rIdx].key = newValue
+                                        state.statusNotice = nil
+                                    }
+                                ),
+                                placeholder: "NAME",
+                                font: .monospacedSystemFont(ofSize: 13, weight: .regular)
+                            )
                             .frame(maxWidth: 160)
 
                             Text("=")
                                 .foregroundStyle(.secondary)
                                 .font(.system(.body, design: .monospaced))
 
-                            TextField("value", text: Binding(
-                                get: {
-                                    state.drafts.first(where: { $0.id == draftID })?
-                                        .env.first(where: { $0.id == rowID })?.value ?? ""
-                                },
-                                set: { newValue in
-                                    guard let dIdx = state.drafts.firstIndex(where: { $0.id == draftID }),
-                                          let rIdx = state.drafts[dIdx].env.firstIndex(where: { $0.id == rowID }) else { return }
-                                    state.drafts[dIdx].env[rIdx].value = newValue
-                                    state.statusNotice = nil
-                                }
-                            ))
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(.body, design: .monospaced))
+                            PaneInputField(
+                                text: Binding(
+                                    get: {
+                                        state.drafts.first(where: { $0.id == draftID })?
+                                            .env.first(where: { $0.id == rowID })?.value ?? ""
+                                    },
+                                    set: { newValue in
+                                        guard let dIdx = state.drafts.firstIndex(where: { $0.id == draftID }),
+                                              let rIdx = state.drafts[dIdx].env.firstIndex(where: { $0.id == rowID }) else { return }
+                                        state.drafts[dIdx].env[rIdx].value = newValue
+                                        state.statusNotice = nil
+                                    }
+                                ),
+                                placeholder: "value",
+                                font: .monospacedSystemFont(ofSize: 13, weight: .regular)
+                            )
 
                             Button {
                                 state.removeEnvRow(at: rowID, from: draftID)

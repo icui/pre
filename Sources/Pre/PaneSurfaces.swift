@@ -1,12 +1,24 @@
 import AppKit
 import SwiftUI
 
+extension NSColor {
+    /// Soft recessed surface for editable form and filter fields on `entryCardBackground`.
+    /// Lighter than raw `.textBackgroundColor` in Dark Mode so inputs read comfortably without
+    /// looking harsh, while staying clearly recessed beneath cards and wells.
+    static let paneInputBackground = NSColor(name: nil) { appearance in
+        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+            return .underPageBackgroundColor
+        }
+        return .textBackgroundColor
+    }
+}
+
 /// Shared surface styling for Pre's form, inspector, and utility panes on `NSColor.entryCardBackground`.
 ///
 /// Three consistent depth levels:
-/// 1. **Pane canvas**: `NSColor.entryCardBackground` directly (bars/footers separated by `Divider()`, no `.bar` / dark `Form` backdrop mismatch).
+/// 1. **Pane canvas**: `NSColor.entryCardBackground` directly (bars/footers separated by `Divider()`).
 /// 2. **Contained card / read-only well** (`.paneCardSurface`): `.fill.quaternary` lift + hairline `.separator` border.
-/// 3. **Editable text input** (`.paneInputSurface`): recessed `NSColor.textBackgroundColor` + hairline `.separator` border (`.tint` when focused), matching `.textFieldStyle(.roundedBorder)`.
+/// 3. **Editable text input** (`.paneInputSurface`): soft recessed `NSColor.paneInputBackground` + hairline `.separator` border (`.tint` when focused).
 extension View {
     /// Contained card, inline form container, or read-only code/command well on `entryCardBackground`.
     func paneCardSurface(cornerRadius: CGFloat = 10) -> some View {
@@ -20,11 +32,11 @@ extension View {
         )
     }
 
-    /// Recessed editable text field surface matching macOS `.textFieldStyle(.roundedBorder)`.
+    /// Recessed editable text field surface shared across utility/form panes.
     func paneInputSurface(isFocused: Bool = false, cornerRadius: CGFloat = 6) -> some View {
         background(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(Color(nsColor: .textBackgroundColor))
+                .fill(Color(nsColor: .paneInputBackground))
         )
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -33,5 +45,173 @@ extension View {
                     lineWidth: isFocused ? 1.5 : 0.5
                 )
         )
+    }
+}
+
+@MainActor
+private final class PaneInputFocusState: ObservableObject {
+    @Published var isFocused = false
+    weak var field: OccludableTextField?
+
+    func focus() {
+        guard let field, let window = field.window else { return }
+        if window.firstResponder !== field.currentEditor() {
+            window.makeFirstResponder(field)
+        }
+    }
+}
+
+/// Single-line editable form field styled with `paneInputSurface` and backed by
+/// `OccludableTextField` so focus rings, IME, `PopupCursorShield`, Return/Esc, and Just-Type
+/// exclusion behave consistently across `WorktreesView` and `TasksEditorView`.
+struct PaneInputField: View {
+    @Binding var text: String
+    let placeholder: String
+    var font: NSFont = .systemFont(ofSize: 13)
+    var focusRequest: Int = 0
+    var accessibilityID: String = ""
+    var onTextChanged: () -> Void = {}
+    var onSubmit: (() -> Void)? = nil
+    var onEscape: (() -> Void)? = nil
+    var onTab: (() -> Void)? = nil
+    @StateObject private var focus = PaneInputFocusState()
+
+    var body: some View {
+        PaneAppKitTextField(
+            text: $text,
+            placeholder: placeholder,
+            font: font,
+            focusRequest: focusRequest,
+            accessibilityID: accessibilityID,
+            onRegisterField: { focus.field = $0 },
+            onFocusChange: { focused in
+                if focus.isFocused != focused { focus.isFocused = focused }
+            },
+            onTextChanged: onTextChanged,
+            onSubmit: onSubmit,
+            onEscape: onEscape,
+            onTab: onTab
+        )
+        .frame(maxWidth: .infinity, minHeight: 20, maxHeight: 20)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .paneInputSurface(isFocused: focus.isFocused, cornerRadius: 6)
+        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .onTapGesture { focus.focus() }
+    }
+}
+
+private struct PaneAppKitTextField: NSViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let font: NSFont
+    let focusRequest: Int
+    let accessibilityID: String
+    let onRegisterField: (OccludableTextField) -> Void
+    let onFocusChange: (Bool) -> Void
+    let onTextChanged: () -> Void
+    let onSubmit: (() -> Void)?
+    let onEscape: (() -> Void)?
+    let onTab: (() -> Void)?
+    @Environment(\.isOccludedByPopup) private var isOccluded
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeNSView(context: Context) -> OccludableTextField {
+        let field = OccludableTextField()
+        field.isOccludedByPopup = isOccluded
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = font
+        field.placeholderString = placeholder
+        field.lineBreakMode = .byTruncatingTail
+        field.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.delegate = context.coordinator
+        field.onFocusChange = onFocusChange
+        if !accessibilityID.isEmpty {
+            field.setAccessibilityIdentifier(accessibilityID)
+        }
+        field.stringValue = text
+        onRegisterField(field)
+        return field
+    }
+
+    func updateNSView(_ field: OccludableTextField, context: Context) {
+        field.isOccludedByPopup = isOccluded
+        field.onFocusChange = onFocusChange
+        onRegisterField(field)
+        context.coordinator.parent = self
+        if field.font != font {
+            field.font = font
+        }
+        if field.placeholderString != placeholder {
+            field.placeholderString = placeholder
+        }
+        if field.stringValue != text {
+            field.stringValue = text
+        }
+        if focusRequest > 0 && context.coordinator.lastFocusRequest != focusRequest {
+            context.coordinator.lastFocusRequest = focusRequest
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak field] in
+                guard let field, let window = field.window else { return }
+                window.makeFirstResponder(field)
+            }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: PaneAppKitTextField
+        var lastFocusRequest: Int = 0
+
+        init(parent: PaneAppKitTextField) {
+            self.parent = parent
+        }
+
+        func controlTextDidBeginEditing(_ obj: Notification) {
+            parent.onFocusChange(true)
+        }
+
+        func controlTextDidEndEditing(_ obj: Notification) {
+            parent.onFocusChange(false)
+        }
+
+        func controlTextDidChange(_ obj: Notification) {
+            guard let field = obj.object as? NSTextField else { return }
+            let next = field.stringValue
+            if parent.text != next {
+                parent.text = next
+                parent.onTextChanged()
+            }
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard !textView.hasMarkedText() else { return false }
+            switch commandSelector {
+            case #selector(NSResponder.cancelOperation(_:)):
+                if let onEscape = parent.onEscape {
+                    onEscape()
+                    return true
+                }
+                return false
+            case #selector(NSResponder.insertNewline(_:)),
+                 #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
+                if let onSubmit = parent.onSubmit {
+                    onSubmit()
+                    return true
+                }
+                return false
+            case #selector(NSResponder.insertTab(_:)):
+                if let onTab = parent.onTab {
+                    onTab()
+                    return true
+                }
+                return false
+            default:
+                return false
+            }
+        }
     }
 }

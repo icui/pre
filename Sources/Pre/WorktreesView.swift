@@ -572,7 +572,7 @@ private struct CreateWorktreeForm: View {
 
             if state.mode == .newBranch {
                 VStack(alignment: .leading, spacing: 6) {
-                    WorktreeInputField(
+                    PaneInputField(
                         text: $state.newBranchName,
                         placeholder: "New branch name (e.g. feature/my-change)",
                         focusRequest: state.branchFocusRequest,
@@ -641,7 +641,7 @@ private struct CreateWorktreeForm: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 HStack(spacing: 6) {
-                    WorktreeInputField(
+                    PaneInputField(
                         text: Binding(
                             get: { state.destinationPath },
                             set: { value in
@@ -946,156 +946,3 @@ private func abbreviateHome(_ path: String) -> String {
 }
 
 
-@MainActor
-private final class WorktreeInputFocusState: ObservableObject {
-    @Published var isFocused = false
-    weak var field: OccludableTextField?
-
-    func focus() {
-        guard let field, let window = field.window else { return }
-        if window.firstResponder !== field.currentEditor() {
-            window.makeFirstResponder(field)
-        }
-    }
-}
-
-/// Text input using Pre's recessed `paneInputSurface` (`textBackgroundColor` + hairline border,
-/// `.tint` focus ring) to match `TasksEditorView` and `SettingsView`, backed by `OccludableTextField`
-/// so focus, IME, PopupCursorShield, Return/Esc, and Just-Type exclusion work reliably.
-private struct WorktreeInputField: View {
-    @Binding var text: String
-    let placeholder: String
-    let focusRequest: Int
-    let accessibilityID: String
-    var onTextChanged: () -> Void = {}
-    var onSubmit: () -> Void = {}
-    var onEscape: () -> Void = {}
-    var onTab: (() -> Void)? = nil
-    @StateObject private var focus = WorktreeInputFocusState()
-
-    var body: some View {
-        WorktreeAppKitTextField(
-            text: $text,
-            placeholder: placeholder,
-            focusRequest: focusRequest,
-            accessibilityID: accessibilityID,
-            onRegisterField: { focus.field = $0 },
-            onFocusChange: { focused in
-                if focus.isFocused != focused { focus.isFocused = focused }
-            },
-            onTextChanged: onTextChanged,
-            onSubmit: onSubmit,
-            onEscape: onEscape,
-            onTab: onTab
-        )
-        .frame(maxWidth: .infinity, minHeight: 20, maxHeight: 20)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .paneInputSurface(isFocused: focus.isFocused, cornerRadius: 6)
-        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .onTapGesture { focus.focus() }
-    }
-}
-
-private struct WorktreeAppKitTextField: NSViewRepresentable {
-    @Binding var text: String
-    let placeholder: String
-    let focusRequest: Int
-    let accessibilityID: String
-    let onRegisterField: (OccludableTextField) -> Void
-    let onFocusChange: (Bool) -> Void
-    let onTextChanged: () -> Void
-    let onSubmit: () -> Void
-    let onEscape: () -> Void
-    var onTab: (() -> Void)? = nil
-    @Environment(\.isOccludedByPopup) private var isOccluded
-
-    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
-
-    func makeNSView(context: Context) -> OccludableTextField {
-        let field = OccludableTextField()
-        field.isOccludedByPopup = isOccluded
-        field.isBordered = false
-        field.drawsBackground = false
-        field.focusRingType = .none
-        field.font = .systemFont(ofSize: 13)
-        field.placeholderString = placeholder
-        field.lineBreakMode = .byTruncatingTail
-        field.usesSingleLineMode = true
-        field.cell?.isScrollable = true
-        field.delegate = context.coordinator
-        field.onFocusChange = onFocusChange
-        field.setAccessibilityIdentifier(accessibilityID)
-        field.stringValue = text
-        onRegisterField(field)
-        return field
-    }
-
-    func updateNSView(_ field: OccludableTextField, context: Context) {
-        field.isOccludedByPopup = isOccluded
-        field.onFocusChange = onFocusChange
-        onRegisterField(field)
-        context.coordinator.parent = self
-        if field.placeholderString != placeholder {
-            field.placeholderString = placeholder
-        }
-        if field.stringValue != text {
-            field.stringValue = text
-        }
-        if focusRequest > 0 && context.coordinator.lastFocusRequest != focusRequest {
-            context.coordinator.lastFocusRequest = focusRequest
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak field] in
-                guard let field, let window = field.window else { return }
-                window.makeFirstResponder(field)
-            }
-        }
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, NSTextFieldDelegate {
-        var parent: WorktreeAppKitTextField
-        var lastFocusRequest: Int = 0
-
-        init(parent: WorktreeAppKitTextField) {
-            self.parent = parent
-        }
-
-        func controlTextDidBeginEditing(_ obj: Notification) {
-            parent.onFocusChange(true)
-        }
-
-        func controlTextDidEndEditing(_ obj: Notification) {
-            parent.onFocusChange(false)
-        }
-
-        func controlTextDidChange(_ obj: Notification) {
-            guard let field = obj.object as? NSTextField else { return }
-            let next = field.stringValue
-            if parent.text != next {
-                parent.text = next
-                parent.onTextChanged()
-            }
-        }
-
-        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-            guard !textView.hasMarkedText() else { return false }
-            switch commandSelector {
-            case #selector(NSResponder.cancelOperation(_:)):
-                parent.onEscape()
-                return true
-            case #selector(NSResponder.insertNewline(_:)),
-                 #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
-                parent.onSubmit()
-                return true
-            case #selector(NSResponder.insertTab(_:)):
-                if let onTab = parent.onTab {
-                    onTab()
-                    return true
-                }
-                return false
-            default:
-                return false
-            }
-        }
-    }
-}

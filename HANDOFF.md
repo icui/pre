@@ -4,7 +4,7 @@
 
 About 3 KB: what the next agent needs today. Durable findings go in `.agents/skills`, decided design in DESIGN.md, history in the log and `docs/archive/HANDOFF.md`.
 
-- **Done** — Steps 1–15 (core editor complete through Tasks, Problems, and Worktrees; Step 15 committed at `0e032a9`, plus uncommitted unified 3-level pane surface styling across `Worktrees`, `Configure Task`, `Build Pre`, and `Settings`). Next phase: AFM3 (step 16), then agents (17–20). Private repo `icui/pre` (`origin`, SSH).
+- **Done** — Steps 1–15 (core editor complete through Tasks, Problems, and Worktrees; Step 15 at `0e032a9`, unified pane surfaces at `a4e218d`, plus uncommitted softer `paneInputBackground` / shared `PaneInputField` follow-up). Next phase: AFM3 (step 16), then agents (17–20). Private repo `icui/pre` (`origin`, SSH).
 - **Terminal, Tasks & Sidebar** — Vendored SwiftTerm 1.18.0 (`Vendor/SwiftTerm`). `⌘J`/`⌃\`` toggles terminal; `⌃⇧\`` opens new; `$ <cmd>` runs command terminals; archives in `.pre/terminal-history.json`. Dynamic sidebar supports groups by activity (default), individual activity, and custom order (default limits: 8 recent files, 1 past terminal newest-closed-first). Tasks live in `.pre/tasks.json` and global `tasks.json` (`TasksEditorView` + persistent `task:<label>` / `Configure Task` entries); Problems (`⇧⌘M`) feeds `BuildErrorSignal`.
 - **Worktrees (Step 15)** — Persistent `Worktrees` entry (`persistent.worktrees`) for Git repos only, backed by `git worktree list --porcelain -z` (`GitWorktree.swift`). Creates linked worktrees at `<parent>/<repo>-<branch>`, optionally copying `.pre/settings.json` and `.pre/tasks.json` (never window state). Opens one window per main folder (symlink-resolved `WorkspaceRegistry`) with `Open Main Checkout` back-link; work returns via `Changes` Merge/Cherry-Pick (`CHERRY_PICK_HEAD` supported). Dirty removal prompts with Cancel default. Step 20 hook: `IsolatedWorktreeRequest` + `WorktreeProvisioning`.
 - **Next** — Begin PLAN step 16 (Interface intelligence / AFM3) with `interface-intelligence` and `native-editor` skills: add the interface-intelligence protocol, deterministic curated ranking, AFM3 (`FoundationModels`) implementation, and fixture model in `EditorCore`; wire sidebar smart boost, unified input intent preview (mandatory confirmation), and Find in Files natural-language search proposals & result reordering, omitted cleanly when unavailable/off.
@@ -16,6 +16,19 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - Tasks (14), Terminal (13), Find (12), Editing (10–11b): light/dark polish, trackpad swipe/hover feel, slim terminal scroller width/hover, IME/dead keys, Settings search box style, real remotes, Finder launch prompts, disk sync with real agents/Git.
 
 ## Log
+
+## Softer shared pane input boxes · 2026-11-25
+
+- **Request** — Commit the unified pane surface styling (`a4e218d`), then make the input box fill a bit lighter.
+- **Changes**
+  - `Sources/Pre/PaneSurfaces.swift`: added `NSColor.paneInputBackground` (`NSColor.underPageBackgroundColor` in Dark Mode, `RGB 53,53,53` vs `40,40,40` for raw `.textBackgroundColor`, staying recessed beneath `69,69,69` pane canvas and `76,76,76` cards; keeps `.textBackgroundColor` in Light Mode) and promoted `WorktreeInputField` into shared `PaneInputField` (backed by `OccludableTextField` + `paneInputSurface`).
+  - `Sources/Pre/WorktreesView.swift` & `Sources/Pre/TasksEditorView.swift`: switched both views' single-line form fields to `PaneInputField` (keeping monospaced font and existing accessibility identifiers); `SettingsView.searchField` inherits `paneInputBackground` via `paneInputSurface`.
+- **Verified**
+  - `scripts/build-app.sh`: built and signed `build/Pre.app` with zero new warnings.
+  - Live in `build/Pre.app` on `/Users/ccui/Documents/pre` (`build/screenshots/four-views-lighter-inputs-v3.png`): confirmed pixel-identical `(53,53,53)` input fill across `Configure Task` (`Label`), `Worktrees` (`Location`), and `Settings` (`Filter settings…`) against `(69,69,69)` canvas and `(76,76,76)` cards/wells, and verified typing `demo` stayed focused in `PreWorktreeBranchField` (`PreWorktreePathField=/Users/ccui/Documents/pre-demo`). Quit Pre (`pgrep -x Pre` empty).
+- **Needs human check** — Lighter input box shade in dark mode and light mode across `Configure Task`, `Worktrees`, and `Settings`.
+- **Note** — Uncommitted per standing rule.
+- **Next** — Begin PLAN step 16 (Interface intelligence / AFM3) from Current state.
 
 ## Step 15 commit & unified pane surface design · 2026-11-25
 
