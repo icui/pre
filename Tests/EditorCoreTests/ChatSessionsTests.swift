@@ -159,6 +159,15 @@ struct ChatSessionsTests {
         #expect(selector.passage(for: "Why does this loop never terminate?") == nil)
         #expect(selector.passage(for: "How do I create a worktree?")?.topicID == "05-git")
     }
+
+    @Test func instructionThatSharesWordsWithTheGuideGetsNoPassage() {
+        let selector = HelpContextSelector(folder: helpFolder)
+        // Recorded: this planning request got "Editing files › Find and replace".
+        #expect(selector.passage(for: "Plan a small notes app: a list of notes, editing a note, and search.") == nil)
+        // Questions, and requests that name Pre, still get one.
+        #expect(selector.passage(for: "explain how chat profiles are stored")?.topicID == "08-chats")
+        #expect(selector.passage(for: "Show me find and replace in Pre for editing files") != nil)
+    }
 }
 
 struct ChatSegmentTests {

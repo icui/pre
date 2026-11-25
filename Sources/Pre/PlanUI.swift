@@ -5,9 +5,18 @@ import SwiftUI
 /// The project plan (PLAN step 17): saved from a Plan chat to `.pre/plan.md`, shown as the
 /// Plan entry, and delegated a step at a time to a chat.
 extension WorkspaceWindowModel {
+    /// Reads `.pre/plan.md`. When it's gone (deleted here or on disk), the Plan entry and its views go too.
     func reloadPlan() {
         let plan = mainFolder.flatMap(ProjectPlan.load)
-        if plan != projectPlan { projectPlan = plan }
+        guard plan != projectPlan else { return }
+        guard plan == nil else { return projectPlan = plan }
+        var area = self.area
+        area.remove(SmartEntry.planID)
+        withAnimation(Motion.layout) {
+            self.area = area
+            projectPlan = nil
+        }
+        syncSelection()
     }
 
     func planEntry(_ plan: ProjectPlan) -> SmartEntry {
@@ -79,6 +88,32 @@ extension WorkspaceWindowModel {
         newChat(attachments: [attachment], profile: chatProfiles.profile(named: ChatProfile.planName))
     }
 
+    /// Delete Plan: removes `.pre/plan.md` after asking; the Plan entry and its views go.
+    func confirmDeletePlan() {
+        guard let mainFolder, let plan = projectPlan else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Delete the project plan?"
+        alert.informativeText = "“\(plan.goal)” and its \(plan.steps.count) steps are removed from .pre/plan.md. Chats about it stay."
+        alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        let delete = { [weak self] in
+            guard let self else { return }
+            do {
+                try FileManager.default.removeItem(at: ProjectPlan.url(main: mainFolder))
+            } catch {
+                NSAlert(error: error).runModal()
+                return
+            }
+            self.reloadPlan()
+        }
+        if let window {
+            alert.beginSheetModal(for: window) { if $0 == .alertFirstButtonReturn { delete() } }
+        } else if alert.runModal() == .alertFirstButtonReturn {
+            delete()
+        }
+    }
+
     func showPlan() {
         guard let projectPlan else { return }
         open(planEntry(projectPlan))
@@ -117,6 +152,8 @@ struct PlanView: View {
                         Button("Open plan.md") {
                             if let main = window.mainFolder { window.openFile(ProjectPlan.url(main: main), relativeTo: main) }
                         }
+                        Spacer()
+                        Button("Delete Plan…", role: .destructive) { window.confirmDeletePlan() }
                     }
                 }
                 .padding(20)

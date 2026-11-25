@@ -37,7 +37,7 @@ To add your own, open **Settings → Agents → Chat Profiles** and click **Add 
 ]
 ```
 
-When you ask how Pre works (for example "How do I configure a build task?"), the matching section of this guide is passed along, and the message shows a **Guide** pill naming it.
+When you ask how Pre works (for example "How do I configure a build task?"), the matching section of this guide is passed along, and the message shows a **Guide** pill naming it. Requests about your own project, such as "Plan a notes app with editing and search", get no guide text.
 
 ## Plan your project
 
@@ -49,6 +49,7 @@ A saved plan appears as **Plan** near the top of the sidebar, with the next step
 - Click **Start in Chat** to open a chat with that step, how to tell it's done, and the goal in the message field. Pick a profile and press Return to send. The step shows as **Started**.
 - Click **Revise in Chat** to open a Plan chat with the saved plan attached.
 - Click **Open plan.md** to edit the file directly; the Plan view follows your edits.
+- Click **Delete Plan…** to remove it. Chats about the plan stay.
 
 ```text
 Goal: Ship a small notes app

@@ -18,8 +18,9 @@ public struct HelpPassage: Equatable, Sendable {
 }
 
 /// Picks the Help section that answers a question about how Pre works, deterministically and
-/// without the model. A question must name something in a topic's title or a section heading
-/// (tasks, settings, worktrees…) to get a passage, so coding questions get no manual text.
+/// without the model. The message must read as a question or name Pre, and must name something
+/// in a topic's title or a section heading (tasks, settings, worktrees…), so coding questions
+/// and instructions about the person's own project get no manual text.
 public struct HelpContextSelector: Sendable {
     struct Section: Sendable {
         var topicID: String
@@ -78,6 +79,7 @@ public struct HelpContextSelector: Sendable {
 
     /// The best section for `question`, or nil when it isn't about Pre.
     public func passage(for question: String) -> HelpPassage? {
+        guard Self.asksAboutPre(question) else { return nil }
         let words = Self.words(question)
         guard !words.isEmpty else { return nil }
         var best: (score: Int, section: Section)?
@@ -94,6 +96,15 @@ public struct HelpContextSelector: Sendable {
             : best.section.text
         return HelpPassage(topicID: best.section.topicID, topicTitle: best.section.topicTitle,
                            heading: best.section.heading, text: text)
+    }
+
+    /// Only a question ("how do I…", "where is…", a `?`) or a message naming Pre asks how Pre
+    /// works. An instruction such as "Plan a notes app with editing and search" shares words
+    /// with the Guide's headings but is about the person's own project.
+    static func asksAboutPre(_ text: String) -> Bool {
+        if text.contains("?") { return true }
+        let tokens = Set(text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
+        return !tokens.isDisjoint(with: ["how", "where", "why", "what", "which", "can", "does", "pre"])
     }
 
     static let stopWords: Set<String> = [
