@@ -274,6 +274,9 @@ struct ChatView: View {
         }
     }
 
+    /// The composer row's height: the Send button's, so one line of text centers beside it.
+    private static let rowHeight: CGFloat = 28
+
     private var composerBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !composer.attachments.isEmpty {
@@ -291,10 +294,13 @@ struct ChatView: View {
                 TextField(session?.isRunning == true ? "Queue a follow-up" : "Message", text: $composer.text, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...8)
+                    // One line centers in the row; longer messages grow and keep the buttons at the bottom.
+                    .frame(minHeight: Self.rowHeight)
                     .focused($composerFocused)
                     .onSubmit { window.sendChat(chatID) }
                     .accessibilityLabel("Chat message")
                 providerMenu
+                    .frame(height: Self.rowHeight)
                 if session?.isRunning == true {
                     Button {
                         window.stopChat(chatID)
@@ -302,6 +308,7 @@ struct ChatView: View {
                         Image(systemName: "stop.circle.fill").font(.title2)
                     }
                     .buttonStyle(.plain)
+                    .frame(height: Self.rowHeight)
                     .keyboardShortcut(".", modifiers: .command)
                     .help("Stop (⌘.)")
                     .accessibilityLabel("Stop")
@@ -312,6 +319,7 @@ struct ChatView: View {
                     Image(systemName: "arrow.up.circle.fill").font(.title2)
                 }
                 .buttonStyle(.plain)
+                .frame(height: Self.rowHeight)
                 .foregroundStyle(.tint)
                 .disabled(composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .help(session?.isRunning == true ? "Queue follow-up (Return)" : "Send (Return)")
