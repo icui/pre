@@ -26,6 +26,14 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 
 ## Log
 
+## Stable text segment widths · 2026-11-24
+
+- **Request:** the Problems view's All / Errors / Warnings segments changed width with the selection.
+- **Cause:** `ToolbarTextSegment` (`Sources/Pre/PopupLayer.swift`) set the title to medium weight when selected and regular otherwise, so the selected label was wider.
+- **Changes:** the segment now sizes itself to a hidden medium-weight copy of the title and overlays the visible label. This applies to every `ToolbarTextSegment`.
+- **Verified:** `swift build` and `scripts/build-app.sh` succeed. Not checked visually.
+- **Needs human check:** in Problems (⇧⌘M), switching between All, Errors and Warnings should leave every segment the same width.
+
 ## Live terminal scroller · 2026-11-24
 
 - **Request:** commit the margin change (`6c7a3c9`), then fix the right-hand bar in terminal and task views that did nothing.

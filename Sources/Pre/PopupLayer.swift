@@ -144,8 +144,14 @@ struct ToolbarTextSegment: View {
 
     var body: some View {
         Button(action: action) {
+            // Size to the medium-weight title so selection doesn't change the segment width.
             Text(title)
-                .font(.system(size: 12, weight: isSelected ? .medium : .regular))
+                .font(.system(size: 12, weight: .medium))
+                .hidden()
+                .overlay {
+                    Text(title)
+                        .font(.system(size: 12, weight: isSelected ? .medium : .regular))
+                }
                 .padding(.horizontal, 10)
                 .frame(height: 24)
         }
