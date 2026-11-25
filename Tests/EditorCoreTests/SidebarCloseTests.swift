@@ -267,4 +267,15 @@ import Testing
         #expect(SidebarSwipeActions.for(changes, isUnsaved: false) == .confirm("Hide"))
         #expect(SidebarSwipeActions.for(reference, isUnsaved: false) == .confirm("Remove"))
     }
+
+    @Test func leftSwipeOnTerminalsAndChatsAsksOnlyWhileRunningAndLaunchersAskHide() {
+        let shell = SmartEntry(id: "terminal:1", kind: .terminal, title: "zsh", isPersistent: true)
+        let chat = SmartEntry(id: "chat:1", kind: .chat, title: "Fix", isPersistent: true)
+        #expect(SidebarSwipeActions.for(shell, isUnsaved: false) == nil)
+        #expect(SidebarSwipeActions.for(shell, isUnsaved: false, isBusy: true) == .confirm("Terminate"))
+        #expect(SidebarSwipeActions.for(chat, isUnsaved: false) == nil)
+        #expect(SidebarSwipeActions.for(chat, isUnsaved: false, isBusy: true) == .confirm("Stop"))
+        #expect(SidebarSwipeActions.for(.terminalLauncher, isUnsaved: false) == .confirm("Hide"))
+        #expect(SidebarSwipeActions.for(.chatLauncher, isUnsaved: false) == .confirm("Hide"))
+    }
 }

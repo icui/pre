@@ -30,6 +30,7 @@ extension WorkspaceWindowModel {
     func swipeActions(_ entryID: SmartEntry.ID) -> SidebarSwipeActions? {
         guard let entry = entry(id: entryID) else { return nil }
         let isBusy = terminals.session(entryID)?.state == .busy || taskRuns.run(entryID)?.isRunning == true
+            || chats.session(entryID)?.isRunning == true
         return SidebarSwipeActions.for(entry, isUnsaved: unsavedEntries.contains(entryID), isBusy: isBusy)
     }
 

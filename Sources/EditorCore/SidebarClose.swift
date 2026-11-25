@@ -82,11 +82,14 @@ public enum SidebarSwipeActions: Equatable, Sendable {
     /// One button with this title ("Hide", "Remove", "Terminate", or "Stop").
     case confirm(String)
 
-    /// `isBusy`: a terminal or build task currently running. An idle terminal or ad-hoc exited build
-    /// closes without asking; a persistent configured workspace build asks Hide when idle.
+    /// `isBusy`: a terminal command, chat turn or build task currently running. An idle terminal,
+    /// an idle chat or an ad-hoc exited build closes without asking; a persistent configured
+    /// workspace build and the Terminal and Chat entries (no session yet) ask Hide.
     public static func `for`(_ entry: SmartEntry, isUnsaved: Bool, isBusy: Bool = false) -> Self? {
         if isUnsaved { return .saveOrDiscard }
+        if entry.id == SmartEntry.terminalLauncherID || entry.id == SmartEntry.chatLauncherID { return .confirm("Hide") }
         if entry.kind == .terminal { return isBusy ? .confirm("Terminate") : nil }
+        if entry.kind == .chat { return isBusy ? .confirm("Stop") : nil }
         if entry.kind == .build {
             if isBusy { return .confirm("Stop") }
             if SmartEntry.isConfiguredTaskID(entry.id), entry.isPersistent { return .confirm("Hide") }

@@ -8,4 +8,4 @@ Choose **File → Add Reference Folder** to browse and edit another folder in th
 
 Click a sidebar entry to open it. To keep two files visible, use the entry’s context menu to open it to the right, left, above, or below. Pin an entry to keep it handy.
 
-For a quick look, swipe right on a sidebar entry or choose **Open as Popup**. Press Esc to dismiss the popup or ⌘Return to expand it. Swipe left to close or hide an entry. Use ⌘Z to undo that action.
+For a quick look, swipe right on a sidebar entry or choose **Open as Popup**. Press Esc to dismiss the popup or ⌘Return to expand it. Swipe left to close or hide an entry. Use ⌘Z to undo that action. Running work asks first: a busy terminal shows **Terminate** and a running chat shows **Stop**. Pinned entries, including **Terminal** and **Chat** before you start one, show **Hide**.
