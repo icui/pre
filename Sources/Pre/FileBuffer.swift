@@ -1242,8 +1242,31 @@ private final class EditorTextView: NSTextView, CodeEditorTextView {
         let item = NSMenuItem(title: title, action: #selector(newChatWithContext(_:)), keyEquivalent: "")
         item.target = self
         menu.insertItem(item, at: 0)
-        menu.insertItem(.separator(), at: 1)
+        if let model = WorkspaceRegistry.shared.windows.first(where: { $0.window === window }) {
+            let add = NSMenuItem(title: "Add to Chat", action: #selector(addToChat(_:)), keyEquivalent: "")
+            add.target = self
+            if model.chats.active.count > 1 {
+                let targets = NSMenu()
+                for chat in model.chats.active {
+                    let target = targets.addItem(withTitle: chat.title, action: #selector(addToChat(_:)), keyEquivalent: "")
+                    target.representedObject = chat.id
+                    target.target = self
+                }
+                add.submenu = targets
+            } else {
+                add.representedObject = model.chats.active.first?.id
+            }
+            menu.insertItem(add, at: 1)
+        }
+        menu.insertItem(.separator(), at: 0)
         return menu
+    }
+
+    @objc private func addToChat(_ sender: NSMenuItem) {
+        guard let buffer = delegate as? FileBuffer,
+              let model = WorkspaceRegistry.shared.windows.first(where: { $0.window === window }),
+              let attachment = model.editorContext(buffer) else { return }
+        model.addChatContext(attachment, to: sender.representedObject as? SmartEntry.ID)
     }
 
     @objc private func newChatWithContext(_ sender: Any?) {

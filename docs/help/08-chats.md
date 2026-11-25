@@ -13,6 +13,14 @@ Click **Chat** in the sidebar, or choose **File → New Chat** (⌘K). If a file
 
 Attached context appears as pills above the message field. Click a pill's × to remove it before you send.
 
+## Add context to a draft
+
+Right-click in an editor, on a sidebar file, on a Find match, or on a Problems row and choose **Add to Chat**. Pre adds that item to the active chat’s draft. If several chats are active, choose a title. If none are active, Pre opens a new draft.
+
+Click **+** beside the message field to attach the last editor selection, current Find results, current Problems, or a workspace file. Type part of a path to narrow the file list. Choosing a file captures its current text, including unsaved editor changes.
+
+Attachments travel with one message. Choose **Use Again** in the picker or right-click an earlier attachment and choose **Use Again** to include its original snapshot in a follow-up.
+
 ## Send, follow up and stop
 
 Press Return to send. While a reply is streaming, anything you send is queued and goes out when the reply finishes. Press Stop (⌘.) to end a reply early. The partial reply stays, and any queued messages return to the message field.

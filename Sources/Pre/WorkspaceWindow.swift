@@ -58,6 +58,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// The project plan from `.pre/plan.md` (PLAN step 17), shown as the Plan entry.
     @Published var projectPlan: ProjectPlan?
     var chatTasks: [SmartEntry.ID: Task<Void, Never>] = [:]
+    var lastChatSelection: ChatAttachment?
     var chatComposers: [SmartEntry.ID: ChatComposer] = [:]
     /// What `.pre/chats/` holds, per chat, so only changed chats are rewritten.
     var savedChats: [SmartEntry.ID: ChatSession] = [:]
@@ -535,6 +536,10 @@ final class WorkspaceWindowModel: ObservableObject {
         buffer.dirtyChanged = { [weak self] in self?.bufferDirtyChanged($0) }
         buffer.escape = { [weak self] in self?.escape() }
         buffer.selectionChanged = { [weak self] buf, line, column in
+            if let view = buf.textView, view.window?.firstResponder === view, view.selectedRange().length > 0,
+               let selection = self?.editorContext(buf, wholeFileWithoutSelection: false) {
+                self?.lastChatSelection = selection
+            }
             self?.recordNavigation(url: buf.url, line: line, column: column)
         }
         // Never cache a missing-file failure: an outgoing SwiftUI transition view for a

@@ -5,6 +5,7 @@ import SwiftUI
 /// What the person is typing in one chat, with the context pills attached to it.
 @MainActor
 final class ChatComposer: ObservableObject {
+    @Published var choosingContext = false
     @Published var text = ""
     @Published var attachments: [ChatAttachment] = []
     /// Bumped to move keyboard focus into the field.
@@ -84,7 +85,12 @@ extension WorkspaceWindowModel {
 
     /// The focused editor's selection, or its whole file when nothing is selected.
     func activeEditorContext(wholeFileWithoutSelection: Bool = true) -> ChatAttachment? {
-        guard let buffer = activeEditorBuffer, buffer.failure == nil else { return nil }
+        guard let buffer = activeEditorBuffer else { return nil }
+        return editorContext(buffer, wholeFileWithoutSelection: wholeFileWithoutSelection)
+    }
+
+    func editorContext(_ buffer: FileBuffer, wholeFileWithoutSelection: Bool = true) -> ChatAttachment? {
+        guard buffer.failure == nil else { return nil }
         let path = chatPath(for: buffer.url)
         let text = buffer.storage.mutableString as NSString
         if let range = buffer.textView?.selectedRange(), range.length > 0, NSMaxRange(range) <= text.length {
@@ -105,10 +111,38 @@ extension WorkspaceWindowModel {
         return file
     }
 
-    /// Attaches a file from disk (a sidebar or explorer file) to a new chat.
+    func fileChatContext(_ url: URL) -> ChatAttachment? {
+        let path = chatPath(for: url)
+        let canonical = FileNode.canonical(url)
+        if let buffer = openBuffers.first(where: { $0.url == canonical && $0.failure == nil }) {
+            return .file(buffer.storage.string, path: path)
+        }
+        guard case .text(let file) = DiskSync.read(url) else {
+            let alert = NSAlert()
+            alert.messageText = "Couldn’t attach " + url.lastPathComponent
+            alert.informativeText = "Pre couldn’t read this file as text."
+            if let window { alert.beginSheetModal(for: window) }
+            return nil
+        }
+        return .file(file.text, path: path)
+    }
+
     func newChat(with url: URL) {
-        let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        newChat(attachments: [.file(text, path: chatPath(for: url))])
+        if let attachment = fileChatContext(url) { newChat(attachments: [attachment]) }
+    }
+
+    func addChatContext(_ attachment: ChatAttachment, to id: SmartEntry.ID?) {
+        guard let id, let session = chats.session(id) else {
+            newChat(attachments: [attachment])
+            return
+        }
+        let composer = chatComposer(for: id)
+        if !composer.attachments.contains(where: { $0.id == attachment.id }) {
+            composer.attachments.append(attachment)
+        }
+        sidebarClose.unhide(id)
+        if area.activeEntry != id { open(session.entry) }
+        composer.focusRequest += 1
     }
 
     /// Sends the composer's text, or queues it while a turn runs.
@@ -257,7 +291,7 @@ struct ChatView: View {
                             emptyState(session)
                         }
                         ForEach(session.messages) { message in
-                            ChatMessageView(message: message)
+                            ChatMessageView(message: message) { window.addChatContext($0, to: chatID) }
                                 .id(message.id)
                             if let plan = savablePlan(message, in: session) {
                                 planSaveBar(plan)
@@ -365,31 +399,8 @@ struct ChatView: View {
                     .focused($composerFocused)
                     .onSubmit { window.sendChat(chatID) }
                     .accessibilityLabel("Chat message")
-                providerMenu
-                    .frame(height: Self.rowHeight)
-                if session?.isRunning == true {
-                    Button {
-                        window.stopChat(chatID)
-                    } label: {
-                        Image(systemName: "stop.circle.fill").font(.title2)
-                    }
-                    .buttonStyle(.plain)
-                    .frame(height: Self.rowHeight)
-                    .keyboardShortcut(".", modifiers: .command)
-                    .help("Stop (⌘.)")
-                    .accessibilityLabel("Stop")
-                }
-                Button {
-                    window.sendChat(chatID)
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.title2)
-                }
-                .buttonStyle(.plain)
-                .frame(height: Self.rowHeight)
-                .foregroundStyle(.tint)
-                .disabled(composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .help(session?.isRunning == true ? "Queue follow-up (Return)" : "Send (Return)")
-                .accessibilityLabel(session?.isRunning == true ? "Queue follow-up" : "Send")
+                composerActions
+                    .frame(minHeight: Self.rowHeight)
             }
             if let session, session.provider == .onDevice, case let status = window.chatAdapter(for: .onDevice).availability(),
                !status.isAvailable {
@@ -399,6 +410,46 @@ struct ChatView: View {
             }
         }
         .padding(12)
+    }
+
+    /// Actions share one vertical center. The outer row anchors the group below a growing draft.
+    private var composerActions: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Button { composer.choosingContext = true } label: {
+                Image(systemName: "plus.circle")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Add Context")
+            .help("Add Context")
+            .popover(isPresented: $composer.choosingContext) {
+                ChatContextPicker(window: window, chatID: chatID) { attachment in
+                    composer.choosingContext = false
+                    window.addChatContext(attachment, to: chatID)
+                }
+            }
+            providerMenu
+            if session?.isRunning == true {
+                Button {
+                    window.stopChat(chatID)
+                } label: {
+                    Image(systemName: "stop.circle.fill").font(.title2)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(".", modifiers: .command)
+                .help("Stop (⌘.)")
+                .accessibilityLabel("Stop")
+            }
+            Button {
+                window.sendChat(chatID)
+            } label: {
+                Image(systemName: "arrow.up.circle.fill").font(.title2)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.tint)
+            .disabled(composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .help(session?.isRunning == true ? "Queue follow-up (Return)" : "Send (Return)")
+            .accessibilityLabel(session?.isRunning == true ? "Queue follow-up" : "Send")
+        }
     }
 
     /// The profile for the next message. Any profile before the first message; after it, only
@@ -466,6 +517,7 @@ private struct ChatAttachmentPill: View {
 
 private struct ChatMessageView: View {
     let message: ChatMessage
+    let reuse: (ChatAttachment) -> Void
 
     var body: some View {
         switch message.role {
@@ -478,7 +530,10 @@ private struct ChatMessageView: View {
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.15)))
                 if !message.attachments.isEmpty || message.helpTopic != nil {
                     HStack(spacing: 6) {
-                        ForEach(message.attachments) { ChatAttachmentPill(attachment: $0) }
+                        ForEach(message.attachments) { attachment in
+                            ChatAttachmentPill(attachment: attachment)
+                                .contextMenu { Button("Use Again") { reuse(attachment) } }
+                        }
                         if let topic = message.helpTopic {
                             ChatAttachmentPill(attachment: ChatAttachment(kind: .helpTopic, title: "Guide: " + topic, text: ""))
                         }

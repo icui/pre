@@ -997,6 +997,7 @@ struct FindInFilesView: View {
                                 ForEach(file.matches) { match in
                                     let rowID = state.matchRowID(file: file, match: match)
                                     FindMatchRow(
+                                        window: window,
                                         file: file,
                                         match: match,
                                         isSelected: state.selectedMatchID == rowID,
@@ -1212,6 +1213,7 @@ private struct FindFileGroupHeader: View {
 }
 
 private struct FindMatchRow: View {
+    let window: WorkspaceWindowModel
     let file: SearchFileResult
     let match: SearchMatch
     let isSelected: Bool
@@ -1292,6 +1294,9 @@ private struct FindMatchRow: View {
         .contentShape(Rectangle())
         .onHover { hover.isHovering = $0 }
         .contextMenu {
+            AddToChatAction(window: window) {
+                .selection(match.previewText, path: window.chatPath(for: file.fileURL), firstLine: match.line, lastLine: match.line)
+            }
             Button("Open") { onOpen(.configuredDefault) }
             Button("Open as Popup") { onOpen(.popup) }
             Button("Open in Main Area") { onOpen(.mainArea) }

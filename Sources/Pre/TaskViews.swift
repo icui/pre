@@ -357,6 +357,7 @@ struct ProblemsView: View {
                                 .font(.callout)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(8)
+                                .contextMenu { AddToChatAction(window: window) { .problems([], configurationErrors: [message]) } }
                         }
                         ForEach(filteredGroups) { group in
                             Section {
@@ -364,6 +365,7 @@ struct ProblemsView: View {
                                     ProblemRow(problem: problem) {
                                         window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column)
                                     }
+                                    .contextMenu { AddToChatAction(window: window) { .problems([problem]) } }
                                 }
                             } header: {
                                 HStack(spacing: 6) {
