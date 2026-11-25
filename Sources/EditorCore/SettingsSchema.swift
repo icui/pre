@@ -607,7 +607,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: SettingKey.intelligenceIntentAutoTrigger.rawValue,
             title: "Auto-Predict Intent While Typing",
-            description: "Automatically interpret free-form input after a brief pause. Pressing Tab always triggers intent prediction immediately.",
+            description: "Automatically interpret free-form input in the unified input box and natural-language queries in Find in Files while typing. Pressing Tab (unified input) or clicking Propose (Find in Files) always triggers immediately.",
             section: .intelligence,
             valueType: .bool,
             defaultValue: .bool(true),

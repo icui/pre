@@ -473,6 +473,8 @@ struct InterfaceIntelligenceTests {
                 topLevelEntries: ["Package.swift", "PLAN.md", "Sources/", "Tests/", "scripts/"],
                 commonExtensions: [".swift", ".md", ".sh", ".json"]
             )
+            await provider.prewarmSearchProposal(for: req)
+            try? await Task.sleep(for: .milliseconds(350))
             let start = ContinuousClock.now
             let proposal = await provider.proposeSearch(req)
             let elapsed = start.duration(to: .now)

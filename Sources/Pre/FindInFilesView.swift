@@ -47,6 +47,7 @@ final class WorkspaceFindState: ObservableObject {
     @Published private(set) var isModelReordered: Bool = false
 
     private var searchTask: Task<Void, Never>?
+    private var prewarmTask: Task<Void, Never>?
     private var proposalTask: Task<Void, Never>?
     private var reorderTask: Task<Void, Never>?
     private var searchGeneration: Int = 0
@@ -226,6 +227,16 @@ final class WorkspaceFindState: ObservableObject {
         isModelReordered = false
     }
 
+    func prewarmSearchProposal(in window: WorkspaceWindowModel) {
+        guard window.mainFolder != nil, window.intelligenceAvailability.isAvailable else { return }
+        let provider = window.intelligenceProvider
+        let baseRequest = window.makeSearchProposalRequest(question: "", respectGitignore: respectGitignore)
+        prewarmTask?.cancel()
+        prewarmTask = Task.detached(priority: .utility) {
+            await provider.prewarmSearchProposal(for: baseRequest)
+        }
+    }
+
     func requestSearchProposal(in window: WorkspaceWindowModel, immediate: Bool = false) {
         let question = queryText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, window.mainFolder != nil, window.intelligenceAvailability.isAvailable else {
@@ -379,6 +390,7 @@ final class WorkspaceFindState: ObservableObject {
         lastExecutedQuery = query
 
         if window.intelligenceAvailability.isAvailable,
+           window.settings.bool(for: .intelligenceIntentAutoTrigger),
            WorkspaceSearchEngine.looksLikeNaturalLanguageQuery(query.pattern, isRegex: query.isRegex) {
             requestSearchProposal(in: window, immediate: false)
         }
@@ -588,6 +600,10 @@ struct FindInFilesView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             state.refreshIfNeeded(in: window)
+            state.prewarmSearchProposal(in: window)
+        }
+        .onChange(of: state.focusRequest) {
+            state.prewarmSearchProposal(in: window)
         }
         .onExitCommand { window.escape() }
         .onChange(of: state.isCaseSensitive) { state.scheduleSearch(in: window, immediate: true) }

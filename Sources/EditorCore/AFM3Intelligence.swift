@@ -111,6 +111,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
     private let cache = IntelligenceDecisionCache(limit: 64)
     #if canImport(FoundationModels)
     private let intentWarmPool = IntentSessionWarmPool()
+    private let searchProposalWarmPool = IntentSessionWarmPool()
     #endif
     private let registry: SettingsRegistry
     private let debugLog: (@Sendable (String) -> Void)?
@@ -127,6 +128,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         await cache.clearAll()
         #if canImport(FoundationModels)
         await intentWarmPool.clear()
+        await searchProposalWarmPool.clear()
         #endif
     }
 
@@ -458,6 +460,38 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
 
     // MARK: - Surface 3a: Find in Files Search Proposal
 
+    private static let searchProposalInstructions = """
+    Convert a developer's natural-language question about a codebase into an editable Find in Files search.
+    Never return the English question verbatim as a literal phrase. Instead produce a short code identifier, filename, or concise alternation regex (e.g. "tasks\\.json|TasksFile" or "swipeClose|SwipeController").
+    Leave includeGlobs and excludeGlobs empty unless clearly helpful; when filtering to source files, use the workspace's primary source extension (e.g. *.swift) or Sources/**, never unrelated folders.
+    Keep explanation concise (one short sentence).
+    """
+
+    private func stableSearchProposalPrefix(for request: SearchProposalRequest) -> String {
+        var lines: [String] = [
+            "Workspace: \(request.workspaceName)"
+        ]
+        if !request.topLevelEntries.isEmpty {
+            lines.append("Top-level folders/files: \(request.topLevelEntries.joined(separator: ", "))")
+        }
+        if !request.commonExtensions.isEmpty {
+            lines.append("File types present: \(request.commonExtensions.joined(separator: ", "))")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    public func prewarmSearchProposal(for request: SearchProposalRequest) async {
+        guard availability().isAvailable else { return }
+        #if canImport(FoundationModels)
+        let prefix = stableSearchProposalPrefix(for: request)
+        await searchProposalWarmPool.prewarm(
+            prefixKey: prefix,
+            instructions: Self.searchProposalInstructions,
+            promptPrefix: prefix
+        )
+        #endif
+    }
+
     public func proposeSearch(_ request: SearchProposalRequest) async -> SearchQueryProposal? {
         let trimmed = request.question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -470,17 +504,8 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
 
         #if canImport(FoundationModels)
         let start = ContinuousClock.now
-        var promptLines: [String] = [
-            "Question: \(trimmed)",
-            "Workspace: \(request.workspaceName)"
-        ]
-        if !request.topLevelEntries.isEmpty {
-            promptLines.append("Top-level folders/files: \(request.topLevelEntries.joined(separator: ", "))")
-        }
-        if !request.commonExtensions.isEmpty {
-            promptLines.append("File types present: \(request.commonExtensions.joined(separator: ", "))")
-        }
-        let prompt = promptLines.joined(separator: "\n")
+        let stablePrefix = stableSearchProposalPrefix(for: request)
+        let prompt = "\(stablePrefix)\n\nQuestion: \(trimmed)"
 
         do {
             let rootSchema = DynamicGenerationSchema(
@@ -497,14 +522,9 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                 ]
             )
             let schema = try GenerationSchema(root: rootSchema, dependencies: [])
-            let session = LanguageModelSession(
-                model: SystemLanguageModel.default,
-                instructions: """
-                Convert a developer's natural-language question about a codebase into an editable Find in Files search.
-                Never return the English question verbatim as a literal phrase. Instead produce a short code identifier, filename, or concise alternation regex (e.g. "tasks\\.json|TasksFile" or "swipeClose|SwipeController").
-                Leave includeGlobs and excludeGlobs empty unless clearly helpful; when filtering to source files, use the workspace's primary source extension (e.g. *.swift) or Sources/**, never unrelated folders.
-                Keep explanation concise (one short sentence).
-                """
+            let (session, wasWarm) = await searchProposalWarmPool.take(
+                prefixKey: stablePrefix,
+                instructions: Self.searchProposalInstructions
             )
             let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 160)
             let response = try await session.respond(to: prompt, schema: schema, options: options)
@@ -532,7 +552,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                 explanation: explanation
             )
             await cache.storeProposal(proposal, for: cacheKey)
-            log("proposeSearch question=\"\(trimmed)\" pattern=\"\(proposal?.proposedQuery.pattern ?? "nil")\" ms=\(String(format: "%.1f", elapsedMs))")
+            log("proposeSearch question=\"\(trimmed)\" warm=\(wasWarm) pattern=\"\(proposal?.proposedQuery.pattern ?? "nil")\" ms=\(String(format: "%.1f", elapsedMs))")
             return proposal
         } catch {
             log("proposeSearch error=\(error.localizedDescription)")

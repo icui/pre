@@ -1026,6 +1026,9 @@ public protocol InterfaceIntelligenceProvider: Sendable {
     /// Returns `nil` when off, unavailable, or no confident valid action applies.
     func classifyIntent(_ request: IntentPreviewRequest) async -> IntentPreview?
 
+    /// Optionally prewarms the on-device search-proposal session when Find in Files opens.
+    func prewarmSearchProposal(for request: SearchProposalRequest) async
+
     /// Proposes an editable structured search from a natural-language Find in Files question.
     /// Returns `nil` when off or unavailable.
     func proposeSearch(_ request: SearchProposalRequest) async -> SearchQueryProposal?
@@ -1037,6 +1040,7 @@ public protocol InterfaceIntelligenceProvider: Sendable {
 
 public extension InterfaceIntelligenceProvider {
     func prewarmIntentClassifier(for request: IntentPreviewRequest) async {}
+    func prewarmSearchProposal(for request: SearchProposalRequest) async {}
 }
 
 /// Deterministic curated-only implementation used when on-device intelligence is turned off
