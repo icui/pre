@@ -220,10 +220,16 @@ final class PreTerminalView: LocalProcessTerminalView {
         }
     }
 
+    override var scrollerClass: NSScroller.Type { SlimTerminalScroller.self }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
         optionAsMetaKey = false
+        // A standalone overlay scroller never fades its knob in (that is NSScrollView's job), so
+        // use the always-visible style and hide it while there is nothing to scroll.
+        scrollerStyle = .legacy
+        hidesScrollerUntilScrollable = true
         applyAppearance()
     }
 
@@ -369,12 +375,69 @@ struct TerminalHostView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         // A margin so text doesn't sit against the pane border.
-        let view = FillView(content: controller.view, insets: NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 8))
+        let view = FillView(content: controller.view, insets: NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 0))
         view.isOccluded = isOccluded
         return view
     }
 
     func updateNSView(_ container: NSView, context: Context) {
         (container as? FillView)?.isOccluded = isOccluded
+    }
+}
+
+/// A slim always-visible scroller for terminal and task output: no slot, a narrow rounded knob
+/// that darkens while hovered or dragged.
+final class SlimTerminalScroller: NSScroller {
+    override class func scrollerWidth(for controlSize: NSControl.ControlSize, scrollerStyle: NSScroller.Style) -> CGFloat { 14 }
+    override class var isCompatibleWithOverlayScrollers: Bool { false }
+
+    private var isHovered = false { didSet { if oldValue != isHovered { needsDisplay = true } } }
+    private var isTracking = false
+    private var hoverArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+
+    override func mouseDown(with event: NSEvent) {
+        isTracking = true
+        needsDisplay = true
+        super.mouseDown(with: event)  // tracks the drag until mouse up
+        isTracking = false
+        isHovered = bounds.contains(convert(window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil))
+        needsDisplay = true
+    }
+
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Clear first: the knob changes width on hover, and leftover pixels from the wider knob
+        // showed as a cut-off edge.
+        NSColor.clear.set()
+        dirtyRect.fill(using: .copy)
+        guard isEnabled, knobProportion < 1 else { return }
+        drawKnob()
+    }
+
+    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {}
+
+    override func drawKnob() {
+        let knob = rect(for: .knob)
+        guard !knob.isEmpty else { return }
+        // Matches the system overlay knob (Terminal.app): 6 pt, about 10 pt while hovered.
+        let width: CGFloat = isHovered || isTracking ? 10 : 6
+        // Hug the right edge; the terminal has no right inset, so this sits near the card border.
+        let rect = NSRect(x: bounds.maxX - 3 - width, y: knob.minY + 2, width: width, height: max(width, knob.height - 4))
+        let color: NSColor = isHovered || isTracking ? .secondaryLabelColor : .tertiaryLabelColor
+        color.setFill()
+        NSBezierPath(roundedRect: rect, xRadius: width / 2, yRadius: width / 2).fill()
     }
 }

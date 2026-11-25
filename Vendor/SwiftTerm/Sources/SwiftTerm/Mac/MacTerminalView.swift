@@ -861,13 +861,25 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
     /// Style for the terminal's scroll indicator. Defaults to `.overlay` which auto-hides.
     /// Set to `.legacy` for an always-visible scrollbar.
     public var scrollerStyle: NSScroller.Style = .overlay {
-        didSet {
-            scroller?.scrollerStyle = scrollerStyle
-            if let scroller {
-                let width = NSScroller.scrollerWidth(for: .regular, scrollerStyle: scrollerStyle)
-                scroller.constraints.first(where: { $0.firstAttribute == .width })?.constant = width
-            }
-        }
+        didSet { applyScrollerSize() }
+    }
+
+    /// Pre patch: the scroller class to create; its `scrollerWidth(for:scrollerStyle:)` sets the
+    /// reserved width, so a subclass can draw a thinner bar.
+    open var scrollerClass: NSScroller.Type { NSScroller.self }
+
+    private func applyScrollerSize() {
+        guard let scroller else { return }
+        scroller.scrollerStyle = scrollerStyle
+        scroller.constraints.first(where: { $0.firstAttribute == .width })?.constant = scrollerWidth
+        needsLayout = true
+        window?.invalidateCursorRects(for: self)
+    }
+
+    /// The scroller's frame while it can be used, for the arrow cursor; nil when it is hidden.
+    private var activeScrollerFrame: NSRect? {
+        guard let scroller, !scroller.isHidden, scroller.alphaValue > 0 else { return nil }
+        return scroller.frame
     }
 
     func getScrollerFrame() -> CGRect {
@@ -878,7 +890,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
     func setupScroller()
     {
         if scroller == nil {
-            scroller = NSScroller(frame: .zero)
+            scroller = scrollerClass.init(frame: .zero)
             scroller.translatesAutoresizingMaskIntoConstraints = false
             addSubview(scroller)
 
@@ -922,7 +934,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
     }
         
     private var scrollerWidth: CGFloat {
-        NSScroller.scrollerWidth(for: .regular, scrollerStyle: scrollerStyle)
+        scrollerClass.scrollerWidth(for: .regular, scrollerStyle: scrollerStyle)
     }
 
     private var reservedScrollerWidth: CGFloat {
@@ -987,8 +999,21 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
         debug?.update()
     }
     
+    /// Pre patch: when true, the scroller is transparent until there is scrollback to scroll, so
+    /// an always-visible (legacy-style) track doesn't sit beside short output doing nothing. Its
+    /// width stays reserved so the column count doesn't change when scrollback appears.
+    public var hidesScrollerUntilScrollable = false {
+        didSet { updateScroller() }
+    }
+
     func updateScroller () {
+        guard let scroller else { return }
         scroller.isEnabled = canScroll
+        let alpha: CGFloat = hidesScrollerUntilScrollable && !canScroll ? 0 : 1
+        if scroller.alphaValue != alpha {
+            scroller.alphaValue = alpha
+            window?.invalidateCursorRects(for: self)
+        }
         scroller.doubleValue = scrollPosition
         scroller.knobProportion = scrollThumbsize
     }
@@ -1030,7 +1055,12 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
     
     public override func cursorUpdate(with event: NSEvent)
     {
-        NSCursor.iBeam.set ()
+        let point = convert(event.locationInWindow, from: nil)
+        if let scrollerFrame = activeScrollerFrame, scrollerFrame.contains(point) {
+            NSCursor.arrow.set ()
+        } else {
+            NSCursor.iBeam.set ()
+        }
     }
     
     func makeFirstResponder ()
@@ -2945,7 +2975,15 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
     }
     
     public override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .iBeam)
+        if let scrollerFrame = activeScrollerFrame {
+            // Pre patch: arrow over the scroller, I-beam over the text.
+            var textRect = bounds
+            textRect.size.width = max(0, scrollerFrame.minX - bounds.minX)
+            addCursorRect(textRect, cursor: .iBeam)
+            addCursorRect(scrollerFrame, cursor: .arrow)
+        } else {
+            addCursorRect(bounds, cursor: .iBeam)
+        }
     }
     
     public func resetFontSize ()
