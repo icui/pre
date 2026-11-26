@@ -5,7 +5,10 @@ import SwiftUI
 struct PreApp: App {
     @NSApplicationDelegateAdaptor(PreAppDelegate.self) private var appDelegate
 
+    @Environment(\.openWindow) private var openWindow
+
     var body: some Scene {
+        let _ = appDelegate.workspaceWindowAction = openWindow
         // One window per folder: the value is the folder, so opening a folder that already has
         // a window brings that window forward, and restoration reopens each window's folder.
         WindowGroup(id: WorkspaceWindow.sceneID, for: URL.self) { $folder in

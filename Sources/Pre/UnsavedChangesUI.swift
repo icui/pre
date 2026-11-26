@@ -274,6 +274,18 @@ final class WindowCloseGuard: NSObject, NSWindowDelegate {
 final class PreAppDelegate: NSObject, NSApplicationDelegate {
     @MainActor private var isCancellingForQuit = false
 
+    var workspaceWindowAction: OpenWindowAction?
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let workspaceWindowAction else { return }
+        let registry = WorkspaceRegistry.shared
+        for url in urls where url.isFileURL {
+            guard (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType)?.conforms(to: .folder) == true
+            else { continue }
+            registry.open(url, from: registry.activeWindow, openWindow: workspaceWindowAction)
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
             AppEnvironmentStore.shared.startIfNeeded()
