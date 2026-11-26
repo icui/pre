@@ -3950,3 +3950,36 @@ Fast-forwarded this worktree to local main at b1e089a, then implemented the requ
 - **Coverage** — Editor, sidebar file, Problems and multiple-target menu paths compiled but were not individually exercised.
 - **Note** — AFM context suggestions belong to step 25 and require explicit selection. Main-file picks take current buffer contents when available. Reuse takes the stored snapshot.
 - **Next** — Start PLAN step 18 with the Claude adapter and session archive changes specified in Current state. Verify a recorded stream and the bundled app’s signed-out UI.
+
+## Step 17 follow-up · Click context pills to pin · 2026-11-25
+
+- **Request** — Commit the previous context changes, then replace the pin button with pill clicks and style unpinned context with a lighter fill and dashed border.
+- **Changes** — Committed open-view context and default manual pins as `199da4d`. In `ChatsUI.swift`, the pill label toggles pinning through a plain SwiftUI button with an accessible action label. The × has its own hit area. Unpinned composer pills use a 5% fill and dashed stroke. Updated `docs/help/08-chats.md`.
+- **Verified** — `scripts/build-app.sh` built the bundle with ad-hoc signing. Clicked the Beta.txt pill label in the bundle to pin it, clicked again to unpin it, then clicked × and confirmed the suggestion disappeared from that chat. A cropped dark-mode capture showed the solid pinned pills and the lighter dashed unpinned pill. Pre exited after verification.
+- **Next** — Resume PLAN step 18 as described in Current state.
+
+## Step 17 follow-up · Pin manual chat context by default · 2026-11-25
+
+- **Request** — Start manually added chat context pinned.
+- **Changes** — `ChatsUI.swift` shares pinning across explicit new-chat attachments, Add to Chat, the picker and Use Again. Repeated additions of the same snapshot reuse its pin. `FileBuffer.swift` passes the editor's selection or file explicitly from its New Chat context menu. Updated the Chats guide and agent-sessions skill.
+- **Verified** — `scripts/test.sh --filter 'ChatArchiveTests|ChatSessionsTests|ChatProfilesTests'` passed 26 tests. `scripts/build-app.sh` built the bundle with ad-hoc signing. In `build/Pre.app`, picked Alpha.txt through **+**, saw its filled pin, sent a Fixture message and verified the pin remained in the archive. Used the editor's New Chat with Selection and Add to Chat menu actions to pin two distinct selections, then verified both snapshots were saved before the first message. Quit Pre and verified it exited.
+- **Next** — Resume PLAN step 18 as described in Current state.
+
+## Step 17 follow-up · Open-view chat context · 2026-11-25
+
+- **Request** — Automatically include selected text and other open views in chat. Add pin and dismiss controls.
+- **Changes** — `ChatSuggestions.swift` derives sources from open panes and the popup, with editor selections first among suggestions. `ChatsUI.swift` captures snapshots when pinned or sent. Dismissals are per chat and clear when their source closes. Pins survive source closure and relaunch via `ChatSession.pinnedContext` and `ChatArchive` v2. Updated the Chats guide and agent-sessions skill.
+- **Verified** — `swift build` passed. `scripts/test.sh --filter 'ChatArchiveTests|ChatSessionsTests|ChatProfilesTests'` passed 26 tests. `scripts/build-app.sh` built the bundle with ad-hoc signing because the local signing identity was absent. In the bundle, restored a scratch layout with Alpha.txt and Beta.txt, selected line 2 in Alpha, and pressed ⌘K. Both context pills appeared. Changing the selection updated Alpha’s line label. Pinned Alpha, dismissed Beta and sent with Fixture. The archived turn contained only the Alpha selection. Relaunched and saw the pin, dismissed Beta and closed its pane with ⌘W, then opened Beta via ⌘L from Alpha’s pane. Beta returned as a suggestion and the next archived message contained both the original Alpha selection and Beta’s text. Removing the pin cleared it from the archive. Quit Pre and verified it exited.
+- **Note** — Views without a text snapshot contribute their title. On-device prompts use the existing context budget. This step exercised the fixture adapter.
+- **Next** — Resume PLAN step 18 as described in Current state.
+
+## Step 17 follow-up · Escape releases chat focus
+
+- Routed Escape in ChatView through the workspace Escape handler and updated chat help.
+- Verified with `scripts/build-app.sh` and `open build/Pre.app`. Pressed ⌘K, typed “draft”, and pressed Esc. Accessibility reported the field changed from focused to unfocused and retained “draft”. Quit Pre and confirmed it exited.
+- **Next** — Continue PLAN step 18 from Current state.
+
+## Step 17 follow-up · Add Context file list
+
+- Removed the redundant typing hint below file results in `ChatContextPicker.swift` at the human’s request. Verified its removal with `rg -i 'type to narrow the file list' Sources` (no matches).
+- **Next** — Continue PLAN step 18 from Current state.

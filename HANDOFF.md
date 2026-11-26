@@ -8,7 +8,7 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - **AFM3 (Step 16)** — `InterfaceIntelligence.swift`, `AFM3Intelligence.swift` (curated / AFM3 / fixture providers). Surfaces: sidebar smart boost (deferred while `heldSidebarOrder != nil`), unified-input Intent Preview (Tab or 180 ms auto-trigger `intelligence.intentAutoTrigger`, confirm before acting), Find in Files proposals + bounded reordering. Details in the interface-intelligence skill.
 - **Terminal, Tasks & Worktrees (13–15)** — Vendored SwiftTerm (`Vendor/SwiftTerm`); terminals ⌘J/⌃`; tasks `.pre/tasks.json` + global, Problems ⇧⌘M; right-click menu in terminal and task views (`PreTerminalView.menu(for:)`); terminal/task selections suggest `.selection` chat pills; Worktrees entry (`WorkspaceRegistry` one window per main folder).
 - **Command search** — ⌘L enumerates available `EditorCommand` cases and merges native menu actions. Ordinary window menu items use `windowCommandButton`.
-- **Projects** — File › Open… (⌘O) opens internal or external files and folders as entries in the current window. Single-click opens files in all four explorer modes. File and folder drags accept sidebar insertion slots for pinning and the entire dynamic section for a temporary first position. Folders open as dynamic **Folder** entries (`.folder`, 3 visible by default via `sidebar.visibleRecentFolders`) by drag, right-click › Open, or ⌘L `path/`.
+- **Projects** — Finder drops and File › Open… (⌘O) open internal or external files and folders as entries in the current window. Single-click opens files in all four explorer modes. File and folder drags accept sidebar insertion slots for pinning and the entire dynamic section for a temporary first position. Folders open as dynamic **Folder** entries (`.folder`, 3 visible by default via `sidebar.visibleRecentFolders`) by drag, right-click › Open, or ⌘L `path/`.
 - **Help** — In-window `UserGuide` entry from bundled `docs/help/` (copied to `Help/`); update the matching topic with user-facing changes. Chats get passages via `HelpContextSelector`.
 - **Chat context** — Other open panes and popups suggest context automatically. Editor selection or buffer text, Find, Problems, Plan and output views contribute snapshots. Other views contribute their titles. Click a context pill to toggle its pin (archive v2). Unpinned pills have a light fill and dashed border. A pinned excerpt and a different live selection in the same file can appear together. The × dismisses the suggestion until its source view reopens. Manual context from **+**, Add to Chat, Use Again and explicit New Chat actions starts pinned. Unpin it to keep it for the next message. Optional semantic suggestions remain in PLAN step 25.
 - **Chats (Step 17 part 1)** — `ChatSessions.swift` (`ChatSession`/`ChatSessions`, badge mapping, queue, `ChatSegment` fences), `ChatAdapters.swift` (`ChatAdapter`, `FixtureChatAdapter`, `OnDeviceChatAdapter` streaming snapshots→deltas, `ChatPromptBuilder` bounded to `contextSize` − 1024 reply tokens, ¼ reserved for history), `HelpContext.swift` (`HelpContextSelector`: needs a title/heading word hit and score ≥ 4). App: `ChatsUI.swift`; sidebar **Chat** launcher (shown while no chat is active, like Terminal), File › New Chat ⌘K (global scope; terminal ⌘K stays Clear Screen); chats open split right of a focused file (`DefaultLocation`). Profiles (`ChatProfiles.swift`): built-in Ask/Plan/Fixture + `agent.chatProfiles` (objectList, workspace scope; same name replaces a built-in), default `agent.chatProfile`; composer menu switches profile (same provider only after the first message); Plan profile replies are saved by `ProjectPlan` to `.pre/plan.md` (Plan entry, `PlanUI.swift`). Chats persist per folder in `.pre/chats/<n>.json` (`ChatArchive.swift`). × / ⌘W ends or resets what a view shows (`ViewCloseAction`; asks only for running or unsaved work); − minimizes; popups only dismiss.
@@ -23,6 +23,12 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - Steps 10–15: light/dark unified pane surfaces & lighter inputs, Worktrees/Merge/Cherry-Pick, swipe/hover feel, slim terminal scroller, IME/dead keys, real remotes, disk sync with agents/Git.
 
 ## Log
+
+## Open external file and folder drops · 2026-11-26
+
+- **Request and changes** — Open files and folders dragged from other apps in the receiving window. `ExternalFileDropTarget.swift` reads the dropped file URLs and uses `WorkspaceWindowModel.openItem`, shared with File › Open…. Updated the workspaces Help topic.
+- **Verified** — `scripts/build-app.sh` signed the app. Used Finder and `scripts/pointer.swift drag` to drop a file onto the main area, a folder over its editor, and four selected items onto the sidebar. Accessibility showed the file focused, then the folder explorer in the same single window, then all four entries. Quit Pre and verified exit with `pgrep -x Pre`.
+- **Next** — Resume PLAN step 18 per Current state and verify fixture stream replay and the signed-out UI.
 
 ## Rename the Open commands · 2026-11-26
 
@@ -168,36 +174,3 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - **Changes** — Committed click-to-pin pills as `be7a616`. `ChatSuggestions.swift` compares live selection text against snapshots with the same path and line label. A pinned selection suppresses its duplicate and allows a different selection from that file. Updated the Chats guide and agent-sessions skill.
 - **Verified** — `scripts/build-app.sh` built the bundle with ad-hoc signing. In `build/Pre.app`, pinned “alpha” in Example.txt and confirmed the duplicate suggestion disappeared. Selected “next line” on another line and then “beta” on the same line as “alpha”. Both appeared as unpinned suggestions alongside the pin. Sent a Fixture message and checked `.pre/chats/1.json`: “alpha” remained pinned and the user turn carried both “alpha” and “beta”. Quit Pre and verified it exited.
 - **Next** — Resume PLAN step 18 as described in Current state.
-
-## Step 17 follow-up · Click context pills to pin · 2026-11-25
-
-- **Request** — Commit the previous context changes, then replace the pin button with pill clicks and style unpinned context with a lighter fill and dashed border.
-- **Changes** — Committed open-view context and default manual pins as `199da4d`. In `ChatsUI.swift`, the pill label toggles pinning through a plain SwiftUI button with an accessible action label. The × has its own hit area. Unpinned composer pills use a 5% fill and dashed stroke. Updated `docs/help/08-chats.md`.
-- **Verified** — `scripts/build-app.sh` built the bundle with ad-hoc signing. Clicked the Beta.txt pill label in the bundle to pin it, clicked again to unpin it, then clicked × and confirmed the suggestion disappeared from that chat. A cropped dark-mode capture showed the solid pinned pills and the lighter dashed unpinned pill. Pre exited after verification.
-- **Next** — Resume PLAN step 18 as described in Current state.
-
-## Step 17 follow-up · Pin manual chat context by default · 2026-11-25
-
-- **Request** — Start manually added chat context pinned.
-- **Changes** — `ChatsUI.swift` shares pinning across explicit new-chat attachments, Add to Chat, the picker and Use Again. Repeated additions of the same snapshot reuse its pin. `FileBuffer.swift` passes the editor's selection or file explicitly from its New Chat context menu. Updated the Chats guide and agent-sessions skill.
-- **Verified** — `scripts/test.sh --filter 'ChatArchiveTests|ChatSessionsTests|ChatProfilesTests'` passed 26 tests. `scripts/build-app.sh` built the bundle with ad-hoc signing. In `build/Pre.app`, picked Alpha.txt through **+**, saw its filled pin, sent a Fixture message and verified the pin remained in the archive. Used the editor's New Chat with Selection and Add to Chat menu actions to pin two distinct selections, then verified both snapshots were saved before the first message. Quit Pre and verified it exited.
-- **Next** — Resume PLAN step 18 as described in Current state.
-
-## Step 17 follow-up · Open-view chat context · 2026-11-25
-
-- **Request** — Automatically include selected text and other open views in chat. Add pin and dismiss controls.
-- **Changes** — `ChatSuggestions.swift` derives sources from open panes and the popup, with editor selections first among suggestions. `ChatsUI.swift` captures snapshots when pinned or sent. Dismissals are per chat and clear when their source closes. Pins survive source closure and relaunch via `ChatSession.pinnedContext` and `ChatArchive` v2. Updated the Chats guide and agent-sessions skill.
-- **Verified** — `swift build` passed. `scripts/test.sh --filter 'ChatArchiveTests|ChatSessionsTests|ChatProfilesTests'` passed 26 tests. `scripts/build-app.sh` built the bundle with ad-hoc signing because the local signing identity was absent. In the bundle, restored a scratch layout with Alpha.txt and Beta.txt, selected line 2 in Alpha, and pressed ⌘K. Both context pills appeared. Changing the selection updated Alpha’s line label. Pinned Alpha, dismissed Beta and sent with Fixture. The archived turn contained only the Alpha selection. Relaunched and saw the pin, dismissed Beta and closed its pane with ⌘W, then opened Beta via ⌘L from Alpha’s pane. Beta returned as a suggestion and the next archived message contained both the original Alpha selection and Beta’s text. Removing the pin cleared it from the archive. Quit Pre and verified it exited.
-- **Note** — Views without a text snapshot contribute their title. On-device prompts use the existing context budget. This step exercised the fixture adapter.
-- **Next** — Resume PLAN step 18 as described in Current state.
-
-## Step 17 follow-up · Escape releases chat focus
-
-- Routed Escape in ChatView through the workspace Escape handler and updated chat help.
-- Verified with `scripts/build-app.sh` and `open build/Pre.app`. Pressed ⌘K, typed “draft”, and pressed Esc. Accessibility reported the field changed from focused to unfocused and retained “draft”. Quit Pre and confirmed it exited.
-- **Next** — Continue PLAN step 18 from Current state.
-
-## Step 17 follow-up · Add Context file list
-
-- Removed the redundant typing hint below file results in `ChatContextPicker.swift` at the human’s request. Verified its removal with `rg -i 'type to narrow the file list' Sources` (no matches).
-- **Next** — Continue PLAN step 18 from Current state.

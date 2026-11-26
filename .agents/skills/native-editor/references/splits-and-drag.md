@@ -21,3 +21,5 @@
 - Card content sits on `NSColor.entryCardBackground`. Anything that paints its own fill must hide it or use that color: SwiftUI `List` needs `.scrollContentBackground(.hidden)`, and text fields use `paneTextField()` / `PaneInputField` (on `paneInputSurface`), not `.roundedBorder`.
 - Secondary and tertiary card text use `.paneSecondary` / `.paneTertiary` (stronger in Dark Mode), not `.secondary` / `.tertiary`. Don't set a multi-level `foregroundStyle` on a container to recolor text: SwiftUI resolves `.secondary` as the primary style at its own opacity, and `Divider`, `.separator`, `.quaternary` fills, button bezels and `.link` buttons all derive from it (measured: dividers 91 → 152, bezels ~86 → 155).
 - Measure colors from a cropped capture (`NSBitmapImageRep.colorAt`, the 99th-percentile pixel of a text line, the most common pixel of a background) before looking at it.
+
+An AppKit overlay registered for `.fileURL` can return nil from ordinary `hitTest` and still receive external drops over an underlying editor or sidebar. Finder multi-selection supplies ordered NSURL objects on the dragging pasteboard. See `ExternalFileDropTarget.swift`.

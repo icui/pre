@@ -2,7 +2,7 @@
 
 Choose **File → Open Workspace Folder…** (⇧⌘O) to open a workspace. In any **Projects** view, click a file once to open it. Use the file’s context menu to rename, duplicate, reveal it in Finder, or move it to the Trash.
 
-Press ⌘O or choose **File → Open…** to open a file or folder from anywhere on disk in the current window. Files open in the editor and folders open in Projects. The item joins the dynamic sidebar entries. Choosing the main folder, a reference folder, or a pinned item reopens its existing entry. You can also find **Open…** with ⌘L.
+Press ⌘O or choose **File → Open…** to open a file or folder from anywhere on disk in the current window. You can also drag one or more files or folders from Finder or another app onto the window. Files open in the editor and folders open in Projects. The item joins the dynamic sidebar entries. Choosing the main folder, a reference folder, or a pinned item reopens its existing entry. You can also find **Open…** with ⌘L.
 
 Choose **File → Add Reference Folder** to browse and edit another folder in the same window. Git commands and workspace tasks use the main folder.
 

@@ -149,12 +149,7 @@ final class WorkspaceRegistry: ObservableObject {
     func chooseItem(for window: WorkspaceWindowModel) {
         guard let selected = Self.runPanel(prompt: "Open", message: "Choose a file or folder to open in this window.",
                                            files: true).first else { return }
-        let url = FileNode.canonical(selected)
-        if selected.hasDirectoryPath {
-            window.openFolder(url)
-        } else {
-            window.openFile(url, relativeTo: window.containingFolder(of: url))
-        }
+        window.openItem(selected)
     }
 
     /// File › Open Workspace Folder…

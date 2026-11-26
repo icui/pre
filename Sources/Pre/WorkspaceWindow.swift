@@ -606,6 +606,15 @@ final class WorkspaceWindowModel: ObservableObject {
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
+    func openItem(_ selected: URL) {
+        let url = FileNode.canonical(selected)
+        if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+            openFolder(url)
+        } else {
+            openFile(url, relativeTo: containingFolder(of: url))
+        }
+    }
+
     /// Opens a file from an explorer: lists it in the sidebar and selects it. The window's
     /// layout follows the selection.
     func openFile(_ url: URL, relativeTo folder: URL?) {
@@ -1762,6 +1771,7 @@ struct WorkspaceWindow: View {
                 TitlebarContent(model: model, layoutState: swipe.layoutState)
             }
         }
+        .overlay { ExternalFileDropTarget(model: model).ignoresSafeArea() }
         // After the overlay, so the popup's content sees them too.
         .environmentObject(model)
         .background {
