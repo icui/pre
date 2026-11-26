@@ -23,25 +23,9 @@ struct SmartEntrySidebar: View {
 
     private var separator: SidebarSeparator { SidebarSeparator(rawValue: separatorName) ?? .gapLine }
 
-    private func persistentRow(_ entry: SmartEntry, selectedID: SmartEntry.ID?,
-                               visiblePersistentIDs: [SmartEntry.ID],
-                               allPersistentIDs: [SmartEntry.ID]) -> SidebarEntryRow {
-        let index = visiblePersistentIDs.firstIndex(of: entry.id)
-        let showReorder = visiblePersistentIDs.count > 1
-        let moveUp: (() -> Void)? = index.flatMap { i in
-            i > 0 ? {
-                window.reorderPersistent(entry.id, before: visiblePersistentIDs[i - 1], in: allPersistentIDs)
-            } : nil
-        }
-        let moveDown: (() -> Void)? = index.flatMap { i in
-            i + 1 < visiblePersistentIDs.count ? {
-                let target = i + 2 < visiblePersistentIDs.count ? visiblePersistentIDs[i + 2] : nil
-                window.reorderPersistent(entry.id, before: target, in: allPersistentIDs)
-            } : nil
-        }
-        return SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id,
-                               swipe: swipe, rowSwipe: swipe.rowState(for: entry.id),
-                               showReorderActions: showReorder, moveUp: moveUp, moveDown: moveDown)
+    private func persistentRow(_ entry: SmartEntry, selectedID: SmartEntry.ID?) -> SidebarEntryRow {
+        SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id,
+                               swipe: swipe, rowSwipe: swipe.rowState(for: entry.id))
     }
 
     var body: some View {
@@ -62,9 +46,7 @@ struct SmartEntrySidebar: View {
                     Section {
                         ForEach(visiblePersistent) { entry in
                             let isEdge = entry.id == lastPersistentID
-                            persistentRow(entry, selectedID: selectedID,
-                                          visiblePersistentIDs: visiblePersistentIDs,
-                                          allPersistentIDs: allPersistentIDs)
+                            persistentRow(entry, selectedID: selectedID)
                                 .onGeometryChange(for: CGFloat?.self) {
                                     isEdge ? $0.frame(in: .global).maxY : nil
                                 } action: { y in
@@ -93,9 +75,7 @@ struct SmartEntrySidebar: View {
                 // The native row separator: no extra space, so every row keeps one height.
                 ForEach(visiblePersistent) { entry in
                     let isLast = entry.id == lastPersistentID && !list.recent.isEmpty
-                    persistentRow(entry, selectedID: selectedID,
-                                  visiblePersistentIDs: visiblePersistentIDs,
-                                  allPersistentIDs: allPersistentIDs)
+                    persistentRow(entry, selectedID: selectedID)
                         .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                         .listRowSeparator(isLast ? .visible : .hidden, edges: .bottom)
                 }
@@ -402,16 +382,9 @@ struct SidebarEntryRow: View {
     let isSelected: Bool
     let swipe: SwipeController
     @ObservedObject var rowSwipe: SwipeController.RowState
-    var showReorderActions = false
-    var moveUp: (() -> Void)? = nil
-    var moveDown: (() -> Void)? = nil
     @StateObject private var badgeInteraction = BadgeInteractionState()
     @StateObject private var pinInteraction = PinInteractionState()
     @StateObject private var buildActionInteraction = PinInteractionState()
-
-    private func open(splitting edge: MainAreaLayout.Edge? = nil) {
-        window.openSidebarCommand(entry, edge)
-    }
 
     private func openChanges() {
         guard let mode = window.gitBadgeShortcutMode(for: entry) else { return }
@@ -511,7 +484,7 @@ struct SidebarEntryRow: View {
             .contentShape(Rectangle())
             .overlay {
                 EntryDragPointer(entry: entry, isInteractionDisabled: isRevealed || isClosing,
-                                 open: { open() },
+                                 open: { window.openSidebarCommand(entry, nil) },
                                  beginDrag: { swipe.beginRowDrag(entry: entry) },
                                  endDrag: { swipe.endRowDrag() },
                                  sidebar: swipe)
@@ -621,25 +594,12 @@ struct SidebarEntryRow: View {
                     .allowsHitTesting(isRevealed)
                 }
             }
+            // Only actions without a quicker gesture: click opens, the badge shows changes,
+            // drags split and reorder, and the pin button pins.
             .contextMenu {
-                Button(EditorCommand.openEntry.descriptor.title) { window.runContextCommand(.openEntry, entry: entry) }
-                if let changesMode {
-                    Button(changesMode.showChangesTitle) { openChanges() }
-                    Button(changesMode.peekChangesTitle) { swipe.presentPopup(entry, peekMode: changesMode) }
-                }
-                ForEach([EditorCommand.openRight, .openLeft, .openAbove, .openBelow], id: \.self) { command in
-                    Button(command.descriptor.title) { window.runContextCommand(command, entry: entry) }
-                }
-                Divider()
                 Button(EditorCommand.peekEntry.descriptor.title) { window.runContextCommand(.peekEntry, entry: entry) }
-                if canTogglePin {
-                    Button(entry.isPersistent ? "Unpin" : "Pin") { togglePin() }
-                }
-                if showReorderActions {
-                    Button("Move Up") { moveUp?() }
-                        .disabled(moveUp == nil)
-                    Button("Move Down") { moveDown?() }
-                        .disabled(moveDown == nil)
+                if let changesMode {
+                    Button(changesMode.peekChangesTitle) { swipe.presentPopup(entry, peekMode: changesMode) }
                 }
                 if entry.kind == .terminal, let session = window.terminals.session(entry.id),
                    session.command != nil, !session.isRunning {

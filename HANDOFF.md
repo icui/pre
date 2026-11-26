@@ -24,6 +24,13 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 
 ## Log
 
+## Trim the sidebar context menu · 2026-11-26
+
+- **Request and changes** — Remove context-menu operations that are clearly easier another way. Sidebar rows (`SmartEntrySidebar.swift`) drop Open (click), Show Changes (badge), Open to the Right/Left/Above/Below (drag to an edge), Pin/Unpin (pin button) and Move Up/Down (drag); the unused reorder plumbing and `open(splitting:)` went too. Projects drops Open for files (click opens); folders keep Open since a click browses into them. Commands stay in the menu bar / ⌘L. Help: workspaces topic.
+- **Verified** — `swift build` passed. In `build/Pre.app` (`-PreSidebarFixture minimal`), right-clicking Home showed only Open as Popup and Hide.
+- **Note** — Kept on purpose: Open as Popup and Peek Changes (swipe is trackpad-only), Close/Hide, and Find results' split items (Find rows aren't draggable).
+- **Next** — Resume PLAN step 18 per Current state.
+
 ## Trim the editor's context menu · 2026-11-26
 
 - **Request and changes** — Remove system menus (Font, Writing Tools/Rewrite, AutoFill, etc.) from the context menu. `EditorTextView.menu(for:)` (`Sources/Pre/FileBuffer.swift`) now builds a fresh `NSMenu` instead of extending NSTextView's default: New Chat with Selection/File, Add to Chat, separator, Cut, Copy, Paste. `automaticallyInsertsWritingToolsItems = false` and `allowsContextMenuPlugIns = false` stop AppKit adding Writing Tools and Services. Help: editing topic.

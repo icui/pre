@@ -20,7 +20,7 @@ In the sidebar, the main folder shows a grid icon and reference folders a folder
 
 ## Arrange your workspace
 
-Click a sidebar entry to open it. To keep two files visible, use the entry’s context menu to open it to the right, left, above, or below, or drag the entry onto an edge of a view. You can also drag a file or folder from **Projects** the same way; it joins the sidebar as it opens. Drop in the middle of a view to show it there instead. Pin an entry to keep it handy.
+Click a sidebar entry to open it. To keep two files visible, drag the entry onto an edge of a view. Drag entries to reorder them, and use the pin button on a row to pin it. The sidebar's right-click menu keeps only actions without a quicker gesture, such as **Open as Popup**, file operations, chat actions, and **Close** or **Hide**. You can also drag a file or folder from **Projects** the same way; it joins the sidebar as it opens. Drop in the middle of a view to show it there instead. Pin an entry to keep it handy.
 
 Drag a file or folder from Projects or by its pane title into the sidebar. In the pinned section, release at the insertion line to pin it there. Drop anywhere in the lower section, including empty space, to put it first in the dynamic list. Dropping a pinned folder here also unpins it. Later activity can move it down again.
 

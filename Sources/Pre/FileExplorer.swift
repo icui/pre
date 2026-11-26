@@ -240,6 +240,7 @@ struct FileExplorer: View {
                 ? node.url
                 : FileNode.canonical(node.url.deletingLastPathComponent())
             if node.isDirectory {
+                // A click browses into a folder; Open makes it a sidebar entry.
                 Button("Open") { window.openFolder(node.url) }
                 Button("Open as Popup") {
                     let entry = window.folderEntry(node.url)
@@ -249,9 +250,6 @@ struct FileExplorer: View {
                     window.presentPointerPopup(entry)
                 }
             } else {
-                Button("Open") {
-                    window.openFile(node.url, relativeTo: model.root)
-                }
                 Button("Open as Popup") {
                     let entry = SmartEntry.file(node.url, relativeTo: model.root)
                     window.sidebarClose.unhide(entry.id)
