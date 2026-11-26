@@ -6,6 +6,6 @@ Choose **File → Add Reference Folder** to browse and edit another folder in th
 
 ## Arrange your workspace
 
-Click a sidebar entry to open it. To keep two files visible, use the entry’s context menu to open it to the right, left, above, or below. Pin an entry to keep it handy.
+Click a sidebar entry to open it. To keep two files visible, use the entry’s context menu to open it to the right, left, above, or below, or drag the entry onto an edge of a view. You can also drag a file from **Projects** the same way; it joins the sidebar as it opens. Drop in the middle of a view to show the file there instead. Pin an entry to keep it handy.
 
 For a quick look, swipe right on a sidebar entry or choose **Open as Popup**. Press Esc to dismiss the popup or ⌘Return to expand it. Swipe left to close or hide an entry. A view's × button (or ⌘W) closes what it shows, not just the view. A terminal ends, an active chat finishes, and a task stops and clears its output. A folder, Changes, Find, Settings or the User Guide starts fresh the next time you open it. Unsaved files and task edits ask first, as do a running command, reply or task. To put a view away without changing anything, click − (Minimize to Sidebar). Closing a popup only dismisses it. Use ⌘Z to undo that action. Running work asks first: a busy terminal shows **Terminate** and a running chat shows **Stop**. Pinned entries, including **Terminal** and **Chat** before you start one, show **Hide**.

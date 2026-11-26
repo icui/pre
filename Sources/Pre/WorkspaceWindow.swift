@@ -737,7 +737,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func drop(entryID: SmartEntry.ID, on view: MainAreaLayout.ViewID?, zone: DropZone,
               committingMode: FileViewMode? = nil) {
-        guard let entry = entry(id: entryID) else { return }
+        guard let entry = entry(id: entryID) ?? droppedFile(id: entryID) else { return }
         sidebarActivity.record(entry.id)
         if let mode = committingMode {
             fileModes[entryID] = mode == .file ? nil : mode
@@ -748,6 +748,20 @@ final class WorkspaceWindowModel: ObservableObject {
             area.open(entry)
         }
         syncSelection()
+    }
+
+    /// A file dragged from an explorer that the sidebar doesn't list yet: lists it, as opening
+    /// it from the explorer would.
+    private func droppedFile(id: SmartEntry.ID) -> SmartEntry? {
+        guard id.hasPrefix("file:") else { return nil }
+        let url = FileNode.canonical(URL(filePath: String(id.dropFirst(5))))
+        let folder = ([folders.main].compactMap { $0 } + folders.references)
+            .first { url.path.hasPrefix(FileNode.canonical($0).path + "/") }
+        let entry = SmartEntry.file(url, relativeTo: folder)
+        sidebarClose.unhide(entry.id)
+        intelligence.recordEntryOpened(entry.id)
+        recentFiles.record(entry)
+        return self.entry(id: entry.id)
     }
 
     /// A popup opened: the entry leaves its view unless `keepsView` is true (a read-only Git

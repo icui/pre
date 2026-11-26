@@ -1116,6 +1116,9 @@ struct EntryDragPointer: NSViewRepresentable {
     let entry: SmartEntry
     var isInteractionDisabled = false
     var open: () -> Void = {}
+    /// Runs on the press itself, as a list selects on mouse-down (the explorer's rows).
+    var press: () -> Void = {}
+    var doubleClick: (() -> Void)?
     var beginDrag: () -> Void = {}
     var endDrag: () -> Void = {}
 
@@ -1155,6 +1158,8 @@ struct EntryDragPointer: NSViewRepresentable {
         override func mouseDown(with event: NSEvent) {
             pressedAt = event.locationInWindow
             if let list = enclosingScrollView?.documentView { window?.makeFirstResponder(list) }
+            row?.press()
+            if event.clickCount >= 2, let doubleClick = row?.doubleClick { doubleClick() }
         }
 
         override func mouseUp(with event: NSEvent) {

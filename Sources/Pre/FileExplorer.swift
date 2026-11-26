@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import EditorCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The workspace file explorer that `Projects` opens. Kept by the window, so expanded folders
 /// and the selection survive switching to another entry and back.
@@ -127,6 +128,7 @@ struct FileExplorer: View {
                 if node.isDirectory { Image(systemName: "chevron.right").foregroundStyle(.paneSecondary) }
             }
             .tag(node.url)
+            .fileEntryDrag(node, root: model.root, press: { select(node) }, doubleClick: { activate(node) })
         }
         .scrollContentBackground(.hidden)
         .contextMenu(forSelectionType: URL.self) { urls in
@@ -169,6 +171,7 @@ struct FileExplorer: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .fileEntryDrag(node, root: model.root, open: { activate(node) })
                     .contextMenu { actions(node, folder: currentFolder) }
                 }
             }.padding(8)
@@ -190,7 +193,11 @@ struct FileExplorer: View {
                 ) {
                     model.outline.toggle(row.node.url)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .tag(row.node.url)
+                .fileEntryDrag(row.node, root: model.root,
+                               press: { model.selection = row.node.url },
+                               doubleClick: { window.openFile(row.node.url, relativeTo: model.root) })
                 .listRowSeparator(.hidden)
             }
         }
@@ -281,6 +288,25 @@ struct FileExplorer: View {
         guard let selection = model.selection else { return .ignored }
         model.selection = move(&model.outline, selection)
         return .handled
+    }
+}
+
+private extension View {
+    /// Dragging a file onto the main area opens it there, split on the edge it's dropped on,
+    /// like dragging a sidebar entry. The drag starts in AppKit (`EntryDragPointer`) with only
+    /// Pre's entry type: SwiftUI's `onDrag` adds file-promise types, and the editor's text view
+    /// then takes the drag instead of the main area's drop zones.
+    @ViewBuilder func fileEntryDrag(_ node: FileNode, root: URL, open: @escaping () -> Void = {},
+                                    press: @escaping () -> Void = {},
+                                    doubleClick: (() -> Void)? = nil) -> some View {
+        if node.isDirectory {
+            self
+        } else {
+            overlay {
+                EntryDragPointer(entry: .file(node.url, relativeTo: root), open: open,
+                                 press: press, doubleClick: doubleClick)
+            }
+        }
     }
 }
 
