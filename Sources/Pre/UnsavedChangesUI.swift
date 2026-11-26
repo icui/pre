@@ -120,7 +120,7 @@ extension WorkspaceWindowModel {
     /// Puts a persistent view's state back to how a fresh window shows it.
     func resetViewState(_ entry: SmartEntry) {
         switch entry.kind {
-        case .mainFolder, .referenceFolder:
+        case .mainFolder, .referenceFolder, .folder:
             if let url = entry.url { resetExplorer(for: url) }
         case .changes:
             commitMessage = ""

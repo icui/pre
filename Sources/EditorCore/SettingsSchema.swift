@@ -289,6 +289,7 @@ public extension SettingKey where Value == Int {
     static let sidebarHistoryLimit = SettingKey<Int>("sidebar.visibleTerminalHistory")
     static let sidebarCommitLimit = SettingKey<Int>("sidebar.visibleRecentCommits")
     static let sidebarChatLimit = SettingKey<Int>("sidebar.visiblePastChats")
+    static let sidebarFolderLimit = SettingKey<Int>("sidebar.visibleRecentFolders")
     static let terminalHistoryLimit = SettingKey<Int>("terminal.historyLimit")
     /// How many recent commits Git loads; the sidebar shows up to `sidebarCommitLimit` of them.
     static let loadedCommitCount = 20
@@ -555,6 +556,10 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(key: SettingKey.sidebarFileLimit.rawValue, title: "Visible Recent Files",
             description: "How many unpinned files appear in the sidebar. Other recent files remain searchable.",
             section: .workspace, valueType: .int(min: -1, max: 20), defaultValue: .int(8),
+            scope: .workspace, agentPolicy: .proposeChange),
+        SettingDescriptor(key: SettingKey.sidebarFolderLimit.rawValue, title: "Visible Recent Folders",
+            description: "How many unpinned folders opened from an explorer appear in the sidebar. Other recent folders remain searchable.",
+            section: .workspace, valueType: .int(min: -1, max: 20), defaultValue: .int(3),
             scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarHistoryLimit.rawValue, title: "Visible Past Terminals",
             description: "How many archived terminals appear in the sidebar. Search all retained terminals in the unified input.",

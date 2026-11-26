@@ -6,6 +6,9 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
         case home, mainFolder, referenceFolder, changes, worktrees
         case chat, plan, terminal, build, tasksEditor, problems, settings, help, find
         case file, folder, diff, commit, recentlyClosed
+
+        /// Main, reference and opened folders all show a file explorer.
+        public var showsExplorer: Bool { self == .mainFolder || self == .referenceFolder || self == .folder }
     }
 
     /// The state shown at the trailing edge of the row.
@@ -147,6 +150,23 @@ public extension SmartEntry {
 
     /// Keyed by path, so a folder keeps its entry when it changes role.
     static func folderID(_ url: URL) -> ID { "folder:" + FileNode.canonical(url).path }
+
+    /// A folder opened from an explorer or the unified input box: a dynamic entry that shows
+    /// its explorer, like a reference folder. Shares `folderID` with main and reference folders,
+    /// so a folder that is one of those opens that entry instead. `folder` makes the detail a relative path.
+    static func folder(_ url: URL, relativeTo folder: URL?) -> SmartEntry {
+        let canonical = FileNode.canonical(url)
+        var detail: String?
+        if let folder {
+            let prefix = FileNode.canonical(folder).path + "/"
+            let parent = canonical.deletingLastPathComponent().path
+            if canonical.path.hasPrefix(prefix), parent.count + 1 > prefix.count {
+                detail = String(parent.dropFirst(prefix.count))
+            }
+        }
+        return SmartEntry(id: folderID(canonical), kind: .folder, title: canonical.lastPathComponent,
+                          detail: detail, url: canonical)
+    }
 
     /// A file opened from a folder's explorer. Not persistent; `folder` makes the detail a relative path.
     static func file(_ url: URL, relativeTo folder: URL?) -> SmartEntry {

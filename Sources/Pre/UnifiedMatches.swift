@@ -44,17 +44,23 @@ struct QuickOpenFile: Sendable {
     let root: URL
     let url: URL
     let path: String
+    var isFolder = false
 
-    static func collect(_ roots: [URL]) -> [Self] {
+    /// Files under `roots`, and their folders too when `folders` is true.
+    static func collect(_ roots: [URL], folders: Bool = false) -> [Self] {
         var files: [Self] = []
         for root in roots {
             let resolved = root.resolvingSymlinksInPath().standardizedFileURL
-            guard let walker = FileManager.default.enumerator(at: resolved, includingPropertiesForKeys: [.isRegularFileKey],
+            guard let walker = FileManager.default.enumerator(at: resolved, includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
                                                               options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
             for case let url as URL in walker {
                 if Task.isCancelled { return [] }
-                if (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
-                    files.append(Self(root: root, url: url, path: url.pathComponents.suffix(walker.level).joined(separator: "/")))
+                let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
+                let path = url.pathComponents.suffix(walker.level).joined(separator: "/")
+                if values?.isRegularFile == true {
+                    files.append(Self(root: root, url: url, path: path))
+                } else if folders, values?.isDirectory == true {
+                    files.append(Self(root: root, url: url, path: path + "/", isFolder: true))
                 }
             }
         }
@@ -266,10 +272,15 @@ extension WorkspaceWindowModel {
             if !query.isEmpty {
                 for file in files {
                     guard let score = CommandRegistry.score(query, in: file.path) else { continue }
-                    let match = UnifiedMatch(id: CommandInvocation("file.open", ["path": file.url.path]), title: file.path,
-                                             category: file.root.lastPathComponent) {
-                        self.openFile(file.url, relativeTo: file.root)
-                    }
+                    let match = file.isFolder
+                        ? UnifiedMatch(id: CommandInvocation("folder.open", ["path": file.url.path]), title: file.path,
+                                       category: "Folder · " + file.root.lastPathComponent) {
+                            self.openFolder(file.url)
+                        }
+                        : UnifiedMatch(id: CommandInvocation("file.open", ["path": file.url.path]), title: file.path,
+                                       category: file.root.lastPathComponent) {
+                            self.openFile(file.url, relativeTo: file.root)
+                        }
                     ranked.append((score, match))
                 }
             }

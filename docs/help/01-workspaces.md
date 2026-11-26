@@ -4,10 +4,20 @@ Choose **File → Open Folder** (⌘O) to open a workspace. In any **Projects** 
 
 Choose **File → Add Reference Folder** to browse and edit another folder in the same window. Git commands and workspace tasks use the main folder.
 
+## Open a folder as its own entry
+
+To keep a subfolder at hand, open it as a folder entry. It shows its own **Projects** view, like a reference folder:
+
+- Drag the folder from **Projects** onto an edge of a view (or the middle to replace it).
+- Right-click the folder in **Projects** and choose **Open** or **Open as Popup**.
+- Press ⌘L and type the folder's path. Folder results end in `/`, like `Sources/Pre/`.
+
+Folder entries are dynamic, like files. The sidebar shows the 3 most recently used. Change this with **Visible Recent Folders** (`sidebar.visibleRecentFolders`) in Settings. Pin a folder to keep it. In **Outline** mode, click a folder's row to expand or collapse it.
+
 In the sidebar, the main folder shows a grid icon and reference folders a folder icon. Anything outside the main folder, including reference folders and their files, shows where it lives after its name, like `blender · ~/Documents` or `tasks.json · ~/Library/Application Support/Pre`. Hover to see the full path.
 
 ## Arrange your workspace
 
-Click a sidebar entry to open it. To keep two files visible, use the entry’s context menu to open it to the right, left, above, or below, or drag the entry onto an edge of a view. You can also drag a file from **Projects** the same way; it joins the sidebar as it opens. Drop in the middle of a view to show the file there instead. Pin an entry to keep it handy.
+Click a sidebar entry to open it. To keep two files visible, use the entry’s context menu to open it to the right, left, above, or below, or drag the entry onto an edge of a view. You can also drag a file or folder from **Projects** the same way; it joins the sidebar as it opens. Drop in the middle of a view to show it there instead. Pin an entry to keep it handy.
 
 For a quick look, swipe right on a sidebar entry or choose **Open as Popup**. Press Esc to dismiss the popup or ⌘Return to expand it. Swipe left to close or hide an entry. A view's × button (or ⌘W) closes what it shows, not just the view. A terminal ends, an active chat finishes, and a task stops and clears its output. A folder, Changes, Find, Settings or the User Guide starts fresh the next time you open it. Unsaved files and task edits ask first, as do a running command, reply or task. To put a view away without changing anything, click − (Minimize to Sidebar). Closing a popup only dismisses it. Use ⌘Z to undo that action. Running work asks first: a busy terminal shows **Terminate** and a running chat shows **Stop**. Pinned entries, including **Terminal** and **Chat** before you start one, show **Hide**.

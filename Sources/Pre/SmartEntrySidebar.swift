@@ -683,7 +683,7 @@ struct SidebarEntryRow: View {
                     }
                     Button(EditorCommand.revealInFinder.descriptor.title) { window.revealInFinder(url) }
                         .disabled(!window.canRevealInFinder(url))
-                } else if (entry.kind == .mainFolder || entry.kind == .referenceFolder), let url = entry.url {
+                } else if entry.kind.showsExplorer, let url = entry.url {
                     Divider()
                     Button(EditorCommand.newFile.descriptor.title) { window.promptNewFile(in: url) }
                     Button(EditorCommand.newFolder.descriptor.title) { window.promptNewFolder(in: url) }
@@ -1275,14 +1275,15 @@ struct SmartEntryRow: View {
     private var inlineDetail: String? {
         switch entry.kind {
         case .terminal: entry.detail.map { "· \($0)" }
-        case .file, .referenceFolder: outsideLocation.map { "· \($0)" }
+        case .file, .referenceFolder, .folder: outsideLocation.map { "· \($0)" }
         default: nil
         }
     }
 
     /// Where a file or reference folder outside the main folder lives.
     private var outsideLocation: String? {
-        guard entry.kind == .file || entry.kind == .referenceFolder, let url = entry.url else { return nil }
+        guard entry.kind == .file || entry.kind == .referenceFolder || entry.kind == .folder,
+              let url = entry.url else { return nil }
         return SmartEntry.outsideLocation(of: url, folders: [window.folders.main].compactMap { $0 })
     }
 

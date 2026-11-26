@@ -48,7 +48,7 @@ public struct KeyContext: Equatable, Hashable, Sendable {
     /// The view scope for a focused entry kind, if it has one.
     public static func viewScope(for kind: SmartEntry.Kind?) -> KeyScope? {
         switch kind {
-        case .mainFolder, .referenceFolder: .explorer
+        case .mainFolder, .referenceFolder, .folder: .explorer
         case .find: .find
         case .changes, .diff, .worktrees: .changes
         case .problems: .problems

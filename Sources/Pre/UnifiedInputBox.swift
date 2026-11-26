@@ -277,7 +277,7 @@ private struct InputTextField: NSViewRepresentable {
             files = []
             dismissed = false
             let roots = [parent.model.mainFolder].compactMap { $0 } + parent.model.folders.references
-            let scan = Task.detached(priority: .utility) { QuickOpenFile.collect(roots) }
+            let scan = Task.detached(priority: .utility) { QuickOpenFile.collect(roots, folders: true) }
             self.scan = scan
             parent.state.isFocused = true
 

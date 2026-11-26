@@ -20,6 +20,7 @@ extension WorkspaceWindowModel {
             list.setRecent(sidebarActivity.sorted(list.recent, mode: mode,
                 custom: settings.stringArray(for: .sidebarGroupOrder), heldOrder: heldSidebarOrder,
                 limits: limitVisibleRows ? [.files: settings.int(for: .sidebarFileLimit),
+                                            .folders: settings.int(for: .sidebarFolderLimit),
                                             .history: settings.int(for: .sidebarHistoryLimit),
                                             .commits: settings.int(for: .sidebarCommitLimit),
                                             .chats: settings.int(for: .sidebarChatLimit)] : [:],

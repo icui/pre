@@ -310,6 +310,8 @@ public enum MainAreaStore {
         public var state: MainAreaState
         /// Absolute paths of recently opened files, newest first.
         public var recentFiles: [String]
+        /// Absolute paths of folders opened as entries, newest first. Absent in older files.
+        public var recentFolders: [String]?
         /// Entries hidden from the sidebar with a left swipe or Hide. Absent in older files.
         public var hidden: [String]?
         /// Default-dynamic entries pinned to the persistent section, in pin order. Absent in older files.
@@ -319,10 +321,11 @@ public enum MainAreaStore {
         /// Custom user sort order for persistent entries. Absent when default order is kept.
         public var persistentOrder: [String]?
 
-        public init(state: MainAreaState, recentFiles: [String], hidden: [String] = [],
+        public init(state: MainAreaState, recentFiles: [String], recentFolders: [String] = [], hidden: [String] = [],
                     pinned: [String] = [], unpinned: [String] = [], persistentOrder: [String] = []) {
             self.state = state
             self.recentFiles = recentFiles
+            self.recentFolders = recentFolders.isEmpty ? nil : recentFolders
             self.hidden = hidden.isEmpty ? nil : hidden.sorted()
             self.pinned = pinned.isEmpty ? nil : pinned
             self.unpinned = unpinned.isEmpty ? nil : unpinned.sorted()
@@ -357,6 +360,8 @@ public enum MainAreaStore {
               file.version <= currentVersion else { return nil }
         file.state.prune { exists($0, fileManager: fileManager) }
         file.recentFiles.removeAll { !exists("file:" + $0, fileManager: fileManager) }
+        file.recentFolders?.removeAll { !exists("folder:" + $0, fileManager: fileManager) }
+        if file.recentFolders?.isEmpty == true { file.recentFolders = nil }
         file.hidden?.removeAll { !exists($0, fileManager: fileManager) }
         if file.hidden?.isEmpty == true { file.hidden = nil }
         file.pinned?.removeAll { !exists($0, fileManager: fileManager) }
@@ -371,7 +376,7 @@ public enum MainAreaStore {
     /// Writes nothing, and creates no `.pre/`, for an empty state that was never saved.
     public static func save(_ file: File, main: URL, keepOutOfGit: Bool = true) throws {
         let url = fileURL(main: main)
-        if file.state.layout.isEmpty, file.recentFiles.isEmpty, file.hidden == nil,
+        if file.state.layout.isEmpty, file.recentFiles.isEmpty, file.recentFolders == nil, file.hidden == nil,
            file.pinned == nil, file.unpinned == nil, file.persistentOrder == nil,
            !FileManager.default.fileExists(atPath: url.path) { return }
         try PreFolder.prepare(main: main, keepOutOfGit: keepOutOfGit)

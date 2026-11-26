@@ -11,7 +11,7 @@ extension WorkspaceWindowModel {
             return focused
         }
         guard let entry = area.activeEntry.flatMap(entry(id:)),
-              entry.kind == .mainFolder || entry.kind == .referenceFolder,
+              entry.kind.showsExplorer,
               let url = entry.url else {
             return nil
         }
@@ -27,7 +27,7 @@ extension WorkspaceWindowModel {
             if entry.kind == .file {
                 return FileNode.canonical(url.deletingLastPathComponent())
             }
-            if entry.kind == .mainFolder || entry.kind == .referenceFolder {
+            if entry.kind.showsExplorer {
                 return FileNode.canonical(url)
             }
         }
@@ -46,7 +46,7 @@ extension WorkspaceWindowModel {
             return FileNode.canonical(url)
         }
         if let entry = area.activeEntry.flatMap(entry(id:)),
-           entry.kind == .mainFolder || entry.kind == .referenceFolder,
+           entry.kind.showsExplorer,
            let url = entry.url {
             return FileNode.canonical(url)
         }

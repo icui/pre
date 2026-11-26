@@ -336,7 +336,7 @@ struct EntryCardContent: View {
                         }
                     }
                     .fixedSize()
-                } else if let entry, (entry.kind == .mainFolder || entry.kind == .referenceFolder), let url = entry.url {
+                } else if let entry, entry.kind.showsExplorer, let url = entry.url {
                     let explorer = window.explorer(for: url)
                     HStack(spacing: 4) {
                         ExplorerModePicker(explorer: explorer)

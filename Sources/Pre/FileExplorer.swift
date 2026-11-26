@@ -195,8 +195,10 @@ struct FileExplorer: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .tag(row.node.url)
+                // The drag view covers the chevron, so a click on a folder row toggles it.
                 .fileEntryDrag(row.node, root: model.root,
-                               open: { activate(row.node) }, press: { select(row.node) })
+                               open: { row.node.isDirectory ? model.outline.toggle(row.node.url) : activate(row.node) },
+                               press: { model.selection = row.node.url })
                 .listRowSeparator(.hidden)
             }
         }
@@ -237,7 +239,15 @@ struct FileExplorer: View {
             let targetFolder = node.isDirectory
                 ? node.url
                 : FileNode.canonical(node.url.deletingLastPathComponent())
-            if !node.isDirectory {
+            if node.isDirectory {
+                Button("Open") { window.openFolder(node.url) }
+                Button("Open as Popup") {
+                    let entry = window.folderEntry(node.url)
+                    window.sidebarClose.unhide(entry.id)
+                    if entry.kind == .folder { window.recentFiles.record(entry) }
+                    window.presentViewPopup(entry, nil)
+                }
+            } else {
                 Button("Open") {
                     window.openFile(node.url, relativeTo: model.root)
                 }
@@ -247,8 +257,8 @@ struct FileExplorer: View {
                     window.recentFiles.record(entry)
                     window.presentViewPopup(entry, nil)
                 }
-                Divider()
             }
+            Divider()
             Button(EditorCommand.newFile.descriptor.title) {
                 window.promptNewFile(in: targetFolder)
             }
@@ -291,19 +301,16 @@ struct FileExplorer: View {
 }
 
 private extension View {
-    /// Dragging a file onto the main area opens it there, split on the edge it's dropped on,
-    /// like dragging a sidebar entry. The drag starts in AppKit (`EntryDragPointer`) with only
+    /// Dragging a file or folder onto the main area opens it there, split on the edge it's
+    /// dropped on, like dragging a sidebar entry. A folder opens as a Folder entry. The drag starts in AppKit (`EntryDragPointer`) with only
     /// Pre's entry type: SwiftUI's `onDrag` adds file-promise types, and the editor's text view
     /// then takes the drag instead of the main area's drop zones.
-    @ViewBuilder func fileEntryDrag(_ node: FileNode, root: URL, open: @escaping () -> Void,
+    func fileEntryDrag(_ node: FileNode, root: URL, open: @escaping () -> Void,
                                     press: @escaping () -> Void = {}) -> some View {
-        if node.isDirectory {
-            self
-        } else {
-            overlay {
-                EntryDragPointer(entry: .file(node.url, relativeTo: root), open: open,
-                                 press: press)
-            }
+        overlay {
+            EntryDragPointer(entry: node.isDirectory ? .folder(node.url, relativeTo: root)
+                                                     : .file(node.url, relativeTo: root),
+                             open: open, press: press)
         }
     }
 }

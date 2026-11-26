@@ -16,7 +16,7 @@ struct MainArea: View {
     var body: some View {
         if entry?.kind == .home || (entry == nil && model.mainFolder == nil) {
             HomeView(model: model, openWindowAction: openWindowAction)
-        } else if let entry, entry.kind == .mainFolder || entry.kind == .referenceFolder, let url = entry.url {
+        } else if let entry, entry.kind.showsExplorer, let url = entry.url {
             let explorer = model.explorer(for: url)
             FileExplorer(model: explorer, window: model)
                 .id(explorer.root)

@@ -615,6 +615,26 @@ final class WorkspaceWindowModel: ObservableObject {
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
+    /// Opens a folder from an explorer or the unified input box as its own entry, showing its
+    /// explorer. The main folder and reference folders open their own entries instead.
+    func openFolder(_ url: URL) {
+        let entry = folderEntry(url)
+        sidebarClose.unhide(entry.id)
+        sidebarActivity.record(entry.id)
+        intelligence.recordEntryOpened(entry.id)
+        if entry.kind == .folder { recentFiles.record(entry) }
+        selection = entry.id
+        saveArea()
+        intelligence.scheduleSmartBoostIfNeeded(in: self)
+    }
+
+    /// The main or reference folder entry for `url`, else a dynamic folder entry.
+    func folderEntry(_ url: URL) -> SmartEntry {
+        let url = FileNode.canonical(url)
+        if let existing = folders.entries.first(where: { $0.id == SmartEntry.folderID(url) }) { return existing }
+        return SmartEntry.folder(url, relativeTo: containingFolder(of: url))
+    }
+
     private func rawEntry(id: SmartEntry.ID) -> SmartEntry? {
         if let found = fixture?.entries.first(where: { $0.id == id }) { return found }
         if let found = (folders.entries + recentFiles.entries).first(where: { $0.id == id }) { return found }
@@ -753,6 +773,13 @@ final class WorkspaceWindowModel: ObservableObject {
     /// A file dragged from an explorer that the sidebar doesn't list yet: lists it, as opening
     /// it from the explorer would.
     private func droppedFile(id: SmartEntry.ID) -> SmartEntry? {
+        if id.hasPrefix("folder:") {
+            let entry = folderEntry(URL(filePath: String(id.dropFirst(7))))
+            sidebarClose.unhide(entry.id)
+            intelligence.recordEntryOpened(entry.id)
+            if entry.kind == .folder { recentFiles.record(entry) }
+            return self.entry(id: entry.id)
+        }
         guard id.hasPrefix("file:") else { return nil }
         let url = FileNode.canonical(URL(filePath: String(id.dropFirst(5))))
         let folder = ([folders.main].compactMap { $0 } + folders.references)
@@ -996,6 +1023,7 @@ final class WorkspaceWindowModel: ObservableObject {
         // finishes probing; non-repo folders prune them once `refreshGit()` resolves.
         state.prune { id in
             id.hasPrefix("file:") || Self.isGitEntryID(id) || entry(id: id) != nil
+                || (id.hasPrefix("folder:") && file.recentFolders?.contains(String(id.dropFirst(7))) == true)
         }
         var recents = RecentFiles()
         let folderURLs = [folders.main].compactMap { $0 } + folders.references
@@ -1004,6 +1032,12 @@ final class WorkspaceWindowModel: ObservableObject {
             return SmartEntry.file(url, relativeTo: folder)
         }
         for path in file.recentFiles.reversed() { recents.record(fileEntry(URL(filePath: path))) }
+        for path in (file.recentFolders ?? []).reversed() {
+            let url = FileNode.canonical(URL(filePath: path))
+            guard !folders.entries.contains(where: { $0.id == SmartEntry.folderID(url) }) else { continue }
+            let folder = folderURLs.first { url.path.hasPrefix(FileNode.canonical($0).path + "/") }
+            recents.record(.folder(url, relativeTo: folder))
+        }
         for leaf in state.layout.leaves where leaf.entry.hasPrefix("file:") {
             if !recents.entries.contains(where: { $0.id == leaf.entry }) {
                 recents.record(fileEntry(URL(filePath: String(leaf.entry.dropFirst(5)))))
@@ -1065,7 +1099,8 @@ final class WorkspaceWindowModel: ObservableObject {
     func saveArea() {
         guard !isRestoringArea, !deferAreaSave, persistsArea, let main = folders.main else { return }
         do {
-            try MainAreaStore.save(.init(state: area, recentFiles: recentFiles.entries.compactMap { $0.url?.path },
+            try MainAreaStore.save(.init(state: area, recentFiles: recentFiles.entries.filter { $0.kind == .file }.compactMap { $0.url?.path },
+                                         recentFolders: recentFiles.entries.filter { $0.kind == .folder }.compactMap { $0.url?.path },
                                          hidden: Array(sidebarClose.hidden),
                                          pinned: sidebarPins.pinned,
                                          unpinned: Array(sidebarPins.unpinned),
@@ -1436,6 +1471,17 @@ final class WorkspaceWindowModel: ObservableObject {
             renamePopupEntry(oldID, renamed)
             changed = true
         }
+        for entry in recentFiles.entries where entry.kind == .folder {
+            guard let url = entry.url, let moved = changes.destination(of: url), moved != url else { continue }
+            let renamed = SmartEntry.folder(moved, relativeTo: containingFolder(of: moved))
+            recentFiles.replace(entry.id, with: renamed)
+            area.rename(entry: entry.id, to: renamed.id)
+            sidebarPins.rename(entry: entry.id, to: renamed.id)
+            sidebarClose.rename(entry: entry.id, to: renamed.id, renamedEntry: renamed)
+            if selection == entry.id { selection = renamed.id }
+            renamePopupEntry(entry.id, renamed)
+            changed = true
+        }
         if changed { saveArea() }
     }
 
@@ -1499,7 +1545,10 @@ enum SidebarSource {
                         terminals: [SmartEntry] = [], builds: [SmartEntry] = [],
                         chats: [SmartEntry] = []) -> [SmartEntry] {
         if let fixture = SidebarFixture(rawValue: name) { return fixture.entries }
-        return folders.entries + (git.map { [$0.changes, $0.worktreesEntry] } ?? []) + chats + terminals + builds + recentFiles.map { entry in
+        return folders.entries + (git.map { [$0.changes, $0.worktreesEntry] } ?? []) + chats + terminals + builds + recentFiles.filter { recent in
+            // A folder that became the main folder or a reference shows only that entry.
+            recent.kind != .folder || !folders.entries.contains { $0.id == recent.id }
+        }.map { entry in
             var entry = entry
             if unsaved.contains(entry.id) { entry.badge = .unsaved }
             return entry
