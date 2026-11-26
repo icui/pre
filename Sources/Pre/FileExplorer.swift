@@ -128,7 +128,7 @@ struct FileExplorer: View {
                 if node.isDirectory { Image(systemName: "chevron.right").foregroundStyle(.paneSecondary) }
             }
             .tag(node.url)
-            .fileEntryDrag(node, root: model.root, press: { select(node) }, doubleClick: { activate(node) })
+            .fileEntryDrag(node, root: model.root, open: { activate(node) }, press: { select(node) })
         }
         .scrollContentBackground(.hidden)
         .contextMenu(forSelectionType: URL.self) { urls in
@@ -196,8 +196,7 @@ struct FileExplorer: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .tag(row.node.url)
                 .fileEntryDrag(row.node, root: model.root,
-                               press: { model.selection = row.node.url },
-                               doubleClick: { window.openFile(row.node.url, relativeTo: model.root) })
+                               open: { activate(row.node) }, press: { select(row.node) })
                 .listRowSeparator(.hidden)
             }
         }
@@ -296,15 +295,14 @@ private extension View {
     /// like dragging a sidebar entry. The drag starts in AppKit (`EntryDragPointer`) with only
     /// Pre's entry type: SwiftUI's `onDrag` adds file-promise types, and the editor's text view
     /// then takes the drag instead of the main area's drop zones.
-    @ViewBuilder func fileEntryDrag(_ node: FileNode, root: URL, open: @escaping () -> Void = {},
-                                    press: @escaping () -> Void = {},
-                                    doubleClick: (() -> Void)? = nil) -> some View {
+    @ViewBuilder func fileEntryDrag(_ node: FileNode, root: URL, open: @escaping () -> Void,
+                                    press: @escaping () -> Void = {}) -> some View {
         if node.isDirectory {
             self
         } else {
             overlay {
                 EntryDragPointer(entry: .file(node.url, relativeTo: root), open: open,
-                                 press: press, doubleClick: doubleClick)
+                                 press: press)
             }
         }
     }

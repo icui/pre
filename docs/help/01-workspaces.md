@@ -1,6 +1,6 @@
 # Folders and views
 
-Choose **File → Open Folder** (⌘O) to open a workspace. Open a file from **Projects**. Use the file’s context menu to rename, duplicate, reveal it in Finder, or move it to the Trash.
+Choose **File → Open Folder** (⌘O) to open a workspace. In any **Projects** view, click a file once to open it. Use the file’s context menu to rename, duplicate, reveal it in Finder, or move it to the Trash.
 
 Choose **File → Add Reference Folder** to browse and edit another folder in the same window. Git commands and workspace tasks use the main folder.
 

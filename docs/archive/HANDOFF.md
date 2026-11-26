@@ -3862,3 +3862,24 @@ Fast-forwarded this worktree to local main at b1e089a, then implemented the requ
 - **Verified** — `scripts/test.sh --filter "DynamicSidebarOrder|commitAndPastChat|pastChatsList|ChatSessions|Settings|Sidebar"`: 69 passed, including new `commitAndPastChatLimitsKeepTheNewest` and `pastChatsListNewestFinishedFirst`. `scripts/build-app.sh`, opened `/tmp/precommits` (6 commits): AX sidebar showed Commit 6, 5, 4 only; ⌘L "Commit 1" listed the commit. Quit Pre (`pgrep -x Pre` empty).
 - **Untested in app** — The past-chat limit with real finished chats (unit tests only).
 - **Note** — Commits have no Unlimited option, because the sidebar can only show what Git loads (20).
+
+## Chat composer text centered · 2026-11-25
+
+- **Request** — Commit (done: `8335bee` Step 17: Chat profiles, `536cf81` Temporary items list), then fix text no longer vertically centered in the chat input box.
+- **Changes** — `Sources/Pre/ChatsUI.swift`: the composer row stays bottom-aligned, but the field gets `minHeight` and the profile menu, Stop and Send get `height` of `ChatView.rowHeight` (28 pt). Before, a ~17 pt text line bottom-aligned beside the ~24 pt Send icon put the text and menu label about 3 pt below the bar's middle.
+- **Verified** — In `build/Pre.app`, File › New Chat, cropped capture of the composer: placeholder and Send icon centers now within ~1 pt of the bar's middle (were ~3–4 pt low). Typing three lines (⌥Return) grows the field upward with the menu and Send at the bottom.
+- **Needs human check** — With several lines, Send sits ~5 pt above the last line's middle; say if it should line up with the last line instead.
+
+## Temporary items list · 2026-11-25
+
+- **Request** — Asked whether a document tracks temporary items such as the Prototype menu; then: keep the Fixture chat profile for now and document it with every other temporary item.
+- **Changes** — New `docs/TEMPORARY.md`: visible items (Prototype › Sidebar Contents and Group Separator, Fixture chat profile), launch arguments/defaults (`PreSidebarFixture`, `PreIntelligenceFixture`, `PreSwipeDebug`, `PreSwipeDisabled`, `PreAnimationScale`, `PreFindDebug`, `PreSettingsDebug`, `PreIntelligenceDebug`), the legacy UserDefaults migration in `SettingsManager.swift`, and `PRE_LIVE_AFM3`. Each has a Keep / Hide / Remove plan. AGENTS.md (CLAUDE.md links to it): new rule to list temporary additions there in the same step.
+- **Verified** — Found by grepping `Sources`, `Tests` and `scripts` for `UserDefaults` keys, environment variables, `NSLog`, TODO/temporary comments and `Prototype`. A `PreChatClose` stack-trace log seen in `/tmp/pre.log` came from an older build and is not in the current source.
+- **Needs human check** — Confirm Gap with Line as the sidebar separator so the other styles and that Prototype item can go.
+
+## Step 17 part 2a · Chat profiles · 2026-11-25
+
+- **Request** — Proceed on step 17 (first remaining item: profiles in settings).
+- **Changes** — `Sources/EditorCore/ChatProfiles.swift` (`ChatProfile`, built-in Ask / Plan / Fixture, `ChatProfiles` parsing `agent.chatProfiles` with problems, `defaultProfile`, `choices(for:)`, `settingValue`). `ChatSession.profile` + `select(_:)` (provider locked after the first message), `ChatMessage.profile`, row detail shows the profile unless Ask/Fixture. `ChatTurnRequest.profile`; `ChatPromptBuilder.instructions(for:)` appends profile instructions (also counted in the budget). Settings: `agent.chatProfile` (string) and `agent.chatProfiles` (objectList), both workspace scope; `ChatProfilesSection` in Settings › Agents (Customize built-ins, Add Profile, inline name/provider/summary/instructions editor with 500 ms debounced writes, remove). `WorkspaceWindowModel.chatProfiles` reloads with settings; profile problems join `settingsProblems`. Composer menu lists profiles with summaries plus Edit Profiles… (`showSettings(focusKey:)`). Empty chat state shows profile · provider and summary. Help: `08-chats.md` Providers → Profiles.
+- **Verified** — `scripts/test.sh --filter "ChatProfiles|ChatSessions|Settings"`: 30 passed (new `ChatProfilesTests`: built-ins, custom append/replace/problems, round-trip, default by setting and availability, switch locked after first message, instructions join). In `build/Pre.app`: File › New Chat showed "Ask · On-Device Model" with an Ask menu; the menu listed Ask, Plan, Fixture with summaries and Edit Profiles…; picking Fixture switched the empty state; Edit Profiles… opened Settings › Agents with Chat Profiles at the top. Did not click Add Profile (would write the human's global settings).
+- **Note** — Plan profile output shape is the contract for plan saving (next sub-steps). CLI providers (steps 18–19b) add `ChatProvider` cases; profiles with unknown providers are reported, not dropped silently.
