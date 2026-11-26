@@ -594,7 +594,7 @@ private struct SettingsContent: View {
     @ViewBuilder
     private func generalSections(filtering: Bool) -> some View {
         if !filtering || matches(key: .sidebarOrder) || matches(key: .sidebarGroupOrder)
-            || matches(key: .sidebarFileLimit) || matches(key: .sidebarHistoryLimit)
+            || matches(key: .sidebarFileLimit) || matches(key: .sidebarFolderLimit) || matches(key: .sidebarHistoryLimit)
             || matches(key: .sidebarCommitLimit) || matches(key: .sidebarChatLimit) {
             Section("Sidebar") {
                 SettingEnumPickerRow(key: .sidebarOrder, context: editContext)
@@ -602,6 +602,8 @@ private struct SettingsContent: View {
                     groupOrderControls
                 }
                 SettingIntStepperRow(key: .sidebarFileLimit, unitSingular: "file", unitPlural: "files",
+                    range: -1...20, context: editContext, unlimitedValue: -1)
+                SettingIntStepperRow(key: .sidebarFolderLimit, unitSingular: "folder", unitPlural: "folders",
                     range: -1...20, context: editContext, unlimitedValue: -1)
                 SettingIntStepperRow(key: .sidebarHistoryLimit, unitSingular: "terminal", unitPlural: "terminals",
                     range: -1...100, context: editContext, unlimitedValue: -1)

@@ -6,7 +6,7 @@ Adjust editor font, tab width, line numbers, and wrapping under editor settings.
 
 ## Sidebar
 
-Under **General › Sidebar**, choose how many entries appear below the divider. The defaults are 8 recent files, 1 past terminal, 3 recent commits and 3 past chats. The newest commits, terminals and chats are shown. The unified input box (⌘L) still finds the hidden ones, including the latest 20 commits.
+Under **General › Sidebar**, choose how many entries appear below the divider. The defaults are 8 recent files, 3 recent folders, 1 past terminal, 3 recent commits and 3 past chats. The newest commits, terminals and chats are shown, and the most recently used files and folders. The unified input box (⌘L) still finds the hidden ones, including the latest 20 commits.
 
 ## Customize syntax highlighting
 
