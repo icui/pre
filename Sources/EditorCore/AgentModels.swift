@@ -50,6 +50,17 @@ public struct AgentModelOption: Identifiable, Hashable, Codable, Sendable {
         AgentModelOption(value: "haiku", displayName: "Haiku", effortLevels: claudeEffortLevels),
     ]
 
+    /// What the model button lists for a provider before (or without) a CLI report.
+    public static func builtInModels(for provider: ChatProvider) -> [AgentModelOption] {
+        switch provider {
+        case .claude: claudeAliases
+        case .onDevice: [AgentModelOption(value: defaultValue, displayName: "On-Device",
+                                          description: "Apple's on-device model; answers only")]
+        case .fixture: [AgentModelOption(value: defaultValue, displayName: "Fixture",
+                                         description: "Replays a recorded transcript")]
+        }
+    }
+
     /// Parses `models` from Claude Code's `initialize` `control_response` body.
     static func claudeModels(from response: [String: Any]) -> [AgentModelOption] {
         guard let models = AgentJSON.array(response, "models") else { return [] }

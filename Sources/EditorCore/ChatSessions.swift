@@ -17,6 +17,9 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
         }
     }
 
+    /// Whether it can edit files and run commands (the fixture only pretends, to show review).
+    public var canEdit: Bool { self != .onDevice }
+
     /// The CLI provider behind this chat provider, if any.
     public var agentProvider: AgentProvider? {
         switch self {
@@ -226,18 +229,42 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         self.id = id
         self.title = title
         self.provider = provider
-        self.profile = profile ?? (provider == .fixture ? ChatProfile.fixtureName : ChatProfile.askName)
+        self.profile = profile.map(ChatProfile.migratedName) ?? ChatProfile.askName
     }
 
-    /// Switches to a profile; after the first message only one with the same provider.
+    /// The provider is fixed after the first message: it keeps its own session.
+    public var canChangeProvider: Bool { messages.isEmpty }
+
+    /// Switches to a profile for the next message. Before the first message, a profile's
+    /// suggested provider applies; after it, a profile the chat's provider can't honor is refused.
     @discardableResult
     public mutating func select(_ profile: ChatProfile) -> Bool {
-        guard messages.isEmpty || profile.provider == provider else { return false }
+        if canChangeProvider, let suggested = profile.provider, suggested != provider {
+            select(provider: suggested)
+        } else if canChangeProvider, profile.unavailableReason(on: provider) != nil {
+            select(provider: .claude)
+        }
+        guard profile.unavailableReason(on: provider) == nil else { return false }
         self.profile = profile.name
-        provider = profile.provider
         // A profile with its own model or effort sets the picker; otherwise the chat keeps its choice.
         if let model = profile.model { self.model = model }
         if let effort = profile.effort { self.effort = effort }
+        return true
+    }
+
+    /// Switches provider before the first message. Models belong to a provider, so the model
+    /// and effort choice resets; a profile the new provider can't honor falls back to Ask.
+    @discardableResult
+    public mutating func select(provider: ChatProvider, profiles: ChatProfiles? = nil) -> Bool {
+        guard canChangeProvider else { return provider == self.provider }
+        guard provider != self.provider else { return true }
+        self.provider = provider
+        model = nil
+        effort = nil
+        if let current = profiles?.profile(named: profile) ?? ChatProfile.builtIn.first(where: { $0.name == profile }),
+           current.unavailableReason(on: provider) != nil {
+            profile = ChatProfile.askName
+        }
         return true
     }
 
@@ -267,9 +294,9 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
                           badge: badge, isPersistent: true)
     }
 
-    /// The row detail: the provider for the plain profiles, else the profile's name.
+    /// The row detail: the provider, with the profile when it isn't Ask.
     public var detail: String {
-        [ChatProfile.askName, ChatProfile.fixtureName, ChatProfile.claudeName].contains(profile) ? provider.shortName : profile
+        profile == ChatProfile.askName ? provider.shortName : "\(profile) · \(provider.shortName)"
     }
 
     /// A chat's title: the first line of its first message, shortened.

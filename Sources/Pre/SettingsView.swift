@@ -1574,7 +1574,7 @@ private struct ChatProfilesSection: View {
                             .disabled(isBusy)
                     } label: {
                         Text(profile.name)
-                        Text("\(profile.provider.displayName) · \(profile.summary)")
+                        Text(ChatProfileEditor.detail(profile))
                     }
                 }
             }
@@ -1604,7 +1604,7 @@ private struct ChatProfilesSection: View {
                         .disabled(isBusy)
                     } label: {
                         Text(profile.name)
-                        Text(profile.summary.isEmpty ? profile.provider.displayName : "\(profile.provider.displayName) · \(profile.summary)")
+                        Text(ChatProfileEditor.detail(profile))
                     }
                 }
             }
@@ -1616,14 +1616,14 @@ private struct ChatProfilesSection: View {
                 Button("Add Profile") {
                     var number = custom.count + 1
                     while context.window.chatProfiles.profile(named: "Profile \(number)") != nil { number += 1 }
-                    editing.target = .added(ChatProfile(name: "Profile \(number)", provider: .onDevice))
+                    editing.target = .added(ChatProfile(name: "Profile \(number)", autonomy: .readOnly))
                 }
                 .disabled(isBusy)
             }
         } header: {
             Text("Chat Profiles")
         } footer: {
-            Text("Pick a profile from the menu next to a chat's Send button. Its instructions are added to every message sent with it. A custom profile named Ask, Plan or Fixture replaces the built-in one.")
+            Text("Pick a profile from the menu next to a chat's Send button. It works with any provider from the model button that can honor its autonomy, and its instructions are added to messages sent with it. A suggested provider, model and effort set what a new chat with the profile starts with. A custom profile named Ask, Plan or Code replaces the built-in one.")
                 .font(.caption)
                 .foregroundStyle(.paneSecondary)
         }
@@ -1676,6 +1676,12 @@ private struct ChatProfileEditor: View {
         _store = StateObject(wrappedValue: ChatProfileDraft(profile))
     }
 
+    /// The row's second line: autonomy, suggested provider and summary.
+    static func detail(_ profile: ChatProfile) -> String {
+        ([profile.autonomy.displayName, profile.provider?.displayName] + [profile.summary.isEmpty ? nil : profile.summary])
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
     private var hasName: Bool { !draft.name.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private func save() {
@@ -1695,16 +1701,24 @@ private struct ChatProfileEditor: View {
                     .frame(maxWidth: 160)
                     .onSubmit(save)
                     .accessibilityLabel("Profile name")
-                Picker("Provider", selection: $store.profile.provider) {
-                    ForEach(ChatProvider.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                Picker("Autonomy", selection: $store.profile.autonomy) {
+                    ForEach(ChatAutonomy.allCases, id: \.self) { Text($0.displayName).tag($0) }
                 }
                 .labelsHidden()
                 .fixedSize()
+                .accessibilityLabel("Autonomy")
+                Picker("Suggested provider", selection: $store.profile.provider) {
+                    Text("Any provider").tag(ChatProvider?.none)
+                    ForEach(ChatProvider.allCases, id: \.self) { Text($0.displayName).tag(Optional($0)) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityLabel("Suggested provider")
                 Spacer()
             }
             TextField("What it's for", text: $store.profile.summary)
                 .paneTextField()
-            if draft.provider.agentProvider != nil {
+            if draft.provider == nil || draft.provider?.agentProvider != nil {
                 HStack(spacing: 8) {
                     TextField("Default model (e.g. opus, fable)", text: Binding(
                         get: { draft.model ?? "" },

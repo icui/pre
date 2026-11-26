@@ -31,38 +31,41 @@ Press Return to send. While a reply is streaming, anything you send is queued an
 
 Code in a reply has a **Copy** button.
 
-## Profiles
+## Profiles and providers
 
-A profile decides who answers and how. Use the menu next to the message field to pick one:
+Two buttons next to the message field decide how the next message is answered:
 
-- **Ask** — Apple's on-device model. It sees only your message, the attached context and earlier messages in the chat. It can't open files or run commands.
-- **Plan** — the on-device model, asked to reply with a goal, ordered steps and blockers that you can save as the project plan (see below).
-- **Claude** — the Claude Code CLI installed on your Mac (see below).
-- **Fixture** — plays back a recorded reply, so you can try chats without a model.
+- The **model button** picks who answers: **On-Device** (Apple's on-device model), a **Claude Code** model, or **Fixture** under Prototype, which plays back a recorded reply so you can try chats without a model.
+- The **profile menu** picks how it works:
+  - **Ask** — answers questions. Read only.
+  - **Plan** — replies with a goal, ordered steps and blockers that you can save as the project plan (see below). Read only.
+  - **Code** — reads files, runs commands and edits, as the agent's permission settings allow. It starts the chat with Claude Code.
 
-You can switch profiles before any message. After the first message, the menu offers only profiles with the same provider. A new chat starts with **Ask** while the on-device model is available, otherwise **Fixture**.
+Any profile works with any provider that can do what it needs. Ask and Plan work on device and on Claude Code. On Claude Code, a read-only profile runs in plan mode with the edit tools and shell turned off, so it can't change anything even if you click Allow. The on-device model can't edit, so Code is grayed out for an on-device chat.
 
-To add your own, open **Settings → Agents → Chat Profiles** and click **Add Profile**, or **Customize** on a built-in one. Give it a name, a provider and instructions; the instructions are added to every message sent with it. Click **Edit** on a profile to change it. Nothing is written until you click **Save** (or press Return in the name field); **Cancel** closes the form and keeps the saved version. **Customize** and **Add Profile** open the same form, and the profile is added on **Save**. **New Chat Profile** picks the profile new chats start with. Profiles are stored in `agent.chatProfiles`, globally or in the workspace's `.pre/settings.json`:
+You can change the profile on any message. You can change the provider only before the first message, because the chat keeps that provider's session. Picking the on-device model while Code is selected switches the profile to Ask. A new chat starts with **Settings → Agents → New Chat Profile** (Ask when empty) and with the profile's suggested provider, otherwise **Default Provider**. The on-device model is used only while it's available; otherwise the chat starts with Fixture.
+
+To add your own, open **Settings → Agents → Chat Profiles** and click **Add Profile**, or **Customize** on a built-in one. Give it a name, an autonomy (**Read only** or **Edits**), optionally a suggested provider, and instructions; the instructions are added to messages sent with it. On Claude Code, they're sent again when you switch profiles in the middle of a chat. Click **Edit** on a profile to change it. Nothing is written until you click **Save** (or press Return in the name field); **Cancel** closes the form and keeps the saved version. **Customize** and **Add Profile** open the same form, and the profile is added on **Save**. Profiles are stored in `agent.chatProfiles`, globally or in the workspace's `.pre/settings.json`:
 
 ```json
 "agent.chatProfiles": [
-  {"name": "Reviewer", "provider": "onDevice", "instructions": "Point out bugs first."}
+  {"name": "Reviewer", "autonomy": "readOnly", "instructions": "Point out bugs first."}
 ]
 ```
 
 ## Claude Code
 
-Pick the **Claude** profile to chat with Claude Code. It runs in the window's main folder with your own Claude settings, can read the reference folders, and reads files, runs commands and edits there. Before the first message, the chat says what it may do under the permission mode set in **Settings → Agents → Claude Permission Mode**. When Claude wants to do something that needs your approval, such as running a command, the chat shows what it wants to do with **Allow** and **Deny**. The sidebar row shows a needs-you badge, and the reply waits for your answer. To decline everything that would ask instead, turn off **Settings → Agents → Claude Interactive Approvals**. Follow-ups continue the same Claude session, also after Pre restarts.
+Pick a Claude model from the model button, or the **Code** profile, to chat with Claude Code. It runs in the window's main folder with your own Claude settings, can read the reference folders, and with the Code profile reads files, runs commands and edits there. Before the first message, the chat says what it may do: plan mode for Ask and Plan, otherwise the permission mode set in **Settings → Agents → Claude Permission Mode**. When Claude wants to do something that needs your approval, such as running a command, the chat shows what it wants to do with **Allow** and **Deny**. The sidebar row shows a needs-you badge, and the reply waits for your answer. To decline everything that would ask instead, turn off **Settings → Agents → Claude Interactive Approvals**. Follow-ups continue the same Claude session, also after Pre restarts.
 
 ### Model and thinking effort
 
-The button next to the profile menu shows the model the next message uses, such as **Fable 5.2 · High**. Click it to pick a model and drag the **Thinking effort** slider. The list comes from your Claude Code install and updates after each reply. Before the first reply it shows Claude's short names (Opus, Sonnet, Fable, Haiku). **Default** leaves the choice to Claude Code. A change applies from the next message, also in the middle of a chat, and is saved with the chat.
+The model button shows the model the next message uses, such as **Fable 5.2 · High**, or **Claude** for Claude Code's default. Click it to pick a model and drag the **Thinking effort** slider. The list comes from your Claude Code install and updates after each reply. Before the first reply it shows Claude's short names (Opus, Sonnet, Fable, Haiku). **Default** leaves the choice to Claude Code. A change applies from the next message, also in the middle of a chat, and is saved with the chat.
 
 A new chat starts with its profile's model and effort, if the profile sets them, otherwise with **Settings → Agents → Claude Model** and **Claude Reasoning Effort**. To give a profile defaults, fill in **Default model** and the effort menu in **Settings → Agents → Chat Profiles**, or add them in settings:
 
 ```json
 "agent.chatProfiles": [
-  {"name": "Deep Work", "provider": "claude", "model": "fable", "effort": "high"}
+  {"name": "Deep Work", "autonomy": "edits", "provider": "claude", "model": "fable", "effort": "high"}
 ]
 ```
 

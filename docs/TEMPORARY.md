@@ -10,7 +10,7 @@ Scaffolding, prototype choices and developer switches that are in the app now an
 |---|---|---|---|
 | **Prototype** menu › Sidebar Contents (Workspace, Mid-task, Overflow, Minimal) | `Sources/Pre/PreApp.swift` (`PrototypeCommands`), `Sources/EditorCore/SidebarFixtures.swift` | Swap the sidebar for sample rows to check layout, scrolling and selection. Kept from step 1, before real entries existed. | Hide the menu before release; keep the `-PreSidebarFixture` argument for agents. |
 | **Prototype** menu › Group Separator (Gap, Line, Gap with Line) | `PreApp.swift`, `SidebarSeparator` in `Sources/Pre/SmartEntrySidebar.swift` (`PreSidebarSeparator`) | Compare separator styles. Gap with Line was chosen and is the default. | Remove the menu item and the unused styles once the human confirms Gap with Line. |
-| **Fixture** chat profile | `ChatProfile.fixture` in `Sources/EditorCore/ChatProfiles.swift`, `FixtureChatAdapter` in `ChatAdapters.swift` | Plays back a scripted reply so chats can be tried without a model, and new chats fall back to it when the on-device model is unavailable. | Keep for now (human, 2026-11-25). Revisit once Claude Code and Codex adapters exist (steps 18–19); the adapter stays for tests either way. |
+| **Fixture** chat provider (Prototype section of the model button) | `ChatProvider.fixture`, `AgentModelOption.builtInModels` in `Sources/EditorCore/AgentModels.swift`, `FixtureChatAdapter` in `ChatAdapters.swift` | Plays back a scripted reply so chats can be tried without a model, and new chats fall back to it when the on-device model is unavailable. Was a profile until step 18d. | Keep for now (human, 2026-11-25). Revisit once Claude Code and Codex adapters exist (steps 18–19); the adapter stays for tests either way. |
 
 ## Launch arguments and defaults (not visible)
 
@@ -31,6 +31,7 @@ Set with `open build/Pre.app --args -Key value` or `defaults write dev.ccui.pre 
 
 | Item | Where | Plan |
 |---|---|---|
+| Old built-in profile names (`Claude` → Code, `Fixture` → Ask) in saved chats and `agent.chatProfile`; `agent.chatProfiles` entries without `autonomy` (edits only when they name a CLI provider) | `ChatProfile.migratedName`, `ChatProfiles.profile(from:)` in `Sources/EditorCore/ChatProfiles.swift` | Remove once saved chats and settings from before step 18d are gone (only the developer's). |
 | One-time import of `PreSyntaxTheme`, `PrePathOverride` and the keep-out-of-Git default into `settings.json` | `migrateLegacyUserDefaultsIfNeeded` in `Sources/Pre/SettingsManager.swift` | Remove once no Mac has a pre–step-9 install (only the developer's ever did). |
 
 ## Test-only switches

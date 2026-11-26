@@ -22,6 +22,8 @@ public struct ClaudeLaunchOptions: Equatable, Sendable {
     public var additionalDirectories: [URL]
     public var includePartialMessages: Bool
     public var effort: String?
+    /// Tools the run may not use (`--disallowedTools`), e.g. edit tools for a read-only profile.
+    public var disallowedTools: [String]
 
     public init(
         model: String? = nil,
@@ -30,8 +32,10 @@ public struct ClaudeLaunchOptions: Equatable, Sendable {
         resumeSessionID: String? = nil,
         additionalDirectories: [URL] = [],
         includePartialMessages: Bool = true,
-        effort: String? = nil
+        effort: String? = nil,
+        disallowedTools: [String] = []
     ) {
+        self.disallowedTools = disallowedTools
         self.model = model
         self.permissionMode = permissionMode
         self.interactiveHostPrompts = interactiveHostPrompts
@@ -64,6 +68,9 @@ public struct ClaudeLaunchOptions: Equatable, Sendable {
         }
         if let effort, !effort.isEmpty {
             args.append(contentsOf: ["--effort", effort])
+        }
+        if !disallowedTools.isEmpty {
+            args.append(contentsOf: ["--disallowedTools", disallowedTools.joined(separator: ",")])
         }
         if let resumeSessionID, !resumeSessionID.isEmpty {
             args.append(contentsOf: ["--resume", resumeSessionID])

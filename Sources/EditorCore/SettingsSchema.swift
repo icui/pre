@@ -650,7 +650,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: SettingKey.agentChatProfile.rawValue,
             title: "New Chat Profile",
-            description: "The profile a new chat starts with. Empty uses Ask while the on-device model is available, else Fixture.",
+            description: "The profile a new chat starts with (Ask, Plan, Code or a custom one). Empty uses Ask.",
             section: .agents,
             valueType: .string,
             defaultValue: .string(""),
@@ -661,7 +661,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: "agent.chatProfiles",
             title: "Chat Profiles",
-            description: "Extra chat profiles: a list of {\"name\": \"Reviewer\", \"provider\": \"onDevice\", \"instructions\": \"Point out bugs first.\", \"summary\": \"…\"}. provider is onDevice or fixture; a profile named Ask, Plan or Fixture replaces the built-in one.",
+            description: "Extra chat profiles: a list of {\"name\": \"Reviewer\", \"autonomy\": \"readOnly\", \"instructions\": \"Point out bugs first.\", \"summary\": \"…\"}. autonomy is readOnly or edits. Optional provider (onDevice, claude, fixture), model and effort are what a new chat with the profile starts with. A profile named Ask, Plan or Code replaces the built-in one.",
             section: .agents,
             valueType: .objectList,
             defaultValue: .array([]),
@@ -671,13 +671,13 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: SettingKey.agentDefaultProvider.rawValue,
             title: "Default Provider",
-            description: "Default coding agent CLI used when starting a new chat.",
+            description: "Who answers a new chat unless its profile suggests a provider. The on-device model is used only while it's available; otherwise the fixture transcript.",
             section: .agents,
             valueType: .enumeration([
-                SettingEnumOption(value: "claude", label: "Claude Code"),
-                SettingEnumOption(value: "codex", label: "Codex")
+                SettingEnumOption(value: "onDevice", label: "On-Device Model"),
+                SettingEnumOption(value: "claude", label: "Claude Code")
             ]),
-            defaultValue: .string("claude"),
+            defaultValue: .string("onDevice"),
             scope: .workspace,
             agentPolicy: .proposeChange
         ),

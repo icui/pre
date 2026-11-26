@@ -30,11 +30,17 @@ extension WorkspaceWindowModel {
         return composer
     }
 
-    /// The profile a new chat starts with: the `agent.chatProfile` setting, else Ask while the
-    /// on-device model is available, else the fixture transcript, so the chat view always works.
+    /// The profile a new chat starts with: the `agent.chatProfile` setting, else Ask.
     var defaultChatProfile: ChatProfile {
+        chatProfiles.defaultProfile(preferred: settings.string(for: .agentChatProfile))
+    }
+
+    /// Who answers a new chat with `profile`: its suggestion, else `agent.defaultProvider`
+    /// (the on-device model while it's available, else the fixture transcript).
+    func defaultChatProvider(for profile: ChatProfile) -> ChatProvider {
         let onDevice = settings.bool(for: .intelligenceEnabled) && OnDeviceChatAdapter().availability().isAvailable
-        return chatProfiles.defaultProfile(preferred: settings.string(for: .agentChatProfile), onDeviceAvailable: onDevice)
+        return ChatProfiles.provider(for: profile, preferred: settings.string(for: .agentDefaultProvider),
+                                     onDeviceAvailable: onDevice)
     }
 
     func chatAdapter(for provider: ChatProvider) -> any ChatAdapter {
@@ -59,6 +65,10 @@ extension WorkspaceWindowModel {
     /// The model and effort the next message in a chat uses, as the picker shows them:
     /// the chat's choice, else its profile's default, else the workspace setting, else the CLI default.
     func chatModel(_ session: ChatSession) -> (option: AgentModelOption, effort: String?) {
+        guard session.provider.agentProvider != nil else {
+            return (AgentModelStore.shared.models(for: session.provider).first ?? AgentModelOption(value: AgentModelOption.defaultValue,
+                                                                                                    displayName: session.provider.shortName), nil)
+        }
         let profile = chatProfiles.profile(named: session.profile)
         let model = AgentModelChoice.resolve(chat: session.model, profile: profile?.model,
                                              setting: settings.string(for: .agentClaudeModel))
@@ -87,7 +97,7 @@ extension WorkspaceWindowModel {
     func newChat(prompt: String = "", attachments: [ChatAttachment]? = nil, profile: ChatProfile? = nil, send: Bool = false,
                  splitting edge: MainAreaLayout.Edge? = nil) {
         let profile = profile ?? defaultChatProfile
-        let session = chats.add(provider: profile.provider, profile: profile.name)
+        let session = chats.add(provider: defaultChatProvider(for: profile), profile: profile.name)
         chats.update(session.id) { $0.select(profile) }
         let composer = chatComposer(for: session.id)
         composer.text = prompt
@@ -459,10 +469,14 @@ struct ChatView: View {
         let profile = window.chatProfiles.profile(named: session.profile)
         return VStack(alignment: .leading, spacing: 6) {
             Text("\(session.profile) · \(session.provider.displayName)").font(.headline)
+            if let reason = profile?.unavailableReason(on: session.provider) {
+                Label(reason + " Pick another profile.", systemImage: "exclamationmark.triangle")
+            }
             if let summary = profile?.summary, !summary.isEmpty {
                 Text(summary)
             }
-            Text(Self.providerDescription(session.provider, permissionMode: window.claudePermissionMode,
+            Text(Self.providerDescription(session.provider,
+                                          permissionMode: profile?.autonomy == .readOnly ? .plan : window.claudePermissionMode,
                                           interactiveApprovals: window.settings.bool(for: .agentClaudeInteractiveApprovals)))
                 .foregroundStyle(.paneSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -623,7 +637,8 @@ struct ChatView: View {
             }
             if let session, session.provider == .onDevice, case let status = window.chatAdapter(for: .onDevice).availability(),
                !status.isAvailable {
-                Text(status.statusSummary + " Switch to the fixture transcript to try the chat view.")
+                Text(status.statusSummary + (session.canChangeProvider
+                    ? " Pick another provider from the model button." : " Start a new chat with another provider."))
                     .font(.caption)
                     .foregroundStyle(.paneSecondary)
             }
@@ -652,7 +667,7 @@ struct ChatView: View {
         HStack(alignment: .center, spacing: 8) {
             // The model label is right-aligned in a fixed width, so its spare room borders the
             // message field and the profile menu and Send never move while the effort changes.
-            if let session, session.provider.agentProvider != nil {
+            if let session {
                 ChatModelPicker(window: window, composer: composer, chatID: chatID, session: session)
             }
             providerMenu
@@ -680,12 +695,13 @@ struct ChatView: View {
         }
     }
 
-    /// The profile for the next message. Any profile before the first message; after it, only
-    /// profiles with the chat's provider.
+    /// The profile for the next message; it can change on any message. A profile the chat's
+    /// provider can't honor (Code on the on-device model) is shown disabled with the reason.
     private var providerMenu: some View {
         Menu {
             if let session {
-                ForEach(window.chatProfiles.choices(for: session)) { profile in
+                ForEach(window.chatProfiles.profiles) { profile in
+                    let reason = session.canChangeProvider ? nil : profile.unavailableReason(on: session.provider)
                     Button {
                         window.chats.update(chatID) { $0.select(profile) }
                     } label: {
@@ -694,8 +710,9 @@ struct ChatView: View {
                         } else {
                             Text(profile.name)
                         }
-                        if !profile.summary.isEmpty { Text(profile.summary) }
+                        if let reason { Text(reason) } else if !profile.summary.isEmpty { Text(profile.summary) }
                     }
+                    .disabled(reason != nil)
                 }
                 Divider()
                 Button("Edit Profiles…") { window.showSettings(focusKey: "agent.chatProfiles") }
@@ -705,7 +722,7 @@ struct ChatView: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Profile: \(session.map { "\($0.profile) · \($0.provider.displayName)" } ?? "")")
+        .help("Profile: \(session.map { "\($0.profile) · \(window.chatProfiles.profile(named: $0.profile)?.autonomy.displayName ?? "")" } ?? "")")
         .accessibilityLabel("Profile")
     }
 }
@@ -903,7 +920,7 @@ final class AgentModelStore: ObservableObject {
     }
 
     func models(for provider: ChatProvider) -> [AgentModelOption] {
-        catalogs[provider] ?? (provider == .claude ? AgentModelOption.claudeAliases : [])
+        catalogs[provider] ?? AgentModelOption.builtInModels(for: provider)
     }
 
     func update(_ models: [AgentModelOption], for provider: ChatProvider) {
@@ -928,69 +945,91 @@ private struct ChatModelPicker: View {
             // Sized for the widest effort of this model, so dragging the slider changes only the
             // text: the composer row and the popover anchored to this button stay put.
             ZStack(alignment: .trailing) {
-                ForEach(Self.labels(current.option), id: \.self) { Text($0).hidden() }
-                Text(Self.label(current.option, current.effort))
+                ForEach(Self.labels(current.option, session.provider), id: \.self) { Text($0).hidden() }
+                Text(Self.label(current.option, current.effort, session.provider))
             }
         }
         .buttonStyle(.borderless)
         .fixedSize()
-        .help("Model and thinking effort for the next message")
+        .help("Provider, model and thinking effort for the next message")
         .accessibilityLabel("Model: \(current.option.displayName), effort \(AgentModelOption.effortLabel(current.effort))")
         .popover(isPresented: $composer.choosingModel, arrowEdge: .top) {
-            ChatModelPopover(window: window, chatID: chatID, models: store.models(for: session.provider),
+            ChatModelPopover(window: window, chatID: chatID, session: session, store: store,
                              current: current.option, effort: current.effort)
         }
     }
 }
 
 extension ChatModelPicker {
-    static func label(_ model: AgentModelOption, _ effort: String?) -> String {
-        effort.map { "\(model.displayName) · \(AgentModelOption.effortLabel($0))" } ?? model.displayName
+    /// "Opus 5.5 · High"; a CLI's default model shows the provider ("Claude").
+    static func label(_ model: AgentModelOption, _ effort: String?, _ provider: ChatProvider) -> String {
+        let name = model.isDefault && provider.agentProvider != nil ? provider.shortName : model.displayName
+        return effort.map { "\(name) · \(AgentModelOption.effortLabel($0))" } ?? name
     }
 
     /// Every label the button can show for this model.
-    static func labels(_ model: AgentModelOption) -> [String] {
-        [label(model, nil)] + model.effortLevels.map { label(model, $0) }
+    static func labels(_ model: AgentModelOption, _ provider: ChatProvider) -> [String] {
+        [label(model, nil, provider)] + model.effortLevels.map { label(model, $0, provider) }
     }
 }
 
 private struct ChatModelPopover: View {
     @ObservedObject var window: WorkspaceWindowModel
     let chatID: SmartEntry.ID
-    let models: [AgentModelOption]
+    let session: ChatSession
+    @ObservedObject var store: AgentModelStore
     let current: AgentModelOption
     let effort: String?
+
+    /// Every provider before the first message; afterwards only the chat's own (it keeps its session).
+    private var providers: [ChatProvider] {
+        session.canChangeProvider ? [.onDevice, .claude, .fixture] : [session.provider]
+    }
+
+    private func models(for provider: ChatProvider) -> [AgentModelOption] {
+        let models = store.models(for: provider)
+        return provider != session.provider || models.contains(current) ? models : [current] + models
+    }
+
+    private func isCurrent(_ model: AgentModelOption, _ provider: ChatProvider) -> Bool {
+        provider == session.provider && model.value == current.value
+    }
 
     /// Slider stops: Default (the CLI's), then the model's levels.
     private var stops: [String?] { [nil] + current.effortLevels.map(Optional.some) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Model").font(.headline)
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(models.contains(current) ? models : [current] + models) { model in
-                        Button {
-                            window.chats.update(chatID) { session in
-                                session.model = model.value
-                                // Keep the effort only if the new model supports it.
-                                if let effort = session.effort, !model.effortLevels.contains(effort) { session.effort = nil }
-                            }
-                        } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Image(systemName: "checkmark").opacity(model.value == current.value ? 1 : 0)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(model.displayName)
-                                    if !model.description.isEmpty {
-                                        Text(model.description).font(.caption).foregroundStyle(.paneSecondary)
-                                    }
+                    ForEach(providers, id: \.self) { provider in
+                        Text(provider == .fixture ? "Prototype" : provider.displayName)
+                            .font(.headline)
+                            .padding(.top, provider == providers.first ? 0 : 8)
+                        ForEach(models(for: provider)) { model in
+                            Button {
+                                window.chats.update(chatID) { session in
+                                    session.select(provider: provider, profiles: window.chatProfiles)
+                                    session.model = provider.agentProvider == nil ? nil : model.value
+                                    // Keep the effort only if the new model supports it.
+                                    if let effort = session.effort, !model.effortLevels.contains(effort) { session.effort = nil }
                                 }
-                                Spacer(minLength: 0)
+                            } label: {
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    Image(systemName: "checkmark").opacity(isCurrent(model, provider) ? 1 : 0)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(model.displayName)
+                                        if !model.description.isEmpty {
+                                            Text(model.description).font(.caption).foregroundStyle(.paneSecondary)
+                                        }
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .contentShape(Rectangle())
                             }
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .padding(.vertical, 3)
                         }
-                        .buttonStyle(.plain)
-                        .padding(.vertical, 3)
                     }
                 }
             }
@@ -1016,7 +1055,9 @@ private struct ChatModelPopover: View {
                 }
                 .labelsHidden()
             }
-            Text("Applies from the next message. Profiles can set a default in Settings → Agents → Chat Profiles.")
+            Text(session.canChangeProvider
+                ? "Applies from the next message. The provider is fixed once the chat starts. Profiles can suggest one in Settings → Agents → Chat Profiles."
+                : "Applies from the next message. Start a new chat to use another provider.")
                 .font(.caption)
                 .foregroundStyle(.paneSecondary)
                 .fixedSize(horizontal: false, vertical: true)

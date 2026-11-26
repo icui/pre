@@ -49,12 +49,23 @@ public struct ClaudeChatAdapter: ChatAdapter {
         .available(variant: "Claude Code", contextSize: 200_000)
     }
 
+    /// Tools a read-only profile turns off on top of plan mode, so even an approved prompt
+    /// can't edit or leave plan mode (Claude Code 2.1.329 tool names).
+    public static let readOnlyDisallowedTools = ["Edit", "Write", "NotebookEdit", "Bash", "ExitPlanMode"]
+
+    /// The permission mode a turn runs with: plan for a read-only profile, else the setting.
+    public func permissionMode(for profile: ChatProfile?) -> ClaudePermissionMode {
+        profile?.autonomy == .readOnly ? .plan : permissionMode
+    }
+
     public func options(for request: ChatTurnRequest) -> ClaudeLaunchOptions {
-        ClaudeLaunchOptions(model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: model),
-                            permissionMode: permissionMode, interactiveHostPrompts: interactiveApprovals,
+        let readOnly = request.profile?.autonomy == .readOnly
+        return ClaudeLaunchOptions(model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: model),
+                            permissionMode: permissionMode(for: request.profile), interactiveHostPrompts: interactiveApprovals,
                             resumeSessionID: request.resumeSessionID, additionalDirectories: additionalDirectories,
                             includePartialMessages: true,
-                            effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: effort))
+                            effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: effort),
+                            disallowedTools: readOnly ? Self.readOnlyDisallowedTools : [])
     }
 
     public static let initializeRequestID = "pre-init"
@@ -197,9 +208,16 @@ public enum AgentPromptBuilder {
     public static func prompt(for request: ChatTurnRequest) -> String {
         var parts: [String] = []
         let resuming = request.resumeSessionID?.isEmpty == false
-        if !resuming, let instructions = request.profile?.instructions.trimmingCharacters(in: .whitespacesAndNewlines),
-           !instructions.isEmpty {
+        let instructions = request.profile?.instructions.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // A resumed session already has the instructions, unless the profile changed since the last message.
+        let previous = request.history.last { $0.role == .user }?.profile.map(ChatProfile.migratedName)
+        let switched = resuming && previous != nil && previous != request.profile?.name
+        if !resuming, !instructions.isEmpty {
             parts.append("Instructions for this chat:\n" + instructions)
+        } else if switched {
+            parts.append(instructions.isEmpty
+                ? "From now on, earlier instructions for this chat no longer apply."
+                : "Instructions for this chat from now on (they replace earlier ones):\n" + instructions)
         }
         if !resuming {
             let earlier = request.history.filter { $0.role != .notice }.suffix(20).map { message in
