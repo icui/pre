@@ -608,6 +608,8 @@ struct ChatView: View {
         VStack(alignment: .leading, spacing: 8) {
             contextBar
             HStack(alignment: .bottom, spacing: 8) {
+                addContextButton
+                    .frame(minHeight: Self.rowHeight)
                 TextField(session?.isRunning == true ? "Queue a follow-up" : "Message", text: $composer.text, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...8)
@@ -630,24 +632,30 @@ struct ChatView: View {
     }
 
     /// Actions share one vertical center. The outer row anchors the group below a growing draft.
+    /// Before the message field: add a file, selection or view as context.
+    private var addContextButton: some View {
+        Button { composer.choosingContext = true } label: {
+            Image(systemName: "plus.circle")
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Add Context")
+        .help("Add Context")
+        .popover(isPresented: $composer.choosingContext) {
+            ChatContextPicker(window: window, chatID: chatID) { attachment in
+                composer.choosingContext = false
+                window.addChatContext(attachment, to: chatID)
+            }
+        }
+    }
+
     private var composerActions: some View {
         HStack(alignment: .center, spacing: 8) {
-            Button { composer.choosingContext = true } label: {
-                Image(systemName: "plus.circle")
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Add Context")
-            .help("Add Context")
-            .popover(isPresented: $composer.choosingContext) {
-                ChatContextPicker(window: window, chatID: chatID) { attachment in
-                    composer.choosingContext = false
-                    window.addChatContext(attachment, to: chatID)
-                }
-            }
-            providerMenu
+            // The model label is right-aligned in a fixed width, so its spare room borders the
+            // message field and the profile menu and Send never move while the effort changes.
             if let session, session.provider.agentProvider != nil {
                 ChatModelPicker(window: window, composer: composer, chatID: chatID, session: session)
             }
+            providerMenu
             if session?.isRunning == true {
                 Button {
                     window.stopChat(chatID)
