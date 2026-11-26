@@ -120,6 +120,16 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
         return ChatAttachment(kind: .problems, title: title, text: text)
     }
 
+    /// A very short quoted preview for a pill: the first line, cut to `length` characters.
+    public static func preview(of text: String, length: Int = 12) -> String {
+        let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        let multiline = text.contains(where: \.isNewline)
+        let short = trimmed.count > length || multiline
+            ? String(trimmed.prefix(length)).trimmingCharacters(in: .whitespaces) + "…" : trimmed
+        return "“" + short + "”"
+    }
+
     public static func bounded(_ text: String, limit: Int = textLimit) -> String {
         guard text.count > limit else { return text }
         return String(text.prefix(limit)) + "\n… (truncated)"

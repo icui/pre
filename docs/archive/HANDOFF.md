@@ -3854,3 +3854,11 @@ Fast-forwarded this worktree to local main at b1e089a, then implemented the requ
 - **Note** — Swipe-left/context-menu Hide still only hides (⌘Z restores exactly), it doesn't reset. Find and other ⇧⌘ entries open as popups first; ⌘W there dismisses.
 - **Needs human check** — Settings, Changes (commit message cleared), User Guide and task-editor Save/Discard prompt on close; whether popups' × should also reset.
 - **Next** — See Current state.
+
+## Sidebar limits for commits and past chats · 2026-11-25
+
+- **Request** — Asked why only recent files and past terminals had sidebar limits (commits were a hardcoded `git log -5` from step 6, and past chats were unlimited). Then: make commits and past chats configurable, both defaulting to 3.
+- **Changes** — New settings `sidebar.visibleRecentCommits` (0–20, default 3) and `sidebar.visiblePastChats` (0–100 or Unlimited, default 3) in `SettingsSchema.swift`, with steppers in Settings › General › Sidebar (`SettingsView.swift`). Git now loads `SettingKey.loadedCommitCount` (20) commits (`GitWorkspace.swift`) so ⌘L can find older ones. `DynamicSidebarOrder.sorted` keeps the first N rows of `.history`, `.commits` and `.chats` in input order (newest first), not by activity. `ChatSessions.sidebarEntries` lists past chats newest finished first. Active chats are persistent, so the limit never hides them. Limits passed from `SidebarCloseUI.swift`. Help: `06-settings.md` (new Sidebar section).
+- **Verified** — `scripts/test.sh --filter "DynamicSidebarOrder|commitAndPastChat|pastChatsList|ChatSessions|Settings|Sidebar"`: 69 passed, including new `commitAndPastChatLimitsKeepTheNewest` and `pastChatsListNewestFinishedFirst`. `scripts/build-app.sh`, opened `/tmp/precommits` (6 commits): AX sidebar showed Commit 6, 5, 4 only; ⌘L "Commit 1" listed the commit. Quit Pre (`pgrep -x Pre` empty).
+- **Untested in app** — The past-chat limit with real finished chats (unit tests only).
+- **Note** — Commits have no Unlimited option, because the sidebar can only show what Git loads (20).

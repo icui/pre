@@ -79,6 +79,7 @@ extension WorkspaceWindowModel {
             }
         }
         terminalControllers[id] = controller
+        observeChatSelection(controller)
         controller.view.optionAsMetaKey = settings.bool(for: .terminalOptionAsMeta)
         controller.start(launch, pollsForeground: session.command == nil)
     }
@@ -120,6 +121,19 @@ extension WorkspaceWindowModel {
         }
         open(session.entry, splitting: edge)
         focusTerminal(id)
+    }
+
+    /// Keeps chat suggestions and Use Again in step with the terminal's selection, as editors do.
+    func observeChatSelection(_ controller: TerminalController) {
+        let id = controller.id
+        controller.view.onSelectionChanged = { [weak self, weak controller] in
+            guard let self, let view = controller?.view else { return }
+            if let text = view.selectedText, let entry = self.entry(id: id),
+               let context = self.outputSelectionChatContext(entry, text: text) {
+                self.lastChatSelection = context
+            }
+            if !self.chatComposers.isEmpty { self.objectWillChange.send() }
+        }
     }
 
     var focusedTerminal: TerminalController? {

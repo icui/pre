@@ -218,3 +218,14 @@ struct ChatSegmentTests {
                           "A.swift:5:7: error: msg e [Build]", "A.swift:2: warning: msg w [Build]"])
     }
 }
+
+struct ChatAttachmentPreviewTests {
+    @Test func shortTextIsQuotedWhole() {
+        #expect(ChatAttachment.preview(of: "  ls -la ") == "“ls -la”")
+    }
+
+    @Test func longOrMultilineTextIsCut() {
+        #expect(ChatAttachment.preview(of: "swift build --configuration release") == "“swift build…”")
+        #expect(ChatAttachment.preview(of: "ok\nnext line") == "“ok…”")
+    }
+}

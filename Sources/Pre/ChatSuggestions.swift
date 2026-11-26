@@ -71,6 +71,11 @@ extension WorkspaceWindowModel {
                 kind: .problems, title: count == 1 ? "1 Problem" : "\(count) Problems", text: "")
             return ChatSuggestion(id: entry.id, label: label) { self.problemsChatContext() ?? fallback }
         case .terminal, .build:
+            if let selection = outputSelectionChatContext(entry) {
+                return ChatSuggestion(id: entry.id, label: selection) {
+                    self.outputSelectionChatContext(entry) ?? selection
+                }
+            }
             return ChatSuggestion(id: entry.id, label: fallback) { self.outputChatContext(entry) ?? fallback }
         case .plan:
             let label = ChatAttachment.file("", path: ".pre/plan.md")

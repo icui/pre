@@ -15,7 +15,7 @@ Press Esc in the message field to release keyboard focus and keep your draft. Cl
 
 ## Add context to a draft
 
-Pre automatically includes the other views open in your window. The pills above the message field show the sources. Open editors contribute their selection or current file text, including unsaved edits. Find, Problems, Plan, terminals and builds contribute their current results or output. Other views contribute their names. The on-device model fits attachments to its context budget.
+Pre automatically includes the other views open in your window. The pills above the message field show the sources. Open editors contribute their selection or current file text, including unsaved edits. Find, Problems, Plan, terminals and builds contribute their current results or output. Select text in a terminal or build to send just that text instead; its pill shows the view's name and a short preview, such as `zsh · “swift build…”`. Other views contribute their names. The on-device model fits attachments to its context budget.
 
 Click a suggestion’s **×** to dismiss it in this chat until you close and reopen the source view. Unpinned context has a light fill and dashed outline. Click the pill to keep its current snapshot for future messages, even after the source closes or you reopen the workspace. Click the filled pill to unpin it. Selecting different text in the same file adds a new suggestion alongside the pinned excerpt.
 

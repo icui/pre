@@ -298,6 +298,7 @@ extension WorkspaceWindowModel {
         let workingDirectory = resolved.workingDirectory
 
         let controller = TerminalController(id: id, title: run.title)
+        observeChatSelection(controller)
         let scanner = IncrementalOutputScanner()
         taskScanners[id] = scanner
 

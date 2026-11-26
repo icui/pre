@@ -192,6 +192,20 @@ final class PreTerminalView: LocalProcessTerminalView {
     var onDataReceived: ((ArraySlice<UInt8>) -> Void)?
     var onOpenLink: ((DetectedOutputLink) -> Void)?
     var linkWorkingDirectory: URL?
+    /// The selection started, changed or cleared (chat suggestions follow it).
+    var onSelectionChanged: (() -> Void)?
+
+    /// The selected text, or nil when nothing but whitespace is selected.
+    var selectedText: String? {
+        guard selection.active else { return nil }
+        let text = selection.getSelectedText()
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+    }
+
+    override func selectionChanged(source: Terminal) {
+        super.selectionChanged(source: source)
+        onSelectionChanged?()
+    }
     /// True in task/build views so plain single clicks open file:line links; false in interactive
     /// shells where ⌘-click opens file:line links without interfering with normal selection.
     var singleClickOpensLinks = false
@@ -297,8 +311,8 @@ final class PreTerminalView: LocalProcessTerminalView {
         let menu = NSMenu()
         menu.autoenablesItems = false
         menu.allowsContextMenuPlugIns = false
-        let selected = selection.active ? selection.getSelectedText() : ""
-        let hasSelection = !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let selected = selectedText ?? ""
+        let hasSelection = !selected.isEmpty
         let run = model.taskRuns.run(id)
         let session = model.terminals.session(id)
         let processRunning = process.running
