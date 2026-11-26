@@ -1657,6 +1657,26 @@ private struct ChatProfileEditor: View {
             }
             TextField("What it's for", text: $draft.profile.summary)
                 .paneTextField()
+            if draft.profile.provider.agentProvider != nil {
+                HStack(spacing: 8) {
+                    TextField("Default model (e.g. opus, fable)", text: Binding(
+                        get: { draft.profile.model ?? "" },
+                        set: { draft.profile.model = $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }))
+                        .paneTextField()
+                        .accessibilityLabel("Default model")
+                    Picker("Effort", selection: Binding(
+                        get: { draft.profile.effort ?? "" },
+                        set: { draft.profile.effort = $0.isEmpty ? nil : $0 })) {
+                        Text("Default effort").tag("")
+                        ForEach(AgentModelOption.claudeEffortLevels, id: \.self) {
+                            Text(AgentModelOption.effortLabel($0)).tag($0)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityLabel("Default thinking effort")
+                }
+            }
             TextField("Instructions added to every message", text: $draft.profile.instructions, axis: .vertical)
                 .lineLimit(2...8)
                 .paneTextField()

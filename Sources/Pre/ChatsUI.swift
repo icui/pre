@@ -6,6 +6,7 @@ import SwiftUI
 @MainActor
 final class ChatComposer: ObservableObject {
     @Published var choosingContext = false
+    @Published var choosingModel = false
     @Published var text = ""
     @Published var attachments: [ChatAttachment] = []
     @Published var dismissedSources: Set<SmartEntry.ID> = []
@@ -55,6 +56,17 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// The model and effort the next message in a chat uses, as the picker shows them:
+    /// the chat's choice, else its profile's default, else the workspace setting, else the CLI default.
+    func chatModel(_ session: ChatSession) -> (option: AgentModelOption, effort: String?) {
+        let profile = chatProfiles.profile(named: session.profile)
+        let model = AgentModelChoice.resolve(chat: session.model, profile: profile?.model,
+                                             setting: settings.string(for: .agentClaudeModel))
+        let effort = AgentModelChoice.resolve(chat: session.effort, profile: profile?.effort,
+                                              setting: settings.string(for: .agentClaudeEffort))
+        return (AgentModelChoice.option(for: model, in: AgentModelStore.shared.models(for: session.provider)), effort)
+    }
+
     /// `agent.claude.binary`, or `claude` from PATH.
     var claudeExecutable: String {
         let binary = settings.string(for: .agentClaudeBinary).trimmingCharacters(in: .whitespaces)
@@ -76,6 +88,7 @@ extension WorkspaceWindowModel {
                  splitting edge: MainAreaLayout.Edge? = nil) {
         let profile = profile ?? defaultChatProfile
         let session = chats.add(provider: profile.provider, profile: profile.name)
+        chats.update(session.id) { $0.select(profile) }
         let composer = chatComposer(for: session.id)
         composer.text = prompt
         // A popup may close as the new chat opens. Keep its explicitly focused context for the first turn.
@@ -223,13 +236,15 @@ extension WorkspaceWindowModel {
         chats.update(id) { $0.send(draft, helpTopic: help.map { "\($0.topicTitle) › \($0.heading)" }) }
         sidebarActivity.record(id)
         let request = ChatTurnRequest(history: history, message: draft, help: help, profile: profile,
-                                      resumeSessionID: session.agentSessionID)
+                                      resumeSessionID: session.agentSessionID, model: session.model, effort: session.effort)
+        let provider = session.provider
         let control = ChatTurnControl()
         chatControls[id] = control
         let stream = chatAdapter(for: session.provider).stream(request, control: control)
         chatTasks[id] = Task { [weak self] in
             for await event in stream {
                 guard let self, !Task.isCancelled else { return }
+                if case let .modelsReported(models) = event { AgentModelStore.shared.update(models, for: provider) }
                 self.chats.update(id) { $0.apply(event) }
             }
             guard let self, !Task.isCancelled else { return }
@@ -630,6 +645,9 @@ struct ChatView: View {
                 }
             }
             providerMenu
+            if let session, session.provider.agentProvider != nil {
+                ChatModelPicker(window: window, composer: composer, chatID: chatID, session: session)
+            }
             if session?.isRunning == true {
                 Button {
                     window.stopChat(chatID)
@@ -855,5 +873,131 @@ struct UnavailableChatAdapter: ChatAdapter {
             continuation.yield(.failed(kind: .other, message: message))
             continuation.finish()
         }
+    }
+}
+
+/// Remembers the models each agent CLI last reported, so the picker lists what the installed
+/// tool offers. Until a first run reports them, Claude's aliases stand in.
+@MainActor
+final class AgentModelStore: ObservableObject {
+    static let shared = AgentModelStore()
+    @Published private var catalogs: [ChatProvider: [AgentModelOption]] = [:]
+
+    private static func key(_ provider: ChatProvider) -> String { "PreAgentModels.\(provider.rawValue)" }
+
+    private init() {
+        for provider in ChatProvider.allCases {
+            if let data = UserDefaults.standard.data(forKey: Self.key(provider)),
+               let models = try? JSONDecoder().decode([AgentModelOption].self, from: data) {
+                catalogs[provider] = models
+            }
+        }
+    }
+
+    func models(for provider: ChatProvider) -> [AgentModelOption] {
+        catalogs[provider] ?? (provider == .claude ? AgentModelOption.claudeAliases : [])
+    }
+
+    func update(_ models: [AgentModelOption], for provider: ChatProvider) {
+        guard !models.isEmpty, catalogs[provider] != models else { return }
+        catalogs[provider] = models
+        UserDefaults.standard.set(try? JSONEncoder().encode(models), forKey: Self.key(provider))
+    }
+}
+
+/// The composer's model button ("Opus 5.5 · High"): a popover with the CLI's models and a
+/// thinking-effort slider. The choice applies from the next message on, also mid-chat.
+private struct ChatModelPicker: View {
+    @ObservedObject var window: WorkspaceWindowModel
+    @ObservedObject var composer: ChatComposer
+    let chatID: SmartEntry.ID
+    let session: ChatSession
+    @ObservedObject private var store = AgentModelStore.shared
+
+    var body: some View {
+        let current = window.chatModel(session)
+        Button { composer.choosingModel.toggle() } label: {
+            Text(current.effort.map { "\(current.option.displayName) · \(AgentModelOption.effortLabel($0))" } ?? current.option.displayName)
+        }
+        .buttonStyle(.borderless)
+        .fixedSize()
+        .help("Model and thinking effort for the next message")
+        .accessibilityLabel("Model: \(current.option.displayName), effort \(AgentModelOption.effortLabel(current.effort))")
+        .popover(isPresented: $composer.choosingModel, arrowEdge: .top) {
+            ChatModelPopover(window: window, chatID: chatID, models: store.models(for: session.provider),
+                             current: current.option, effort: current.effort)
+        }
+    }
+}
+
+private struct ChatModelPopover: View {
+    @ObservedObject var window: WorkspaceWindowModel
+    let chatID: SmartEntry.ID
+    let models: [AgentModelOption]
+    let current: AgentModelOption
+    let effort: String?
+
+    /// Slider stops: Default (the CLI's), then the model's levels.
+    private var stops: [String?] { [nil] + current.effortLevels.map(Optional.some) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Model").font(.headline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(models.contains(current) ? models : [current] + models) { model in
+                        Button {
+                            window.chats.update(chatID) { session in
+                                session.model = model.value
+                                // Keep the effort only if the new model supports it.
+                                if let effort = session.effort, !model.effortLevels.contains(effort) { session.effort = nil }
+                            }
+                        } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Image(systemName: "checkmark").opacity(model.value == current.value ? 1 : 0)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(model.displayName)
+                                    if !model.description.isEmpty {
+                                        Text(model.description).font(.caption).foregroundStyle(.paneSecondary)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.vertical, 3)
+                    }
+                }
+            }
+            .frame(maxHeight: 260)
+            if !current.effortLevels.isEmpty {
+                Divider()
+                HStack {
+                    Text("Thinking effort").font(.headline)
+                    Spacer()
+                    Text(AgentModelOption.effortLabel(effort)).foregroundStyle(.paneSecondary)
+                }
+                Slider(value: Binding(
+                    get: { Double(stops.firstIndex(of: effort) ?? 0) },
+                    set: { value in
+                        let level = stops[min(stops.count - 1, max(0, Int(value.rounded())))]
+                        window.chats.update(chatID) { $0.effort = level ?? AgentModelOption.defaultValue }
+                    }), in: 0...Double(stops.count - 1), step: 1) {
+                    Text("Thinking effort")
+                } minimumValueLabel: {
+                    Text("Default").font(.caption)
+                } maximumValueLabel: {
+                    Text(AgentModelOption.effortLabel(stops.last ?? nil)).font(.caption)
+                }
+                .labelsHidden()
+            }
+            Text("Applies from the next message. Profiles can set a default in Settings → Agents → Chat Profiles.")
+                .font(.caption)
+                .foregroundStyle(.paneSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(width: 300)
     }
 }

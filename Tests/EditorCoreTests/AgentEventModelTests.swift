@@ -322,7 +322,13 @@ struct AgentEventModelTests {
         let stdout = try fixtureText("claude-init-cancel.jsonl")
         for outcome in [ProcessOutcome.exited(143), ProcessOutcome.cancelled] {
             let events = replayLines(parser: ClaudeStreamEventParser(), stdout: stdout, outcome: outcome)
-            #expect(events == [.cancelled(message: nil)])
+            // The initialize response reports the installed models, then the stop.
+            guard case let .modelsReported(models)? = events.first else {
+                Issue.record("Expected modelsReported first, got \(events)")
+                continue
+            }
+            #expect(!models.isEmpty)
+            #expect(Array(events.dropFirst()) == [.cancelled(message: nil)])
 
             var state = AgentRunState()
             state.apply(events)

@@ -50,9 +50,11 @@ public struct ClaudeChatAdapter: ChatAdapter {
     }
 
     public func options(for request: ChatTurnRequest) -> ClaudeLaunchOptions {
-        ClaudeLaunchOptions(model: model, permissionMode: permissionMode, interactiveHostPrompts: interactiveApprovals,
+        ClaudeLaunchOptions(model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: model),
+                            permissionMode: permissionMode, interactiveHostPrompts: interactiveApprovals,
                             resumeSessionID: request.resumeSessionID, additionalDirectories: additionalDirectories,
-                            includePartialMessages: true, effort: effort)
+                            includePartialMessages: true,
+                            effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: effort))
     }
 
     public static let initializeRequestID = "pre-init"

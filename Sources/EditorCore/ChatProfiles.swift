@@ -7,7 +7,8 @@ import Foundation
 /// Settings format (global or `.pre/settings.json`):
 ///
 ///     "agent.chatProfiles": [
-///       {"name": "Reviewer", "provider": "onDevice", "instructions": "Point out bugs first."}
+///       {"name": "Reviewer", "provider": "onDevice", "instructions": "Point out bugs first."},
+///       {"name": "Deep Work", "provider": "claude", "model": "fable", "effort": "high"}
 ///     ]
 public struct ChatProfile: Identifiable, Hashable, Codable, Sendable {
     public var name: String
@@ -16,14 +17,21 @@ public struct ChatProfile: Identifiable, Hashable, Codable, Sendable {
     public var instructions: String
     /// What the profile is for, shown under its name in menus and Settings.
     public var summary: String
+    /// The model new chats with this profile start with (`--model` value); nil uses the workspace setting.
+    public var model: String?
+    /// The thinking effort new chats with this profile start with; nil uses the workspace setting.
+    public var effort: String?
 
     public var id: String { name }
 
-    public init(name: String, provider: ChatProvider, instructions: String = "", summary: String = "") {
+    public init(name: String, provider: ChatProvider, instructions: String = "", summary: String = "",
+                model: String? = nil, effort: String? = nil) {
         self.name = name
         self.provider = provider
         self.instructions = instructions
         self.summary = summary
+        self.model = model?.isEmpty == true ? nil : model
+        self.effort = effort?.isEmpty == true ? nil : effort
     }
 
     public static let askName = "Ask"
@@ -131,7 +139,8 @@ public struct ChatProfiles: Equatable, Sendable {
         }
         return .success(ChatProfile(name: name, provider: provider,
                                     instructions: object["instructions"]?.stringValue ?? "",
-                                    summary: object["summary"]?.stringValue ?? ""))
+                                    summary: object["summary"]?.stringValue ?? "",
+                                    model: object["model"]?.stringValue, effort: object["effort"]?.stringValue))
     }
 
     /// The setting value for a list of custom profiles (what Settings writes).
@@ -140,6 +149,8 @@ public struct ChatProfiles: Equatable, Sendable {
             var object: [String: SettingValue] = ["name": .string(profile.name), "provider": .string(profile.provider.rawValue)]
             if !profile.instructions.isEmpty { object["instructions"] = .string(profile.instructions) }
             if !profile.summary.isEmpty { object["summary"] = .string(profile.summary) }
+            if let model = profile.model { object["model"] = .string(model) }
+            if let effort = profile.effort { object["effort"] = .string(effort) }
             return .object(object)
         })
     }

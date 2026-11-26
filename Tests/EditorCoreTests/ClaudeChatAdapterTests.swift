@@ -137,6 +137,50 @@ struct ClaudeChatAdapterTests {
         #expect(session.run.badge == .review)
     }
 
+    @Test func initializeResponseReportsTheInstalledModels() throws {
+        let text = try String(contentsOf: Self.fixtures.appending(path: "claude-live-approval-edit.jsonl"), encoding: .utf8)
+        var parser = ClaudeStreamEventParser()
+        var models: [AgentModelOption] = []
+        for line in text.split(separator: "\n") {
+            for case let .modelsReported(reported) in parser.parseStdoutLine(String(line)) where models.isEmpty {
+                models = reported
+            }
+        }
+        #expect(models.first?.value == "default")
+        let fable = try #require(models.first { $0.value == "fable" })
+        #expect(fable.displayName == "Fable 5.2")
+        #expect(fable.effortLevels == ["low", "medium", "high", "xhigh", "max"])
+        #expect(models.first { $0.value == "claude-haiku-4-5-20251001" }?.effortLevels == [])
+    }
+
+    @Test func modelAndEffortFollowChatThenProfileThenSetting() {
+        let claude = ClaudeChatAdapter(workingDirectory: URL(filePath: "/tmp"), model: "sonnet", effort: "low")
+        let profile = ChatProfile(name: "Deep", provider: .claude, model: "fable", effort: "high")
+        func args(_ request: ChatTurnRequest) -> [String] { claude.options(for: request).arguments(prompt: "x") }
+        func value(_ flag: String, _ args: [String]) -> String? { args.firstIndex(of: flag).map { args[$0 + 1] } }
+        let draft = ChatDraft(text: "x")
+        let settingOnly = args(ChatTurnRequest(history: [], message: draft))
+        #expect(value("--model", settingOnly) == "sonnet" && value("--effort", settingOnly) == "low")
+        let fromProfile = args(ChatTurnRequest(history: [], message: draft, profile: profile))
+        #expect(value("--model", fromProfile) == "fable" && value("--effort", fromProfile) == "high")
+        let fromChat = args(ChatTurnRequest(history: [], message: draft, profile: profile, model: "opus", effort: "max"))
+        #expect(value("--model", fromChat) == "opus" && value("--effort", fromChat) == "max")
+        // "default" in the chat means the CLI's own choice: no flag, even over a profile default.
+        let cliDefault = args(ChatTurnRequest(history: [], message: draft, profile: profile, model: "default", effort: "default"))
+        #expect(value("--model", cliDefault) == nil && value("--effort", cliDefault) == nil)
+    }
+
+    @Test func profileDefaultsSetTheChatsPickerAndArchiveKeepsIt() throws {
+        var session = ChatSession(id: "chat:2", title: "New Chat", provider: .claude, profile: ChatProfile.claudeName)
+        session.select(ChatProfile(name: "Deep", provider: .claude, model: "fable", effort: "high"))
+        #expect(session.model == "fable" && session.effort == "high")
+        session.select(.claude) // no defaults: keeps the chat's choice
+        #expect(session.model == "fable")
+        session.send(ChatDraft(text: "Hi"))
+        let loaded = try #require(ChatArchive.decode(try ChatArchive.encode(session)))
+        #expect(loaded.model == "fable" && loaded.effort == "high")
+    }
+
     @Test func allowSendsAllowBehavior() async throws {
         let (_, stdin, _) = try await approvalRun(.approveOnce)
         #expect(stdin.last?.contains("\"behavior\":\"allow\"") == true)

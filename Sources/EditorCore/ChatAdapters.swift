@@ -14,9 +14,14 @@ public struct ChatTurnRequest: Sendable {
     public var profile: ChatProfile?
     /// The CLI session to continue (`claude --resume`), from the chat's earlier turns.
     public var resumeSessionID: String?
+    /// The chat's model and effort (`ChatSession.model`/`effort`); nil leaves them to the profile and settings.
+    public var model: String?
+    public var effort: String?
 
     public init(history: [ChatMessage], message: ChatDraft, help: HelpPassage? = nil, profile: ChatProfile? = nil,
-                resumeSessionID: String? = nil) {
+                resumeSessionID: String? = nil, model: String? = nil, effort: String? = nil) {
+        self.model = model
+        self.effort = effort
         self.history = history
         self.message = message
         self.help = help

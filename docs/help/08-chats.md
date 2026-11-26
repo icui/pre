@@ -54,6 +54,18 @@ To add your own, open **Settings → Agents → Chat Profiles** and click **Add 
 
 Pick the **Claude** profile to chat with Claude Code. It runs in the window's main folder with your own Claude settings, can read the reference folders, and reads files, runs commands and edits there. Before the first message, the chat says what it may do under the permission mode set in **Settings → Agents → Claude Permission Mode**. When Claude wants to do something that needs your approval, such as running a command, the chat shows what it wants to do with **Allow** and **Deny**. The sidebar row shows a needs-you badge, and the reply waits for your answer. To decline everything that would ask instead, turn off **Settings → Agents → Claude Interactive Approvals**. Follow-ups continue the same Claude session, also after Pre restarts.
 
+### Model and thinking effort
+
+The button next to the profile menu shows the model the next message uses, such as **Fable 5.2 · High**. Click it to pick a model and drag the **Thinking effort** slider. The list comes from your Claude Code install and updates after each reply. Before the first reply it shows Claude's short names (Opus, Sonnet, Fable, Haiku). **Default** leaves the choice to Claude Code. A change applies from the next message, also in the middle of a chat, and is saved with the chat.
+
+A new chat starts with its profile's model and effort, if the profile sets them, otherwise with **Settings → Agents → Claude Model** and **Claude Reasoning Effort**. To give a profile defaults, fill in **Default model** and the effort menu in **Settings → Agents → Chat Profiles**, or add them in settings:
+
+```json
+"agent.chatProfiles": [
+  {"name": "Deep Work", "provider": "claude", "model": "fable", "effort": "high"}
+]
+```
+
 If Claude Code isn't signed in, the chat shows **Sign In…**. It runs `claude auth login` in a terminal; send your message again when that finishes. If Pre can't find `claude`, install Claude Code or set **Settings → Agents → Claude Binary**.
 
 When you ask how Pre works (for example "How do I configure a build task?"), the matching section of this guide is passed along, and the message shows a **Guide** pill naming it. Requests about your own project, such as "Plan a notes app with editing and search", get no guide text.

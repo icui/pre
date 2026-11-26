@@ -218,6 +218,9 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public var streamingMessageID: UUID?
     /// The CLI's own session (`system:init` `session_id`), resumed by follow-ups and saved with the chat.
     public var agentSessionID: String?
+    /// The composer's model and effort for the next message; nil follows the profile and settings.
+    public var model: String?
+    public var effort: String?
 
     public init(id: SmartEntry.ID, title: String, provider: ChatProvider, profile: String? = nil) {
         self.id = id
@@ -232,6 +235,9 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         guard messages.isEmpty || profile.provider == provider else { return false }
         self.profile = profile.name
         provider = profile.provider
+        // A profile with its own model or effort sets the picker; otherwise the chat keeps its choice.
+        if let model = profile.model { self.model = model }
+        if let effort = profile.effort { self.effort = effort }
         return true
     }
 
@@ -239,7 +245,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         lhs.id == rhs.id && lhs.title == rhs.title && lhs.provider == rhs.provider && lhs.profile == rhs.profile
             && lhs.pinnedContext == rhs.pinnedContext && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
             && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
-            && lhs.agentSessionID == rhs.agentSessionID
+            && lhs.agentSessionID == rhs.agentSessionID && lhs.model == rhs.model && lhs.effort == rhs.effort
     }
 
     public var isFinished: Bool { finished != nil }

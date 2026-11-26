@@ -250,6 +250,8 @@ public enum AgentEvent: Equatable, Sendable {
     case turnCompleted(summary: String?, usage: AgentUsage?)
     case failed(kind: AgentFailureKind, message: String)
     case cancelled(message: String?)
+    /// The models the CLI offers (Claude's `initialize` response), for the composer's model picker.
+    case modelsReported([AgentModelOption])
 }
 
 /// Sidebar smart-entry badge derived from run lifecycle and review status.
@@ -391,6 +393,9 @@ public struct AgentRunState: Equatable, Sendable {
             self.isRunning = false
             self.wasCancelled = true
             self.pendingApprovals.removeAll()
+
+        case .modelsReported:
+            break
         }
     }
 

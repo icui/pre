@@ -164,7 +164,10 @@ public struct ClaudeStreamEventParser: AgentStreamParser {
         case "control_request":
             return parseControlRequest(object)
         case "control_response":
-            return []
+            // The `initialize` response lists the models this install offers.
+            guard let response = AgentJSON.dict(object, "response").flatMap({ AgentJSON.dict($0, "response") }) else { return [] }
+            let models = AgentModelOption.claudeModels(from: response)
+            return models.isEmpty ? [] : [.modelsReported(models)]
         case "rate_limit_event":
             return parseRateLimit(object)
         case "result":

@@ -26,9 +26,11 @@ struct ChatProfilesTests {
     }
 
     @Test func settingValueRoundTrips() {
-        let custom = [ChatProfile(name: "Reviewer", provider: .fixture, instructions: "Be brief.", summary: "Reviews")]
+        let custom = [ChatProfile(name: "Reviewer", provider: .fixture, instructions: "Be brief.", summary: "Reviews"),
+                      ChatProfile(name: "Deep", provider: .claude, model: "fable", effort: "high")]
         let profiles = ChatProfiles(setting: ChatProfiles.settingValue(custom))
         #expect(profiles.profile(named: "Reviewer") == custom[0])
+        #expect(profiles.profile(named: "Deep") == custom[1])
     }
 
     @Test func defaultProfileFollowsSettingAndAvailability() {

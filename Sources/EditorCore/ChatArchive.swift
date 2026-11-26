@@ -33,6 +33,9 @@ public enum ChatArchive {
         var finished: Date?
         /// The CLI session to resume (version 3).
         var agentSessionID: String?
+        /// The chat's model and effort choice (optional, version 3).
+        var model: String?
+        var effort: String?
         /// A reply was streaming when this was written.
         var interrupted: Bool
     }
@@ -43,7 +46,7 @@ public enum ChatArchive {
         let stored = Stored(version: version, id: session.id, title: session.title, provider: session.provider,
                             profile: session.profile,
                             pinnedContext: session.pinnedContext, messages: session.messages, finished: session.finished,
-                            agentSessionID: session.agentSessionID, interrupted: session.isRunning)
+                            agentSessionID: session.agentSessionID, model: session.model, effort: session.effort, interrupted: session.isRunning)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -61,6 +64,8 @@ public enum ChatArchive {
         session.messages = stored.messages
         session.finished = stored.finished
         session.agentSessionID = stored.agentSessionID
+        session.model = stored.model
+        session.effort = stored.effort
         if stored.interrupted, session.messages.last?.text != interruptedNotice {
             session.messages.append(ChatMessage(role: .notice, text: interruptedNotice))
         }
@@ -107,6 +112,6 @@ public enum ChatArchive {
     static func sameStoredContent(_ a: ChatSession, _ b: ChatSession) -> Bool {
         a.title == b.title && a.provider == b.provider && a.profile == b.profile && a.messages == b.messages
             && a.pinnedContext == b.pinnedContext && a.finished == b.finished && a.isRunning == b.isRunning
-            && a.agentSessionID == b.agentSessionID
+            && a.agentSessionID == b.agentSessionID && a.model == b.model && a.effort == b.effort
     }
 }
