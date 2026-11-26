@@ -275,6 +275,7 @@ struct ChatView: View {
             composerBar
         }
         .onAppear { if session?.messages.isEmpty == true { focusComposer() } }
+        .onExitCommand { window.escape() }
         .onChange(of: composer.focusRequest) { focusComposer() }
     }
 

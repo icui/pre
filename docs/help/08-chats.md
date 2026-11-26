@@ -13,6 +13,8 @@ Click **Chat** in the sidebar, or choose **File → New Chat** (⌘K). If a file
 
 Attached context appears as pills above the message field. Click a pill's × to remove it before you send.
 
+Press Esc in the message field to release keyboard focus and keep your draft. Click the field to resume typing.
+
 ## Add context to a draft
 
 Right-click in an editor, on a sidebar file, on a Find match, or on a Problems row and choose **Add to Chat**. Pre adds that item to the active chat’s draft. If several chats are active, choose a title. If none are active, Pre opens a new draft.
