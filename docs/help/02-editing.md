@@ -4,6 +4,8 @@ Press ⌘S to save the active file or ⌥⌘S to save all. If a file changes on 
 
 Select lines and press ⌘/ to toggle comments, ⌘] to indent, or ⌘[ to outdent. Toggle word wrap with ⌃⌘W. Use **Go → Previous Cursor Position** to return after a jump.
 
+Right-click in the editor for **New Chat with Selection** (or **with File**), **Add to Chat**, **Cut**, **Copy**, and **Paste**. System items such as Font, Spelling, Writing Tools, and AutoFill are not shown; use the menu bar for those.
+
 ## Find and replace
 
 Press ⌘F to find text in the file or ⌥⌘F to replace it. Use ⌘G for the next match and ⇧⌘G for the previous one.

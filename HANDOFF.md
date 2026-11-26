@@ -24,6 +24,13 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 
 ## Log
 
+## Trim the editor's context menu · 2026-11-26
+
+- **Request and changes** — Remove system menus (Font, Writing Tools/Rewrite, AutoFill, etc.) from the context menu. `EditorTextView.menu(for:)` (`Sources/Pre/FileBuffer.swift`) now builds a fresh `NSMenu` instead of extending NSTextView's default: New Chat with Selection/File, Add to Chat, separator, Cut, Copy, Paste. `automaticallyInsertsWritingToolsItems = false` and `allowsContextMenuPlugIns = false` stop AppKit adding Writing Tools and Services. Help: editing topic.
+- **Verified** — `swift build` and `scripts/build-app.sh` passed. In `build/Pre.app`, opened `Package.swift`, posted a right-click in the text, and read the menu with System Events: exactly New Chat with File, Add to Chat, separator, Cut, Copy, Paste (no AutoFill/Font/Writing Tools).
+- **Note** — Only the editor text view changed. Terminal/task views already build their own menu; single-line text fields (unified input, Find, rename) still show the system field menu.
+- **Next** — Resume PLAN step 18 per Current state.
+
 ## Show new commits and other entries before the AFM re-rank · 2026-11-26
 
 - **Request and changes** — Apply the same rule to commit history and other entry types. In `DynamicSidebarOrder.sorted`, an entry missing from `preferredOrder` that has activity (opened or created: files, folders, terminals, chats, task runs) ranks first. One without activity (a new commit) takes its group's best listed place minus 0.5, so it neither sinks nor moves the group. Commits keep newest-first order within their group (`commitRank`), as past terminals already did. Closing a terminal calls `WorkspaceIntelligenceState.transferBoost` so the past terminal keeps the terminal's boosted slot. Past chats keep their ID, so they need nothing. Help: on-device intelligence topic.

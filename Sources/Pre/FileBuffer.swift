@@ -1243,9 +1243,16 @@ private final class EditorTextView: NSTextView, CodeEditorTextView {
         }
     }
 
-    /// Adds New Chat with Selection to the editor's context menu.
+    /// The editor's context menu: chat actions, then Cut, Copy and Paste. It replaces NSTextView's
+    /// default menu so system items (Font, Spelling, Substitutions, Writing Tools, AutoFill,
+    /// Services, Speech) don't appear.
     override func menu(for event: NSEvent) -> NSMenu? {
-        let menu = super.menu(for: event) ?? NSMenu()
+        let menu = NSMenu()
+        menu.automaticallyInsertsWritingToolsItems = false
+        menu.allowsContextMenuPlugIns = false
+        menu.addItem(withTitle: "Cut", action: #selector(cut(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Paste", action: #selector(paste(_:)), keyEquivalent: "")
         let title = selectedRange().length > 0 ? "New Chat with Selection" : "New Chat with File"
         let item = NSMenuItem(title: title, action: #selector(newChatWithContext(_:)), keyEquivalent: "")
         item.target = self
@@ -1266,7 +1273,7 @@ private final class EditorTextView: NSTextView, CodeEditorTextView {
             }
             menu.insertItem(add, at: 1)
         }
-        menu.insertItem(.separator(), at: 0)
+        menu.insertItem(.separator(), at: menu.numberOfItems - 3)
         return menu
     }
 
