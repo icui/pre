@@ -233,11 +233,12 @@ Two kinds of AI, kept apart:
 Agent concepts (**Proposed**):
 
 - **Providers**: installed agent CLIs.
-- **Profiles**: named presets of provider, model, autonomy and instructions, stored as data the user can edit.
+- **Modes**: what the agent may do and how it works (Ask, Plan, Code), independent of provider, so any mode runs on any provider that can honor it. A mode sets autonomy and may suggest a model; its know-how comes from skills.
+- **Models**: who answers, picked separately per chat (provider, model, effort).
 - **Chats**: agent conversations, managed like an inbox (running, needs you, ready for review, done). Active chats are persistent entries; finished ones become past chats.
 - **Runs**: one agent turn each. Each run produces a **change set** that can be reviewed and reverted without Git.
 
-- **Different tools for different tasks.** The user can pick a profile on any message. Contextual actions ("fix this error", "review these changes", "ask about this selection", "draft a commit message") start a chat with the right profile and context already attached. The user sees and edits them before Send.
+- **Different tools for different tasks.** The user can pick a mode on any message. Contextual actions ("fix this error", "review these changes", "ask about this selection", "draft a commit message") start a chat with the right mode and context already attached. The user sees and edits them before Send.
 - **Fewer manual steps.** Context is attached automatically and shown, so the user removes what they don't want instead of collecting what they need. Follow-ups can be queued, reviews are offered when a run finishes, and the user is notified instead of having to watch.
 
 ## Human in the loop
