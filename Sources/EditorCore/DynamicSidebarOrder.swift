@@ -75,8 +75,10 @@ public struct DynamicSidebarOrder: Sendable {
     ///
     /// When `preferredOrder` (from `CuratedSidebarRanker` + optional AFM3 smart boost) is supplied
     /// and `heldOrder` is nil, it refines entry ordering while preserving `limits`, `.custom` group
-    /// positions, and past-terminal closing order. Entries it doesn't list (opened since it was
-    /// computed) rank ahead of the ones it does, by recency, so they show without waiting for it.
+    /// positions, and past-terminal closing order. Entries it doesn't list appeared since it was
+    /// computed, so they show without waiting for a new one: an entry the user opened or created
+    /// (it has activity) ranks ahead of the listed ones, by recency; one that just arrived (a new
+    /// commit) takes its group's best place. Commits keep newest-first order within their group.
     public func sorted(_ entries: [SmartEntry], mode: DynamicSidebarMode, custom: [String],
                        heldOrder: [String]? = nil, limits: [DynamicSidebarGroup: Int] = [:],
                        preferredOrder: [String]? = nil) -> [SmartEntry] {
@@ -120,8 +122,21 @@ public struct DynamicSidebarOrder: Sendable {
             historyTime[entry.id] = newest
             historyRank[entry.id] = rank
         }
-        let preferredPositions: [String: Int]? = preferredOrder.map { order in
-            Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        let commitRank = Dictionary(uniqueKeysWithValues:
+            entries.filter { DynamicSidebarGroup($0) == .commits }.enumerated().map { ($1.id, $0) })
+        let preferredPositions: [String: Double]? = preferredOrder.map { order in
+            let listed = Dictionary(order.enumerated().map { ($1, Double($0)) }, uniquingKeysWith: { first, _ in first })
+            var groupBest: [DynamicSidebarGroup: Double] = [:]
+            for entry in entries {
+                guard let pos = listed[entry.id] else { continue }
+                groupBest[DynamicSidebarGroup(entry), default: .infinity] = min(groupBest[DynamicSidebarGroup(entry), default: .infinity], pos)
+            }
+            var positions = listed
+            for entry in entries where listed[entry.id] == nil {
+                positions[entry.id] = activity[entry.id] != nil
+                    ? -1 : groupBest[DynamicSidebarGroup(entry), default: .infinity] - 0.5
+            }
+            return positions
         }
         func time(_ entry: SmartEntry) -> Int {
             historyTime[entry.id] ?? activity[entry.id] ?? 0
@@ -129,9 +144,10 @@ public struct DynamicSidebarOrder: Sendable {
         func newer(_ lhs: SmartEntry, _ rhs: SmartEntry) -> Bool {
             if lhs.id == justDropped || rhs.id == justDropped { return lhs.id != rhs.id && lhs.id == justDropped }
             if let l = historyRank[lhs.id], let r = historyRank[rhs.id], l != r { return l < r }
+            if let l = commitRank[lhs.id], let r = commitRank[rhs.id], l != r { return l < r }
             if let positions = preferredPositions {
-                let lp = positions[lhs.id, default: -1]
-                let rp = positions[rhs.id, default: -1]
+                let lp = positions[lhs.id, default: .infinity]
+                let rp = positions[rhs.id, default: .infinity]
                 if lp != rp { return lp < rp }
             }
             let a = time(lhs), b = time(rhs)
@@ -148,12 +164,12 @@ public struct DynamicSidebarOrder: Sendable {
             visible = entries
         }
         var latest: [DynamicSidebarGroup: Int] = [:]
-        var bestPreferred: [DynamicSidebarGroup: Int] = [:]
+        var bestPreferred: [DynamicSidebarGroup: Double] = [:]
         for entry in visible {
             let key = group(entry)
             latest[key] = max(latest[key] ?? .min, time(entry))
             if let positions = preferredPositions {
-                bestPreferred[key] = min(bestPreferred[key] ?? .max, positions[entry.id, default: -1])
+                bestPreferred[key] = min(bestPreferred[key] ?? .infinity, positions[entry.id, default: .infinity])
             }
         }
         return visible.sorted { lhs, rhs in
@@ -164,9 +180,10 @@ public struct DynamicSidebarOrder: Sendable {
             case .custom:
                 if a == b {
                     if let l = historyRank[lhs.id], let r = historyRank[rhs.id], l != r { return l < r }
+                    if let l = commitRank[lhs.id], let r = commitRank[rhs.id], l != r { return l < r }
                     if let positions = preferredPositions {
-                        let lp = positions[lhs.id, default: -1]
-                        let rp = positions[rhs.id, default: -1]
+                        let lp = positions[lhs.id, default: .infinity]
+                        let rp = positions[rhs.id, default: .infinity]
                         if lp != rp { return lp < rp }
                     }
                     return (historyRank[lhs.id] ?? 0) < (historyRank[rhs.id] ?? 0)
@@ -175,8 +192,8 @@ public struct DynamicSidebarOrder: Sendable {
             case .groups:
                 if a == b { return newer(lhs, rhs) }
                 if preferredPositions != nil {
-                    let la = bestPreferred[a, default: .max]
-                    let lb = bestPreferred[b, default: .max]
+                    let la = bestPreferred[a, default: .infinity]
+                    let lb = bestPreferred[b, default: .infinity]
                     if la != lb { return la < lb }
                 }
                 if latest[a] != latest[b] { return latest[a]! > latest[b]! }

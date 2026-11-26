@@ -144,6 +144,19 @@ final class WorkspaceIntelligenceState: ObservableObject {
         boostRevision += 1
     }
 
+    /// An entry was replaced by another (a closed terminal by its past terminal): the new one takes
+    /// the old one's place in the smart-boost order until the next boost.
+    func transferBoost(from old: SmartEntry.ID, to new: SmartEntry.ID) {
+        if let pending = pendingBoost {
+            pendingBoost = SidebarRankingResult(orderedIDs: pending.orderedIDs.map { $0 == old ? new : $0 },
+                                                reasons: pending.reasons, usedModel: pending.usedModel,
+                                                latencyMilliseconds: pending.latencyMilliseconds)
+        }
+        guard let order = boostedOrder, order.contains(old) else { return }
+        boostedOrder = order.map { $0 == old ? new : $0 }
+        boostRevision += 1
+    }
+
     func resetForWorkspaceChange() {
         boostTask?.cancel()
         boostTask = nil

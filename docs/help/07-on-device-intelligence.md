@@ -24,4 +24,4 @@ After a search, AFM can rank the matching files using excerpts from the matched 
 
 ## Understand the sidebar order
 
-AFM can move a suggested sidebar entry higher when it relates to your recent work, such as a file with a build error. Hover over the entry to read its ranking reason. Pre holds the order steady while the pointer or keyboard focus is in the sidebar. A file or folder you open appears at the top of the dynamic section right away; AFM may move it again once it re-ranks. Pinned entries keep their place.
+AFM can move a suggested sidebar entry higher when it relates to your recent work, such as a file with a build error. Hover over the entry to read its ranking reason. Pre holds the order steady while the pointer or keyboard focus is in the sidebar. Entries show up right away without waiting for AFM to re-rank. A file, folder, terminal, chat or build you open or start goes to the top of the dynamic section. A new commit goes at the top of its group, and a terminal you close becomes a past terminal in the same spot. Commits always stay newest first. AFM may move these entries when it re-ranks. Pinned entries keep their place.

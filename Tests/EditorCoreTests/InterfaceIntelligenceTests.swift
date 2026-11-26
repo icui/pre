@@ -133,6 +133,21 @@ struct InterfaceIntelligenceTests {
         }
     }
 
+    @Test("A commit that arrived after the boost takes its group's place, newest first, without moving the group")
+    func newCommitTakesGroupPlace() {
+        var order = DynamicSidebarOrder()
+        let file = SmartEntry(id: "file:a", kind: .file, title: "A.swift")
+        let old = SmartEntry(id: "commit:old", kind: .commit, title: "Old")
+        let new = SmartEntry(id: "commit:new", kind: .commit, title: "New")
+        order.record(file.id)
+        for mode in [DynamicSidebarMode.groups, .entries] {
+            // Commits arrive newest first; the boost listed only the old one, after the file.
+            let sorted = order.sorted([file, new, old], mode: mode, custom: [], limits: [.commits: 2],
+                                      preferredOrder: ["file:a", "commit:old"])
+            #expect(sorted.map(\.id) == ["file:a", "commit:new", "commit:old"])
+        }
+    }
+
     // MARK: - Unified Input Intent Classification & Validation
 
     private func sampleIntentRequest(

@@ -163,6 +163,7 @@ extension WorkspaceWindowModel {
                 started: controller.started, exitCode: exitCode, buffer: controller.view.getTerminal().getBufferAsData())
             // The archive takes the terminal's rank and held row, so it shows as the latest past terminal.
             sidebarActivity.transfer(from: id, to: record.id)
+            intelligence.transferBoost(from: id, to: record.id)
             heldSidebarOrder = heldSidebarOrder?.map { $0 == id ? record.id : $0 }
             updateTerminalHistory(adding: record)
         }
