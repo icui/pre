@@ -27,7 +27,7 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
 /// and listed with the message afterwards, so it's clear exactly what the agent saw.
 public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
     public enum Kind: String, Codable, Sendable {
-        case file, selection, findResults, problems, helpTopic
+        case file, selection, findResults, problems, helpTopic, terminal, build
     }
 
     public var id: UUID

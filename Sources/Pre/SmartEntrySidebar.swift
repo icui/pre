@@ -669,6 +669,9 @@ struct SidebarEntryRow: View {
                         Button("Finish Chat") { window.finishChat(entry.id) }
                     }
                 }
+                if window.chatOutputEntries.contains(where: { $0.id == entry.id }) {
+                    AddToChatAction(window: window) { window.outputChatContext(entry) }
+                }
                 if entry.kind == .file, let url = entry.url {
                     Divider()
                     AddToChatAction(window: window) { window.fileChatContext(url) }

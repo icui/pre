@@ -510,6 +510,8 @@ private struct ChatAttachmentPill: View {
         case .selection: "text.cursor"
         case .findResults: "magnifyingglass"
         case .problems: "exclamationmark.triangle"
+        case .terminal: "terminal"
+        case .build: "hammer"
         case .helpTopic: "book"
         }
     }

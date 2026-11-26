@@ -84,3 +84,5 @@ Swiping left on the **Chat** entry shows **Hide**. Choose **File → New Chat** 
 ## Saved chats
 
 Chats in a folder are saved in its `.pre/chats/` folder, one file per chat, so active and past chats come back with their transcripts when you reopen the folder. A reply that was still running when Pre quit comes back stopped, with the note “Stopped when Pre quit.” Removing a past chat deletes its file. A chat you never sent a message in isn't saved.
+
+Choose a terminal or build from the chat composer’s **+** menu, or right-click its sidebar entry and choose **Add to Chat**. The attachment captures the latest 12,000 characters of output at that moment. Expand **Terminal History** to choose a saved session by folder, closing time, and command when available.

@@ -1,6 +1,37 @@
 import EditorCore
 import SwiftUI
 
+private extension TerminalHistory {
+    var contextTitle: String {
+        let folder = directory.lastPathComponent
+        let subject = command.map { String($0.prefix(80)) + " · " + folder } ?? folder
+        return subject + " · " + closed.formatted(date: .abbreviated, time: .standard)
+    }
+}
+
+extension WorkspaceWindowModel {
+    var chatOutputEntries: [SmartEntry] {
+        terminals.entries + taskRuns.entries + terminalHistory.map(\.entry)
+    }
+
+    func outputChatContext(_ entry: SmartEntry) -> ChatAttachment? {
+        var title = entry.title
+        let output: String
+        if let controller = terminalControllers[entry.id] ?? taskControllers[entry.id] {
+            output = String(decoding: controller.view.getTerminal().getBufferAsData(), as: UTF8.self)
+        } else if let history = terminalHistory.first(where: { $0.id == entry.id }) {
+            title = history.contextTitle
+            output = history.output
+        } else {
+            return nil
+        }
+        let isBuild = taskRuns.run(entry.id) != nil
+        return ChatAttachment(kind: isBuild ? .build : .terminal,
+                              title: (isBuild ? "Build · " : "Terminal · ") + title,
+                              text: String(output.trimmingCharacters(in: .newlines).suffix(ChatAttachment.textLimit)))
+    }
+}
+
 struct AddToChatAction: View {
     let window: WorkspaceWindowModel
     let attachment: () -> ChatAttachment?
@@ -29,6 +60,7 @@ private final class PickerState: ObservableObject {
     @Published var files: [QuickOpenFile] = []
     @Published var query = ""
     @Published var loading = true
+    @Published var historyExpanded = false
 }
 
 struct ChatContextPicker: View {
@@ -57,6 +89,20 @@ struct ChatContextPicker: View {
                                 if let attachment = window.problemsChatContext() { pick(attachment) }
                             }
                         }
+                        ForEach(window.terminals.entries + window.taskRuns.entries) { entry in
+                            Button((window.taskRuns.run(entry.id) == nil ? "Terminal · " : "Build · ") + entry.title) {
+                                if let attachment = window.outputChatContext(entry) { pick(attachment) }
+                            }
+                        }
+                        if !window.terminalHistory.isEmpty {
+                            DisclosureGroup("Terminal History (\(window.terminalHistory.count))", isExpanded: $state.historyExpanded) {
+                                ForEach(window.terminalHistory) { record in
+                                    Button(record.contextTitle) {
+                                        if let attachment = window.outputChatContext(record.entry) { pick(attachment) }
+                                    }
+                                }
+                            }
+                        }
                         if let session = window.chats.session(chatID) {
                             ForEach(session.messages.reversed()) { message in
                                 ForEach(message.attachments) { attachment in
@@ -78,7 +124,6 @@ struct ChatContextPicker: View {
                             if let attachment = window.fileChatContext(file.url) { pick(attachment) }
                         }
                     }
-                    if matches.count > 100 { Text("Type to narrow the file list").font(.caption) }
                 }
                 .buttonStyle(.link)
                 .frame(maxWidth: .infinity, alignment: .leading)
