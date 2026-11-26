@@ -1502,7 +1502,7 @@ extension SmartEntry.Kind {
         switch self {
         case .home: "house"
         case .mainFolder: "square.grid.2x2"
-        case .referenceFolder: "folder"
+        case .referenceFolder: "folder.badge.gearshape"
         case .changes: "plusminus.circle"
         case .worktrees: "square.stack.3d.up"
         case .chat: "bubble.left.and.bubble.right"

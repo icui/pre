@@ -16,7 +16,7 @@ To keep a subfolder at hand, open it as a folder entry. It shows its own **Proje
 
 Folder entries are dynamic, like files. The sidebar shows the 3 most recently used. Change this with **Visible Recent Folders** (`sidebar.visibleRecentFolders`) in Settings. Pin a folder to keep it. In **Outline** mode, click a folder's row to expand or collapse it.
 
-In the sidebar, the main folder shows a grid icon and reference folders a folder icon. Anything outside the main folder, including reference folders and their files, shows where it lives after its name, like `blender · ~/Documents` or `tasks.json · ~/Library/Application Support/Pre`. Hover to see the full path.
+In the sidebar, the main folder shows a grid icon, reference folders a folder with a gear, and other folders a plain folder. Anything outside the main folder, including reference folders and their files, shows where it lives after its name, like `blender · ~/Documents` or `tasks.json · ~/Library/Application Support/Pre`. Hover to see the full path.
 
 ## Arrange your workspace
 
