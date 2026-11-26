@@ -8,7 +8,7 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - **AFM3 (Step 16)** — `InterfaceIntelligence.swift`, `AFM3Intelligence.swift` (curated / AFM3 / fixture providers). Surfaces: sidebar smart boost (deferred while `heldSidebarOrder != nil`), unified-input Intent Preview (Tab or 180 ms auto-trigger `intelligence.intentAutoTrigger`, confirm before acting), Find in Files proposals + bounded reordering. Details in the interface-intelligence skill.
 - **Terminal, Tasks & Worktrees (13–15)** — Vendored SwiftTerm (`Vendor/SwiftTerm`); terminals ⌘J/⌃`; tasks `.pre/tasks.json` + global, Problems ⇧⌘M; right-click menu in terminal and task views (`PreTerminalView.menu(for:)`); terminal/task selections suggest `.selection` chat pills; Worktrees entry (`WorkspaceRegistry` one window per main folder).
 - **Command search** — ⌘L enumerates available `EditorCommand` cases and merges native menu actions. Ordinary window menu items use `windowCommandButton`.
-- **Projects** — Single-click opens files in all four explorer modes. File and folder drags accept sidebar insertion slots for pinning and the entire dynamic section for a temporary first position. Folders open as dynamic **Folder** entries (`.folder`, 3 visible by default via `sidebar.visibleRecentFolders`) by drag, right-click › Open, or ⌘L `path/`.
+- **Projects** — File › Open in Current Window… (⌘O) opens internal or external files and folders as entries in the current window. Single-click opens files in all four explorer modes. File and folder drags accept sidebar insertion slots for pinning and the entire dynamic section for a temporary first position. Folders open as dynamic **Folder** entries (`.folder`, 3 visible by default via `sidebar.visibleRecentFolders`) by drag, right-click › Open, or ⌘L `path/`.
 - **Help** — In-window `UserGuide` entry from bundled `docs/help/` (copied to `Help/`); update the matching topic with user-facing changes. Chats get passages via `HelpContextSelector`.
 - **Chat context** — Other open panes and popups suggest context automatically. Editor selection or buffer text, Find, Problems, Plan and output views contribute snapshots. Other views contribute their titles. Click a context pill to toggle its pin (archive v2). Unpinned pills have a light fill and dashed border. A pinned excerpt and a different live selection in the same file can appear together. The × dismisses the suggestion until its source view reopens. Manual context from **+**, Add to Chat, Use Again and explicit New Chat actions starts pinned. Unpin it to keep it for the next message. Optional semantic suggestions remain in PLAN step 25.
 - **Chats (Step 17 part 1)** — `ChatSessions.swift` (`ChatSession`/`ChatSessions`, badge mapping, queue, `ChatSegment` fences), `ChatAdapters.swift` (`ChatAdapter`, `FixtureChatAdapter`, `OnDeviceChatAdapter` streaming snapshots→deltas, `ChatPromptBuilder` bounded to `contextSize` − 1024 reply tokens, ¼ reserved for history), `HelpContext.swift` (`HelpContextSelector`: needs a title/heading word hit and score ≥ 4). App: `ChatsUI.swift`; sidebar **Chat** launcher (shown while no chat is active, like Terminal), File › New Chat ⌘K (global scope; terminal ⌘K stays Clear Screen); chats open split right of a focused file (`DefaultLocation`). Profiles (`ChatProfiles.swift`): built-in Ask/Plan/Fixture + `agent.chatProfiles` (objectList, workspace scope; same name replaces a built-in), default `agent.chatProfile`; composer menu switches profile (same provider only after the first message); Plan profile replies are saved by `ProjectPlan` to `.pre/plan.md` (Plan entry, `PlanUI.swift`). Chats persist per folder in `.pre/chats/<n>.json` (`ChatArchive.swift`). × / ⌘W ends or resets what a view shows (`ViewCloseAction`; asks only for running or unsaved work); − minimizes; popups only dismiss.
@@ -23,6 +23,35 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - Steps 10–15: light/dark unified pane surfaces & lighter inputs, Worktrees/Merge/Cherry-Pick, swipe/hover feel, slim terminal scroller, IME/dead keys, real remotes, disk sync with agents/Git.
 
 ## Log
+
+## Swap the two Open shortcuts · 2026-11-26
+
+- **Request** — Use ⌘O for the current window and ⇧⌘O for a workspace folder.
+- **Changes** — Swapped the defaults in CommandRegistry and updated the workspace guide and keyboard-driving instructions.
+- **Verified** — Ran `scripts/build-app.sh`. ⇧⌘O opened Main, ⌘O opened External as its focused folder entry with one window, and ⇧⌘O opened Second alongside Main. Quit Pre and verified it exited.
+- **Next** — Resume PLAN step 18 from Current state.
+
+## Shortcut for Open in Current Window · 2026-11-26
+
+- **Request** — Add an intuitive shortcut to Open in Current Window….
+- **Changes** — Set ⇧⌘O in CommandRegistry and documented it in the workspaces help topic.
+- **Verified** — Ran `scripts/build-app.sh`, opened a scratch workspace, pressed ⇧⌘O and selected an external folder. Accessibility reported one Main window and its main-area.json recorded the folder as both recent and displayed. Quit Pre and verified it exited.
+- **Next** — Resume PLAN step 18 from Current state.
+
+## Explicit Open in Current Window command · 2026-11-26
+
+- **Request** — Give the dynamic-entry action its own explicit name and keep Open Folder… for workspaces.
+- **Changes** — Updated the Open Item descriptor in CommandRegistry and the workspaces help topic. File and command search both use the descriptor.
+- **Verified** — Ran `scripts/build-app.sh`. In the signed app, used File › Open in Current Window… for an internal and an external folder, then ⌘L → `/open in current window` for files in each. Accessibility reported only the Main window after every selection. Its main-area.json recorded both recentFolders and both recentFiles. Quit Pre.
+- **Next** — Resume PLAN step 18 from Current state.
+
+## Open files and folders in the current window · 2026-11-26
+
+- **Request** — Add a searchable Open… command and menu item for internal or external files and folders.
+- **Changes** — Registered Open… in CommandRegistry and CommandRouting, added it to WorkspaceCommands, and extended the WorkspaceRegistry picker to accept either kind. Reuses the existing file and folder entries. Updated the workspaces help topic.
+- **Verified** — `scripts/build-app.sh` built and signed Pre. In the bundled app, File › Open… opened one internal and one external file and folder each in the same workspace. Its `.pre/main-area.json` contained both file paths in recentFiles and both folder paths in recentFolders. ⌘L → `/open` showed Open… in the File category.
+- **Note** — ⌘O still opens a main folder. Open… has no default shortcut.
+- **Next** — Resume PLAN step 18 from Current state.
 
 ## Folder drops into the sidebar · 2026-11-26
 
@@ -165,32 +194,3 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 
 - Removed the redundant typing hint below file results in `ChatContextPicker.swift` at the human’s request. Verified its removal with `rg -i 'type to narrow the file list' Sources` (no matches).
 - **Next** — Continue PLAN step 18 from Current state.
-
-## Step 17 follow-up · Group saved terminals in Add Context
-
-- **Request** — Repeated shell names crowded out the other attachment choices.
-- **Changes** — ChatContextPicker groups archived terminals behind a collapsed disclosure. Rows and new attachment pills identify the working folder, close timestamp and recorded command when available. Updated chat help.
-- **Verification** — `scripts/build-app.sh` built and signed the bundle. Opened a scratch workspace with 20 saved terminals and a new chat. The scripted accessibility check could not confirm the disclosure interaction.
-- **Needs human check** — Open chat +, expand Terminal History, and select a session by its folder and closing time.
-- **Next** — Continue PLAN step 18 as described in Current state.
-
-## Step 17 follow-up · Terminal and build context
-
-- **Request and changes** — Attach terminal and build output through the composer picker or sidebar Add to Chat. ChatContextPicker snapshots the newest 12,000 characters and supports archived terminal output. Added attachment kinds, pill icons and chat help.
-- **Verification** — `scripts/test.sh --filter '[Cc]hat'` passed 29 tests. `scripts/build-app.sh` built the signed bundle. The new menu interactions were not exercised.
-- **Next** — Continue PLAN step 18 as described in Current state.
-
-## Step 17 follow-up · Chat composer alignment · 2026-11-25
-
-- **Request and changes** — Prevent recurring composer alignment drift and lighten the context search field. In `ChatsUI.swift`, `composerActions` centers all controls in one row beside the growing message. In `ChatContextPicker.swift`, the search uses the shared pane text field style.
-- **Verification** — Ran `scripts/build-app.sh`, opened the bundle and pressed ⌘K. Accessibility frames for the single-line field, +, Profile and Send all centered at y=888 pt. After two ⌥Returns the field grew from 16 to 48 pt and the controls stayed centered at y=888. Opened + and inspected the dark search field and focus border in a cropped capture. Quit Pre and verified exit.
-- **Note** — Put future composer actions in the shared actions group. Stop uses the group too; its running state was not separately exercised.
-- **Next** — Continue PLAN step 18 from Current state and verify the fixture stream and signed-out UI.
-
-## Step 17 follow-up · Manual chat context · 2026-11-25
-
-- **Request and changes** — Add source-side Add to Chat and a composer context picker. Routing in `ChatsUI.swift` preserves draft text, opens a draft if no chat is active, and offers active chat titles when several are available. `ChatContextPicker.swift` uses the quick-open file scan, editor selection snapshots, Find, Problems and earlier attachments. Source actions live in FileBuffer, SmartEntrySidebar, FindInFilesView and TaskViews. Usage is in `docs/help/08-chats.md`.
-- **Verified** — `scripts/test.sh --filter '[Cc]hat'` passed 29 tests. `scripts/build-app.sh` signed the bundle. Opened a scratch folder in `build/Pre.app`, used the Fixture profile, attached Example.txt from + and sent it. Changed the disk file, chose Use Again and sent a follow-up. Both archived messages contained the original text. Searched for the changed text in Find, used the match’s Add to Chat, and observed a removable Example.txt:1 in the current empty draft. Quit Pre and verified exit with `pgrep -x Pre`.
-- **Coverage** — Editor, sidebar file, Problems and multiple-target menu paths compiled but were not individually exercised.
-- **Note** — AFM context suggestions belong to step 25 and require explicit selection. Main-file picks take current buffer contents when available. Reuse takes the stored snapshot.
-- **Next** — Start PLAN step 18 with the Claude adapter and session archive changes specified in Current state. Verify a recorded stream and the bundled app’s signed-out UI.

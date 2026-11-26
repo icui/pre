@@ -37,6 +37,7 @@ struct FolderCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
+            windowCommandButton(.openItem, window)
             Button(EditorCommand.openFolder.descriptor.title) {
                 registry.chooseFolder(from: window, openWindow: openWindow)
             }

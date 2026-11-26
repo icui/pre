@@ -146,6 +146,17 @@ final class WorkspaceRegistry: ObservableObject {
         }
     }
 
+    func chooseItem(for window: WorkspaceWindowModel) {
+        guard let selected = Self.runPanel(prompt: "Open", message: "Choose a file or folder to open in this window.",
+                                           files: true).first else { return }
+        let url = FileNode.canonical(selected)
+        if selected.hasDirectoryPath {
+            window.openFolder(url)
+        } else {
+            window.openFile(url, relativeTo: window.containingFolder(of: url))
+        }
+    }
+
     /// File › Open Folder…
     func chooseFolder(from window: WorkspaceWindowModel?, openWindow: OpenWindowAction) {
         guard let url = Self.runPanel(prompt: "Open", message: "Choose a folder to open as a window's main folder.").first else { return }
@@ -159,10 +170,11 @@ final class WorkspaceRegistry: ObservableObject {
         for url in urls where window.addReference(url) == .alreadyMain { NSSound.beep() }
     }
 
-    private static func runPanel(prompt: String, message: String, multiple: Bool = false) -> [URL] {
+    private static func runPanel(prompt: String, message: String, files: Bool = false, multiple: Bool = false) -> [URL] {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
-        panel.canChooseFiles = false
+        panel.canChooseFiles = files
+        panel.treatsFilePackagesAsDirectories = files
         panel.allowsMultipleSelection = multiple
         panel.prompt = prompt
         panel.message = message

@@ -65,7 +65,7 @@ extension WorkspaceWindowModel {
         case .toggleComment: return activeEditorBuffer?.canToggleComment == true
         case .goToLine, .find, .findAndReplace, .findNext, .findPrevious, .findSelection,
              .indent, .outdent, .toggleWordWrap: return activeEditorBuffer != nil
-        case .settings, .userGuide, .save, .saveAll, .closeWindow, .home, .unifiedInput,
+        case .openItem, .settings, .userGuide, .save, .saveAll, .closeWindow, .home, .unifiedInput,
              .undo, .redo, .newChat, .showProblems, .configureTasks, .editGlobalTasks: return true
         case .stageAll, .unstageAll, .fetch, .pull, .push, .newBranch, .newWorktree, .openMainCheckout:
             guard let git else { return false }
@@ -173,6 +173,7 @@ extension WorkspaceWindowModel {
         case .outdent: guard let buffer else { return false }; buffer.outdent()
         case .toggleWordWrap: guard let buffer else { return false }; buffer.toggleWordWrap()
         case .undo, .redo: UndoCommands.perform(undo: command == .undo, window: self)
+        case .openItem: WorkspaceRegistry.shared.chooseItem(for: self)
         case .openFolder: chooseMainFolder?()
         default:
             runContextCommand(command, entry: selectedEntry)
