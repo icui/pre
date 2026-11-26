@@ -15,8 +15,8 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         switch self {
         case .userGuide: ("Pre User Guide", "Help", "cmd+shift+/")
         case .settings: ("Settings…", "Pre", "cmd+,")
-        case .openItem: ("Open in Current Window…", "File", "cmd+o")
-        case .openFolder: ("Open Folder…", "File", "cmd+shift+o")
+        case .openItem: ("Open…", "File", "cmd+o")
+        case .openFolder: ("Open Workspace Folder…", "File", "cmd+shift+o")
         case .addReference: ("Add Reference Folder…", "File", "cmd+opt+o")
         case .newFile: ("New File…", "File", "cmd+opt+n")
         case .newFolder: ("New Folder…", "File", "cmd+shift+n")

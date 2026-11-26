@@ -157,7 +157,7 @@ final class WorkspaceRegistry: ObservableObject {
         }
     }
 
-    /// File › Open Folder…
+    /// File › Open Workspace Folder…
     func chooseFolder(from window: WorkspaceWindowModel?, openWindow: OpenWindowAction) {
         guard let url = Self.runPanel(prompt: "Open", message: "Choose a folder to open as a window's main folder.").first else { return }
         open(url, from: window, openWindow: openWindow)

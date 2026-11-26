@@ -29,7 +29,7 @@ struct SettingsCommands: Commands {
     }
 }
 
-/// File › Open Folder…, Add Reference Folder… and Open Recent.
+/// File › Open…, Open Workspace Folder…, Add Reference Folder… and Open Recent.
 struct FolderCommands: Commands {
     @ObservedObject var registry: WorkspaceRegistry
     @FocusedObject private var window: WorkspaceWindowModel?

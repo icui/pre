@@ -137,7 +137,7 @@ struct HomeView: View {
         } actions: {
             VStack(spacing: 8) {
                 HStack {
-                    Button("Open Folder…") {
+                    Button(EditorCommand.openFolder.descriptor.title) {
                         registry.chooseFolder(from: model, openWindow: openWindow)
                     }
                     .buttonStyle(.borderedProminent)
