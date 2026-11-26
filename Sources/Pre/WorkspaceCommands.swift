@@ -41,11 +41,7 @@ struct FolderCommands: Commands {
                 registry.chooseFolder(from: window, openWindow: openWindow)
             }
             .commandShortcut(.openFolder, window?.commands ?? CommandRegistry())
-            Button(EditorCommand.addReference.descriptor.title) {
-                if let window { registry.chooseReferences(for: window) }
-            }
-            .commandShortcut(.addReference, window?.commands ?? CommandRegistry())
-            .disabled(window?.mainFolder == nil)
+            windowCommandButton(.addReference, window)
             Menu("Open Recent") {
                 ForEach(registry.recents.urls, id: \.self) { url in
                     Button(url.lastPathComponent) {
@@ -57,56 +53,17 @@ struct FolderCommands: Commands {
                     .disabled(registry.recents.urls.isEmpty)
             }
             Divider()
-            Button(EditorCommand.newChat.descriptor.title) {
-                window?.newChat()
-            }
-            .commandShortcut(.newChat, window?.commands ?? CommandRegistry())
-            .disabled(window == nil)
-            Button(EditorCommand.newTerminal.descriptor.title) {
-                window?.newTerminal()
-            }
-            .commandShortcut(.newTerminal, window?.commands ?? CommandRegistry())
-            .disabled(window?.mainFolder == nil)
-            Button(EditorCommand.showTerminal.descriptor.title) {
-                window?.showTerminal()
-            }
-            .commandShortcut(.showTerminal, window?.commands ?? CommandRegistry())
-            .disabled(window?.mainFolder == nil)
-            Button(EditorCommand.newFile.descriptor.title) {
-                window?.promptNewFile()
-            }
-            .commandShortcut(.newFile, window?.commands ?? CommandRegistry())
-            .disabled(window?.canCreateNewItem != true)
+            windowCommandButton(.newChat, window)
+            windowCommandButton(.newTerminal, window)
+            windowCommandButton(.showTerminal, window)
+            windowCommandButton(.newFile, window)
+            windowCommandButton(.newFolder, window)
 
-            Button(EditorCommand.newFolder.descriptor.title) {
-                window?.promptNewFolder()
-            }
-            .commandShortcut(.newFolder, window?.commands ?? CommandRegistry())
-            .disabled(window?.canCreateNewItem != true)
+            windowCommandButton(.renameFile, window)
+            windowCommandButton(.duplicateFile, window)
 
-            Button(EditorCommand.renameFile.descriptor.title) {
-                window?.promptRename()
-            }
-            .commandShortcut(.renameFile, window?.commands ?? CommandRegistry())
-            .disabled(window?.canMutateTargetFileItem != true)
-
-            Button(EditorCommand.duplicateFile.descriptor.title) {
-                _ = window?.duplicateItem()
-            }
-            .commandShortcut(.duplicateFile, window?.commands ?? CommandRegistry())
-            .disabled(window?.canMutateTargetFileItem != true)
-
-            Button(EditorCommand.moveToTrash.descriptor.title) {
-                window?.requestMoveToTrash()
-            }
-            .commandShortcut(.moveToTrash, window?.commands ?? CommandRegistry())
-            .disabled(window?.canMutateTargetFileItem != true)
-
-            Button(EditorCommand.revealInFinder.descriptor.title) {
-                window?.revealInFinder()
-            }
-            .commandShortcut(.revealInFinder, window?.commands ?? CommandRegistry())
-            .disabled(window?.canRevealTargetInFinder != true)
+            windowCommandButton(.moveToTrash, window)
+            windowCommandButton(.revealInFinder, window)
         }
     }
 }
@@ -137,46 +94,20 @@ struct EditorCommands: Commands {
     var body: some Commands {
         CommandGroup(after: .textEditing) {
             Divider()
-            Button(EditorCommand.toggleComment.descriptor.title) {
-                window?.activeEditorBuffer?.toggleComment()
-            }
-            .commandShortcut(.toggleComment, window?.commands ?? CommandRegistry())
-            .disabled(window?.activeEditorBuffer?.canToggleComment != true)
+            windowCommandButton(.toggleComment, window)
+            windowCommandButton(.indent, window)
 
-            Button(EditorCommand.indent.descriptor.title) {
-                window?.activeEditorBuffer?.indent()
-            }
-            .commandShortcut(.indent, window?.commands ?? CommandRegistry())
-            .disabled(window?.activeEditorBuffer == nil)
-
-            Button(EditorCommand.outdent.descriptor.title) {
-                window?.activeEditorBuffer?.outdent()
-            }
-            .commandShortcut(.outdent, window?.commands ?? CommandRegistry())
-            .disabled(window?.activeEditorBuffer == nil)
+            windowCommandButton(.outdent, window)
 
             Divider()
             // Terminal's ⌘K; disabled outside a terminal.
-            Button(EditorCommand.clearTerminal.descriptor.title) {
-                window?.focusedTerminal?.clearScreen()
-            }
-            .commandShortcut(.clearTerminal, window?.commands ?? CommandRegistry())
-            .disabled(window?.focusedTerminal == nil)
-
-            Button(EditorCommand.clearTerminalScrollback.descriptor.title) {
-                window?.focusedTerminal?.clearScrollback()
-            }
-            .commandShortcut(.clearTerminalScrollback, window?.commands ?? CommandRegistry())
-            .disabled(window?.focusedTerminal == nil)
+            windowCommandButton(.clearTerminal, window)
+            windowCommandButton(.clearTerminalScrollback, window)
         }
 
         CommandGroup(after: .sidebar) {
             Divider()
-            Button(EditorCommand.toggleWordWrap.descriptor.title) {
-                window?.activeEditorBuffer?.toggleWordWrap()
-            }
-            .commandShortcut(.toggleWordWrap, window?.commands ?? CommandRegistry())
-            .disabled(window?.activeEditorBuffer == nil)
+            windowCommandButton(.toggleWordWrap, window)
         }
     }
 }
@@ -189,23 +120,10 @@ struct GoCommands: Commands {
 
     var body: some Commands {
         CommandMenu("Go") {
-            Button(EditorCommand.previousCursorPosition.descriptor.title) {
-                window?.goToPreviousCursorPosition()
-            }
-            .commandShortcut(.previousCursorPosition, window?.commands ?? CommandRegistry())
-            .disabled(window?.canGoToPreviousCursorPosition != true)
+            windowCommandButton(.previousCursorPosition, window)
+            windowCommandButton(.nextCursorPosition, window)
 
-            Button(EditorCommand.nextCursorPosition.descriptor.title) {
-                window?.goToNextCursorPosition()
-            }
-            .commandShortcut(.nextCursorPosition, window?.commands ?? CommandRegistry())
-            .disabled(window?.canGoToNextCursorPosition != true)
-
-            Button(EditorCommand.goToLine.descriptor.title) {
-                window?.beginGoToLine()
-            }
-            .commandShortcut(.goToLine, window?.commands ?? CommandRegistry())
-            .disabled(window?.activeEditorBuffer == nil)
+            windowCommandButton(.goToLine, window)
 
             Divider()
             // Finder's Home shortcut. Home is pinned only while the window has no folder.
@@ -216,11 +134,7 @@ struct GoCommands: Commands {
             }
             .commandShortcut(.home, window?.commands ?? CommandRegistry())
             .disabled(window == nil)
-            Button(EditorCommand.unifiedInput.descriptor.title) {
-                window?.inputFocusRequest += 1
-            }
-            .commandShortcut(.unifiedInput, window?.commands ?? CommandRegistry())
-            .disabled(window == nil)
+            windowCommandButton(.unifiedInput, window)
             Divider()
             let entries = (window?.persistentEntries ?? []).filter { $0.kind != .home }
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
@@ -247,71 +161,19 @@ struct FindCommands: Commands {
     var body: some Commands {
         CommandGroup(after: .textEditing) {
             Menu("Find") {
-                Button(EditorCommand.find.descriptor.title) {
-                    if let buffer = window?.activeEditorBuffer {
-                        buffer.presentFindBar(showReplace: false)
-                    } else {
-                        sendTextFinder(.showFindInterface)
-                    }
-                }
-                .commandShortcut(.find, window?.commands ?? CommandRegistry())
-                .disabled(window?.activeEditorBuffer == nil)
+                windowCommandButton(.find, window)
+                windowCommandButton(.findAndReplace, window)
 
-                Button(EditorCommand.findAndReplace.descriptor.title) {
-                    if let buffer = window?.activeEditorBuffer {
-                        buffer.presentFindBar(showReplace: true)
-                    } else {
-                        sendTextFinder(.showReplaceInterface)
-                    }
-                }
-                .commandShortcut(.findAndReplace, window?.commands ?? CommandRegistry())
-                .disabled(window?.activeEditorBuffer == nil)
-
-                Button(EditorCommand.findInFiles.descriptor.title) {
-                    window?.showFindInFiles()
-                }
-                .commandShortcut(.findInFiles, window?.commands ?? CommandRegistry())
-                .disabled(window?.mainFolder == nil)
+                windowCommandButton(.findInFiles, window)
 
                 Divider()
 
-                Button(EditorCommand.findNext.descriptor.title) {
-                    if let buffer = window?.activeEditorBuffer {
-                        buffer.findNext()
-                    } else {
-                        sendTextFinder(.nextMatch)
-                    }
-                }
-                .commandShortcut(.findNext, window?.commands ?? CommandRegistry())
-                .disabled(window?.activeEditorBuffer == nil)
+                windowCommandButton(.findNext, window)
+                windowCommandButton(.findPrevious, window)
 
-                Button(EditorCommand.findPrevious.descriptor.title) {
-                    if let buffer = window?.activeEditorBuffer {
-                        buffer.findPrevious()
-                    } else {
-                        sendTextFinder(.previousMatch)
-                    }
-                }
-                .commandShortcut(.findPrevious, window?.commands ?? CommandRegistry())
-                .disabled(window?.activeEditorBuffer == nil)
-
-                Button(EditorCommand.findSelection.descriptor.title) {
-                    if let buffer = window?.activeEditorBuffer {
-                        buffer.useSelectionForFind()
-                    } else {
-                        sendTextFinder(.setSearchString)
-                    }
-                }
-                .commandShortcut(.findSelection, window?.commands ?? CommandRegistry())
-                .disabled(window?.activeEditorBuffer == nil)
+                windowCommandButton(.findSelection, window)
             }
         }
-    }
-
-    private func sendTextFinder(_ action: NSTextFinder.Action) {
-        let item = NSMenuItem()
-        item.tag = action.rawValue
-        NSApp.sendAction(#selector(NSResponder.performTextFinderAction(_:)), to: nil, from: item)
     }
 }
 
@@ -333,11 +195,7 @@ struct CloseAndSaveCommands: Commands {
                 .commandShortcut(.expandPopup, window?.commands ?? CommandRegistry())
                 .disabled(swipeCommands?.isPopupPresented != true)
             Divider()
-            Button(EditorCommand.compare.descriptor.title) {
-                if let entry = window?.comparisonEntry { window?.fileModes[entry.id] = .comparison }
-            }
-            .commandShortcut(.compare, window?.commands ?? CommandRegistry())
-            .disabled(window?.comparisonEntry == nil)
+            windowCommandButton(.compare, window)
             Button(EditorCommand.save.descriptor.title) { window?.saveActive() }
                 .commandShortcut(.save, window?.commands ?? CommandRegistry())
                 .disabled(window == nil)
@@ -388,32 +246,12 @@ struct TaskCommands: Commands {
                 }
             }
             Divider()
-            Button(EditorCommand.showProblems.descriptor.title) {
-                window?.showProblems()
-            }
-            .commandShortcut(.showProblems, window?.commands ?? CommandRegistry())
-            .disabled(window == nil)
+            windowCommandButton(.showProblems, window)
             Divider()
-            Button(EditorCommand.configureTasks.descriptor.title) {
-                window?.showTasksEditor(asPopup: true)
-            }
-            .commandShortcut(.configureTasks, window?.commands ?? CommandRegistry())
-            .disabled(window == nil)
-            Button(EditorCommand.editWorkspaceTasks.descriptor.title) {
-                window?.editWorkspaceTasks()
-            }
-            .commandShortcut(.editWorkspaceTasks, window?.commands ?? CommandRegistry())
-            .disabled(window?.mainFolder == nil)
-            Button(EditorCommand.editGlobalTasks.descriptor.title) {
-                window?.editGlobalTasks()
-            }
-            .commandShortcut(.editGlobalTasks, window?.commands ?? CommandRegistry())
-            .disabled(window == nil)
-            Button(EditorCommand.createExampleTasks.descriptor.title) {
-                window?.createExampleTasks()
-            }
-            .commandShortcut(.createExampleTasks, window?.commands ?? CommandRegistry())
-            .disabled(window?.mainFolder == nil)
+            windowCommandButton(.configureTasks, window)
+            windowCommandButton(.editWorkspaceTasks, window)
+            windowCommandButton(.editGlobalTasks, window)
+            windowCommandButton(.createExampleTasks, window)
         }
     }
 }
@@ -425,14 +263,14 @@ struct UndoCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .undoRedo) {
-            Button(window?.windowUndoTitle ?? "Undo") { perform(undo: true) }
+            Button(window?.windowUndoTitle ?? "Undo") { Self.perform(undo: true, window: window) }
                 .commandShortcut(.undo, window?.commands ?? CommandRegistry())
-            Button(window?.windowRedoTitle ?? "Redo") { perform(undo: false) }
+            Button(window?.windowRedoTitle ?? "Redo") { Self.perform(undo: false, window: window) }
                 .commandShortcut(.redo, window?.commands ?? CommandRegistry())
         }
     }
 
-    private func perform(undo: Bool) {
+    static func perform(undo: Bool, window: WorkspaceWindowModel?) {
         if let window, NSApp.keyWindow === window.window {
             if undo, window.performWindowUndo() { return }
             if !undo, window.performWindowRedo() { return }

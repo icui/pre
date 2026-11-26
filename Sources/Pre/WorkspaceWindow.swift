@@ -46,6 +46,8 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Inline New Worktree form state for the Worktrees view (PLAN step 15).
     let worktreeCreationState = WorktreeCreationState()
     /// Opens a folder in its own window (or focuses its existing window), injected from SwiftUI environment.
+    var chooseMainFolder: (() -> Void)?
+    var expandPresentedPopup: (() -> Void)?
     var openWindowHandler: ((URL) -> Void)?
 
     @Published var fileModes: [SmartEntry.ID: FileViewMode] = [:]
@@ -1844,6 +1846,10 @@ struct WorkspaceWindow: View {
         swipe.discardAndCloseEntry = { [weak model] in model?.discardAndCloseFromSidebar($0) }
         model.clearClosingRow = { [weak swipe] in swipe?.clearClosingRow($0) }
         model.renamePopupEntry = { [weak swipe] oldID, renamed in swipe?.renamePopupEntry(from: oldID, to: renamed) }
+        model.expandPresentedPopup = { [weak swipe] in swipe?.expandPopup() }
+        model.chooseMainFolder = { [weak model, openWindow] in
+            WorkspaceRegistry.shared.chooseFolder(from: model, openWindow: openWindow)
+        }
         model.openWindowHandler = { [weak model, openWindow] url in
             WorkspaceRegistry.shared.open(url, from: model, openWindow: openWindow)
         }

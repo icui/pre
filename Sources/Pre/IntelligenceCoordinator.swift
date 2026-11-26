@@ -330,42 +330,9 @@ extension WorkspaceWindowModel {
     }
 
     func makeIntentPreviewRequest(query: String, menus: [UnifiedMatch]) -> IntentPreviewRequest {
-        let taskLabels = Set(tasksCatalog.tasks.map(\.label))
-        var seenCommandIDs = Set<String>()
-        var commands: [IntentCandidateCommand] = []
-
-        for item in menus {
-            if item.category == "Tasks" && taskLabels.contains(item.title) { continue }
-            let cid = item.id.commandID
-            if cid == "menu.perform" { continue }
-            guard seenCommandIDs.insert(cid).inserted else { continue }
-            commands.append(IntentCandidateCommand(id: cid, title: item.title, category: item.category))
-        }
-
-        // Ensure core registry commands are represented even if menu wasn't expanded.
-        let coreCommands: [(EditorCommand, Bool)] = [
-            (.findInFiles, mainFolder != nil),
-            (.find, activeEditorBuffer != nil),
-            (.showProblems, true),
-            (.configureTasks, true),
-            (.newTerminal, mainFolder != nil),
-            (.newChat, true),
-            (.showTerminal, mainFolder != nil),
-            (.newWorktree, git != nil),
-            (.settings, true),
-            (.userGuide, true),
-            (.toggleWordWrap, activeEditorBuffer != nil),
-            (.toggleComment, activeEditorBuffer != nil),
-            (.save, activeEditorBuffer != nil),
-            (.newFile, mainFolder != nil)
-        ]
-        for (cmd, enabled) in coreCommands where enabled {
-            guard seenCommandIDs.insert(cmd.rawValue).inserted else { continue }
-            commands.append(IntentCandidateCommand(
-                id: cmd.rawValue,
-                title: cmd.descriptor.title,
-                category: cmd.descriptor.category
-            ))
+        var commands = menus.compactMap { item -> IntentCandidateCommand? in
+            guard EditorCommand(rawValue: item.id.commandID) != nil else { return nil }
+            return IntentCandidateCommand(id: item.id.commandID, title: item.title, category: item.category)
         }
 
         let tasks = tasksCatalog.tasks.map { task in

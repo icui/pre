@@ -26,6 +26,14 @@ extension View {
     }
 }
 
+/// A window command has the same handler and availability in menus and unified search.
+@MainActor
+func windowCommandButton(_ command: EditorCommand, _ window: WorkspaceWindowModel?) -> some View {
+    Button(command.descriptor.title) { _ = window?.perform(command) }
+        .commandShortcut(command, window?.commands ?? CommandRegistry())
+        .disabled(window?.available(command, entry: window?.selectedEntry) != true)
+}
+
 extension WorkspaceWindowModel {
     func run(_ command: GitFileCommand, path: String, group: String) {
         guard GitFileCommand.available(in: group).contains(command),
@@ -37,7 +45,7 @@ extension WorkspaceWindowModel {
         }
     }
 
-    func available(_ command: EditorCommand, entry: SmartEntry?) -> Bool {
+    func available(_ command: EditorCommand, entry: SmartEntry?, terminalFocused: Bool? = nil) -> Bool {
         switch command {
         case .openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow, .closeEntry:
             return entry != nil
@@ -45,7 +53,21 @@ extension WorkspaceWindowModel {
         case .newFile, .newFolder: return canCreateNewItem
         case .renameFile, .duplicateFile, .moveToTrash: return canMutateTargetFileItem
         case .revealInFinder: return canRevealTargetInFinder
-        default:
+        case .openFolder: return chooseMainFolder != nil
+        case .addReference, .newTerminal, .showTerminal, .findInFiles, .editWorkspaceTasks, .createExampleTasks:
+            return mainFolder != nil
+        case .clearTerminal, .clearTerminalScrollback: return terminalFocused ?? (focusedTerminal != nil)
+        case .compare: return comparisonEntry != nil
+        case .expandPopup: return area.popup != nil
+        case .close: return area.popup != nil || layout.focusedView != nil
+        case .previousCursorPosition: return canGoToPreviousCursorPosition
+        case .nextCursorPosition: return canGoToNextCursorPosition
+        case .toggleComment: return activeEditorBuffer?.canToggleComment == true
+        case .goToLine, .find, .findAndReplace, .findNext, .findPrevious, .findSelection,
+             .indent, .outdent, .toggleWordWrap: return activeEditorBuffer != nil
+        case .settings, .userGuide, .save, .saveAll, .closeWindow, .home, .unifiedInput,
+             .undo, .redo, .newChat, .showProblems, .configureTasks, .editGlobalTasks: return true
+        case .stageAll, .unstageAll, .fetch, .pull, .push, .newBranch, .newWorktree, .openMainCheckout:
             guard let git else { return false }
             return GitCommandContext(status: git.status, hasRemotes: !git.remotes.isEmpty,
                                      canPush: git.pushArguments != nil, remoteBusy: remoteAction != nil,
@@ -108,10 +130,10 @@ extension EditorCommand {
 
 extension WorkspaceWindowModel {
     /// Runs a command as its menu item does, for keybindings the menu doesn't answer to (a
-    /// command's second binding). SwiftUI menu items can't be triggered from AppKit. False when
-    /// the command can't run here; commands that need the scene (Open Folder) aren't covered.
+    /// command's second binding). SwiftUI menu items can't be triggered from AppKit.
     @discardableResult
     func perform(_ command: EditorCommand) -> Bool {
+        guard available(command, entry: selectedEntry) else { return false }
         let buffer = activeEditorBuffer
         switch command {
         case .userGuide: showGuide()
@@ -129,9 +151,9 @@ extension WorkspaceWindowModel {
         case .createExampleTasks: guard mainFolder != nil else { return false }; createExampleTasks()
         case .save: saveActive()
         case .saveAll: saveAll()
-        case .close: requestCloseView()
+        case .close: if !dismissPopupForEscape() { requestCloseView() }
         case .closeWindow: window?.performClose(nil)
-        case .expandPopup: expandPopup()
+        case .expandPopup: expandPresentedPopup?()
         case .compare:
             guard let entry = comparisonEntry else { return false }
             fileModes[entry.id] = .comparison
@@ -150,11 +172,9 @@ extension WorkspaceWindowModel {
         case .indent: guard let buffer else { return false }; buffer.indent()
         case .outdent: guard let buffer else { return false }; buffer.outdent()
         case .toggleWordWrap: guard let buffer else { return false }; buffer.toggleWordWrap()
-        case .undo: return NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
-        case .redo: return NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
-        case .openFolder: return false
+        case .undo, .redo: UndoCommands.perform(undo: command == .undo, window: self)
+        case .openFolder: chooseMainFolder?()
         default:
-            guard available(command, entry: selectedEntry) else { return false }
             runContextCommand(command, entry: selectedEntry)
         }
         return true

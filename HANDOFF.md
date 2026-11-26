@@ -7,6 +7,7 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - **Done** — Steps 1–16 complete; Step 17 (Chats & AFM adapter) **part 1 done** (committed through `f1f325a`): chat entries, chat view, fixture + on-device adapters, Help passages. Part 2a **chat profiles done** (`8335bee`). Part 2b Find/Problems attachments (`0743878`), 2c intent-preview chat target (`4186a37`), 2d project plan (`c828128`), follow-ups (`9ff3963`), 2e chat persistence (`6157346`) — **step 17 complete**. Then `18` Claude Code → `19` Codex → `19b` Antigravity → `20` Orchestration. Repo `icui/pre` (`origin`, SSH).
 - **AFM3 (Step 16)** — `InterfaceIntelligence.swift`, `AFM3Intelligence.swift` (curated / AFM3 / fixture providers). Surfaces: sidebar smart boost (deferred while `heldSidebarOrder != nil`), unified-input Intent Preview (Tab or 180 ms auto-trigger `intelligence.intentAutoTrigger`, confirm before acting), Find in Files proposals + bounded reordering. Details in the interface-intelligence skill.
 - **Terminal, Tasks & Worktrees (13–15)** — Vendored SwiftTerm (`Vendor/SwiftTerm`); terminals ⌘J/⌃`; tasks `.pre/tasks.json` + global, Problems ⇧⌘M; right-click menu in terminal and task views (`PreTerminalView.menu(for:)`); terminal/task selections suggest `.selection` chat pills; Worktrees entry (`WorkspaceRegistry` one window per main folder).
+- **Command search** — ⌘L enumerates available `EditorCommand` cases and merges native menu actions. Ordinary window menu items use `windowCommandButton`.
 - **Projects** — Single-click opens files in all four explorer modes. Dragging still uses the split drop zones. Folders open as dynamic **Folder** entries (`.folder`, 3 visible by default via `sidebar.visibleRecentFolders`) by drag, right-click › Open, or ⌘L `path/`.
 - **Help** — In-window `UserGuide` entry from bundled `docs/help/` (copied to `Help/`); update the matching topic with user-facing changes. Chats get passages via `HelpContextSelector`.
 - **Chat context** — Other open panes and popups suggest context automatically. Editor selection or buffer text, Find, Problems, Plan and output views contribute snapshots. Other views contribute their titles. Click a context pill to toggle its pin (archive v2). Unpinned pills have a light fill and dashed border. A pinned excerpt and a different live selection in the same file can appear together. The × dismisses the suggestion until its source view reopens. Manual context from **+**, Add to Chat, Use Again and explicit New Chat actions starts pinned. Unpin it to keep it for the next message. Optional semantic suggestions remain in PLAN step 25.
@@ -22,6 +23,14 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - Steps 10–15: light/dark unified pane surfaces & lighter inputs, Worktrees/Merge/Cherry-Pick, swipe/hover feel, slim terminal scroller, IME/dead keys, real remotes, disk sync with agents/Git.
 
 ## Log
+
+## Search all registered window commands · 2026-11-26
+
+- **Request** — Make Add Reference Folder searchable through a general rule.
+- **Changes** — The unified input enumerates the command registry, supplements it with native menu actions, and shares command availability and dispatch with window menus in `CommandRouting.swift`. Intent suggestions consume the same catalog. The input restores focus before execution. Updated `docs/help/03-unified-input.md`.
+- **Verified** — `scripts/test.sh` passed 411 tests and `scripts/build-app.sh` produced the signed app. In Home, ⌘L → `/add reference` had no command row. ⌘L → `/open folder` opened a temporary main folder. The same reference query then showed one File result. Return opened the picker, choosing Reference opened its explorer, and its path appeared in the main folder’s `.pre/references.json`. Quit Pre and verified `pgrep -x Pre` returned no process.
+- **Note** — Command availability is rechecked on execution. The UI check covered folder commands. Other commands were not individually exercised.
+- **Next** — Resume PLAN step 18 from Current state.
 
 ## Explorer popup next to the click · 2026-11-26
 
@@ -171,11 +180,3 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - **Coverage** — Editor, sidebar file, Problems and multiple-target menu paths compiled but were not individually exercised.
 - **Note** — AFM context suggestions belong to step 25 and require explicit selection. Main-file picks take current buffer contents when available. Reuse takes the stored snapshot.
 - **Next** — Start PLAN step 18 with the Claude adapter and session archive changes specified in Current state. Verify a recorded stream and the bundled app’s signed-out UI.
-
-## Step 17: Chat persistence · 2026-11-25
-
-- **Request** — Proceed with step 17 (remaining: persist chats per workspace).
-- **Changes** — New `Sources/EditorCore/ChatArchive.swift` (`.pre/chats/<n>.json` per chat: title, provider, profile, messages + attachments, finished, `interrupted`; `load`/`save`/`delete`/`sync`); `ChatMessage` is `Codable`; `ChatSessions.restore` (numbers new chats after restored ones). App: `ChatsUI.swift` `restoreChats(main:)` (called from `open(main:)` before the area restores) and `saveChats()`; `WorkspaceWindow.swift` saves on a 1 s debounce of `$chats` and on window close; `applicationWillTerminate` saves every window. Empty never-sent chats aren't written. Tests `ChatArchiveTests` (3). Help `08-chats.md` › Saved chats; agent-sessions skill.
-- **Verified** — `scripts/test.sh --filter "ChatArchive|ChatSessions"`: 18 passed. In `build/Pre.app` with `-NSQuitAlwaysKeepsWindows YES` on `/tmp/chat-scratch`: ⌘K, "What is a closure in Swift? One sentence." → AFM3 reply; `.pre/chats/1.json` written with both messages; ⌘W → file gains `finished`; quit, relaunch → window restored, sidebar shows the past chat below the separator with the Chat launcher, clicking it shows the full transcript (capture `build/screenshots/chat-restore.png`).
-- **Untested in app** — Quitting mid-reply (the "Stopped when Pre quit." notice is unit-tested only); removing a past chat deleting its file (unit-tested).
-- **Note** — Composer drafts, queued follow-ups and unreviewed-edit state aren't saved. Every save touches `.pre/` under the main folder, which triggers `refreshGit` via the watcher (as plan saves do); the 1 s debounce keeps that rare.

@@ -23,7 +23,8 @@ struct UnifiedMatch: Identifiable {
                     let descriptor = command.descriptor
                     let sameMenu = descriptor.category == category ||
                         (category == "Workspace" && ["Sidebar", "Git"].contains(descriptor.category))
-                    return sameMenu && descriptor.title == item.title
+                    let commandMenu = path.count == 1 || path == ["Edit", "Find"]
+                    return commandMenu && sameMenu && descriptor.title == item.title
                 }
                 let id = registered.map { CommandInvocation($0.rawValue) }
                     ?? CommandInvocation("menu.perform", ["path": names.joined(separator: " › ")])
@@ -69,6 +70,25 @@ struct QuickOpenFile: Sendable {
 }
 
 extension WorkspaceWindowModel {
+    func searchableCommands(nativeItems: [UnifiedMatch], terminalFocused: Bool) -> [UnifiedMatch] {
+        // Deduplicate Tasks menu items for individual task definitions so they appear once
+        // with their explicit "Task · Workspace" / "Task · Global" source label.
+        let taskLabels = Set(tasksCatalog.tasks.map(\.label))
+        var commandItems = nativeItems.filter { item in
+            item.id.commandID == "menu.perform" && !(item.category == "Tasks" && taskLabels.contains(item.title))
+        }
+        // Registered commands are discoverable independently of the native menu bridge.
+        for command in EditorCommand.allCases where available(command, entry: selectedEntry, terminalFocused: terminalFocused) {
+            commandItems.append(UnifiedMatch(id: CommandInvocation(command.rawValue),
+                                             title: command.descriptor.title,
+                                             category: command.descriptor.category) { [weak self] in
+                _ = self?.perform(command)
+            })
+        }
+
+        return commandItems
+    }
+
     /// A bare line number (`42`, `42:7`) puts Go to Line first while a file is open, so ⌘L,
     /// a number and Return works like Xcode's Go to Line; other matches follow.
     func matches(for text: String, menus: [UnifiedMatch], files: [QuickOpenFile]) -> [UnifiedMatch] {
@@ -138,52 +158,8 @@ extension WorkspaceWindowModel {
             }
         }
 
-        // Deduplicate Tasks menu items for individual task definitions so they appear once
-        // with their explicit "Task · Workspace" / "Task · Global" source label.
-        let taskLabels = Set(tasksCatalog.tasks.map(\.label))
-        var commandItems = menus.filter { item in
-            !(item.category == "Tasks" && taskLabels.contains(item.title))
-        }
         let findID = CommandInvocation(EditorCommand.find.rawValue)
         let findInFilesID = CommandInvocation(EditorCommand.findInFiles.rawValue)
-        if activeEditorBuffer != nil, !commandItems.contains(where: { $0.id == findID }) {
-            commandItems.append(UnifiedMatch(id: findID,
-                                             title: EditorCommand.find.descriptor.title,
-                                             category: "Edit › Find") { [weak self] in
-                guard let self, let buffer = self.activeEditorBuffer else { NSSound.beep(); return }
-                buffer.presentFindBar(showReplace: false)
-            })
-        }
-        if mainFolder != nil, !commandItems.contains(where: { $0.id == findInFilesID }) {
-            commandItems.append(UnifiedMatch(id: findInFilesID,
-                                             title: EditorCommand.findInFiles.descriptor.title,
-                                             category: "Edit › Find") { [weak self] in
-                self?.showFindInFiles()
-            })
-        }
-        let taskCommands: [(EditorCommand, Bool, () -> Void)] = [
-            (.showProblems, true, { [weak self] in self?.showProblems() }),
-            (.configureTasks, true, { [weak self] in self?.showTasksEditor(asPopup: true) }),
-            (.editWorkspaceTasks, mainFolder != nil, { [weak self] in self?.editWorkspaceTasks() }),
-            (.editGlobalTasks, true, { [weak self] in self?.editGlobalTasks() }),
-            (.createExampleTasks, mainFolder != nil, { [weak self] in self?.createExampleTasks() }),
-        ]
-        for (command, enabled, action) in taskCommands where enabled {
-            let invocation = CommandInvocation(command.rawValue)
-            if !commandItems.contains(where: { $0.id == invocation }) {
-                commandItems.append(UnifiedMatch(id: invocation,
-                                                 title: command.descriptor.title,
-                                                 category: "Tasks",
-                                                 run: action))
-            }
-        }
-
-        if !commandItems.contains(where: { $0.id.commandID == EditorCommand.userGuide.rawValue }) {
-            commandItems.append(UnifiedMatch(id: CommandInvocation(EditorCommand.userGuide.rawValue),
-                                             title: EditorCommand.userGuide.descriptor.title, category: "Help") {
-                self.showGuide()
-            })
-        }
         if !query.isEmpty {
             for topic in guideLibrary.topics {
                 if let score = topic.score(query) {
@@ -193,7 +169,7 @@ extension WorkspaceWindowModel {
             }
         }
 
-        for command in commandItems {
+        for command in menus {
             let bonus = !query.isEmpty && (command.id == findID || command.id == findInFilesID) ? 6 : 0
             add(command, bonus: bonus)
         }

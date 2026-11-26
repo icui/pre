@@ -177,8 +177,12 @@ private struct InputTextField: NSViewRepresentable {
             installClickMonitor()
             observation = window?.observe(\.firstResponder, options: [.new]) { [weak self] window, _ in
                 MainActor.assumeIsolated {
-                    guard let self, let responder = window.firstResponder,
-                          responder !== self, (responder as? NSTextView)?.isFieldEditor != true else { return }
+                    guard let self, var responder = window.firstResponder else { return }
+                    if let editor = responder as? NSTextView, editor.isFieldEditor {
+                        guard let owner = editor.delegate as? NSView else { return }
+                        responder = owner
+                    }
+                    guard responder !== self else { return }
                     self.previousResponder = responder
                 }
             }
@@ -273,7 +277,9 @@ private struct InputTextField: NSViewRepresentable {
 
         func beginSearch() {
             guard !parent.state.isFocused else { return }
-            menus = NSApp.mainMenu.map { UnifiedMatch.menuItems($0) } ?? []
+            let nativeItems = NSApp.mainMenu.map { UnifiedMatch.menuItems($0) } ?? []
+            menus = parent.model.searchableCommands(nativeItems: nativeItems,
+                terminalFocused: (parent.state.textField as? FocusReportingTextField)?.previousResponder is PreTerminalView)
             files = []
             dismissed = false
             let roots = [parent.model.mainFolder].compactMap { $0 } + parent.model.folders.references
