@@ -661,7 +661,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: "agent.chatProfiles",
             title: "Chat Profiles",
-            description: "Extra chat profiles: a list of {\"name\": \"Reviewer\", \"autonomy\": \"readOnly\", \"instructions\": \"Point out bugs first.\", \"summary\": \"…\"}. autonomy is readOnly or edits. Optional provider (onDevice, claude, fixture), model and effort are what a new chat with the profile starts with. A profile named Ask, Plan or Code replaces the built-in one.",
+            description: "Extra chat profiles: a list of {\"name\": \"Reviewer\", \"autonomy\": \"readOnly\", \"instructions\": \"Point out bugs first.\", \"summary\": \"…\"}. autonomy is readOnly or edits. Optional provider (onDevice, claude, codex, fixture), model and effort are what a new chat with the profile starts with. A profile named Ask, Plan or Code replaces the built-in one.",
             section: .agents,
             valueType: .objectList,
             defaultValue: .array([]),
@@ -675,7 +675,8 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .agents,
             valueType: .enumeration([
                 SettingEnumOption(value: "onDevice", label: "On-Device Model"),
-                SettingEnumOption(value: "claude", label: "Claude Code")
+                SettingEnumOption(value: "claude", label: "Claude Code"),
+                SettingEnumOption(value: "codex", label: "Codex")
             ]),
             defaultValue: .string("onDevice"),
             scope: .workspace,

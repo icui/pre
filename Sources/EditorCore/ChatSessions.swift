@@ -8,12 +8,14 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
     case fixture
     /// The installed Claude Code CLI (PLAN step 18).
     case claude
+    case codex
 
     public var displayName: String {
         switch self {
         case .onDevice: "On-Device Model"
         case .fixture: "Fixture Transcript"
         case .claude: "Claude Code"
+        case .codex: "Codex"
         }
     }
 
@@ -24,6 +26,7 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
     public var agentProvider: AgentProvider? {
         switch self {
         case .claude: .claude
+        case .codex: .codex
         case .onDevice, .fixture: nil
         }
     }
@@ -34,6 +37,7 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
         case .onDevice: "On-device"
         case .fixture: "Fixture"
         case .claude: "Claude"
+        case .codex: "Codex"
         }
     }
 }
@@ -220,6 +224,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// The assistant message receiving streamed text in the current turn.
     public var streamingMessageID: UUID?
     /// The CLI's own session (`system:init` `session_id`), resumed by follow-ups and saved with the chat.
+    public var codexSandbox: CodexSandboxMode?
     public var agentSessionID: String?
     /// The composer's model and effort for the next message; nil follows the profile and settings.
     public var model: String?

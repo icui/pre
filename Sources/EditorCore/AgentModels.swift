@@ -53,11 +53,27 @@ public struct AgentModelOption: Identifiable, Hashable, Codable, Sendable {
     /// What the model button lists for a provider before (or without) a CLI report.
     public static func builtInModels(for provider: ChatProvider) -> [AgentModelOption] {
         switch provider {
+        case .codex: [AgentModelOption(value: defaultValue, displayName: "Codex Default", effortLevels: ["low", "medium", "high", "xhigh"])]
         case .claude: claudeAliases
         case .onDevice: [AgentModelOption(value: defaultValue, displayName: "On-Device",
                                           description: "Apple's on-device model; answers only")]
         case .fixture: [AgentModelOption(value: defaultValue, displayName: "Fixture",
                                          description: "Replays a recorded transcript")]
+        }
+    }
+
+    /// Visible choices in the installed Codex CLI's models_cache.json, in catalog order.
+    public static func codexModels(from data: Data) -> [AgentModelOption] {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = object["models"] as? [Any] else { return [] }
+        var seen: Set<String> = [defaultValue]
+        return rows.compactMap { row in
+            guard let model = row as? [String: Any], model["visibility"] as? String == "list",
+                  let slug = model["slug"] as? String, !slug.isEmpty, seen.insert(slug).inserted else { return nil }
+            let levels = model["supported_reasoning_levels"] as? [[String: Any]] ?? []
+            return AgentModelOption(value: slug, displayName: model["display_name"] as? String ?? slug,
+                                    description: model["description"] as? String ?? "",
+                                    effortLevels: levels.compactMap { $0["effort"] as? String })
         }
     }
 
@@ -94,6 +110,6 @@ public enum AgentModelChoice {
     public static func option(for value: String?, in catalog: [AgentModelOption]) -> AgentModelOption {
         let value = value?.isEmpty == false ? value! : AgentModelOption.defaultValue
         return catalog.first { $0.value == value }
-            ?? AgentModelOption(value: value, displayName: value, effortLevels: AgentModelOption.claudeEffortLevels)
+            ?? AgentModelOption(value: value, displayName: value, effortLevels: catalog.first(where: \.isDefault)?.effortLevels ?? [])
     }
 }

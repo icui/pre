@@ -4030,3 +4030,107 @@ Fast-forwarded this worktree to local main at b1e089a, then implemented the requ
 - **Changes** — Committed click-to-pin pills as `be7a616`. `ChatSuggestions.swift` compares live selection text against snapshots with the same path and line label. A pinned selection suppresses its duplicate and allows a different selection from that file. Updated the Chats guide and agent-sessions skill.
 - **Verified** — `scripts/build-app.sh` built the bundle with ad-hoc signing. In `build/Pre.app`, pinned “alpha” in Example.txt and confirmed the duplicate suggestion disappeared. Selected “next line” on another line and then “beta” on the same line as “alpha”. Both appeared as unpinned suggestions alongside the pin. Sent a Fixture message and checked `.pre/chats/1.json`: “alpha” remained pinned and the user turn carried both “alpha” and “beta”. Quit Pre and verified it exited.
 - **Next** — Resume PLAN step 18 as described in Current state.
+
+## Open external file and folder drops · 2026-11-26
+
+- **Request and changes** — Open files and folders dragged from other apps in the receiving window. `ExternalFileDropTarget.swift` reads the dropped file URLs and uses `WorkspaceWindowModel.openItem`, shared with File › Open…. Updated the workspaces Help topic.
+- **Verified** — `scripts/build-app.sh` signed the app. Used Finder and `scripts/pointer.swift drag` to drop a file onto the main area, a folder over its editor, and four selected items onto the sidebar. Accessibility showed the file focused, then the folder explorer in the same single window, then all four entries. Quit Pre and verified exit with `pgrep -x Pre`.
+- **Next** — Resume PLAN step 18 per Current state and verify fixture stream replay and the signed-out UI.
+
+## Rename the Open commands · 2026-11-26
+
+- **Request** — Label the current-window action Open… and the workspace action Open Workspace Folder….
+- **Changes** — Updated CommandRegistry, the Home button, the workspace guide and the current design and plan.
+- **Verified** — Ran `scripts/build-app.sh`. System Events read Open… (⌘O) and Open Workspace Folder… (⇧⌘O) from the signed app’s File menu. Quit Pre and verified it exited.
+- **Next** — Resume PLAN step 18 from Current state.
+
+## Swap the two Open shortcuts · 2026-11-26
+
+- **Request** — Use ⌘O for the current window and ⇧⌘O for a workspace folder.
+- **Changes** — Swapped the defaults in CommandRegistry and updated the workspace guide and keyboard-driving instructions.
+- **Verified** — Ran `scripts/build-app.sh`. ⇧⌘O opened Main, ⌘O opened External as its focused folder entry with one window, and ⇧⌘O opened Second alongside Main. Quit Pre and verified it exited.
+- **Next** — Resume PLAN step 18 from Current state.
+
+## Shortcut for Open in Current Window · 2026-11-26
+
+- **Request** — Add an intuitive shortcut to Open in Current Window….
+- **Changes** — Set ⇧⌘O in CommandRegistry and documented it in the workspaces help topic.
+- **Verified** — Ran `scripts/build-app.sh`, opened a scratch workspace, pressed ⇧⌘O and selected an external folder. Accessibility reported one Main window and its main-area.json recorded the folder as both recent and displayed. Quit Pre and verified it exited.
+- **Next** — Resume PLAN step 18 from Current state.
+
+## Explicit Open in Current Window command · 2026-11-26
+
+- **Request** — Give the dynamic-entry action its own explicit name and keep Open Folder… for workspaces.
+- **Changes** — Updated the Open Item descriptor in CommandRegistry and the workspaces help topic. File and command search both use the descriptor.
+- **Verified** — Ran `scripts/build-app.sh`. In the signed app, used File › Open in Current Window… for an internal and an external folder, then ⌘L → `/open in current window` for files in each. Accessibility reported only the Main window after every selection. Its main-area.json recorded both recentFolders and both recentFiles. Quit Pre.
+- **Next** — Resume PLAN step 18 from Current state.
+
+## Open files and folders in the current window · 2026-11-26
+
+- **Request** — Add a searchable Open… command and menu item for internal or external files and folders.
+- **Changes** — Registered Open… in CommandRegistry and CommandRouting, added it to WorkspaceCommands, and extended the WorkspaceRegistry picker to accept either kind. Reuses the existing file and folder entries. Updated the workspaces help topic.
+- **Verified** — `scripts/build-app.sh` built and signed Pre. In the bundled app, File › Open… opened one internal and one external file and folder each in the same workspace. Its `.pre/main-area.json` contained both file paths in recentFiles and both folder paths in recentFolders. ⌘L → `/open` showed Open… in the File category.
+- **Note** — ⌘O still opens a main folder. Open… has no default shortcut.
+- **Next** — Resume PLAN step 18 from Current state.
+
+## Folder drops into the sidebar · 2026-11-26
+
+- **Request** — Commit file drops, then support the same two sidebar drop zones for folders.
+- **Changes** — File drops committed as `1a3f629`. SmartEntrySidebar, SwipeController and WorkspaceWindow now use the same drop handling for file and folder IDs. Subfolders become recent folder entries, and main and reference folders reuse their existing entries. Updated the workspaces help topic.
+- **Verified** — `scripts/build-app.sh` signed the app. Five folder, ordering and insertion tests passed with `scripts/test.sh --skip-build --filter 'FolderEntryTests|droppedFileLeadsUntilNextActivity|reorderTargetResolvesSlotsGapsBoundariesAndNoOps'`. In the bundled app, dragged Alpha before Chat to pin it, Beta into empty lower space, Alpha onto Beta to unpin it, and Beta onto Alpha. Accessibility confirmed each pin state and row order. Quit Pre and verified it exited.
+- **Next** — Resume PLAN step 18 from Current state.
+
+## File drops into the sidebar · 2026-11-26
+
+- **Request** — Pin a file at a precise location or drop anywhere below the pins to lead the dynamic list temporarily.
+- **Changes** — Extended the sidebar drag destination and insertion geometry in SmartEntrySidebar and SwipeController. WorkspaceWindow records the file and updates pins or dynamic activity. DynamicSidebarOrder gives the drop priority until the next activity. Updated the workspaces help topic.
+- **Verified** — `scripts/build-app.sh` built the signed app. The parallel test run stalled, then `scripts/test.sh --skip-build --no-parallel` passed all 412 tests. In the bundled app, dragged Alpha.swift from Projects before Chat and Beta.swift into empty lower space. Accessibility and main-area.json confirmed the pin slot and recent file. Dragging Alpha onto the Beta row unpinned Alpha and placed it first. Clicking Beta in Projects moved Beta ahead of Alpha. Quit Pre and verified it exited.
+- **Next** — Resume PLAN step 18 from Current state.
+
+## Search all registered window commands · 2026-11-26
+
+- **Request** — Make Add Reference Folder searchable through a general rule.
+- **Changes** — The unified input enumerates the command registry, supplements it with native menu actions, and shares command availability and dispatch with window menus in `CommandRouting.swift`. Intent suggestions consume the same catalog. The input restores focus before execution. Updated `docs/help/03-unified-input.md`.
+- **Verified** — `scripts/test.sh` passed 411 tests and `scripts/build-app.sh` produced the signed app. In Home, ⌘L → `/add reference` had no command row. ⌘L → `/open folder` opened a temporary main folder. The same reference query then showed one File result. Return opened the picker, choosing Reference opened its explorer, and its path appeared in the main folder’s `.pre/references.json`. Quit Pre and verified `pgrep -x Pre` returned no process.
+- **Note** — Command availability is rechecked on execution. The UI check covered folder commands. Other commands were not individually exercised.
+- **Next** — Resume PLAN step 18 from Current state.
+
+## Explorer popup next to the click · 2026-11-26
+
+- **Request** — Option 1 from the follow-up: explorer "Open as Popup" opens next to the right-clicked point (roomier side), not beside the whole explorer pane. Find and Changes keep the beside-the-view rule.
+- **Changes** — `PopupPlacement.besidePointerFrame` in `Sources/EditorCore/PopupPlacement.swift`: the near edge sits 16 pt from the click on the roomier side and narrows to fit that side (420 pt minimum). If neither side fits, it centres on the click; vertically it centres on the click, as before. `Popup.Origin.pointer(source:)` and `viewOrigin(besidePointer:)` in `SwipeController.swift`. `WorkspaceWindowModel.presentPointerPopup`, used by both explorer "Open as Popup" items (`FileExplorer.swift`). Help: `docs/help/01-workspaces.md`. Skill: `references/sidebar-swipes-popups.md`. Tests: `PopupBesidePointerPlacementTests`.
+- **Verified** — `scripts/test.sh --filter Popup` passed 32 tests. In `build/Pre.app -PreSwipeDebug YES` with a full-width Columns explorer on this repo: `docs` › right-click `syntax.md` at (500, 162) › Down Down Return logged `point=(500.0, 162.0)`. The capture showed the popup's left edge at about x 516 and its header at the row's height. Before the change, a full-width pane gave a centred popup. Quit Pre and verified it exited.
+- **Untested** — The left-of-click case in the app (only covered by unit tests); Outline and Icons modes.
+- **Needs human check** — Whether the popup covering columns to the right of the click feels right.
+- **Next** — Resume PLAN step 18 as described in Current state.
+
+## Predictable Open as Popup placement · 2026-11-25
+
+- **Request** — In the file explorer, the popup from right-click › Open as Popup should appear in a more predictable place.
+- **Changes** — `SwipeController.viewOrigin` in `Sources/Pre/SwipeController.swift` used the pointer when the menu item was chosen. That position depended on where the menu opened and which item was clicked. A keyboard choice fell back to the centered command position. Now the swipe monitor records the last right-click or Control-click in the window (`contextClick`). `NSMenu` begin and end tracking observers keep that point for the menu it opened (`contextMenuClick`, valid until 1 s after the menu closes). Popups opened from those menu actions are placed beside the view, level with the clicked row. This covers Projects, Find and Changes "Open as Popup". `SwipeDebug` logs `viewOrigin` points. Help: `docs/help/01-workspaces.md`.
+- **Verified** — In `build/Pre.app -PreSwipeDebug YES` on this repo, in Columns mode: right-clicking `PLAN.md`, then Down Down Return logged `point=(990.0, 505.0)`, the clicked row; before the change it logged `point=nil` (command placement). Right-clicking `.gitignore` and clicking the menu item logged `point=(990.0, 330.0)`. The capture showed the popup left of the explorer, clamped at the top. Quit Pre and verified it exited.
+- **Note** — A context-menu action reaches `currentEvent` as an in-window `keyUp` (keyboard) or an out-of-window `leftMouseUp` (click). Neither can be used to tell where the menu came from, so the code uses the menu tracking notifications.
+- **Needs human check** — Whether level-with-row beside the view feels right for rows near the bottom of a tall window.
+- **Next** — Resume PLAN step 18 as described in Current state.
+
+## Folder entries · 2026-11-25
+
+- **Request** — Add a "Folder" entry type that works like a reference folder. It opens by dragging from the explorer, right-click › Open, or commands. It is dynamic like files, with 3 visible by default.
+- **Changes** — `SmartEntry.folder(_:relativeTo:)` and `Kind.showsExplorer` in `Sources/EditorCore/SmartEntry.swift` (reuses the unused `.folder` kind and the `folder:<path>` ID). Explorer key scope covers `.folder` (`Keybindings.swift`). New setting `sidebar.visibleRecentFolders` (default 3) is the `.folders` group limit in `SidebarCloseUI.swift`. `MainAreaStore.File.recentFolders` is optional, so the version is unchanged. App: `openFolder(_:)` / `folderEntry(_:)` in `WorkspaceWindow.swift` (main/reference paths open their own entry). Folders live in `recentFiles`, with drop, restore, save and rename support, and are hidden from the list when the path is the main folder or a reference. Explorer folder rows get the drag overlay plus Open / Open as Popup (`FileExplorer.swift`). In Outline mode, a folder row click toggles it because the overlay covers the chevron. The unified input lists folders as `path/` (`QuickOpenFile.collect(_:folders:)`). Views that showed only main/reference explorers now check `showsExplorer`. Help: `docs/help/01-workspaces.md`. Skill: `references/splits-and-drag.md`. Tests: `Tests/EditorCoreTests/FolderEntryTests.swift`.
+- **Verified** — `scripts/test.sh --filter 'FolderEntryTests|SidebarCloseTests|SidebarPinsTests|DynamicSidebarOrderTests|MainAreaStateTests|SettingsTests'` passed 67 tests. In `build/Pre.app` on `/tmp/pre-folder` (Columns mode): right-click `alpha` › Open showed a dynamic `alpha` entry with its explorer. `pointer.swift drag` of `beta` to the right edge split `pre-folder | beta`. ⌘L `gamma/` Return opened gamma. Right-click `delta` › Open left `delta, gamma, beta` in the sidebar, with alpha over the limit; `main-area.json` had `recentFolders` with all 4. Quit and reopen restored `delta` in its view and the same 3 rows. Quit Pre and verified it exited.
+- **Note** — While the sidebar holds keyboard focus, its order is held (`heldSidebarOrder`). A folder opened from the explorer's context menu right after a sidebar click doesn't appear until focus leaves the sidebar, and files behave the same way.
+- **Untested** — Outline and Icons modes for folder drag/click, renaming an opened folder on disk, a folder entry whose path later becomes a reference.
+- **Fix (human: setting not showing)** — Settings › General › Sidebar lists its limit rows by hand in `generalSections` (`SettingsView.swift`), so the schema descriptor alone didn't show it. Added a `Visible Recent Folders` stepper (−1…20) and updated `docs/help/06-settings.md`; the native-editor skill now says new dynamic categories need that row too. Verified with System Events in `build/Pre.app`: ⌘, showed `Visible Recent Folders` with `3 folders`. Quit Pre.
+- **Needs human check** — Outline row click now toggling folders (was select-only, with double-click to toggle); a real trackpad folder drag.
+- **Next** — Resume PLAN step 18 as described in Current state.
+
+## Location after outside files in the sidebar · 2026-11-25
+
+- **Request** — Mark sidebar files that aren't from the project folder; chose the parent location after the name (like terminals' `· ~/pre`) over a gear badge or a color (color is reserved for state, DESIGN.md).
+- **Changes** — `SmartEntry.outsideLocation(of:folders:home:)` in `Sources/EditorCore/SmartEntry.swift` returns the parent folder with `~` when a file is outside the main and every reference folder. `SmartEntryRow.inlineDetail` in `Sources/Pre/SmartEntrySidebar.swift` shows it for `.file` entries; also in the tooltip and accessibility label. Tests: `OutsideLocationTests` in `Tests/EditorCoreTests/WindowFoldersTests.swift`. Help: `docs/help/01-workspaces.md`.
+- **Verified** — `scripts/test.sh --filter OutsideLocationTests` passed 2 tests. In `build/Pre.app` with this repo (+ reference `paperi`), Tasks › Edit Global Tasks… opened `~/Library/Application Support/Pre/tasks.json`; its row read `tasks.json …ort/Pre` (head truncation) and repo/reference files showed nothing extra. Deleted the global tasks.json the check created; quit Pre.
+- **Fix (human couldn't see it)** — A long file name has layout priority, so the location was squeezed to zero width (`tasks.json` only worked because its name is short; the earlier "restore" theory was wrong). The location now has a 64 pt minimum width for files; `THIRD_PARTY_NOTICES.md` from a removed reference reads `THI….md …ts/paperi`.
+- **Scope change (human)** — Anything outside the main folder is external: reference folder rows show their parent (`blender · ~/Documents`) and their files show their folder (`parts_a…sis.json …s/blender`); verified in `build/Pre.app` after ⌘O on this repo with reference `blender`.
+- **Note** — Only the main folder counts as inside. Unified log shows nothing from Pre, so I used a temporary file log in `/tmp` (removed).
+- **Needs human check** — Whether the truncated name plus location reads well; an alternative is showing only the parent folder name inline (full path stays in the tooltip).
+- **Next** — Resume PLAN step 18 as described in Current state.

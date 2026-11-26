@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"01a21a00-5996-7aa3-b463-e3da470dce4f"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"`hello.txt` contains `spike`."}}
+{"type":"turn.completed","usage":{"input_tokens":49446,"cached_input_tokens":44928,"cache_write_input_tokens":0,"output_tokens":95,"reasoning_output_tokens":0}}

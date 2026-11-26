@@ -47,6 +47,15 @@ extension WorkspaceWindowModel {
         switch provider {
         case .onDevice: OnDeviceChatAdapter()
         case .fixture: FixtureChatAdapter()
+        case .codex:
+            if let mainFolder {
+                CodexChatAdapter(executable: codexExecutable, workingDirectory: mainFolder,
+                                 sandbox: CodexSandboxMode(rawValue: settings.string(for: .agentCodexSandbox)) ?? .readOnly,
+                                 model: settings.string(for: .agentCodexModel), configProfile: settings.string(for: .agentCodexProfile),
+                                 environment: { await AppEnvironmentStore.shared.environment() })
+            } else {
+                UnavailableChatAdapter(provider: .codex, message: "Open a folder to chat with Codex.")
+            }
         case .claude:
             if let mainFolder {
                 ClaudeChatAdapter(executable: claudeExecutable, workingDirectory: mainFolder,
@@ -71,9 +80,9 @@ extension WorkspaceWindowModel {
         }
         let profile = chatProfiles.profile(named: session.profile)
         let model = AgentModelChoice.resolve(chat: session.model, profile: profile?.model,
-                                             setting: settings.string(for: .agentClaudeModel))
+                                             setting: settings.string(for: session.provider == .codex ? .agentCodexModel : .agentClaudeModel))
         let effort = AgentModelChoice.resolve(chat: session.effort, profile: profile?.effort,
-                                              setting: settings.string(for: .agentClaudeEffort))
+                                              setting: session.provider == .codex ? nil : settings.string(for: .agentClaudeEffort))
         return (AgentModelChoice.option(for: model, in: AgentModelStore.shared.models(for: session.provider)), effort)
     }
 
@@ -83,14 +92,19 @@ extension WorkspaceWindowModel {
         return binary.isEmpty ? AgentProvider.claude.defaultExecutableName : binary
     }
 
+    var codexExecutable: String {
+        let binary = settings.string(for: .agentCodexBinary).trimmingCharacters(in: .whitespaces)
+        return binary.isEmpty ? "codex" : binary
+    }
+
     var claudePermissionMode: ClaudePermissionMode {
         ClaudePermissionMode(rawValue: settings.string(for: .agentClaudePermissionMode)) ?? .manual
     }
 
     /// Signed out: runs `claude auth login` in a Pre terminal.
     func signInToChatProvider(_ provider: ChatProvider) {
-        guard provider == .claude else { return }
-        runInTerminal(executable: claudeExecutable, arguments: Array(AgentProvider.claude.signInCommand.dropFirst()))
+        guard let agent = provider.agentProvider else { return }
+        runInTerminal(executable: provider == .codex ? codexExecutable : claudeExecutable, arguments: Array(agent.signInCommand.dropFirst()))
     }
 
     /// File › New Chat (⌘K): opens a chat with context from the open views. `prompt` fills the composer; `send` sends it straight away.
@@ -245,17 +259,23 @@ extension WorkspaceWindowModel {
         let profile = chatProfiles.profile(named: session.profile)
         chats.update(id) { $0.send(draft, helpTopic: help.map { "\($0.topicTitle) › \($0.heading)" }) }
         sidebarActivity.record(id)
+        let adapter = chatAdapter(for: session.provider)
+        let sandbox = (adapter as? CodexChatAdapter)?.sandbox(for: profile)
+        let resumeID = sandbox == session.codexSandbox ? session.agentSessionID : nil
         let request = ChatTurnRequest(history: history, message: draft, help: help, profile: profile,
-                                      resumeSessionID: session.agentSessionID, model: session.model, effort: session.effort)
+                                      resumeSessionID: resumeID, model: session.model, effort: session.effort)
         let provider = session.provider
         let control = ChatTurnControl()
         chatControls[id] = control
-        let stream = chatAdapter(for: session.provider).stream(request, control: control)
+        let stream = adapter.stream(request, control: control)
         chatTasks[id] = Task { [weak self] in
             for await event in stream {
                 guard let self, !Task.isCancelled else { return }
                 if case let .modelsReported(models) = event { AgentModelStore.shared.update(models, for: provider) }
-                self.chats.update(id) { $0.apply(event) }
+                self.chats.update(id) {
+                    if case .sessionStarted = event { $0.codexSandbox = sandbox }
+                    $0.apply(event)
+                }
             }
             guard let self, !Task.isCancelled else { return }
             self.chatTasks[id] = nil
@@ -477,7 +497,8 @@ struct ChatView: View {
             }
             Text(Self.providerDescription(session.provider,
                                           permissionMode: profile?.autonomy == .readOnly ? .plan : window.claudePermissionMode,
-                                          interactiveApprovals: window.settings.bool(for: .agentClaudeInteractiveApprovals)))
+                                          interactiveApprovals: window.settings.bool(for: .agentClaudeInteractiveApprovals),
+                                          codexSandbox: profile?.autonomy == .readOnly ? "read-only" : window.settings.string(for: .agentCodexSandbox)))
                 .foregroundStyle(.paneSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -485,12 +506,14 @@ struct ChatView: View {
 
     /// What the provider sees and may do, in ordinary language, shown before the first message.
     static func providerDescription(_ provider: ChatProvider, permissionMode: ClaudePermissionMode,
-                                    interactiveApprovals: Bool) -> String {
+                                    interactiveApprovals: Bool, codexSandbox: String) -> String {
         switch provider {
         case .onDevice:
             "Answers come from Apple's on-device model. It sees only your message, the context shown below and, for questions about Pre, a passage from the User Guide. It can't edit files or run commands."
         case .fixture:
             "Replays a recorded transcript so you can try the chat view without a model. Ask it to fix or change something to see the review badge."
+        case .codex:
+            "Codex runs in the main folder with the " + codexSandbox + " sandbox. Commands that require interactive approval are declined."
         case .claude:
             "Claude Code runs in this window's main folder with your Claude settings and can also read the reference folders. "
                 + claudeModeDescription(permissionMode)
@@ -550,7 +573,7 @@ struct ChatView: View {
                     Label("Not signed in to \(session.provider.displayName)", systemImage: "person.crop.circle.badge.exclamationmark")
                     Spacer()
                     Button("Sign In…") { window.signInToChatProvider(session.provider) }
-                        .help("Runs “claude auth login” in a terminal. Send your message again once you're signed in.")
+                        .help("Starts sign-in in a terminal. Send your message again once you're signed in.")
                 }
                 .font(.callout)
                 .padding(10)
@@ -559,7 +582,7 @@ struct ChatView: View {
                 HStack(spacing: 8) {
                     Label("\(session.provider.displayName) not found", systemImage: "questionmark.app.dashed")
                     Spacer()
-                    Button("Agent Settings…") { window.showSettings(focusKey: SettingKey.agentClaudeBinary.rawValue) }
+                    Button("Agent Settings…") { window.showSettings(focusKey: session.provider == .codex ? SettingKey.agentCodexBinary.rawValue : SettingKey.agentClaudeBinary.rawValue) }
                 }
                 .font(.callout)
                 .padding(10)
@@ -923,6 +946,22 @@ final class AgentModelStore: ObservableObject {
         catalogs[provider] ?? AgentModelOption.builtInModels(for: provider)
     }
 
+    func refreshCodexCatalog() async {
+        let environment = await AppEnvironmentStore.shared.environment()
+        let home = environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+            .map { URL(filePath: ($0 as NSString).expandingTildeInPath) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".codex")
+        let models = await Task.detached(priority: .utility) {
+            guard let data = try? Data(contentsOf: home.appending(path: "models_cache.json")) else {
+                return [AgentModelOption]()
+            }
+            return AgentModelOption.codexModels(from: data)
+        }.value
+        guard !Task.isCancelled else { return }
+        let options = AgentModelOption.builtInModels(for: .codex) + models
+        if catalogs[.codex] != options { catalogs[.codex] = options }
+    }
+
     func update(_ models: [AgentModelOption], for provider: ChatProvider) {
         guard !models.isEmpty, catalogs[provider] != models else { return }
         catalogs[provider] = models
@@ -953,6 +992,9 @@ private struct ChatModelPicker: View {
         .fixedSize()
         .help("Provider, model and thinking effort for the next message")
         .accessibilityLabel("Model: \(current.option.displayName), effort \(AgentModelOption.effortLabel(current.effort))")
+        .task(id: composer.choosingModel) {
+            if composer.choosingModel || session.provider == .codex { await store.refreshCodexCatalog() }
+        }
         .popover(isPresented: $composer.choosingModel, arrowEdge: .top) {
             ChatModelPopover(window: window, chatID: chatID, session: session, store: store,
                              current: current.option, effort: current.effort)
@@ -983,7 +1025,7 @@ private struct ChatModelPopover: View {
 
     /// Every provider before the first message; afterwards only the chat's own (it keeps its session).
     private var providers: [ChatProvider] {
-        session.canChangeProvider ? [.onDevice, .claude, .fixture] : [session.provider]
+        session.canChangeProvider ? [.onDevice, .claude, .codex, .fixture] : [session.provider]
     }
 
     private func models(for provider: ChatProvider) -> [AgentModelOption] {
@@ -1012,7 +1054,9 @@ private struct ChatModelPopover: View {
                                     session.select(provider: provider, profiles: window.chatProfiles)
                                     session.model = provider.agentProvider == nil ? nil : model.value
                                     // Keep the effort only if the new model supports it.
-                                    if let effort = session.effort, !model.effortLevels.contains(effort) { session.effort = nil }
+                                    if let effort = window.chatModel(session).effort, !model.effortLevels.contains(effort) {
+                                        session.effort = AgentModelOption.defaultValue
+                                    }
                                 }
                             } label: {
                                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -1028,6 +1072,7 @@ private struct ChatModelPopover: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(model.displayName)
                             .padding(.vertical, 3)
                         }
                     }

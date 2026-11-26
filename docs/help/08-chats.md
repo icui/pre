@@ -35,13 +35,13 @@ Code in a reply has a **Copy** button.
 
 Two buttons next to the message field decide how the next message is answered:
 
-- The **model button** picks who answers: **On-Device** (Apple's on-device model), a **Claude Code** model, or **Fixture** under Prototype, which plays back a recorded reply so you can try chats without a model.
+- The **model button** picks who answers: **On-Device** (Apple's on-device model), a **Claude Code** or **Codex** model, or **Fixture** under Prototype, which plays back a recorded reply so you can try chats without a model.
 - The **profile menu** picks how it works:
   - **Ask** — answers questions. Read only.
   - **Plan** — replies with a goal, ordered steps and blockers that you can save as the project plan (see below). Read only.
   - **Code** — reads files, runs commands and edits, as the agent's permission settings allow. It starts the chat with Claude Code.
 
-Any profile works with any provider that can do what it needs. Ask and Plan work on device and on Claude Code. On Claude Code, a read-only profile runs in plan mode with the edit tools and shell turned off, so it can't change anything even if you click Allow. The on-device model can't edit, so Code is grayed out for an on-device chat.
+Any profile works with any provider that can do what it needs. Ask and Plan work on device, on Claude Code and on Codex. On Claude Code, a read-only profile runs in plan mode with the edit tools and shell turned off, so it can't change anything even if you click Allow. The on-device model can't edit, so Code is grayed out for an on-device chat.
 
 You can change the profile on any message. You can change the provider only before the first message, because the chat keeps that provider's session. Picking the on-device model while Code is selected switches the profile to Ask. A new chat starts with **Settings → Agents → New Chat Profile** (Ask when empty) and with the profile's suggested provider, otherwise **Default Provider**. The on-device model is used only while it's available; otherwise the chat starts with Fixture.
 
@@ -112,3 +112,9 @@ Swiping left on the **Chat** entry shows **Hide**. Choose **File → New Chat** 
 Chats in a folder are saved in its `.pre/chats/` folder, one file per chat, so active and past chats come back with their transcripts when you reopen the folder. A reply that was still running when Pre quit comes back stopped, with the note “Stopped when Pre quit.” Removing a past chat deletes its file. Pre saves a chat once you send a message or pin context.
 
 Choose a terminal or build from the chat composer’s **+** menu, or right-click its sidebar entry and choose **Add to Chat**. The attachment captures the latest 12,000 characters of output at that moment. Expand **Terminal History** to choose a saved session by folder, closing time, and command when available.
+
+## Chat with Codex
+
+Open a workspace folder, start a chat, and choose a model under **Codex** in the model picker. Pre reads the installed CLI’s local model catalog when you open the picker. Choose **Codex Default** to let the CLI select its model. If the catalog is missing, you can still use the default or set **Codex Model** in Settings. Use the thinking-effort slider to choose a level supported by the selected model. Model and effort changes apply to the next message. Ask and Plan use the read-only sandbox. Code uses **Settings › Agents › Codex Sandbox**. Codex reports commands, edits and completed messages as they arrive. It declines commands that need interactive approval. Send a follow-up to continue the thread. Changing the sandbox starts a fresh thread with recent chat history. Click Stop to interrupt the turn.
+
+Set **Codex Model** to choose a model by name. If the chat shows **Sign In…**, click it to run the configured Codex binary’s login command in a terminal, then send your message again.
