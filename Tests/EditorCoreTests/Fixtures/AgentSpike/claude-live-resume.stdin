@@ -1,0 +1,2 @@
+{"request":{"subtype":"initialize"},"request_id":"pre-init","type":"control_request"}
+{"message":{"content":"What did you change?","role":"user"},"type":"user"}

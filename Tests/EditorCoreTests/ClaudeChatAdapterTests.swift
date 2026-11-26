@@ -79,13 +79,14 @@ struct ClaudeChatAdapterTests {
         #expect(runs[1].last == "Now add another line")
     }
 
-    /// Replays `claude-permission-request.jsonl` in host-prompt mode and answers its `can_use_tool`.
-    private func approvalRun(_ decision: AgentApprovalDecision) async throws -> (ChatSession, [String], [String]) {
+    /// Replays a host-prompt fixture and answers each `can_use_tool`.
+    private func approvalRun(_ decision: AgentApprovalDecision, fixture: String = "claude-permission-request.jsonl",
+                             expectRequest: Bool = true) async throws -> (ChatSession, [String], [String]) {
         let folder = try scratch()
         defer { try? FileManager.default.removeItem(at: folder) }
         let args = folder.appending(path: "args.log")
         let input = folder.appending(path: "stdin.log")
-        let claude = adapter(fixture: "claude-permission-request.jsonl", folder: folder, log: args,
+        let claude = adapter(fixture: fixture, folder: folder, log: args,
                              interactive: true, stdinLog: input)
         var session = ChatSession(id: "chat:1", title: "New Chat", provider: .claude, profile: ChatProfile.claudeName)
         let draft = ChatDraft(text: "Print a greeting")
@@ -96,7 +97,9 @@ struct ClaudeChatAdapterTests {
             session.apply(event)
             if case let .approvalRequested(request) = event {
                 sawNeedsYou = session.run.badge == .needsYou
-                #expect(request.id == "perm_req_01" && request.kind == .command && request.summary == "echo hello-perm")
+                if expectRequest {
+                    #expect(request.id == "perm_req_01" && request.kind == .command && request.summary == "echo hello-perm")
+                }
                 #expect(control.answer(request.id, decision))
             }
         }
@@ -110,6 +113,7 @@ struct ClaudeChatAdapterTests {
     @Test func hostPromptsAreAnsweredOverStdinAndInputClosesAfterTheResult() async throws {
         let (session, stdin, arguments) = try await approvalRun(.deny)
         #expect(arguments.contains("--input-format") && arguments.contains("host"))
+        #expect(arguments.firstIndex(of: "--permission-prompt-tool").map { arguments[$0 + 1] } == "stdio")
         #expect(!arguments.contains("--"))
         #expect(stdin.count == 3)
         #expect(stdin[0].contains("\"subtype\":\"initialize\""))
@@ -120,14 +124,41 @@ struct ClaudeChatAdapterTests {
         #expect(session.messages.suffix(2).map(\.text) == ["The Bash command was not permitted.", "Denied Bash: echo hello-perm"])
     }
 
+    /// Live 2.1.329 (`--permission-prompt-tool stdio`): Claude asked to edit hello.txt and Allow went through.
+    @Test func liveApprovalOfAnEditReplays() async throws {
+        let (session, stdin, _) = try await approvalRun(.approveOnce, fixture: "claude-live-approval-edit.jsonl", expectRequest: false)
+        let recorded = try String(contentsOf: Self.fixtures.appending(path: "claude-live-approval-edit.stdin"), encoding: .utf8)
+            .split(separator: "\n").map(String.init)
+        #expect(stdin.count == recorded.count)
+        #expect(stdin.last?.contains("\"behavior\":\"allow\"") == true && recorded.last?.contains("\"behavior\":\"allow\"") == true)
+        #expect(session.agentSessionID == "1c1cd6fc-2f80-47ae-86b1-a38e14a19d00")
+        #expect(session.run.touchedFiles == ["/workspace/repo/hello.txt"])
+        #expect(session.messages.last?.text.contains("added `live`") == true)
+        #expect(session.run.badge == .review)
+    }
+
     @Test func allowSendsAllowBehavior() async throws {
         let (_, stdin, _) = try await approvalRun(.approveOnce)
         #expect(stdin.last?.contains("\"behavior\":\"allow\"") == true)
     }
 
+    /// Live 2.1.329 run with `--permission-prompts host` but no `--permission-prompt-tool`: the
+    /// initialize + message input was accepted, and both prompts were denied without asking.
+    @Test func liveRunWithoutPromptToolReportsDenials() async throws {
+        let folder = try scratch()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var session = ChatSession(id: "chat:1", title: "New Chat", provider: .claude, profile: ChatProfile.claudeName)
+        await send("Run echo hi", in: &session,
+                   with: adapter(fixture: "claude-live-host-without-prompt-tool.jsonl", folder: folder))
+        #expect(session.agentSessionID == "db5155e8-9c39-403f-8a8c-4359d80659df")
+        #expect(session.run.permissionDenials.map(\.toolName) == ["Bash", "Edit"])
+        #expect(session.messages.contains { $0.role == .assistant && $0.text.contains("couldn't add `live`") })
+        #expect(session.run.lastFailure == nil && !session.isRunning)
+    }
+
     @Test func editsInsideTheMainFolderAreRelative() {
-        let event = ClaudeChatAdapter.relativize(.fileEdited([AgentFileEdit(path: "/w/repo/a.txt", kind: .update)]),
-                                                 to: "/w/repo/", executable: "claude")
+        let event = ClaudeChatAdapter.relativize(.fileEdited([AgentFileEdit(path: "/private/w/repo/a.txt", kind: .update)]),
+                                                 to: ["/w/repo/", "/private/w/repo/"], executable: "claude")
         #expect(event == .fileEdited([AgentFileEdit(path: "a.txt", kind: .update)]))
     }
 

@@ -50,7 +50,11 @@ public struct ClaudeLaunchOptions: Equatable, Sendable {
             args.append("--include-partial-messages")
         }
         if interactiveHostPrompts {
-            args.append(contentsOf: ["--input-format", "stream-json", "--permission-prompts", "host"])
+            // `host` alone isn't enough outside the SDK: `--permission-prompt-tool stdio` routes
+            // prompts to stdin/stdout as `can_use_tool` (verified live against 2.1.329; without it
+            // prompts were denied with `system` `permission_denied`).
+            args.append(contentsOf: ["--input-format", "stream-json", "--permission-prompts", "host",
+                                     "--permission-prompt-tool", "stdio"])
         } else {
             args.append(contentsOf: ["--permission-prompts", "none"])
         }

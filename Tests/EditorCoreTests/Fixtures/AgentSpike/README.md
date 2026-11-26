@@ -23,6 +23,12 @@ Personal identifiers (home directory, temp paths, email, org) were scrubbed.
 - `claude-tool-and-rate-limit.jsonl`: `claude -p --output-format stream-json --verbose --include-partial-messages --permission-mode acceptEdits` (`system:init`, `system:status`, `stream_event` deltas, `assistant` `tool_use` `Read`, `user` `tool_result`, `rate_limit_event` warning + rejected, `assistant` 429 `rate_limit`, `result` `is_error: true` with usage/cost). The account's 5-hour Pro window started at 99% and hit 100% after the first `Read` call.
 - `claude-init-cancel.jsonl`: `claude -p --input-format stream-json --output-format stream-json --verbose --permission-mode manual --permission-prompts host` receiving `control_request: initialize`, emitting `control_response: success`, then killed with `SIGTERM` (exit 143).
 
+### Live-recorded through Pre (2026-11-26, step 18, scratch folder scrubbed to `/workspace/repo`)
+- `claude-live-host-without-prompt-tool.jsonl`: `--input-format stream-json --permission-prompts host` *without* `--permission-prompt-tool stdio`. The initialize request and user message, sent together on stdin, were accepted, but the Bash and Edit prompts were denied with `system` `permission_denied`. No `control_request` reached the host.
+- `claude-live-approval-edit.jsonl` / `.stdin`: the same plus `--permission-prompt-tool stdio`. Claude sent `can_use_tool` for `Edit`, Pre answered `{"behavior":"allow"}`, the edit applied, and the CLI exited when stdin closed after `result`.
+- `claude-live-resume.jsonl` / `.stdin`: the follow-up "What did you change?" with `--resume <session_id>` in host mode, which remembered the previous turn.
+- `fake-claude.sh`: replays any of these in place of `claude` (see the header comment).
+
 ### Schema-matched supplements (to be re-recorded live once the 5-hour Pro quota resets or at Step 18)
 - `claude-edit-and-resume.jsonl`: Matches the 2.1.329 `stream-json` envelope for `text_delta`, `Edit` tool use + result, and `result` `is_error: false`.
 - `claude-permission-request.jsonl`: Matches the 2.1.329 `stream-json` envelope for `control_request` (`can_use_tool`), rejected `tool_result`, and `result.permission_denials`.

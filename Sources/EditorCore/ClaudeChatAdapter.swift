@@ -77,7 +77,8 @@ public struct ClaudeChatAdapter: ChatAdapter {
     public func stream(_ request: ChatTurnRequest, control: ChatTurnControl) -> AsyncStream<AgentEvent> {
         let process = processRequest(for: request)
         let executable = executable
-        let folder = workingDirectory.standardizedFileURL.path + "/"
+        // Claude reports real paths (`/private/tmp/…` for `/tmp/…`), so compare against both.
+        let folders = Set([workingDirectory.standardizedFileURL.path, workingDirectory.resolvingSymlinksInPath().path].map { $0 + "/" })
         let runner = runner
         let environment = environment
         let interactive = interactiveApprovals
@@ -86,7 +87,7 @@ public struct ClaudeChatAdapter: ChatAdapter {
             let handle = RunHandle()
             @Sendable func emit(_ events: [AgentEvent]) {
                 for event in events {
-                    continuation.yield(Self.relativize(event, to: folder, executable: executable))
+                    continuation.yield(Self.relativize(event, to: folders, executable: executable))
                     switch event {
                     case .turnCompleted, .failed:
                         // The turn is over; end input so the CLI exits instead of waiting for another message.
@@ -119,14 +120,33 @@ public struct ClaudeChatAdapter: ChatAdapter {
     }
 
     /// Paths inside the main folder become relative; a missing executable gets its own kind and advice.
-    static func relativize(_ event: AgentEvent, to folder: String, executable: String) -> AgentEvent {
+    static func relativize(_ event: AgentEvent, to folders: Set<String>, executable: String) -> AgentEvent {
+        func relative(_ path: String) -> String {
+            folders.first(where: path.hasPrefix).map { String(path.dropFirst($0.count)) } ?? path
+        }
         switch event {
         case let .fileEdited(edits):
             return .fileEdited(edits.map { edit in
                 var edit = edit
-                if edit.path.hasPrefix(folder) { edit.path = String(edit.path.dropFirst(folder.count)) }
+                edit.path = relative(edit.path)
                 return edit
             })
+        case let .toolStarted(tool):
+            var tool = tool
+            tool.summary = relative(tool.summary)
+            return .toolStarted(tool)
+        case let .toolCompleted(tool):
+            var tool = tool
+            tool.summary = relative(tool.summary)
+            return .toolCompleted(tool)
+        case let .approvalRequested(request):
+            var request = request
+            request.summary = relative(request.summary)
+            return .approvalRequested(request)
+        case let .permissionDenied(denial):
+            var denial = denial
+            denial.summary = relative(denial.summary)
+            return .permissionDenied(denial)
         case let .failed(.processFailed, message) where message.hasPrefix("Executable not found"):
             return .failed(kind: .missingExecutable, message: missingExecutableMessage(executable))
         default:
