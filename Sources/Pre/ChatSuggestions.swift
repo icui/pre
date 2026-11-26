@@ -16,20 +16,25 @@ struct ChatSuggestion: Identifiable {
     let snapshot: () -> ChatAttachment
 
     func matches(_ attachment: ChatAttachment) -> Bool {
-        attachment.kind == label.kind && attachment.path == label.path && attachment.title == label.title
+        guard attachment.kind == label.kind, attachment.path == label.path,
+              attachment.title == label.title else { return false }
+        // Different selections on the same line have identical pill labels.
+        return label.kind != .selection || attachment.text == snapshot().text
     }
 }
 
 extension WorkspaceWindowModel {
     func chatSuggestions(for id: SmartEntry.ID, composer: ChatComposer,
                          pinned: [PinnedChatContext]) -> [ChatSuggestion] {
-        let excluded = composer.dismissedSources.union(pinned.compactMap(\.source))
         let explicit = pinned.map(\.attachment) + composer.attachments
         let suggestions = area.chatContextEntries.compactMap { source -> ChatSuggestion? in
-            guard source != id, !excluded.contains(source), let entry = entry(id: source),
+            guard source != id, !composer.dismissedSources.contains(source), let entry = entry(id: source),
                   entry.id != SmartEntry.chatLauncherID, entry.id != SmartEntry.terminalLauncherID else { return nil }
             let suggestion = chatSuggestion(for: entry)
-            guard !explicit.contains(where: suggestion.matches) else { return nil }
+            let hasPinnedSource = pinned.contains { pin in
+                pin.source == source && (pin.attachment.kind != .selection || suggestion.label.kind != .selection)
+            }
+            guard !hasPinnedSource, !explicit.contains(where: suggestion.matches) else { return nil }
             return suggestion
         }
         // Give selected text first use of the model's context budget, keeping layout order otherwise.
