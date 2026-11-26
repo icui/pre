@@ -1510,8 +1510,8 @@ extension SmartEntry.Kind {
     var symbolName: String {
         switch self {
         case .home: "house"
-        case .mainFolder: "folder"
-        case .referenceFolder: "books.vertical"
+        case .mainFolder: "square.grid.2x2"
+        case .referenceFolder: "folder"
         case .changes: "plusminus.circle"
         case .worktrees: "square.stack.3d.up"
         case .chat: "bubble.left.and.bubble.right"

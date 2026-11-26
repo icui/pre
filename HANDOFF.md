@@ -23,6 +23,14 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 
 ## Log
 
+## Main and reference folder icons · 2026-11-25
+
+- **Request** — Give the main project entry an icon that marks it as the main folder; references take the plain folder icon.
+- **Changes** — `SmartEntry.Kind.symbolName` in `Sources/Pre/SmartEntrySidebar.swift`: `.mainFolder` → `square.grid.2x2` (tried `shippingbox` first; human found it a poor fit), `.referenceFolder` → `folder` (was `books.vertical`). Both have `.fill` variants for open entries.
+- **Verified** — `scripts/build-app.sh`, then `open build/Pre.app --args -PreSidebarFixture overflow` and a cropped capture: `pre` shows the 2×2 grid, `swift-syntax` the folder. Quit Pre.
+- **Needs human check** — The filled grid when the main folder is open in a view; whether the grid reads as "main project" (other candidates: `folder.badge.person.crop`, `macwindow`).
+- **Next** — Resume PLAN step 18 as described in Current state.
+
 ## Single-click files in Projects · 2026-11-25
 
 - **Request** — Apply Icons’ single-click file opening throughout the explorer.
