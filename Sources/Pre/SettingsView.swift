@@ -1528,9 +1528,10 @@ private struct SettingEnumPickerRow: View {
 // MARK: - Chat Profiles
 
 /// Settings › Agents › Chat Profiles: the built-in profiles, then the active layer's own
-/// (`agent.chatProfiles`), each editable in place.
+/// (`agent.chatProfiles`). Each shows as a row; Edit opens a form that writes only on Save.
 private struct ChatProfilesSection: View {
     let context: SettingsEditContext
+    @StateObject private var editing = ChatProfileEditing()
 
     private var layerValue: SettingValue? {
         switch context.scope {
@@ -1560,33 +1561,64 @@ private struct ChatProfilesSection: View {
     var body: some View {
         let custom = custom
         let customNames = Set(custom.map { $0.name.lowercased() })
+        let isBusy = context.isActiveFileMalformed || editing.target != nil
         Section {
             SettingTextRow(key: .agentChatProfile, context: context)
             ForEach(ChatProfile.builtIn.filter { !customNames.contains($0.name.lowercased()) }) { profile in
-                LabeledContent {
-                    Button("Customize") { write(custom + [profile]) }
-                        .controlSize(.small)
-                        .disabled(context.isActiveFileMalformed)
-                } label: {
-                    Text(profile.name)
-                    Text("\(profile.provider.displayName) · \(profile.summary)")
+                if editing.target == .new(profile.name.lowercased()) {
+                    editor(for: profile, isNew: true) { write(custom + [$0]) }
+                } else {
+                    LabeledContent {
+                        Button("Customize") { editing.target = .new(profile.name.lowercased()) }
+                            .controlSize(.small)
+                            .disabled(isBusy)
+                    } label: {
+                        Text(profile.name)
+                        Text("\(profile.provider.displayName) · \(profile.summary)")
+                    }
                 }
             }
             ForEach(Array(custom.enumerated()), id: \.element.name) { index, profile in
-                ChatProfileEditor(profile: profile, isReadOnly: context.isActiveFileMalformed) { edited in
-                    var list = custom
-                    if let edited { list[index] = edited } else { list.remove(at: index) }
-                    write(list)
+                if editing.target == .existing(profile.name.lowercased()) {
+                    editor(for: profile, isNew: false) { edited in
+                        var list = custom
+                        list[index] = edited
+                        write(list)
+                    }
+                } else {
+                    LabeledContent {
+                        HStack(spacing: 6) {
+                            Button("Edit") { editing.target = .existing(profile.name.lowercased()) }
+                                .controlSize(.small)
+                            Button(role: .destructive) {
+                                var list = custom
+                                list.remove(at: index)
+                                write(list)
+                            } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Remove Profile")
+                            .accessibilityLabel("Remove \(profile.name)")
+                        }
+                        .disabled(isBusy)
+                    } label: {
+                        Text(profile.name)
+                        Text(profile.summary.isEmpty ? profile.provider.displayName : "\(profile.provider.displayName) · \(profile.summary)")
+                    }
                 }
+            }
+            if case .added(let profile)? = editing.target {
+                editor(for: profile, isNew: true) { write(custom + [$0]) }
             }
             HStack {
                 Spacer()
                 Button("Add Profile") {
                     var number = custom.count + 1
                     while context.window.chatProfiles.profile(named: "Profile \(number)") != nil { number += 1 }
-                    write(custom + [ChatProfile(name: "Profile \(number)", provider: .onDevice)])
+                    editing.target = .added(ChatProfile(name: "Profile \(number)", provider: .onDevice))
                 }
-                .disabled(context.isActiveFileMalformed)
+                .disabled(isBusy)
             }
         } header: {
             Text("Chat Profiles")
@@ -1596,77 +1628,92 @@ private struct ChatProfilesSection: View {
                 .foregroundStyle(.paneSecondary)
         }
     }
+
+    private func editor(for profile: ChatProfile, isNew: Bool, save: @escaping @MainActor (ChatProfile) -> Void) -> some View {
+        ChatProfileEditor(profile: profile, isNew: isNew, isReadOnly: context.isActiveFileMalformed,
+                          onSave: { save($0); editing.target = nil },
+                          onCancel: { editing.target = nil })
+    }
+}
+
+/// Which profile's form is open. At most one at a time.
+@MainActor
+private final class ChatProfileEditing: ObservableObject {
+    enum Target: Equatable {
+        case existing(String)     // lowercased custom profile name
+        case new(String)          // lowercased built-in name being customized
+        case added(ChatProfile)   // a new profile from Add Profile
+    }
+    @Published var target: Target?
 }
 
 @MainActor
 private final class ChatProfileDraft: ObservableObject {
     @Published var profile: ChatProfile
-    private var commitTask: Task<Void, Never>?
-
     init(_ profile: ChatProfile) { self.profile = profile }
-
-    func schedule(_ action: @escaping @MainActor (ChatProfile) -> Void) {
-        let current = profile
-        commitTask?.cancel()
-        commitTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled else { return }
-            action(current)
-        }
-    }
-
-    func cancel() { commitTask?.cancel() }
 }
 
 private struct ChatProfileEditor: View {
     let profile: ChatProfile
+    /// A customized built-in or an added profile, not yet in the settings file.
+    let isNew: Bool
     let isReadOnly: Bool
-    /// Writes the edited profile, or removes it when given nil.
-    let commit: @MainActor (ChatProfile?) -> Void
-    @StateObject private var draft: ChatProfileDraft
+    let onSave: @MainActor (ChatProfile) -> Void
+    let onCancel: @MainActor () -> Void
+    @StateObject private var store: ChatProfileDraft
+    private var draft: ChatProfile {
+        get { store.profile }
+        nonmutating set { store.profile = newValue }
+    }
 
-    init(profile: ChatProfile, isReadOnly: Bool, commit: @escaping @MainActor (ChatProfile?) -> Void) {
+    init(profile: ChatProfile, isNew: Bool, isReadOnly: Bool,
+         onSave: @escaping @MainActor (ChatProfile) -> Void, onCancel: @escaping @MainActor () -> Void) {
         self.profile = profile
+        self.isNew = isNew
         self.isReadOnly = isReadOnly
-        self.commit = commit
-        _draft = StateObject(wrappedValue: ChatProfileDraft(profile))
+        self.onSave = onSave
+        self.onCancel = onCancel
+        _store = StateObject(wrappedValue: ChatProfileDraft(profile))
+    }
+
+    private var hasName: Bool { !draft.name.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private func save() {
+        guard hasName else { return }
+        guard isNew || draft != profile else { onCancel(); return }
+        var edited = draft
+        edited.name = edited.name.trimmingCharacters(in: .whitespaces)
+        onSave(edited)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                TextField("Name", text: $draft.profile.name)
+                TextField("Name", text: $store.profile.name)
                     .paneTextField()
                     .frame(maxWidth: 160)
+                    .onSubmit(save)
                     .accessibilityLabel("Profile name")
-                Picker("Provider", selection: $draft.profile.provider) {
+                Picker("Provider", selection: $store.profile.provider) {
                     ForEach(ChatProvider.allCases, id: \.self) { Text($0.displayName).tag($0) }
                 }
                 .labelsHidden()
                 .fixedSize()
                 Spacer()
-                Button(role: .destructive) {
-                    draft.cancel()
-                    commit(nil)
-                } label: {
-                    Image(systemName: "minus.circle")
-                }
-                .buttonStyle(.borderless)
-                .help("Remove Profile")
-                .accessibilityLabel("Remove \(profile.name)")
             }
-            TextField("What it's for", text: $draft.profile.summary)
+            TextField("What it's for", text: $store.profile.summary)
                 .paneTextField()
-            if draft.profile.provider.agentProvider != nil {
+            if draft.provider.agentProvider != nil {
                 HStack(spacing: 8) {
                     TextField("Default model (e.g. opus, fable)", text: Binding(
-                        get: { draft.profile.model ?? "" },
-                        set: { draft.profile.model = $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }))
+                        get: { draft.model ?? "" },
+                        set: { draft.model = $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }))
                         .paneTextField()
                         .accessibilityLabel("Default model")
                     Picker("Effort", selection: Binding(
-                        get: { draft.profile.effort ?? "" },
-                        set: { draft.profile.effort = $0.isEmpty ? nil : $0 })) {
+                        get: { draft.effort ?? "" },
+                        set: { draft.effort = $0.isEmpty ? nil : $0 })) {
                         Text("Default effort").tag("")
                         ForEach(AgentModelOption.claudeEffortLevels, id: \.self) {
                             Text(AgentModelOption.effortLabel($0)).tag($0)
@@ -1677,17 +1724,24 @@ private struct ChatProfileEditor: View {
                     .accessibilityLabel("Default thinking effort")
                 }
             }
-            TextField("Instructions added to every message", text: $draft.profile.instructions, axis: .vertical)
+            TextField("Instructions added to every message", text: $store.profile.instructions, axis: .vertical)
                 .lineLimit(2...8)
                 .paneTextField()
+            }
+            .disabled(isReadOnly)
+            HStack(spacing: 8) {
+                if !hasName {
+                    Text("Give the profile a name to save it")
+                        .font(.caption)
+                        .foregroundStyle(.paneSecondary)
+                }
+                Spacer()
+                Button("Cancel") { onCancel() }
+                Button("Save", action: save)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!hasName || isReadOnly)
+            }
         }
-        .disabled(isReadOnly)
-        .onChange(of: draft.profile) {
-            let edited = draft.profile
-            guard edited != profile, !edited.name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-            draft.schedule { commit($0) }
-        }
-        .onDisappear { draft.cancel() }
     }
 }
 

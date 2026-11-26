@@ -26,6 +26,15 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 
 ## Log
 
+## Chat profile editor: Edit, Cancel and Save · 2026-11-26
+
+- **Request** — "There is no confirm or cancel button in chat profile editing interface"; after a first Save/Revert attempt: "no way to dismiss or exit edit mode and just get stuck forever."
+- **Changes** — `ChatProfilesSection` in `Sources/Pre/SettingsView.swift`: custom profiles show as rows (name, provider · summary) with **Edit** and remove. Edit opens `ChatProfileEditor` with **Cancel** and **Save**, which both close it. Only one form is open at a time (`ChatProfileEditing.target`); other rows' buttons are disabled meanwhile. **Customize** and **Add Profile** open the same form and write only on Save. Before this change, every custom profile was always an open form that saved itself 500 ms after each edit. Save with no changes simply closes the form. Return in the name field saves. Help: `docs/help/08-chats.md`.
+- **Verified** — In `build/Pre.app` (⌘,, then `swift scripts/ax-press.swift Agents`): four rows showed Edit + Remove. Edit showed Cancel/Save with the other buttons disabled; Cancel brought the rows back. Edit → Save with no changes closed the form. Add Profile → form (screenshot `build/screenshots/profile-form.png`) → Cancel. The global `settings.json` md5 stayed the same throughout. Quit Pre.
+- **Note** — Escape closes the whole Settings popup and drops an open form without writing, so Cancel/Save have no keyboard shortcuts. `@State` doesn't compile with the CLT (see the native-editor toolchain reference), so drafts use `@StateObject`.
+- **Needs human check** — Editing a field and clicking Save writes the change, including a rename. Not run, to avoid touching your real settings.
+- **Next** — Step 19 per Current state.
+
 ## Composer order: + before the field, model before profile · 2026-11-26
 
 - **Request** — Never leave empty space in the UI. The fixed-width model button left a gap before the profile menu. Move + to the left of the input and swap the model and profile.

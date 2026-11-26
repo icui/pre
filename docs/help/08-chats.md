@@ -42,7 +42,7 @@ A profile decides who answers and how. Use the menu next to the message field to
 
 You can switch profiles before any message. After the first message, the menu offers only profiles with the same provider. A new chat starts with **Ask** while the on-device model is available, otherwise **Fixture**.
 
-To add your own, open **Settings → Agents → Chat Profiles** and click **Add Profile**, or **Customize** on a built-in one. Give it a name, a provider and instructions; the instructions are added to every message sent with it. **New Chat Profile** picks the profile new chats start with. Profiles are stored in `agent.chatProfiles`, globally or in the workspace's `.pre/settings.json`:
+To add your own, open **Settings → Agents → Chat Profiles** and click **Add Profile**, or **Customize** on a built-in one. Give it a name, a provider and instructions; the instructions are added to every message sent with it. Click **Edit** on a profile to change it. Nothing is written until you click **Save** (or press Return in the name field); **Cancel** closes the form and keeps the saved version. **Customize** and **Add Profile** open the same form, and the profile is added on **Save**. **New Chat Profile** picks the profile new chats start with. Profiles are stored in `agent.chatProfiles`, globally or in the workspace's `.pre/settings.json`:
 
 ```json
 "agent.chatProfiles": [
