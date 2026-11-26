@@ -383,6 +383,8 @@ final class WorkspaceWindowModel: ObservableObject {
     /// view, level with it, fading in place. The second value is the view to fall back to when
     /// the keyboard opened it.
     var presentViewPopup: (SmartEntry, SmartEntry.ID?) -> Void = { _, _ in }
+    /// Opens a popup next to the pointer (or the right-click that opened a context menu).
+    var presentPointerPopup: (SmartEntry) -> Void = { _ in }
     /// The open popup's resting frame in window coordinates, if one is up.
     var popupFrame: () -> CGRect? = { nil }
     /// Checks whether a responder view belongs to this window's sidebar outline.
@@ -1825,6 +1827,10 @@ struct WorkspaceWindow: View {
         model.presentViewPopup = { [weak swipe] entry, fallback in
             guard let swipe else { return }
             swipe.presentPopup(entry, origin: swipe.viewOrigin(fallbackEntry: fallback))
+        }
+        model.presentPointerPopup = { [weak swipe] entry in
+            guard let swipe else { return }
+            swipe.presentPopup(entry, origin: swipe.viewOrigin(besidePointer: true))
         }
         model.popupFrame = { [weak swipe] in
             guard let swipe, let popup = swipe.popup, !popup.isDismissing else { return nil }

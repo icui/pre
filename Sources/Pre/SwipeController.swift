@@ -75,6 +75,9 @@ final class SwipeController: ObservableObject {
             /// Inside a view (a Find result, a diff peek): beside the view at `avoiding`, level
             /// with `source`. Both non-sidebar origins fade in with a small zoom and no travel.
             case view(source: CGPoint, avoiding: CGRect?)
+            /// A context menu in a list (the explorer): next to `source`, the right-clicked
+            /// point, on the roomier side. Fades in like `.view`.
+            case pointer(source: CGPoint)
         }
 
         /// Set once it starts shrinking back into its row for good.
@@ -225,6 +228,28 @@ final class SwipeController: ObservableObject {
 
     init() {
         commandState.controller = self
+        // Remember when the menu opened by the last right-click closes, so its actions can open
+        // popups level with the clicked row (`viewOrigin`).
+        let center = NotificationCenter.default
+        menuObservers = [
+            center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    // A submenu opening inside the context menu keeps the menu's click.
+                    if self.contextMenuClick != nil, self.contextMenuEnded == nil { return }
+                    self.contextMenuEnded = nil
+                    self.contextMenuClick = self.contextClick.flatMap {
+                        ProcessInfo.processInfo.systemUptime - $0.time < 1 ? $0.point : nil
+                    }
+                }
+            },
+            center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.contextMenuClick != nil else { return }
+                    self.contextMenuEnded = ProcessInfo.processInfo.systemUptime
+                }
+            },
+        ]
     }
 
     /// Returns the per-row swipe motion state observed exclusively by `id`'s `SidebarEntryRow`.
@@ -513,7 +538,8 @@ final class SwipeController: ObservableObject {
                     }
                     return false
                 }
-                if event.window !== window {
+                if event.window !== window,
+               [.leftMouseUp, .rightMouseUp, .leftMouseDown, .rightMouseDown, .keyDown].contains(event.type) {
                     self.cancelRevealedClose()
                     return false
                 }
@@ -560,6 +586,11 @@ final class SwipeController: ObservableObject {
             return PopupPlacement.commandFrame(
                 size: size, bounds: PopupPlacement.bounds(forMainArea: area, sidebarIconTrailingEdge: iconTrailing),
                 centerX: area.midX)
+        case let .pointer(source):
+            return PopupPlacement.besidePointerFrame(
+                size: size, source: source,
+                bounds: PopupPlacement.bounds(forMainArea: area, sidebarIconTrailingEdge: iconTrailing),
+                headerHeight: PopupMetrics.headerHeight)
         case let .view(source, avoiding):
             return PopupPlacement.besideFrame(
                 size: size, source: source, avoiding: avoiding,
@@ -660,14 +691,28 @@ final class SwipeController: ObservableObject {
         }
     }
 
-    /// The origin for a popup opened from inside a view: the pointer when a mouse event opened
-    /// it, else the center of `fallbackEntry`'s pane, avoiding the pane under that point (unless
-    /// it is the current popup, which the new one replaces). `.command` when there is neither.
-    func viewOrigin(fallbackEntry: SmartEntry.ID? = nil) -> Popup.Origin {
+    /// The last right-click (or Control-click) in this window, in window coordinates.
+    private var contextClick: (point: CGPoint, time: TimeInterval)?
+    /// The right-click point while the context menu it opened is open or just closed.
+    private var contextMenuClick: CGPoint?
+    private var contextMenuEnded: TimeInterval?
+    private var menuObservers: [NSObjectProtocol] = []
+
+    /// The origin for a popup opened from inside a view: the right-click point when a context
+    /// menu item opened it, the pointer when a mouse event in the window did, else the center of
+    /// `fallbackEntry`'s pane, avoiding the pane under that point (unless it is the current
+    /// popup, which the new one replaces). `.command` when there is none of these. With
+    /// `besidePointer`, it opens next to that point instead of beside the whole view.
+    func viewOrigin(fallbackEntry: SmartEntry.ID? = nil, besidePointer: Bool = false) -> Popup.Origin {
         var point: CGPoint?
-        if let event = NSApp.currentEvent,
-           [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseUp].contains(event.type),
-           let window, let content = window.contentView {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let click = contextMenuClick, contextMenuEnded.map({ now - $0 < 1 }) ?? true {
+            // A context-menu item, clicked or chosen with the keyboard: open level with the
+            // right-clicked row, not wherever the pointer ended up in the menu.
+            point = click
+        } else if let event = NSApp.currentEvent, let window, event.window === window,
+                  [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseUp].contains(event.type),
+                  let content = window.contentView {
             var p = content.convert(window.mouseLocationOutsideOfEventStream, from: nil)
             if !content.isFlipped { p.y = content.bounds.height - p.y }
             point = p
@@ -675,7 +720,11 @@ final class SwipeController: ObservableObject {
         if point == nil, let id = fallbackEntry, let pane = paneFrames[id] {
             point = CGPoint(x: pane.midX, y: pane.midY)
         }
+        if SwipeDebug.enabled {
+            SwipeDebug.log("viewOrigin event=\(NSApp.currentEvent?.type.rawValue ?? 0) inWindow=\(NSApp.currentEvent?.window === window) context=\(contextClick.map { "\($0.point)" } ?? "nil") point=\(point.map { "\($0)" } ?? "nil")")
+        }
         guard let point, mainAreaFrame.contains(point) else { return .command }
+        if besidePointer { return .pointer(source: point) }
         if let popup, !popup.isDismissing, targetFrame(for: popup).contains(point) {
             return .view(source: point, avoiding: nil)
         }
@@ -790,6 +839,10 @@ final class SwipeController: ObservableObject {
         }
         if event.type != .scrollWheel {
             guard let window, event.window === window else { return false }
+            if event.type == .rightMouseDown
+                || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) {
+                contextClick = (windowPoint(event.locationInWindow, in: window), event.timestamp)
+            }
             if let popup, popup.isOpeningWithCA, popup.isPresented {
                 if event.type == .leftMouseDown || event.type == .rightMouseDown {
                     if targetFrame(for: popup).contains(windowPoint(event.locationInWindow, in: window)) {

@@ -93,6 +93,27 @@ public enum PopupPlacement {
         return CGRect(x: x, y: min(max(top, minY), maxY), width: width, height: height)
     }
 
+    /// Where a popup opened from a context menu in a list goes (the explorer): next to the
+    /// right-clicked point rather than beside the whole view, with its near edge `pointerGap`
+    /// from `source` on whichever side has more room, and narrowed to fit that side. Content is
+    /// centered vertically on `source`. When neither side fits `minimumWidth`, it is centered on
+    /// `source` horizontally (kept inside `bounds`).
+    public static func besidePointerFrame(
+        size: CGSize,
+        source: CGPoint,
+        bounds: CGRect,
+        headerHeight: CGFloat,
+        pointerGap: CGFloat = 16,
+        minimumWidth: CGFloat = 420,
+        margin: CGFloat = 8
+    ) -> CGRect {
+        let inset = max(0, pointerGap - margin)
+        let avoiding = CGRect(x: source.x - inset, y: source.y, width: 2 * inset, height: 0)
+        return besideFrame(size: size, source: source, avoiding: avoiding, bounds: bounds,
+                           headerHeight: headerHeight, centerX: source.x,
+                           minimumWidth: minimumWidth, margin: margin)
+    }
+
     private static func centered(width: CGFloat, at centerX: CGFloat, in bounds: CGRect, margin: CGFloat) -> CGFloat {
         let minX = bounds.minX + margin
         return min(max(centerX - width / 2, minX), max(minX, bounds.maxX - margin - width))

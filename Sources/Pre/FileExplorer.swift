@@ -245,7 +245,7 @@ struct FileExplorer: View {
                     let entry = window.folderEntry(node.url)
                     window.sidebarClose.unhide(entry.id)
                     if entry.kind == .folder { window.recentFiles.record(entry) }
-                    window.presentViewPopup(entry, nil)
+                    window.presentPointerPopup(entry)
                 }
             } else {
                 Button("Open") {
@@ -255,7 +255,7 @@ struct FileExplorer: View {
                     let entry = SmartEntry.file(node.url, relativeTo: model.root)
                     window.sidebarClose.unhide(entry.id)
                     window.recentFiles.record(entry)
-                    window.presentViewPopup(entry, nil)
+                    window.presentPointerPopup(entry)
                 }
             }
             Divider()

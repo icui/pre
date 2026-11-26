@@ -140,6 +140,37 @@ import Testing
     }
 }
 
+@Suite struct PopupBesidePointerPlacementTests {
+    let bounds = CGRect(x: 0, y: 52, width: 1100, height: 668)
+    let size = CGSize(width: 600, height: 400)
+
+    @Test func opensJustRightOfAClickOnTheLeft() {
+        let frame = PopupPlacement.besidePointerFrame(size: size, source: CGPoint(x: 300, y: 400),
+                                                      bounds: bounds, headerHeight: 44)
+        #expect(frame.minX == 316)
+        #expect(frame.width == 600)
+        #expect(frame.minY + 44 + (frame.height - 44) / 2 == 400)
+    }
+
+    @Test func opensJustLeftOfAClickOnTheRightAndNarrowsToFit() {
+        let frame = PopupPlacement.besidePointerFrame(size: size, source: CGPoint(x: 900, y: 400),
+                                                      bounds: bounds, headerHeight: 44)
+        #expect(frame.maxX == 884)
+        #expect(frame.width == 600)
+        let mid = PopupPlacement.besidePointerFrame(size: size, source: CGPoint(x: 560, y: 400),
+                                                    bounds: bounds, headerHeight: 44)
+        #expect(mid.maxX == 544)
+        #expect(mid.width == 536)
+    }
+
+    @Test func centersOnTheClickWhenNoSideFits() {
+        let narrow = CGRect(x: 0, y: 52, width: 700, height: 668)
+        let frame = PopupPlacement.besidePointerFrame(size: size, source: CGPoint(x: 350, y: 400),
+                                                      bounds: narrow, headerHeight: 44)
+        #expect(frame.midX == 350)
+    }
+}
+
 @Suite struct PopupCenteringTests {
     @Test func commandPopupCentersOnTheMainAreaButStaysInBounds() {
         let bounds = CGRect(x: 40, y: 52, width: 1060, height: 668)
