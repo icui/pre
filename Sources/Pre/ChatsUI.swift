@@ -553,30 +553,55 @@ private struct ChatAttachmentPill: View {
     var togglePin: (() -> Void)?
     var remove: (() -> Void)?
 
+    private var isUnpinnedContext: Bool { togglePin != nil && !pinned }
+
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol)
-            Text(attachment.title).lineLimit(1)
+        HStack(spacing: 0) {
             if let togglePin {
-                Button(action: togglePin) { Image(systemName: pinned ? "pin.fill" : "pin") }
+                Button(action: togglePin) { label.contentShape(Rectangle()) }
                     .buttonStyle(.plain)
-                    .foregroundStyle(pinned ? Color.accentColor : .paneSecondary)
                     .accessibilityLabel((pinned ? "Unpin " : "Pin ") + attachment.title)
-                    .help(pinned ? "Unpin from this chat" : "Pin to this chat")
+                    .help(pinHelp)
+            } else {
+                label.help(attachment.path ?? attachment.title)
             }
             if let remove {
-                Button(action: remove) { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.paneSecondary)
-                    .accessibilityLabel("Remove \(attachment.title)")
-                    .help("Remove from chat context")
+                Button(action: remove) {
+                    Image(systemName: "xmark.circle.fill")
+                        .padding(.trailing, 8)
+                        .padding(.vertical, 3)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.paneSecondary)
+                .accessibilityLabel("Remove \(attachment.title)")
+                .help("Remove from chat context")
             }
         }
         .font(.callout)
-        .padding(.horizontal, 8)
+        .background(Capsule().fill(Color.secondary.opacity(isUnpinnedContext ? 0.05 : 0.15)))
+        .overlay {
+            if isUnpinnedContext {
+                Capsule()
+                    .strokeBorder(Color.secondary.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var pinHelp: String {
+        let action = pinned ? "Click to unpin from this chat" : "Click to pin to this chat"
+        return attachment.path.map { action + "\n" + $0 } ?? action
+    }
+
+    private var label: some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+            Text(attachment.title).lineLimit(1)
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, remove == nil ? 8 : 4)
         .padding(.vertical, 3)
-        .background(Capsule().fill(Color.secondary.opacity(0.15)))
-        .help(attachment.path ?? attachment.title)
     }
 
     private var symbol: String {
