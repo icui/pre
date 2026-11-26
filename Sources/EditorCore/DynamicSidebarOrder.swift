@@ -75,7 +75,8 @@ public struct DynamicSidebarOrder: Sendable {
     ///
     /// When `preferredOrder` (from `CuratedSidebarRanker` + optional AFM3 smart boost) is supplied
     /// and `heldOrder` is nil, it refines entry ordering while preserving `limits`, `.custom` group
-    /// positions, and past-terminal closing order.
+    /// positions, and past-terminal closing order. Entries it doesn't list (opened since it was
+    /// computed) rank ahead of the ones it does, by recency, so they show without waiting for it.
     public func sorted(_ entries: [SmartEntry], mode: DynamicSidebarMode, custom: [String],
                        heldOrder: [String]? = nil, limits: [DynamicSidebarGroup: Int] = [:],
                        preferredOrder: [String]? = nil) -> [SmartEntry] {
@@ -129,8 +130,8 @@ public struct DynamicSidebarOrder: Sendable {
             if lhs.id == justDropped || rhs.id == justDropped { return lhs.id != rhs.id && lhs.id == justDropped }
             if let l = historyRank[lhs.id], let r = historyRank[rhs.id], l != r { return l < r }
             if let positions = preferredPositions {
-                let lp = positions[lhs.id, default: .max]
-                let rp = positions[rhs.id, default: .max]
+                let lp = positions[lhs.id, default: -1]
+                let rp = positions[rhs.id, default: -1]
                 if lp != rp { return lp < rp }
             }
             let a = time(lhs), b = time(rhs)
@@ -151,8 +152,8 @@ public struct DynamicSidebarOrder: Sendable {
         for entry in visible {
             let key = group(entry)
             latest[key] = max(latest[key] ?? .min, time(entry))
-            if let pos = preferredPositions?[entry.id] {
-                bestPreferred[key] = min(bestPreferred[key] ?? .max, pos)
+            if let positions = preferredPositions {
+                bestPreferred[key] = min(bestPreferred[key] ?? .max, positions[entry.id, default: -1])
             }
         }
         return visible.sorted { lhs, rhs in
@@ -164,8 +165,8 @@ public struct DynamicSidebarOrder: Sendable {
                 if a == b {
                     if let l = historyRank[lhs.id], let r = historyRank[rhs.id], l != r { return l < r }
                     if let positions = preferredPositions {
-                        let lp = positions[lhs.id, default: .max]
-                        let rp = positions[rhs.id, default: .max]
+                        let lp = positions[lhs.id, default: -1]
+                        let rp = positions[rhs.id, default: -1]
                         if lp != rp { return lp < rp }
                     }
                     return (historyRank[lhs.id] ?? 0) < (historyRank[rhs.id] ?? 0)

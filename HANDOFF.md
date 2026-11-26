@@ -24,6 +24,14 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 
 ## Log
 
+## Show opened files before the AFM re-rank · 2026-11-26
+
+- **Request and changes** — Opened files and folders should show in the sidebar right away instead of waiting for the AFM smart boost (unless pinned). `DynamicSidebarOrder.sorted` now ranks entries missing from `preferredOrder` ahead of listed ones (by recency), including for visible-row limits, which previously cut them. `WorkspaceIntelligenceState.promoteOpened` drops a just-opened ID from the boosted and pending orders; called from `openFile`, `openFolder`, explorer drags into the main area, and explorer Open as Popup. Help: on-device intelligence topic.
+- **Verified** — `swift build` passed. `scripts/test.sh --filter "newlyOpenedEntriesSkipStaleBoost|dynamicSidebarOrder|DynamicSidebarOrderTests"`: 8 tests passed. The full suite hung with no output and was killed after 30 min (not investigated). The app path was not exercised.
+- **Needs human check** — With the model on, open a file from Projects while a boost is applied: it should appear at the top at once, then may move when the boost re-runs.
+- **Note** — While the sidebar is held (pointer/focus inside), new entries still go last per the held order, so rows don't move under the user.
+- **Next** — Resume PLAN step 18 per Current state.
+
 ## Drop highlight for external files · 2026-11-26
 
 - **Request and changes** — Show visual feedback while dragging files or folders from another app over a window. `ExternalFileDropTarget.swift` draws a tinted accent outline with a centered “Drop to open in this window” badge while an external copy drag is over the window, clearing it on exit, end and drop. Updated the workspaces Help topic.

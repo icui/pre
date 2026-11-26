@@ -131,6 +131,19 @@ final class WorkspaceIntelligenceState: ObservableObject {
         closedViewDates.removeValue(forKey: id)
     }
 
+    /// A file or folder was just opened: drops it from the smart-boost order so the sidebar shows
+    /// it first by recency now, instead of where (or whether) the last boost placed it.
+    func promoteOpened(_ id: SmartEntry.ID) {
+        if let pending = pendingBoost, pending.orderedIDs.contains(id) {
+            pendingBoost = SidebarRankingResult(orderedIDs: pending.orderedIDs.filter { $0 != id },
+                                                reasons: pending.reasons, usedModel: pending.usedModel,
+                                                latencyMilliseconds: pending.latencyMilliseconds)
+        }
+        guard let order = boostedOrder, order.contains(id) else { return }
+        boostedOrder = order.filter { $0 != id }
+        boostRevision += 1
+    }
+
     func resetForWorkspaceChange() {
         boostTask?.cancel()
         boostTask = nil

@@ -115,6 +115,24 @@ struct InterfaceIntelligenceTests {
         #expect(released.map(\.id) == ["file:c", "file:a", "file:b"])
     }
 
+    @Test("Entries missing from preferredOrder (just opened) rank first and survive visible-row limits")
+    func newlyOpenedEntriesSkipStaleBoost() {
+        var order = DynamicSidebarOrder()
+        let a = SmartEntry(id: "file:a", kind: .file, title: "A.swift")
+        let b = SmartEntry(id: "file:b", kind: .file, title: "B.swift")
+        let c = SmartEntry(id: "file:c", kind: .file, title: "C.swift")
+        let folder = SmartEntry(id: "folder:/x", kind: .folder, title: "x")
+        order.record(a.id)
+        order.record(b.id)
+        order.record(c.id)
+        order.record(folder.id)
+        for mode in [DynamicSidebarMode.groups, .entries] {
+            let sorted = order.sorted([a, b, c, folder], mode: mode, custom: [], limits: [.files: 2],
+                                      preferredOrder: ["file:a", "file:b"])
+            #expect(sorted.map(\.id) == ["folder:/x", "file:c", "file:a"])
+        }
+    }
+
     // MARK: - Unified Input Intent Classification & Validation
 
     private func sampleIntentRequest(

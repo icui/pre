@@ -622,6 +622,7 @@ final class WorkspaceWindowModel: ObservableObject {
         sidebarClose.unhide(entry.id)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
+        intelligence.promoteOpened(entry.id)
         recentFiles.record(entry)
         selection = entry.id
         saveArea()
@@ -635,6 +636,7 @@ final class WorkspaceWindowModel: ObservableObject {
         sidebarClose.unhide(entry.id)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
+        intelligence.promoteOpened(entry.id)
         if entry.kind == .folder { recentFiles.record(entry) }
         selection = entry.id
         saveArea()
@@ -790,6 +792,7 @@ final class WorkspaceWindowModel: ObservableObject {
             let entry = folderEntry(URL(filePath: String(id.dropFirst(7))))
             sidebarClose.unhide(entry.id)
             intelligence.recordEntryOpened(entry.id)
+            intelligence.promoteOpened(entry.id)
             if entry.kind == .folder { recentFiles.record(entry) }
             return self.entry(id: entry.id)
         }
@@ -800,6 +803,7 @@ final class WorkspaceWindowModel: ObservableObject {
         let entry = SmartEntry.file(url, relativeTo: folder)
         sidebarClose.unhide(entry.id)
         intelligence.recordEntryOpened(entry.id)
+        intelligence.promoteOpened(entry.id)
         recentFiles.record(entry)
         return self.entry(id: entry.id)
     }
