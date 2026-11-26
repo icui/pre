@@ -917,7 +917,12 @@ private struct ChatModelPicker: View {
     var body: some View {
         let current = window.chatModel(session)
         Button { composer.choosingModel.toggle() } label: {
-            Text(current.effort.map { "\(current.option.displayName) · \(AgentModelOption.effortLabel($0))" } ?? current.option.displayName)
+            // Sized for the widest effort of this model, so dragging the slider changes only the
+            // text: the composer row and the popover anchored to this button stay put.
+            ZStack(alignment: .trailing) {
+                ForEach(Self.labels(current.option), id: \.self) { Text($0).hidden() }
+                Text(Self.label(current.option, current.effort))
+            }
         }
         .buttonStyle(.borderless)
         .fixedSize()
@@ -927,6 +932,17 @@ private struct ChatModelPicker: View {
             ChatModelPopover(window: window, chatID: chatID, models: store.models(for: session.provider),
                              current: current.option, effort: current.effort)
         }
+    }
+}
+
+extension ChatModelPicker {
+    static func label(_ model: AgentModelOption, _ effort: String?) -> String {
+        effort.map { "\(model.displayName) · \(AgentModelOption.effortLabel($0))" } ?? model.displayName
+    }
+
+    /// Every label the button can show for this model.
+    static func labels(_ model: AgentModelOption) -> [String] {
+        [label(model, nil)] + model.effortLevels.map { label(model, $0) }
     }
 }
 
