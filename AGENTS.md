@@ -20,6 +20,8 @@ Do not install Xcode or add an Xcode project. The app is a Swift package built w
 
 Work in small increments that someone can try through the app. Before editing, identify the user action and the observable result. Put logic that does not need UI in `EditorCore` with tests and fixture executables. Do not run tests on every code change; run them only when you believe the change needs testing. Exercise the path when warranted, and distinguish tested behavior from anything left untested or still needing a human at the Mac, an account, or human judgment.
 
+**Prefer contemporary native macOS controls.** Use a labeled switch for an immediately applied on/off preference. Reserve old-style checkbox lists for interactions that specifically require them. Give scrollable pickers the full panel width and inset their contents so the scrollbar tracks the trailing edge.
+
 Keep visual checking cheap: measure with logs and System Events before looking at screenshots, read each cropped capture once, and never run rapid back-to-back `screencapture` bursts (Cortex XDR `pmd` kills the host IDE/terminal process tree). After three build-and-look rounds on the same visual problem, stop, record what you tried under **Needs human check**, and ask the human; motion and feel are their call.
 
 Commit only when the human asks. When asked, make one commit per verified step with the step name in the message.

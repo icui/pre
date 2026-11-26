@@ -3,7 +3,7 @@
 ## Current state
 
 - Steps 1–18d are complete. Claude chat supports approvals, model selection and session resume. Modes (Ask, Plan, Code) and providers have separate composer buttons. See PLAN.md for product intent, the log for verification, and the matching editor skills for implementation details.
-- Step 19 adds Codex to that composer via the installed CLI’s noninteractive exec JSONL protocol. The effective sandbox is saved alongside the thread ID. Changing sandbox starts a fresh thread with the recent transcript. The shared model picker reads the Codex CLI’s local catalog, including model-specific effort levels.
+- Step 19 adds Codex to that composer via the installed CLI’s noninteractive exec JSONL protocol. The effective sandbox is saved alongside the thread ID. Changing sandbox starts a fresh thread with the recent transcript. The shared model picker reads the Codex CLI’s local catalog, including model-specific effort levels. Configure Models uses labeled switches to save app-wide visibility by provider and model ID.
 - All provider/account calls, including login-status probes, need the human’s confirm button per AGENTS.md. Use fixture executables for automated checks. Run the test wrapper with a timeout and filter. Test the bundle in build/Pre.app and quit it afterwards. Commit only on request.
 - Planned order after Codex is 19b Antigravity, 19c skills behind modes, then 20 change review. Repo is icui/pre (origin, SSH).
 - **Next** — Start PLAN step 19b with the installed Antigravity CLI’s offline help and version. Identify streaming, resume, approval and sign-in support before requesting confirmation for any provider-backed spike.
@@ -13,6 +13,21 @@
 - Prior UI checks carry forward for chat context and split placement, model picker feel, AFM3 ranking and preview, worktrees, terminal scrolling, keyboard input methods and appearance.
 
 ## Log
+
+## Model visibility switches · 2026-11-26
+
+- **Request** — Modernize the checklist, correct its scrollbar position and record the control preference.
+- **Changes** — ChatsUI.swift uses labeled native switches and insets row contents inside a full-width scrolling region. Updated AGENTS.md with control and scrollbar guidance and docs/help/08-chats.md with switch usage.
+- **Verified** — `scripts/build-app.sh` signed the bundle. Opened New Chat → model picker → Configure Models. Accessibility frames showed a 300-point scroll area ending at x=1427 and a scrollbar ending at x=1428. Switched Opus 5.5 off and on, confirmed its picker row disappeared and returned, then quit Pre and verified exit.
+- **Next** — Resume step 19b from Current state.
+
+## Model picker visibility · 2026-11-26
+
+- **Request** — Remove the picker footer help and configure which vendor models appear as catalogs change.
+- **Changes** — ChatsUI.swift adds Configure Models for Claude and Codex. Save hidden IDs per provider, show additions automatically and prune retired IDs on catalog refresh. AgentModels.swift distinguishes an unreadable Codex cache from a valid empty catalog. Updated docs/help/08-chats.md.
+- **Verified** — `timeout 120 scripts/test.sh --filter catalogChoicesUseCodexModelAndEffortOnStartAndResume` passed. `scripts/build-app.sh` signed the bundle. In File → New Chat, opened Configure Models, unchecked Opus 5.5 and chose Done. Its row disappeared, then returned after rechecking it. Quit Pre and verified exit. Vendor catalog turnover was not exercised live.
+- **Note** — Hiding the model a chat uses leaves its selection and effort intact.
+- **Next** — Resume step 19b from Current state.
 
 ## Codex models in the shared picker · 2026-11-26
 
@@ -153,17 +168,3 @@
 - **Needs human check** — With the model on, open a file from Projects while a boost is applied: it should appear at the top at once, then may move when the boost re-runs.
 - **Note** — While the sidebar is held (pointer/focus inside), new entries still go last per the held order, so rows don't move under the user.
 - **Next** — Resume PLAN step 18 per Current state.
-
-## Drop highlight for external files · 2026-11-26
-
-- **Request and changes** — Show visual feedback while dragging files or folders from another app over a window. `ExternalFileDropTarget.swift` draws a tinted accent outline with a centered “Drop to open in this window” badge while an external copy drag is over the window, clearing it on exit, end and drop. Updated the workspaces Help topic.
-- **Verified** — `scripts/build-app.sh` signed the app. With the `minimal` fixture, held a Finder drag of DropMe.txt over the window (`scripts/pointer.swift drag … --no-up`) and the capture showed the outline and badge. Releasing opened DropMe.txt in the editor with no highlight left. Quit Pre and verified exit.
-- **Needs human check** — Highlight look in light mode; the outline’s 12 pt corners sit inside the window’s larger corner radius. Dragging out of the window without dropping (should clear) was not exercised.
-- **Next** — Resume PLAN step 18 per Current state and verify fixture stream replay and the signed-out UI.
-
-## Open workspace folders from the app icon · 2026-11-26
-
-- **Request and changes** — Committed window drops as `7b299b7`. Declared `public.folder` in Info.plist and routed app-open events through the workspace registry using the scene action from PreApp. Updated the workspaces Help topic.
-- **Verified** — `scripts/build-app.sh` signed the bundle. Dragged Workspace A in Finder onto the closed app’s icon and saw a single Workspace A window. Used `open -a "$PWD/build/Pre.app" "$d/Workspace B"` and then Workspace A. Accessibility showed B and A, then A and B. Launch Services reported the icon accepts a folder and declines Example.txt. Explicitly sending that file left the workspace showing. Quit Pre and verified exit.
-- **Note** — The app is an alternate folder handler. The open-event handler checks the content type independently.
-- **Next** — Resume PLAN step 18 per Current state and verify fixture stream replay and the signed-out UI.

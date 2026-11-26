@@ -64,8 +64,13 @@ public struct AgentModelOption: Identifiable, Hashable, Codable, Sendable {
 
     /// Visible choices in the installed Codex CLI's models_cache.json, in catalog order.
     public static func codexModels(from data: Data) -> [AgentModelOption] {
+        decodedCodexCatalog(from: data) ?? []
+    }
+
+    /// A missing or unreadable catalog cannot confirm which models were retired.
+    public static func decodedCodexCatalog(from data: Data) -> [AgentModelOption]? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rows = object["models"] as? [Any] else { return [] }
+              let rows = object["models"] as? [Any] else { return nil }
         var seen: Set<String> = [defaultValue]
         return rows.compactMap { row in
             guard let model = row as? [String: Any], model["visibility"] as? String == "list",

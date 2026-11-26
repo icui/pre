@@ -931,10 +931,35 @@ final class AgentModelStore: ObservableObject {
     static let shared = AgentModelStore()
     @Published private var catalogs: [ChatProvider: [AgentModelOption]] = [:]
 
+    @Published private var hidden: [ChatProvider: Set<String>] = [:]
+
+    private func saveHidden(_ values: Set<String>, for provider: ChatProvider) {
+        guard hidden[provider] != values else { return }
+        hidden[provider] = values
+        UserDefaults.standard.set(values.sorted(), forKey: "PreHiddenModels." + provider.rawValue)
+    }
+
+    func shows(_ model: AgentModelOption, for provider: ChatProvider) -> Bool {
+        hidden[provider]?.contains(model.value) != true
+    }
+
+    func setShown(_ shown: Bool, model: AgentModelOption, provider: ChatProvider) {
+        var values = hidden[provider] ?? []
+        if shown { values.remove(model.value) } else { values.insert(model.value) }
+        saveHidden(values, for: provider)
+    }
+
+    private func reconcile(_ options: [AgentModelOption], for provider: ChatProvider) {
+        if let values = hidden[provider] {
+            saveHidden(values.intersection(options.map(\.value)), for: provider)
+        }
+    }
+
     private static func key(_ provider: ChatProvider) -> String { "PreAgentModels.\(provider.rawValue)" }
 
     private init() {
         for provider in ChatProvider.allCases {
+            hidden[provider] = Set(UserDefaults.standard.stringArray(forKey: "PreHiddenModels." + provider.rawValue) ?? [])
             if let data = UserDefaults.standard.data(forKey: Self.key(provider)),
                let models = try? JSONDecoder().decode([AgentModelOption].self, from: data) {
                 catalogs[provider] = models
@@ -951,19 +976,21 @@ final class AgentModelStore: ObservableObject {
         let home = environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : $0 }
             .map { URL(filePath: ($0 as NSString).expandingTildeInPath) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".codex")
-        let models = await Task.detached(priority: .utility) {
+        let models = await Task.detached(priority: .utility) { () -> [AgentModelOption]? in
             guard let data = try? Data(contentsOf: home.appending(path: "models_cache.json")) else {
-                return [AgentModelOption]()
+                return nil
             }
-            return AgentModelOption.codexModels(from: data)
+            return AgentModelOption.decodedCodexCatalog(from: data)
         }.value
         guard !Task.isCancelled else { return }
-        let options = AgentModelOption.builtInModels(for: .codex) + models
+        let options = AgentModelOption.builtInModels(for: .codex) + (models ?? [])
+        if models != nil { reconcile(options, for: .codex) }
         if catalogs[.codex] != options { catalogs[.codex] = options }
     }
 
     func update(_ models: [AgentModelOption], for provider: ChatProvider) {
         guard !models.isEmpty, catalogs[provider] != models else { return }
+        reconcile(models, for: provider)
         catalogs[provider] = models
         UserDefaults.standard.set(try? JSONEncoder().encode(models), forKey: Self.key(provider))
     }
@@ -1023,14 +1050,26 @@ private struct ChatModelPopover: View {
     let current: AgentModelOption
     let effort: String?
 
+    private final class PickerState: ObservableObject {
+        @Published var configuring = false
+    }
+
+    @StateObject private var state = PickerState()
+
     /// Every provider before the first message; afterwards only the chat's own (it keeps its session).
     private var providers: [ChatProvider] {
-        session.canChangeProvider ? [.onDevice, .claude, .codex, .fixture] : [session.provider]
+        if state.configuring { return [.claude, .codex] }
+        return session.canChangeProvider ? [.onDevice, .claude, .codex, .fixture] : [session.provider]
     }
 
     private func models(for provider: ChatProvider) -> [AgentModelOption] {
         let models = store.models(for: provider)
-        return provider != session.provider || models.contains(current) ? models : [current] + models
+        if state.configuring { return models }
+        var choices = models
+        if provider == session.provider && !models.contains(where: { $0.id == current.id }) {
+            choices.insert(current, at: 0)
+        }
+        return choices.filter { store.shows($0, for: provider) }
     }
 
     private func isCurrent(_ model: AgentModelOption, _ provider: ChatProvider) -> Bool {
@@ -1044,70 +1083,87 @@ private struct ChatModelPopover: View {
         VStack(alignment: .leading, spacing: 10) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(providers, id: \.self) { provider in
+                    ForEach(providers.filter { !models(for: $0).isEmpty }, id: \.self) { provider in
                         Text(provider == .fixture ? "Prototype" : provider.displayName)
                             .font(.headline)
                             .padding(.top, provider == providers.first ? 0 : 8)
                         ForEach(models(for: provider)) { model in
-                            Button {
-                                window.chats.update(chatID) { session in
-                                    session.select(provider: provider, profiles: window.chatProfiles)
-                                    session.model = provider.agentProvider == nil ? nil : model.value
-                                    // Keep the effort only if the new model supports it.
-                                    if let effort = window.chatModel(session).effort, !model.effortLevels.contains(effort) {
-                                        session.effort = AgentModelOption.defaultValue
-                                    }
+                            if state.configuring {
+                                Toggle(isOn: Binding(
+                                    get: { store.shows(model, for: provider) },
+                                    set: { store.setShown($0, model: model, provider: provider) })) {
+                                    Text(model.displayName)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
                                 }
-                            } label: {
-                                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                    Image(systemName: "checkmark").opacity(isCurrent(model, provider) ? 1 : 0)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(model.displayName)
-                                        if !model.description.isEmpty {
-                                            Text(model.description).font(.caption).foregroundStyle(.paneSecondary)
-                                        }
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .contentShape(Rectangle())
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                                .padding(.vertical, 3)
+                            } else {
+                                modelButton(model, provider: provider)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(model.displayName)
-                            .padding(.vertical, 3)
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
             }
             .frame(maxHeight: 260)
-            if !current.effortLevels.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                if !state.configuring && !current.effortLevels.isEmpty {
+                    Divider()
+                    HStack {
+                        Text("Thinking effort").font(.headline)
+                        Spacer()
+                        Text(AgentModelOption.effortLabel(effort)).foregroundStyle(.paneSecondary)
+                    }
+                    Slider(value: Binding(
+                        get: { Double(stops.firstIndex(of: effort) ?? 0) },
+                        set: { value in
+                            let level = stops[min(stops.count - 1, max(0, Int(value.rounded())))]
+                            window.chats.update(chatID) { $0.effort = level ?? AgentModelOption.defaultValue }
+                        }), in: 0...Double(stops.count - 1), step: 1) {
+                        Text("Thinking effort")
+                    } minimumValueLabel: {
+                        Text("Default").font(.caption)
+                    } maximumValueLabel: {
+                        Text(AgentModelOption.effortLabel(stops.last ?? nil)).font(.caption)
+                    }
+                    .labelsHidden()
+                }
                 Divider()
-                HStack {
-                    Text("Thinking effort").font(.headline)
-                    Spacer()
-                    Text(AgentModelOption.effortLabel(effort)).foregroundStyle(.paneSecondary)
-                }
-                Slider(value: Binding(
-                    get: { Double(stops.firstIndex(of: effort) ?? 0) },
-                    set: { value in
-                        let level = stops[min(stops.count - 1, max(0, Int(value.rounded())))]
-                        window.chats.update(chatID) { $0.effort = level ?? AgentModelOption.defaultValue }
-                    }), in: 0...Double(stops.count - 1), step: 1) {
-                    Text("Thinking effort")
-                } minimumValueLabel: {
-                    Text("Default").font(.caption)
-                } maximumValueLabel: {
-                    Text(AgentModelOption.effortLabel(stops.last ?? nil)).font(.caption)
-                }
-                .labelsHidden()
+                Button(state.configuring ? "Done" : "Configure Models…") { state.configuring.toggle() }
             }
-            Text(session.canChangeProvider
-                ? "Applies from the next message. The provider is fixed once the chat starts. Profiles can suggest one in Settings → Agents → Chat Profiles."
-                : "Applies from the next message. Start a new chat to use another provider.")
-                .font(.caption)
-                .foregroundStyle(.paneSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
         }
-        .padding(14)
+        .padding(.vertical, 14)
         .frame(width: 300)
+    }
+
+    private func modelButton(_ model: AgentModelOption, provider: ChatProvider) -> some View {
+        Button {
+            window.chats.update(chatID) { session in
+                session.select(provider: provider, profiles: window.chatProfiles)
+                session.model = provider.agentProvider == nil ? nil : model.value
+                // Keep the effort only if the new model supports it.
+                if let effort = window.chatModel(session).effort, !model.effortLevels.contains(effort) {
+                    session.effort = AgentModelOption.defaultValue
+                }
+            }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "checkmark").opacity(isCurrent(model, provider) ? 1 : 0)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.displayName)
+                    if !model.description.isEmpty {
+                        Text(model.description).font(.caption).foregroundStyle(.paneSecondary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(model.displayName)
+        .padding(.vertical, 3)
     }
 }
