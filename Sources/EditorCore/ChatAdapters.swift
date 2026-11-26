@@ -12,12 +12,16 @@ public struct ChatTurnRequest: Sendable {
     public var help: HelpPassage?
     /// The profile the message is sent with; its instructions join the provider's own.
     public var profile: ChatProfile?
+    /// The CLI session to continue (`claude --resume`), from the chat's earlier turns.
+    public var resumeSessionID: String?
 
-    public init(history: [ChatMessage], message: ChatDraft, help: HelpPassage? = nil, profile: ChatProfile? = nil) {
+    public init(history: [ChatMessage], message: ChatDraft, help: HelpPassage? = nil, profile: ChatProfile? = nil,
+                resumeSessionID: String? = nil) {
         self.history = history
         self.message = message
         self.help = help
         self.profile = profile
+        self.resumeSessionID = resumeSessionID
     }
 }
 

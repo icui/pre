@@ -6,11 +6,22 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
     case onDevice
     /// A recorded transcript replayed with delays, for trying the chat view without a model.
     case fixture
+    /// The installed Claude Code CLI (PLAN step 18).
+    case claude
 
     public var displayName: String {
         switch self {
         case .onDevice: "On-Device Model"
         case .fixture: "Fixture Transcript"
+        case .claude: "Claude Code"
+        }
+    }
+
+    /// The CLI provider behind this chat provider, if any.
+    public var agentProvider: AgentProvider? {
+        switch self {
+        case .claude: .claude
+        case .onDevice, .fixture: nil
         }
     }
 
@@ -19,6 +30,7 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
         switch self {
         case .onDevice: "On-device"
         case .fixture: "Fixture"
+        case .claude: "Claude"
         }
     }
 }
@@ -204,6 +216,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public var finished: Date?
     /// The assistant message receiving streamed text in the current turn.
     public var streamingMessageID: UUID?
+    /// The CLI's own session (`system:init` `session_id`), resumed by follow-ups and saved with the chat.
+    public var agentSessionID: String?
 
     public init(id: SmartEntry.ID, title: String, provider: ChatProvider, profile: String? = nil) {
         self.id = id
@@ -225,6 +239,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         lhs.id == rhs.id && lhs.title == rhs.title && lhs.provider == rhs.provider && lhs.profile == rhs.profile
             && lhs.pinnedContext == rhs.pinnedContext && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
             && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
+            && lhs.agentSessionID == rhs.agentSessionID
     }
 
     public var isFinished: Bool { finished != nil }
@@ -248,7 +263,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
 
     /// The row detail: the provider for the plain profiles, else the profile's name.
     public var detail: String {
-        [ChatProfile.askName, ChatProfile.fixtureName].contains(profile) ? provider.shortName : profile
+        [ChatProfile.askName, ChatProfile.fixtureName, ChatProfile.claudeName].contains(profile) ? provider.shortName : profile
     }
 
     /// A chat's title: the first line of its first message, shortened.
@@ -309,6 +324,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             notice(message)
         case let .cancelled(message):
             notice(message ?? "Stopped.")
+        case let .sessionStarted(sessionID, _, _) where provider.agentProvider != nil:
+            agentSessionID = sessionID
         default:
             break
         }

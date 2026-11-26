@@ -5,7 +5,7 @@ import Foundation
 /// streaming comes back stopped, with a notice saying so.
 public enum ChatArchive {
     public static let folderName = "chats"
-    static let version = 2
+    static let version = 3
 
     public static func folder(main: URL) -> URL {
         PreFolder.url(main: main).appending(path: folderName, directoryHint: .isDirectory)
@@ -31,6 +31,8 @@ public enum ChatArchive {
         var pinnedContext: [PinnedChatContext]?
         var messages: [ChatMessage]
         var finished: Date?
+        /// The CLI session to resume (version 3).
+        var agentSessionID: String?
         /// A reply was streaming when this was written.
         var interrupted: Bool
     }
@@ -41,7 +43,7 @@ public enum ChatArchive {
         let stored = Stored(version: version, id: session.id, title: session.title, provider: session.provider,
                             profile: session.profile,
                             pinnedContext: session.pinnedContext, messages: session.messages, finished: session.finished,
-                            interrupted: session.isRunning)
+                            agentSessionID: session.agentSessionID, interrupted: session.isRunning)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -58,6 +60,7 @@ public enum ChatArchive {
         session.pinnedContext = stored.pinnedContext ?? []
         session.messages = stored.messages
         session.finished = stored.finished
+        session.agentSessionID = stored.agentSessionID
         if stored.interrupted, session.messages.last?.text != interruptedNotice {
             session.messages.append(ChatMessage(role: .notice, text: interruptedNotice))
         }
@@ -104,5 +107,6 @@ public enum ChatArchive {
     static func sameStoredContent(_ a: ChatSession, _ b: ChatSession) -> Bool {
         a.title == b.title && a.provider == b.provider && a.profile == b.profile && a.messages == b.messages
             && a.pinnedContext == b.pinnedContext && a.finished == b.finished && a.isRunning == b.isRunning
+            && a.agentSessionID == b.agentSessionID
     }
 }

@@ -29,6 +29,7 @@ public struct ChatProfile: Identifiable, Hashable, Codable, Sendable {
     public static let askName = "Ask"
     public static let planName = "Plan"
     public static let fixtureName = "Fixture"
+    public static let claudeName = "Claude"
 
     public static let ask = ChatProfile(
         name: askName, provider: .onDevice,
@@ -53,7 +54,12 @@ public struct ChatProfile: Identifiable, Hashable, Codable, Sendable {
         name: fixtureName, provider: .fixture,
         summary: "Replays a recorded transcript to try the chat view without a model.")
 
-    public static let builtIn: [ChatProfile] = [ask, plan, fixture]
+    /// Claude Code working in the main folder with its own tools and permission settings.
+    public static let claude = ChatProfile(
+        name: claudeName, provider: .claude,
+        summary: "Claude Code works in this folder: it reads files, runs commands and edits.")
+
+    public static let builtIn: [ChatProfile] = [ask, plan, claude, fixture]
 }
 
 /// The profiles a window offers, read from settings, with any problems found.

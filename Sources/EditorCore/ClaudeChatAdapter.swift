@@ -1,0 +1,150 @@
+import Foundation
+
+/// Chat with the installed Claude Code CLI (PLAN step 18), verified against Claude Code 2.1.329.
+///
+/// Each turn is one `claude -p --output-format stream-json` run in the main folder, with the
+/// prompt after `--`, reference folders through `--add-dir`, and `--resume <session id>` for
+/// follow-ups. Output goes through `ClaudeStreamEventParser`. Pre can't answer approval
+/// prompts yet, so runs use `--permission-prompts none`: anything that would ask is denied and
+/// reported in the chat. Stopping the consuming task terminates the process group.
+public struct ClaudeChatAdapter: ChatAdapter {
+    public let provider = ChatProvider.claude
+
+    /// The `claude` executable: a name resolved on PATH, or a path.
+    public var executable: String
+    public var workingDirectory: URL
+    public var additionalDirectories: [URL]
+    public var model: String?
+    public var permissionMode: ClaudePermissionMode
+    public var effort: String?
+    /// The login-shell environment (awaited before launch).
+    public var environment: @Sendable () async -> [String: String]
+    public var runner: ProcessRunner
+
+    public init(executable: String = "claude", workingDirectory: URL, additionalDirectories: [URL] = [],
+                model: String? = nil, permissionMode: ClaudePermissionMode = .manual, effort: String? = nil,
+                environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
+                runner: ProcessRunner = .shared) {
+        self.executable = executable.isEmpty ? AgentProvider.claude.defaultExecutableName : executable
+        self.workingDirectory = workingDirectory
+        self.additionalDirectories = additionalDirectories
+        self.model = model
+        self.permissionMode = permissionMode
+        self.effort = effort
+        self.environment = environment
+        self.runner = runner
+    }
+
+    /// Whether the CLI is installed and signed in is only known from a run, so it's always offered.
+    public func availability() -> InterfaceModelAvailability {
+        .available(variant: "Claude Code", contextSize: 200_000)
+    }
+
+    public func options(for request: ChatTurnRequest) -> ClaudeLaunchOptions {
+        ClaudeLaunchOptions(model: model, permissionMode: permissionMode, interactiveHostPrompts: false,
+                            resumeSessionID: request.resumeSessionID, additionalDirectories: additionalDirectories,
+                            includePartialMessages: true, effort: effort)
+    }
+
+    public func processRequest(for request: ChatTurnRequest) -> ProcessRequest {
+        let prompt = AgentPromptBuilder.prompt(for: request)
+        return ProcessRequest(executable: executable, arguments: options(for: request).arguments(prompt: prompt),
+                              workingDirectory: workingDirectory, terminationGracePeriod: 2)
+    }
+
+    public func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent> {
+        let process = processRequest(for: request)
+        let executable = executable
+        let folder = workingDirectory.standardizedFileURL.path + "/"
+        let runner = runner
+        let environment = environment
+        return AsyncStream { continuation in
+            let decoder = LockedDecoder(AgentStreamDecoder(parser: ClaudeStreamEventParser()))
+            @Sendable func emit(_ events: [AgentEvent]) {
+                for event in events { continuation.yield(Self.relativize(event, to: folder, executable: executable)) }
+            }
+            let run = runner.startRaw(process, environmentProvider: environment, onData: { stream, chunk in
+                emit(decoder.with { stream == .stdout ? $0.appendStdout(chunk) : $0.appendStderr(chunk) })
+            }, onFinished: { outcome in
+                emit(decoder.with { $0.finish(outcome: outcome) })
+                continuation.finish()
+            })
+            continuation.onTermination = { _ in run.cancel() }
+        }
+    }
+
+    /// Paths inside the main folder become relative; a missing executable gets its own kind and advice.
+    static func relativize(_ event: AgentEvent, to folder: String, executable: String) -> AgentEvent {
+        switch event {
+        case let .fileEdited(edits):
+            return .fileEdited(edits.map { edit in
+                var edit = edit
+                if edit.path.hasPrefix(folder) { edit.path = String(edit.path.dropFirst(folder.count)) }
+                return edit
+            })
+        case let .failed(.processFailed, message) where message.hasPrefix("Executable not found"):
+            return .failed(kind: .missingExecutable, message: missingExecutableMessage(executable))
+        default:
+            return event
+        }
+    }
+
+    public static func missingExecutableMessage(_ executable: String) -> String {
+        "Claude Code isn’t installed, or “\(executable)” isn’t on your PATH. Install Claude Code, "
+            + "or set Settings › Agents › Claude Binary."
+    }
+}
+
+/// Serializes parser access from the process runner's serial callback queue and the finish callback.
+final class LockedDecoder<Parser: AgentStreamParser>: @unchecked Sendable {
+    private var decoder: AgentStreamDecoder<Parser>
+    private let lock = NSLock()
+
+    init(_ decoder: AgentStreamDecoder<Parser>) { self.decoder = decoder }
+
+    func with<T>(_ body: (inout AgentStreamDecoder<Parser>) -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body(&decoder)
+    }
+}
+
+/// The prompt text a CLI agent receives: the profile's instructions on the first turn, the
+/// message, its attached context and, for questions about Pre, the bundled Help topic's path.
+/// The CLI keeps the conversation itself (`--resume`), so earlier turns are included only
+/// when there's no session to resume.
+public enum AgentPromptBuilder {
+    /// Upper bound on attached context, so a huge file can't exceed the argument limit.
+    public static let attachmentLimit = 200_000
+
+    public static func prompt(for request: ChatTurnRequest) -> String {
+        var parts: [String] = []
+        let resuming = request.resumeSessionID?.isEmpty == false
+        if !resuming, let instructions = request.profile?.instructions.trimmingCharacters(in: .whitespacesAndNewlines),
+           !instructions.isEmpty {
+            parts.append("Instructions for this chat:\n" + instructions)
+        }
+        if !resuming {
+            let earlier = request.history.filter { $0.role != .notice }.suffix(20).map { message in
+                (message.role == .user ? "User: " : "Assistant: ") + String(message.text.prefix(4000))
+            }
+            if !earlier.isEmpty { parts.append("Earlier conversation:\n" + earlier.joined(separator: "\n")) }
+        }
+        parts.append(request.message.text)
+        var room = attachmentLimit
+        var attached: [String] = []
+        for attachment in request.message.attachments {
+            var text = attachment.text
+            guard room > 200 else { break }
+            if text.utf8.count > room { text = String(text.prefix(room)) + "\n… (truncated)" }
+            room -= text.utf8.count
+            attached.append("[\(attachment.kind.rawValue): \(attachment.title)]\n```\n\(text)\n```")
+        }
+        if !attached.isEmpty { parts.append("Attached context:\n" + attached.joined(separator: "\n")) }
+        if let help = request.help {
+            parts.append("For this question about the Pre editor, use its User Guide topic “\(help.topicTitle) › \(help.heading)”:\n"
+                + help.text)
+        }
+        return parts.joined(separator: "\n\n")
+    }
+}

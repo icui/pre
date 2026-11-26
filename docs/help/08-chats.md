@@ -37,6 +37,7 @@ A profile decides who answers and how. Use the menu next to the message field to
 
 - **Ask** — Apple's on-device model. It sees only your message, the attached context and earlier messages in the chat. It can't open files or run commands.
 - **Plan** — the on-device model, asked to reply with a goal, ordered steps and blockers that you can save as the project plan (see below).
+- **Claude** — the Claude Code CLI installed on your Mac (see below).
 - **Fixture** — plays back a recorded reply, so you can try chats without a model.
 
 You can switch profiles before any message. After the first message, the menu offers only profiles with the same provider. A new chat starts with **Ask** while the on-device model is available, otherwise **Fixture**.
@@ -48,6 +49,12 @@ To add your own, open **Settings → Agents → Chat Profiles** and click **Add 
   {"name": "Reviewer", "provider": "onDevice", "instructions": "Point out bugs first."}
 ]
 ```
+
+## Claude Code
+
+Pick the **Claude** profile to chat with Claude Code. It runs in the window's main folder with your own Claude settings, can read the reference folders, and reads files, runs commands and edits there. Before the first message, the chat says what it may do under the permission mode set in **Settings → Agents → Claude Permission Mode**. Pre can't answer Claude's approval prompts yet, so anything that would ask you is declined and listed in the chat. Follow-ups continue the same Claude session, also after Pre restarts.
+
+If Claude Code isn't signed in, the chat shows **Sign In…**. It runs `claude auth login` in a terminal; send your message again when that finishes. If Pre can't find `claude`, install Claude Code or set **Settings → Agents → Claude Binary**.
 
 When you ask how Pre works (for example "How do I configure a build task?"), the matching section of this guide is passed along, and the message shows a **Guide** pill naming it. Requests about your own project, such as "Plan a notes app with editing and search", get no guide text.
 

@@ -40,7 +40,34 @@ extension WorkspaceWindowModel {
         switch provider {
         case .onDevice: OnDeviceChatAdapter()
         case .fixture: FixtureChatAdapter()
+        case .claude:
+            if let mainFolder {
+                ClaudeChatAdapter(executable: claudeExecutable, workingDirectory: mainFolder,
+                                  additionalDirectories: folders.references,
+                                  model: settings.string(for: .agentClaudeModel),
+                                  permissionMode: claudePermissionMode,
+                                  effort: settings.string(for: .agentClaudeEffort),
+                                  environment: { await AppEnvironmentStore.shared.environment() })
+            } else {
+                UnavailableChatAdapter(provider: .claude, message: "Open a folder to chat with Claude Code. It works in the window’s main folder.")
+            }
         }
+    }
+
+    /// `agent.claude.binary`, or `claude` from PATH.
+    var claudeExecutable: String {
+        let binary = settings.string(for: .agentClaudeBinary).trimmingCharacters(in: .whitespaces)
+        return binary.isEmpty ? AgentProvider.claude.defaultExecutableName : binary
+    }
+
+    var claudePermissionMode: ClaudePermissionMode {
+        ClaudePermissionMode(rawValue: settings.string(for: .agentClaudePermissionMode)) ?? .manual
+    }
+
+    /// Signed out: runs `claude auth login` in a Pre terminal.
+    func signInToChatProvider(_ provider: ChatProvider) {
+        guard provider == .claude else { return }
+        runInTerminal(executable: claudeExecutable, arguments: Array(AgentProvider.claude.signInCommand.dropFirst()))
     }
 
     /// File › New Chat (⌘K): opens a chat with context from the open views. `prompt` fills the composer; `send` sends it straight away.
@@ -194,7 +221,8 @@ extension WorkspaceWindowModel {
         let profile = chatProfiles.profile(named: session.profile)
         chats.update(id) { $0.send(draft, helpTopic: help.map { "\($0.topicTitle) › \($0.heading)" }) }
         sidebarActivity.record(id)
-        let request = ChatTurnRequest(history: history, message: draft, help: help, profile: profile)
+        let request = ChatTurnRequest(history: history, message: draft, help: help, profile: profile,
+                                      resumeSessionID: session.agentSessionID)
         let stream = chatAdapter(for: session.provider).stream(request)
         chatTasks[id] = Task { [weak self] in
             for await event in stream {
@@ -333,6 +361,7 @@ struct ChatView: View {
                                 Text("Working…").foregroundStyle(.paneSecondary)
                             }
                         }
+                        failureActions(session)
                         if !session.queue.isEmpty {
                             Label(session.queue.count == 1 ? "1 follow-up queued" : "\(session.queue.count) follow-ups queued",
                                   systemImage: "text.badge.plus")
@@ -396,11 +425,63 @@ struct ChatView: View {
             if let summary = profile?.summary, !summary.isEmpty {
                 Text(summary)
             }
-            Text(session.provider == .onDevice
-                 ? "Answers come from Apple's on-device model. It sees only your message, the context shown below and, for questions about Pre, a passage from the User Guide. It can't edit files or run commands."
-                 : "Replays a recorded transcript so you can try the chat view without a model. Ask it to fix or change something to see the review badge.")
+            Text(Self.providerDescription(session.provider, permissionMode: window.claudePermissionMode))
                 .foregroundStyle(.paneSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// What the provider sees and may do, in ordinary language, shown before the first message.
+    static func providerDescription(_ provider: ChatProvider, permissionMode: ClaudePermissionMode) -> String {
+        switch provider {
+        case .onDevice:
+            "Answers come from Apple's on-device model. It sees only your message, the context shown below and, for questions about Pre, a passage from the User Guide. It can't edit files or run commands."
+        case .fixture:
+            "Replays a recorded transcript so you can try the chat view without a model. Ask it to fix or change something to see the review badge."
+        case .claude:
+            "Claude Code runs in this window's main folder with your Claude settings and can also read the reference folders. "
+                + claudeModeDescription(permissionMode)
+                + " Pre can't answer Claude's approval prompts yet, so anything that would ask you is declined and listed in the chat."
+        }
+    }
+
+    static func claudeModeDescription(_ mode: ClaudePermissionMode) -> String {
+        switch mode {
+        case .manual: "Permission mode Manual: it reads files, but edits and commands need approval."
+        case .acceptEdits: "Permission mode Accept Edits: file edits apply immediately; commands need approval."
+        case .plan: "Permission mode Plan: it reads and plans but doesn't edit files or run commands."
+        case .dontAsk: "Permission mode Don't Ask: only actions your Claude settings already allow run."
+        case .auto: "Permission mode Auto: Claude decides which actions are safe to run without asking."
+        }
+    }
+
+    /// Under a failed Claude turn: sign in from a terminal, or where to install the CLI.
+    @ViewBuilder
+    private func failureActions(_ session: ChatSession) -> some View {
+        if session.provider.agentProvider != nil, let failure = session.run.lastFailure, !session.isRunning {
+            switch failure.kind {
+            case .missingLogin:
+                HStack(spacing: 8) {
+                    Label("Not signed in to \(session.provider.displayName)", systemImage: "person.crop.circle.badge.exclamationmark")
+                    Spacer()
+                    Button("Sign In…") { window.signInToChatProvider(session.provider) }
+                        .help("Runs “claude auth login” in a terminal. Send your message again once you're signed in.")
+                }
+                .font(.callout)
+                .padding(10)
+                .paneCardSurface(cornerRadius: 8)
+            case .missingExecutable:
+                HStack(spacing: 8) {
+                    Label("\(session.provider.displayName) not found", systemImage: "questionmark.app.dashed")
+                    Spacer()
+                    Button("Agent Settings…") { window.showSettings(focusKey: SettingKey.agentClaudeBinary.rawValue) }
+                }
+                .font(.callout)
+                .padding(10)
+                .paneCardSurface(cornerRadius: 8)
+            default:
+                EmptyView()
+            }
         }
     }
 
@@ -703,5 +784,20 @@ private struct ChatCodeBlock: View {
             }
         }
         .paneCardSurface(cornerRadius: 8)
+    }
+}
+
+/// A provider that can't run in this window (Claude Code without a main folder): fails each turn with why.
+struct UnavailableChatAdapter: ChatAdapter {
+    let provider: ChatProvider
+    let message: String
+
+    func availability() -> InterfaceModelAvailability { .available(variant: provider.displayName, contextSize: 0) }
+
+    func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent> {
+        AsyncStream { continuation in
+            continuation.yield(.failed(kind: .other, message: message))
+            continuation.finish()
+        }
     }
 }

@@ -5,7 +5,7 @@ import Testing
 struct ChatProfilesTests {
     @Test func builtInProfilesWithoutSettings() {
         let profiles = ChatProfiles(setting: nil)
-        #expect(profiles.profiles.map(\.name) == ["Ask", "Plan", "Fixture"])
+        #expect(profiles.profiles.map(\.name) == ["Ask", "Plan", "Claude", "Fixture"])
         #expect(profiles.problems.isEmpty)
     }
 
@@ -14,15 +14,15 @@ struct ChatProfilesTests {
             .object(["name": .string("Reviewer"), "instructions": .string("Point out bugs first.")]),
             .object(["name": .string("plan"), "provider": .string("fixture")]),
             .object(["provider": .string("onDevice")]),
-            .object(["name": .string("Claude"), "provider": .string("claude")]),
+            .object(["name": .string("Codex"), "provider": .string("codex")]),
         ])
         let profiles = ChatProfiles(setting: setting)
-        #expect(profiles.profiles.map(\.name) == ["Ask", "plan", "Fixture", "Reviewer"])
+        #expect(profiles.profiles.map(\.name) == ["Ask", "plan", "Claude", "Fixture", "Reviewer"])
         #expect(profiles.profile(named: "reviewer")?.provider == .onDevice)
         #expect(profiles.profile(named: "Plan")?.provider == .fixture)
         #expect(profiles.problems.count == 2)
         #expect(profiles.problems[0].contains("missing \"name\""))
-        #expect(profiles.problems[1].contains("unknown provider \"claude\""))
+        #expect(profiles.problems[1].contains("unknown provider \"codex\""))
     }
 
     @Test func settingValueRoundTrips() {
@@ -44,7 +44,7 @@ struct ChatProfilesTests {
         let profiles = ChatProfiles(setting: nil)
         var session = ChatSession(id: "chat:1", title: "New Chat", provider: .onDevice)
         #expect(session.profile == "Ask")
-        #expect(profiles.choices(for: session).count == 3)
+        #expect(profiles.choices(for: session).count == 4)
         var switched = session.select(.fixture)
         #expect(switched)
         #expect(session.provider == .fixture && session.detail == "Fixture")

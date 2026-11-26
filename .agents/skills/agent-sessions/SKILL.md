@@ -24,6 +24,14 @@ Preserve the installed tool's own configuration and permission settings; never p
 
 Launch through the process runner in the window's main folder and pass prompt text as data (after `--` or over JSON stdin). Pass reference folders only through `--add-dir` (never by changing the working directory). Show exactly which selection or files the user attached. Bind each run to its workspace and provider. Snapshot files before a run so changes can be reviewed and reverted without Git. Route edits through the same disk-change handling as external edits. Exercise fragmented events, stderr, missing binary, missing login, cancellation and a follow-up with fixture executables and recorded streams.
 
+## Claude chat adapter (Step 18)
+
+- `ClaudeChatAdapter` (`ClaudeChatAdapter.swift`) runs one `claude -p` per turn through `ProcessRunner.startRaw(_:environmentProvider:)`, decoding with `AgentStreamDecoder<ClaudeStreamEventParser>` behind a lock (the runner calls back on its own queue). Cancelling the consuming task ends the `AsyncStream`, whose `onTermination` cancels the run. Part 18a uses `--permission-prompts none`, because `ProcessRequest.stdin` is one-shot `Data` and can't answer `control_request` yet.
+- Follow-ups pass `--resume` with `ChatSession.agentSessionID`, which is taken from `sessionStarted` for CLI providers and saved in archive v3. `AgentPromptBuilder` sends the profile instructions and earlier turns only when there's no session to resume.
+- `ProcessRunner` reports a missing binary as `failedToLaunch("Executable not found: …")`. The adapter maps it to `AgentFailureKind.missingExecutable`.
+- Fixture CLI: `Tests/EditorCoreTests/Fixtures/AgentSpike/fake-claude.sh` replays `FAKE_CLAUDE_FIXTURE` (default `claude-missing-login.jsonl`) and logs arguments to `FAKE_CLAUDE_ARGS_LOG`. For app checks, launch with `-PreSettingsPath <file>`, where the file sets `"agent.claude.binary"` to the script and `"agent.chatProfile": "Claude"`. That way no real CLI runs.
+- System Events `click at` on a SwiftUI button inside the chat transcript hits the enclosing group, so the button doesn't fire.
+
 ## Chats in the sidebar and main area
 
 A chat is a smart entry, not a panel. Map the common events to its badge (`AgentBadgeState`): running, needs you (an approval or question), ready for review, done, failed. Active chats are persistent entries; a finished chat becomes a non-persistent past chat, and its agent activity is a signal for the curated ranking. The chat view opens in a split or a popup like any entry and can be targeted from the unified input box. The input box's intent preview (AFM3) may propose a message or a target chat, but it sends nothing until the user confirms, and it never answers an approval.
