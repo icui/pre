@@ -3,6 +3,12 @@ import EditorCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension SmartEntry {
+    static func isFileOrFolderID(_ id: ID) -> Bool {
+        id.hasPrefix("file:") || id.hasPrefix("folder:")
+    }
+}
+
 /// The sidebar holds only smart entries. The unified input box lives in the main area's
 /// title bar.
 struct SmartEntrySidebar: View {
@@ -130,8 +136,8 @@ struct SmartEntrySidebar: View {
                     visiblePersistentIDs: visiblePersistentIDs,
                     firstDynamicID: firstRecentID
                 ) { draggedID, beforeID, dynamic in
-                    if draggedID.hasPrefix("file:") {
-                        window.dropSidebarFile(draggedID, before: beforeID, dynamic: dynamic)
+                    if SmartEntry.isFileOrFolderID(draggedID) {
+                        window.dropFileOrFolderInSidebar(draggedID, before: beforeID, dynamic: dynamic)
                         return
                     }
                     window.reorderPersistent(draggedID, before: beforeID, in: allPersistentIDs)
@@ -237,7 +243,7 @@ private struct SidebarHoverTracker: NSViewRepresentable {
 }
 
 /// Accepts drag-to-sort drops over the sidebar's persistent section and draws a native-style
-/// accent insertion indicator. Inert (`hitTest` returns `nil`) unless a persistent sidebar row
+/// accent insertion indicator. Inert (`hitTest` returns `nil`) unless a file, folder, or persistent sidebar row
 /// is actively being dragged, so clicks, hovers, swipes, and main-area drops stay untouched.
 private struct SidebarReorderOverlay: View {
     let swipe: SwipeController
@@ -314,14 +320,14 @@ private struct SidebarReorderOverlay: View {
         required init?(coder: NSCoder) { nil }
 
         override func hitTest(_ point: NSPoint) -> NSView? {
-            guard EntryDragPointer.PointerView.fileDragWindow === window && window != nil || swipe?.reorderState.draggedID != nil else { return nil }
+            guard EntryDragPointer.PointerView.fileOrFolderDragWindow === window && window != nil || swipe?.reorderState.draggedID != nil else { return nil }
             return super.hitTest(point)
         }
 
         private func draggedID(from sender: any NSDraggingInfo) -> SmartEntry.ID? {
             guard let data = sender.draggingPasteboard.data(forType: .init(UTType.preSmartEntry.identifier)),
                   let id = String(data: data, encoding: .utf8) else { return nil }
-            if id.hasPrefix("file:"), EntryDragPointer.PointerView.fileDragWindow === window { return id }
+            if SmartEntry.isFileOrFolderID(id), EntryDragPointer.PointerView.fileOrFolderDragWindow === window { return id }
             return swipe?.reorderState.draggedID == id ? id : nil
         }
 
@@ -345,7 +351,7 @@ private struct SidebarReorderOverlay: View {
             if swipe.reorderState.indicatorLocalY != resolved.localY {
                 swipe.reorderState.indicatorLocalY = resolved.localY
             }
-            return draggedID.hasPrefix("file:") ? .copy : .move
+            return SmartEntry.isFileOrFolderID(draggedID) ? .copy : .move
         }
 
         override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
@@ -1147,7 +1153,7 @@ struct EntryDragPointer: NSViewRepresentable {
     }
 
     final class PointerView: NSView, NSDraggingSource {
-        static weak var fileDragWindow: NSWindow?
+        static weak var fileOrFolderDragWindow: NSWindow?
         var row: EntryDragPointer?
         private var pressedAt: CGPoint?
 
@@ -1182,7 +1188,7 @@ struct EntryDragPointer: NSViewRepresentable {
                   hypot(event.locationInWindow.x - pressedAt.x, event.locationInWindow.y - pressedAt.y) >= 4
             else { return }
             self.pressedAt = nil
-            Self.fileDragWindow = row.entry.kind == .file ? window : nil
+            Self.fileOrFolderDragWindow = SmartEntry.isFileOrFolderID(row.entry.id) ? window : nil
             row.beginDrag()
             let payload = NSPasteboardItem()
             payload.setData(Data(row.entry.id.utf8), forType: .init(UTType.preSmartEntry.identifier))
@@ -1203,7 +1209,7 @@ struct EntryDragPointer: NSViewRepresentable {
         }
 
         func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-            Self.fileDragWindow = nil
+            Self.fileOrFolderDragWindow = nil
             row?.endDrag()
         }
     }

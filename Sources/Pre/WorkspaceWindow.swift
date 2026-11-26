@@ -761,7 +761,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func drop(entryID: SmartEntry.ID, on view: MainAreaLayout.ViewID?, zone: DropZone,
               committingMode: FileViewMode? = nil) {
-        guard let entry = entry(id: entryID) ?? droppedFile(id: entryID) else { return }
+        guard let entry = entry(id: entryID) ?? droppedFileOrFolder(id: entryID) else { return }
         sidebarActivity.record(entry.id)
         if let mode = committingMode {
             fileModes[entryID] = mode == .file ? nil : mode
@@ -774,9 +774,9 @@ final class WorkspaceWindowModel: ObservableObject {
         syncSelection()
     }
 
-    /// A file dragged from an explorer that the sidebar doesn't list yet: lists it, as opening
+    /// A file or folder dragged from an explorer that the sidebar doesn't list yet: lists it, as opening
     /// it from the explorer would.
-    private func droppedFile(id: SmartEntry.ID) -> SmartEntry? {
+    private func droppedFileOrFolder(id: SmartEntry.ID) -> SmartEntry? {
         if id.hasPrefix("folder:") {
             let entry = folderEntry(URL(filePath: String(id.dropFirst(7))))
             sidebarClose.unhide(entry.id)
@@ -795,9 +795,9 @@ final class WorkspaceWindowModel: ObservableObject {
         return self.entry(id: entry.id)
     }
 
-    func dropSidebarFile(_ id: SmartEntry.ID, before target: SmartEntry.ID?, dynamic: Bool) {
-        guard id.hasPrefix("file:"), let file = droppedFile(id: id) else { return }
-        if dynamic == file.isPersistent { togglePin(file) }
+    func dropFileOrFolderInSidebar(_ id: SmartEntry.ID, before target: SmartEntry.ID?, dynamic: Bool) {
+        guard let entry = droppedFileOrFolder(id: id) else { return }
+        if dynamic == entry.isPersistent { togglePin(entry) }
         if dynamic {
             sidebarActivity.recordDrop(id)
             if let order = heldSidebarOrder { heldSidebarOrder = [id] + order.filter { $0 != id } }

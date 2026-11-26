@@ -1268,13 +1268,13 @@ final class SwipeController: ObservableObject {
             separatorY = nil
         }
         let point = windowPoint(locationInWindow, in: window)
-        if visiblePersistentIDs.isEmpty, draggedID.hasPrefix("file:") {
+        if visiblePersistentIDs.isEmpty, SmartEntry.isFileOrFolderID(draggedID) {
             let y = overlayView.convert(locationInWindow, from: nil).y
             let dynamic = y > SidebarReorderTarget.edgeReach
             return (.init(beforeID: nil, lineY: point.y), dynamic ? SidebarReorderTarget.edgeReach : 2, dynamic)
         }
         let boundary = separatorY ?? rows.last.map { $0.maxY + SidebarReorderTarget.edgeReach }
-        if draggedID.hasPrefix("file:"), boundary.map({ point.y > $0 }) ?? true {
+        if SmartEntry.isFileOrFolderID(draggedID), boundary.map({ point.y > $0 }) ?? true {
             let y = boundary ?? 0
             let contentY = content.isFlipped ? y : content.bounds.height - y
             let localY = overlayView.convert(CGPoint(x: 0, y: contentY), from: content).y
