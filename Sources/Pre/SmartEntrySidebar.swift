@@ -1249,6 +1249,8 @@ struct SmartEntryRow: View {
                         .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(.secondary))
                         .lineLimit(1)
                         .truncationMode(.head)
+                        // Keep the nearest folder of an outside entry visible beside a long name.
+                        .frame(minWidth: outsideLocation != nil ? 64 : nil, alignment: .leading)
                 }
             }
             Spacer(minLength: 4)
@@ -1273,8 +1275,15 @@ struct SmartEntryRow: View {
     private var inlineDetail: String? {
         switch entry.kind {
         case .terminal: entry.detail.map { "· \($0)" }
+        case .file, .referenceFolder: outsideLocation.map { "· \($0)" }
         default: nil
         }
+    }
+
+    /// Where a file or reference folder outside the main folder lives.
+    private var outsideLocation: String? {
+        guard entry.kind == .file || entry.kind == .referenceFolder, let url = entry.url else { return nil }
+        return SmartEntry.outsideLocation(of: url, folders: [window.folders.main].compactMap { $0 })
     }
 
     private var rankingReason: String? {
@@ -1285,7 +1294,7 @@ struct SmartEntryRow: View {
     }
 
     private var helpText: String {
-        var base = entry.detail.map { "\(entry.title) — \($0)" } ?? entry.title
+        var base = (entry.detail ?? outsideLocation).map { "\(entry.title) — \($0)" } ?? entry.title
         if let modeLabel = nonDefaultFileMode?.sidebarLabel {
             base += " (\(modeLabel))"
         }
@@ -1299,6 +1308,7 @@ struct SmartEntryRow: View {
         var parts = [entry.title]
         if let mode = nonDefaultFileMode?.sidebarLabel { parts.append(mode) }
         if let detail = entry.detail { parts.append(detail) }
+        if let location = outsideLocation { parts.append(location) }
         if let badge = entry.badge { parts.append(badge.accessibilityText(for: entry.kind)) }
         if let reason = rankingReason { parts.append(reason) }
         return parts.joined(separator: ", ")
@@ -1618,3 +1628,4 @@ private struct SeparatorLineOverlay: View {
         .allowsHitTesting(false)
     }
 }
+

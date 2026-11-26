@@ -58,3 +58,23 @@ struct WindowFoldersTests {
         #expect(ReferenceStore.load(main: main) == [FileNode.canonical(lib)])
     }
 }
+
+struct OutsideLocationTests {
+    private let main = URL(fileURLWithPath: "/w/pre")
+    private let lib = URL(fileURLWithPath: "/w/lib")
+    private let home = URL(fileURLWithPath: "/Users/me")
+
+    @Test func filesInsideAnOpenFolderHaveNoLocation() {
+        let folders = [main, lib]
+        #expect(SmartEntry.outsideLocation(of: URL(fileURLWithPath: "/w/pre/Sources/a.swift"), folders: folders, home: home) == nil)
+        #expect(SmartEntry.outsideLocation(of: URL(fileURLWithPath: "/w/lib/b.swift"), folders: folders, home: home) == nil)
+    }
+
+    @Test func filesOutsideShowTheirParentWithTilde() {
+        let folders = [main]
+        #expect(SmartEntry.outsideLocation(of: URL(fileURLWithPath: "/Users/me/Downloads/n.md"), folders: folders, home: home) == "~/Downloads")
+        #expect(SmartEntry.outsideLocation(of: URL(fileURLWithPath: "/Users/me/n.md"), folders: folders, home: home) == "~")
+        #expect(SmartEntry.outsideLocation(of: URL(fileURLWithPath: "/w/prelude/c.swift"), folders: folders, home: home) == "/w/prelude")
+        #expect(SmartEntry.outsideLocation(of: URL(fileURLWithPath: "/w/c.swift"), folders: [], home: home) == "/w")
+    }
+}

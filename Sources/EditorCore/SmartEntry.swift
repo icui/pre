@@ -163,6 +163,19 @@ public extension SmartEntry {
                           detail: detail, url: file)
     }
 
+    /// Where a file or folder outside `folders` lives, as its parent folder with `~` for the home
+    /// folder (`~/Downloads`); nil when it is inside one of `folders`.
+    static func outsideLocation(of url: URL, folders: [URL],
+                                home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String? {
+        let file = FileNode.canonical(url)
+        if folders.contains(where: { DiskChanges.url(file, isAtOrUnder: FileNode.canonical($0)) }) { return nil }
+        let parent = file.deletingLastPathComponent().path
+        let homePath = FileNode.canonical(home).path
+        if parent == homePath { return "~" }
+        if parent.hasPrefix(homePath + "/") { return "~" + parent.dropFirst(homePath.count) }
+        return parent
+    }
+
     static func changes(count: Int) -> SmartEntry {
         SmartEntry(id: "persistent.changes", kind: .changes, title: "Changes",
                    badge: count > 0 ? .count(count) : nil, isPersistent: true)

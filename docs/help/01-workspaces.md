@@ -4,6 +4,8 @@ Choose **File → Open Folder** (⌘O) to open a workspace. In any **Projects** 
 
 Choose **File → Add Reference Folder** to browse and edit another folder in the same window. Git commands and workspace tasks use the main folder.
 
+In the sidebar, the main folder shows a grid icon and reference folders a folder icon. Anything outside the main folder, including reference folders and their files, shows where it lives after its name, like `blender · ~/Documents` or `tasks.json · ~/Library/Application Support/Pre`. Hover to see the full path.
+
 ## Arrange your workspace
 
 Click a sidebar entry to open it. To keep two files visible, use the entry’s context menu to open it to the right, left, above, or below, or drag the entry onto an edge of a view. You can also drag a file from **Projects** the same way; it joins the sidebar as it opens. Drop in the middle of a view to show the file there instead. Pin an entry to keep it handy.
