@@ -14,6 +14,16 @@ extension WorkspaceWindowModel {
         terminals.entries + taskRuns.entries + terminalHistory.map(\.entry)
     }
 
+    /// Text selected in a terminal or task view, titled after its entry.
+    func outputSelectionChatContext(_ entry: SmartEntry, text: String) -> ChatAttachment? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let isBuild = taskRuns.run(entry.id) != nil
+        return ChatAttachment(kind: isBuild ? .build : .terminal,
+                              title: (isBuild ? "Build · " : "Terminal · ") + entry.title + " · Selection",
+                              text: ChatAttachment.bounded(trimmed))
+    }
+
     func outputChatContext(_ entry: SmartEntry) -> ChatAttachment? {
         var title = entry.title
         let output: String

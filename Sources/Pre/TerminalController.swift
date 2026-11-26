@@ -285,6 +285,95 @@ final class PreTerminalView: LocalProcessTerminalView {
         super.mouseUp(with: event)
     }
 
+    // MARK: Context menu
+
+    /// Right-click (or Control-click) in a terminal or task view: open a detected link, the
+    /// clipboard, clearing, the session's run controls and chat context.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let id = sessionID,
+              let model = WorkspaceRegistry.shared.windows.first(where: { $0.window === window }) else {
+            return super.menu(for: event)
+        }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.allowsContextMenuPlugIns = false
+        let selected = selection.active ? selection.getSelectedText() : ""
+        let hasSelection = !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let run = model.taskRuns.run(id)
+        let session = model.terminals.session(id)
+        let processRunning = process.running
+
+        if let link = detectedLink(at: event) {
+            let column = link.column.map { ":\($0)" } ?? ""
+            menu.addItem(ActionMenuItem("Open \(link.fileURL.lastPathComponent):\(link.line)\(column)") { [weak self] in
+                self?.onOpenLink?(link)
+            })
+            menu.addItem(.separator())
+        }
+
+        menu.addItem(ActionMenuItem("Copy", key: "c", enabled: hasSelection) { [weak self] in self?.copy(self as Any) })
+        menu.addItem(ActionMenuItem("Paste", key: "v",
+                                    enabled: processRunning && NSPasteboard.general.string(forType: .string) != nil) {
+            [weak self] in self?.paste(self as Any)
+        })
+        menu.addItem(ActionMenuItem("Select All", key: "a") { [weak self] in self?.selectAll(nil) })
+        menu.addItem(.separator())
+        let controller = model.terminalControllers[id] ?? model.taskControllers[id]
+        menu.addItem(ActionMenuItem("Clear Screen") { controller?.clearScreen() })
+        menu.addItem(ActionMenuItem("Clear Scrollback") { controller?.clearScrollback() })
+
+        if let run {
+            menu.addItem(.separator())
+            if run.isRunning {
+                menu.addItem(ActionMenuItem("Stop Task") { model.stopTaskRun(id) })
+            } else {
+                menu.addItem(ActionMenuItem("Rerun Task") { model.rerunTaskRun(id) })
+            }
+            if run.problemCount > 0 {
+                menu.addItem(ActionMenuItem("Show Problems") { model.showProblems() })
+            }
+            if let task = model.configuredTask(for: id) {
+                menu.addItem(ActionMenuItem("Edit Task…") {
+                    model.showTasksEditor(scope: task.source, selectingLabel: task.label, asPopup: true)
+                })
+            }
+        } else if let session {
+            menu.addItem(.separator())
+            if session.command != nil, !session.isRunning {
+                menu.addItem(ActionMenuItem("Rerun") { model.rerunTerminal(id) })
+            }
+            controller?.refreshDirectory()
+            let directory = controller?.directory ?? session.workingDirectory
+            menu.addItem(ActionMenuItem("New Terminal Here") { model.newTerminal(in: directory) })
+            menu.addItem(ActionMenuItem("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([directory]) })
+        }
+
+        if let entry = model.entry(id: id) {
+            menu.addItem(.separator())
+            let context: () -> ChatAttachment? = hasSelection
+                ? { model.outputSelectionChatContext(entry, text: selected) }
+                : { model.outputChatContext(entry) }
+            menu.addItem(ActionMenuItem(hasSelection ? "New Chat with Selection" : "New Chat with Output") {
+                if let attachment = context() { model.newChat(attachments: [attachment]) }
+            })
+            let add = ActionMenuItem("Add to Chat") {
+                if let attachment = context() { model.addChatContext(attachment, to: model.chats.active.first?.id) }
+            }
+            if model.chats.active.count > 1 {
+                let targets = NSMenu()
+                for chat in model.chats.active {
+                    let chatID = chat.id
+                    targets.addItem(ActionMenuItem(chat.title) {
+                        if let attachment = context() { model.addChatContext(attachment, to: chatID) }
+                    })
+                }
+                add.submenu = targets
+            }
+            menu.addItem(add)
+        }
+        return menu
+    }
+
     private func updateLinkHoverCursor(for event: NSEvent) {
         guard let window, event.window === window, onOpenLink != nil else {
             if isHoveringLink {
@@ -440,4 +529,20 @@ final class SlimTerminalScroller: NSScroller {
         color.setFill()
         NSBezierPath(roundedRect: rect, xRadius: width / 2, yRadius: width / 2).fill()
     }
+}
+
+/// A menu item that runs a closure, for menus built in code.
+final class ActionMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(_ title: String, key: String = "", enabled: Bool = true, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(runHandler), keyEquivalent: key)
+        target = self
+        isEnabled = enabled
+    }
+
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc private func runHandler() { handler() }
 }
