@@ -28,6 +28,12 @@ Document each new or changed user-facing feature in the matching Markdown topic 
 
 List anything temporary you add (a prototype menu item, sample data, a debug or test switch, migration code) in `docs/TEMPORARY.md` in the same step, with its purpose and when to remove or hide it; remove the entry when the item goes.
 
+## Agent CLIs (Claude Code, Codex, Antigravity)
+
+While implementing the cloud agent integration (PLAN steps 18–20), **always ask the human with a confirm button (the AskUserQuestion tool or the client's equivalent) before you start any agent CLI process**, such as `claude -p`, `codex exec` or `codex app-server`, including `--version`, `--help` or login probes. A standing permission mode such as bypass permissions does not count as confirmation. Each confirmation covers only the calls it names, so say in the question what you will run, with which prompt, and why a recorded fixture won't do.
+
+Keep these calls as few as possible. Use recorded fixtures and fixture scripts first, reuse output you already captured (save it as a fixture), and batch what you need into one confirmed run instead of several. Tests and `scripts/test.sh` never spawn a real agent CLI. On-device AFM3 calls are not covered by this rule.
+
 ## Handoff
 
 Append an entry to HANDOFF.md after each completed step and before pausing mid-step, and update the Current state block, keeping it to about 3 KB by replacing stale lines rather than adding to them. When the log grows past about 20 entries, move the older ones to the end of `docs/archive/HANDOFF.md`. Include the milestone, human request, changes and relevant paths, the exact verification command or manual interaction and its observed result, and any outstanding issue. Under **Needs human check**, list behavior only a person at the Mac can confirm. Under **Note**, capture decisions and constraints the next agent could otherwise miss. Under **Next**, write one instruction that can be pasted into a new session, including the starting point and how to tell when it works. For a partial step, make Next resume at the first unverified behavior.
