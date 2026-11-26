@@ -31,6 +31,36 @@ public protocol ChatAdapter: Sendable {
     var provider: ChatProvider { get }
     func availability() -> InterfaceModelAvailability
     func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent>
+    /// The same, for a provider that can ask for approval: answers come back through `control`.
+    func stream(_ request: ChatTurnRequest, control: ChatTurnControl) -> AsyncStream<AgentEvent>
+}
+
+public extension ChatAdapter {
+    func stream(_ request: ChatTurnRequest, control: ChatTurnControl) -> AsyncStream<AgentEvent> { stream(request) }
+}
+
+/// The way back into a running turn: the chat answers an `approvalRequested` event here and the
+/// adapter forwards it to the provider. Answers for a turn that has ended are ignored.
+public final class ChatTurnControl: @unchecked Sendable {
+    private let lock = NSLock()
+    private var handler: (@Sendable (String, AgentApprovalDecision) -> Bool)?
+
+    public init() {}
+
+    /// Set by the adapter while its turn can take answers; returns whether the answer was sent.
+    public func onAnswer(_ handler: (@Sendable (String, AgentApprovalDecision) -> Bool)?) {
+        lock.lock()
+        self.handler = handler
+        lock.unlock()
+    }
+
+    @discardableResult
+    public func answer(_ requestID: String, _ decision: AgentApprovalDecision) -> Bool {
+        lock.lock()
+        let handler = handler
+        lock.unlock()
+        return handler?(requestID, decision) ?? false
+    }
 }
 
 // MARK: - Fixture

@@ -47,6 +47,7 @@ extension WorkspaceWindowModel {
                                   model: settings.string(for: .agentClaudeModel),
                                   permissionMode: claudePermissionMode,
                                   effort: settings.string(for: .agentClaudeEffort),
+                                  interactiveApprovals: settings.bool(for: .agentClaudeInteractiveApprovals),
                                   environment: { await AppEnvironmentStore.shared.environment() })
             } else {
                 UnavailableChatAdapter(provider: .claude, message: "Open a folder to chat with Claude Code. It works in the window’s main folder.")
@@ -223,7 +224,9 @@ extension WorkspaceWindowModel {
         sidebarActivity.record(id)
         let request = ChatTurnRequest(history: history, message: draft, help: help, profile: profile,
                                       resumeSessionID: session.agentSessionID)
-        let stream = chatAdapter(for: session.provider).stream(request)
+        let control = ChatTurnControl()
+        chatControls[id] = control
+        let stream = chatAdapter(for: session.provider).stream(request, control: control)
         chatTasks[id] = Task { [weak self] in
             for await event in stream {
                 guard let self, !Task.isCancelled else { return }
@@ -231,6 +234,7 @@ extension WorkspaceWindowModel {
             }
             guard let self, !Task.isCancelled else { return }
             self.chatTasks[id] = nil
+            if self.chatControls[id] === control { self.chatControls[id] = nil }
             if self.chats.session(id)?.isRunning == true {
                 // The stream ended without saying how; treat it as finished.
                 self.chats.update(id) { $0.apply(.turnCompleted(summary: nil, usage: nil)) }
@@ -242,10 +246,24 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// Answers a pending approval in a running chat; the reply continues (or explains the denial).
+    func answerChatApproval(_ id: SmartEntry.ID, request: AgentApprovalRequest, allow: Bool) {
+        guard chatControls[id]?.answer(request.id, allow ? .approveOnce : .deny) == true else {
+            NSSound.beep()
+            return
+        }
+        chats.update(id) { session in
+            session.apply(.approvalResolved(id: request.id))
+            session.messages.append(ChatMessage(role: .notice, text: "\(allow ? "Allowed" : "Denied") \(request.toolName): \(request.summary)"))
+            session.streamingMessageID = nil
+        }
+    }
+
     /// Stops the running turn. The transcript so far stays; queued follow-ups return to the composer.
     func stopChat(_ id: SmartEntry.ID) {
         guard let session = chats.session(id), session.isRunning else { return }
         chatTasks.removeValue(forKey: id)?.cancel()
+        chatControls[id] = nil
         let queued = session.queue
         chats.update(id) { session in
             session.queue.removeAll()
@@ -311,6 +329,7 @@ extension WorkspaceWindowModel {
     func closeAllChats() {
         for task in chatTasks.values { task.cancel() }
         chatTasks.removeAll()
+        chatControls.removeAll()
     }
 }
 
@@ -360,6 +379,9 @@ struct ChatView: View {
                                 ProgressView().controlSize(.small)
                                 Text("Working…").foregroundStyle(.paneSecondary)
                             }
+                        }
+                        ForEach(session.run.pendingApprovals, id: \.id) { request in
+                            approvalCard(request)
                         }
                         failureActions(session)
                         if !session.queue.isEmpty {
@@ -425,14 +447,16 @@ struct ChatView: View {
             if let summary = profile?.summary, !summary.isEmpty {
                 Text(summary)
             }
-            Text(Self.providerDescription(session.provider, permissionMode: window.claudePermissionMode))
+            Text(Self.providerDescription(session.provider, permissionMode: window.claudePermissionMode,
+                                          interactiveApprovals: window.settings.bool(for: .agentClaudeInteractiveApprovals)))
                 .foregroundStyle(.paneSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     /// What the provider sees and may do, in ordinary language, shown before the first message.
-    static func providerDescription(_ provider: ChatProvider, permissionMode: ClaudePermissionMode) -> String {
+    static func providerDescription(_ provider: ChatProvider, permissionMode: ClaudePermissionMode,
+                                    interactiveApprovals: Bool) -> String {
         switch provider {
         case .onDevice:
             "Answers come from Apple's on-device model. It sees only your message, the context shown below and, for questions about Pre, a passage from the User Guide. It can't edit files or run commands."
@@ -441,7 +465,9 @@ struct ChatView: View {
         case .claude:
             "Claude Code runs in this window's main folder with your Claude settings and can also read the reference folders. "
                 + claudeModeDescription(permissionMode)
-                + " Pre can't answer Claude's approval prompts yet, so anything that would ask you is declined and listed in the chat."
+                + (interactiveApprovals
+                    ? " When it asks, the chat shows Allow and Deny, and the reply waits for your answer."
+                    : " Interactive approvals are off in Settings, so anything that would ask you is declined and listed in the chat.")
         }
     }
 
@@ -452,6 +478,36 @@ struct ChatView: View {
         case .plan: "Permission mode Plan: it reads and plans but doesn't edit files or run commands."
         case .dontAsk: "Permission mode Don't Ask: only actions your Claude settings already allow run."
         case .auto: "Permission mode Auto: Claude decides which actions are safe to run without asking."
+        }
+    }
+
+    /// A question from the agent: what it wants to do, and Allow / Deny.
+    private func approvalCard(_ request: AgentApprovalRequest) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(Self.approvalTitle(request), systemImage: "hand.raised")
+                .font(.callout.weight(.semibold))
+            Text(request.summary)
+                .font(.system(.callout, design: .monospaced))
+                .textSelection(.enabled)
+                .lineLimit(6)
+            if let detail = request.detail, !detail.isEmpty {
+                Text(detail).font(.caption).foregroundStyle(.paneSecondary)
+            }
+            HStack {
+                Spacer()
+                Button("Deny") { window.answerChatApproval(chatID, request: request, allow: false) }
+                Button("Allow") { window.answerChatApproval(chatID, request: request, allow: true) }
+            }
+        }
+        .padding(10)
+        .paneCardSurface(cornerRadius: 8)
+    }
+
+    static func approvalTitle(_ request: AgentApprovalRequest) -> String {
+        switch request.kind {
+        case .command: "Run this command?"
+        case .fileEdit: "Edit this file?"
+        case .tool: "Use \(request.toolName)?"
         }
     }
 

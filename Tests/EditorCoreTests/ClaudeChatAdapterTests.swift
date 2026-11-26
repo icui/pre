@@ -17,14 +17,15 @@ struct ClaudeChatAdapterTests {
     }
 
     private func adapter(fixture: String, folder: URL, log: URL? = nil, executable: String = fakeClaude,
-                         references: [URL] = []) -> ClaudeChatAdapter {
+                         references: [URL] = [], interactive: Bool = false, stdinLog: URL? = nil) -> ClaudeChatAdapter {
         var environment = ProcessInfo.processInfo.environment
         environment["FAKE_CLAUDE_FIXTURE"] = Self.fixtures.appending(path: fixture).path
         environment["FAKE_CLAUDE_DELAY"] = "0"
         if let log { environment["FAKE_CLAUDE_ARGS_LOG"] = log.path }
+        if let stdinLog { environment["FAKE_CLAUDE_STDIN_LOG"] = stdinLog.path }
         let resolved = environment
         return ClaudeChatAdapter(executable: executable, workingDirectory: folder, additionalDirectories: references,
-                                 environment: { resolved })
+                                 interactiveApprovals: interactive, environment: { resolved })
     }
 
     /// Sends one message the way the window does and returns the chat afterwards.
@@ -76,6 +77,52 @@ struct ClaudeChatAdapterTests {
         #expect(runs[1][resume + 1] == "28b77b21-ea4a-48ae-9561-b3406a74bb4e")
         // A resumed turn sends only the new message; the CLI keeps the conversation.
         #expect(runs[1].last == "Now add another line")
+    }
+
+    /// Replays `claude-permission-request.jsonl` in host-prompt mode and answers its `can_use_tool`.
+    private func approvalRun(_ decision: AgentApprovalDecision) async throws -> (ChatSession, [String], [String]) {
+        let folder = try scratch()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let args = folder.appending(path: "args.log")
+        let input = folder.appending(path: "stdin.log")
+        let claude = adapter(fixture: "claude-permission-request.jsonl", folder: folder, log: args,
+                             interactive: true, stdinLog: input)
+        var session = ChatSession(id: "chat:1", title: "New Chat", provider: .claude, profile: ChatProfile.claudeName)
+        let draft = ChatDraft(text: "Print a greeting")
+        session.send(draft)
+        let control = ChatTurnControl()
+        var sawNeedsYou = false
+        for await event in claude.stream(ChatTurnRequest(history: [], message: draft), control: control) {
+            session.apply(event)
+            if case let .approvalRequested(request) = event {
+                sawNeedsYou = session.run.badge == .needsYou
+                #expect(request.id == "perm_req_01" && request.kind == .command && request.summary == "echo hello-perm")
+                #expect(control.answer(request.id, decision))
+            }
+        }
+        #expect(sawNeedsYou)
+        #expect(!control.answer("perm_req_01", decision)) // the turn is over
+        let stdin = try String(contentsOf: input, encoding: .utf8).split(separator: "\n").map(String.init)
+        let arguments = try String(contentsOf: args, encoding: .utf8).split(separator: "\n").map(String.init)
+        return (session, stdin, arguments)
+    }
+
+    @Test func hostPromptsAreAnsweredOverStdinAndInputClosesAfterTheResult() async throws {
+        let (session, stdin, arguments) = try await approvalRun(.deny)
+        #expect(arguments.contains("--input-format") && arguments.contains("host"))
+        #expect(!arguments.contains("--"))
+        #expect(stdin.count == 3)
+        #expect(stdin[0].contains("\"subtype\":\"initialize\""))
+        #expect(stdin[1].contains("\"type\":\"user\"") && stdin[1].contains("Print a greeting"))
+        #expect(stdin[2].contains("\"request_id\":\"perm_req_01\"") && stdin[2].contains("\"behavior\":\"deny\""))
+        #expect(session.run.pendingApprovals.isEmpty)
+        #expect(!session.isRunning)
+        #expect(session.messages.suffix(2).map(\.text) == ["The Bash command was not permitted.", "Denied Bash: echo hello-perm"])
+    }
+
+    @Test func allowSendsAllowBehavior() async throws {
+        let (_, stdin, _) = try await approvalRun(.approveOnce)
+        #expect(stdin.last?.contains("\"behavior\":\"allow\"") == true)
     }
 
     @Test func editsInsideTheMainFolderAreRelative() {

@@ -4,6 +4,19 @@ import Testing
 @testable import EditorCore
 
 @Suite struct ProcessRunnerTests {
+    @Test func keptOpenStdinTakesWritesUntilClosed() async {
+        let request = ProcessRequest(executable: "/bin/cat", stdin: Data("first\n".utf8), keepsStdinOpen: true)
+        let buffered = ProcessRunner().startBuffered(request)
+        buffered.run.writeStdin(Data("second\n".utf8))
+        try? await Task.sleep(for: .milliseconds(100))
+        buffered.run.writeStdin(Data("third\n".utf8))
+        buffered.run.closeStdin()
+        buffered.run.writeStdin(Data("dropped\n".utf8))
+        let output = await buffered.wait(timeout: 10)
+        #expect(output.outcome == .exited(0))
+        #expect(output.stdoutText == "first\nsecond\nthird\n")
+    }
+
     private func makeSpacedDirectory() throws -> URL {
         let base = FileManager.default.temporaryDirectory
             .appendingPathComponent("pre runner \(UUID().uuidString)", isDirectory: true)

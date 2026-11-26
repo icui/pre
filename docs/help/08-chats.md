@@ -52,7 +52,7 @@ To add your own, open **Settings → Agents → Chat Profiles** and click **Add 
 
 ## Claude Code
 
-Pick the **Claude** profile to chat with Claude Code. It runs in the window's main folder with your own Claude settings, can read the reference folders, and reads files, runs commands and edits there. Before the first message, the chat says what it may do under the permission mode set in **Settings → Agents → Claude Permission Mode**. Pre can't answer Claude's approval prompts yet, so anything that would ask you is declined and listed in the chat. Follow-ups continue the same Claude session, also after Pre restarts.
+Pick the **Claude** profile to chat with Claude Code. It runs in the window's main folder with your own Claude settings, can read the reference folders, and reads files, runs commands and edits there. Before the first message, the chat says what it may do under the permission mode set in **Settings → Agents → Claude Permission Mode**. When Claude wants to do something that needs your approval, such as running a command, the chat shows what it wants to do with **Allow** and **Deny**. The sidebar row shows a needs-you badge, and the reply waits for your answer. To decline everything that would ask instead, turn off **Settings → Agents → Claude Interactive Approvals**. Follow-ups continue the same Claude session, also after Pre restarts.
 
 If Claude Code isn't signed in, the chat shows **Sign In…**. It runs `claude auth login` in a terminal; send your message again when that finishes. If Pre can't find `claude`, install Claude Code or set **Settings → Agents → Claude Binary**.
 

@@ -60,6 +60,8 @@ final class WorkspaceWindowModel: ObservableObject {
     /// The project plan from `.pre/plan.md` (PLAN step 17), shown as the Plan entry.
     @Published var projectPlan: ProjectPlan?
     var chatTasks: [SmartEntry.ID: Task<Void, Never>] = [:]
+    /// Where a running chat turn takes approval answers.
+    var chatControls: [SmartEntry.ID: ChatTurnControl] = [:]
     var lastChatSelection: ChatAttachment?
     var chatComposers: [SmartEntry.ID: ChatComposer] = [:]
     /// What `.pre/chats/` holds, per chat, so only changed chats are rewritten.

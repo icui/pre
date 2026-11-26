@@ -60,6 +60,9 @@ public struct ProcessRequest: Equatable, Sendable {
     public var environmentAdditions: [String: String]
     /// Bytes written to stdin before closing it. When `nil`, stdin is connected to `/dev/null`.
     public var stdin: Data?
+    /// Keeps stdin open after `stdin` is written so the caller can send more with
+    /// `ProcessRun.writeStdin(_:)` (an agent's control protocol) and close it with `closeStdin()`.
+    public var keepsStdinOpen: Bool
     /// Grace period between `SIGTERM` and `SIGKILL` during process-group cancellation.
     public var terminationGracePeriod: TimeInterval
 
@@ -70,8 +73,10 @@ public struct ProcessRequest: Equatable, Sendable {
         environment: [String: String]? = nil,
         environmentAdditions: [String: String] = [:],
         stdin: Data? = nil,
+        keepsStdinOpen: Bool = false,
         terminationGracePeriod: TimeInterval = 2.0
     ) {
+        self.keepsStdinOpen = keepsStdinOpen
         self.executable = executable
         self.arguments = arguments
         self.workingDirectory = workingDirectory
@@ -180,10 +185,23 @@ public final class ProcessRun: Sendable {
     public let id: ProcessRunID
     public var pid: pid_t? { controller.currentPID }
     private let controller: ProcessRunController
+    private let stdinWriter: StdinWriter?
 
-    fileprivate init(id: ProcessRunID, controller: ProcessRunController) {
+    fileprivate init(id: ProcessRunID, controller: ProcessRunController, stdinWriter: StdinWriter? = nil) {
         self.id = id
         self.controller = controller
+        self.stdinWriter = stdinWriter
+    }
+
+    /// Writes to stdin of a run started with `keepsStdinOpen`, in call order. Data written before
+    /// the process launches is held until it does; data after `closeStdin()` or exit is dropped.
+    public func writeStdin(_ data: Data) {
+        stdinWriter?.write(data)
+    }
+
+    /// Closes stdin (end of input) of a run started with `keepsStdinOpen`.
+    public func closeStdin() {
+        stdinWriter?.close()
     }
 
     /// Cancels the entire process group (`SIGTERM`, then `SIGKILL` after the grace period).
@@ -297,18 +315,20 @@ public final class ProcessRunner: @unchecked Sendable {
         onData: @escaping @Sendable (ProcessStream, Data) -> Void,
         onFinished: @escaping @Sendable (ProcessOutcome) -> Void
     ) -> ProcessRun {
+        let writer = StdinWriter(request)
         let controller = ProcessRunController(
             id: runID,
             gracePeriod: request.terminationGracePeriod,
             onData: onData,
             onFinished: { [weak self] outcome in
+                writer?.close()
                 self?.removeActiveRun(runID)
                 onFinished(outcome)
             }
         )
-        let run = ProcessRun(id: runID, controller: controller)
+        let run = ProcessRun(id: runID, controller: controller, stdinWriter: writer)
         registerActiveRun(run)
-        Self.launchNow(request: request, controller: controller)
+        Self.launchNow(request: request, controller: controller, stdinWriter: writer)
         return run
     }
 
@@ -322,24 +342,28 @@ public final class ProcessRunner: @unchecked Sendable {
         onData: @escaping @Sendable (ProcessStream, Data) -> Void,
         onFinished: @escaping @Sendable (ProcessOutcome) -> Void
     ) -> ProcessRun {
+        let writer = StdinWriter(request)
         let controller = ProcessRunController(
             id: runID,
             gracePeriod: request.terminationGracePeriod,
             awaitingLaunch: true,
             onData: onData,
             onFinished: { [weak self] outcome in
+                writer?.close()
                 self?.removeActiveRun(runID)
                 onFinished(outcome)
             }
         )
-        let run = ProcessRun(id: runID, controller: controller)
+        let run = ProcessRun(id: runID, controller: controller, stdinWriter: writer)
         registerActiveRun(run)
         controller.startDeferred {
             var resolvedRequest = request
             resolvedRequest.environment = await environmentProvider()
             return resolvedRequest
         } launch: { resolvedRequest in
-            Self.validateAndSpawn(request: resolvedRequest)
+            let result = Self.validateAndSpawn(request: resolvedRequest)
+            if case .success(let spawned) = result, let fd = spawned.stdinWriteFD { writer?.attach(fd) }
+            return result
         }
         return run
     }
@@ -399,13 +423,15 @@ public final class ProcessRunner: @unchecked Sendable {
             arguments: request.arguments,
             workingDirectory: request.workingDirectory?.path,
             environment: mergedEnv,
-            stdinData: request.stdin
+            stdinData: request.stdin,
+            keepsStdinOpen: request.keepsStdinOpen
         )
     }
 
-    private static func launchNow(request: ProcessRequest, controller: ProcessRunController) {
+    private static func launchNow(request: ProcessRequest, controller: ProcessRunController, stdinWriter: StdinWriter?) {
         switch validateAndSpawn(request: request) {
         case .success(let spawned):
+            if let fd = spawned.stdinWriteFD { stdinWriter?.attach(fd) }
             controller.attach(
                 pid: spawned.pid,
                 stdoutReadFD: spawned.stdoutReadFD,
@@ -709,6 +735,49 @@ private struct SpawnedProcess {
     let pid: pid_t
     let stdoutReadFD: Int32
     let stderrReadFD: Int32
+    /// The parent's end of stdin, for `keepsStdinOpen` runs.
+    var stdinWriteFD: Int32? = nil
+}
+
+/// Writes to a long-lived stdin pipe on its own serial queue so a slow reader never blocks the caller.
+final class StdinWriter: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "dev.ccui.pre.process.stdin")
+    private var fd: Int32?
+    private var pending: [Data] = []
+    private var closed = false
+
+    /// Nil unless the request keeps stdin open; the request's initial `stdin` goes first.
+    init?(_ request: ProcessRequest) {
+        guard request.keepsStdinOpen else { return nil }
+        if let initial = request.stdin, !initial.isEmpty { pending.append(initial) }
+    }
+
+    func attach(_ fd: Int32) {
+        queue.async { [self] in
+            guard !closed else { Darwin.close(fd); return }
+            self.fd = fd
+            for data in pending { writeAll(fd: fd, data: data) }
+            pending.removeAll()
+        }
+    }
+
+    func write(_ data: Data) {
+        guard !data.isEmpty else { return }
+        queue.async { [self] in
+            guard !closed else { return }
+            if let fd { writeAll(fd: fd, data: data) } else { pending.append(data) }
+        }
+    }
+
+    func close() {
+        queue.async { [self] in
+            guard !closed else { return }
+            closed = true
+            pending.removeAll()
+            if let fd { Darwin.close(fd) }
+            fd = nil
+        }
+    }
 }
 
 private struct SpawnError: Error {
@@ -735,7 +804,8 @@ private func spawnProcess(
     arguments: [String],
     workingDirectory: String?,
     environment: [String: String],
-    stdinData: Data?
+    stdinData: Data?,
+    keepsStdinOpen: Bool = false
 ) -> Result<SpawnedProcess, SpawnError> {
     guard let stdoutPipe = makePipe() else {
         return .failure(SpawnError(message: "Failed to create stdout pipe: \(String(cString: strerror(errno)))"))
@@ -747,7 +817,7 @@ private func spawnProcess(
     }
 
     var stdinPipe: (readFD: Int32, writeFD: Int32)?
-    if let stdinData, !stdinData.isEmpty {
+    if keepsStdinOpen || stdinData?.isEmpty == false {
         guard let pipe = makePipe() else {
             Darwin.close(stdoutPipe.readFD)
             Darwin.close(stdoutPipe.writeFD)
@@ -824,16 +894,23 @@ private func spawnProcess(
     // Close child ends in the parent immediately.
     Darwin.close(stdoutPipe.writeFD)
     Darwin.close(stderrPipe.writeFD)
-    if let stdinPipe, let stdinData {
+    var keptStdin: Int32?
+    if let stdinPipe {
         Darwin.close(stdinPipe.readFD)
         let writeFD = stdinPipe.writeFD
         _ = fcntl(writeFD, F_SETNOSIGPIPE, 1)
-        DispatchQueue.global(qos: .userInitiated).async {
-            writeAllAndClose(fd: writeFD, data: stdinData)
+        if keepsStdinOpen {
+            // `StdinWriter` writes the initial data and closes it.
+            keptStdin = writeFD
+        } else if let stdinData {
+            DispatchQueue.global(qos: .userInitiated).async {
+                writeAllAndClose(fd: writeFD, data: stdinData)
+            }
         }
     }
 
-    return .success(SpawnedProcess(pid: childPID, stdoutReadFD: stdoutPipe.readFD, stderrReadFD: stderrPipe.readFD))
+    return .success(SpawnedProcess(pid: childPID, stdoutReadFD: stdoutPipe.readFD, stderrReadFD: stderrPipe.readFD,
+                                   stdinWriteFD: keptStdin))
 }
 
 private func closePipes(
@@ -853,6 +930,10 @@ private func closePipes(
 
 private func writeAllAndClose(fd: Int32, data: Data) {
     defer { Darwin.close(fd) }
+    writeAll(fd: fd, data: data)
+}
+
+private func writeAll(fd: Int32, data: Data) {
     data.withUnsafeBytes { rawBuffer in
         guard let base = rawBuffer.baseAddress else { return }
         var offset = 0

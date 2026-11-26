@@ -2,11 +2,16 @@ import Foundation
 
 /// Chat with the installed Claude Code CLI (PLAN step 18), verified against Claude Code 2.1.329.
 ///
-/// Each turn is one `claude -p --output-format stream-json` run in the main folder, with the
-/// prompt after `--`, reference folders through `--add-dir`, and `--resume <session id>` for
-/// follow-ups. Output goes through `ClaudeStreamEventParser`. Pre can't answer approval
-/// prompts yet, so runs use `--permission-prompts none`: anything that would ask is denied and
-/// reported in the chat. Stopping the consuming task terminates the process group.
+/// Each turn is one `claude -p --output-format stream-json` run in the main folder, with
+/// reference folders through `--add-dir` and `--resume <session id>` for follow-ups. Output goes
+/// through `ClaudeStreamEventParser`.
+///
+/// With `interactiveApprovals`, the run uses `--input-format stream-json --permission-prompts host`:
+/// stdin carries the `initialize` request and the message, Claude's `can_use_tool` requests become
+/// `approvalRequested` events, the chat's answers go back as `control_response` lines, and stdin
+/// closes once the turn's `result` arrives so the CLI exits. Without it, the prompt goes after `--`
+/// with `--permission-prompts none`, and anything that would ask is denied and reported.
+/// Stopping the consuming task terminates the process group.
 public struct ClaudeChatAdapter: ChatAdapter {
     public let provider = ChatProvider.claude
 
@@ -17,12 +22,15 @@ public struct ClaudeChatAdapter: ChatAdapter {
     public var model: String?
     public var permissionMode: ClaudePermissionMode
     public var effort: String?
+    /// Answer Claude's approval prompts in the chat (`agent.claude.interactiveApprovals`).
+    public var interactiveApprovals: Bool
     /// The login-shell environment (awaited before launch).
     public var environment: @Sendable () async -> [String: String]
     public var runner: ProcessRunner
 
     public init(executable: String = "claude", workingDirectory: URL, additionalDirectories: [URL] = [],
                 model: String? = nil, permissionMode: ClaudePermissionMode = .manual, effort: String? = nil,
+                interactiveApprovals: Bool = true,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
                 runner: ProcessRunner = .shared) {
         self.executable = executable.isEmpty ? AgentProvider.claude.defaultExecutableName : executable
@@ -31,6 +39,7 @@ public struct ClaudeChatAdapter: ChatAdapter {
         self.model = model
         self.permissionMode = permissionMode
         self.effort = effort
+        self.interactiveApprovals = interactiveApprovals
         self.environment = environment
         self.runner = runner
     }
@@ -41,35 +50,71 @@ public struct ClaudeChatAdapter: ChatAdapter {
     }
 
     public func options(for request: ChatTurnRequest) -> ClaudeLaunchOptions {
-        ClaudeLaunchOptions(model: model, permissionMode: permissionMode, interactiveHostPrompts: false,
+        ClaudeLaunchOptions(model: model, permissionMode: permissionMode, interactiveHostPrompts: interactiveApprovals,
                             resumeSessionID: request.resumeSessionID, additionalDirectories: additionalDirectories,
                             includePartialMessages: true, effort: effort)
     }
 
+    public static let initializeRequestID = "pre-init"
+
     public func processRequest(for request: ChatTurnRequest) -> ProcessRequest {
         let prompt = AgentPromptBuilder.prompt(for: request)
-        return ProcessRequest(executable: executable, arguments: options(for: request).arguments(prompt: prompt),
-                              workingDirectory: workingDirectory, terminationGracePeriod: 2)
+        var process = ProcessRequest(executable: executable, arguments: options(for: request).arguments(prompt: prompt),
+                                     workingDirectory: workingDirectory, terminationGracePeriod: 2)
+        if interactiveApprovals {
+            var input = ClaudeControlCodec.initializeRequest(requestID: Self.initializeRequestID) ?? Data()
+            input.append(ClaudeControlCodec.userMessage(prompt) ?? Data())
+            process.stdin = input
+            process.keepsStdinOpen = true
+        }
+        return process
     }
 
     public func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent> {
+        stream(request, control: ChatTurnControl())
+    }
+
+    public func stream(_ request: ChatTurnRequest, control: ChatTurnControl) -> AsyncStream<AgentEvent> {
         let process = processRequest(for: request)
         let executable = executable
         let folder = workingDirectory.standardizedFileURL.path + "/"
         let runner = runner
         let environment = environment
+        let interactive = interactiveApprovals
         return AsyncStream { continuation in
             let decoder = LockedDecoder(AgentStreamDecoder(parser: ClaudeStreamEventParser()))
+            let handle = RunHandle()
             @Sendable func emit(_ events: [AgentEvent]) {
-                for event in events { continuation.yield(Self.relativize(event, to: folder, executable: executable)) }
+                for event in events {
+                    continuation.yield(Self.relativize(event, to: folder, executable: executable))
+                    switch event {
+                    case .turnCompleted, .failed:
+                        // The turn is over; end input so the CLI exits instead of waiting for another message.
+                        if interactive { handle.run?.closeStdin() }
+                    default: break
+                    }
+                }
             }
             let run = runner.startRaw(process, environmentProvider: environment, onData: { stream, chunk in
                 emit(decoder.with { stream == .stdout ? $0.appendStdout(chunk) : $0.appendStderr(chunk) })
             }, onFinished: { outcome in
+                control.onAnswer(nil)
                 emit(decoder.with { $0.finish(outcome: outcome) })
                 continuation.finish()
             })
-            continuation.onTermination = { _ in run.cancel() }
+            handle.run = run
+            if interactive {
+                control.onAnswer { id, decision in
+                    guard let line = ClaudeControlCodec.approvalResponse(requestID: id, decision: decision) else { return false }
+                    run.writeStdin(line)
+                    continuation.yield(.approvalResolved(id: id))
+                    return true
+                }
+            }
+            continuation.onTermination = { _ in
+                control.onAnswer(nil)
+                run.cancel()
+            }
         }
     }
 
@@ -92,6 +137,16 @@ public struct ClaudeChatAdapter: ChatAdapter {
     public static func missingExecutableMessage(_ executable: String) -> String {
         "Claude Code isn’t installed, or “\(executable)” isn’t on your PATH. Install Claude Code, "
             + "or set Settings › Agents › Claude Binary."
+    }
+}
+
+/// The run, once started, for callbacks that fire before `startRaw` returns.
+final class RunHandle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: ProcessRun?
+    var run: ProcessRun? {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
     }
 }
 
