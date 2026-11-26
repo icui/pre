@@ -24,6 +24,13 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 
 ## Log
 
+## Drop highlight for external files · 2026-11-26
+
+- **Request and changes** — Show visual feedback while dragging files or folders from another app over a window. `ExternalFileDropTarget.swift` draws a tinted accent outline with a centered “Drop to open in this window” badge while an external copy drag is over the window, clearing it on exit, end and drop. Updated the workspaces Help topic.
+- **Verified** — `scripts/build-app.sh` signed the app. With the `minimal` fixture, held a Finder drag of DropMe.txt over the window (`scripts/pointer.swift drag … --no-up`) and the capture showed the outline and badge. Releasing opened DropMe.txt in the editor with no highlight left. Quit Pre and verified exit.
+- **Needs human check** — Highlight look in light mode; the outline’s 12 pt corners sit inside the window’s larger corner radius. Dragging out of the window without dropping (should clear) was not exercised.
+- **Next** — Resume PLAN step 18 per Current state and verify fixture stream replay and the signed-out UI.
+
 ## Open workspace folders from the app icon · 2026-11-26
 
 - **Request and changes** — Committed window drops as `7b299b7`. Declared `public.folder` in Info.plist and routed app-open events through the workspace registry using the scene action from PreApp. Updated the workspaces Help topic.
