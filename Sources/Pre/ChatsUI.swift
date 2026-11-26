@@ -8,6 +8,7 @@ final class ChatComposer: ObservableObject {
     @Published var choosingContext = false
     @Published var text = ""
     @Published var attachments: [ChatAttachment] = []
+    @Published var dismissedSources: Set<SmartEntry.ID> = []
     /// Bumped to move keyboard focus into the field.
     @Published var focusRequest = 0
 }
@@ -42,15 +43,17 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// File › New Chat (⌘K): a chat with the editor's selection (or its file) attached, opened
-    /// next to the file. `prompt` fills the composer; `send` sends it straight away.
+    /// File › New Chat (⌘K): opens a chat with context from the open views. `prompt` fills the composer; `send` sends it straight away.
     func newChat(prompt: String = "", attachments: [ChatAttachment]? = nil, profile: ChatProfile? = nil, send: Bool = false,
                  splitting edge: MainAreaLayout.Edge? = nil) {
         let profile = profile ?? defaultChatProfile
         let session = chats.add(provider: profile.provider, profile: profile.name)
         let composer = chatComposer(for: session.id)
         composer.text = prompt
-        composer.attachments = attachments ?? activeChatContext().map { [$0] } ?? []
+        // A popup may close as the new chat opens. Keep its explicitly focused context for the first turn.
+        let previousSource = area.activeEntry
+        let previousPopupContext = attachments == nil && area.popup != nil ? activeChatContext() : nil
+        for attachment in attachments ?? [] { pinChatContext(attachment, to: session.id) }
         sidebarClose.unhide(session.id)
         if let popup = area.popup, popup.entry != session.id { _ = dismissPopupForEscape() }
         // A view showing the Chat entry becomes this chat.
@@ -58,6 +61,9 @@ extension WorkspaceWindowModel {
             area.focus(view)
         }
         open(session.entry, splitting: edge)
+        if let previousSource, !area.chatContextEntries.contains(previousSource), let previousPopupContext {
+            composer.attachments.append(previousPopupContext)
+        }
         if send { sendChat(session.id) } else { composer.focusRequest += 1 }
     }
 
@@ -91,15 +97,19 @@ extension WorkspaceWindowModel {
 
     func editorContext(_ buffer: FileBuffer, wholeFileWithoutSelection: Bool = true) -> ChatAttachment? {
         guard buffer.failure == nil else { return nil }
-        let path = chatPath(for: buffer.url)
-        let text = buffer.storage.mutableString as NSString
-        if let range = buffer.textView?.selectedRange(), range.length > 0, NSMaxRange(range) <= text.length {
-            let first = buffer.lineIndex.lineAndColumn(at: range.location).line
-            let last = buffer.lineIndex.lineAndColumn(at: max(range.location, NSMaxRange(range) - 1)).line
-            return .selection(text.substring(with: range), path: path, firstLine: first, lastLine: last)
-        }
+        if let selection = editorSelection(in: buffer) { return selection }
         guard wholeFileWithoutSelection else { return nil }
-        return .file(text as String, path: path)
+        return .file(buffer.storage.string, path: chatPath(for: buffer.url))
+    }
+
+    func editorSelection(in buffer: FileBuffer, includeText: Bool = true) -> ChatAttachment? {
+        let text = buffer.storage.mutableString
+        guard let range = buffer.textView?.selectedRange(), range.length > 0,
+              NSMaxRange(range) <= text.length else { return nil }
+        let first = buffer.lineIndex.lineAndColumn(at: range.location).line
+        let last = buffer.lineIndex.lineAndColumn(at: NSMaxRange(range) - 1).line
+        return .selection(includeText ? text.substring(with: range) : "",
+                          path: chatPath(for: buffer.url), firstLine: first, lastLine: last)
     }
 
     /// A path relative to the main folder when the file is inside it.
@@ -136,21 +146,38 @@ extension WorkspaceWindowModel {
             newChat(attachments: [attachment])
             return
         }
+        pinChatContext(attachment, to: id)
         let composer = chatComposer(for: id)
-        if !composer.attachments.contains(where: { $0.id == attachment.id }) {
-            composer.attachments.append(attachment)
-        }
         sidebarClose.unhide(id)
         if area.activeEntry != id { open(session.entry) }
         composer.focusRequest += 1
+    }
+
+    func pinChatContext(_ attachment: ChatAttachment, to id: SmartEntry.ID, source: SmartEntry.ID? = nil) {
+        func matches(_ other: ChatAttachment) -> Bool {
+            other.id == attachment.id || (other.kind == attachment.kind && other.path == attachment.path
+                && other.title == attachment.title && other.text == attachment.text)
+        }
+        chats.update(id) { session in
+            guard !session.pinnedContext.contains(where: { matches($0.attachment) }) else { return }
+            session.pinnedContext.append(PinnedChatContext(attachment: attachment, source: source))
+        }
+        chatComposer(for: id).attachments.removeAll(where: matches)
     }
 
     /// Sends the composer's text, or queues it while a turn runs.
     func sendChat(_ id: SmartEntry.ID) {
         let composer = chatComposer(for: id)
         let text = composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, chats.session(id) != nil else { return }
-        let draft = ChatDraft(text: text, attachments: composer.attachments)
+        guard !text.isEmpty, let session = chats.session(id) else { return }
+        let pinned = session.pinnedContext
+        let suggestions = chatSuggestions(for: id, composer: composer, pinned: pinned)
+        let explicit = pinned.map(\.attachment) + composer.attachments
+        let automatic = suggestions.map { $0.snapshot() }.filter { snapshot in
+            !explicit.contains { $0.kind == snapshot.kind && $0.path == snapshot.path
+                && $0.title == snapshot.title && $0.text == snapshot.text }
+        }
+        let draft = ChatDraft(text: text, attachments: explicit + automatic)
         composer.text = ""
         composer.attachments = []
         if chats.session(id)?.isRunning == true {
@@ -200,7 +227,9 @@ extension WorkspaceWindowModel {
             let composer = chatComposer(for: id)
             let restored = queued.map(\.text) + (composer.text.isEmpty ? [] : [composer.text])
             composer.text = restored.joined(separator: "\n\n")
-            composer.attachments = queued.flatMap(\.attachments) + composer.attachments
+            var included = Set(session.pinnedContext.map(\.id))
+            composer.attachments = (queued.flatMap(\.attachments) + composer.attachments)
+                .filter { included.insert($0.id).inserted }
         }
     }
 
@@ -378,19 +407,54 @@ struct ChatView: View {
     /// The composer row's height: the Send button's, so one line of text centers beside it.
     private static let rowHeight: CGFloat = 28
 
-    private var composerBar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !composer.attachments.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(composer.attachments) { attachment in
-                            ChatAttachmentPill(attachment: attachment) {
-                                composer.attachments.removeAll { $0.id == attachment.id }
+    @ViewBuilder
+    private var contextBar: some View {
+        let pinned = session?.pinnedContext ?? []
+        let suggestions = window.chatSuggestions(for: chatID, composer: composer, pinned: pinned)
+        if !pinned.isEmpty || !composer.attachments.isEmpty || !suggestions.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(pinned) { pin in
+                        ChatAttachmentPill(attachment: pin.attachment, pinned: true, togglePin: {
+                            removePin(pin)
+                            if pin.source == nil { composer.attachments.append(pin.attachment) }
+                        }, remove: {
+                            if let source = pin.source ?? window.openContextSource(for: pin.attachment),
+                               window.area.chatContextEntries.contains(source) {
+                                composer.dismissedSources.insert(source)
                             }
-                        }
+                            removePin(pin)
+                        })
+                    }
+                    ForEach(composer.attachments) { attachment in
+                        ChatAttachmentPill(attachment: attachment, togglePin: {
+                            window.pinChatContext(attachment, to: chatID)
+                        }, remove: {
+                            if let source = window.openContextSource(for: attachment) {
+                                composer.dismissedSources.insert(source)
+                            }
+                            composer.attachments.removeAll { $0.id == attachment.id }
+                        })
+                    }
+                    ForEach(suggestions) { suggestion in
+                        ChatAttachmentPill(attachment: suggestion.label, togglePin: {
+                            window.pinChatContext(suggestion.snapshot(), to: chatID, source: suggestion.id)
+                        }, remove: {
+                            composer.dismissedSources.insert(suggestion.id)
+                        })
                     }
                 }
             }
+        }
+    }
+
+    private func removePin(_ pin: PinnedChatContext) {
+        window.chats.update(chatID) { $0.pinnedContext.removeAll { $0.id == pin.id } }
+    }
+
+    private var composerBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            contextBar
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(session?.isRunning == true ? "Queue a follow-up" : "Message", text: $composer.text, axis: .vertical)
                     .textFieldStyle(.plain)
@@ -485,17 +549,27 @@ struct ChatView: View {
 
 private struct ChatAttachmentPill: View {
     let attachment: ChatAttachment
+    var pinned = false
+    var togglePin: (() -> Void)?
     var remove: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: symbol)
             Text(attachment.title).lineLimit(1)
+            if let togglePin {
+                Button(action: togglePin) { Image(systemName: pinned ? "pin.fill" : "pin") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(pinned ? Color.accentColor : .paneSecondary)
+                    .accessibilityLabel((pinned ? "Unpin " : "Pin ") + attachment.title)
+                    .help(pinned ? "Unpin from this chat" : "Pin to this chat")
+            }
             if let remove {
                 Button(action: remove) { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.plain)
                     .foregroundStyle(.paneSecondary)
                     .accessibilityLabel("Remove \(attachment.title)")
+                    .help("Remove from chat context")
             }
         }
         .font(.callout)
@@ -514,6 +588,7 @@ private struct ChatAttachmentPill: View {
         case .terminal: "terminal"
         case .build: "hammer"
         case .helpTopic: "book"
+        case .view: "macwindow"
         }
     }
 }

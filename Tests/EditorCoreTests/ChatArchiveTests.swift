@@ -64,6 +64,25 @@ struct ChatArchiveTests {
         #expect(ChatArchive.load(main: main).isEmpty)
     }
 
+    @Test func pinsAreSavedBeforeTheFirstMessageAndCanBeRemoved() throws {
+        let main = try scratch()
+        defer { try? FileManager.default.removeItem(at: main) }
+        var chats = ChatSessions()
+        let session = chats.add(provider: .fixture)
+        let pin = PinnedChatContext(attachment: .file("let x = 1", path: "Main.swift"), source: "file:/Main.swift")
+        chats.update(session.id) { $0.pinnedContext = [pin] }
+        let saved = ChatArchive.sync(chats, saved: [:], main: main)
+        #expect(ChatArchive.load(main: main).first?.pinnedContext == [pin])
+        chats.update(session.id) { $0.pinnedContext = [] }
+        _ = ChatArchive.sync(chats, saved: saved, main: main)
+        #expect(ChatArchive.load(main: main).first?.pinnedContext == [])
+    }
+
+    @Test func versionOneArchiveWithNoPinsStillLoads() {
+        let json = #"{"version":1,"id":"chat:1","title":"Old","provider":"fixture","profile":"Fixture","messages":[],"interrupted":false}"#
+        #expect(ChatArchive.decode(Data(json.utf8))?.pinnedContext == [])
+    }
+
     @Test func unreadableFilesAreSkipped() throws {
         let main = try scratch()
         defer { try? FileManager.default.removeItem(at: main) }

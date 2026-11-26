@@ -290,7 +290,18 @@ final class WorkspaceWindowModel: ObservableObject {
     private var explorers: [URL: FileExplorerModel] = [:]
     /// What the main area shows, and the files opened in this window (listed in the sidebar).
     /// The split layout and where each entry was last shown, saved in `.pre/main-area.json`.
-    @Published var area = MainAreaState() { didSet { if area != oldValue { saveArea() } } }
+    @Published var area = MainAreaState() {
+        didSet {
+            guard area != oldValue else { return }
+            if !chatComposers.isEmpty {
+                let closed = Set(oldValue.chatContextEntries).subtracting(area.chatContextEntries)
+                for composer in chatComposers.values where !composer.dismissedSources.isDisjoint(with: closed) {
+                    composer.dismissedSources.subtract(closed)
+                }
+            }
+            saveArea()
+        }
+    }
     var layout: MainAreaLayout { area.layout }
     @Published var recentFiles = RecentFiles()
     /// Entries closed or hidden from the sidebar, and the latest close for undo.
@@ -527,6 +538,10 @@ final class WorkspaceWindowModel: ObservableObject {
 
     var openBuffers: [FileBuffer] { Array(buffers.values) }
 
+    func loadedBuffer(for url: URL) -> FileBuffer? {
+        buffers[FileNode.canonical(url)]
+    }
+
     func buffer(for url: URL) -> FileBuffer {
         let url = FileNode.canonical(url)
         if let buffer = buffers[url] { return buffer }
@@ -535,6 +550,10 @@ final class WorkspaceWindowModel: ObservableObject {
         applySettings(to: buffer)
         buffer.dirtyChanged = { [weak self] in self?.bufferDirtyChanged($0) }
         buffer.escape = { [weak self] in self?.escape() }
+        buffer.chatSelectionChanged = { [weak self] in
+            guard let self, !self.chatComposers.isEmpty else { return }
+            self.objectWillChange.send()
+        }
         buffer.selectionChanged = { [weak self] buf, line, column in
             if let view = buf.textView, view.window?.firstResponder === view, view.selectedRange().length > 0,
                let selection = self?.editorContext(buf, wholeFileWithoutSelection: false) {

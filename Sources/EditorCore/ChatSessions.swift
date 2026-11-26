@@ -27,7 +27,7 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
 /// and listed with the message afterwards, so it's clear exactly what the agent saw.
 public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
     public enum Kind: String, Codable, Sendable {
-        case file, selection, findResults, problems, helpTopic, terminal, build
+        case file, selection, findResults, problems, helpTopic, terminal, build, view
     }
 
     public var id: UUID
@@ -165,6 +165,18 @@ public struct ChatDraft: Hashable, Sendable {
     }
 }
 
+/// A snapshot kept for later turns in the same chat.
+public struct PinnedChatContext: Identifiable, Equatable, Codable, Sendable {
+    public let attachment: ChatAttachment
+    public let source: SmartEntry.ID?
+    public var id: UUID { attachment.id }
+
+    public init(attachment: ChatAttachment, source: SmartEntry.ID?) {
+        self.attachment = attachment
+        self.source = source
+    }
+}
+
 /// One chat in a window: its transcript, run state and place in the sidebar. Active chats are
 /// persistent entries; a finished chat becomes a non-persistent past chat (DESIGN.md §3–4).
 public struct ChatSession: Identifiable, Equatable, Sendable {
@@ -174,6 +186,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// The profile the next message is sent with (`ChatProfile.name`).
     public var profile: String
     public var messages: [ChatMessage] = []
+    public var pinnedContext: [PinnedChatContext] = []
     public var run = AgentRunState()
     /// Follow-ups typed while a turn runs, sent in order when it ends.
     public var queue: [ChatDraft] = []
@@ -200,7 +213,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
 
     public static func == (lhs: ChatSession, rhs: ChatSession) -> Bool {
         lhs.id == rhs.id && lhs.title == rhs.title && lhs.provider == rhs.provider && lhs.profile == rhs.profile
-            && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
+            && lhs.pinnedContext == rhs.pinnedContext && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
             && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
     }
 

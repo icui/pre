@@ -4,24 +4,26 @@ Ask a question about your code, or about how Pre works, without leaving the wind
 
 ## Start a chat
 
-Click **Chat** in the sidebar, or choose **File → New Chat** (⌘K). If a file is open, the chat opens beside it, with your selection attached, or the whole file if nothing is selected. You can also:
+Click **Chat** in the sidebar, or choose **File → New Chat** (⌘K). If a file is open, the chat opens beside it. You can also:
 
 - Right-click a file in the sidebar and choose **New Chat with File**.
 - Right-click in the editor and choose **New Chat with Selection**.
 - Type a question in the unified input box (⌘L) and choose **Ask in New Chat**. With the on-device model on, press Tab to get a suggestion; it can send the question to an active chat you name (see On-device intelligence).
 - Click **Ask in Chat** (the speech bubbles) in the Find in Files header or the Problems view, or press ⌘K while one of them is focused. The chat gets the search and its matched lines, or every problem with its file and line, errors first. Very long lists are cut off, and the attachment says how many files or problems it left out.
 
-Attached context appears as pills above the message field. Click a pill's × to remove it before you send.
-
 Press Esc in the message field to release keyboard focus and keep your draft. Click the field to resume typing.
 
 ## Add context to a draft
 
-Right-click in an editor, on a sidebar file, on a Find match, or on a Problems row and choose **Add to Chat**. Pre adds that item to the active chat’s draft. If several chats are active, choose a title. If none are active, Pre opens a new draft.
+Pre automatically includes the other views open in your window. The pills above the message field show the sources. Open editors contribute their selection or current file text, including unsaved edits. Find, Problems, Plan, terminals and builds contribute their current results or output. Other views contribute their names. The on-device model fits attachments to its context budget.
+
+Click a suggestion’s **×** to dismiss it in this chat until you close and reopen the source view. Click the **pin** to keep the current snapshot for future messages in this chat, even after the source closes or you reopen the workspace. Click the filled pin to unpin it.
+
+Right-click in an editor, on a sidebar file, on a Find match, or on a Problems row and choose **Add to Chat**. Pre pins the item to the active chat. If several chats are active, choose a title. If none are active, Pre opens a new draft.
 
 Click **+** beside the message field to attach the last editor selection, current Find results, current Problems, or a workspace file. Type part of a path to narrow the file list. Choosing a file captures its current text, including unsaved editor changes.
 
-Attachments travel with one message. Choose **Use Again** in the picker or right-click an earlier attachment and choose **Use Again** to include its original snapshot in a follow-up.
+Manually added context starts pinned, including items chosen through **+**, **New Chat with File**, **New Chat with Selection**, and **Use Again**. Unpin a manually added item to keep it for the next message only.
 
 ## Send, follow up and stop
 
@@ -85,6 +87,6 @@ Swiping left on the **Chat** entry shows **Hide**. Choose **File → New Chat** 
 
 ## Saved chats
 
-Chats in a folder are saved in its `.pre/chats/` folder, one file per chat, so active and past chats come back with their transcripts when you reopen the folder. A reply that was still running when Pre quit comes back stopped, with the note “Stopped when Pre quit.” Removing a past chat deletes its file. A chat you never sent a message in isn't saved.
+Chats in a folder are saved in its `.pre/chats/` folder, one file per chat, so active and past chats come back with their transcripts when you reopen the folder. A reply that was still running when Pre quit comes back stopped, with the note “Stopped when Pre quit.” Removing a past chat deletes its file. Pre saves a chat once you send a message or pin context.
 
 Choose a terminal or build from the chat composer’s **+** menu, or right-click its sidebar entry and choose **Add to Chat**. The attachment captures the latest 12,000 characters of output at that moment. Expand **Terminal History** to choose a saved session by folder, closing time, and command when available.

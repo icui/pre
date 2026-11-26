@@ -46,6 +46,8 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     var escape: (() -> Void)?
     /// Called when the caret moves or the text view gains focus, for Back/Forward navigation.
     var selectionChanged: ((FileBuffer, Int, Int) -> Void)?
+    var chatSelectionChanged: (() -> Void)?
+    private var chatSelection: NSRange?
     /// Language lookup and embedded-language registry for this buffer.
     var syntaxRegistry: SyntaxRegistry = .builtIn
     /// Per-window resolved syntax palette (defaults to built-in system colors).
@@ -843,6 +845,12 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
             gutter?.needsDisplay = true
             updateBracketHighlight()
             syncFindStateToSelection()
+            let range = textView?.selectedRange()
+            let selection = range.flatMap { $0.length > 0 ? $0 : nil }
+            if chatSelection != selection {
+                chatSelection = selection
+                chatSelectionChanged?()
+            }
             let pos = currentLineAndColumn
             selectionChanged?(self, pos.line, pos.column)
         }
@@ -1270,7 +1278,10 @@ private final class EditorTextView: NSTextView, CodeEditorTextView {
     }
 
     @objc private func newChatWithContext(_ sender: Any?) {
-        WorkspaceRegistry.shared.windows.first { $0.window === window }?.newChat()
+        guard let buffer = delegate as? FileBuffer,
+              let model = WorkspaceRegistry.shared.windows.first(where: { $0.window === window }),
+              let attachment = model.editorContext(buffer) else { return }
+        model.newChat(attachments: [attachment])
     }
 
     /// Escape closes an open popup, or gives the keys back to the window, instead of offering

@@ -1,0 +1,80 @@
+import EditorCore
+import Foundation
+
+extension MainAreaState {
+    var chatContextEntries: [SmartEntry.ID] {
+        let panes = layout.leaves.map(\.entry)
+        guard let popup, !panes.contains(popup.entry) else { return panes }
+        return panes + [popup.entry]
+    }
+}
+
+/// Shows the label immediately and captures view contents only when pinned or sent.
+struct ChatSuggestion: Identifiable {
+    let id: SmartEntry.ID
+    let label: ChatAttachment
+    let snapshot: () -> ChatAttachment
+
+    func matches(_ attachment: ChatAttachment) -> Bool {
+        attachment.kind == label.kind && attachment.path == label.path && attachment.title == label.title
+    }
+}
+
+extension WorkspaceWindowModel {
+    func chatSuggestions(for id: SmartEntry.ID, composer: ChatComposer,
+                         pinned: [PinnedChatContext]) -> [ChatSuggestion] {
+        let excluded = composer.dismissedSources.union(pinned.compactMap(\.source))
+        let explicit = pinned.map(\.attachment) + composer.attachments
+        let suggestions = area.chatContextEntries.compactMap { source -> ChatSuggestion? in
+            guard source != id, !excluded.contains(source), let entry = entry(id: source),
+                  entry.id != SmartEntry.chatLauncherID, entry.id != SmartEntry.terminalLauncherID else { return nil }
+            let suggestion = chatSuggestion(for: entry)
+            guard !explicit.contains(where: suggestion.matches) else { return nil }
+            return suggestion
+        }
+        // Give selected text first use of the model's context budget, keeping layout order otherwise.
+        return suggestions.filter { $0.label.kind == .selection } + suggestions.filter { $0.label.kind != .selection }
+    }
+
+    func openContextSource(for attachment: ChatAttachment) -> SmartEntry.ID? {
+        area.chatContextEntries.first { id in
+            entry(id: id).map { chatSuggestion(for: $0).matches(attachment) } == true
+        }
+    }
+
+    private func chatSuggestion(for entry: SmartEntry) -> ChatSuggestion {
+        let fallback = ChatAttachment(kind: .view, title: entry.title,
+                                      text: "Open view: " + entry.title,
+                                      path: entry.url.map(chatPath(for:)))
+        switch entry.kind {
+        case .file:
+            if let url = entry.url, let buffer = loadedBuffer(for: url), buffer.failure == nil,
+               (fileModes[entry.id] ?? .file) == .file {
+                let path = chatPath(for: url)
+                let label = editorSelection(in: buffer, includeText: false) ?? .file("", path: path)
+                return ChatSuggestion(id: entry.id, label: label) {
+                    self.editorContext(buffer) ?? fallback
+                }
+            }
+        case .find:
+            let label = findViewState.results.isEmpty ? fallback : ChatAttachment(
+                kind: .findResults, title: "Find “\(findViewState.currentQuery.pattern)”", text: "")
+            return ChatSuggestion(id: entry.id, label: label) { self.findChatContext() ?? fallback }
+        case .problems:
+            let count = problemCount
+            let label = count == 0 ? fallback : ChatAttachment(
+                kind: .problems, title: count == 1 ? "1 Problem" : "\(count) Problems", text: "")
+            return ChatSuggestion(id: entry.id, label: label) { self.problemsChatContext() ?? fallback }
+        case .terminal, .build:
+            return ChatSuggestion(id: entry.id, label: fallback) { self.outputChatContext(entry) ?? fallback }
+        case .plan:
+            let label = ChatAttachment.file("", path: ".pre/plan.md")
+            return ChatSuggestion(id: entry.id, label: label) {
+                self.projectPlan.map { .file($0.markdown, path: ".pre/plan.md") } ?? fallback
+            }
+        default:
+            break
+        }
+        return ChatSuggestion(id: entry.id, label: fallback) { fallback }
+    }
+}
