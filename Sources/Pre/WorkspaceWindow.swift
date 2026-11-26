@@ -690,6 +690,27 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
+    /// Hidden entries that are persistent by default (not ones the user pinned).
+    private var hiddenDefaultEntryIDs: [SmartEntry.ID] {
+        sidebarClose.hidden.filter { rawEntry(id: $0)?.isPersistent == true }
+    }
+
+    /// Go › Restore Default Entries is available while a built-in persistent entry is hidden
+    /// or unpinned, or the persistent section has a custom order.
+    var canRestoreDefaultEntries: Bool {
+        !sidebarPins.unpinned.isEmpty || !sidebarPins.order.isEmpty || !hiddenDefaultEntryIDs.isEmpty
+    }
+
+    /// Shows hidden built-in persistent entries again, re-pins unpinned ones and drops the
+    /// custom persistent order. Entries the user pinned stay pinned (and hidden if hidden).
+    func restoreDefaultEntries() {
+        let hiddenDefaults = Set(hiddenDefaultEntryIDs)
+        withAnimation(Motion.layout) {
+            sidebarClose.unhide { hiddenDefaults.contains($0) }
+            sidebarPins.resetToDefaults()
+        }
+    }
+
     @discardableResult
     func reorderPersistent(_ draggedID: SmartEntry.ID, before targetID: SmartEntry.ID?,
                            in allPersistentIDs: [SmartEntry.ID]) -> Bool {

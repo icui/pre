@@ -30,6 +30,19 @@ import Testing
         #expect(list2.recent.map(\.id) == [fileB.id])
     }
 
+    @Test func resetToDefaultsRepinsBuiltInEntriesAndKeepsUserPins() {
+        var pins = SidebarPins()
+        pins.pin(fileA.id, defaultPersistent: false)
+        pins.unpin(changes.id, defaultPersistent: true)
+        pins.reorderPersistent(fileA.id, before: mainFolder.id, in: [mainFolder.id, fileA.id])
+        pins.resetToDefaults()
+
+        #expect(pins.pinned == [fileA.id])
+        let list = SidebarList(entries: pins.apply(to: [mainFolder, changes, fileA, fileB]))
+        #expect(list.persistent.map(\.id) == [mainFolder.id, changes.id, fileA.id])
+        #expect(list.recent.map(\.id) == [fileB.id])
+    }
+
     @Test func unpinningUserPinnedEntryReturnsItToDynamicOrder() {
         var pins = SidebarPins()
         pins.toggle(fileB.id, defaultPersistent: false)

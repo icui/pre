@@ -24,6 +24,13 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 
 ## Log
 
+## Go › Restore Default Entries · 2026-11-26
+
+- **Request and changes** — New Go menu item (last, after the entry list) that shows hidden built-in persistent entries again, re-pins unpinned ones and drops the custom persistent order; user-pinned entries stay pinned (and hidden if hidden). `EditorCommand.restoreDefaultEntries` (so ⌘L finds it), `SidebarPins.resetToDefaults()`, `SidebarClose.unhide(where:)`, `WorkspaceWindowModel.restoreDefaultEntries()` / `canRestoreDefaultEntries` in `WorkspaceWindow.swift`. Help: workspaces topic.
+- **Verified** — `swift build` passed; `scripts/test.sh --filter SidebarPinsTests` 12 passed (new `resetToDefaultsRepinsBuiltInEntriesAndKeepsUserPins`). In `build/Pre.app` (`-PreSidebarFixture overflow`): item disabled at start; Go › pre then Workspace › Close or Hide Entry hid it and enabled the item; choosing it brought `pre` back at the top and disabled the item.
+- **Note** — "Built-in" means `rawEntry(id:).isPersistent`; enabled whenever any unpinned/order override exists, even if the custom order equals the default. Not undoable with ⌘Z.
+- **Next** — Resume PLAN step 18 per Current state.
+
 ## Trim the sidebar context menu · 2026-11-26
 
 - **Request and changes** — Remove context-menu operations that are clearly easier another way. Sidebar rows (`SmartEntrySidebar.swift`) drop Open (click), Show Changes (badge), Open to the Right/Left/Above/Below (drag to an edge), Pin/Unpin (pin button) and Move Up/Down (drag); the unused reorder plumbing and `open(splitting:)` went too. Projects drops Open for files (click opens); folders keep Open since a click browses into them. Commands stay in the menu bar / ⌘L. Help: workspaces topic.
@@ -169,51 +176,4 @@ About 3 KB: what the next agent needs today. Durable findings go in `.agents/ski
 - **Scope change (human)** — Anything outside the main folder is external: reference folder rows show their parent (`blender · ~/Documents`) and their files show their folder (`parts_a…sis.json …s/blender`); verified in `build/Pre.app` after ⌘O on this repo with reference `blender`.
 - **Note** — Only the main folder counts as inside. Unified log shows nothing from Pre, so I used a temporary file log in `/tmp` (removed).
 - **Needs human check** — Whether the truncated name plus location reads well; an alternative is showing only the parent folder name inline (full path stays in the tooltip).
-- **Next** — Resume PLAN step 18 as described in Current state.
-
-## Main and reference folder icons · 2026-11-25
-
-- **Request** — Give the main project entry an icon that marks it as the main folder; references take the plain folder icon.
-- **Changes** — `SmartEntry.Kind.symbolName` in `Sources/Pre/SmartEntrySidebar.swift`: `.mainFolder` → `square.grid.2x2` (tried `shippingbox` first; human found it a poor fit), `.referenceFolder` → `folder` (was `books.vertical`). Both have `.fill` variants for open entries.
-- **Verified** — `scripts/build-app.sh`, then `open build/Pre.app --args -PreSidebarFixture overflow` and a cropped capture: `pre` shows the 2×2 grid, `swift-syntax` the folder. Quit Pre.
-- **Needs human check** — The filled grid when the main folder is open in a view; whether the grid reads as "main project" (other candidates: `folder.badge.person.crop`, `macwindow`).
-- **Next** — Resume PLAN step 18 as described in Current state.
-
-## Single-click files in Projects · 2026-11-25
-
-- **Request** — Apply Icons’ single-click file opening throughout the explorer.
-- **Changes** — List, Columns and Outline in `Sources/Pre/FileExplorer.swift` use the shared pointer’s release action. Removed its obsolete double-click hook in `SmartEntrySidebar.swift` and updated workspace Help and the native-editor drag reference.
-- **Verified** — Ran `scripts/build-app.sh`, opened a scratch folder in the signed bundle, and sent one mouse-down/up to sample.txt in each of Columns, List, Outline and Icons. Each showed the file’s contents in the editor accessibility text area. Used Back between checks.
-- **Note** — Selection happens on press and opening on release. Dragging crosses the existing threshold and clears the pending click. Drag-to-split was not re-exercised in this step.
-- **Next** — Resume PLAN step 18 as described in Current state.
-
-## Drag files from Projects into splits · 2026-11-25
-
-- **Request** — In the file explorer, allow dragging to open in split view like in the sidebar.
-- **Changes** — `Sources/Pre/FileExplorer.swift`: file rows in all four modes get `fileEntryDrag`, which overlays `EntryDragPointer` with a `file:` entry (folders don't drag). `Sources/Pre/SmartEntrySidebar.swift`: `EntryDragPointer` gains `press` (select on mouse-down) and `doubleClick` hooks, since the overlay takes the List's left presses. `Sources/Pre/WorkspaceWindow.swift`: `drop(entryID:)` falls back to `droppedFile(id:)`, which lists a not-yet-listed file as a recent file. Help: `docs/help/01-workspaces.md`. Skill: `references/splits-and-drag.md` (why not SwiftUI `onDrag`).
-- **Verified** — In `build/Pre.app` on this repo (Projects in Columns mode, below DESIGN.md): `swift scripts/pointer.swift drag 274 908 1534 311` dragged AGENTS.md onto DESIGN.md's right edge, which split into DESIGN.md | AGENTS.md, and the sidebar showed AGENTS.md focused. A single click on a row selected it (AX `AXSelectedRows`). A synthetic double-click on CLAUDE.md opened it and selected it.
-- **Untested** — Outline and Icons modes, and the context menu on rows (a right-click passes through the drag view by design).
-- **Needs human check** — A real trackpad drag from each explorer mode, and that keyboard selection and the List's row highlight still feel normal.
-
-## Terminal selections as chat context · 2026-11-25
-
-- **Request** — Commit the context menus, then suggest terminal selections as chat context like editor selections, with a very short preview.
-- **Changes** — Committed context menus as `920d5a0`. `PreTerminalView` reports selection changes and exposes `selectedText`. `observeChatSelection` in `TerminalsUI.swift` (used for terminals and tasks) refreshes chat composers and `lastChatSelection`. `ChatSuggestions.swift` suggests a `.selection` attachment for a terminal or build with selected text. Its title is the view's name plus `ChatAttachment.preview` (first line, 12 characters, quoted). The context menu's selection actions use the same attachment. Updated the Chats guide and the agent-sessions skill.
-- **Verified** — `scripts/test.sh --filter 'ChatAttachmentPreviewTests|ChatSessionsTests'` passed 17 tests. `scripts/build-app.sh` built the bundle. In `build/Pre.app` with `/tmp/pre-ctx`, I placed a zsh terminal beside a chat and drag-selected echoed text. An unpinned pill `zsh · “t build --co…”` appeared. Clicking to clear the selection reverted it to the `zsh` view pill. After reselecting, I focused the composer and sent a message. The archived user turn carried a `selection` attachment containing only the selected text. Quit Pre and verified it exited.
-- **Needs human check** — Pill feel while drag-selecting. New output in a running terminal clears the selection (SwiftTerm), which drops the pill.
-- **Next** — Resume PLAN step 18 as described in Current state.
-
-## Terminal and task context menus · 2026-11-25
-
-- **Request** — Add a context menu to terminals and tasks with relevant commands.
-- **Changes** — `PreTerminalView.menu(for:)` in `TerminalController.swift` builds the menu with a new `ActionMenuItem` closure item. It offers Open `path:line` under the pointer, Copy, Paste (while the process runs), Select All, Clear Screen and Clear Scrollback. Terminals add Rerun for an exited command, New Terminal Here in the shell's current folder and Reveal in Finder. Tasks add Stop Task or Rerun Task, Show Problems and Edit Task…. Both add New Chat with Output/Selection and Add to Chat, with a submenu when several chats are active. `outputSelectionChatContext` in `ChatContextPicker.swift` builds the selection attachment. Updated `docs/help/04-terminal-and-tasks.md` and the native-editor driving reference.
-- **Verified** — `swift build` and `scripts/build-app.sh` succeeded (ad-hoc signing). In `build/Pre.app` with a scratch folder `/tmp/pre-ctx`, used CGEvent right-clicks and cropped captures to check menus. Right-clicking `a.txt:1` in a zsh terminal showed Open a.txt:1, and choosing it opened a.txt at line 1. Paste was enabled at an idle prompt. A running shell task's menu offered Stop Task, Show Problems and Edit Task…. Stop Task marked the run Stopped, after which the menu offered Rerun Task and disabled Paste. New Chat with Output opened a chat with a pinned “Build · echo” pill. `allowsContextMenuPlugIns = false` removed the system AutoFill item. Quit Pre and verified it exited.
-- **Needs human check** — Copy and New Chat with Selection with a real mouse selection. Add to Chat with several chats open (submenu). Context menu inside full-screen mouse-reporting programs (vim, less).
-- **Next** — Resume PLAN step 18 as described in Current state.
-
-## Step 17 follow-up · Keep suggesting new selections after a pin · 2026-11-25
-
-- **Request** — Commit the pill styling, then keep suggesting new selections from a file with a pinned excerpt.
-- **Changes** — Committed click-to-pin pills as `be7a616`. `ChatSuggestions.swift` compares live selection text against snapshots with the same path and line label. A pinned selection suppresses its duplicate and allows a different selection from that file. Updated the Chats guide and agent-sessions skill.
-- **Verified** — `scripts/build-app.sh` built the bundle with ad-hoc signing. In `build/Pre.app`, pinned “alpha” in Example.txt and confirmed the duplicate suggestion disappeared. Selected “next line” on another line and then “beta” on the same line as “alpha”. Both appeared as unpinned suggestions alongside the pin. Sent a Fixture message and checked `.pre/chats/1.json`: “alpha” remained pinned and the user turn carried both “alpha” and “beta”. Quit Pre and verified it exited.
 - **Next** — Resume PLAN step 18 as described in Current state.

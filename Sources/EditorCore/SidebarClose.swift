@@ -53,6 +53,13 @@ public struct SidebarClose: Equatable, Sendable {
         if last?.entry.id == id { last = nil }
     }
 
+    /// Shows every hidden entry matching `shouldUnhide` again (Go › Restore Default Entries),
+    /// dropping a pending undo for any of them.
+    public mutating func unhide(where shouldUnhide: (SmartEntry.ID) -> Bool) {
+        hidden = hidden.filter { !shouldUnhide($0) }
+        if let id = last?.entry.id, shouldUnhide(id), !hidden.contains(id) { last = nil }
+    }
+
     /// Updates hidden IDs and any pending undo snapshot when a file or folder is renamed.
     public mutating func rename(entry old: SmartEntry.ID, to new: SmartEntry.ID, renamedEntry: SmartEntry? = nil) {
         guard old != new else { return }

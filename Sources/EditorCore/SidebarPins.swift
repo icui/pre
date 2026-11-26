@@ -147,6 +147,14 @@ public struct SidebarPins: Equatable, Sendable {
         }
     }
 
+    /// Go › Restore Default Entries: built-in persistent entries the user unpinned become
+    /// persistent again and the persistent section returns to its default order. Entries the
+    /// user pinned stay pinned, after the built-in ones in pin order.
+    public mutating func resetToDefaults() {
+        unpinned = []
+        order = []
+    }
+
     /// Drops any pin or sort override for an entry that was deleted or removed.
     public mutating func remove(_ id: SmartEntry.ID) {
         pinned.removeAll { $0 == id }

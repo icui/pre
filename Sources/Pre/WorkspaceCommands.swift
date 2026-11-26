@@ -151,6 +151,8 @@ struct GoCommands: Commands {
                     button
                 }
             }
+            Divider()
+            windowCommandButton(.restoreDefaultEntries, window)
         }
     }
 }
