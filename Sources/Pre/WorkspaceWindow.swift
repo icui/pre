@@ -795,6 +795,19 @@ final class WorkspaceWindowModel: ObservableObject {
         return self.entry(id: entry.id)
     }
 
+    func dropSidebarFile(_ id: SmartEntry.ID, before target: SmartEntry.ID?, dynamic: Bool) {
+        guard id.hasPrefix("file:"), let file = droppedFile(id: id) else { return }
+        if dynamic == file.isPersistent { togglePin(file) }
+        if dynamic {
+            sidebarActivity.recordDrop(id)
+            if let order = heldSidebarOrder { heldSidebarOrder = [id] + order.filter { $0 != id } }
+        } else {
+            let ids = sidebarList(source: SidebarSource.workspace).persistent.map(\.id)
+            reorderPersistent(id, before: target, in: ids)
+        }
+        saveArea()
+    }
+
     /// A popup opened: the entry leaves its view unless `keepsView` is true (a read-only Git
     /// diff peek over an open file). The sidebar selection stays on it as the row becomes the popup.
     func popupOpened(_ entry: SmartEntry, keepsView: Bool = false) {

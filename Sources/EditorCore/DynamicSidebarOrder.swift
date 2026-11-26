@@ -41,14 +41,21 @@ public enum DynamicSidebarGroup: String, CaseIterable, Sendable {
 }
 
 public struct DynamicSidebarOrder: Sendable {
+    private var justDropped: String?
     private var clock = 0
     private var activity: [String: Int] = [:]
 
     public init() {}
 
     public mutating func record(_ id: String) {
+        justDropped = nil
         clock += 1
         activity[id] = clock
+    }
+
+    public mutating func recordDrop(_ id: String) {
+        record(id)
+        justDropped = id
     }
 
     /// Monotonic interaction counter for `id` (0 if never recorded).
@@ -119,6 +126,7 @@ public struct DynamicSidebarOrder: Sendable {
             historyTime[entry.id] ?? activity[entry.id] ?? 0
         }
         func newer(_ lhs: SmartEntry, _ rhs: SmartEntry) -> Bool {
+            if lhs.id == justDropped || rhs.id == justDropped { return lhs.id != rhs.id && lhs.id == justDropped }
             if let l = historyRank[lhs.id], let r = historyRank[rhs.id], l != r { return l < r }
             if let positions = preferredPositions {
                 let lp = positions[lhs.id, default: .max]
@@ -148,6 +156,7 @@ public struct DynamicSidebarOrder: Sendable {
             }
         }
         return visible.sorted { lhs, rhs in
+            if lhs.id == justDropped || rhs.id == justDropped { return lhs.id != rhs.id && lhs.id == justDropped }
             let a = group(lhs), b = group(rhs)
             switch mode {
             case .entries: return newer(lhs, rhs)

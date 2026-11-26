@@ -245,7 +245,7 @@ public enum SidebarReorderTarget {
     public static let edgeReach: Double = 14
 
     /// Computes the drop slot when dragging `draggedID` over visible persistent `rows` (sorted
-    /// top to bottom). Returns `nil` when fewer than two persistent rows are visible, when the
+    /// top to bottom). Returns `nil` when no persistent rows are visible, when the
     /// pointer is outside the persistent drop zone (e.g., past `separatorY` into the dynamic
     /// section), or when dropping would leave `draggedID` in its current position.
     public static func resolve(
@@ -254,7 +254,7 @@ public enum SidebarReorderTarget {
         pointerY: Double,
         separatorY: Double? = nil
     ) -> Slot? {
-        guard rows.count >= 2, let first = rows.first, let last = rows.last else { return nil }
+        guard let first = rows.first, let last = rows.last else { return nil }
         let topBound = first.minY - edgeReach
         let bottomBound = separatorY ?? (last.maxY + edgeReach)
         guard pointerY >= topBound, pointerY <= bottomBound else { return nil }

@@ -129,7 +129,11 @@ struct SmartEntrySidebar: View {
                     reorderState: swipe.reorderState,
                     visiblePersistentIDs: visiblePersistentIDs,
                     firstDynamicID: firstRecentID
-                ) { draggedID, beforeID in
+                ) { draggedID, beforeID, dynamic in
+                    if draggedID.hasPrefix("file:") {
+                        window.dropSidebarFile(draggedID, before: beforeID, dynamic: dynamic)
+                        return
+                    }
                     window.reorderPersistent(draggedID, before: beforeID, in: allPersistentIDs)
                 }
                 if separator == .gapLine, !visiblePersistent.isEmpty, !list.recent.isEmpty {
@@ -240,7 +244,7 @@ private struct SidebarReorderOverlay: View {
     @ObservedObject var reorderState: SwipeController.ReorderState
     let visiblePersistentIDs: [SmartEntry.ID]
     let firstDynamicID: SmartEntry.ID?
-    let onReorder: (SmartEntry.ID, SmartEntry.ID?) -> Void
+    let onReorder: (SmartEntry.ID, SmartEntry.ID?, Bool) -> Void
 
     var body: some View {
         ZStack {
@@ -252,16 +256,22 @@ private struct SidebarReorderOverlay: View {
             )
             GeometryReader { proxy in
                 if let y = reorderState.indicatorLocalY, y >= 0, y <= proxy.size.height {
-                    HStack(spacing: -1) {
-                        Circle()
-                            .strokeBorder(Color.accentColor, lineWidth: 1.5)
-                            .frame(width: 6, height: 6)
-                        Capsule()
-                            .fill(Color.accentColor)
-                            .frame(height: 2)
+                    if reorderState.highlightsDynamic {
+                        Rectangle().fill(Color.accentColor.opacity(0.12))
+                            .frame(height: proxy.size.height - y)
+                            .offset(y: y)
+                    } else {
+                        HStack(spacing: -1) {
+                            Circle()
+                                .strokeBorder(Color.accentColor, lineWidth: 1.5)
+                                .frame(width: 6, height: 6)
+                            Capsule()
+                                .fill(Color.accentColor)
+                                .frame(height: 2)
+                        }
+                        .padding(.horizontal, 10)
+                        .position(x: proxy.size.width / 2, y: y)
                     }
-                    .padding(.horizontal, 10)
-                    .position(x: proxy.size.width / 2, y: y)
                 }
             }
             .allowsHitTesting(false)
@@ -272,7 +282,7 @@ private struct SidebarReorderOverlay: View {
         let swipe: SwipeController
         let visiblePersistentIDs: [SmartEntry.ID]
         let firstDynamicID: SmartEntry.ID?
-        let onReorder: (SmartEntry.ID, SmartEntry.ID?) -> Void
+        let onReorder: (SmartEntry.ID, SmartEntry.ID?, Bool) -> Void
 
         func makeNSView(context: Context) -> DropView {
             let view = DropView()
@@ -292,7 +302,7 @@ private struct SidebarReorderOverlay: View {
         weak var swipe: SwipeController?
         var visiblePersistentIDs: [SmartEntry.ID] = []
         var firstDynamicID: SmartEntry.ID?
-        var onReorder: ((SmartEntry.ID, SmartEntry.ID?) -> Void)?
+        var onReorder: ((SmartEntry.ID, SmartEntry.ID?, Bool) -> Void)?
 
         override var isFlipped: Bool { true }
 
@@ -304,21 +314,19 @@ private struct SidebarReorderOverlay: View {
         required init?(coder: NSCoder) { nil }
 
         override func hitTest(_ point: NSPoint) -> NSView? {
-            guard swipe?.reorderState.draggedID != nil, visiblePersistentIDs.count >= 2 else { return nil }
+            guard EntryDragPointer.PointerView.fileDragWindow === window && window != nil || swipe?.reorderState.draggedID != nil else { return nil }
             return super.hitTest(point)
         }
 
-        private func draggedPersistentID(from sender: any NSDraggingInfo) -> SmartEntry.ID? {
-            guard let activeID = swipe?.reorderState.draggedID, visiblePersistentIDs.count >= 2 else { return nil }
-            let pasteboardID = sender.draggingPasteboard
-                .data(forType: .init(UTType.preSmartEntry.identifier))
-                .flatMap { String(data: $0, encoding: .utf8) }
-            if let pasteboardID, pasteboardID != activeID { return nil }
-            return activeID
+        private func draggedID(from sender: any NSDraggingInfo) -> SmartEntry.ID? {
+            guard let data = sender.draggingPasteboard.data(forType: .init(UTType.preSmartEntry.identifier)),
+                  let id = String(data: data, encoding: .utf8) else { return nil }
+            if id.hasPrefix("file:"), EntryDragPointer.PointerView.fileDragWindow === window { return id }
+            return swipe?.reorderState.draggedID == id ? id : nil
         }
 
         private func updateIndicator(for sender: any NSDraggingInfo) -> NSDragOperation {
-            guard let swipe, let window, let draggedID = draggedPersistentID(from: sender),
+            guard let swipe, let window, let draggedID = draggedID(from: sender),
                   let resolved = swipe.reorderTarget(
                       for: draggedID,
                       at: sender.draggingLocation,
@@ -331,10 +339,13 @@ private struct SidebarReorderOverlay: View {
                 if swipe?.reorderState.indicatorLocalY != nil { swipe?.reorderState.indicatorLocalY = nil }
                 return []
             }
+            if swipe.reorderState.highlightsDynamic != resolved.dynamic {
+                swipe.reorderState.highlightsDynamic = resolved.dynamic
+            }
             if swipe.reorderState.indicatorLocalY != resolved.localY {
                 swipe.reorderState.indicatorLocalY = resolved.localY
             }
-            return .move
+            return draggedID.hasPrefix("file:") ? .copy : .move
         }
 
         override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
@@ -354,7 +365,7 @@ private struct SidebarReorderOverlay: View {
         }
 
         override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-            guard let swipe, let window, let draggedID = draggedPersistentID(from: sender),
+            guard let swipe, let window, let draggedID = draggedID(from: sender),
                   let resolved = swipe.reorderTarget(
                       for: draggedID,
                       at: sender.draggingLocation,
@@ -372,7 +383,7 @@ private struct SidebarReorderOverlay: View {
             if SwipeDebug.enabled {
                 SwipeDebug.log("reorder \(draggedID) before \(resolved.slot.beforeID ?? "end")")
             }
-            onReorder?(draggedID, resolved.slot.beforeID)
+            onReorder?(draggedID, resolved.slot.beforeID, resolved.dynamic)
             return true
         }
     }
@@ -1136,6 +1147,7 @@ struct EntryDragPointer: NSViewRepresentable {
     }
 
     final class PointerView: NSView, NSDraggingSource {
+        static weak var fileDragWindow: NSWindow?
         var row: EntryDragPointer?
         private var pressedAt: CGPoint?
 
@@ -1170,6 +1182,7 @@ struct EntryDragPointer: NSViewRepresentable {
                   hypot(event.locationInWindow.x - pressedAt.x, event.locationInWindow.y - pressedAt.y) >= 4
             else { return }
             self.pressedAt = nil
+            Self.fileDragWindow = row.entry.kind == .file ? window : nil
             row.beginDrag()
             let payload = NSPasteboardItem()
             payload.setData(Data(row.entry.id.utf8), forType: .init(UTType.preSmartEntry.identifier))
@@ -1190,6 +1203,7 @@ struct EntryDragPointer: NSViewRepresentable {
         }
 
         func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+            Self.fileDragWindow = nil
             row?.endDrag()
         }
     }

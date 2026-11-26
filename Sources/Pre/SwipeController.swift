@@ -180,6 +180,7 @@ final class SwipeController: ObservableObject {
         @Published var draggedID: SmartEntry.ID?
         /// Local Y coordinate inside `SidebarReorderOverlay` for the active insertion line.
         @Published var indicatorLocalY: CGFloat?
+        @Published var highlightsDynamic = false
     }
 
     let selectionState = SelectionState()
@@ -1252,14 +1253,14 @@ final class SwipeController: ObservableObject {
         overlayView: NSView,
         visiblePersistentIDs: [SmartEntry.ID],
         firstDynamicID: SmartEntry.ID?
-    ) -> (slot: SidebarReorderTarget.Slot, localY: CGFloat)? {
+    ) -> (slot: SidebarReorderTarget.Slot, localY: CGFloat, dynamic: Bool)? {
         guard let content = window.contentView else { return nil }
         let frames = rowFrames
         let rows: [SidebarReorderTarget.Row] = visiblePersistentIDs.compactMap { id in
             guard let frame = frames[id] else { return nil }
             return SidebarReorderTarget.Row(id: id, minY: Double(frame.minY), maxY: Double(frame.maxY))
         }
-        guard rows.count >= 2 else { return nil }
+
         let separatorY: Double?
         if let firstDynamicID, let dynamicFrame = frames[firstDynamicID], let lastPersistent = rows.last {
             separatorY = (lastPersistent.maxY + Double(dynamicFrame.minY)) / 2
@@ -1267,6 +1268,18 @@ final class SwipeController: ObservableObject {
             separatorY = nil
         }
         let point = windowPoint(locationInWindow, in: window)
+        if visiblePersistentIDs.isEmpty, draggedID.hasPrefix("file:") {
+            let y = overlayView.convert(locationInWindow, from: nil).y
+            let dynamic = y > SidebarReorderTarget.edgeReach
+            return (.init(beforeID: nil, lineY: point.y), dynamic ? SidebarReorderTarget.edgeReach : 2, dynamic)
+        }
+        let boundary = separatorY ?? rows.last.map { $0.maxY + SidebarReorderTarget.edgeReach }
+        if draggedID.hasPrefix("file:"), boundary.map({ point.y > $0 }) ?? true {
+            let y = boundary ?? 0
+            let contentY = content.isFlipped ? y : content.bounds.height - y
+            let localY = overlayView.convert(CGPoint(x: 0, y: contentY), from: content).y
+            return (.init(beforeID: nil, lineY: y), max(0, localY), true)
+        }
         guard let resolved = SidebarReorderTarget.resolve(
             draggedID: draggedID,
             rows: rows,
@@ -1289,7 +1302,7 @@ final class SwipeController: ObservableObject {
 
         let contentY = content.isFlipped ? CGFloat(resolved.lineY) : content.bounds.height - CGFloat(resolved.lineY)
         let localY = overlayView.convert(CGPoint(x: 0, y: contentY), from: content).y
-        return (SidebarReorderTarget.Slot(beforeID: beforeID, lineY: resolved.lineY), localY)
+        return (SidebarReorderTarget.Slot(beforeID: beforeID, lineY: resolved.lineY), localY, false)
     }
 
     /// Temporarily hides the popup and scrim so the user can see and drop onto the views behind it.

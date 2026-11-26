@@ -91,3 +91,17 @@ func commitAndPastChatLimitsKeepTheNewest(mode: DynamicSidebarMode) {
     chats.finish(first.id, at: Date(timeIntervalSince1970: 200))
     #expect(chats.sidebarEntries.map(\.id) == [active.id, first.id, second.id])
 }
+
+@Test(arguments: DynamicSidebarMode.allCases)
+func droppedFileLeadsUntilNextActivity(mode: DynamicSidebarMode) {
+    let a = SmartEntry(id: "a", kind: .file, title: "A")
+    let b = SmartEntry(id: "b", kind: .file, title: "B")
+    var activity = DynamicSidebarOrder()
+    func visible() -> [SmartEntry] {
+        activity.sorted([a, b], mode: mode, custom: [], limits: [.files: 1], preferredOrder: ["a", "b"])
+    }
+    activity.recordDrop(b.id)
+    #expect(visible() == [b])
+    activity.record(a.id)
+    #expect(visible() == [a])
+}
