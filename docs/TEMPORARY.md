@@ -18,6 +18,7 @@ Set with `open build/Pre.app --args -Key value` or `defaults write dev.ccui.pre 
 
 | Key | Where | What it does | Plan |
 |---|---|---|---|
+| `PreAgentFixturesOnly` (`YES`) | `fixtureGuarded` in `Sources/Pre/ChatsUI.swift`; set by `scripts/open-fixture-app.sh` | Chats run only `fake-*` scripts at absolute paths. Any other Claude, Codex or Antigravity binary resolves to a missing path, so app checks can't reach a real provider. | Keep (agent tool). |
 | `PreSidebarFixture` (`midTask`, `overflow`, `minimal`, `workspace`) | `WorkspaceWindow.swift`, `PreApp.swift` | Same as Prototype › Sidebar Contents; used by agents for quick looks. | Keep. |
 | `PreIntelligenceFixture` (any name, or `unavailable`) | `Sources/Pre/IntelligenceCoordinator.swift` | Replaces the on-device model with recorded intent and ranking answers, or simulates it being unavailable. | Keep. |
 | `PreSwipeDebug` | `Sources/Pre/SwipeController.swift` | Logs swipe frames and state. | Keep. |

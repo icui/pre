@@ -96,12 +96,22 @@ extension WorkspaceWindowModel {
     /// `agent.claude.binary`, or `claude` from PATH.
     var claudeExecutable: String {
         let binary = settings.string(for: .agentClaudeBinary).trimmingCharacters(in: .whitespaces)
-        return binary.isEmpty ? AgentProvider.claude.defaultExecutableName : binary
+        return Self.fixtureGuarded(binary.isEmpty ? AgentProvider.claude.defaultExecutableName : binary)
     }
 
     var codexExecutable: String {
         let binary = settings.string(for: .agentCodexBinary).trimmingCharacters(in: .whitespaces)
-        return binary.isEmpty ? "codex" : binary
+        return Self.fixtureGuarded(binary.isEmpty ? "codex" : binary)
+    }
+
+    /// Launched with `-PreAgentFixturesOnly YES` (scripts/open-fixture-app.sh), chats may run only
+    /// fixture scripts (`fake-*` at an absolute path); any other agent binary resolves to a missing
+    /// path, so an app check can't reach a real provider. Test switch, listed in docs/TEMPORARY.md.
+    static func fixtureGuarded(_ executable: String) -> String {
+        guard UserDefaults.standard.bool(forKey: "PreAgentFixturesOnly") else { return executable }
+        let url = URL(filePath: executable)
+        if executable.hasPrefix("/"), url.lastPathComponent.hasPrefix("fake-") { return executable }
+        return "/fixture-mode-blocked/" + url.lastPathComponent
     }
 
     /// The workspace model setting for a CLI provider (Antigravity has none yet).
@@ -116,7 +126,7 @@ extension WorkspaceWindowModel {
     /// `agent.antigravity.binary`, or `agy` from PATH.
     var antigravityExecutable: String {
         let binary = settings.string(for: .agentAntigravityBinary).trimmingCharacters(in: .whitespaces)
-        return binary.isEmpty ? AgentProvider.antigravity.defaultExecutableName : binary
+        return Self.fixtureGuarded(binary.isEmpty ? AgentProvider.antigravity.defaultExecutableName : binary)
     }
 
     func agentExecutable(_ provider: ChatProvider) -> String {
