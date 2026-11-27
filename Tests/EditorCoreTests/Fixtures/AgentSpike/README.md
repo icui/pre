@@ -31,6 +31,7 @@ Personal identifiers (home directory, temp paths, email, org) were scrubbed.
 - `claude-live-host-without-prompt-tool.jsonl`: `--input-format stream-json --permission-prompts host` *without* `--permission-prompt-tool stdio`. The initialize request and user message, sent together on stdin, were accepted, but the Bash and Edit prompts were denied with `system` `permission_denied`. No `control_request` reached the host.
 - `claude-live-approval-edit.jsonl` / `.stdin`: the same plus `--permission-prompt-tool stdio`. Claude sent `can_use_tool` for `Edit`, Pre answered `{"behavior":"allow"}`, the edit applied, and the CLI exited when stdin closed after `result`.
 - `claude-live-resume.jsonl` / `.stdin`: the follow-up "What did you change?" with `--resume <session_id>` in host mode, which remembered the previous turn.
+- `claude-live-persistent-stop.jsonl` / `.stdin` (2026-11-27, step 19d): one long-lived process, four messages ("Say hi", a follow-up, a story stopped with an `interrupt` control request, "Reply with one word: done"). Shows the interrupt's `control_response`, the stopped turn's late output and `result` `error_during_execution`, and `system init` before every message. Email, account and organization IDs scrubbed.
 - `fake-claude.sh`: replays any of these in place of `claude` (see the header comment).
 
 ### Schema-matched supplements (to be re-recorded live once the 5-hour Pro quota resets or at Step 18)

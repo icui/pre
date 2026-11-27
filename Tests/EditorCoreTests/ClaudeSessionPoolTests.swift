@@ -280,6 +280,24 @@ import Testing
         #expect(pool.launchCount == 1 && chat.messages.last?.text.hasPrefix("Reply 3 from") == true)
     }
 
+    /// Live 2.1.329 through Pre (2026-11-27): one process, four messages, Stop on the third.
+    /// The interrupt's response comes first, then the stopped turn's last output and its
+    /// `result` (`error_during_execution`), which is the first `result` after the interrupt.
+    @Test func liveInterruptShapeMatchesWhatThePoolWaitsFor() throws {
+        let lines = try String(contentsOf: folder.appending(path: "claude-live-persistent-stop.jsonl"), encoding: .utf8)
+            .split(separator: "\n").map(String.init)
+        let stdin = try String(contentsOf: folder.appending(path: "claude-live-persistent-stop.stdin"), encoding: .utf8)
+        #expect(stdin.contains("\"subtype\":\"interrupt\"") && stdin.components(separatedBy: "\"type\":\"user\"").count == 5)
+        func type(_ line: String) -> String? { AgentJSON.parseObject(line).flatMap { AgentJSON.string($0, "type") } }
+        let ack = try #require(lines.firstIndex { $0.contains("\"request_id\":\"pre-stop-3\"") && $0.contains("control_response") })
+        let result = try #require(lines[ack...].firstIndex { type($0) == "result" })
+        #expect(lines[result].contains("\"subtype\":\"error_during_execution\""))
+        #expect(lines[ack..<result].contains { $0.contains("[Request interrupted by user]") })
+        // `system init` repeats for every message on the same process.
+        #expect(lines.filter { $0.contains("\"subtype\":\"init\"") }.count == 4)
+        #expect(lines.last { type($0) == "result" }?.contains("\"result\":\"Done") == true)
+    }
+
     @Test func otherLaunchOptionsMoveTheSessionToANewProcess() async {
         let logs = Logs()
         defer { logs.remove() }

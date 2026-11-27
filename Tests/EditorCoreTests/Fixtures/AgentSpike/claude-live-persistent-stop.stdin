@@ -1,0 +1,6 @@
+{"request":{"subtype":"initialize"},"request_id":"pre-init","type":"control_request"}
+{"message":{"content":"Say hi","role":"user"},"type":"user"}
+{"message":{"content":"What did I just ask you?","role":"user"},"type":"user"}
+{"message":{"content":"Without using any tools, write a 400-word story about a lighthouse keeper.","role":"user"},"type":"user"}
+{"request":{"subtype":"interrupt"},"request_id":"pre-stop-3","type":"control_request"}
+{"message":{"content":"Reply with one word: done","role":"user"},"type":"user"}

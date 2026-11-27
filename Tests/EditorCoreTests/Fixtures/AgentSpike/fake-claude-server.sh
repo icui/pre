@@ -7,8 +7,9 @@
 #   user message → system init (session fake-<pid>, or the --resume id), then
 #     "Reply <n> from <pid> in <session>: <text>" as a text delta and a success result, except:
 #     text with "wait"  → streams one delta and waits; an interrupt control_request gets a
-#                         success response, a late "Late from <session>" delta and an error
-#                         result (a guess at the real shape until the live check), unless
+#                         success response, a late "Late from <session>" delta, the
+#                         "[Request interrupted by user]" line and an error_during_execution
+#                         result, as in claude-live-persistent-stop.jsonl, unless
 #                         FAKE_CLAUDE_IGNORE_INTERRUPT is set; FAKE_CLAUDE_INTERRUPT_DELAY seconds
 #                         pass before the response and again before the result
 #     text with "slow"  → waits a second before system init (then as "wait")
@@ -47,11 +48,12 @@ while IFS= read -r line; do
       [ -n "${FAKE_CLAUDE_IGNORE_INTERRUPT:-}" ] && continue
       delay=${FAKE_CLAUDE_INTERRUPT_DELAY:-0}
       sleep "$delay"
-      printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s"}}\n' "$rid"
+      printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"still_queued":[]}}}\n' "$rid"
       if [ -n "$waiting" ]; then
         waiting=
         sleep "$delay"
         text_delta "Late from ${sid}"
+        printf '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]},"session_id":"%s"}\n' "$sid"
         printf '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Interrupted","session_id":"%s"}\n' "$sid"
       fi ;;
     *'"type":"control_response"'*)

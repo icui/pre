@@ -96,8 +96,8 @@ public enum ClaudeControlCodec {
         ])
     }
 
-    /// Stops the running turn and keeps the session (the SDK's `interrupt()`; handled by the
-    /// 2.1.329 binary, reply shape not yet seen live).
+    /// Stops the running turn and keeps the session (the SDK's `interrupt()`). Verified live with
+    /// 2.1.329: a success response, the turn's last output, then `result` `error_during_execution`.
     public static func interruptRequest(requestID: String) -> Data? {
         AgentJSON.encodeLine([
             "type": "control_request",
