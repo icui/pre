@@ -1,0 +1,12 @@
+{"id":1,"jsonrpc":"2.0","method":"initialize","params":{"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"Pre","version":"1"},"protocolVersion":1}}
+{"id":2,"jsonrpc":"2.0","method":"session/new","params":{"cwd":"/workspace/repo","mcpServers":[]}}
+{"id":3,"jsonrpc":"2.0","method":"session/prompt","params":{"prompt":[{"text":"Say hi","type":"text"}],"sessionId":"543b5ffe-da7b-44f8-bb7c-264e863bb885"}}
+{"id":103,"jsonrpc":"2.0","method":"session/prompt","params":{"prompt":[{"text":"What did I just ask you?","type":"text"}],"sessionId":"543b5ffe-da7b-44f8-bb7c-264e863bb885"}}
+{"id":202,"jsonrpc":"2.0","method":"session/new","params":{"cwd":"/workspace/repo","mcpServers":[]}}
+{"id":203,"jsonrpc":"2.0","method":"session/prompt","params":{"prompt":[{"text":"Say hello","type":"text"}],"sessionId":"33da1652-2562-4f8f-bde4-519f28fcaa4a"}}
+{"id":303,"jsonrpc":"2.0","method":"session/prompt","params":{"prompt":[{"text":"Without using any tools, write a 400-word story about a lighthouse keeper.","type":"text"}],"sessionId":"543b5ffe-da7b-44f8-bb7c-264e863bb885"}}
+{"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"543b5ffe-da7b-44f8-bb7c-264e863bb885"}}
+{"id":403,"jsonrpc":"2.0","method":"session/prompt","params":{"prompt":[{"text":"Reply with one word: done","type":"text"}],"sessionId":"543b5ffe-da7b-44f8-bb7c-264e863bb885"}}
+{"id":503,"jsonrpc":"2.0","method":"session/prompt","params":{"prompt":[{"text":"Run the command `sleep 8 && echo finished` and tell me its output.","type":"text"}],"sessionId":"33da1652-2562-4f8f-bde4-519f28fcaa4a"}}
+{"id":"1","jsonrpc":"2.0","result":{"outcome":{"optionId":"allow","outcome":"selected"}}}
+{"id":510,"jsonrpc":"2.0","method":"session/prompt","params":{"prompt":[{"text":"Also say the word banana.","type":"text"}],"sessionId":"33da1652-2562-4f8f-bde4-519f28fcaa4a"}}

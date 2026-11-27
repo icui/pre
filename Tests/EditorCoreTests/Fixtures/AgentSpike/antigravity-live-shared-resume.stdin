@@ -1,0 +1,3 @@
+{"id":1,"jsonrpc":"2.0","method":"initialize","params":{"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"Pre","version":"1"},"protocolVersion":1}}
+{"id":2,"jsonrpc":"2.0","method":"session/resume","params":{"cwd":"/workspace/repo","mcpServers":[],"sessionId":"543b5ffe-da7b-44f8-bb7c-264e863bb885"}}
+{"id":3,"jsonrpc":"2.0","method":"session/prompt","params":{"prompt":[{"text":"What was the first thing I asked you?","type":"text"}],"sessionId":"543b5ffe-da7b-44f8-bb7c-264e863bb885"}}

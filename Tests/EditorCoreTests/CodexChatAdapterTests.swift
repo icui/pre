@@ -251,6 +251,17 @@ import Testing
         #expect(try answer(.approveOnce).contains("\"decision\":\"accept\""))
     }
 
+    /// Live (2026-11-27): Stop, an immediate follow-up on the same thread, then Deny on a command
+    /// approval that offered no `decline`: Pre answered `cancel` and Codex ended the turn interrupted.
+    @Test func liveStopThenDenyRecording() throws {
+        let stdin = try String(contentsOf: folder.appending(path: "codex-appserver-live-stop-deny.stdin"), encoding: .utf8)
+        let out = try String(contentsOf: folder.appending(path: "codex-appserver-live-stop-deny.jsonl"), encoding: .utf8)
+        #expect(stdin.contains("\"turn/interrupt\"") && stdin.contains("{\"decision\":\"cancel\"}"))
+        #expect(stdin.components(separatedBy: "\"turn/start\"").count == 4)
+        #expect(out.components(separatedBy: "\"status\":\"interrupted\"").count >= 3)
+        #expect(!out.contains("\"decline\""))
+    }
+
     /// A stopped turn's `turn/completed` that arrives after the follow-up started doesn't end it.
     @Test func lateCompletionOfAStoppedTurnLeavesTheNextReplyAlone() async throws {
         let logs = Logs()

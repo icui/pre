@@ -1,0 +1,8 @@
+{"id":1,"jsonrpc":"2.0","method":"initialize","params":{"clientInfo":{"name":"pre","title":"Pre","version":"0.1.0"}}}
+{"jsonrpc":"2.0","method":"initialized"}
+{"id":2,"jsonrpc":"2.0","method":"thread/start","params":{"approvalPolicy":"untrusted","cwd":"/workspace/repo","sandbox":"workspace-write"}}
+{"id":3,"jsonrpc":"2.0","method":"turn/start","params":{"input":[{"text":"Instructions for this chat:\nBe brief.\n\nWithout running any commands, write a 400-word story about a river.","type":"text"}],"threadId":"01a21e18-7b99-7a03-bee9-f44b6ed6aa6a"}}
+{"id":4,"jsonrpc":"2.0","method":"turn/interrupt","params":{"threadId":"01a21e18-7b99-7a03-bee9-f44b6ed6aa6a","turnId":"01a21e18-7e51-7533-a84f-50929c79a015"}}
+{"id":103,"jsonrpc":"2.0","method":"turn/start","params":{"input":[{"text":"Reply with one word: done","type":"text"}],"threadId":"01a21e18-7b99-7a03-bee9-f44b6ed6aa6a"}}
+{"id":203,"jsonrpc":"2.0","method":"turn/start","params":{"input":[{"text":"Run the shell command: touch deny-probe.txt","type":"text"}],"threadId":"01a21e18-7b99-7a03-bee9-f44b6ed6aa6a"}}
+{"id":0,"jsonrpc":"2.0","result":{"decision":"cancel"}}

@@ -9,14 +9,19 @@
 - **Next** — Step 19d is done (Antigravity, Codex and Claude on long-lived processes, each checked live). Start PLAN step 19c (skills behind modes): read its PLAN row, then find out offline (`claude --help`, `codex --help`, docs in the binaries) how each CLI discovers skills from a host folder, and record it in the agent-sessions skill before building. Before step 20, discuss the idle-process timeout with the human.
 
 **Needs human check**
-- Codex on app-server with the real CLI: Deny (sends `cancel` when `decline` isn't offered, which also stops the reply) and the signed-out failure. Allow, sharing, steering, Stop and resume were checked live on 2026-11-27.
-- Antigravity steering with the real `agy`: send a message while a reply is thinking or running a tool. Confirm it shows under the first one and the agent takes it into account. The live spike sent it too late to tell.
+- Codex on app-server: the signed-out failure (everything else checked live on 2026-11-27).
 - The Antigravity picker shows only Gemini 4 Neon, Orchestrator (Neon) and Claude Opus 5.5, because `PreHiddenModels.antigravity` hides the other nine, including Antigravity Default. Confirm those switches are what you meant.
-- Antigravity live chat in Pre, Stop mid-turn and Sign In… (`agy acp --login`). The signed-out reply is synthetic in the fixture.
+- Antigravity Sign In… (`agy acp --login`); the signed-out reply is synthetic in the fixture. Chat, Stop, steering and resume were checked live on 2026-11-27.
 - Codex real sign-in. Claude real sign-in, Deny and profile switching. See previous log entries for interaction checks.
 - Prior UI checks carry forward for chat context and split placement, model picker feel, AFM3 ranking and preview, worktrees, terminal scrolling, keyboard input methods and appearance.
 
 ## Log
+
+## Live checks of Codex and Antigravity gaps (step 19d) · 2026-11-27
+
+- **Request** — The human asked whether the Claude live checks had also been done for Codex and Antigravity, then asked to run the missing ones (confirmed with the confirm button: eleven named prompts).
+- **Verified live** (rebuilt `build/Pre.app`, logging wrappers `/tmp/pre-codex-live/codex-logged.sh` and `/tmp/pre-agy-live/agy-logged.sh` with `-PreSettingsPath`). Codex: a story stopped after 3 s (`turn/interrupt` → `interrupted`, before any text) and "Reply with one word: done" sent at once answered "done" on the same process; "Run the shell command: touch deny-probe.txt" offered no `decline`, and a CGEvent click on Deny sent `cancel`. The file wasn't created and the chat showed "Stopped.". Antigravity (agy 1.5.18): "Say hi" and "What did I just ask you?" on one process; a second chat ("Say hello") shared it with its own `session/new`; a story stopped after 3 s (`session/cancel` → `cancelled`) then "Reply with one word: done" on the same process answered "done" with no leftovers; in chat 2, `sleep 8 && echo finished` (Allow), with "Also say the word banana." sent 2 s into the command, gave one reply with "finished" and "banana". Agy answered the first prompt at once and the steered one after the reply. After quitting and relaunching Pre, "What was the first thing I asked you?" started a new process with `session/resume` and answered "Say hi". No agent CLI was left after quitting. New fixtures `antigravity-live-shared*`, `codex-appserver-live-stop-deny*` (scrubbed) and tests `liveSteeringAnswersTheFirstPromptFirst`, `liveStopThenDenyRecording` (both pass).
+- **Note** — Antigravity streamed nothing within 3 s for the story, so its Stop landed in the thinking phase; the stopped reply had no partial text to leak. Same for Codex.
 
 ## Live Claude check on a persistent process (step 19d) · 2026-11-27
 
@@ -159,11 +164,4 @@
 - **Request** — Reduce the height of the background around Configure Models.
 - **Changes** — Reduced vertical padding on the bottom safe-area bar in ChatsUI.swift from 10 to 3 points.
 - **Verified** — Ran `scripts/build-app.sh`, then opened New Chat → model picker → Configure Models → Done. Accessibility frames in both modes showed a 368-point popover, down from 382, with a 260-point scroll area and a 24-point action button. Quit Pre and verified exit.
-- **Next** — Resume step 19b from Current state.
-
-## Model picker scroll edges · 2026-11-26
-
-- **Request** — Address the cutoff at both ends of the picker and check the system app convention.
-- **Changes** — In ChatsUI.swift the list runs between native safe-area bars with scroll-content margins. Added usage to the chats help topic and the layout pattern to the native-editor skill.
-- **Verified** — Compared the toolbar and scroll area in System Settings and checked Apple's scroll view guidance. Ran `scripts/build-app.sh`, opened File → New Chat → model picker → Configure Models, inspected the top, scrolled partway and captured the native blur at both bars. Scrolled to the end in both modes. The final switch and Fixture row ended at y=810, above the fixed action at y=833. Quit Pre and verified exit.
 - **Next** — Resume step 19b from Current state.

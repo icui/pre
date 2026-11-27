@@ -97,4 +97,19 @@ import Testing
         #expect(step.events.contains { if case .warning = $0 { true } else { false } })
         #expect(text(step).contains("\"session/prompt\""))
     }
+
+    /// Live agy 1.5.18 through Pre (2026-11-27): a message sent while a command ran was sent as a
+    /// second `session/prompt` (id 510). Agy answered the first prompt (503) at once and streamed
+    /// the rest of the reply, steered text included, before answering the second.
+    @Test func liveSteeringAnswersTheFirstPromptFirst() throws {
+        let lines = try String(contentsOf: folder.appending(path: "antigravity-live-shared.jsonl"), encoding: .utf8)
+            .split(separator: "\n").map(String.init)
+        let first = try #require(lines.firstIndex { $0.contains("\"id\":503") && $0.contains("stopReason") })
+        let steered = try #require(lines.firstIndex { $0.contains("\"id\":510") && $0.contains("stopReason") })
+        let banana = try #require(lines.firstIndex { $0.contains("agent_message_chunk") && $0.contains("banana") })
+        #expect(first < banana && banana < steered)
+        // Stop on the story: `session/cancel`, answered `cancelled`, then the next prompt on the same process.
+        let stdin = try String(contentsOf: folder.appending(path: "antigravity-live-shared.stdin"), encoding: .utf8)
+        #expect(stdin.contains("\"session/cancel\"") && lines.contains { $0.contains("\"stopReason\":\"cancelled\"") })
+    }
 }

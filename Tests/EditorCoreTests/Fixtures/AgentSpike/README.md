@@ -20,6 +20,8 @@ Personal identifiers (home directory, temp paths, email, org) were scrubbed.
 - `codex-appserver-live-session.jsonl` / `.stdin`: one process, two threads, `approvalPolicy: "untrusted"`. Chat 1: `touch probe.txt` asked `item/commandExecution/requestApproval` with `availableDecisions` `accept`, an execpolicy amendment and `cancel` (no `decline`), answered `accept`. Chat 2: "Say hi", a story steered mid-reply with `turn/steer`, and a story stopped with `turn/interrupt` (`turn/completed` status `interrupted`). `account/*` and `remoteControl/*` notifications removed.
 - `codex-appserver-live-resume.jsonl` / `.stdin`: a new process after relaunching Pre, `thread/resume` of chat 1, and a follow-up that remembered `probe.txt`.
 
+- `codex-appserver-live-stop-deny.jsonl` / `.stdin` (2026-11-27): a story stopped with `turn/interrupt`, an immediate "Reply with one word: done" on the same thread, then a command approval answered `cancel` by Deny (no `decline` offered) that ended the turn `interrupted`.
+
 ## Claude Code (`2.1.329`)
 
 ### Live-recorded
@@ -39,6 +41,10 @@ Personal identifiers (home directory, temp paths, email, org) were scrubbed.
 - `claude-permission-request.jsonl`: Matches the 2.1.329 `stream-json` envelope for `control_request` (`can_use_tool`), rejected `tool_result`, and `result.permission_denials`.
 
 ## Antigravity (`agy 1.5.16`)
+
+### Live-recorded through Pre (2026-11-27, agy 1.5.18, step 19d, folder scrubbed to `/workspace/repo`)
+- `antigravity-live-shared.jsonl` / `.stdin`: one `agy acp` process and two chats. Chat 1: "Say hi", a follow-up, a story stopped with `session/cancel` (`cancelled`) and an immediate "Reply with one word: done". Chat 2: "Say hello", then `sleep 8 && echo finished` (Allow) with "Also say the word banana." sent while it ran. Agy answered the first prompt (id 503) at once and the steered one (id 510) after the reply.
+- `antigravity-live-shared-resume.jsonl` / `.stdin`: a new process after relaunching Pre, `session/resume` of chat 1, and a follow-up that remembered the first message.
 
 ### Live-recorded (2026-11-26, step 19b, scratch folder `/tmp/agy-spike-work`)
 - `antigravity-live-start.acp`: `agy acp` over stdio. `<< ` lines are what the client wrote, `>> ` lines what the CLI printed. `initialize` (protocol 1, `loadSession`, `sessionCapabilities.resume`, four `authMethods`), `session/new` (`models`, `modes` default/accept-edits/auto/plan, `configOptions`), then a prompt that wrote `hello.txt` and ran `cat hello.txt`. Each tool sent `session/request_permission` with string ids and options `allow` (`allow_once`) and `deny` (`reject_once`); the edit carried `diff` content. The turn ended with `stopReason: "end_turn"` and usage, and the CLI exited 0 when stdin closed.
