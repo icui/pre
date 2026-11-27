@@ -58,8 +58,7 @@ extension WorkspaceWindowModel {
             }
         case .antigravity:
             if let mainFolder {
-                AntigravityChatAdapter(executable: antigravityExecutable, workingDirectory: mainFolder,
-                                       environment: { await AppEnvironmentStore.shared.environment() })
+                AntigravityChatAdapter(connection: agentConnection(.antigravity(executable: antigravityExecutable), in: mainFolder))
             } else {
                 UnavailableChatAdapter(provider: .antigravity, message: "Open a folder to chat with Antigravity.")
             }
@@ -76,6 +75,19 @@ extension WorkspaceWindowModel {
                 UnavailableChatAdapter(provider: .claude, message: "Open a folder to chat with Claude Code. It works in the window’s main folder.")
             }
         }
+    }
+
+    /// The window's process for `spec`, replaced when the binary or main folder changes. The old
+    /// one stops; chats resume by session ID in the new one.
+    func agentConnection(_ spec: AgentLaunchSpec, in folder: URL) -> ACPAgentConnection {
+        if let existing = agentConnections[spec.provider], existing.spec == spec, existing.workingDirectory == folder {
+            return existing
+        }
+        agentConnections[spec.provider]?.shutdown()
+        let connection = ACPAgentConnection(spec: spec, workingDirectory: folder,
+                                            environment: { await AppEnvironmentStore.shared.environment() })
+        agentConnections[spec.provider] = connection
+        return connection
     }
 
     /// The model and effort the next message in a chat uses, as the picker shows them:
@@ -415,6 +427,8 @@ extension WorkspaceWindowModel {
         for task in chatTasks.values { task.cancel() }
         chatTasks.removeAll()
         chatControls.removeAll()
+        for connection in agentConnections.values { connection.shutdown() }
+        agentConnections.removeAll()
     }
 }
 

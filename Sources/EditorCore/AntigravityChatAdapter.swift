@@ -22,6 +22,9 @@ public struct AntigravityACPClient: Sendable {
     /// Model family and thinking level (`configOptions` `model` / `thought_level`); nil keeps the CLI's.
     public var model: String?
     public var effort: String?
+    /// Added to this turn's request ids, so turns sharing one process (`ACPAgentConnection`)
+    /// get distinct ids: the connection gives each turn its own block of 100.
+    public var idBase = 0
 
     public private(set) var sessionID: String?
     /// Set once the turn has a final event, so process exit adds nothing.
@@ -53,12 +56,47 @@ public struct AntigravityACPClient: Sendable {
     }
 
     /// The first line Pre writes.
-    public func start() -> Data {
-        Self.request(Self.initializeID, "initialize", [
+    public func start() -> Data { Self.initializeRequest() }
+
+    /// `initialize`, once per process.
+    public static func initializeRequest() -> Data {
+        request(initializeID, "initialize", [
             "protocolVersion": 1,
             "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false], "terminal": false],
             "clientInfo": ["name": "Pre", "version": "1"],
         ])
+    }
+
+    /// `session/new`, or `session/resume` with the saved ID, once the process is initialized.
+    public func openRequest() -> Data {
+        if let resumeSessionID {
+            return request(Self.sessionID, "session/resume", ["sessionId": resumeSessionID, "cwd": workingDirectory, "mcpServers": []])
+        }
+        return request(Self.sessionID, "session/new", ["cwd": workingDirectory, "mcpServers": []])
+    }
+
+    /// The start of a turn on a session the process already holds: no open request, straight
+    /// to the settings and the prompt.
+    public mutating func continueOpenSession() -> Step {
+        let session = resumeSessionID ?? ""
+        sessionID = session
+        var step = Step()
+        step.events = [.sessionStarted(sessionID: session, model: nil, permissionMode: nil), .turnStarted(turnID: nil)]
+        step.writes = [nextSetup(after: Self.sessionID)]
+        return step
+    }
+
+    /// Stopping the turn: `session/cancel`, and a cancelled outcome for each approval still
+    /// waiting, as ACP asks of the client.
+    public mutating func cancel() -> [Data] {
+        guard !finished else { return [] }
+        finished = true
+        var lines = pendingPermissions.values.compactMap { Self.permissionResponse($0, .cancel) }
+        pendingPermissions.removeAll()
+        if let sessionID, let line = Self.line(["jsonrpc": "2.0", "method": "session/cancel", "params": ["sessionId": sessionID]]) {
+            lines.append(line)
+        }
+        return lines
     }
 
     /// What one stdout line produces: events for the chat and lines to write back.
@@ -83,7 +121,8 @@ public struct AntigravityACPClient: Sendable {
             }
             return step
         }
-        guard let id = AgentJSON.int(message, "id") else { return step }
+        guard let globalID = AgentJSON.int(message, "id") else { return step }
+        let id = globalID - idBase
         if let error = AgentJSON.dict(message, "error"), id == Self.modelID || id == Self.effortID {
             // A setting the CLI refuses doesn't stop the turn; it runs with the CLI's own choice.
             let what = id == Self.modelID ? "model “\(model ?? "")”" : "thinking level “\(effort ?? "")”"
@@ -100,12 +139,7 @@ public struct AntigravityACPClient: Sendable {
         let result = AgentJSON.dict(message, "result") ?? [:]
         switch id {
         case Self.initializeID:
-            if let resumeSessionID {
-                step.writes.append(Self.request(Self.sessionID, "session/resume",
-                                                ["sessionId": resumeSessionID, "cwd": workingDirectory, "mcpServers": []]))
-            } else {
-                step.writes.append(Self.request(Self.sessionID, "session/new", ["cwd": workingDirectory, "mcpServers": []]))
-            }
+            step.writes.append(openRequest())
         case Self.sessionID:
             let session = AgentJSON.string(result, "sessionId") ?? resumeSessionID ?? ""
             sessionID = session
@@ -131,12 +165,12 @@ public struct AntigravityACPClient: Sendable {
     private func nextSetup(after id: Int) -> Data {
         let session = sessionID ?? ""
         if id == Self.sessionID, let model {
-            return Self.request(Self.modelID, "session/set_config_option", ["sessionId": session, "configId": "model", "value": model])
+            return request(Self.modelID, "session/set_config_option", ["sessionId": session, "configId": "model", "value": model])
         }
         if id < Self.effortID, id != Self.promptID, let effort {
-            return Self.request(Self.effortID, "session/set_config_option", ["sessionId": session, "configId": "thought_level", "value": effort])
+            return request(Self.effortID, "session/set_config_option", ["sessionId": session, "configId": "thought_level", "value": effort])
         }
-        return Self.request(Self.promptID, "session/prompt", ["sessionId": session, "prompt": [["type": "text", "text": prompt]]])
+        return request(Self.promptID, "session/prompt", ["sessionId": session, "prompt": [["type": "text", "text": prompt]]])
     }
 
     /// The model families in `configOptions`, each with the thinking levels its `availableModels`
@@ -333,6 +367,11 @@ public struct AntigravityACPClient: Sendable {
 
     // MARK: JSON-RPC
 
+    /// A request with this turn's id for local `id`.
+    func request(_ id: Int, _ method: String, _ params: [String: Any]) -> Data {
+        Self.request(idBase + id, method, params)
+    }
+
     static func request(_ id: Int, _ method: String, _ params: [String: Any]) -> Data {
         line(["jsonrpc": "2.0", "id": id, "method": method, "params": params]) ?? Data()
     }
@@ -355,23 +394,28 @@ public struct AntigravityACPClient: Sendable {
     }
 }
 
-/// Chat with the installed Antigravity CLI (PLAN step 19b) through `agy acp`, one process per turn
-/// in the window's main folder. Follow-ups pass the saved session ID to `session/resume`.
+/// Chat with the installed Antigravity CLI (PLAN steps 19b and 19d) through `agy acp`. The
+/// window's chats share one long-lived process (`ACPAgentConnection`) with one ACP session per
+/// chat. A chat's first turn in that process opens its session (new, or resumed by saved ID), and
+/// later turns prompt it directly.
 public struct AntigravityChatAdapter: ChatAdapter {
     public let provider = ChatProvider.antigravity
-    public var executable: String
-    public var workingDirectory: URL
-    public var environment: @Sendable () async -> [String: String]
-    public var runner: ProcessRunner
+    public let connection: ACPAgentConnection
 
+    public init(connection: ACPAgentConnection) {
+        self.connection = connection
+    }
+
+    /// An adapter with its own connection, for tests and one-off use.
     public init(executable: String = "agy", workingDirectory: URL,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
                 runner: ProcessRunner = .shared) {
-        self.executable = executable.isEmpty ? AgentProvider.antigravity.defaultExecutableName : executable
-        self.workingDirectory = workingDirectory
-        self.environment = environment
-        self.runner = runner
+        connection = ACPAgentConnection(spec: .antigravity(executable: executable), workingDirectory: workingDirectory,
+                                        environment: environment, runner: runner)
     }
+
+    public var executable: String { connection.spec.executable }
+    public var workingDirectory: URL { connection.workingDirectory }
 
     public func availability() -> InterfaceModelAvailability {
         .available(variant: "Antigravity", contextSize: 1_000_000)
@@ -389,54 +433,30 @@ public struct AntigravityChatAdapter: ChatAdapter {
     }
 
     public func stream(_ request: ChatTurnRequest, control: ChatTurnControl) -> AsyncStream<AgentEvent> {
-        let client = LockedClient(client(for: request))
-        var process = ProcessRequest(executable: executable, arguments: ["acp"], workingDirectory: workingDirectory,
-                                     stdin: client.with { $0.start() }, terminationGracePeriod: 2)
-        process.keepsStdinOpen = true
+        let client = client(for: request)
+        let connection = connection
         let executable = executable
         // Antigravity reports paths both as given and resolved (`/private/tmp/…`).
         let folders = Set([workingDirectory.standardizedFileURL.path, workingDirectory.resolvingSymlinksInPath().path].map { $0 + "/" })
-        let runner = runner
-        let environment = environment
         return AsyncStream { continuation in
-            let handle = RunHandle()
-            @Sendable func emit(_ events: [AgentEvent]) {
-                for event in events {
-                    if case let .failed(.processFailed, message) = event, message.hasPrefix("Executable not found") {
-                        continuation.yield(.failed(kind: .missingExecutable, message: Self.missingExecutableMessage(executable)))
-                    } else {
-                        continuation.yield(ClaudeChatAdapter.relativize(event, to: folders, executable: executable))
-                    }
-                }
-            }
-            let stdout = LockedLines()
-            let stderr = LockedLines()
-            let run = runner.startRaw(process, environmentProvider: environment, onData: { stream, chunk in
-                if stream == .stdout {
-                    for line in stdout.append(chunk) {
-                        let step = client.with { $0.receive(line) }
-                        for write in step.writes { handle.run?.writeStdin(write) }
-                        emit(step.events)
-                        if step.closesInput { handle.run?.closeStdin() }
-                    }
+            let turn = connection.startTurn(client, emit: { event in
+                if case let .failed(.processFailed, message) = event, message.hasPrefix("Executable not found") {
+                    continuation.yield(.failed(kind: .missingExecutable, message: Self.missingExecutableMessage(executable)))
                 } else {
-                    for line in stderr.append(chunk) { emit(client.with { $0.receiveStderr(line) }) }
+                    continuation.yield(ClaudeChatAdapter.relativize(event, to: folders, executable: executable))
                 }
-            }, onFinished: { outcome in
+            }, finish: {
                 control.onAnswer(nil)
-                emit(client.with { $0.finish(outcome: outcome) })
                 continuation.finish()
             })
-            handle.run = run
             control.onAnswer { id, decision in
-                guard let line = client.with({ $0.answer(id, decision) }) else { return false }
-                run.writeStdin(line)
+                guard connection.answer(turn, id, decision) else { return false }
                 continuation.yield(.approvalResolved(id: id))
                 return true
             }
             continuation.onTermination = { _ in
                 control.onAnswer(nil)
-                run.cancel()
+                connection.cancel(turn)
             }
         }
     }

@@ -9,12 +9,14 @@ import Testing
     @Test func approvalsEditAndResume() async throws {
         let log = FileManager.default.temporaryDirectory.appending(path: "agy-stdin-\(UUID().uuidString).log")
         defer { try? FileManager.default.removeItem(at: log) }
-        let adapter = AntigravityChatAdapter(executable: folder.appending(path: "fake-agy.sh").path, workingDirectory: folder,
-                                             environment: { ["FAKE_AGY_STDIN_LOG": log.path, "PATH": "/usr/bin:/bin"] })
         var session = ChatSession(id: "chat:1", title: "Antigravity", provider: .antigravity)
         var approvals: [AgentApprovalRequest] = []
         var edits: [AgentFileEdit] = []
         for prompt in ["Create hello.txt", "What file did you create?"] {
+            // The recorded fake replays one turn and exits, so each turn gets its own process,
+            // and the follow-up resumes by session ID.
+            let adapter = AntigravityChatAdapter(executable: folder.appending(path: "fake-agy.sh").path, workingDirectory: folder,
+                                                 environment: { ["FAKE_AGY_STDIN_LOG": log.path, "PATH": "/usr/bin:/bin"] })
             let draft = ChatDraft(text: prompt)
             let request = ChatTurnRequest(history: session.messages, message: draft, resumeSessionID: session.agentSessionID)
             session.send(draft)
@@ -53,15 +55,14 @@ import Testing
     }
 
     @Test func signedOutAndMissingBinary() async {
-        var adapter = AntigravityChatAdapter(executable: folder.appending(path: "fake-agy.sh").path, workingDirectory: folder,
-                                             environment: { ["FAKE_AGY_SIGNED_OUT": "1", "PATH": "/usr/bin:/bin"] })
-        for expected in [AgentFailureKind.missingLogin, .missingExecutable] {
+        for (expected, name) in [(AgentFailureKind.missingLogin, "fake-agy.sh"), (.missingExecutable, "missing-agy")] {
+            let adapter = AntigravityChatAdapter(executable: folder.appending(path: name).path, workingDirectory: folder,
+                                                 environment: { ["FAKE_AGY_SIGNED_OUT": "1", "PATH": "/usr/bin:/bin"] })
             var failure: AgentFailureKind?
             for await event in adapter.stream(ChatTurnRequest(history: [], message: ChatDraft(text: "Hi"))) {
                 if case let .failed(kind, _) = event { failure = kind }
             }
             #expect(failure == expected)
-            adapter.executable = folder.appending(path: "missing-agy").path
         }
     }
 

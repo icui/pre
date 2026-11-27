@@ -300,6 +300,7 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
                 window.saveChats()
                 window.closeAllTerminals()
                 window.closeAllTaskRuns()
+                window.closeAllChats()
             }
             for run in WorkspaceRegistry.shared.allActiveRuns {
                 run.cancel()
@@ -333,6 +334,7 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
             for window in windows {
                 window.closeAllTerminals()
                 window.closeAllTaskRuns()
+                window.closeAllChats()
             }
 
             AppEnvironmentStore.shared.cancelPendingProbes()

@@ -1,0 +1,116 @@
+import Foundation
+import Testing
+@testable import EditorCore
+
+/// The shared agent process (PLAN step 19d) against `fake-agy-server.sh`, which holds several
+/// ACP sessions in one process.
+@Suite struct AgentConnectionTests {
+    let folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/AgentSpike")
+
+    struct Logs {
+        let launches = FileManager.default.temporaryDirectory.appending(path: "agy-launch-\(UUID().uuidString).log")
+        let stdin = FileManager.default.temporaryDirectory.appending(path: "agy-stdin-\(UUID().uuidString).log")
+        var launchCount: Int { ((try? String(contentsOf: launches, encoding: .utf8)) ?? "").split(separator: "\n").count }
+        var written: [String] { ((try? String(contentsOf: stdin, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
+        func remove() { for url in [launches, stdin] { try? FileManager.default.removeItem(at: url) } }
+    }
+
+    func adapter(_ logs: Logs) -> AntigravityChatAdapter {
+        AntigravityChatAdapter(executable: folder.appending(path: "fake-agy-server.sh").path, workingDirectory: folder,
+                               environment: { ["FAKE_AGY_LAUNCH_LOG": logs.launches.path, "FAKE_AGY_STDIN_LOG": logs.stdin.path,
+                                               "PATH": "/usr/bin:/bin"] })
+    }
+
+    /// Sends `text` in `session` and applies the turn's events, answering approvals with `decision`.
+    func send(_ text: String, in session: inout ChatSession, with adapter: AntigravityChatAdapter,
+              decision: AgentApprovalDecision = .approveOnce) async {
+        let draft = ChatDraft(text: text)
+        let request = ChatTurnRequest(history: [], message: draft, resumeSessionID: session.agentSessionID)
+        session.send(draft)
+        let control = ChatTurnControl()
+        for await event in adapter.stream(request, control: control) {
+            if case let .approvalRequested(approval) = event { #expect(control.answer(approval.id, decision)) }
+            session.apply(event)
+        }
+    }
+
+    @Test func twoChatsShareOneProcessAndFollowUpsReuseIt() async {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        defer { adapter.connection.shutdown() }
+        var first = ChatSession(id: "chat:1", title: "One", provider: .antigravity)
+        var second = ChatSession(id: "chat:2", title: "Two", provider: .antigravity)
+        await send("Hello", in: &first, with: adapter)
+        await send("Hi there", in: &second, with: adapter)
+        await send("Again", in: &first, with: adapter)
+        #expect(logs.launchCount == 1 && adapter.connection.launchCount == 1)
+        #expect(adapter.connection.isRunning)
+        #expect(first.agentSessionID != nil && first.agentSessionID != second.agentSessionID)
+        let pid = adapter.connection.processIdentifier.map(String.init) ?? "?"
+        #expect(first.messages.last?.text == "Reply 3 from \(pid) in \(first.agentSessionID ?? ""): Again")
+        #expect(second.messages.last?.text == "Reply 2 from \(pid) in \(second.agentSessionID ?? ""): Hi there")
+        let written = logs.written
+        #expect(written.filter { $0.contains("\"initialize\"") }.count == 1)
+        #expect(written.filter { $0.contains("\"session/new\"") }.count == 2)
+        // The follow-up goes straight to the open session, with no resume.
+        #expect(!written.contains { $0.contains("\"session/resume\"") })
+        // Each turn has its own block of request ids.
+        #expect(written.filter { $0.contains("\"session/prompt\"") }.map { $0.prefix(12) } == ["{\"id\":3,\"jso", "{\"id\":103,\"j", "{\"id\":203,\"j"])
+    }
+
+    @Test func approvalsReachTheirOwnChat() async {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        defer { adapter.connection.shutdown() }
+        var session = ChatSession(id: "chat:1", title: "One", provider: .antigravity)
+        await send("Please edit", in: &session, with: adapter, decision: .deny)
+        #expect(session.messages.last?.text == "Answered deny.")
+        #expect(!session.isRunning)
+    }
+
+    /// Stop cancels one chat's turn with `session/cancel`; the other chat keeps the same process.
+    @Test func stopCancelsOnlyThatChat() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        defer { adapter.connection.shutdown() }
+        // Stop cancels the consuming task, as the window does.
+        let waiting = Task {
+            for await event in adapter.stream(ChatTurnRequest(history: [], message: ChatDraft(text: "wait for me"))) {
+                _ = event
+            }
+        }
+        for _ in 0..<40 where !logs.written.contains(where: { $0.contains("wait for me") }) { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(100))
+        waiting.cancel()
+        for _ in 0..<40 where !logs.written.contains(where: { $0.contains("\"session/cancel\"") }) { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(logs.written.contains { $0.contains("\"session/cancel\"") })
+        var other = ChatSession(id: "chat:2", title: "Two", provider: .antigravity)
+        await send("Still here?", in: &other, with: adapter)
+        #expect(other.messages.last?.text.hasSuffix("Still here?") == true)
+        #expect(logs.launchCount == 1)
+    }
+
+    /// A crash fails the running turn; the next message starts a new process and resumes the
+    /// chat by its saved ID. Shutdown ends the process.
+    @Test func crashRestartsAndResumesThenShutdownStops() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        var session = ChatSession(id: "chat:1", title: "One", provider: .antigravity)
+        await send("Hello", in: &session, with: adapter)
+        let saved = try #require(session.agentSessionID)
+        await send("crash now", in: &session, with: adapter)
+        #expect(session.messages.last?.text.contains("stopped before finishing") == true)
+        await send("Back?", in: &session, with: adapter)
+        #expect(logs.launchCount == 2)
+        #expect(session.agentSessionID == saved)
+        #expect(logs.written.contains { $0.contains("\"session/resume\"") && $0.contains(saved) })
+        #expect(session.messages.last?.text == "Reply 1 from \(adapter.connection.processIdentifier ?? 0) in \(saved): Back?")
+        adapter.connection.shutdown()
+        for _ in 0..<50 where adapter.connection.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(!adapter.connection.isRunning)
+    }
+}
