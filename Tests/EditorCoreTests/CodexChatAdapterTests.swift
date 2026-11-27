@@ -232,6 +232,25 @@ import Testing
         }
     }
 
+    /// Live under `untrusted` (2026-11-27), a command approval offered `accept`, an execpolicy
+    /// amendment and `cancel`, but no `decline`, so Deny answers `cancel`.
+    @Test func denyFallsBackToAnOfferedDecision() throws {
+        let lines = try String(contentsOf: folder.appending(path: "codex-appserver-live-session.jsonl"), encoding: .utf8)
+            .split(separator: "\n").map(String.init)
+        let approval = try #require(lines.first { $0.contains("\"item/commandExecution/requestApproval\"") })
+        func answer(_ decision: AgentApprovalDecision, readOnly: Bool = false) throws -> String {
+            var client = CodexAppServerClient(workingDirectory: "/workspace/repo", resumeSessionID: nil, prompt: "Hi", readOnly: readOnly)
+            _ = client.receive(#"{"id":2,"result":{"thread":{"id":"01a21b8a-432e-7ed3-a0f5-7ad5c17cd064"}}}"#)
+            let step = client.receive(approval)
+            let line = try #require(readOnly ? step.writes.first : client.answer("0", decision))
+            return String(decoding: line, as: UTF8.self)
+        }
+        #expect(try answer(.deny).contains("\"decision\":\"cancel\""))
+        #expect(try answer(.deny, readOnly: true).contains("\"decision\":\"cancel\""))
+        #expect(try answer(.approveForSession).contains("\"decision\":\"accept\""))
+        #expect(try answer(.approveOnce).contains("\"decision\":\"accept\""))
+    }
+
     /// A stopped turn's `turn/completed` that arrives after the follow-up started doesn't end it.
     @Test func lateCompletionOfAStoppedTurnLeavesTheNextReplyAlone() async throws {
         let logs = Logs()

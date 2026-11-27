@@ -71,7 +71,8 @@ extension WorkspaceWindowModel {
                                   permissionMode: claudePermissionMode,
                                   effort: settings.string(for: .agentClaudeEffort),
                                   interactiveApprovals: settings.bool(for: .agentClaudeInteractiveApprovals),
-                                  environment: { await AppEnvironmentStore.shared.environment() })
+                                  environment: { await AppEnvironmentStore.shared.environment() },
+                                  sessions: claudeSessions(executable: claudeExecutable, in: mainFolder))
             } else {
                 UnavailableChatAdapter(provider: .claude, message: "Open a folder to chat with Claude Code. It works in the window’s main folder.")
             }
@@ -90,6 +91,18 @@ extension WorkspaceWindowModel {
                                                  environment: { await AppEnvironmentStore.shared.environment() })
         agentConnections[spec.provider] = connection
         return connection
+    }
+
+    /// The window's Claude processes (one per chat), replaced when the binary or main folder changes.
+    func claudeSessions(executable: String, in folder: URL) -> ClaudeSessionPool {
+        let spec = AgentLaunchSpec.claude(executable: executable)
+        if let existing = agentConnections[.claude] as? ClaudeSessionPool, existing.spec == spec, existing.workingDirectory == folder {
+            return existing
+        }
+        agentConnections[.claude]?.shutdown()
+        let pool = ClaudeSessionPool(spec: spec, workingDirectory: folder, environment: { await AppEnvironmentStore.shared.environment() })
+        agentConnections[.claude] = pool
+        return pool
     }
 
     /// The model and effort the next message in a chat uses, as the picker shows them:
@@ -408,6 +421,9 @@ extension WorkspaceWindowModel {
     /// Closing a past chat removes it and its views.
     func removeChat(_ id: SmartEntry.ID) {
         stopChat(id)
+        if let session = chats.session(id), session.provider == .claude, let saved = session.agentSessionID {
+            (agentConnections[.claude] as? ClaudeSessionPool)?.close(session: saved)
+        }
         chatComposers.removeValue(forKey: id)
         clearClosingRow(id)
         var area = self.area
@@ -722,7 +738,7 @@ struct ChatView: View {
                 addContextButton
                     .frame(minHeight: Self.rowHeight)
                 TextField(session?.isRunning == true
-                          ? (session?.provider == .antigravity ? "Add to the reply" : "Queue a follow-up") : "Message", text: $composer.text, axis: .vertical)
+                          ? ([.antigravity, .codex].contains(session?.provider) ? "Add to the reply" : "Queue a follow-up") : "Message", text: $composer.text, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...8)
                     // One line centers in the row; longer messages grow and keep the buttons at the bottom.

@@ -2,16 +2,16 @@ import Foundation
 
 /// Chat with the installed Claude Code CLI (PLAN step 18), verified against Claude Code 2.1.329.
 ///
-/// Each turn is one `claude -p --output-format stream-json` run in the main folder, with
-/// reference folders through `--add-dir` and `--resume <session id>` for follow-ups. Output goes
-/// through `ClaudeStreamEventParser`.
+/// Claude runs as `claude -p --output-format stream-json` in the main folder, with reference
+/// folders through `--add-dir` and `--resume <session id>` when a chat's session moves to a new
+/// process. Output goes through `ClaudeStreamEventParser`.
 ///
-/// With `interactiveApprovals`, the run uses `--input-format stream-json --permission-prompts host`:
-/// stdin carries the `initialize` request and the message, Claude's `can_use_tool` requests become
-/// `approvalRequested` events, the chat's answers go back as `control_response` lines, and stdin
-/// closes once the turn's `result` arrives so the CLI exits. Without it, the prompt goes after `--`
-/// with `--permission-prompts none`, and anything that would ask is denied and reported.
-/// Stopping the consuming task terminates the process group.
+/// With `interactiveApprovals` (the default), each chat keeps one long-lived process
+/// (`ClaudeSessionPool`, step 19d) with `--input-format stream-json --permission-prompts host`:
+/// stdin carries the `initialize` request and then each message, Claude's `can_use_tool` requests
+/// become `approvalRequested` events, and the chat's answers go back as `control_response` lines.
+/// Stop ends that chat's process. Without it, each turn is a one-shot run with the prompt after
+/// `--` and `--permission-prompts none`, so anything that would ask is denied and reported.
 public struct ClaudeChatAdapter: ChatAdapter {
     public let provider = ChatProvider.claude
 
@@ -27,13 +27,17 @@ public struct ClaudeChatAdapter: ChatAdapter {
     /// The login-shell environment (awaited before launch).
     public var environment: @Sendable () async -> [String: String]
     public var runner: ProcessRunner
+    /// The window's Claude processes, one per chat, for interactive turns.
+    public let sessions: ClaudeSessionPool
 
     public init(executable: String = "claude", workingDirectory: URL, additionalDirectories: [URL] = [],
                 model: String? = nil, permissionMode: ClaudePermissionMode = .manual, effort: String? = nil,
                 interactiveApprovals: Bool = true,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
-                runner: ProcessRunner = .shared) {
+                runner: ProcessRunner = .shared, sessions: ClaudeSessionPool? = nil) {
         self.executable = executable.isEmpty ? AgentProvider.claude.defaultExecutableName : executable
+        self.sessions = sessions ?? ClaudeSessionPool(spec: .claude(executable: executable), workingDirectory: workingDirectory,
+                                                      environment: environment, runner: runner)
         self.workingDirectory = workingDirectory
         self.additionalDirectories = additionalDirectories
         self.model = model
@@ -88,10 +92,13 @@ public struct ClaudeChatAdapter: ChatAdapter {
     }
 
     public func stream(_ request: ChatTurnRequest, control: ChatTurnControl) -> AsyncStream<AgentEvent> {
-        let process = processRequest(for: request)
         let executable = executable
         // Claude reports real paths (`/private/tmp/…` for `/tmp/…`), so compare against both.
         let folders = Set([workingDirectory.standardizedFileURL.path, workingDirectory.resolvingSymlinksInPath().path].map { $0 + "/" })
+        if interactiveApprovals {
+            return persistentStream(request, control: control, folders: folders)
+        }
+        let process = processRequest(for: request)
         let runner = runner
         let environment = environment
         let interactive = interactiveApprovals
@@ -128,6 +135,31 @@ public struct ClaudeChatAdapter: ChatAdapter {
             continuation.onTermination = { _ in
                 control.onAnswer(nil)
                 run.cancel()
+            }
+        }
+    }
+
+    /// An interactive turn in the chat's long-lived process.
+    private func persistentStream(_ request: ChatTurnRequest, control: ChatTurnControl, folders: Set<String>) -> AsyncStream<AgentEvent> {
+        let sessions = sessions
+        let options = options(for: request)
+        let message = ClaudeControlCodec.userMessage(AgentPromptBuilder.prompt(for: request)) ?? Data()
+        let executable = executable
+        return AsyncStream { continuation in
+            let turn = sessions.startTurn(options, message: message, emit: { event in
+                continuation.yield(Self.relativize(event, to: folders, executable: executable))
+            }, finish: {
+                control.onAnswer(nil)
+                continuation.finish()
+            })
+            control.onAnswer { id, decision in
+                guard sessions.answer(turn, id, decision) else { return false }
+                continuation.yield(.approvalResolved(id: id))
+                return true
+            }
+            continuation.onTermination = { _ in
+                control.onAnswer(nil)
+                sessions.cancel(turn)
             }
         }
     }

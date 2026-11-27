@@ -110,7 +110,7 @@ struct ClaudeChatAdapterTests {
         return (session, stdin, arguments)
     }
 
-    @Test func hostPromptsAreAnsweredOverStdinAndInputClosesAfterTheResult() async throws {
+    @Test func hostPromptsAreAnsweredOverStdin() async throws {
         let (session, stdin, arguments) = try await approvalRun(.deny)
         #expect(arguments.contains("--input-format") && arguments.contains("host"))
         #expect(arguments.firstIndex(of: "--permission-prompt-tool").map { arguments[$0 + 1] } == "stdio")

@@ -16,6 +16,10 @@ Personal identifiers (home directory, temp paths, email, org) were scrubbed.
 - `codex-cancel.jsonl`: `codex exec --json` killed with `SIGTERM` (`-15`) mid-`command_execution`.
 - `codex-appserver-approval.jsonl`: `codex app-server --stdio` JSON-RPC 2.0 session with `approvalPolicy: "untrusted"`, capturing live `item/commandExecution/requestApproval`, host `"accept"` response, `serverRequest/resolved`, `item/agentMessage/delta`, and `turn/completed`.
 
+### Live-recorded through Pre (2026-11-27, step 19d, `codex app-server`, folder scrubbed to `/workspace/repo`)
+- `codex-appserver-live-session.jsonl` / `.stdin`: one process, two threads, `approvalPolicy: "untrusted"`. Chat 1: `touch probe.txt` asked `item/commandExecution/requestApproval` with `availableDecisions` `accept`, an execpolicy amendment and `cancel` (no `decline`), answered `accept`. Chat 2: "Say hi", a story steered mid-reply with `turn/steer`, and a story stopped with `turn/interrupt` (`turn/completed` status `interrupted`). `account/*` and `remoteControl/*` notifications removed.
+- `codex-appserver-live-resume.jsonl` / `.stdin`: a new process after relaunching Pre, `thread/resume` of chat 1, and a follow-up that remembered `probe.txt`.
+
 ## Claude Code (`2.1.329`)
 
 ### Live-recorded

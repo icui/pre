@@ -43,10 +43,12 @@ public struct CodexAppServerClient: AgentSessionClient {
         var method: String
         /// A permissions request's `permissions` (JSON), granted as asked on allow.
         var requested: Data?
+        /// The plain-string decisions the request offered (`availableDecisions`), if it listed any.
+        var offered: Set<String>?
 
         func response(_ decision: AgentApprovalDecision) -> Data? {
             let requested = self.requested.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-            return CodexAppServerClient.approvalResponse(method: method, id: id.value, decision: decision, requested: requested)
+            return CodexAppServerClient.approvalResponse(method: method, id: id.value, decision: decision, requested: requested, offered: offered)
         }
     }
     private var nextSteerID = firstSteerID
@@ -108,7 +110,12 @@ public struct CodexAppServerClient: AgentSessionClient {
     /// The answer to an approval request. Commands and file changes take a `decision`. A
     /// permissions request takes the granted profile (`PermissionsRequestApprovalResponse`):
     /// what it asked for on allow, for the turn or the session, and nothing on deny or cancel.
-    static func approvalResponse(method: String, id: Any, decision: AgentApprovalDecision, requested: [String: Any]?) -> Data? {
+    ///
+    /// When the request lists `availableDecisions`, a decision it leaves out falls back to one it
+    /// offers: deny to `cancel` (live under `untrusted`, 0.171.0 offered no `decline`), and allow for
+    /// the session to `accept`.
+    static func approvalResponse(method: String, id: Any, decision: AgentApprovalDecision, requested: [String: Any]?,
+                                 offered: Set<String>? = nil) -> Data? {
         let result: [String: Any]
         if method == permissionsMethod {
             switch decision {
@@ -117,11 +124,15 @@ public struct CodexAppServerClient: AgentSessionClient {
             case .deny, .cancel: result = ["permissions": [String: Any]()]
             }
         } else {
-            let value: String = switch decision {
+            var value: String = switch decision {
             case .approveOnce: "accept"
             case .approveForSession: "acceptForSession"
             case .deny: "decline"
             case .cancel: "cancel"
+            }
+            if let offered, !offered.contains(value) {
+                if value == "decline", offered.contains("cancel") { value = "cancel" }
+                if value == "acceptForSession", offered.contains("accept") { value = "accept" }
             }
             result = ["decision": value]
         }
@@ -299,8 +310,11 @@ public struct CodexAppServerClient: AgentSessionClient {
             return
         }
         let key = Self.key(id)
+        let offered = (params["availableDecisions"] as? [Any]).map { Set($0.compactMap { $0 as? String }) }
         if readOnly {
-            if let reply = Self.approvalResponse(method: method, id: id, decision: .deny, requested: nil) { step.writes.append(reply) }
+            if let reply = Self.approvalResponse(method: method, id: id, decision: .deny, requested: nil, offered: offered) {
+                step.writes.append(reply)
+            }
             let command = AgentJSON.string(params, "command")
             step.events.append(.permissionDenied(AgentPermissionDenial(
                 toolName: method == "item/commandExecution/requestApproval" ? "commandExecution"
@@ -310,7 +324,7 @@ public struct CodexAppServerClient: AgentSessionClient {
         }
         guard let jsonID = AntigravityACPClient.jsonID(id) else { return }
         let requested = AgentJSON.dict(params, "permissions").flatMap { try? JSONSerialization.data(withJSONObject: $0) }
-        pendingApprovals[key] = PendingApproval(id: jsonID, method: method, requested: requested)
+        pendingApprovals[key] = PendingApproval(id: jsonID, method: method, requested: requested, offered: offered)
         step.events += parser.parseStdoutLine(line).map { event in
             // The key matches what `answer` looks up, whatever JSON type the id had.
             guard case var .approvalRequested(request) = event else { return event }

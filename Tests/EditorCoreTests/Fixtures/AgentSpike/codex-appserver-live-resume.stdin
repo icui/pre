@@ -1,0 +1,4 @@
+{"id":1,"jsonrpc":"2.0","method":"initialize","params":{"clientInfo":{"name":"pre","title":"Pre","version":"0.1.0"}}}
+{"jsonrpc":"2.0","method":"initialized"}
+{"id":2,"jsonrpc":"2.0","method":"thread/resume","params":{"approvalPolicy":"untrusted","cwd":"/workspace/repo","sandbox":"workspace-write","threadId":"01a21b8a-432e-7ed3-a0f5-7ad5c17cd064"}}
+{"id":3,"jsonrpc":"2.0","method":"turn/start","params":{"input":[{"text":"What file did you create earlier?","type":"text"}],"threadId":"01a21b8a-432e-7ed3-a0f5-7ad5c17cd064"}}

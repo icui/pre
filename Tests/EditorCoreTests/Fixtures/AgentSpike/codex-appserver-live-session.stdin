@@ -1,0 +1,11 @@
+{"id":1,"jsonrpc":"2.0","method":"initialize","params":{"clientInfo":{"name":"pre","title":"Pre","version":"0.1.0"}}}
+{"jsonrpc":"2.0","method":"initialized"}
+{"id":2,"jsonrpc":"2.0","method":"thread/start","params":{"approvalPolicy":"untrusted","cwd":"/workspace/repo","sandbox":"workspace-write"}}
+{"id":3,"jsonrpc":"2.0","method":"turn/start","params":{"input":[{"text":"Instructions for this chat:\nBe brief.\n\nRun the shell command: touch probe.txt","type":"text"}],"threadId":"01a21b8a-432e-7ed3-a0f5-7ad5c17cd064"}}
+{"id":0,"jsonrpc":"2.0","result":{"decision":"accept"}}
+{"id":102,"jsonrpc":"2.0","method":"thread/start","params":{"approvalPolicy":"untrusted","cwd":"/workspace/repo","sandbox":"workspace-write"}}
+{"id":103,"jsonrpc":"2.0","method":"turn/start","params":{"input":[{"text":"Instructions for this chat:\nBe brief.\n\nSay hi","type":"text"}],"threadId":"01a21b8b-7559-7e91-9e3a-5c731eb3a1e4"}}
+{"id":203,"jsonrpc":"2.0","method":"turn/start","params":{"input":[{"text":"Without running any commands, write a 400-word story about a lighthouse keeper.","type":"text"}],"threadId":"01a21b8b-7559-7e91-9e3a-5c731eb3a1e4"}}
+{"id":210,"jsonrpc":"2.0","method":"turn/steer","params":{"expectedTurnId":"01a21dbb-bb1c-7100-b3b3-72fa05c0e15d","input":[{"text":"Change of plan: make the keeper a cat.","type":"text"}],"threadId":"01a21b8b-7559-7e91-9e3a-5c731eb3a1e4"}}
+{"id":303,"jsonrpc":"2.0","method":"turn/start","params":{"input":[{"text":"Write a 400-word story about a river.","type":"text"}],"threadId":"01a21b8b-7559-7e91-9e3a-5c731eb3a1e4"}}
+{"id":304,"jsonrpc":"2.0","method":"turn/interrupt","params":{"threadId":"01a21b8b-7559-7e91-9e3a-5c731eb3a1e4","turnId":"01a21dbc-6106-71a0-8601-da78c50c7f9c"}}

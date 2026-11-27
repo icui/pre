@@ -2,14 +2,16 @@ import Foundation
 
 /// How Pre launches an agent CLI and which protocol it speaks (PLAN › Foundation › Agent framework).
 /// Provider differences are data here, so a user-configured agent can later plug in with its own
-/// binary and arguments. ACP (Antigravity) and Codex `app-server` are implemented; Claude
-/// (stream-json) follows in step 19d.
+/// binary and arguments. ACP (Antigravity), Codex `app-server` and Claude stream-json are implemented.
 public struct AgentLaunchSpec: Sendable, Equatable {
     public enum WireProtocol: String, Sendable {
         /// Agent Client Protocol: JSON-RPC 2.0 lines on stdio, many sessions per process.
         case acp
         /// `codex app-server`: JSON-RPC 2.0 lines on stdio, many threads per process.
         case codexAppServer
+        /// `claude -p` stream-json with the SDK control protocol: one session per process
+        /// (`ClaudeSessionPool`); the per-chat options follow `arguments`.
+        case claudeStreamJSON
     }
 
     public var provider: AgentProvider
@@ -26,6 +28,10 @@ public struct AgentLaunchSpec: Sendable, Equatable {
 
     public static func antigravity(executable: String) -> AgentLaunchSpec {
         AgentLaunchSpec(provider: .antigravity, executable: executable, arguments: ["acp"], wireProtocol: .acp)
+    }
+
+    public static func claude(executable: String) -> AgentLaunchSpec {
+        AgentLaunchSpec(provider: .claude, executable: executable, arguments: [], wireProtocol: .claudeStreamJSON)
     }
 
     /// `codex app-server`, with the named config profile (`-c profile=…`) when there is one.
