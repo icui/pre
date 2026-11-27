@@ -93,6 +93,27 @@ import Testing
         #expect(logs.launchCount == 1)
     }
 
+    /// After Stop, the stopped prompt's last updates go to it, not to the chat's next turn, whose
+    /// prompt waits until the agent answers the cancelled one.
+    @Test func lateUpdateOfAStoppedPromptStaysOutOfTheNextReply() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        defer { adapter.connection.shutdown() }
+        var session = ChatSession(id: "chat:1", title: "One", provider: .antigravity)
+        await send("Hello", in: &session, with: adapter)
+        let request = ChatTurnRequest(history: [], message: ChatDraft(text: "wait late"), resumeSessionID: session.agentSessionID)
+        let waiting = Task { for await event in adapter.stream(request) { _ = event } }
+        for _ in 0..<40 where !logs.written.contains(where: { $0.contains("wait late") }) { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(100))
+        waiting.cancel()
+        for _ in 0..<40 where !logs.written.contains(where: { $0.contains("\"session/cancel\"") }) { try await Task.sleep(for: .milliseconds(50)) }
+        await send("After stop", in: &session, with: adapter)
+        #expect(!session.messages.contains { $0.text.contains("Late from") })
+        #expect(session.messages.last?.text.hasSuffix("After stop") == true)
+        #expect(session.run.lastFailure == nil)
+    }
+
     /// A message typed mid-reply goes into the running turn as another `session/prompt` (id 10 of
     /// the turn's block), and the turn ends once both prompts are answered.
     @Test func messageDuringReplySteersTheTurn() async throws {

@@ -18,6 +18,14 @@
 
 ## Log
 
+## Antigravity: late updates after Stop (step 19d) · 2026-11-27
+
+- **Request** — Check a review comment: a stopped ACP prompt's late `session/update` could appear in the chat's next reply, because updates route by session. Valid (it was a known gap in the skill).
+- **Changes** — `AntigravityACPClient.cancel()` sends `session/cancel` but leaves the turn unfinished until the prompt's `cancelled` answer; a setup reply after Stop sends nothing more. `AgentConnection` routes session-level updates to the oldest turn on the session, and a follow-up on a session with a stopped turn waits (`blocked`) until that turn ends, then prompts; Stop on a blocked or initializing turn just drops it. `fake-agy-server.sh` gained `late` (cancel answered 0.4 s later after a "Late from" chunk; a prompt arriving before then is answered after it). Updated the agent-sessions skill.
+- **Verified** — `timeout 400 scripts/test.sh --filter "CodexChatAdapterTests|AgentConnectionTests|AntigravityChatAdapterTests"` passed 23 tests, including the new `lateUpdateOfAStoppedPromptStaysOutOfTheNextReply`. With `cancel()` temporarily finishing the turn at once (the old behavior), that test failed with "Late from" in the transcript; restored afterwards.
+- **Note** — If an agent never answers a cancel, the chat's next message waits ("Working…") until Stop. Not seen with fixtures; check with real `agy` during the live steering check.
+- **Next** — See Current state.
+
 ## Review fixes for Codex app-server (step 19d) · 2026-11-27
 
 - **Request** — Check four review findings on the Codex app-server change. All four were valid.

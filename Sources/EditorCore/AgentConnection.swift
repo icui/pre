@@ -141,6 +141,8 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
         let finish: @Sendable () -> Void
         /// Waiting for `initialize` before opening its session.
         var waiting: Bool
+        /// Waiting for a stopped turn on the same session to wind down before prompting.
+        var blocked = false
 
         init(slot: Int, client: Client, emit: @escaping @Sendable (AgentEvent) -> Void,
              finish: @escaping @Sendable () -> Void, waiting: Bool) {
@@ -199,8 +201,12 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
             turns[slot] = turn
             let run = run ?? launch()
             if let session = client.resumeSessionID, openSessions.contains(session) {
-                let step = turn.client.continueOpenSession()
-                apply(step, to: turn, run: run, into: &effects)
+                if turns.values.contains(where: { $0.detached && $0.client.sessionID == session }) {
+                    // Its prompt would join the stopped one (ACP steering); go once that one ends.
+                    turn.blocked = true
+                } else {
+                    apply(turn.client.continueOpenSession(), to: turn, run: run, into: &effects)
+                }
             } else if initialized {
                 effects.writes.append((run, turn.client.openRequest()))
             } else {
@@ -239,13 +245,13 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
         var effects = Effects()
         lock.withLock {
             guard handle.generation == generation, let turn = turns[handle.slot], !turn.detached else { return }
-            if turn.waiting {
-                // Its session was never opened; nothing to stop.
+            if turn.waiting || turn.blocked {
+                // Nothing was sent for it yet; nothing to stop.
                 turns[handle.slot] = nil
                 return
             }
             if let run { effects.writes += turn.client.cancel().map { (run, $0) } }
-            if turn.client.finished { remove(turn) } else { turn.detached = true }
+            if turn.client.finished { remove(turn, into: &effects) } else { turn.detached = true }
         }
         effects.perform()
     }
@@ -314,7 +320,9 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
                 retiredTurns.contains(key) ? nil
                     : candidates.first { $0.client.turnKey == key } ?? candidates.first { $0.client.turnKey == nil }
             } else {
-                candidates.first { !$0.detached } ?? candidates.first
+                // The oldest: a stopped turn gets its last updates before the agent answers its
+                // prompt, and the next turn on that session waits for that answer.
+                candidates.first
             }
             if let turn, !(turn.detached && message["id"] != nil) {
                 apply(turn.client.receive(line), to: turn, run: run, into: &effects)
@@ -354,7 +362,7 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
         effects.writes += step.writes.map { (run, $0) }
         if let session = turn.client.sessionID, !session.isEmpty { openSessions.insert(session) }
         if turn.detached {
-            if step.closesInput || turn.client.finished { remove(turn) }
+            if step.closesInput || turn.client.finished { remove(turn, into: &effects) }
         } else if step.closesInput {
             finish(turn, with: step.events, into: &effects)
         } else {
@@ -364,14 +372,22 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
 
     /// Ends a turn: its last events, then its stream. The process keeps running for other chats.
     private func finish(_ turn: Turn, with events: [AgentEvent], into effects: inout Effects) {
-        remove(turn)
+        remove(turn, into: &effects)
         effects.actions += events.map { event in { turn.emit(event) } }
         effects.actions.append(turn.finish)
     }
 
-    private func remove(_ turn: Turn) {
+    /// Forgets a turn. When it was the last stopped turn on its session, the turns blocked
+    /// behind it start.
+    private func remove(_ turn: Turn, into effects: inout Effects) {
         turns[turn.slot] = nil
         if let key = turn.client.turnKey { retiredTurns.insert(key) }
+        guard turn.detached, let session = turn.client.sessionID, let run,
+              !turns.values.contains(where: { $0.detached && $0.client.sessionID == session }) else { return }
+        for next in turns.values.sorted(by: { $0.slot < $1.slot }) where next.blocked && next.client.resumeSessionID == session {
+            next.blocked = false
+            apply(next.client.continueOpenSession(), to: next, run: run, into: &effects)
+        }
     }
 
     private func exited(_ outcome: ProcessOutcome, generation: Int) {

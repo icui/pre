@@ -31,6 +31,8 @@ public struct AntigravityACPClient: AgentSessionClient {
     public private(set) var sessionID: String?
     /// Set once the turn has a final event, so process exit adds nothing.
     public private(set) var finished = false
+    /// Stop was sent; waiting for the agent to answer what's in flight.
+    private var cancelling = false
     private var pendingPermissions: [String: Permission] = [:]
     private var stderrTail: [String] = []
     private var tools: [String: AgentToolActivity] = [:]
@@ -98,7 +100,7 @@ public struct AntigravityACPClient: AgentSessionClient {
     /// its current step (agy changelog). Nil when the turn can't take it yet (its prompt isn't
     /// out) or anymore, so the chat queues it instead.
     public mutating func steer(_ text: String) -> Data? {
-        guard !finished, !openPrompts.isEmpty, let sessionID, nextSteerID < 100 else { return nil }
+        guard !finished, !cancelling, !openPrompts.isEmpty, let sessionID, nextSteerID < 100 else { return nil }
         let id = nextSteerID
         nextSteerID += 1
         openPrompts.insert(id)
@@ -106,10 +108,13 @@ public struct AntigravityACPClient: AgentSessionClient {
     }
 
     /// Stopping the turn: `session/cancel`, and a cancelled outcome for each approval still
-    /// waiting, as ACP asks of the client.
+    /// waiting, as ACP asks of the client. The turn isn't finished until its prompt is answered
+    /// (`cancelled`), because ACP sends the prompt's last updates before that answer; until then
+    /// the connection keeps it, so those updates can't reach the chat's next turn. Stopped before
+    /// the prompt went out, it sends nothing more and ends with the next reply.
     public mutating func cancel() -> [Data] {
-        guard !finished else { return [] }
-        finished = true
+        guard !finished, !cancelling else { return [] }
+        cancelling = true
         var lines = pendingPermissions.values.compactMap { Self.permissionResponse($0, .cancel) }
         pendingPermissions.removeAll()
         if let sessionID, let line = Self.line(["jsonrpc": "2.0", "method": "session/cancel", "params": ["sessionId": sessionID]]) {
@@ -137,6 +142,18 @@ public struct AntigravityACPClient: AgentSessionClient {
     }
 
     public mutating func receive(_ line: String) -> Step {
+        var step = receiveLine(line)
+        if cancelling, !finished, !step.writes.isEmpty {
+            // A setup reply after Stop: send no further setting or prompt.
+            step.writes.removeAll()
+            openPrompts.remove(Self.promptID)
+            finished = true
+            step.closesInput = true
+        }
+        return step
+    }
+
+    private mutating func receiveLine(_ line: String) -> Step {
         var step = Step()
         guard let message = AgentJSON.parseObject(line) else {
             if !line.trimmingCharacters(in: .whitespaces).isEmpty { step.events.append(.stderr(line)) }
