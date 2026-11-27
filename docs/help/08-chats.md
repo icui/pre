@@ -41,7 +41,7 @@ Two buttons next to the message field decide how the next message is answered:
   - **Plan** — replies with a goal, ordered steps and blockers that you can save as the project plan (see below). Read only.
   - **Code** — reads files, runs commands and edits, as the agent's permission settings allow. It starts the chat with Claude Code.
 
-Open the model picker and choose **Configure Models…** and use the switch beside each Claude Code or Codex model to show or hide it across chats. Choose **Done** to return to the picker. Hiding a model preserves the choice in chats already using it. When a vendor catalog refreshes, new models appear automatically and Pre drops visibility preferences for retired models.
+In the model picker, choose **Configure Models…**. Scroll through **Model visibility** and use the switch beside each Claude Code or Codex model to show or hide it across chats. **Done** stays available below the list and returns you to the picker. Hiding a model preserves the choice in chats already using it. When a vendor catalog refreshes, new models appear automatically and Pre drops visibility preferences for retired models.
 
 Any profile works with any provider that can do what it needs. Ask and Plan work on device, on Claude Code and on Codex. On Claude Code, a read-only profile runs in plan mode with the edit tools and shell turned off, so it can't change anything even if you click Allow. The on-device model can't edit, so Code is grayed out for an on-device chat.
 

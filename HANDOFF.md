@@ -3,7 +3,7 @@
 ## Current state
 
 - Steps 1–18d are complete. Claude chat supports approvals, model selection and session resume. Modes (Ask, Plan, Code) and providers have separate composer buttons. See PLAN.md for product intent, the log for verification, and the matching editor skills for implementation details.
-- Step 19 adds Codex to that composer via the installed CLI’s noninteractive exec JSONL protocol. The effective sandbox is saved alongside the thread ID. Changing sandbox starts a fresh thread with the recent transcript. The shared model picker reads the Codex CLI’s local catalog, including model-specific effort levels. Configure Models uses labeled switches to save app-wide visibility by provider and model ID.
+- Step 19 adds Codex to that composer via the installed CLI’s noninteractive exec JSONL protocol. The effective sandbox is saved alongside the thread ID. Changing sandbox starts a fresh thread with the recent transcript. The shared model picker reads the Codex CLI’s local catalog, including model-specific effort levels. The picker uses a fixed title and action bar with nine points of vertical padding and native scroll edges. Configure Models uses labeled switches to save app-wide visibility by provider and model ID.
 - All provider/account calls, including login-status probes, need the human’s confirm button per AGENTS.md. Use fixture executables for automated checks. Run the test wrapper with a timeout and filter. Test the bundle in build/Pre.app and quit it afterwards. Commit only on request.
 - Planned order after Codex is 19b Antigravity, 19c skills behind modes, then 20 change review. Repo is icui/pre (origin, SSH).
 - **Next** — Start PLAN step 19b with the installed Antigravity CLI’s offline help and version. Identify streaming, resume, approval and sign-in support before requesting confirmation for any provider-backed spike.
@@ -13,6 +13,34 @@
 - Prior UI checks carry forward for chat context and split placement, model picker feel, AFM3 ranking and preview, worktrees, terminal scrolling, keyboard input methods and appearance.
 
 ## Log
+
+## Increase model picker button clearance · 2026-11-26
+
+- **Request and change** — Give Configure Models more breathing room and balance its margins. Increased the shared vertical inset in ChatsUI.swift from six to nine points.
+- **Verified** — Ran `scripts/build-app.sh`, opened File → New Chat → model picker, and checked the footer crop. The scroll frame ended at y=825 and the button began at y=834. The visible gaps at the divider and lower rim were about nine points each.
+- **Needs human check** — Confirm the revised spacing looks balanced at your display scale.
+- **Next** — Resume step 19b from Current state.
+
+## Center the model picker footer button · 2026-11-26
+
+- **Request** — Correct the low button position in the compact footer.
+- **Changes** — In ChatsUI.swift, moved the bottom scroll margin into the list contents and gave the footer six points of padding on each vertical edge.
+- **Verified** — Built with `scripts/build-app.sh`. In New Chat → model picker, checked a cropped screenshot and the accessibility frames. The list ended at y=831 and Configure Models began at y=837. The 24-point button had six points of visible clearance above and below. Opened Configure Models and pressed Done. Quit Pre and verified exit.
+- **Next** — Resume step 19b from Current state.
+
+## Compact model picker footer · 2026-11-26
+
+- **Request** — Reduce the height of the background around Configure Models.
+- **Changes** — Reduced vertical padding on the bottom safe-area bar in ChatsUI.swift from 10 to 3 points.
+- **Verified** — Ran `scripts/build-app.sh`, then opened New Chat → model picker → Configure Models → Done. Accessibility frames in both modes showed a 368-point popover, down from 382, with a 260-point scroll area and a 24-point action button. Quit Pre and verified exit.
+- **Next** — Resume step 19b from Current state.
+
+## Model picker scroll edges · 2026-11-26
+
+- **Request** — Address the cutoff at both ends of the picker and check the system app convention.
+- **Changes** — In ChatsUI.swift the list runs between native safe-area bars with scroll-content margins. Added usage to the chats help topic and the layout pattern to the native-editor skill.
+- **Verified** — Compared the toolbar and scroll area in System Settings and checked Apple's scroll view guidance. Ran `scripts/build-app.sh`, opened File → New Chat → model picker → Configure Models, inspected the top, scrolled partway and captured the native blur at both bars. Scrolled to the end in both modes. The final switch and Fixture row ended at y=810, above the fixed action at y=833. Quit Pre and verified exit.
+- **Next** — Resume step 19b from Current state.
 
 ## Model visibility switches · 2026-11-26
 
@@ -124,47 +152,3 @@
 - **Verified** — `timeout 300 scripts/test.sh --filter "ClaudeChatAdapterTests|ChatArchiveTests|ChatProfilesTests|ChatSessionsTests"`: 35 passed (new suite replays `claude-edit-and-resume.jsonl` through the real adapter + runner into a transcript, checks the args incl. `--resume` on the follow-up, signed-out, missing binary, stop, prompt, archive). In `build/Pre.app` with `-PreSettingsPath /tmp/pre-claude-check/settings.json` (`agent.claude.binary` = fake script, `agent.chatProfile` = Claude) on `/tmp/pre-claude-check/ws`: ⌘K, "Hello Claude", Return → notice "Not logged in · Please run /login", red failed badge, "Not signed in to Claude Code" row with **Sign In…**; `.pre/chats/1.json` is v3 with `agentSessionID`. No real `claude` was run.
 - **Untested** — Clicking **Sign In…** (System Events `click at` hit the enclosing group; no terminal appeared), the missing-binary row in the app, and any live Claude run.
 - **Next** — Step 18b per Current state.
-
-## Gear folder icon for reference folders · 2026-11-26
-
-- **Request** — Give reference folders a folder-with-gear icon so they read differently from plain (dynamic) folder entries.
-- **Changes** — `SmartEntry.Kind.symbolName` in `Sources/Pre/SmartEntrySidebar.swift`: `.referenceFolder` is now `folder.badge.gearshape` (`.symbolVariant(.fill)` resolves the in-view fill). Help: `docs/help/01-workspaces.md`.
-- **Verified** — `scripts/build-app.sh`, then `open build/Pre.app --args -PreSidebarFixture overflow`; the `swift-syntax` reference row showed the gear-badged folder. Quit Pre and verified it exited.
-- **Untested** — The filled variant while the reference is open in a view.
-- **Next** — Resume PLAN step 18 as described in Current state.
-
-## Go › Restore Default Entries · 2026-11-26
-
-- **Request and changes** — New Go menu item (last, after the entry list) that shows hidden built-in persistent entries again, re-pins unpinned ones and drops the custom persistent order; user-pinned entries stay pinned (and hidden if hidden). `EditorCommand.restoreDefaultEntries` (so ⌘L finds it), `SidebarPins.resetToDefaults()`, `SidebarClose.unhide(where:)`, `WorkspaceWindowModel.restoreDefaultEntries()` / `canRestoreDefaultEntries` in `WorkspaceWindow.swift`. Help: workspaces topic.
-- **Verified** — `swift build` passed; `scripts/test.sh --filter SidebarPinsTests` 12 passed (new `resetToDefaultsRepinsBuiltInEntriesAndKeepsUserPins`). In `build/Pre.app` (`-PreSidebarFixture overflow`): item disabled at start; Go › pre then Workspace › Close or Hide Entry hid it and enabled the item; choosing it brought `pre` back at the top and disabled the item.
-- **Note** — "Built-in" means `rawEntry(id:).isPersistent`; enabled whenever any unpinned/order override exists, even if the custom order equals the default. Not undoable with ⌘Z.
-- **Next** — Resume PLAN step 18 per Current state.
-
-## Trim the sidebar context menu · 2026-11-26
-
-- **Request and changes** — Remove context-menu operations that are clearly easier another way. Sidebar rows (`SmartEntrySidebar.swift`) drop Open (click), Show Changes (badge), Open to the Right/Left/Above/Below (drag to an edge), Pin/Unpin (pin button) and Move Up/Down (drag); the unused reorder plumbing and `open(splitting:)` went too. Projects drops Open for files (click opens); folders keep Open since a click browses into them. Commands stay in the menu bar / ⌘L. Help: workspaces topic.
-- **Verified** — `swift build` passed. In `build/Pre.app` (`-PreSidebarFixture minimal`), right-clicking Home showed only Open as Popup and Hide.
-- **Note** — Kept on purpose: Open as Popup and Peek Changes (swipe is trackpad-only), Close/Hide, and Find results' split items (Find rows aren't draggable).
-- **Next** — Resume PLAN step 18 per Current state.
-
-## Trim the editor's context menu · 2026-11-26
-
-- **Request and changes** — Remove system menus (Font, Writing Tools/Rewrite, AutoFill, etc.) from the context menu. `EditorTextView.menu(for:)` (`Sources/Pre/FileBuffer.swift`) now builds a fresh `NSMenu` instead of extending NSTextView's default: New Chat with Selection/File, Add to Chat, separator, Cut, Copy, Paste. `automaticallyInsertsWritingToolsItems = false` and `allowsContextMenuPlugIns = false` stop AppKit adding Writing Tools and Services. Help: editing topic.
-- **Verified** — `swift build` and `scripts/build-app.sh` passed. In `build/Pre.app`, opened `Package.swift`, posted a right-click in the text, and read the menu with System Events: exactly New Chat with File, Add to Chat, separator, Cut, Copy, Paste (no AutoFill/Font/Writing Tools).
-- **Note** — Only the editor text view changed. Terminal/task views already build their own menu; single-line text fields (unified input, Find, rename) still show the system field menu.
-- **Next** — Resume PLAN step 18 per Current state.
-
-## Show new commits and other entries before the AFM re-rank · 2026-11-26
-
-- **Request and changes** — Apply the same rule to commit history and other entry types. In `DynamicSidebarOrder.sorted`, an entry missing from `preferredOrder` that has activity (opened or created: files, folders, terminals, chats, task runs) ranks first. One without activity (a new commit) takes its group's best listed place minus 0.5, so it neither sinks nor moves the group. Commits keep newest-first order within their group (`commitRank`), as past terminals already did. Closing a terminal calls `WorkspaceIntelligenceState.transferBoost` so the past terminal keeps the terminal's boosted slot. Past chats keep their ID, so they need nothing. Help: on-device intelligence topic.
-- **Verified** — `swift build` passed. `timeout 400 scripts/test.sh --filter "newlyOpenedEntriesSkipStaleBoost|newCommitTakesGroupPlace|dynamicSidebarOrder|DynamicSidebarOrderTests|curated|Curated|SidebarBoost"`: 10 tests passed. The app path was not exercised.
-- **Needs human check** — With the model on, commit (or pull) and close a terminal: the new commit should be at the top of Commits, and the past terminal where the terminal was.
-- **Next** — Resume PLAN step 18 per Current state.
-
-## Show opened files before the AFM re-rank · 2026-11-26
-
-- **Request and changes** — Opened files and folders should show in the sidebar right away instead of waiting for the AFM smart boost (unless pinned). `DynamicSidebarOrder.sorted` now ranks entries missing from `preferredOrder` ahead of listed ones (by recency), including for visible-row limits, which previously cut them. `WorkspaceIntelligenceState.promoteOpened` drops a just-opened ID from the boosted and pending orders; called from `openFile`, `openFolder`, explorer drags into the main area, and explorer Open as Popup. Help: on-device intelligence topic.
-- **Verified** — `swift build` passed. `scripts/test.sh --filter "newlyOpenedEntriesSkipStaleBoost|dynamicSidebarOrder|DynamicSidebarOrderTests"`: 8 tests passed. The full suite hung with no output and was killed after 30 min (not investigated). The app path was not exercised.
-- **Needs human check** — With the model on, open a file from Projects while a boost is applied: it should appear at the top at once, then may move when the boost re-runs.
-- **Note** — While the sidebar is held (pointer/focus inside), new entries still go last per the held order, so rows don't move under the user.
-- **Next** — Resume PLAN step 18 per Current state.

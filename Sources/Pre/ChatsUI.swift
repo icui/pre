@@ -1080,37 +1080,46 @@ private struct ChatModelPopover: View {
     private var stops: [String?] { [nil] + current.effortLevels.map(Optional.some) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(providers.filter { !models(for: $0).isEmpty }, id: \.self) { provider in
-                        Text(provider == .fixture ? "Prototype" : provider.displayName)
-                            .font(.headline)
-                            .padding(.top, provider == providers.first ? 0 : 8)
-                        ForEach(models(for: provider)) { model in
-                            if state.configuring {
-                                Toggle(isOn: Binding(
-                                    get: { store.shows(model, for: provider) },
-                                    set: { store.setShown($0, model: model, provider: provider) })) {
-                                    Text(model.displayName)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                                .toggleStyle(.switch)
-                                .controlSize(.small)
-                                .padding(.vertical, 3)
-                            } else {
-                                modelButton(model, provider: provider)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(providers.filter { !models(for: $0).isEmpty }, id: \.self) { provider in
+                    Text(provider == .fixture ? "Prototype" : provider.displayName)
+                        .font(.headline)
+                        .padding(.top, provider == providers.first ? 0 : 8)
+                    ForEach(models(for: provider)) { model in
+                        if state.configuring {
+                            Toggle(isOn: Binding(
+                                get: { store.shows(model, for: provider) },
+                                set: { store.setShown($0, model: model, provider: provider) })) {
+                                Text(model.displayName)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .padding(.vertical, 3)
+                        } else {
+                            modelButton(model, provider: provider)
                         }
                     }
                 }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 10)
+        }
+        .contentMargins(.top, 10, for: .scrollContent)
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .frame(maxHeight: 280)
+        .safeAreaBar(edge: .top, spacing: 0) {
+            Text(state.configuring ? "Model visibility" : "Choose a model")
+                .font(.headline)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14)
-            }
-            .frame(maxHeight: 260)
+                .padding(.vertical, 8)
+        }
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 if !state.configuring && !current.effortLevels.isEmpty {
-                    Divider()
                     HStack {
                         Text("Thinking effort").font(.headline)
                         Spacer()
@@ -1130,12 +1139,12 @@ private struct ChatModelPopover: View {
                     }
                     .labelsHidden()
                 }
-                Divider()
                 Button(state.configuring ? "Done" : "Configure Models…") { state.configuring.toggle() }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
+            .padding(.vertical, 9)
         }
-        .padding(.vertical, 14)
         .frame(width: 300)
     }
 
