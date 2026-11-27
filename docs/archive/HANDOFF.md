@@ -1,8 +1,9 @@
 
 
-## Step 19 live check · 2026-11-26
+## Model picker visibility · 2026-11-26
 
-- **Request** — The human confirmed exactly two Codex turns in a scratch folder.
-- **Verified** — Opened build/Pre.app on a fresh workspace using an isolated Code profile with provider codex and workspace-write. Sent “Create hello.txt containing spike” and “What does hello.txt contain?” via Return. Codex CLI 0.171.0 created a five-byte file containing exactly `spike`. The resumed turn answered that it contains `spike`. Both JSONL streams and the chat archive reported the same thread ID. Saved the path-normalized streams in Tests/EditorCoreTests/Fixtures/AgentSpike/codex-live-{start,resume}.jsonl.
-- **Note** — This write used a shell command. Codex reported command execution without a file_change event, so Pre lacked an edit event for its review badge. Carry shell-created files into step 20’s workspace change detection. Live sign-in and Stop remain untested. Stop and signed-out UI were fixture-verified.
-- **Next** — Start 19b per Current state.
+- **Request** — Remove the picker footer help and configure which vendor models appear as catalogs change.
+- **Changes** — ChatsUI.swift adds Configure Models for Claude and Codex. Save hidden IDs per provider, show additions automatically and prune retired IDs on catalog refresh. AgentModels.swift distinguishes an unreadable Codex cache from a valid empty catalog. Updated docs/help/08-chats.md.
+- **Verified** — `timeout 120 scripts/test.sh --filter catalogChoicesUseCodexModelAndEffortOnStartAndResume` passed. `scripts/build-app.sh` signed the bundle. In File → New Chat, opened Configure Models, unchecked Opus 5.5 and chose Done. Its row disappeared, then returned after rechecking it. Quit Pre and verified exit. Vendor catalog turnover was not exercised live.
+- **Note** — Hiding the model a chat uses leaves its selection and effort intact.
+- **Next** — Resume step 19b from Current state.

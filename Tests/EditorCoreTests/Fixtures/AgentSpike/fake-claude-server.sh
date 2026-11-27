@@ -6,7 +6,12 @@
 #   initialize control_request → control_response success
 #   user message → system init (session fake-<pid>, or the --resume id), then
 #     "Reply <n> from <pid> in <session>: <text>" as a text delta and a success result, except:
-#     text with "wait"  → streams one delta and never finishes (Stop terminates the process)
+#     text with "wait"  → streams one delta and waits; an interrupt control_request gets a
+#                         success response, a late "Late from <session>" delta and an error
+#                         result (a guess at the real shape until the live check), unless
+#                         FAKE_CLAUDE_IGNORE_INTERRUPT is set; FAKE_CLAUDE_INTERRUPT_DELAY seconds
+#                         pass before the response and again before the result
+#     text with "slow"  → waits a second before system init (then as "wait")
 #     text with "ask"   → a can_use_tool control_request for Bash `echo hi`; the host's
 #                         control_response gets "Answered <behavior>." and a result
 #     text with "crash" → exits 1
@@ -31,20 +36,34 @@ for arg in "$@"; do
 done
 text_delta() { printf '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"%s"}},"session_id":"%s","api_message_id":"msg-%s"}\n' "$1" "$sid" "$n"; }
 result() { printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","session_id":"%s"}\n' "$1" "$sid"; }
-n=0 dying=
+n=0 dying= waiting=
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "$log"
   case "$line" in
     *'"subtype":"initialize"'*)
       printf '{"type":"control_response","response":{"subtype":"success","request_id":"pre-init","response":{"commands":[]}}}\n' ;;
+    *'"subtype":"interrupt"'*)
+      rid=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+      [ -n "${FAKE_CLAUDE_IGNORE_INTERRUPT:-}" ] && continue
+      delay=${FAKE_CLAUDE_INTERRUPT_DELAY:-0}
+      sleep "$delay"
+      printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s"}}\n' "$rid"
+      if [ -n "$waiting" ]; then
+        waiting=
+        sleep "$delay"
+        text_delta "Late from ${sid}"
+        printf '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Interrupted","session_id":"%s"}\n' "$sid"
+      fi ;;
     *'"type":"control_response"'*)
       behavior=$(printf '%s' "$line" | sed -n 's/.*"behavior":"\([a-z]*\)".*/\1/p')
+      waiting=
       text_delta "Answered ${behavior}."
       result "Answered ${behavior}." ;;
     *'"type":"user"'*)
       [ -n "$dying" ] && exit 0
       n=$((n + 1))
       text=$(printf '%s' "$line" | sed -n 's/.*"content":"\([^"]*\)".*/\1/p')
+      case "$text" in *slow*) sleep 1 ;; esac
       printf '{"type":"system","subtype":"init","cwd":"%s","session_id":"%s","model":"claude-fake","permissionMode":"default"}\n' "$PWD" "$sid"
       case "$text" in
         *crash*) exit 1 ;;
@@ -52,8 +71,9 @@ while IFS= read -r line; do
           dying=1
           text_delta "Reply ${n} from $$ in ${sid}: ${text}"
           result "Reply ${n} from $$ in ${sid}: ${text}" ;;
-        *wait*) text_delta "Waiting in ${sid}" ;;
+        *wait*|*slow*) waiting=1; text_delta "Waiting in ${sid}" ;;
         *ask*)
+          waiting=1
           printf '{"type":"control_request","request_id":"perm-%s","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo hi"},"tool_use_id":"tu-%s"}}\n' "$n" "$n" ;;
         *)
           text_delta "Reply ${n} from $$ in ${sid}: ${text}"

@@ -6,7 +6,7 @@
 - Step 19 added Codex to that composer (exec JSONL until 19d, now app-server). The effective sandbox is saved alongside the thread ID. Changing sandbox starts a fresh thread with the recent transcript. The model picker reads each provider's models, and Configure Models saves app-wide visibility.
 - All provider/account calls, including login-status probes, need the human’s confirm button per AGENTS.md. Use fixture executables for automated checks. Run the test wrapper with a timeout and filter. Test the bundle in build/Pre.app and quit it afterwards. Commit only on request.
 - Step 19d (in progress) is the shared agent framework in `AgentConnection.swift`: `AgentLaunchSpec` plus `AgentConnection<Client: AgentSessionClient>`, one process per provider per window with one session per chat. It starts on the first message, relaunches after a crash and resumes by saved ID, and stops on window close or quit (no idle timeout; discuss again at the end of step 19). Antigravity (`agy acp`, 19b) and Codex (`codex app-server`, checked live 2026-11-27) use it, and Claude uses `ClaudeSessionPool` (one stream-json process per chat): Allow/Deny approvals, read-only auto-decline, Stop cancels one chat only, and a message sent mid-reply steers the running turn. Order: rest of 19d (live Claude check), 19c skills behind modes, 19e suggested model, then 20 change review. Repo is icui/pre (origin, SSH).
-- **Next** — Finish PLAN step 19d with one live Claude check, after the human confirms with the confirm button: build/Pre.app with `-PreSettingsPath` and a logging wrapper as `agent.claude.binary` (see the 2026-11-26 Claude live entry in docs/archive/HANDOFF.md), send a message, a follow-up (check `pgrep -fl claude` shows the same pid and no `--resume` launch), Stop during a longer reply, then a follow-up (relaunches with `--resume`). Save the capture as fixtures. Then 19c (skills behind modes).
+- **Next** — Finish PLAN step 19d with one live Claude check, after the human confirms with the confirm button: build/Pre.app with `-PreSettingsPath` and a logging wrapper as `agent.claude.binary` (see the 2026-11-26 Claude live entry in docs/archive/HANDOFF.md). Send a message and a follow-up (`pgrep -fl claude` shows the same pid, no second launch). Then Stop during a longer reply and check the log for the `interrupt` reply: a `result` should follow, the pid should stay, and the next message should go to the same process. Save the capture as fixtures and adjust `fake-claude-server.sh` to match. Then 19c (skills behind modes).
 
 **Needs human check**
 - Codex on app-server with the real CLI: Deny (sends `cancel` when `decline` isn't offered, which also stops the reply) and the signed-out failure. Allow, sharing, steering, Stop and resume were checked live on 2026-11-27.
@@ -17,6 +17,20 @@
 - Prior UI checks carry forward for chat context and split placement, model picker feel, AFM3 ranking and preview, worktrees, terminal scrolling, keyboard input methods and appearance.
 
 ## Log
+
+## Review fixes for Claude Stop by interrupt (step 19d) · 2026-11-27
+
+- **Request** — Check four review findings on the interrupt-based Stop. Valid: 1 (Stop before `system init` left a process with no session ID that nothing could reach), 3 (approval requests during a stop, and cards open at Stop, went unanswered until the 5 s fallback), 4 (the deadline never restarted after Claude acknowledged). 2 was half valid: the interrupt was written after the lock, so the next message could reach stdin first and be interrupted. But the suggested fix (count a `result` only after the acknowledgement) would make every Stop of an already-finishing reply wait 5 s and kill, because the result comes before the acknowledgement and none follows. Fixed the ordering only.
+- **Changes** — `ClaudeSessionPool.swift`: Stop without a session ID ends the process; denials for open approvals, then the interrupt, are written under the lock; during a stop, `system init` still sets the session ID, the interrupt's `control_response` restarts the deadline, and `can_use_tool` requests are denied. `fake-claude-server.sh`: `slow`, `ask` counts as waiting, `FAKE_CLAUDE_INTERRUPT_DELAY`. Tests `stopBeforeTheSessionIsKnownEndsTheProcess`, `stopDeniesTheOpenApprovalFirst`, `interruptResponseRestartsTheDeadline`. Skill updated.
+- **Verified** — `timeout 400 scripts/test.sh --filter "ClaudeSessionPoolTests|ClaudeChatAdapterTests"`: 28 passed. Each new test failed with its fix removed (no session-ID guard; no denials; no deadline restart), and the file was restored after each. The ordering fix for 2 has no test (the race needs the result and Stop to cross).
+- **Note** — Whether real Claude answers a stray interrupt sent while idle, and whether it resolves a pending `can_use_tool` itself on interrupt, are for the live check.
+
+## Claude Stop by interrupt (step 19d) · 2026-11-27
+
+- **Request** — The human asked whether Claude can stop without ending its process, then asked to build it before the live Claude check.
+- **Changes** — An offline search of the 2.1.329 binary's strings found `interrupt` control-request handling (it aborts the running turn). `ClaudeSessionPool.cancel` now sends `ClaudeControlCodec.interruptRequest` and keeps the process. Output is ignored until the stopped turn's `result`, and a message sent meanwhile waits and then goes to the same stdin. With no `result` within `interruptGrace` (5 s), the process is ended and the waiting message resumes in a new one (the previous path). `fake-claude-server.sh` answers `interrupt` (success, a late "Late from" delta, an error `result`; `FAKE_CLAUDE_IGNORE_INTERRUPT` to ignore it). Tests `stopInterruptsAndKeepsTheProcess` and `unansweredInterruptEndsTheProcess` replace the two kill-on-Stop tests. Help and skill updated.
+- **Verified** — `timeout 400 scripts/test.sh --filter "ClaudeSessionPoolTests|ClaudeChatAdapterTests"`: 25 passed. With the wait for `result` temporarily removed, `stopInterruptsAndKeepsTheProcess` failed ("Late from" landed in the next reply); restored, the suite passed again. Not checked in the app: the Stop button path in the window is unchanged (it cancels the chat task).
+- **Note** — The fake's reply to `interrupt` is a guess. The live Claude check must capture the real one: whether a `result` follows (and its subtype), and whether output arrives after the control_response.
 
 ## Review fixes for the Claude process pool (step 19d) · 2026-11-27
 
@@ -153,18 +167,3 @@
 - **Changes** — ChatsUI.swift uses labeled native switches and insets row contents inside a full-width scrolling region. Updated AGENTS.md with control and scrollbar guidance and docs/help/08-chats.md with switch usage.
 - **Verified** — `scripts/build-app.sh` signed the bundle. Opened New Chat → model picker → Configure Models. Accessibility frames showed a 300-point scroll area ending at x=1427 and a scrollbar ending at x=1428. Switched Opus 5.5 off and on, confirmed its picker row disappeared and returned, then quit Pre and verified exit.
 - **Next** — Resume step 19b from Current state.
-
-## Model picker visibility · 2026-11-26
-
-- **Request** — Remove the picker footer help and configure which vendor models appear as catalogs change.
-- **Changes** — ChatsUI.swift adds Configure Models for Claude and Codex. Save hidden IDs per provider, show additions automatically and prune retired IDs on catalog refresh. AgentModels.swift distinguishes an unreadable Codex cache from a valid empty catalog. Updated docs/help/08-chats.md.
-- **Verified** — `timeout 120 scripts/test.sh --filter catalogChoicesUseCodexModelAndEffortOnStartAndResume` passed. `scripts/build-app.sh` signed the bundle. In File → New Chat, opened Configure Models, unchecked Opus 5.5 and chose Done. Its row disappeared, then returned after rechecking it. Quit Pre and verified exit. Vendor catalog turnover was not exercised live.
-- **Note** — Hiding the model a chat uses leaves its selection and effort intact.
-- **Next** — Resume step 19b from Current state.
-
-## Codex models in the shared picker · 2026-11-26
-
-- **Request** — Add Codex models to the picker and align behavior across providers.
-- **Changes** — AgentModels.swift parses visible models and their effort levels from the installed CLI cache. ChatsUI.swift refreshes the list using the login environment’s CODEX_HOME and the shared picker. A missing cache falls back to the CLI default. Claude and Codex share selection, effort controls and next-turn behavior. Updated the chats Help topic and agent-sessions skill.
-- **Verified** — `timeout 180 scripts/test.sh --filter 'CodexChatAdapterTests|ClaudeChatAdapterTests'` passed 19 tests. `scripts/build-app.sh` signed the bundle. In a scratch chat the picker showed Claude and Codex catalogs, including GPT-6.2-Sol and GPT-6.2-Astra. Selected Sol and incremented effort. The label showed Low and the fixture executable received `--model gpt-6.2-sol` and `-c model_reasoning_effort=low`. Quit Pre and verified exit.
-- **Next** — Continue step 19b as described in Current state.

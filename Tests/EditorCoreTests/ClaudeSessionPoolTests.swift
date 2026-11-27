@@ -69,7 +69,9 @@ import Testing
         #expect(chat.messages.last?.text.contains("Reply 1 from") == true && chat.messages.last?.text.contains("in \(session):") == true)
     }
 
-    @Test func stopEndsOnlyThatChatsProcess() async throws {
+    /// Stop sends `interrupt` and keeps the process; the other chat is untouched, and the
+    /// stopped chat's next message goes to the same process without the stopped turn's late output.
+    @Test func stopInterruptsAndKeepsTheProcess() async throws {
         let logs = Logs()
         defer { logs.remove() }
         let adapter = adapter(logs)
@@ -81,26 +83,23 @@ import Testing
         let firstSession = try #require(first.agentSessionID)
         let secondSession = try #require(second.agentSessionID)
         #expect(firstSession != secondSession && adapter.sessions.launchCount == 2)
+        let firstPID = adapter.sessions.processIdentifier(session: firstSession)
         let secondPID = adapter.sessions.processIdentifier(session: secondSession)
 
-        let stream = adapter.stream(ChatTurnRequest(history: [], message: ChatDraft(text: "wait here"), resumeSessionID: firstSession))
-        let consumer = Task { () -> [AgentEvent] in
-            var events: [AgentEvent] = []
-            for await event in stream { events.append(event) }
-            return events
-        }
-        try await Task.sleep(for: .milliseconds(500))
-        consumer.cancel()
-        let events = await consumer.value
-        #expect(events.contains { if case .assistantTextDelta = $0 { true } else { false } })
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(adapter.sessions.processIdentifier(session: firstSession) == nil)
+        let running = background(adapter, "wait here", session: firstSession)
+        try await Task.sleep(for: .milliseconds(300))
+        running.cancel()
+        #expect(await running.value.contains { if case .assistantTextDelta = $0 { true } else { false } })
+        // Sent at once: it must wait for the stopped turn's result, or "Late from" would land in it.
+        await send("Back", in: &first, with: adapter)
+        #expect(logs.written.contains { $0.contains("\"subtype\":\"interrupt\"") })
+        #expect(first.messages.last?.text.hasPrefix("Reply 3 from") == true && first.messages.last?.text.hasSuffix("Back") == true)
+        #expect(!first.messages.contains { $0.text.contains("Late from") })
+        #expect(adapter.sessions.processIdentifier(session: firstSession) == firstPID && adapter.sessions.launchCount == 2)
 
         await send("Still here", in: &second, with: adapter)
         #expect(second.messages.last?.text.hasPrefix("Reply 2 from") == true)
         #expect(adapter.sessions.processIdentifier(session: secondSession) == secondPID && adapter.sessions.launchCount == 2)
-        await send("Back", in: &first, with: adapter)
-        #expect(adapter.sessions.launchCount == 3 && logs.launchLines.last?.contains("--resume \(firstSession)") == true)
     }
 
     @Test func approvalsGoToTheChatsProcess() async {
@@ -153,16 +152,21 @@ import Testing
         #expect(exit < relaunch && lines[relaunch].contains("--resume \(session)"))
     }
 
-    /// Stop, then a message at once: the new process waits for the stopped one to exit.
-    @Test func sendRightAfterStopWaitsForTheExit() async throws {
+    /// An interrupt that never ends the turn: after the grace period the process is ended, and
+    /// the message sent meanwhile resumes in a new one once the old has exited.
+    @Test func unansweredInterruptEndsTheProcess() async throws {
         let logs = Logs()
         defer { logs.remove() }
-        let adapter = adapter(logs)
-        defer { adapter.sessions.shutdown() }
+        let pool = ClaudeSessionPool(spec: .claude(executable: folder.appending(path: "fake-claude-server.sh").path), workingDirectory: folder,
+                                     environment: { ["FAKE_CLAUDE_LAUNCH_LOG": logs.launches.path, "FAKE_CLAUDE_IGNORE_INTERRUPT": "1",
+                                                     "PATH": "/usr/bin:/bin"] },
+                                     interruptGrace: 0.3)
+        defer { pool.shutdown() }
+        let adapter = adapter(logs, sessions: pool)
         var chat = ChatSession(id: "chat:1", title: "One", provider: .claude)
         await send("Hello", in: &chat, with: adapter)
         let session = try #require(chat.agentSessionID)
-        let oldPID = try #require(adapter.sessions.processIdentifier(session: session))
+        let oldPID = try #require(pool.processIdentifier(session: session))
         let running = background(adapter, "wait here", session: session)
         try await Task.sleep(for: .milliseconds(300))
         running.cancel()
@@ -171,7 +175,8 @@ import Testing
         #expect(chat.messages.last?.text.contains("in \(session):") == true && chat.messages.last?.text.hasSuffix("Back") == true)
         let lines = logs.processLines
         let exit = try #require(lines.firstIndex(of: "exit \(oldPID)"))
-        #expect(exit < (lines.lastIndex { $0.hasPrefix("launch ") } ?? 0))
+        let relaunch = try #require(lines.lastIndex { $0.hasPrefix("launch ") })
+        #expect(exit < relaunch && lines[relaunch].contains("--resume \(session)") && pool.launchCount == 2)
     }
 
     /// Removing a chat ends its process even while a reply runs, and that reply ends as stopped.
@@ -205,6 +210,74 @@ import Testing
         #expect(chat.messages.last?.text.hasPrefix("Reply 1 from") == true && chat.messages.last?.text.contains("in \(session):") == true && chat.messages.last?.text.hasSuffix("Again") == true)
         #expect(adapter.sessions.launchCount == 2 && logs.launchLines.last?.contains("--resume \(session)") == true)
         #expect(chat.run.badge != .failed)
+    }
+
+    func pool(_ logs: Logs, _ extra: [String: String] = [:], grace: TimeInterval = 5) -> ClaudeSessionPool {
+        let environment = ["FAKE_CLAUDE_LAUNCH_LOG": logs.launches.path, "FAKE_CLAUDE_STDIN_LOG": logs.stdin.path, "PATH": "/usr/bin:/bin"]
+            .merging(extra) { $1 }
+        return ClaudeSessionPool(spec: .claude(executable: folder.appending(path: "fake-claude-server.sh").path), workingDirectory: folder,
+                                 environment: { environment }, interruptGrace: grace)
+    }
+
+    /// Stop before `system init`: the process has no session to be found by, so it ends.
+    @Test func stopBeforeTheSessionIsKnownEndsTheProcess() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let pool = pool(logs)
+        defer { pool.shutdown() }
+        let running = background(adapter(logs, sessions: pool), "slow start", session: nil)
+        try await Task.sleep(for: .milliseconds(300))
+        running.cancel()
+        _ = await running.value
+        // The fake runs its exit trap once its one-second `sleep` ends.
+        try await Task.sleep(for: .milliseconds(1500))
+        let pid = try #require(logs.launchLines.first?.split(separator: " ").dropFirst().first.map(String.init))
+        #expect(logs.processLines.contains("exit \(pid)"))
+        #expect(!logs.written.contains { $0.contains("\"subtype\":\"interrupt\"") })
+    }
+
+    /// Stop while an approval card waits: it's denied before the interrupt, and the next
+    /// message goes to the same process once the stopped turn's result is in.
+    @Test func stopDeniesTheOpenApprovalFirst() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        defer { adapter.sessions.shutdown() }
+        var chat = ChatSession(id: "chat:1", title: "One", provider: .claude)
+        await send("Hello", in: &chat, with: adapter)
+        let session = try #require(chat.agentSessionID)
+        let running = background(adapter, "ask first", session: session)
+        try await Task.sleep(for: .milliseconds(300))
+        running.cancel()
+        let events = await running.value
+        #expect(events.contains { if case .approvalRequested = $0 { true } else { false } })
+        await send("Back", in: &chat, with: adapter)
+        let written = logs.written
+        let deny = try #require(written.firstIndex { $0.contains("\"behavior\":\"deny\"") && $0.contains("perm-2") })
+        let interrupt = try #require(written.firstIndex { $0.contains("\"subtype\":\"interrupt\"") })
+        #expect(deny < interrupt)
+        #expect(chat.messages.last?.text.hasPrefix("Reply 3 from") == true && chat.messages.last?.text.hasSuffix("Back") == true)
+        #expect(!chat.messages.contains { $0.text.contains("Answered") } && adapter.sessions.launchCount == 1)
+    }
+
+    /// Claude's response to the interrupt restarts the deadline, so a turn that takes a while
+    /// to wind down after acknowledging keeps its process.
+    @Test func interruptResponseRestartsTheDeadline() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let pool = pool(logs, ["FAKE_CLAUDE_INTERRUPT_DELAY": "0.25"], grace: 0.4)
+        defer { pool.shutdown() }
+        let adapter = adapter(logs, sessions: pool)
+        var chat = ChatSession(id: "chat:1", title: "One", provider: .claude)
+        await send("Hello", in: &chat, with: adapter)
+        let session = try #require(chat.agentSessionID)
+        let running = background(adapter, "wait here", session: session)
+        try await Task.sleep(for: .milliseconds(300))
+        running.cancel()
+        _ = await running.value
+        // Response at 0.25 s, result at 0.5 s: past the first 0.4 s deadline, within the restarted one.
+        await send("Back", in: &chat, with: adapter)
+        #expect(pool.launchCount == 1 && chat.messages.last?.text.hasPrefix("Reply 3 from") == true)
     }
 
     @Test func otherLaunchOptionsMoveTheSessionToANewProcess() async {

@@ -7,9 +7,13 @@ import Foundation
 /// running (first message after a restart, a crash or Stop) or when the turn needs other launch
 /// options (model, effort, permission mode, reference folders, disallowed tools).
 ///
-/// A process being replaced or stopped stays in the pool as **stopping** until it exits: its
-/// running turn ends as cancelled, and the session's next turn waits for the exit before
-/// launching, so two processes never hold one session at once. Idle processes live until the
+/// Stop sends Claude's `interrupt` control request and keeps the process: output is ignored
+/// until the stopped turn's `result`, and a message sent meanwhile waits for it. If no `result`
+/// comes within `interruptGrace`, the process is ended instead.
+///
+/// A process being replaced, closed or ended after a failed interrupt stays in the pool as
+/// **stopping** until it exits: its running turn ends as cancelled, and the session's next turn
+/// waits for the exit before launching, so two processes never hold one session at once. Idle processes live until the
 /// window closes (no idle timeout, by the human's choice on 2026-11-26), one per chat that has
 /// sent a message.
 ///
@@ -20,6 +24,8 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
     public let workingDirectory: URL
     private let environment: @Sendable () async -> [String: String]
     private let runner: ProcessRunner
+    /// How long a stopped turn may take to end after `interrupt` before its process is ended.
+    private let interruptGrace: TimeInterval
     private let lock = NSRecursiveLock()
 
     private var processes: [Int: Process] = [:]
@@ -36,8 +42,14 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
         var turn: Turn?
         /// Being ended; its output is ignored and `pending` launches once it exits.
         var stopping = false
-        /// The session's next turn, waiting for this process to exit.
+        /// The session's next turn, waiting for this process to exit or its interrupt to finish.
         var pending: Turn?
+        /// Interrupt sent for this stopped turn serial; output is ignored until its `result`.
+        var interrupting: Int?
+        /// Bumped whenever the interrupt deadline restarts, so only the latest timer fires.
+        var interruptDeadline = 0
+        /// `can_use_tool` requests of the running turn that haven't been answered.
+        var openApprovals: Set<String> = []
         var stdout = LineStreamDecoder()
         var stderr = LineStreamDecoder()
 
@@ -74,7 +86,8 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
 
     public init(spec: AgentLaunchSpec, workingDirectory: URL,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
-                runner: ProcessRunner = .shared) {
+                runner: ProcessRunner = .shared, interruptGrace: TimeInterval = 5) {
+        self.interruptGrace = interruptGrace
         self.spec = spec
         self.workingDirectory = workingDirectory
         self.environment = environment
@@ -122,6 +135,12 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
                 launch(turn)
                 return handle
             }
+            if !existing.stopping, existing.interrupting != nil, existing.turn == nil, existing.options == key {
+                // Goes out once the stopped turn's `result` arrives.
+                if let replaced = existing.pending { effects.actions += replaced.cancelled }
+                existing.pending = turn
+                return handle
+            }
             if !existing.stopping, existing.turn == nil, existing.options == key, let run = existing.run {
                 turn.reused = true
                 existing.turn = turn
@@ -144,13 +163,14 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
             guard let process = processes.values.first(where: { !$0.stopping && $0.turn?.serial == handle.serial }),
                   let run = process.run,
                   let line = ClaudeControlCodec.approvalResponse(requestID: id, decision: decision) else { return false }
+            process.openApprovals.remove(id)
             run.writeStdin(line)
             return true
         }
     }
 
-    /// Stops one chat's turn by ending its process; other chats keep theirs. The stream is
-    /// already over, so nothing more is emitted for it.
+    /// Stops one chat's turn with `interrupt`, keeping its process; other chats are untouched.
+    /// The stream is already over, so nothing more is emitted for it.
     public func cancel(_ handle: TurnHandle) {
         var effects = Effects()
         lock.withLock {
@@ -159,9 +179,45 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
                     process.pending = nil
                 } else if process.turn?.serial == handle.serial {
                     process.turn = nil
-                    retire(process, into: &effects)
+                    // Without a session ID yet (Stop before `system init`), the next message
+                    // couldn't find this process again, so end it.
+                    guard !process.stopping, process.sessionID?.isEmpty == false, let run = process.run,
+                          let line = ClaudeControlCodec.interruptRequest(requestID: Self.interruptID(handle.serial)) else {
+                        retire(process, into: &effects)
+                        continue
+                    }
+                    process.interrupting = handle.serial
+                    // Written under the lock, so they reach stdin before any later message:
+                    // denials for approvals Claude is waiting on, then the interrupt.
+                    for id in process.openApprovals.sorted() {
+                        if let deny = ClaudeControlCodec.approvalResponse(requestID: id, decision: .cancel) { run.writeStdin(deny) }
+                    }
+                    process.openApprovals.removeAll()
+                    run.writeStdin(line)
+                    restartInterruptDeadline(process)
                 }
             }
+        }
+        effects.perform()
+    }
+
+    static func interruptID(_ serial: Int) -> String { "pre-stop-\(serial)" }
+
+    /// Gives the stopped turn `interruptGrace` from now to end. Call with the lock held.
+    private func restartInterruptDeadline(_ process: Process) {
+        process.interruptDeadline += 1
+        let (id, deadline) = (process.id, process.interruptDeadline)
+        DispatchQueue.global().asyncAfter(deadline: .now() + interruptGrace) { [weak self] in
+            self?.interruptTimedOut(process: id, deadline: deadline)
+        }
+    }
+
+    /// The stopped turn never ended: end its process; a waiting message resumes in a new one.
+    private func interruptTimedOut(process id: Int, deadline: Int) {
+        var effects = Effects()
+        lock.withLock {
+            guard let process = processes[id], process.interrupting != nil, process.interruptDeadline == deadline else { return }
+            retire(process, into: &effects)
         }
         effects.perform()
     }
@@ -205,6 +261,8 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
     private func retire(_ process: Process, into effects: inout Effects) {
         if let turn = process.turn { effects.actions += turn.cancelled }
         process.turn = nil
+        process.interrupting = nil
+        process.openApprovals.removeAll()
         guard !process.stopping else { return }
         process.stopping = true
         if let run = process.run { effects.kills.append(run) }
@@ -238,11 +296,47 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
             guard let process = processes[id], !process.stopping else { return }
             let lines = stream == .stdout ? process.stdout.append(chunk) : process.stderr.append(chunk)
             for line in lines {
+                if let serial = process.interrupting {
+                    // The stopped turn's last output. Its first `result` ends it: the interrupt went
+                    // out before any later message, so no other turn's result can come first.
+                    guard stream == .stdout, let object = AgentJSON.parseObject(line) else { continue }
+                    switch AgentJSON.string(object, "type") {
+                    case "system":
+                        if AgentJSON.string(object, "subtype") == "init", let session = AgentJSON.string(object, "session_id") {
+                            process.sessionID = session
+                        }
+                        continue
+                    case "control_response":
+                        // Claude took the interrupt: it may still be ending a long tool call.
+                        if AgentJSON.dict(object, "response").flatMap({ AgentJSON.string($0, "request_id") }) == Self.interruptID(serial) {
+                            restartInterruptDeadline(process)
+                        }
+                        continue
+                    case "control_request":
+                        if let id = AgentJSON.string(object, "request_id"),
+                           AgentJSON.dict(object, "request").flatMap({ AgentJSON.string($0, "subtype") }) == "can_use_tool",
+                           let deny = ClaudeControlCodec.approvalResponse(requestID: id, decision: .cancel) {
+                            process.run?.writeStdin(deny)
+                        }
+                        continue
+                    case "result": break
+                    default: continue
+                    }
+                    process.interrupting = nil
+                    if var next = process.pending, let run = process.run {
+                        process.pending = nil
+                        next.reused = true
+                        process.turn = next
+                        run.writeStdin(next.message)
+                    }
+                    continue
+                }
                 guard var turn = process.turn else { continue }
                 if stream == .stdout { turn.heardBack = true }
                 let events = stream == .stdout ? turn.parser.parseStdoutLine(line) : turn.parser.parseStderrLine(line)
                 for event in events {
                     if case let .sessionStarted(session, _, _) = event { process.sessionID = session }
+                    if case let .approvalRequested(request) = event { process.openApprovals.insert(request.id) }
                 }
                 let emit = turn.emit
                 actions += events.map { event in { emit(event) } }
@@ -255,6 +349,7 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
                 if ended {
                     // The process stays for the chat's next message.
                     process.turn = nil
+                    process.openApprovals.removeAll()
                     actions.append(turn.finish)
                 } else {
                     process.turn = turn
