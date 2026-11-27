@@ -4,16 +4,18 @@ import Foundation
 public enum AgentProvider: String, Codable, Hashable, Sendable, CaseIterable {
     case claude
     case codex
+    case antigravity
 
     public var displayName: String {
         switch self {
         case .claude: return "Claude Code"
         case .codex: return "Codex"
+        case .antigravity: return "Antigravity"
         }
     }
 
     public var defaultExecutableName: String {
-        rawValue
+        self == .antigravity ? "agy" : rawValue
     }
 
     /// Interactive command to run in a Pre terminal (Step 13) when the provider is signed out.
@@ -21,6 +23,7 @@ public enum AgentProvider: String, Codable, Hashable, Sendable, CaseIterable {
         switch self {
         case .claude: return ["claude", "auth", "login"]
         case .codex: return ["codex", "login"]
+        case .antigravity: return ["agy", "acp", "--login"]
         }
     }
 
@@ -29,6 +32,8 @@ public enum AgentProvider: String, Codable, Hashable, Sendable, CaseIterable {
         switch self {
         case .claude: return ["claude", "auth", "status"]
         case .codex: return ["codex", "login", "status"]
+        // No status command; a signed-out ACP session reports it when the turn starts.
+        case .antigravity: return []
         }
     }
 }

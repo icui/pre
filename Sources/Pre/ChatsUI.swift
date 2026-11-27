@@ -56,6 +56,13 @@ extension WorkspaceWindowModel {
             } else {
                 UnavailableChatAdapter(provider: .codex, message: "Open a folder to chat with Codex.")
             }
+        case .antigravity:
+            if let mainFolder {
+                AntigravityChatAdapter(executable: antigravityExecutable, workingDirectory: mainFolder,
+                                       environment: { await AppEnvironmentStore.shared.environment() })
+            } else {
+                UnavailableChatAdapter(provider: .antigravity, message: "Open a folder to chat with Antigravity.")
+            }
         case .claude:
             if let mainFolder {
                 ClaudeChatAdapter(executable: claudeExecutable, workingDirectory: mainFolder,
@@ -80,9 +87,9 @@ extension WorkspaceWindowModel {
         }
         let profile = chatProfiles.profile(named: session.profile)
         let model = AgentModelChoice.resolve(chat: session.model, profile: profile?.model,
-                                             setting: settings.string(for: session.provider == .codex ? .agentCodexModel : .agentClaudeModel))
+                                             setting: modelSetting(session.provider))
         let effort = AgentModelChoice.resolve(chat: session.effort, profile: profile?.effort,
-                                              setting: session.provider == .codex ? nil : settings.string(for: .agentClaudeEffort))
+                                              setting: session.provider == .claude ? settings.string(for: .agentClaudeEffort) : nil)
         return (AgentModelChoice.option(for: model, in: AgentModelStore.shared.models(for: session.provider)), effort)
     }
 
@@ -97,6 +104,29 @@ extension WorkspaceWindowModel {
         return binary.isEmpty ? "codex" : binary
     }
 
+    /// The workspace model setting for a CLI provider (Antigravity has none yet).
+    private func modelSetting(_ provider: ChatProvider) -> String? {
+        switch provider {
+        case .codex: settings.string(for: .agentCodexModel)
+        case .claude: settings.string(for: .agentClaudeModel)
+        default: nil
+        }
+    }
+
+    /// `agent.antigravity.binary`, or `agy` from PATH.
+    var antigravityExecutable: String {
+        let binary = settings.string(for: .agentAntigravityBinary).trimmingCharacters(in: .whitespaces)
+        return binary.isEmpty ? AgentProvider.antigravity.defaultExecutableName : binary
+    }
+
+    func agentExecutable(_ provider: ChatProvider) -> String {
+        switch provider {
+        case .codex: codexExecutable
+        case .antigravity: antigravityExecutable
+        default: claudeExecutable
+        }
+    }
+
     var claudePermissionMode: ClaudePermissionMode {
         ClaudePermissionMode(rawValue: settings.string(for: .agentClaudePermissionMode)) ?? .manual
     }
@@ -104,7 +134,7 @@ extension WorkspaceWindowModel {
     /// Signed out: runs `claude auth login` in a Pre terminal.
     func signInToChatProvider(_ provider: ChatProvider) {
         guard let agent = provider.agentProvider else { return }
-        runInTerminal(executable: provider == .codex ? codexExecutable : claudeExecutable, arguments: Array(agent.signInCommand.dropFirst()))
+        runInTerminal(executable: agentExecutable(provider), arguments: Array(agent.signInCommand.dropFirst()))
     }
 
     /// File › New Chat (⌘K): opens a chat with context from the open views. `prompt` fills the composer; `send` sends it straight away.
@@ -505,6 +535,15 @@ struct ChatView: View {
     }
 
     /// What the provider sees and may do, in ordinary language, shown before the first message.
+    /// The setting that names a CLI provider's executable.
+    static func binarySetting(_ provider: ChatProvider) -> String {
+        switch provider {
+        case .codex: SettingKey.agentCodexBinary.rawValue
+        case .antigravity: SettingKey.agentAntigravityBinary.rawValue
+        default: SettingKey.agentClaudeBinary.rawValue
+        }
+    }
+
     static func providerDescription(_ provider: ChatProvider, permissionMode: ClaudePermissionMode,
                                     interactiveApprovals: Bool, codexSandbox: String) -> String {
         switch provider {
@@ -514,6 +553,9 @@ struct ChatView: View {
             "Replays a recorded transcript so you can try the chat view without a model. Ask it to fix or change something to see the review badge."
         case .codex:
             "Codex runs in the main folder with the " + codexSandbox + " sandbox. Commands that require interactive approval are declined."
+        case .antigravity:
+            "Antigravity runs in this window's main folder with its own permission settings and default mode. "
+                + "When it asks before an edit or command, the chat shows Allow and Deny, and the reply waits for your answer."
         case .claude:
             "Claude Code runs in this window's main folder with your Claude settings and can also read the reference folders. "
                 + claudeModeDescription(permissionMode)
@@ -582,7 +624,7 @@ struct ChatView: View {
                 HStack(spacing: 8) {
                     Label("\(session.provider.displayName) not found", systemImage: "questionmark.app.dashed")
                     Spacer()
-                    Button("Agent Settings…") { window.showSettings(focusKey: session.provider == .codex ? SettingKey.agentCodexBinary.rawValue : SettingKey.agentClaudeBinary.rawValue) }
+                    Button("Agent Settings…") { window.showSettings(focusKey: Self.binarySetting(session.provider)) }
                 }
                 .font(.callout)
                 .padding(10)
@@ -1058,8 +1100,8 @@ private struct ChatModelPopover: View {
 
     /// Every provider before the first message; afterwards only the chat's own (it keeps its session).
     private var providers: [ChatProvider] {
-        if state.configuring { return [.claude, .codex] }
-        return session.canChangeProvider ? [.onDevice, .claude, .codex, .fixture] : [session.provider]
+        if state.configuring { return [.claude, .codex, .antigravity] }
+        return session.canChangeProvider ? [.onDevice, .claude, .codex, .antigravity, .fixture] : [session.provider]
     }
 
     private func models(for provider: ChatProvider) -> [AgentModelOption] {

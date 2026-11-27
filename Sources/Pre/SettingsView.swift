@@ -920,7 +920,7 @@ private struct SettingsContent: View {
     @ViewBuilder
     private func environmentSections(filtering: Bool) -> some View {
         let showEnv = !filtering || matches(key: .environmentPathOverride) || matchesKeywords(["shell", "path", "environment"])
-        let showTools = !filtering || matchesKeywords(["tools", "command-line", "cli", "git", "gh", "claude", "codex"])
+        let showTools = !filtering || matchesKeywords(["tools", "command-line", "cli", "git", "gh", "claude", "codex", "agy", "antigravity"])
 
         if !filtering || matches(key: .terminalHistoryLimit) {
             Section("Terminal History") {
@@ -1213,7 +1213,7 @@ private struct SettingsContent: View {
             if matchesKeywords(["shell", "environment"]) && !matches(key: .environmentPathOverride) {
                 count += 1
             }
-            if matchesKeywords(["tools", "command-line", "cli", "git", "gh", "claude", "codex"]) {
+            if matchesKeywords(["tools", "command-line", "cli", "git", "gh", "claude", "codex", "agy", "antigravity"]) {
                 count += 1
             }
         }

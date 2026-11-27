@@ -55,6 +55,10 @@ public struct AgentModelOption: Identifiable, Hashable, Codable, Sendable {
         switch provider {
         case .codex: [AgentModelOption(value: defaultValue, displayName: "Codex Default", effortLevels: ["low", "medium", "high", "xhigh"])]
         case .claude: claudeAliases
+        // Until a session reports the account's models (`configOptions`), only the CLI's own choice.
+        case .antigravity: [AgentModelOption(value: defaultValue, displayName: "Antigravity Default",
+                                             description: "The model chosen in Antigravity's own settings",
+                                             effortLevels: ["low", "medium", "high", "xhigh"])]
         case .onDevice: [AgentModelOption(value: defaultValue, displayName: "On-Device",
                                           description: "Apple's on-device model; answers only")]
         case .fixture: [AgentModelOption(value: defaultValue, displayName: "Fixture",

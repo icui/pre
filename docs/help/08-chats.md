@@ -35,7 +35,7 @@ Code in a reply has a **Copy** button.
 
 Two buttons next to the message field decide how the next message is answered:
 
-- The **model button** picks who answers: **On-Device** (Apple's on-device model), a **Claude Code** or **Codex** model, or **Fixture** under Prototype, which plays back a recorded reply so you can try chats without a model.
+- The **model button** picks who answers: **On-Device** (Apple's on-device model), a **Claude Code**, **Codex** or **Antigravity** model, or **Fixture** under Prototype, which plays back a recorded reply so you can try chats without a model.
 - The **profile menu** picks how it works:
   - **Ask** — answers questions. Read only.
   - **Plan** — replies with a goal, ordered steps and blockers that you can save as the project plan (see below). Read only.
@@ -43,7 +43,7 @@ Two buttons next to the message field decide how the next message is answered:
 
 In the model picker, choose **Configure Models…**. Scroll through **Model visibility** and use the switch beside each Claude Code or Codex model to show or hide it across chats. **Done** stays available below the list and returns you to the picker. Hiding a model preserves the choice in chats already using it. When a vendor catalog refreshes, new models appear automatically and Pre drops visibility preferences for retired models.
 
-Any profile works with any provider that can do what it needs. Ask and Plan work on device, on Claude Code and on Codex. On Claude Code, a read-only profile runs in plan mode with the edit tools and shell turned off, so it can't change anything even if you click Allow. The on-device model can't edit, so Code is grayed out for an on-device chat.
+Any profile works with any provider that can do what it needs. Ask and Plan work on device, on Claude Code, on Codex and on Antigravity. On Claude Code, a read-only profile runs in plan mode with the edit tools and shell turned off, so it can't change anything even if you click Allow. The on-device model can't edit, so Code is grayed out for an on-device chat.
 
 You can change the profile on any message. You can change the provider only before the first message, because the chat keeps that provider's session. Picking the on-device model while Code is selected switches the profile to Ask. A new chat starts with **Settings → Agents → New Chat Profile** (Ask when empty) and with the profile's suggested provider, otherwise **Default Provider**. The on-device model is used only while it's available; otherwise the chat starts with Fixture.
 
@@ -120,3 +120,11 @@ Choose a terminal or build from the chat composer’s **+** menu, or right-click
 Open a workspace folder, start a chat, and choose a model under **Codex** in the model picker. Pre reads the installed CLI’s local model catalog when you open the picker. Choose **Codex Default** to let the CLI select its model. If the catalog is missing, you can still use the default or set **Codex Model** in Settings. Use the thinking-effort slider to choose a level supported by the selected model. Model and effort changes apply to the next message. Ask and Plan use the read-only sandbox. Code uses **Settings › Agents › Codex Sandbox**. Codex reports commands, edits and completed messages as they arrive. It declines commands that need interactive approval. Send a follow-up to continue the thread. Changing the sandbox starts a fresh thread with recent chat history. Click Stop to interrupt the turn.
 
 Set **Codex Model** to choose a model by name. If the chat shows **Sign In…**, click it to run the configured Codex binary’s login command in a terminal, then send your message again.
+
+## Chat with Antigravity
+
+Open a workspace folder, start a chat, and choose a model under **Antigravity** in the model picker. Pre runs the installed Antigravity CLI (`agy acp`) in the window’s main folder, with the permission settings you chose in Antigravity itself. **Antigravity Default** uses the model chosen in Antigravity. After your first Antigravity chat, the picker lists your account’s models, such as Gemini 4 Neon. The thinking-effort slider offers the levels that model supports. Model and effort changes apply to the next message. Replies stream in as they’re written, and the chat lists each file Antigravity edits and each command it runs.
+
+When Antigravity asks before an edit or a command, the chat shows **Allow** and **Deny**, and the reply waits for your answer. With Ask or Plan, Pre declines edits and commands without asking and lists them in the chat. Send a follow-up to continue the same Antigravity conversation. Click Stop to interrupt the turn.
+
+If the chat shows **Sign In…**, click it to run `agy acp --login` in a terminal, then send your message again. If the CLI isn’t on your PATH, set **Settings › Agents › Antigravity Binary**.

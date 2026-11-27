@@ -278,6 +278,7 @@ public extension SettingKey where Value == String {
     static let agentCodexSandbox = SettingKey<String>("agent.codex.sandbox")
     static let agentCodexProfile = SettingKey<String>("agent.codex.profile")
     static let agentCodexApprovalPolicy = SettingKey<String>("agent.codex.approvalPolicy")
+    static let agentAntigravityBinary = SettingKey<String>("agent.antigravity.binary")
 }
 
 public extension SettingKey where Value == Double {
@@ -661,7 +662,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: "agent.chatProfiles",
             title: "Chat Profiles",
-            description: "Extra chat profiles: a list of {\"name\": \"Reviewer\", \"autonomy\": \"readOnly\", \"instructions\": \"Point out bugs first.\", \"summary\": \"…\"}. autonomy is readOnly or edits. Optional provider (onDevice, claude, codex, fixture), model and effort are what a new chat with the profile starts with. A profile named Ask, Plan or Code replaces the built-in one.",
+            description: "Extra chat profiles: a list of {\"name\": \"Reviewer\", \"autonomy\": \"readOnly\", \"instructions\": \"Point out bugs first.\", \"summary\": \"…\"}. autonomy is readOnly or edits. Optional provider (onDevice, claude, codex, antigravity, fixture), model and effort are what a new chat with the profile starts with. A profile named Ask, Plan or Code replaces the built-in one.",
             section: .agents,
             valueType: .objectList,
             defaultValue: .array([]),
@@ -676,7 +677,8 @@ public struct SettingsRegistry: Equatable, Sendable {
             valueType: .enumeration([
                 SettingEnumOption(value: "onDevice", label: "On-Device Model"),
                 SettingEnumOption(value: "claude", label: "Claude Code"),
-                SettingEnumOption(value: "codex", label: "Codex")
+                SettingEnumOption(value: "codex", label: "Codex"),
+                SettingEnumOption(value: "antigravity", label: "Antigravity")
             ]),
             defaultValue: .string("onDevice"),
             scope: .workspace,
@@ -751,6 +753,17 @@ public struct SettingsRegistry: Equatable, Sendable {
             key: SettingKey.agentCodexBinary.rawValue,
             title: "Codex Binary",
             description: "Optional path to the codex executable (empty resolves from PATH).",
+            section: .agents,
+            valueType: .string,
+            defaultValue: .string(""),
+            scope: .global,
+            agentPolicy: .readOnly,
+            placeholder: "Auto (from PATH)"
+        ),
+        SettingDescriptor(
+            key: SettingKey.agentAntigravityBinary.rawValue,
+            title: "Antigravity Binary",
+            description: "Optional path to the agy executable (empty resolves from PATH). Chats run it as `agy acp`.",
             section: .agents,
             valueType: .string,
             defaultValue: .string(""),

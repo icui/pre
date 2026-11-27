@@ -9,6 +9,8 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
     /// The installed Claude Code CLI (PLAN step 18).
     case claude
     case codex
+    /// The installed Antigravity CLI over ACP (`agy acp`, PLAN step 19b).
+    case antigravity
 
     public var displayName: String {
         switch self {
@@ -16,6 +18,7 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
         case .fixture: "Fixture Transcript"
         case .claude: "Claude Code"
         case .codex: "Codex"
+        case .antigravity: "Antigravity"
         }
     }
 
@@ -27,6 +30,7 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
         switch self {
         case .claude: .claude
         case .codex: .codex
+        case .antigravity: .antigravity
         case .onDevice, .fixture: nil
         }
     }
@@ -38,6 +42,7 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
         case .fixture: "Fixture"
         case .claude: "Claude"
         case .codex: "Codex"
+        case .antigravity: "Antigravity"
         }
     }
 }

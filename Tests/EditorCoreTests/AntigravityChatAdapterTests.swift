@@ -1,0 +1,99 @@
+import Foundation
+import Testing
+@testable import EditorCore
+
+@Suite struct AntigravityChatAdapterTests {
+    let folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/AgentSpike")
+
+    /// Replays the recorded start and resume turns, approving each permission request as it arrives.
+    @Test func approvalsEditAndResume() async throws {
+        let log = FileManager.default.temporaryDirectory.appending(path: "agy-stdin-\(UUID().uuidString).log")
+        defer { try? FileManager.default.removeItem(at: log) }
+        let adapter = AntigravityChatAdapter(executable: folder.appending(path: "fake-agy.sh").path, workingDirectory: folder,
+                                             environment: { ["FAKE_AGY_STDIN_LOG": log.path, "PATH": "/usr/bin:/bin"] })
+        var session = ChatSession(id: "chat:1", title: "Antigravity", provider: .antigravity)
+        var approvals: [AgentApprovalRequest] = []
+        var edits: [AgentFileEdit] = []
+        for prompt in ["Create hello.txt", "What file did you create?"] {
+            let draft = ChatDraft(text: prompt)
+            let request = ChatTurnRequest(history: session.messages, message: draft, resumeSessionID: session.agentSessionID)
+            session.send(draft)
+            let control = ChatTurnControl()
+            for await event in adapter.stream(request, control: control) {
+                if case let .approvalRequested(approval) = event {
+                    approvals.append(approval)
+                    #expect(control.answer(approval.id, .approveOnce))
+                }
+                if case let .fileEdited(list) = event { edits += list }
+                session.apply(event)
+            }
+            #expect(session.agentSessionID == "f6240bc9-002f-48bc-8207-95dfdea96eae")
+            #expect(!session.isRunning)
+        }
+        #expect(approvals.map(\.kind) == [.fileEdit, .command])
+        #expect(approvals.map(\.id) == ["1", "2"])
+        #expect(approvals.last?.summary == "cat hello.txt" && approvals.last?.detail == nil)
+        #expect(approvals.first?.detail == "hi\n")
+        #expect(edits == [AgentFileEdit(path: "/tmp/agy-spike-work/hello.txt", kind: .create)])
+        #expect(session.messages.last?.text == "I just created [hello.txt](file:///tmp/agy-spike-work/hello.txt).")
+        let written = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map(String.init)
+        #expect(written.contains { $0.contains("\"session/resume\"") })
+        #expect(written.filter { $0.contains("\"optionId\":\"allow\"") }.count == 2)
+    }
+
+    @Test func readOnlyDeniesWithoutAsking() throws {
+        var client = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Hi", readOnly: true)
+        let request = """
+        {"jsonrpc":"2.0","method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c","name":"run_command","kind":"execute","title":"rm x"},"options":[{"optionId":"allow","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]},"id":"7"}
+        """
+        let step = client.receive(request)
+        #expect(step.events == [.permissionDenied(AgentPermissionDenial(toolName: "run_command", toolUseID: "c", summary: "rm x"))])
+        let reply = try #require(step.writes.first.flatMap { String(data: $0, encoding: .utf8) })
+        #expect(reply.contains("\"id\":\"7\"") && reply.contains("\"optionId\":\"deny\""))
+    }
+
+    @Test func signedOutAndMissingBinary() async {
+        var adapter = AntigravityChatAdapter(executable: folder.appending(path: "fake-agy.sh").path, workingDirectory: folder,
+                                             environment: { ["FAKE_AGY_SIGNED_OUT": "1", "PATH": "/usr/bin:/bin"] })
+        for expected in [AgentFailureKind.missingLogin, .missingExecutable] {
+            var failure: AgentFailureKind?
+            for await event in adapter.stream(ChatTurnRequest(history: [], message: ChatDraft(text: "Hi"))) {
+                if case let .failed(kind, _) = event { failure = kind }
+            }
+            #expect(failure == expected)
+            adapter.executable = folder.appending(path: "missing-agy").path
+        }
+    }
+
+    /// The recorded session/new reply lists model families with their own thinking levels; the
+    /// chosen model and level go out as `session/set_config_option` before the prompt.
+    @Test func modelsAndConfigSetters() throws {
+        let lines = try String(contentsOf: folder.appending(path: "antigravity-live-config.acp"), encoding: .utf8)
+            .split(separator: "\n").filter { $0.hasPrefix(">> ") }
+            // The probe sent the setters as ids 3 and 4; Pre uses 4 and 5 (3 is the prompt).
+            .map { String($0.dropFirst(3)).replacingOccurrences(of: "\"id\":4}", with: "\"id\":5}")
+                .replacingOccurrences(of: "\"id\":3}", with: "\"id\":4}") }
+        var client = AntigravityACPClient(workingDirectory: "/tmp/agy-spike-work", resumeSessionID: nil, prompt: "Hi",
+                                          model: "gemini-3.8-flash", effort: "low")
+        func text(_ step: AntigravityACPClient.Step) -> String { step.writes.compactMap { String(data: $0, encoding: .utf8) }.joined() }
+        #expect(text(client.receive(lines[0])).contains("\"session/new\""))
+        let started = client.receive(lines[1])
+        let models = try #require(started.events.compactMap { if case let .modelsReported(m) = $0 { m } else { nil } }.first)
+        #expect(models.first?.value == AgentModelOption.defaultValue)
+        #expect(models.first { $0.value == "gemini-4-neon" }?.effortLevels == ["low", "medium", "high", "xhigh"])
+        #expect(models.first { $0.value == "gemini-3.8-flash" }?.effortLevels == ["low", "medium", "high"])
+        #expect(models.first { $0.value == "gpt-oss-120b-medium" }?.effortLevels == [])
+        #expect(text(started).contains("\"configId\":\"model\"") && text(started).contains("gemini-3.8-flash"))
+        let afterModel = client.receive(lines[2])
+        #expect(text(afterModel).contains("\"configId\":\"thought_level\"") && text(afterModel).contains("\"value\":\"low\""))
+        // The thinking level update notification comes first, then its reply.
+        let afterEffort = lines[3...].map { client.receive($0) }.first { !$0.writes.isEmpty }
+        #expect(afterEffort.map(text)?.contains("\"session/prompt\"") == true)
+        // A refused setting warns and carries on.
+        var refused = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Hi", model: "nope")
+        _ = refused.receive(#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}"#)
+        let step = refused.receive(#"{"jsonrpc":"2.0","id":4,"error":{"code":-32602,"message":"unknown model"}}"#)
+        #expect(step.events.contains { if case .warning = $0 { true } else { false } })
+        #expect(text(step).contains("\"session/prompt\""))
+    }
+}

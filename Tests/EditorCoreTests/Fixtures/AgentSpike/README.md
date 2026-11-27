@@ -32,3 +32,11 @@ Personal identifiers (home directory, temp paths, email, org) were scrubbed.
 ### Schema-matched supplements (to be re-recorded live once the 5-hour Pro quota resets or at Step 18)
 - `claude-edit-and-resume.jsonl`: Matches the 2.1.329 `stream-json` envelope for `text_delta`, `Edit` tool use + result, and `result` `is_error: false`.
 - `claude-permission-request.jsonl`: Matches the 2.1.329 `stream-json` envelope for `control_request` (`can_use_tool`), rejected `tool_result`, and `result.permission_denials`.
+
+## Antigravity (`agy 1.5.16`)
+
+### Live-recorded (2026-11-26, step 19b, scratch folder `/tmp/agy-spike-work`)
+- `antigravity-live-start.acp`: `agy acp` over stdio. `<< ` lines are what the client wrote, `>> ` lines what the CLI printed. `initialize` (protocol 1, `loadSession`, `sessionCapabilities.resume`, four `authMethods`), `session/new` (`models`, `modes` default/accept-edits/auto/plan, `configOptions`), then a prompt that wrote `hello.txt` and ran `cat hello.txt`. Each tool sent `session/request_permission` with string ids and options `allow` (`allow_once`) and `deny` (`reject_once`); the edit carried `diff` content. The turn ended with `stopReason: "end_turn"` and usage, and the CLI exited 0 when stdin closed.
+- `antigravity-live-resume.acp`: a second process with `session/resume` for the same session ID. The follow-up remembered the file.
+- `antigravity-live-config.acp`: `session/new` followed by `session/set_config_option` (`model`, then `thought_level`) and `session/set_model`, with no prompt. The setters ran as ids 3 and 4 here (Pre uses 4 and 5).
+- `fake-agy.sh`: replays them in place of `agy` and reads a stdin line wherever the client wrote one. `FAKE_AGY_SIGNED_OUT=1` answers the session request with a synthetic `-32000` "Authentication required" error (not recorded live). `FAKE_AGY_STDIN_LOG` collects what Pre wrote.

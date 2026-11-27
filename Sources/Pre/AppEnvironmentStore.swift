@@ -119,7 +119,8 @@ final class AppEnvironmentStore: ObservableObject {
             ToolSpec(name: "git"),
             ToolSpec(name: "gh"),
             ToolSpec(name: "claude", executableOverride: resolved.string(for: .agentClaudeBinary)),
-            ToolSpec(name: "codex", executableOverride: resolved.string(for: .agentCodexBinary))
+            ToolSpec(name: "codex", executableOverride: resolved.string(for: .agentCodexBinary)),
+            ToolSpec(name: "agy", executableOverride: resolved.string(for: .agentAntigravityBinary))
         ]
 
         toolProbeTask = Task { [weak self] in
