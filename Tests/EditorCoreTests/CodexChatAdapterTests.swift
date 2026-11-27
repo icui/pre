@@ -2,10 +2,38 @@ import Foundation
 import Testing
 @testable import EditorCore
 
+/// Codex chat over `codex app-server` (PLAN step 19d) against `fake-codex-server.sh`, which holds
+/// several threads in one process, and the live `codex-appserver-approval.jsonl` recording.
 @Suite struct CodexChatAdapterTests {
     let folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/AgentSpike")
 
-    @Test func catalogChoicesUseCodexModelAndEffortOnStartAndResume() throws {
+    struct Logs {
+        let launches = FileManager.default.temporaryDirectory.appending(path: "codex-launch-\(UUID().uuidString).log")
+        let stdin = FileManager.default.temporaryDirectory.appending(path: "codex-stdin-\(UUID().uuidString).log")
+        var launchLines: [String] { ((try? String(contentsOf: launches, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
+        var written: [String] { ((try? String(contentsOf: stdin, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
+        func remove() { for url in [launches, stdin] { try? FileManager.default.removeItem(at: url) } }
+    }
+
+    func adapter(_ logs: Logs, executable: String = "fake-codex-server.sh", configProfile: String? = nil) -> CodexChatAdapter {
+        CodexChatAdapter(executable: folder.appending(path: executable).path, workingDirectory: folder, configProfile: configProfile,
+                         environment: { ["FAKE_CODEX_LAUNCH_LOG": logs.launches.path, "FAKE_CODEX_STDIN_LOG": logs.stdin.path,
+                                         "PATH": "/usr/bin:/bin"] })
+    }
+
+    func send(_ text: String, in session: inout ChatSession, with adapter: CodexChatAdapter, profile: ChatProfile? = nil,
+              decision: AgentApprovalDecision = .approveOnce) async {
+        let draft = ChatDraft(text: text)
+        let request = ChatTurnRequest(history: [], message: draft, profile: profile, resumeSessionID: session.agentSessionID)
+        session.send(draft)
+        let control = ChatTurnControl()
+        for await event in adapter.stream(request, control: control) {
+            if case let .approvalRequested(approval) = event { #expect(control.answer(approval.id, decision)) }
+            session.apply(event)
+        }
+    }
+
+    @Test func catalogChoicesReachTurnStart() throws {
         let cache = Data("""
         {"models":[
           {"slug":"internal","visibility":"hide"},
@@ -16,46 +44,251 @@ import Testing
         let choices = AgentModelOption.codexModels(from: cache)
         #expect(choices == [AgentModelOption(value: "visible", displayName: "Visible", effortLevels: ["high"])])
         let choice = try #require(choices.first)
-        let adapter = CodexChatAdapter(workingDirectory: folder)
-        for thread in [nil, "existing"] as [String?] {
-            let request = ChatTurnRequest(history: [], message: ChatDraft(text: "Hello"), resumeSessionID: thread,
-                                          model: choice.value, effort: choice.effortLevels.first)
-            let args = adapter.processRequest(for: request).arguments
-            let index = try #require(args.firstIndex(of: "--model"))
-            #expect(args[index + 1] == "visible")
-            #expect(args.contains("model_reasoning_effort=high"))
-        }
+        let adapter = CodexChatAdapter(workingDirectory: folder, sandbox: .dangerFullAccess)
+        var client = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hello"), resumeSessionID: "existing",
+                                                         model: choice.value, effort: choice.effortLevels.first))
+        let open = String(decoding: client.openRequest(), as: UTF8.self)
+        #expect(open.contains("\"thread/resume\"") && open.contains("\"threadId\":\"existing\"") && open.contains("danger-full-access"))
+        let turn = String(decoding: try #require(client.continueOpenSession().writes.first), as: UTF8.self)
+        #expect(turn.contains("\"turn/start\"") && turn.contains("\"model\":\"visible\"") && turn.contains("\"effort\":\"high\""))
+        // Read-only profiles run the read-only sandbox whatever the setting says.
+        let readOnly = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hi"), profile: .ask))
+        #expect(String(decoding: readOnly.openRequest(), as: UTF8.self).contains("\"sandbox\":\"read-only\""))
+        #expect(AgentLaunchSpec.codex(executable: "codex", configProfile: "work").arguments == ["app-server", "-c", "profile=\"work\""])
         #expect(AgentModelOption.codexModels(from: Data()).isEmpty)
     }
 
-    @Test func editAndResume() async {
-        let adapter = CodexChatAdapter(executable: folder.appending(path: "fake-codex.sh").path, workingDirectory: folder)
-        var session = ChatSession(id: "chat:1", title: "Codex", provider: .codex)
-        for prompt in ["Add spike", "Read the last line"] {
-            let draft = ChatDraft(text: prompt)
-            let request = ChatTurnRequest(history: session.messages, message: draft, resumeSessionID: session.agentSessionID)
-            session.send(draft)
-            for await event in adapter.stream(request) { session.apply(event) }
-            #expect(session.agentSessionID == "01a20976-3548-7bf3-aec3-430d76b25fb5")
-            #expect(!session.isRunning)
+    /// The live recording: approval request with numeric id 0, deltas, then `turn/completed`.
+    @Test func liveApprovalRecordingReplays() throws {
+        let lines = try String(contentsOf: folder.appending(path: "codex-appserver-approval.jsonl"), encoding: .utf8)
+            .split(separator: "\n").map(String.init)
+        var client = CodexAppServerClient(workingDirectory: "/workspace/repo", resumeSessionID: nil, prompt: "Run echo")
+        var events: [AgentEvent] = []
+        var answered: Data?
+        for line in lines {
+            let step = client.receive(line)
+            events += step.events
+            for case let .approvalRequested(request) in step.events { answered = client.answer(request.id, .approveOnce) }
         }
-        #expect(session.messages.contains { $0.text.contains("Edited /workspace/repo/hello.txt") })
-        #expect(session.messages.last?.text == "spike")
+        #expect(events.contains { if case .sessionStarted("01a20978-48a7-7303-ad1b-1d47382ab26b", _, _) = $0 { true } else { false } })
+        #expect(answered.map { String(decoding: $0, as: UTF8.self) } == "{\"id\":0,\"jsonrpc\":\"2.0\",\"result\":{\"decision\":\"accept\"}}\n")
+        #expect(events.contains { if case .assistantMessage(_, "approved-ok") = $0 { true } else { false } })
+        #expect(events.last.map { if case .turnCompleted = $0 { true } else { false } } == true)
+        #expect(client.finished)
     }
 
-    @Test func readOnlyResumeAndFailures() async {
-        var adapter = CodexChatAdapter(executable: folder.appending(path: "fake-codex.sh").path, workingDirectory: folder,
-                                       sandbox: .dangerFullAccess, environment: { ["FAKE_CODEX_SIGNED_OUT": "1", "PATH": "/usr/bin:/bin"] })
-        let request = ChatTurnRequest(history: [], message: ChatDraft(text: "Hello"), profile: .ask, resumeSessionID: "thread")
-        let args = adapter.processRequest(for: request).arguments
-        #expect(args.starts(with: ["exec", "--sandbox", "read-only", "resume"]))
-        for expected in [AgentFailureKind.missingLogin, .missingExecutable] {
-            var failure: AgentFailureKind?
-            for await event in adapter.stream(request) {
-                if case let .failed(kind, _) = event { failure = kind }
+    @Test func twoChatsShareOneProcessAndFollowUpsReuseIt() async {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs, configProfile: "work")
+        defer { adapter.connection.shutdown() }
+        var first = ChatSession(id: "chat:1", title: "One", provider: .codex)
+        var second = ChatSession(id: "chat:2", title: "Two", provider: .codex)
+        await send("Hello", in: &first, with: adapter)
+        await send("Hi there", in: &second, with: adapter)
+        await send("Again", in: &first, with: adapter)
+        #expect(logs.launchLines.count == 1)
+        #expect(logs.launchLines.first?.hasSuffix("app-server -c profile=\"work\"") == true)
+        #expect(first.agentSessionID != nil && first.agentSessionID != second.agentSessionID)
+        let pid = adapter.connection.processIdentifier.map(String.init) ?? "?"
+        #expect(first.messages.last?.text == "Reply 3 from \(pid) in \(first.agentSessionID ?? ""): Again")
+        #expect(second.messages.last?.text == "Reply 2 from \(pid) in \(second.agentSessionID ?? ""): Hi there")
+        let written = logs.written
+        #expect(written.filter { $0.contains("\"initialize\"") }.count == 1)
+        #expect(written.filter { $0.contains("\"initialized\"") }.count == 1)
+        #expect(written.filter { $0.contains("\"thread/start\"") }.count == 2)
+        #expect(!written.contains { $0.contains("\"thread/resume\"") })
+        #expect(written.filter { $0.contains("\"turn/start\"") }.map { $0.prefix(10) } == ["{\"id\":3,\"j", "{\"id\":103,", "{\"id\":203,"])
+    }
+
+    @Test func commandApprovalShowsACardAndAnswers() async {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        defer { adapter.connection.shutdown() }
+        var session = ChatSession(id: "chat:1", title: "One", provider: .codex)
+        let draft = ChatDraft(text: "Please run it")
+        session.send(draft)
+        let control = ChatTurnControl()
+        var request: AgentApprovalRequest?
+        for await event in adapter.stream(ChatTurnRequest(history: [], message: draft), control: control) {
+            if case let .approvalRequested(approval) = event {
+                request = approval
+                session.apply(event)
+                #expect(control.answer(approval.id, .deny))
+                continue
             }
-            #expect(failure == expected)
-            adapter.executable = folder.appending(path: "missing-codex").path
+            session.apply(event)
+        }
+        #expect(request?.kind == .command && request?.summary == "/bin/zsh -lc 'echo hi'" && request?.allowsSessionGrant == true)
+        #expect(logs.written.contains("{\"id\":0,\"jsonrpc\":\"2.0\",\"result\":{\"decision\":\"decline\"}}"))
+        #expect(session.messages.last?.text == "Answered decline.")
+        #expect(!session.isRunning)
+    }
+
+    @Test func readOnlyProfileDeclinesWithoutAsking() async {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        defer { adapter.connection.shutdown() }
+        var session = ChatSession(id: "chat:1", title: "One", provider: .codex)
+        await send("run something", in: &session, with: adapter, profile: .ask)
+        #expect(logs.written.contains("{\"id\":0,\"jsonrpc\":\"2.0\",\"result\":{\"decision\":\"decline\"}}"))
+        #expect(logs.written.contains { $0.contains("\"thread/start\"") && $0.contains("\"sandbox\":\"read-only\"") })
+        #expect(session.messages.last?.text == "Answered decline.")
+    }
+
+    /// Stop interrupts one thread's turn; another chat keeps the same process.
+    @Test func stopInterruptsOnlyThatThread() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        defer { adapter.connection.shutdown() }
+        var other = ChatSession(id: "chat:2", title: "Two", provider: .codex)
+        await send("First", in: &other, with: adapter)
+        let waiting = Task {
+            for await event in adapter.stream(ChatTurnRequest(history: [], message: ChatDraft(text: "wait for me"))) { _ = event }
+        }
+        for _ in 0..<40 where !logs.written.contains(where: { $0.contains("wait for me") }) { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(150))
+        waiting.cancel()
+        for _ in 0..<40 where !logs.written.contains(where: { $0.contains("\"turn/interrupt\"") }) { try await Task.sleep(for: .milliseconds(50)) }
+        let interrupt = try #require(logs.written.first { $0.contains("\"turn/interrupt\"") })
+        #expect(interrupt.contains("\"turnId\":\"t2\"") && !interrupt.contains(other.agentSessionID ?? "?"))
+        await send("Still here?", in: &other, with: adapter)
+        #expect(other.messages.last?.text.hasSuffix("Still here?") == true)
+        #expect(logs.launchLines.count == 1)
+    }
+
+    @Test func messageDuringReplySteersTheTurn() async {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        defer { adapter.connection.shutdown() }
+        var session = ChatSession(id: "chat:1", title: "One", provider: .codex)
+        let first = ChatDraft(text: "wait for more")
+        session.send(first)
+        let control = ChatTurnControl()
+        var steered = false
+        for await event in adapter.stream(ChatTurnRequest(history: [], message: first), control: control) {
+            session.apply(event)
+            if !steered, case .assistantTextDelta = event {
+                let draft = ChatDraft(text: "Also say hi")
+                #expect(control.steer(draft))
+                session.steer(draft)
+                steered = true
+            }
+        }
+        #expect(steered)
+        #expect(logs.written.contains { $0.contains("\"turn/steer\"") && $0.contains("\"expectedTurnId\":\"t1\"") && $0.contains("Also say hi") })
+        #expect(session.messages.last?.text.hasPrefix("Steered in ") == true)
+        #expect(!session.isRunning && session.run.lastFailure == nil)
+    }
+
+    @Test func crashRestartsAndResumesThenShutdownStops() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        var session = ChatSession(id: "chat:1", title: "One", provider: .codex)
+        await send("Hello", in: &session, with: adapter)
+        let saved = try #require(session.agentSessionID)
+        await send("crash now", in: &session, with: adapter)
+        #expect(session.messages.last?.text.contains("stopped before finishing") == true)
+        await send("Back?", in: &session, with: adapter)
+        #expect(logs.launchLines.count == 2)
+        #expect(session.agentSessionID == saved)
+        #expect(logs.written.contains { $0.contains("\"thread/resume\"") && $0.contains(saved) })
+        adapter.connection.shutdown()
+        for _ in 0..<50 where adapter.connection.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(!adapter.connection.isRunning)
+    }
+
+    /// Stop before the thread opens: the thread reply starts no turn.
+    @Test func stopBeforeTheThreadOpensStartsNoTurn() {
+        var client = CodexAppServerClient(workingDirectory: "/tmp", resumeSessionID: nil, prompt: "Hello")
+        #expect(client.cancel().isEmpty && !client.finished)
+        let step = client.receive(#"{"id":2,"result":{"thread":{"id":"th"}}}"#)
+        #expect(step.writes.isEmpty && step.closesInput && client.finished && client.sessionID == "th")
+    }
+
+    /// A permissions request gets the granted profile, not a decision string.
+    @Test func permissionsApprovalGrantsTheRequestedProfile() throws {
+        let request = #"{"method":"item/permissions/requestApproval","id":7,"params":{"threadId":"th","turnId":"t1","itemId":"p1","cwd":"/tmp","startedAtMs":1,"reason":"Needs network","permissions":{"network":{"enabled":true}}}}"#
+        func reply(_ decision: AgentApprovalDecision, readOnly: Bool = false) throws -> [String: Any] {
+            var client = CodexAppServerClient(workingDirectory: "/tmp", resumeSessionID: nil, prompt: "Hi", readOnly: readOnly)
+            _ = client.receive(#"{"id":2,"result":{"thread":{"id":"th"}}}"#)
+            let step = client.receive(request)
+            let line = try #require(readOnly ? step.writes.first : client.answer("7", decision))
+            let object = try #require(try JSONSerialization.jsonObject(with: line) as? [String: Any])
+            #expect(object["id"] as? Int == 7)
+            return try #require(object["result"] as? [String: Any])
+        }
+        let allowed = try reply(.approveOnce)
+        #expect((allowed["permissions"] as? [String: Any])?["network"] as? [String: Bool] == ["enabled": true])
+        #expect(allowed["scope"] as? String == "turn" && allowed["decision"] == nil)
+        #expect(try reply(.approveForSession)["scope"] as? String == "session")
+        for result in [try reply(.deny), try reply(.deny, readOnly: true)] {
+            #expect((result["permissions"] as? [String: Any])?.isEmpty == true && result["decision"] == nil)
         }
     }
+
+    /// A stopped turn's `turn/completed` that arrives after the follow-up started doesn't end it.
+    @Test func lateCompletionOfAStoppedTurnLeavesTheNextReplyAlone() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        defer { adapter.connection.shutdown() }
+        let thread = LockedValue<String?>(nil)
+        let waiting = Task {
+            for await event in adapter.stream(ChatTurnRequest(history: [], message: ChatDraft(text: "wait late"))) {
+                if case let .sessionStarted(id, _, _) = event { thread.set(id) }
+            }
+        }
+        for _ in 0..<40 where !logs.written.contains(where: { $0.contains("wait late") }) { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(150))
+        waiting.cancel()
+        for _ in 0..<40 where !logs.written.contains(where: { $0.contains("\"turn/interrupt\"") }) { try await Task.sleep(for: .milliseconds(50)) }
+        var session = ChatSession(id: "chat:1", title: "One", provider: .codex)
+        session.agentSessionID = try #require(thread.get())
+        await send("After stop", in: &session, with: adapter)
+        #expect(session.messages.last?.text.hasSuffix("After stop") == true)
+        #expect(session.run.lastFailure == nil && !session.messages.contains { $0.text == "Stopped." })
+    }
+
+    /// A failed `initialize` stops that process; the next message relaunches.
+    @Test func failedInitializeRelaunches() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let flag = FileManager.default.temporaryDirectory.appending(path: "codex-init-\(UUID().uuidString)")
+        try Data().write(to: flag)
+        let adapter = CodexChatAdapter(executable: folder.appending(path: "fake-codex-server.sh").path, workingDirectory: folder,
+                                       environment: { ["FAKE_CODEX_LAUNCH_LOG": logs.launches.path, "FAKE_CODEX_STDIN_LOG": logs.stdin.path,
+                                                       "FAKE_CODEX_INIT_ERROR_ONCE": flag.path, "PATH": "/usr/bin:/bin"] })
+        defer { adapter.connection.shutdown() }
+        var session = ChatSession(id: "chat:1", title: "One", provider: .codex)
+        await send("Hello", in: &session, with: adapter)
+        #expect(session.run.lastFailure != nil)
+        await send("Again", in: &session, with: adapter)
+        #expect(session.messages.last?.text.hasSuffix("Again") == true)
+        #expect(logs.launchLines.count == 2)
+    }
+
+    @Test func missingExecutable() async {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs, executable: "missing-codex")
+        var failure: AgentFailureKind?
+        for await event in adapter.stream(ChatTurnRequest(history: [], message: ChatDraft(text: "Hello"))) {
+            if case let .failed(kind, _) = event { failure = kind }
+        }
+        #expect(failure == .missingExecutable)
+    }
+}
+
+final class LockedValue<Value: Sendable>: @unchecked Sendable {
+    private var value: Value
+    private let lock = NSLock()
+    init(_ value: Value) { self.value = value }
+    func get() -> Value { lock.withLock { value } }
+    func set(_ newValue: Value) { lock.withLock { value = newValue } }
 }

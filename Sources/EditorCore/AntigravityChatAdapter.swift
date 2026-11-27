@@ -7,7 +7,7 @@ import Foundation
 /// `session/prompt`. `session/update` notifications become text, tool and edit events, and
 /// `session/request_permission` requests become approvals that the chat answers with one of
 /// the request's own options. The prompt's response (`stopReason`) ends the turn.
-public struct AntigravityACPClient: Sendable {
+public struct AntigravityACPClient: AgentSessionClient {
     public static let initializeID = 1
     public static let sessionID = 2
     public static let promptID = 3
@@ -118,12 +118,22 @@ public struct AntigravityACPClient: Sendable {
         return lines
     }
 
-    /// What one stdout line produces: events for the chat and lines to write back.
-    public struct Step: Sendable {
-        public var events: [AgentEvent] = []
-        public var writes: [Data] = []
-        /// The turn is over; close stdin so the CLI exits.
-        public var closesInput = false
+    public typealias Step = AgentClientStep
+
+    public static func afterInitialize() -> [Data] { [] }
+
+    public static func sessionKey(_ params: [String: Any]) -> String? { AgentJSON.string(params, "sessionId") }
+
+    /// ACP turns have no id of their own.
+    public static func turnKey(_ params: [String: Any]) -> String? { nil }
+    public var turnKey: String? { nil }
+
+    /// A permission request for a session with no running turn is cancelled; other requests
+    /// aren't supported.
+    public static func unroutedReply(method: String, id: Any) -> Data? {
+        line(method == "session/request_permission"
+            ? ["jsonrpc": "2.0", "id": id, "result": ["outcome": ["outcome": "cancelled"]]]
+            : ["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Pre doesn't support \(method)."]])
     }
 
     public mutating func receive(_ line: String) -> Step {
@@ -390,7 +400,7 @@ public struct AntigravityACPClient: Sendable {
         }
     }
 
-    static func failure(_ error: [String: Any]) -> AgentEvent {
+    public static func failure(_ error: [String: Any]) -> AgentEvent {
         let message = AgentJSON.string(error, "message") ?? "Antigravity reported an error."
         let lowered = message.lowercased()
         if AgentJSON.int(error, "code") == -32000 || lowered.contains("auth") || lowered.contains("log in") || lowered.contains("sign in") {

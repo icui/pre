@@ -49,10 +49,11 @@ extension WorkspaceWindowModel {
         case .fixture: FixtureChatAdapter()
         case .codex:
             if let mainFolder {
-                CodexChatAdapter(executable: codexExecutable, workingDirectory: mainFolder,
+                CodexChatAdapter(connection: agentConnection(.codex(executable: codexExecutable,
+                                                                   configProfile: settings.string(for: .agentCodexProfile)), in: mainFolder),
                                  sandbox: CodexSandboxMode(rawValue: settings.string(for: .agentCodexSandbox)) ?? .readOnly,
-                                 model: settings.string(for: .agentCodexModel), configProfile: settings.string(for: .agentCodexProfile),
-                                 environment: { await AppEnvironmentStore.shared.environment() })
+                                 approvalPolicy: CodexApprovalPolicy(rawValue: settings.string(for: .agentCodexApprovalPolicy)) ?? .onRequest,
+                                 model: settings.string(for: .agentCodexModel))
             } else {
                 UnavailableChatAdapter(provider: .codex, message: "Open a folder to chat with Codex.")
             }
@@ -79,13 +80,14 @@ extension WorkspaceWindowModel {
 
     /// The window's process for `spec`, replaced when the binary or main folder changes. The old
     /// one stops; chats resume by session ID in the new one.
-    func agentConnection(_ spec: AgentLaunchSpec, in folder: URL) -> ACPAgentConnection {
-        if let existing = agentConnections[spec.provider], existing.spec == spec, existing.workingDirectory == folder {
+    func agentConnection<Client>(_ spec: AgentLaunchSpec, in folder: URL) -> AgentConnection<Client> {
+        if let existing = agentConnections[spec.provider] as? AgentConnection<Client>, existing.spec == spec,
+           existing.workingDirectory == folder {
             return existing
         }
         agentConnections[spec.provider]?.shutdown()
-        let connection = ACPAgentConnection(spec: spec, workingDirectory: folder,
-                                            environment: { await AppEnvironmentStore.shared.environment() })
+        let connection = AgentConnection<Client>(spec: spec, workingDirectory: folder,
+                                                 environment: { await AppEnvironmentStore.shared.environment() })
         agentConnections[spec.provider] = connection
         return connection
     }
@@ -581,7 +583,8 @@ struct ChatView: View {
         case .fixture:
             "Replays a recorded transcript so you can try the chat view without a model. Ask it to fix or change something to see the review badge."
         case .codex:
-            "Codex runs in the main folder with the " + codexSandbox + " sandbox. Commands that require interactive approval are declined."
+            "Codex runs in this window's main folder with the " + codexSandbox + " sandbox. "
+                + "When it asks before a command or edit, the chat shows Allow and Deny, and the reply waits for your answer."
         case .antigravity:
             "Antigravity runs in this window's main folder with its own permission settings and default mode. "
                 + "When it asks before an edit or command, the chat shows Allow and Deny, and the reply waits for your answer."

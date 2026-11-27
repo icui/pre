@@ -660,7 +660,7 @@ public struct CodexAppServerEventParser: AgentStreamParser {
     }
 }
 
-private func classifyCodexError(_ message: String, fallback: AgentFailureKind = .other) -> AgentFailureKind {
+func classifyCodexError(_ message: String, fallback: AgentFailureKind = .other) -> AgentFailureKind {
     let lower = message.lowercased()
     if lower.contains("401 unauthorized")
         || lower.contains("missing bearer")

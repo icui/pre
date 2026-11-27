@@ -1,0 +1,370 @@
+import Foundation
+
+/// The client side of one Codex turn over `codex app-server` (JSON-RPC 2.0 lines on stdio),
+/// checked against the offline schema of codex-cli 0.171.0 (`codex app-server
+/// generate-json-schema`) and the live `codex-appserver-approval.jsonl` recording.
+///
+/// A process gets `initialize` and then the `initialized` notification once. A chat's first turn
+/// in the process opens its thread (`thread/start`, or `thread/resume` with the saved thread ID),
+/// and every turn sends `turn/start`. Items stream as notifications routed by `threadId`, and
+/// approvals arrive as server requests answered with a decision. `turn/completed` ends the turn.
+/// A message typed mid-reply goes out as `turn/steer`, and Stop sends `turn/interrupt`.
+public struct CodexAppServerClient: AgentSessionClient {
+    public static let initializeID = 1
+    public static let threadID = 2
+    public static let turnID = 3
+    public static let interruptID = 4
+    /// Steering messages use ids from here up to 99 in the turn's block.
+    public static let firstSteerID = 10
+
+    public var workingDirectory: String
+    public var resumeSessionID: String?
+    public var prompt: String
+    public var sandbox: CodexSandboxMode
+    public var approvalPolicy: CodexApprovalPolicy
+    /// Read-only profiles decline approvals without asking.
+    public var readOnly: Bool
+    public var model: String?
+    public var effort: String?
+    public var idBase = 0
+
+    public private(set) var sessionID: String?
+    /// The running turn's id, from the `turn/start` reply or `turn/started`.
+    public private(set) var codexTurnID: String?
+    public private(set) var finished = false
+    /// Stop came before the turn's id was known; interrupt as soon as it is.
+    private var interruptPending = false
+    private var parser = CodexAppServerEventParser()
+    /// Approval requests waiting for an answer, by key, with the id as Codex sent it.
+    private var pendingApprovals: [String: PendingApproval] = [:]
+
+    struct PendingApproval: Sendable {
+        var id: AntigravityACPClient.JSONID
+        var method: String
+        /// A permissions request's `permissions` (JSON), granted as asked on allow.
+        var requested: Data?
+
+        func response(_ decision: AgentApprovalDecision) -> Data? {
+            let requested = self.requested.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            return CodexAppServerClient.approvalResponse(method: method, id: id.value, decision: decision, requested: requested)
+        }
+    }
+    private var nextSteerID = firstSteerID
+    private var stderrTail: [String] = []
+    private var lastError: String?
+
+    public init(workingDirectory: String, resumeSessionID: String?, prompt: String,
+                sandbox: CodexSandboxMode = .workspaceWrite, approvalPolicy: CodexApprovalPolicy = .onRequest,
+                readOnly: Bool = false, model: String? = nil, effort: String? = nil) {
+        self.workingDirectory = workingDirectory
+        self.resumeSessionID = resumeSessionID?.isEmpty == false ? resumeSessionID : nil
+        self.prompt = prompt
+        self.sandbox = readOnly ? .readOnly : sandbox
+        self.approvalPolicy = approvalPolicy
+        self.readOnly = readOnly
+        self.model = model
+        self.effort = effort
+    }
+
+    // MARK: Process-wide
+
+    public static func initializeRequest() -> Data {
+        CodexAppServerCodec.initializeRequest(id: initializeID) ?? Data()
+    }
+
+    public static func afterInitialize() -> [Data] {
+        [CodexAppServerCodec.initializedNotification()].compactMap { $0 }
+    }
+
+    public static func failure(_ error: [String: Any]) -> AgentEvent {
+        let message = AgentJSON.string(error, "message") ?? "Codex reported an error."
+        let kind = classifyCodexError(message, fallback: .protocolError)
+        return .failed(kind: kind, message: kind == .missingLogin ? "Codex isn’t signed in. " + message : message)
+    }
+
+    /// `threadId`, or `thread.id` on `thread/started`.
+    public static func sessionKey(_ params: [String: Any]) -> String? {
+        AgentJSON.string(params, "threadId") ?? AgentJSON.dict(params, "thread").flatMap { AgentJSON.string($0, "id") }
+    }
+
+    /// `turnId`, or `turn.id` on `turn/started` and `turn/completed`.
+    public static func turnKey(_ params: [String: Any]) -> String? {
+        AgentJSON.string(params, "turnId") ?? AgentJSON.dict(params, "turn").flatMap { AgentJSON.string($0, "id") }
+    }
+
+    public var turnKey: String? { codexTurnID }
+
+    /// Approvals for a thread with no running turn are refused; other requests aren't supported.
+    public static func unroutedReply(method: String, id: Any) -> Data? {
+        approvalMethods.contains(method) ? approvalResponse(method: method, id: id, decision: .cancel, requested: nil)
+            : unsupported(method, id: id)
+    }
+
+    static let permissionsMethod = "item/permissions/requestApproval"
+    static let approvalMethods: Set<String> = [
+        "item/commandExecution/requestApproval", "item/fileChange/requestApproval", permissionsMethod,
+    ]
+
+    /// The answer to an approval request. Commands and file changes take a `decision`. A
+    /// permissions request takes the granted profile (`PermissionsRequestApprovalResponse`):
+    /// what it asked for on allow, for the turn or the session, and nothing on deny or cancel.
+    static func approvalResponse(method: String, id: Any, decision: AgentApprovalDecision, requested: [String: Any]?) -> Data? {
+        let result: [String: Any]
+        if method == permissionsMethod {
+            switch decision {
+            case .approveOnce: result = ["permissions": requested ?? [:], "scope": "turn"]
+            case .approveForSession: result = ["permissions": requested ?? [:], "scope": "session"]
+            case .deny, .cancel: result = ["permissions": [String: Any]()]
+            }
+        } else {
+            let value: String = switch decision {
+            case .approveOnce: "accept"
+            case .approveForSession: "acceptForSession"
+            case .deny: "decline"
+            case .cancel: "cancel"
+            }
+            result = ["decision": value]
+        }
+        return line(["jsonrpc": "2.0", "id": id, "result": result])
+    }
+
+    // MARK: Turn
+
+    /// `thread/start`, or `thread/resume` with the saved thread ID.
+    public func openRequest() -> Data {
+        var params: [String: Any] = ["cwd": workingDirectory, "sandbox": sandbox.rawValue, "approvalPolicy": approvalPolicy.rawValue]
+        if let model { params["model"] = model }
+        if let resumeSessionID {
+            params["threadId"] = resumeSessionID
+            return request(Self.threadID, "thread/resume", params)
+        }
+        return request(Self.threadID, "thread/start", params)
+    }
+
+    public mutating func continueOpenSession() -> AgentClientStep {
+        let thread = resumeSessionID ?? ""
+        sessionID = thread
+        var step = AgentClientStep()
+        step.events = [.sessionStarted(sessionID: thread, model: nil, permissionMode: nil)]
+        step.writes = [turnStartRequest()]
+        return step
+    }
+
+    private func turnStartRequest() -> Data {
+        var params: [String: Any] = ["threadId": sessionID ?? "", "input": [["type": "text", "text": prompt]]]
+        if let model { params["model"] = model }
+        if let effort { params["effort"] = effort }
+        return request(Self.turnID, "turn/start", params)
+    }
+
+    /// `turn/steer` into the running turn; nil until Codex has said which turn that is.
+    public mutating func steer(_ text: String) -> Data? {
+        guard !finished, let sessionID, let codexTurnID, nextSteerID < 100 else { return nil }
+        let id = nextSteerID
+        nextSteerID += 1
+        return request(id, "turn/steer", ["threadId": sessionID, "expectedTurnId": codexTurnID,
+                                          "input": [["type": "text", "text": text]]])
+    }
+
+    /// Cancels waiting approvals and interrupts the turn, or waits for its id to do so.
+    public mutating func cancel() -> [Data] {
+        guard !finished else { return [] }
+        var lines = pendingApprovals.values.compactMap { $0.response(.cancel) }
+        pendingApprovals.removeAll()
+        if let interrupt = interruptRequest() {
+            finished = true
+            lines.append(interrupt)
+        } else {
+            interruptPending = true
+        }
+        return lines
+    }
+
+    private func interruptRequest() -> Data? {
+        guard let sessionID, let codexTurnID else { return nil }
+        return request(Self.interruptID, "turn/interrupt", ["threadId": sessionID, "turnId": codexTurnID])
+    }
+
+    public mutating func receive(_ line: String) -> AgentClientStep {
+        var step = AgentClientStep()
+        guard let message = AgentJSON.parseObject(line) else {
+            if !line.trimmingCharacters(in: .whitespaces).isEmpty { step.events.append(.stderr(line)) }
+            return step
+        }
+        if let method = message["method"] as? String {
+            let params = AgentJSON.dict(message, "params") ?? [:]
+            if let id = message["id"], !(id is NSNull) {
+                handleRequest(method, id: id, params: params, line: line, into: &step)
+            } else {
+                handleNotification(method, params: params, line: line, into: &step)
+            }
+            return step
+        }
+        guard let globalID = AgentJSON.int(message, "id") else { return step }
+        let id = globalID - idBase
+        if let error = AgentJSON.dict(message, "error") {
+            switch id {
+            case Self.firstSteerID..<100:
+                step.events.append(.warning("Codex didn’t take the message sent during the reply: "
+                    + (AgentJSON.string(error, "message") ?? "error") + ". Send it again when the reply ends."))
+            case Self.interruptID:
+                break
+            default:
+                end(with: [Self.failure(error)], into: &step)
+            }
+            return step
+        }
+        let result = AgentJSON.dict(message, "result") ?? [:]
+        switch id {
+        case Self.threadID:
+            let thread = AgentJSON.dict(result, "thread")
+            let session = thread.flatMap { AgentJSON.string($0, "id") } ?? resumeSessionID ?? ""
+            sessionID = session
+            if interruptPending {
+                // Stopped before the thread opened: keep the thread for next time, start no turn.
+                interruptPending = false
+                finished = true
+                step.closesInput = true
+                return step
+            }
+            step.events.append(.sessionStarted(sessionID: session, model: AgentJSON.string(result, "model"),
+                                               permissionMode: AgentJSON.string(result, "approvalPolicy")))
+            step.writes.append(turnStartRequest())
+        case Self.turnID:
+            if let turn = AgentJSON.dict(result, "turn").flatMap({ AgentJSON.string($0, "id") }) { learnTurn(turn, into: &step) }
+        default:
+            break
+        }
+        return step
+    }
+
+    private mutating func learnTurn(_ id: String, into step: inout AgentClientStep) {
+        guard codexTurnID == nil else { return }
+        codexTurnID = id
+        if interruptPending, let interrupt = interruptRequest() {
+            interruptPending = false
+            finished = true
+            step.writes.append(interrupt)
+            step.closesInput = true
+        }
+    }
+
+    private mutating func handleNotification(_ method: String, params: [String: Any], line: String, into step: inout AgentClientStep) {
+        switch method {
+        case "thread/started":
+            // The `thread/start` reply already reported the thread.
+            return
+        case "turn/started":
+            if let turn = AgentJSON.dict(params, "turn").flatMap({ AgentJSON.string($0, "id") }) { learnTurn(turn, into: &step) }
+        case "error":
+            // Retries are worth a line; the final error comes back on `turn/completed`.
+            let error = AgentJSON.dict(params, "error") ?? [:]
+            let text = AgentJSON.string(error, "message") ?? "Codex reported an error."
+            lastError = Self.errorInfo(error) == "unauthorized" ? "unauthorized: " + text : text
+            if AgentJSON.bool(params, "willRetry") == true { step.events.append(.warning("Codex is retrying: " + text)) }
+            return
+        case "turn/completed":
+            guard !finished, isThisTurn(params) else { return }
+            var events = parser.parseStdoutLine(line)
+            if let turn = AgentJSON.dict(params, "turn"), AgentJSON.string(turn, "status") == "failed" {
+                let error = AgentJSON.dict(turn, "error") ?? [:]
+                let message = AgentJSON.string(error, "message") ?? lastError ?? "Codex turn failed."
+                let unauthorized = Self.errorInfo(error) == "unauthorized" || lastError?.hasPrefix("unauthorized") == true
+                events = [unauthorized ? .failed(kind: .missingLogin, message: "Codex isn’t signed in. " + message)
+                                       : .failed(kind: classifyCodexError(message), message: message)]
+            }
+            end(with: events, into: &step)
+            return
+        default:
+            break
+        }
+        guard !finished, isThisTurn(params) else { return }
+        step.events += parser.parseStdoutLine(line).filter {
+            if case .sessionStarted = $0 { return false }
+            return true
+        }
+    }
+
+    /// False for lines naming another turn (one stopped earlier on this thread).
+    private func isThisTurn(_ params: [String: Any]) -> Bool {
+        guard let codexTurnID, let other = Self.turnKey(params) else { return true }
+        return other == codexTurnID
+    }
+
+    private mutating func handleRequest(_ method: String, id: Any, params: [String: Any], line: String, into step: inout AgentClientStep) {
+        guard Self.approvalMethods.contains(method), !finished else {
+            if let reply = finished ? Self.unroutedReply(method: method, id: id) : Self.unsupported(method, id: id) {
+                step.writes.append(reply)
+            }
+            return
+        }
+        let key = Self.key(id)
+        if readOnly {
+            if let reply = Self.approvalResponse(method: method, id: id, decision: .deny, requested: nil) { step.writes.append(reply) }
+            let command = AgentJSON.string(params, "command")
+            step.events.append(.permissionDenied(AgentPermissionDenial(
+                toolName: method == "item/commandExecution/requestApproval" ? "commandExecution"
+                    : method == Self.permissionsMethod ? "permissions" : "fileChange",
+                toolUseID: AgentJSON.string(params, "itemId"), summary: command ?? AgentJSON.string(params, "reason") ?? "File changes")))
+            return
+        }
+        guard let jsonID = AntigravityACPClient.jsonID(id) else { return }
+        let requested = AgentJSON.dict(params, "permissions").flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+        pendingApprovals[key] = PendingApproval(id: jsonID, method: method, requested: requested)
+        step.events += parser.parseStdoutLine(line).map { event in
+            // The key matches what `answer` looks up, whatever JSON type the id had.
+            guard case var .approvalRequested(request) = event else { return event }
+            request.id = key
+            return .approvalRequested(request)
+        }
+    }
+
+    public mutating func answer(_ id: String, _ decision: AgentApprovalDecision) -> Data? {
+        pendingApprovals.removeValue(forKey: id)?.response(decision)
+    }
+
+    public mutating func receiveStderr(_ line: String) -> [AgentEvent] {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        stderrTail = Array((stderrTail + [trimmed]).suffix(5))
+        // Codex logs to stderr freely; keep it for a failure message instead of the transcript.
+        return []
+    }
+
+    public mutating func finish(outcome: ProcessOutcome) -> [AgentEvent] {
+        guard !finished else { return [] }
+        finished = true
+        if AgentJSON.isCancellationOutcome(outcome) { return [.cancelled(message: nil)] }
+        if case let .failedToLaunch(reason) = outcome { return [.failed(kind: .processFailed, message: reason)] }
+        let detail = stderrTail.last.map { ": " + $0 } ?? "."
+        return [.failed(kind: .processFailed, message: "Codex stopped before finishing the reply" + detail)]
+    }
+
+    private mutating func end(with events: [AgentEvent], into step: inout AgentClientStep) {
+        finished = true
+        pendingApprovals.removeAll()
+        step.closesInput = true
+        step.events += events
+    }
+
+    // MARK: JSON-RPC
+
+    func request(_ id: Int, _ method: String, _ params: [String: Any]) -> Data {
+        Self.line(["jsonrpc": "2.0", "id": idBase + id, "method": method, "params": params]) ?? Data()
+    }
+
+    static func unsupported(_ method: String, id: Any) -> Data? {
+        line(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Pre doesn't support \(method)."]])
+    }
+
+    static func line(_ object: [String: Any]) -> Data? { AntigravityACPClient.line(object) }
+
+    static func key(_ id: Any) -> String {
+        if let s = id as? String { return s }
+        if let n = id as? Int { return String(n) }
+        return "\(id)"
+    }
+
+    /// `codexErrorInfo` when it's a plain string (`unauthorized`, `usageLimitExceeded`, …).
+    static func errorInfo(_ error: [String: Any]) -> String? { AgentJSON.string(error, "codexErrorInfo") }
+}

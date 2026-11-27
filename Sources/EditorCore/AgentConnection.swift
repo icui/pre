@@ -2,12 +2,14 @@ import Foundation
 
 /// How Pre launches an agent CLI and which protocol it speaks (PLAN › Foundation › Agent framework).
 /// Provider differences are data here, so a user-configured agent can later plug in with its own
-/// binary and arguments. Only ACP is implemented so far; Codex (`app-server`) and Claude
-/// (stream-json) follow in step 19d.
+/// binary and arguments. ACP (Antigravity) and Codex `app-server` are implemented; Claude
+/// (stream-json) follows in step 19d.
 public struct AgentLaunchSpec: Sendable, Equatable {
     public enum WireProtocol: String, Sendable {
         /// Agent Client Protocol: JSON-RPC 2.0 lines on stdio, many sessions per process.
         case acp
+        /// `codex app-server`: JSON-RPC 2.0 lines on stdio, many threads per process.
+        case codexAppServer
     }
 
     public var provider: AgentProvider
@@ -25,19 +27,91 @@ public struct AgentLaunchSpec: Sendable, Equatable {
     public static func antigravity(executable: String) -> AgentLaunchSpec {
         AgentLaunchSpec(provider: .antigravity, executable: executable, arguments: ["acp"], wireProtocol: .acp)
     }
+
+    /// `codex app-server`, with the named config profile (`-c profile=…`) when there is one.
+    public static func codex(executable: String, configProfile: String? = nil) -> AgentLaunchSpec {
+        var arguments = ["app-server"]
+        if let configProfile, !configProfile.isEmpty {
+            arguments += ["-c", "profile=" + AgentLaunchSpec.tomlString(configProfile)]
+        }
+        return AgentLaunchSpec(provider: .codex, executable: executable, arguments: arguments, wireProtocol: .codexAppServer)
+    }
+
+    static func tomlString(_ value: String) -> String {
+        "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
 }
 
-/// One long-lived ACP agent process shared by a window's chats (PLAN step 19d), with one session
-/// per chat. It starts on the first turn and sends `initialize` once. Each turn opens its chat's
-/// session the first time it reaches this process (`session/new`, or `session/resume` with the
+/// What one line from the agent produces for a turn: events for its chat and lines to write back.
+public struct AgentClientStep: Sendable {
+    public var events: [AgentEvent] = []
+    public var writes: [Data] = []
+    /// The turn is over.
+    public var closesInput = false
+    public init() {}
+}
+
+/// The client side of one chat turn in a process that holds many sessions (`AgentConnection`).
+/// Each protocol (ACP, Codex app-server) implements it; the connection does the process,
+/// routing and lifetime.
+public protocol AgentSessionClient: Sendable {
+    /// The request id of `initialize`, sent once per process.
+    static var initializeID: Int { get }
+    static func initializeRequest() -> Data
+    /// Lines to send once `initialize` succeeds (Codex's `initialized` notification).
+    static func afterInitialize() -> [Data]
+    /// The failure every waiting turn reports when `initialize` fails.
+    static func failure(_ error: [String: Any]) -> AgentEvent
+    /// The session (ACP) or thread (Codex) a notification or agent request belongs to.
+    static func sessionKey(_ params: [String: Any]) -> String?
+    /// The agent's own turn id in a notification (Codex `turnId`), so a stopped turn's late
+    /// lines never reach the next turn on the same session. Nil for ACP, whose turns aren't named.
+    static func turnKey(_ params: [String: Any]) -> String?
+    /// The answer to an agent request for a session with no running turn (or a stopped one).
+    static func unroutedReply(method: String, id: Any) -> Data?
+
+    /// Added to this turn's request ids; the connection gives each turn its own block of 100.
+    var idBase: Int { get set }
+    var resumeSessionID: String? { get }
+    var sessionID: String? { get }
+    /// This turn's id as the agent named it, once known.
+    var turnKey: String? { get }
+    /// The turn has its final event; after Stop, false while it still needs the agent's lines
+    /// (Codex sends `turn/interrupt` only once it knows the turn's id).
+    var finished: Bool { get }
+
+    func openRequest() -> Data
+    mutating func continueOpenSession() -> AgentClientStep
+    mutating func steer(_ text: String) -> Data?
+    mutating func cancel() -> [Data]
+    mutating func receive(_ line: String) -> AgentClientStep
+    mutating func receiveStderr(_ line: String) -> [AgentEvent]
+    mutating func answer(_ id: String, _ decision: AgentApprovalDecision) -> Data?
+    mutating func finish(outcome: ProcessOutcome) -> [AgentEvent]
+}
+
+public typealias ACPAgentConnection = AgentConnection<AntigravityACPClient>
+public typealias CodexAgentConnection = AgentConnection<CodexAppServerClient>
+
+/// What a window needs from any agent process it keeps: the spec and folder it was made for, and
+/// a way to stop it.
+public protocol AgentProcessConnection: AnyObject, Sendable {
+    var spec: AgentLaunchSpec { get }
+    var workingDirectory: URL { get }
+    func shutdown()
+}
+
+/// One long-lived agent process shared by a window's chats (PLAN step 19d), with one session
+/// (Codex: thread) per chat. It starts on the first turn and sends `initialize` once. Each turn
+/// opens its chat's session the first time it reaches this process (new, or resumed with the
 /// saved ID) and then only prompts. Replies are routed by request id, because each turn gets its
-/// own block of 100 ids, and updates and permission requests are routed by `sessionId`.
+/// own block of 100 ids, and notifications and agent requests are routed by session.
 ///
-/// Stop sends `session/cancel` for that session only. If the process exits, its running turns
+/// Stop cancels that session's turn only (`session/cancel`, `turn/interrupt`). If the process exits, its running turns
 /// fail and the next turn starts a new process, which resumes each chat by its saved ID. The
 /// process stops on `shutdown()` (window close and quit). There's no idle timeout; whether to
 /// add one is to be discussed with the human at the end of step 19.
-public final class ACPAgentConnection: @unchecked Sendable {
+public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConnection, @unchecked Sendable {
     public let spec: AgentLaunchSpec
     public let workingDirectory: URL
     private let environment: @Sendable () async -> [String: String]
@@ -54,17 +128,21 @@ public final class ACPAgentConnection: @unchecked Sendable {
     private var turns: [Int: Turn] = [:]
     /// Sessions this process has open, so a chat's next turn skips `session/resume`.
     private var openSessions: Set<String> = []
+    /// Agent turn ids of turns that are over or stopped; their late lines are dropped.
+    private var retiredTurns: Set<String> = []
     private var launches = 0
 
     final class Turn: @unchecked Sendable {
         let slot: Int
-        var client: AntigravityACPClient
+        var client: Client
+        /// Stopped: its events are dropped, but its lines still reach the client until it's done.
+        var detached = false
         let emit: @Sendable (AgentEvent) -> Void
         let finish: @Sendable () -> Void
         /// Waiting for `initialize` before opening its session.
         var waiting: Bool
 
-        init(slot: Int, client: AntigravityACPClient, emit: @escaping @Sendable (AgentEvent) -> Void,
+        init(slot: Int, client: Client, emit: @escaping @Sendable (AgentEvent) -> Void,
              finish: @escaping @Sendable () -> Void, waiting: Bool) {
             self.slot = slot
             self.client = client
@@ -109,7 +187,7 @@ public final class ACPAgentConnection: @unchecked Sendable {
 
     /// Starts a turn: launches the process if needed, then opens the chat's session or, if this
     /// process holds it already, prompts it. `emit` gets the turn's events and `finish` runs once.
-    public func startTurn(_ client: AntigravityACPClient, emit: @escaping @Sendable (AgentEvent) -> Void,
+    public func startTurn(_ client: Client, emit: @escaping @Sendable (AgentEvent) -> Void,
                           finish: @escaping @Sendable () -> Void) -> TurnHandle {
         var effects = Effects()
         let handle: TurnHandle = lock.withLock {
@@ -137,7 +215,7 @@ public final class ACPAgentConnection: @unchecked Sendable {
     /// Sends an approval answer for a running turn; false when it isn't waiting for `id`.
     public func answer(_ handle: TurnHandle, _ id: String, _ decision: AgentApprovalDecision) -> Bool {
         lock.withLock {
-            guard handle.generation == generation, let run, let turn = turns[handle.slot],
+            guard handle.generation == generation, let run, let turn = turns[handle.slot], !turn.detached,
                   let line = turn.client.answer(id, decision) else { return false }
             run.writeStdin(line)
             return true
@@ -148,20 +226,26 @@ public final class ACPAgentConnection: @unchecked Sendable {
     /// (not prompted yet, or over), so the chat queues it.
     public func steer(_ handle: TurnHandle, _ text: String) -> Bool {
         lock.withLock {
-            guard handle.generation == generation, let run, let turn = turns[handle.slot],
+            guard handle.generation == generation, let run, let turn = turns[handle.slot], !turn.detached,
                   let line = turn.client.steer(text) else { return false }
             run.writeStdin(line)
             return true
         }
     }
 
-    /// Stops one turn without touching other chats: `session/cancel` for its session, and
-    /// cancelled outcomes for its waiting approvals. Its later output is dropped.
+    /// Stops one turn without touching other chats: `session/cancel` or `turn/interrupt` for its
+    /// session, and cancelled answers for its waiting approvals. Its later output is dropped.
     public func cancel(_ handle: TurnHandle) {
         var effects = Effects()
         lock.withLock {
-            guard handle.generation == generation, let turn = turns.removeValue(forKey: handle.slot) else { return }
+            guard handle.generation == generation, let turn = turns[handle.slot], !turn.detached else { return }
+            if turn.waiting {
+                // Its session was never opened; nothing to stop.
+                turns[handle.slot] = nil
+                return
+            }
             if let run { effects.writes += turn.client.cancel().map { (run, $0) } }
+            if turn.client.finished { remove(turn) } else { turn.detached = true }
         }
         effects.perform()
     }
@@ -181,11 +265,12 @@ public final class ACPAgentConnection: @unchecked Sendable {
         launches += 1
         initialized = false
         openSessions.removeAll()
+        retiredTurns.removeAll()
         stdout = LineStreamDecoder()
         stderr = LineStreamDecoder()
         let generation = generation
         var request = ProcessRequest(executable: spec.executable, arguments: spec.arguments, workingDirectory: workingDirectory,
-                                     stdin: AntigravityACPClient.initializeRequest(), terminationGracePeriod: 2)
+                                     stdin: Client.initializeRequest(), terminationGracePeriod: 2)
         request.keepsStdinOpen = true
         let run = runner.startRaw(request, environmentProvider: environment, onData: { [weak self] stream, chunk in
             self?.received(stream, chunk, generation: generation)
@@ -203,7 +288,7 @@ public final class ACPAgentConnection: @unchecked Sendable {
             if stream == .stderr {
                 // Not tied to a session; every running turn shows it (Antigravity rarely writes here).
                 for line in stderr.append(chunk) {
-                    for turn in turns.values {
+                    for turn in turns.values where !turn.detached {
                         let events = turn.client.receiveStderr(line)
                         effects.actions += events.map { event in { turn.emit(event) } }
                     }
@@ -218,27 +303,44 @@ public final class ACPAgentConnection: @unchecked Sendable {
     private func route(_ line: String, run: ProcessRun, into effects: inout Effects) {
         guard let message = AgentJSON.parseObject(line) else { return }
         if let method = message["method"] as? String {
-            let session = AgentJSON.dict(message, "params").flatMap { AgentJSON.string($0, "sessionId") }
-            if let turn = turns.values.first(where: { $0.client.sessionID != nil && $0.client.sessionID == session }) {
+            let params = AgentJSON.dict(message, "params") ?? [:]
+            let session = Client.sessionKey(params)
+            let key = Client.turnKey(params)
+            let candidates = turns.values.filter { $0.client.sessionID != nil && $0.client.sessionID == session }
+                .sorted { $0.slot < $1.slot }
+            let turn: Turn? = if let key {
+                // The turn it names; else the oldest turn that hasn't learned its id (a stopped one
+                // still waiting for it comes first). Lines of a finished turn go nowhere.
+                retiredTurns.contains(key) ? nil
+                    : candidates.first { $0.client.turnKey == key } ?? candidates.first { $0.client.turnKey == nil }
+            } else {
+                candidates.first { !$0.detached } ?? candidates.first
+            }
+            if let turn, !(turn.detached && message["id"] != nil) {
                 apply(turn.client.receive(line), to: turn, run: run, into: &effects)
-            } else if let id = AntigravityACPClient.jsonID(message["id"]) {
+            } else if let id = message["id"], !(id is NSNull), let data = Client.unroutedReply(method: method, id: id) {
                 // A request for a chat that isn't running a turn (or was stopped).
-                let reply: [String: Any] = method == "session/request_permission"
-                    ? ["jsonrpc": "2.0", "id": id.value, "result": ["outcome": ["outcome": "cancelled"]]]
-                    : ["jsonrpc": "2.0", "id": id.value, "error": ["code": -32601, "message": "Pre doesn't support \(method)."]]
-                if let data = AntigravityACPClient.line(reply) { effects.writes.append((run, data)) }
+                effects.writes.append((run, data))
             }
             return
         }
         guard let id = AgentJSON.int(message, "id") else { return }
-        if id == AntigravityACPClient.initializeID {
-            initialized = true
+        if id == Client.initializeID {
             if let error = AgentJSON.dict(message, "error") {
-                let failure = AntigravityACPClient.failure(error)
-                for turn in turns.values { finish(turn, with: [failure], into: &effects) }
+                // This process is unusable: fail its turns and stop it, so the next turn relaunches.
+                let failure = Client.failure(error)
+                for turn in turns.values.sorted(by: { $0.slot < $1.slot }) where !turn.detached {
+                    finish(turn, with: [failure], into: &effects)
+                }
+                turns.removeAll()
+                self.run = nil
+                generation += 1
+                effects.actions.append { run.closeStdin(); run.cancel() }
                 return
             }
-            for turn in turns.values where turn.waiting {
+            initialized = true
+            effects.writes += Client.afterInitialize().map { (run, $0) }
+            for turn in turns.values.sorted(by: { $0.slot < $1.slot }) where turn.waiting {
                 turn.waiting = false
                 effects.writes.append((run, turn.client.openRequest()))
             }
@@ -248,10 +350,12 @@ public final class ACPAgentConnection: @unchecked Sendable {
         apply(turn.client.receive(line), to: turn, run: run, into: &effects)
     }
 
-    private func apply(_ step: AntigravityACPClient.Step, to turn: Turn, run: ProcessRun, into effects: inout Effects) {
+    private func apply(_ step: AgentClientStep, to turn: Turn, run: ProcessRun, into effects: inout Effects) {
         effects.writes += step.writes.map { (run, $0) }
         if let session = turn.client.sessionID, !session.isEmpty { openSessions.insert(session) }
-        if step.closesInput {
+        if turn.detached {
+            if step.closesInput || turn.client.finished { remove(turn) }
+        } else if step.closesInput {
             finish(turn, with: step.events, into: &effects)
         } else {
             effects.actions += step.events.map { event in { turn.emit(event) } }
@@ -260,9 +364,14 @@ public final class ACPAgentConnection: @unchecked Sendable {
 
     /// Ends a turn: its last events, then its stream. The process keeps running for other chats.
     private func finish(_ turn: Turn, with events: [AgentEvent], into effects: inout Effects) {
-        turns[turn.slot] = nil
+        remove(turn)
         effects.actions += events.map { event in { turn.emit(event) } }
         effects.actions.append(turn.finish)
+    }
+
+    private func remove(_ turn: Turn) {
+        turns[turn.slot] = nil
+        if let key = turn.client.turnKey { retiredTurns.insert(key) }
     }
 
     private func exited(_ outcome: ProcessOutcome, generation: Int) {
@@ -272,7 +381,8 @@ public final class ACPAgentConnection: @unchecked Sendable {
             run = nil
             initialized = false
             openSessions.removeAll()
-            for turn in turns.values.sorted(by: { $0.slot < $1.slot }) {
+            turns = turns.filter { !$0.value.detached }
+            for turn in turns.values.sorted(by: { $0.slot < $1.slot }) where !turn.detached {
                 finish(turn, with: turn.client.finish(outcome: outcome), into: &effects)
             }
         }

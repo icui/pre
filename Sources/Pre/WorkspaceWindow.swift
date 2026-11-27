@@ -63,7 +63,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Where a running chat turn takes approval answers.
     var chatControls: [SmartEntry.ID: ChatTurnControl] = [:]
     /// Long-lived agent processes shared by this window's chats (PLAN step 19d), one per provider.
-    var agentConnections: [AgentProvider: ACPAgentConnection] = [:]
+    var agentConnections: [AgentProvider: any AgentProcessConnection] = [:]
     var lastChatSelection: ChatAttachment?
     var chatComposers: [SmartEntry.ID: ChatComposer] = [:]
     /// What `.pre/chats/` holds, per chat, so only changed chats are rewritten.

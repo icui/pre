@@ -4225,3 +4225,19 @@ Fast-forwarded this worktree to local main at b1e089a, then implemented the requ
 - **Not exercised live** — Stop: the 200-line count finished before ⌘. arrived. It's covered by the step 8 live SIGTERM fixture and `stoppingTheConsumerEndsTheRunAsStopped`. Also not live: Deny, command approvals (`echo hi` was allowed by Claude's own rules) and a real sign-in.
 - **Note** — Pre runs `<claude binary> --version` at every launch (`AppEnvironmentStore.refreshTools`). The human ruled local commands like this fine (2026-11-26), and AGENTS.md now says so.
 - **Next** — Step 19 per Current state.
+
+## Composer order: + before the field, model before profile · 2026-11-26
+
+- **Request** — Never leave empty space in the UI. The fixed-width model button left a gap before the profile menu. Move + to the left of the input and swap the model and profile.
+- **Changes** — `ChatView` (`Sources/Pre/ChatsUI.swift`): `addContextButton` now comes before the message field. `composerActions` is model picker, profile menu, Stop, Send. The model label stays right-aligned in its fixed width, so the spare room borders the flexible field.
+- **Verified** — `scripts/build-app.sh`. In `build/Pre.app` (fake CLI settings), ⌘K Claude chat, cropped captures of the composer row: "⊕ Message … Default (recommended) Claude ⌄ ↑" with no gap.
+- **Note** — General rule (human): never leave visible empty space between controls. Put spare width next to flexible elements.
+- **Next** — Step 19 per Current state.
+
+## Model button keeps its width while the effort changes · 2026-11-26
+
+- **Request** — Moving the effort slider shifted the composer toolbar and the popover, because the button label changed width. Only the slider should move.
+- **Changes** — `ChatModelPicker` (`Sources/Pre/ChatsUI.swift`) puts hidden copies of every label for the current model (no effort plus each level) under the visible one, so the button is always as wide as the widest. `ChatModelPicker.label/labels`.
+- **Verified** — `swift build`, `scripts/build-app.sh`. In `build/Pre.app` with the popover open, CGEvent clicks set the slider to Medium and then High. `screencapture -R` of the composer row both times: the Claude menu and the popover arrow were at the same x, and only the trailing-aligned text changed.
+- **Note** — The width still changes when the model changes. That's expected because the popover's model list stays in place. SwiftUI composer buttons aren't in the AX tree either, so measure with cropped captures.
+- **Next** — Step 19 per Current state.

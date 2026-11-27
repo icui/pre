@@ -40,3 +40,4 @@ Personal identifiers (home directory, temp paths, email, org) were scrubbed.
 - `antigravity-live-resume.acp`: a second process with `session/resume` for the same session ID. The follow-up remembered the file.
 - `antigravity-live-config.acp`: `session/new` followed by `session/set_config_option` (`model`, then `thought_level`) and `session/set_model`, with no prompt. The setters ran as ids 3 and 4 here (Pre uses 4 and 5).
 - `fake-agy.sh`: replays them in place of `agy` and reads a stdin line wherever the client wrote one. `FAKE_AGY_SIGNED_OUT=1` answers the session request with a synthetic `-32000` "Authentication required" error (not recorded live). `FAKE_AGY_STDIN_LOG` collects what Pre wrote.
+- `fake-codex-server.sh`: synthetic `codex app-server` holding several threads in one process (step 19d); see its header for the prompt keywords and log variables.

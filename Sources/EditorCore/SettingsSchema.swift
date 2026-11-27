@@ -774,7 +774,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: SettingKey.agentCodexModel.rawValue,
             title: "Codex Model",
-            description: "Optional model passed to Codex via --model (empty uses CLI default).",
+            description: "Optional model for Codex turns (empty uses the CLI default).",
             section: .agents,
             valueType: .string,
             defaultValue: .string(""),
@@ -785,7 +785,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: SettingKey.agentCodexSandbox.rawValue,
             title: "Codex Sandbox",
-            description: "Sandbox policy passed to Codex via --sandbox.",
+            description: "Sandbox policy for Codex threads (thread/start sandbox).",
             section: .agents,
             valueType: .enumeration([
                 SettingEnumOption(value: "read-only", label: "Read Only"),
@@ -799,7 +799,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: SettingKey.agentCodexProfile.rawValue,
             title: "Codex Profile",
-            description: "Optional named Codex config profile passed via --profile.",
+            description: "Optional named Codex config profile (codex app-server -c profile=…).",
             section: .agents,
             valueType: .string,
             defaultValue: .string(""),

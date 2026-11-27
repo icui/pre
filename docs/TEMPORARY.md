@@ -42,4 +42,4 @@ Set with `open build/Pre.app --args -Key value` or `defaults write dev.ccui.pre 
 | `fake-claude.sh` (`FAKE_CLAUDE_FIXTURE`, `FAKE_CLAUDE_ARGS_LOG`, `FAKE_CLAUDE_STDIN_LOG`, `FAKE_CLAUDE_DELAY`) | `Tests/EditorCoreTests/Fixtures/AgentSpike/fake-claude.sh` | Keep. Stands in for `claude` in tests and in app checks (`-PreSettingsPath` with `agent.claude.binary` pointing at it) so no real CLI runs. |
 | `PRE_LIVE_AFM3=1` | `Tests/EditorCoreTests/InterfaceIntelligenceTests.swift` | Keep. Opt-in live on-device model benchmark; off by default so tests never depend on the model. |
 
-`Tests/EditorCoreTests/Fixtures/AgentSpike/fake-codex.sh` replays recorded edit and resume turns. Set `FAKE_CODEX_SIGNED_OUT=1` for the login failure. Keep for offline adapter tests and bundled-app checks.
+`Tests/EditorCoreTests/Fixtures/AgentSpike/fake-codex-server.sh` is a synthetic `codex app-server` holding several threads (`wait`, `run` and `crash` in the prompt; `FAKE_CODEX_LAUNCH_LOG`, `FAKE_CODEX_STDIN_LOG`). Keep for offline adapter tests and bundled-app checks.

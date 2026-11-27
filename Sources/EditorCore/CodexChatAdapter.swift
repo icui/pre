@@ -1,25 +1,35 @@
 import Foundation
 
-/// Runs one noninteractive Codex turn. The CLI emits completed messages and tool activity as JSONL.
+/// Chat with the installed Codex CLI (PLAN steps 19 and 19d) through `codex app-server`. The
+/// window's chats share one long-lived process (`CodexAgentConnection`) with one thread per chat.
+/// Approvals come back as server requests, so the chat shows Allow and Deny.
 public struct CodexChatAdapter: ChatAdapter {
     public let provider = ChatProvider.codex
-    public var executable: String
-    public var workingDirectory: URL
+    public let connection: CodexAgentConnection
     public var sandbox: CodexSandboxMode
+    public var approvalPolicy: CodexApprovalPolicy
     public var model: String?
-    public var configProfile: String?
-    public var environment: @Sendable () async -> [String: String]
 
-    public init(executable: String = "codex", workingDirectory: URL, sandbox: CodexSandboxMode = .workspaceWrite,
-                model: String? = nil, configProfile: String? = nil,
-                environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment }) {
-        self.executable = executable.isEmpty ? "codex" : executable
-        self.workingDirectory = workingDirectory
+    public init(connection: CodexAgentConnection, sandbox: CodexSandboxMode = .workspaceWrite,
+                approvalPolicy: CodexApprovalPolicy = .onRequest, model: String? = nil) {
+        self.connection = connection
         self.sandbox = sandbox
+        self.approvalPolicy = approvalPolicy
         self.model = model
-        self.configProfile = configProfile
-        self.environment = environment
     }
+
+    /// An adapter with its own connection, for tests and one-off use.
+    public init(executable: String = "codex", workingDirectory: URL, sandbox: CodexSandboxMode = .workspaceWrite,
+                approvalPolicy: CodexApprovalPolicy = .onRequest, model: String? = nil, configProfile: String? = nil,
+                environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
+                runner: ProcessRunner = .shared) {
+        self.init(connection: CodexAgentConnection(spec: .codex(executable: executable, configProfile: configProfile),
+                                                   workingDirectory: workingDirectory, environment: environment, runner: runner),
+                  sandbox: sandbox, approvalPolicy: approvalPolicy, model: model)
+    }
+
+    public var executable: String { connection.spec.executable }
+    public var workingDirectory: URL { connection.workingDirectory }
 
     public func availability() -> InterfaceModelAvailability {
         .available(variant: "Codex", contextSize: 200_000)
@@ -29,44 +39,53 @@ public struct CodexChatAdapter: ChatAdapter {
         profile?.autonomy == .readOnly ? .readOnly : sandbox
     }
 
-    func processRequest(for request: ChatTurnRequest) -> ProcessRequest {
-        let mode = sandbox(for: request.profile)
-        let options = CodexLaunchOptions(model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: model),
-                                         sandbox: mode, profile: configProfile, resumeSessionID: request.resumeSessionID)
-        var args = options.execArguments(prompt: "-")
-        if request.resumeSessionID?.isEmpty == false {
-            // Sandbox and profile belong to the parent exec command, before the resume subcommand.
-            var parent = ["--sandbox", mode.rawValue]
-            if let configProfile, !configProfile.isEmpty { parent += ["--profile", configProfile] }
-            args.insert(contentsOf: parent, at: 1)
-        }
-        if let effort = AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: nil) {
-            args.insert(contentsOf: ["-c", "model_reasoning_effort=" + effort], at: 1)
-        }
-        return ProcessRequest(executable: executable, arguments: args, workingDirectory: workingDirectory,
-                              stdin: Data(AgentPromptBuilder.prompt(for: request).utf8))
+    public func client(for request: ChatTurnRequest) -> CodexAppServerClient {
+        CodexAppServerClient(workingDirectory: workingDirectory.standardizedFileURL.path, resumeSessionID: request.resumeSessionID,
+                             prompt: AgentPromptBuilder.prompt(for: request), sandbox: sandbox(for: request.profile),
+                             approvalPolicy: approvalPolicy, readOnly: request.profile?.autonomy == .readOnly,
+                             model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: model),
+                             effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: nil))
     }
 
     public func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent> {
-        let process = processRequest(for: request)
+        stream(request, control: ChatTurnControl())
+    }
+
+    public func stream(_ request: ChatTurnRequest, control: ChatTurnControl) -> AsyncStream<AgentEvent> {
+        let client = client(for: request)
+        let connection = connection
+        let executable = executable
+        let folders = Set([workingDirectory.standardizedFileURL.path, workingDirectory.resolvingSymlinksInPath().path].map { $0 + "/" })
         return AsyncStream { continuation in
-            let decoder = LockedDecoder(AgentStreamDecoder(parser: CodexExecEventParser()))
-            @Sendable func emit(_ events: [AgentEvent]) {
-                for event in events {
-                    if case let .failed(.processFailed, reason) = event, reason.hasPrefix("Executable not found") {
-                        continuation.yield(.failed(kind: .missingExecutable, message: "Set Codex Binary in Settings › Agents to the installed codex executable."))
-                    } else {
-                        continuation.yield(event)
-                    }
+            let turn = connection.startTurn(client, emit: { event in
+                if case let .failed(.processFailed, message) = event, message.hasPrefix("Executable not found") {
+                    continuation.yield(.failed(kind: .missingExecutable, message: Self.missingExecutableMessage(executable)))
+                } else {
+                    continuation.yield(ClaudeChatAdapter.relativize(event, to: folders, executable: executable))
                 }
-            }
-            let run = ProcessRunner.shared.startRaw(process, environmentProvider: environment, onData: { stream, data in
-                emit(decoder.with { stream == .stdout ? $0.appendStdout(data) : $0.appendStderr(data) })
-            }, onFinished: { outcome in
-                emit(decoder.with { $0.finish(outcome: outcome) })
+            }, finish: {
+                control.onAnswer(nil)
+                control.onSteer(nil)
                 continuation.finish()
             })
-            continuation.onTermination = { _ in run.cancel() }
+            control.onAnswer { id, decision in
+                guard connection.answer(turn, id, decision) else { return false }
+                continuation.yield(.approvalResolved(id: id))
+                return true
+            }
+            control.onSteer { draft in
+                let text = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: [], message: draft, resumeSessionID: "steer"))
+                return connection.steer(turn, text)
+            }
+            continuation.onTermination = { _ in
+                control.onAnswer(nil)
+                control.onSteer(nil)
+                connection.cancel(turn)
+            }
         }
+    }
+
+    public static func missingExecutableMessage(_ executable: String) -> String {
+        "Set Codex Binary in Settings › Agents to the installed codex executable (“\(executable)” wasn’t found)."
     }
 }
