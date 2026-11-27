@@ -5,7 +5,7 @@
 - Steps 1–18d are complete. Claude chat supports approvals, model selection and session resume. Modes (Ask, Plan, Code) and providers have separate composer buttons. See PLAN.md for product intent, the log for verification, and the matching editor skills for implementation details.
 - Step 19 adds Codex to that composer via the installed CLI’s noninteractive exec JSONL protocol. The effective sandbox is saved alongside the thread ID. Changing sandbox starts a fresh thread with the recent transcript. The shared model picker reads the Codex CLI’s local catalog, including model-specific effort levels. The picker uses a fixed title and action bar with nine points of vertical padding and native scroll edges. Configure Models uses labeled switches to save app-wide visibility by provider and model ID.
 - All provider/account calls, including login-status probes, need the human’s confirm button per AGENTS.md. Use fixture executables for automated checks. Run the test wrapper with a timeout and filter. Test the bundle in build/Pre.app and quit it afterwards. Commit only on request.
-- Step 19b adds Antigravity chat over ACP (`agy acp`, verified with agy 1.5.16). Permission requests appear in the chat as Allow/Deny, and read-only profiles decline edits and commands automatically. Step 19d (in progress) adds the shared agent framework, `AgentLaunchSpec` and `ACPAgentConnection` in `AgentConnection.swift`. A window keeps one `agy acp` process with one session per chat. It starts on the first message, relaunches after a crash and resumes by saved ID, and stops on window close, on quit or after 15 minutes idle. Stop sends `session/cancel` for that chat only. Planned order is the rest of 19d (Codex app-server, then Claude), 19c skills behind modes, then 20 change review. Repo is icui/pre (origin, SSH).
+- Step 19b adds Antigravity chat over ACP (`agy acp`, verified with agy 1.5.16). Permission requests appear in the chat as Allow/Deny, and read-only profiles decline edits and commands automatically. Step 19d (in progress) adds the shared agent framework, `AgentLaunchSpec` and `ACPAgentConnection` in `AgentConnection.swift`. A window keeps one `agy acp` process with one session per chat. It starts on the first message, relaunches after a crash and resumes by saved ID, and stops on window close or quit. There's no idle timeout; the human dropped it, to be discussed again at the end of step 19. Stop sends `session/cancel` for that chat only. Planned order is the rest of 19d (Codex app-server, then Claude), 19c skills behind modes, then 20 change review. Repo is icui/pre (origin, SSH).
 - **Next** — Continue PLAN step 19d with Antigravity's remaining pieces: show in the chat whether its agent process is running (use `ACPAgentConnection.isRunning`), and send a message typed mid-reply as a steering prompt rather than queueing it (check first how `agy acp` handles a second `session/prompt` while one is running; ask before any live call). It works when `fake-agy-server.sh` app checks show the status change on window close and the steering text reaches the running session. After that, move Codex onto `codex app-server` behind `AgentLaunchSpec`.
 
 **Needs human check**
@@ -15,6 +15,13 @@
 - Prior UI checks carry forward for chat context and split placement, model picker feel, AFM3 ranking and preview, worktrees, terminal scrolling, keyboard input methods and appearance.
 
 ## Log
+
+## Drop the agent idle timer (step 19d) · 2026-11-26
+
+- **Request** — "Drop the timer only, but add to the plan to discuss about this again at the end of step 19."
+- **Changes** — Removed `AgentLaunchSpec.idleTimeout` and the idle stop from `ACPAgentConnection`. The process now stops only on window close or quit. Recorded a discussion point in PLAN rows 19d and 19c, to be raised before step 20 with Zed and VS Code as comparisons. Updated the skill, docs/help/08-chats.md and Current state.
+- **Verified** — `swift build`; `timeout 300 scripts/test.sh --filter 'AgentConnectionTests|AntigravityChatAdapterTests'` passed 8 tests. No app check, because nothing visible changed.
+- **Next** — See Current state.
 
 ## Shared Antigravity process (step 19d, part 2) · 2026-11-26
 

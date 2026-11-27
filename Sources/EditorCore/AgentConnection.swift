@@ -14,16 +14,12 @@ public struct AgentLaunchSpec: Sendable, Equatable {
     public var executable: String
     public var arguments: [String]
     public var wireProtocol: WireProtocol
-    /// How long the process stays up with no turn running.
-    public var idleTimeout: TimeInterval
 
-    public init(provider: AgentProvider, executable: String, arguments: [String], wireProtocol: WireProtocol,
-                idleTimeout: TimeInterval = 15 * 60) {
+    public init(provider: AgentProvider, executable: String, arguments: [String], wireProtocol: WireProtocol) {
         self.provider = provider
         self.executable = executable.isEmpty ? provider.defaultExecutableName : executable
         self.arguments = arguments
         self.wireProtocol = wireProtocol
-        self.idleTimeout = idleTimeout
     }
 
     public static func antigravity(executable: String) -> AgentLaunchSpec {
@@ -39,7 +35,8 @@ public struct AgentLaunchSpec: Sendable, Equatable {
 ///
 /// Stop sends `session/cancel` for that session only. If the process exits, its running turns
 /// fail and the next turn starts a new process, which resumes each chat by its saved ID. The
-/// process stops on `shutdown()` (window close) or after `spec.idleTimeout` with no turn running.
+/// process stops on `shutdown()` (window close and quit). There's no idle timeout; whether to
+/// add one is to be discussed with the human at the end of step 19.
 public final class ACPAgentConnection: @unchecked Sendable {
     public let spec: AgentLaunchSpec
     public let workingDirectory: URL
@@ -57,7 +54,6 @@ public final class ACPAgentConnection: @unchecked Sendable {
     private var turns: [Int: Turn] = [:]
     /// Sessions this process has open, so a chat's next turn skips `session/resume`.
     private var openSessions: Set<String> = []
-    private var idleToken = 0
     private var launches = 0
 
     final class Turn: @unchecked Sendable {
@@ -117,7 +113,6 @@ public final class ACPAgentConnection: @unchecked Sendable {
                           finish: @escaping @Sendable () -> Void) -> TurnHandle {
         var effects = Effects()
         let handle: TurnHandle = lock.withLock {
-            idleToken += 1
             let slot = nextSlot
             nextSlot += 1
             var client = client
@@ -156,17 +151,13 @@ public final class ACPAgentConnection: @unchecked Sendable {
         lock.withLock {
             guard handle.generation == generation, let turn = turns.removeValue(forKey: handle.slot) else { return }
             if let run { effects.writes += turn.client.cancel().map { (run, $0) } }
-            scheduleIdleStopIfNeeded()
         }
         effects.perform()
     }
 
     /// Ends the process (window close). Running turns end as cancelled.
     public func shutdown() {
-        let run: ProcessRun? = lock.withLock {
-            idleToken += 1
-            return self.run
-        }
+        let run: ProcessRun? = lock.withLock { self.run }
         run?.closeStdin()
         run?.cancel()
     }
@@ -261,7 +252,6 @@ public final class ACPAgentConnection: @unchecked Sendable {
         turns[turn.slot] = nil
         effects.actions += events.map { event in { turn.emit(event) } }
         effects.actions.append(turn.finish)
-        scheduleIdleStopIfNeeded()
     }
 
     private func exited(_ outcome: ProcessOutcome, generation: Int) {
@@ -276,17 +266,5 @@ public final class ACPAgentConnection: @unchecked Sendable {
             }
         }
         effects.perform()
-    }
-
-    /// With no turn running, stops the process after the idle timeout. Call with the lock held.
-    private func scheduleIdleStopIfNeeded() {
-        guard turns.isEmpty, run != nil else { return }
-        idleToken += 1
-        let token = idleToken
-        DispatchQueue.global().asyncAfter(deadline: .now() + spec.idleTimeout) { [weak self] in
-            guard let self else { return }
-            let idle = self.lock.withLock { self.idleToken == token && self.turns.isEmpty }
-            if idle { self.shutdown() }
-        }
     }
 }
