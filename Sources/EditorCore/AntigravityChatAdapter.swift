@@ -13,6 +13,8 @@ public struct AntigravityACPClient: Sendable {
     public static let promptID = 3
     public static let modelID = 4
     public static let effortID = 5
+    /// Steering prompts sent mid-reply use ids from here up to 99 in the turn's block.
+    public static let firstSteerID = 10
 
     public var workingDirectory: String
     public var resumeSessionID: String?
@@ -32,6 +34,11 @@ public struct AntigravityACPClient: Sendable {
     private var pendingPermissions: [String: Permission] = [:]
     private var stderrTail: [String] = []
     private var tools: [String: AgentToolActivity] = [:]
+    /// Prompt requests (local ids) sent and not yet answered: the turn's prompt and any steering.
+    private var openPrompts: Set<Int> = []
+    private var nextSteerID = firstSteerID
+    /// How the newest answered prompt ends the turn.
+    private var lastPromptEnd: (id: Int, events: [AgentEvent])?
 
     struct Permission: Sendable {
         /// The request's JSON-RPC id, echoed back as sent (Antigravity uses strings).
@@ -86,6 +93,18 @@ public struct AntigravityACPClient: Sendable {
         return step
     }
 
+    /// A message typed while the reply is running, sent as another `session/prompt` on the same
+    /// session. Antigravity's ACP server steers the running turn with it: the agent reads it after
+    /// its current step (agy changelog). Nil when the turn can't take it yet (its prompt isn't
+    /// out) or anymore, so the chat queues it instead.
+    public mutating func steer(_ text: String) -> Data? {
+        guard !finished, !openPrompts.isEmpty, let sessionID, nextSteerID < 100 else { return nil }
+        let id = nextSteerID
+        nextSteerID += 1
+        openPrompts.insert(id)
+        return request(id, "session/prompt", ["sessionId": sessionID, "prompt": [["type": "text", "text": text]]])
+    }
+
     /// Stopping the turn: `session/cancel`, and a cancelled outcome for each approval still
     /// waiting, as ACP asks of the client.
     public mutating func cancel() -> [Data] {
@@ -130,6 +149,13 @@ public struct AntigravityACPClient: Sendable {
             step.writes.append(nextSetup(after: id))
             return step
         }
+        if let error = AgentJSON.dict(message, "error"), id >= Self.firstSteerID, openPrompts.remove(id) != nil {
+            // A refused steering message leaves the running reply alone.
+            step.events.append(.warning("Antigravity didn’t take the message sent during the reply: "
+                + (AgentJSON.string(error, "message") ?? "error") + ". Send it again when the reply ends."))
+            if openPrompts.isEmpty { endTurn(into: &step) }
+            return step
+        }
         if let error = AgentJSON.dict(message, "error") {
             finished = true
             step.closesInput = true
@@ -151,18 +177,25 @@ public struct AntigravityACPClient: Sendable {
             step.writes.append(nextSetup(after: Self.sessionID))
         case Self.modelID, Self.effortID:
             step.writes.append(nextSetup(after: id))
-        case Self.promptID:
-            finished = true
-            step.closesInput = true
-            step.events += Self.completion(result)
+        case Self.promptID, Self.firstSteerID..<100:
+            guard openPrompts.remove(id) != nil else { break }
+            if id >= (lastPromptEnd?.id ?? 0) { lastPromptEnd = (id, Self.completion(result)) }
+            // With steering, the turn ends when every prompt sent in it has its answer.
+            if openPrompts.isEmpty { endTurn(into: &step) }
         default:
             break
         }
         return step
     }
 
+    private mutating func endTurn(into step: inout Step) {
+        finished = true
+        step.closesInput = true
+        step.events += lastPromptEnd?.events ?? Self.completion([:])
+    }
+
     /// The next request after `id`: the model, then the thinking level, then the prompt.
-    private func nextSetup(after id: Int) -> Data {
+    private mutating func nextSetup(after id: Int) -> Data {
         let session = sessionID ?? ""
         if id == Self.sessionID, let model {
             return request(Self.modelID, "session/set_config_option", ["sessionId": session, "configId": "model", "value": model])
@@ -170,6 +203,7 @@ public struct AntigravityACPClient: Sendable {
         if id < Self.effortID, id != Self.promptID, let effort {
             return request(Self.effortID, "session/set_config_option", ["sessionId": session, "configId": "thought_level", "value": effort])
         }
+        openPrompts.insert(Self.promptID)
         return request(Self.promptID, "session/prompt", ["sessionId": session, "prompt": [["type": "text", "text": prompt]]])
     }
 
@@ -447,6 +481,7 @@ public struct AntigravityChatAdapter: ChatAdapter {
                 }
             }, finish: {
                 control.onAnswer(nil)
+                control.onSteer(nil)
                 continuation.finish()
             })
             control.onAnswer { id, decision in
@@ -454,8 +489,14 @@ public struct AntigravityChatAdapter: ChatAdapter {
                 continuation.yield(.approvalResolved(id: id))
                 return true
             }
+            control.onSteer { draft in
+                // The session already has the instructions and history; send the text and its context.
+                let text = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: [], message: draft, resumeSessionID: "steer"))
+                return connection.steer(turn, text)
+            }
             continuation.onTermination = { _ in
                 control.onAnswer(nil)
+                control.onSteer(nil)
                 connection.cancel(turn)
             }
         }

@@ -298,7 +298,12 @@ extension WorkspaceWindowModel {
         composer.text = ""
         composer.attachments = []
         if chats.session(id)?.isRunning == true {
-            chats.update(id) { $0.send(draft) }
+            // A turn that takes messages mid-reply gets it now; otherwise it waits in the queue.
+            if chatControls[id]?.steer(draft) == true {
+                chats.update(id) { $0.steer(draft) }
+            } else {
+                chats.update(id) { $0.send(draft) }
+            }
         } else {
             startChatTurn(id, draft)
         }
@@ -713,7 +718,8 @@ struct ChatView: View {
             HStack(alignment: .bottom, spacing: 8) {
                 addContextButton
                     .frame(minHeight: Self.rowHeight)
-                TextField(session?.isRunning == true ? "Queue a follow-up" : "Message", text: $composer.text, axis: .vertical)
+                TextField(session?.isRunning == true
+                          ? (session?.provider == .antigravity ? "Add to the reply" : "Queue a follow-up") : "Message", text: $composer.text, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...8)
                     // One line centers in the row; longer messages grow and keep the buttons at the bottom.

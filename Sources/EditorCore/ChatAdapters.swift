@@ -49,6 +49,7 @@ public extension ChatAdapter {
 public final class ChatTurnControl: @unchecked Sendable {
     private let lock = NSLock()
     private var handler: (@Sendable (String, AgentApprovalDecision) -> Bool)?
+    private var steerHandler: (@Sendable (ChatDraft) -> Bool)?
 
     public init() {}
 
@@ -65,6 +66,28 @@ public final class ChatTurnControl: @unchecked Sendable {
         let handler = handler
         lock.unlock()
         return handler?(requestID, decision) ?? false
+    }
+
+    /// Set by adapters whose running turn can take another message (Antigravity's steering).
+    public func onSteer(_ handler: (@Sendable (ChatDraft) -> Bool)?) {
+        lock.lock()
+        steerHandler = handler
+        lock.unlock()
+    }
+
+    /// Whether the running turn takes messages now, rather than queueing them.
+    public var canSteer: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return steerHandler != nil
+    }
+
+    /// Sends `draft` into the running turn; false when the chat should queue it instead.
+    public func steer(_ draft: ChatDraft) -> Bool {
+        lock.lock()
+        let handler = steerHandler
+        lock.unlock()
+        return handler?(draft) ?? false
     }
 }
 

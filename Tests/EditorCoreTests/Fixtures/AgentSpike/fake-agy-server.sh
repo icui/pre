@@ -6,6 +6,8 @@
 #     text with "wait"  → streams one chunk and waits for session/cancel (stopReason cancelled)
 #     text with "edit"  → asks session/request_permission, then replies with the chosen option
 #     text with "crash" → exits 1
+#     a prompt for a session that is waiting steers it: "Steered in <session>: <text>", then both
+#     prompts end end_turn (the first one first), as agy's ACP server joins it to the running turn
 # FAKE_AGY_LAUNCH_LOG gets one line per launch, FAKE_AGY_STDIN_LOG every line read.
 set -eu
 case "${1:-}" in
@@ -41,9 +43,16 @@ while IFS= read -r line; do
     *'"method":"session/prompt"'*)
       sid=$(field sessionId)
       text=$(field text)
+      if [ -n "$waiting_sid" ] && [ "$sid" = "$waiting_sid" ]; then
+        say "$sid" "Steered in $sid: $text"
+        done_turn "$waiting_id" end_turn
+        done_turn "$id" end_turn
+        waiting_id= waiting_sid=
+        continue
+      fi
       case "$text" in
         *crash*) exit 1 ;;
-        *wait*) say "$sid" "Working in $sid…"; waiting_id=$id waiting_sid=$sid ;;
+        *wait*) say "$sid" "Working in ${sid}…"; waiting_id=$id waiting_sid=$sid ;;
         *edit*)
           asking_id=$id asking_sid=$sid
           printf '{"jsonrpc":"2.0","id":"p%s","method":"session/request_permission","params":{"sessionId":"%s","toolCall":{"toolCallId":"c%s","name":"write_file","kind":"edit","title":"Write hello.txt","locations":[{"path":"hello.txt"}]},"options":[{"optionId":"allow","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]}}\n' "$id" "$sid" "$id" ;;

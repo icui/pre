@@ -99,7 +99,7 @@ public final class ACPAgentConnection: @unchecked Sendable {
         self.runner = runner
     }
 
-    /// Whether the agent process is up (for the chat's status).
+    /// Whether the agent process is up.
     public var isRunning: Bool { lock.withLock { run != nil } }
     /// How many processes this connection has started.
     public var launchCount: Int { lock.withLock { launches } }
@@ -139,6 +139,17 @@ public final class ACPAgentConnection: @unchecked Sendable {
         lock.withLock {
             guard handle.generation == generation, let run, let turn = turns[handle.slot],
                   let line = turn.client.answer(id, decision) else { return false }
+            run.writeStdin(line)
+            return true
+        }
+    }
+
+    /// Sends a message typed mid-reply into a running turn; false when the turn can't take it
+    /// (not prompted yet, or over), so the chat queues it.
+    public func steer(_ handle: TurnHandle, _ text: String) -> Bool {
+        lock.withLock {
+            guard handle.generation == generation, let run, let turn = turns[handle.slot],
+                  let line = turn.client.steer(text) else { return false }
             run.writeStdin(line)
             return true
         }

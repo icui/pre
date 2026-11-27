@@ -339,6 +339,13 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         return true
     }
 
+    /// Adds a message the running turn took mid-reply (steering). The reply continues in a new
+    /// assistant message below it.
+    public mutating func steer(_ draft: ChatDraft) {
+        messages.append(ChatMessage(role: .user, text: draft.text, attachments: draft.attachments, profile: profile))
+        streamingMessageID = nil
+    }
+
     /// The next queued follow-up, once the running turn has ended.
     public mutating func dequeue() -> ChatDraft? {
         guard !run.isRunning, !queue.isEmpty else { return nil }

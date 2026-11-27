@@ -27,7 +27,7 @@ Manually added context starts pinned, including items chosen through **+**, **Ne
 
 ## Send, follow up and stop
 
-Press Return to send. While a reply is streaming, anything you send is queued and goes out when the reply finishes. Press Stop (⌘.) to end a reply early. The partial reply stays, and any queued messages return to the message field.
+Press Return to send. While a reply is streaming, anything you send is queued and goes out when the reply finishes. Antigravity is the exception: it takes the message right away (see below). Press Stop (⌘.) to end a reply early. The partial reply stays, and any queued messages return to the message field.
 
 Code in a reply has a **Copy** button.
 
@@ -125,6 +125,6 @@ Set **Codex Model** to choose a model by name. If the chat shows **Sign In…**,
 
 Open a workspace folder, start a chat, and choose a model under **Antigravity** in the model picker. Pre runs the installed Antigravity CLI (`agy acp`) in the window’s main folder, with the permission settings you chose in Antigravity itself. **Antigravity Default** uses the model chosen in Antigravity. After your first Antigravity chat, the picker lists your account’s models, such as Gemini 4 Neon. The thinking-effort slider offers the levels that model supports. Model and effort changes apply to the next message. Replies stream in as they’re written, and the chat lists each file Antigravity edits and each command it runs.
 
-When Antigravity asks before an edit or a command, the chat shows **Allow** and **Deny**, and the reply waits for your answer. With Ask or Plan, Pre declines edits and commands without asking and lists them in the chat. Send a follow-up to continue the same Antigravity conversation. All Antigravity chats in a window share one Antigravity process, so follow-ups start quickly. Pre starts it with your first message and stops it when you close the window or quit Pre. If it quits unexpectedly, your next message starts it again and picks up the conversation. Click Stop to interrupt the turn. Other chats keep going.
+When Antigravity asks before an edit or a command, the chat shows **Allow** and **Deny**, and the reply waits for your answer. With Ask or Plan, Pre declines edits and commands without asking and lists them in the chat. Send a follow-up to continue the same Antigravity conversation. While a reply is still running, the message field says **Add to the reply**. What you send there goes to Antigravity right away, and it reads it after its current step, so you can steer the reply without stopping it. All Antigravity chats in a window share one Antigravity process, so follow-ups start quickly. Pre starts it with your first message and stops it when you close the window or quit Pre. If it quits unexpectedly, your next message starts it again and picks up the conversation. Click Stop to interrupt the turn. Other chats keep going.
 
 If the chat shows **Sign In…**, click it to run `agy acp --login` in a terminal, then send your message again. If the CLI isn’t on your PATH, set **Settings › Agents › Antigravity Binary**.

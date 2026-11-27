@@ -93,6 +93,37 @@ import Testing
         #expect(logs.launchCount == 1)
     }
 
+    /// A message typed mid-reply goes into the running turn as another `session/prompt` (id 10 of
+    /// the turn's block), and the turn ends once both prompts are answered.
+    @Test func messageDuringReplySteersTheTurn() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        defer { adapter.connection.shutdown() }
+        var session = ChatSession(id: "chat:1", title: "One", provider: .antigravity)
+        let first = ChatDraft(text: "wait for more")
+        session.send(first)
+        let control = ChatTurnControl()
+        #expect(!control.steer(ChatDraft(text: "too early")))
+        let events = adapter.stream(ChatTurnRequest(history: [], message: first), control: control)
+        var steered = false
+        for await event in events {
+            session.apply(event)
+            if !steered, case .assistantTextDelta = event {
+                let draft = ChatDraft(text: "Also say hi")
+                #expect(control.steer(draft))
+                session.steer(draft)
+                steered = true
+            }
+        }
+        #expect(steered)
+        #expect(!control.steer(ChatDraft(text: "too late")))
+        #expect(logs.written.contains { $0.contains("\"id\":10") && $0.contains("Also say hi") })
+        #expect(session.messages.map(\.role) == [.user, .assistant, .user, .assistant])
+        #expect(session.messages.last?.text.hasPrefix("Steered in ") == true)
+        #expect(!session.isRunning && session.run.lastFailure == nil)
+    }
+
     /// A crash fails the running turn; the next message starts a new process and resumes the
     /// chat by its saved ID. Shutdown ends the process.
     @Test func crashRestartsAndResumesThenShutdownStops() async throws {
