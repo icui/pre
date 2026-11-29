@@ -24,6 +24,17 @@
 
 ## Log
 
+## Pane header context menu and ⌘-click path popup · 2026-11-29
+
+- **Request** — Add right-click context menu (editor/file actions + Enclosing Folders submenu) and Finder-style ⌘-click parent folder popup on file and folder pane/popup headers.
+- **Changes** —
+  1. `Sources/EditorCore/FileOperations.swift` & `Tests/EditorCoreTests/FileOperationsTests.swift`: added `FileOperations.EnclosingFolder`, `FileOperations.enclosingFolders(for:)` (walks up to `/`), and `FileOperations.relativePath(of:from:)`, with unit tests.
+  2. `Sources/Pre/FileOperationsUI.swift`: added `openFolder(_:selecting:)`, `relativePath(for:)`, and `copyToPasteboard(_:)`.
+  3. `Sources/Pre/PaneHeaderMenus.swift` & `Sources/Pre/PopupLayer.swift`: added `PaneHeaderContextMenu` (right-click on file/folder pane or popup headers: `Open Folder` / `Open Enclosing Folder`, `Enclosing Folders` submenu, `Reveal in Finder`, `Copy Path`, `Copy Relative Path` when inside main/reference folder, `.pre` actions on main folder, chat/file/folder mutations, and Minimize/Expand/Pin/Close pane controls) and `PaneTitlePathPopup` (⌘-click on file/folder pane title shows Finder-style `NSMenu` path hierarchy opening any ancestor folder with its child selected).
+  4. `docs/help/01-workspaces.md`: documented right-clicking file/folder pane headers and ⌘-clicking pane titles.
+- **Verified** — `timeout 180 scripts/test.sh --filter FileOperationsTests` passed 11/11 tests (0.073 s) and `swift build` succeeded. Built `build/Pre.app` (`scripts/build-app.sh`) and verified interactively on a scratch workspace (`/tmp/pre-pane-menu-test/proj/Sources/Pre/Sample.swift`): right-click menus on main folder, dynamic subfolder (`Sources`), and file (`Sample.swift`) panes showed expected items and `Enclosing Folders` submenus; `Copy Relative Path` copied `Sources/Pre/Sample.swift`; ⌘-clicking `Sample.swift`'s title showed the Finder-style path stack and clicking `Sources` opened `Pane: Sources`. Pre quit cleanly and verified exited (`! pgrep -x Pre`). Left uncommitted per AGENTS.md.
+- **Needs human check** — Confirm feel and positioning of the right-click menu and ⌘-click path popup on both docked panes and floating popups (including light/dark icon contrast and drag interaction on pane titles).
+
 ## Standardize "pane" for main-area tiles · 2026-11-29
 
 - **Request** — Use one standard term for the views inside the main area ("pane"), everywhere.

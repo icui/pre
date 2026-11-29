@@ -244,6 +244,9 @@ struct EntryCardContent: View {
                 title.overlay {
                     if let entry {
                         EntryDragPointer(entry: entry, beginDrag: beginDrag, endDrag: endDrag)
+                        if let url = entry.url, entry.kind == .file || entry.kind.showsExplorer {
+                            PaneTitlePathPopup(entry: entry, url: url, window: window)
+                        }
                     }
                 }
                 if let entry, entry.kind == .file, peekMode == nil {
@@ -388,6 +391,17 @@ struct EntryCardContent: View {
             }
             .padding(.horizontal, PopupMetrics.titleInset)
             .frame(height: PopupMetrics.headerHeight)
+            .contentShape(Rectangle())
+            .contextMenu {
+                PaneHeaderContextMenu(
+                    entry: entry,
+                    isPopup: isPopup,
+                    window: window,
+                    close: close,
+                    minimize: minimize,
+                    expand: expand
+                )
+            }
             Divider()
             MainArea(entry: entry, model: window, openWindowAction: openWindowAction,
                      deferNativeEditor: deferNativeEditor, fileModeOverride: peekMode)

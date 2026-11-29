@@ -206,4 +206,57 @@ import Testing
         #expect(!stack.canRedo)
         #expect(stack.undoTitle == "Undo Rename “b.txt”")
     }
+
+    @Test func enclosingFoldersWalksUpToFilesystemRoot() {
+        let file = URL(filePath: "/Users/dev/project/Sources/Pre/PopupLayer.swift")
+        let chain = FileOperations.enclosingFolders(for: file)
+        #expect(chain.map(\.folder.path) == [
+            "/Users/dev/project/Sources/Pre",
+            "/Users/dev/project/Sources",
+            "/Users/dev/project",
+            "/Users/dev",
+            "/Users",
+            "/"
+        ])
+        #expect(chain.map(\.child.path) == [
+            "/Users/dev/project/Sources/Pre/PopupLayer.swift",
+            "/Users/dev/project/Sources/Pre",
+            "/Users/dev/project/Sources",
+            "/Users/dev/project",
+            "/Users/dev",
+            "/Users"
+        ])
+
+        // Trailing slashes and non-standardized segments normalize cleanly.
+        let folder = URL(filePath: "/Users/dev/project/Sources/../Sources/", directoryHint: .isDirectory)
+        let folderChain = FileOperations.enclosingFolders(for: folder)
+        #expect(folderChain.first == FileOperations.EnclosingFolder(
+            folder: URL(filePath: "/Users/dev/project"),
+            child: URL(filePath: "/Users/dev/project/Sources")
+        ))
+        #expect(folderChain.last == FileOperations.EnclosingFolder(
+            folder: URL(filePath: "/"),
+            child: URL(filePath: "/Users")
+        ))
+
+        // Filesystem root has no enclosing folders.
+        #expect(FileOperations.enclosingFolders(for: URL(filePath: "/")).isEmpty)
+    }
+
+    @Test func relativePathInsideAndOutsideRoot() {
+        let root = URL(filePath: "/Users/dev/project")
+        #expect(FileOperations.relativePath(
+            of: URL(filePath: "/Users/dev/project/Sources/Pre/PopupLayer.swift"),
+            from: root
+        ) == "Sources/Pre/PopupLayer.swift")
+        #expect(FileOperations.relativePath(
+            of: URL(filePath: "/Users/dev/project/Sources/", directoryHint: .isDirectory),
+            from: root
+        ) == "Sources")
+        #expect(FileOperations.relativePath(of: root, from: root) == nil)
+        #expect(FileOperations.relativePath(of: URL(filePath: "/Users/dev/project-other/a.swift"), from: root) == nil)
+        #expect(FileOperations.relativePath(of: URL(filePath: "/Users/dev"), from: root) == nil)
+        #expect(FileOperations.relativePath(of: URL(filePath: "/Users/dev/project"), from: URL(filePath: "/")) == "Users/dev/project")
+        #expect(FileOperations.relativePath(of: URL(filePath: "/"), from: URL(filePath: "/")) == nil)
+    }
 }

@@ -370,6 +370,31 @@ extension WorkspaceWindowModel {
         openResolvedFolder(enclosingFolderTarget(for: url))
     }
 
+    func openFolder(_ folder: URL, selecting child: URL?) {
+        let canonicalFolder = FileNode.canonical(folder)
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: canonicalFolder.path, isDirectory: &isDir),
+              isDir.boolValue else {
+            NSSound.beep()
+            return
+        }
+        let canonicalChild = child.map(FileNode.canonical)
+        let select = canonicalChild.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+        openResolvedFolder((canonicalFolder, select))
+    }
+
+    func relativePath(for url: URL) -> String? {
+        let canonical = FileNode.canonical(url)
+        guard let root = containingFolder(of: canonical) else { return nil }
+        return FileOperations.relativePath(of: canonical, from: root)
+    }
+
+    func copyToPasteboard(_ string: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(string, forType: .string)
+    }
+
     private func openResolvedFolder(_ resolved: (folder: URL, select: URL?)?) {
         guard let resolved else {
             NSSound.beep()

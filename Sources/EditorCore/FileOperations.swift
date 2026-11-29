@@ -434,6 +434,45 @@ public enum FileOperations {
         return changes
     }
 
+    /// One step up a file or folder's ancestor chain: `folder` is the enclosing directory and
+    /// `child` is the direct item inside `folder` along the path to the original item.
+    public struct EnclosingFolder: Equatable, Hashable, Sendable {
+        public let folder: URL
+        public let child: URL
+
+        public init(folder: URL, child: URL) {
+            self.folder = folder
+            self.child = child
+        }
+    }
+
+    /// Returns all enclosing folders of `url`, from its immediate parent up to filesystem root `/`.
+    /// Returns an empty array for `/`.
+    public static func enclosingFolders(for url: URL) -> [EnclosingFolder] {
+        var result: [EnclosingFolder] = []
+        var current = FileNode.canonical(url)
+        while true {
+            let parent = FileNode.canonical(current.deletingLastPathComponent())
+            if parent == current { break }
+            result.append(EnclosingFolder(folder: parent, child: current))
+            current = parent
+        }
+        return result
+    }
+
+    /// Returns `url`'s path relative to `root` when `url` lies strictly inside `root`, else `nil`.
+    public static func relativePath(of url: URL, from root: URL) -> String? {
+        let target = FileNode.canonical(url)
+        let base = FileNode.canonical(root)
+        guard target != base else { return nil }
+        if base.path == "/" {
+            return target.path.hasPrefix("/") ? String(target.path.dropFirst()) : nil
+        }
+        let prefix = base.path + "/"
+        guard target.path.hasPrefix(prefix) else { return nil }
+        return String(target.path.dropFirst(prefix.count))
+    }
+
     // MARK: - Helpers
 
     private static func resolveCreationTarget(relative: String, in folder: URL,

@@ -1,0 +1,260 @@
+import AppKit
+import EditorCore
+import SwiftUI
+
+/// Right-click context menu for file and folder pane/popup headers, combining editor pane/file
+/// actions with a Finder-style Enclosing Folders submenu.
+struct PaneHeaderContextMenu: View {
+    let entry: SmartEntry?
+    let isPopup: Bool
+    @ObservedObject var window: WorkspaceWindowModel
+    let close: () -> Void
+    var minimize: (() -> Void)?
+    var expand: (() -> Void)?
+
+    var body: some View {
+        if let entry, let url = entry.url, entry.kind == .file || entry.kind.showsExplorer {
+            let canonical = FileNode.canonical(url)
+            let enclosing = FileOperations.enclosingFolders(for: canonical)
+            let relative = window.relativePath(for: canonical)
+
+            if entry.kind == .file {
+                Button(EditorCommand.openContainingFolder.descriptor.title) {
+                    window.openContainingFolder(canonical)
+                }
+                .disabled(!window.canOpenContainingFolder(canonical))
+
+                if !enclosing.isEmpty {
+                    Menu("Enclosing Folders") {
+                        enclosingFolderItems(enclosing)
+                    }
+                }
+
+                Button(EditorCommand.revealInFinder.descriptor.title) {
+                    window.revealInFinder(canonical)
+                }
+                .disabled(!window.canRevealInFinder(canonical))
+
+                Button("Copy Path") {
+                    window.copyToPasteboard(canonical.path)
+                }
+                if let relative {
+                    Button("Copy Relative Path") {
+                        window.copyToPasteboard(relative)
+                    }
+                }
+
+                Divider()
+                AddToChatAction(window: window) { window.fileChatContext(canonical) }
+                Button("New Chat with File") { window.newChat(with: canonical) }
+
+                if window.canMutateFileItem(canonical) {
+                    Divider()
+                    Button(EditorCommand.renameFile.descriptor.title) { window.promptRename(canonical) }
+                    Button(EditorCommand.duplicateFile.descriptor.title) { _ = window.duplicateItem(canonical) }
+                    Button(EditorCommand.moveToTrash.descriptor.title, role: .destructive) {
+                        window.requestMoveToTrash(canonical)
+                    }
+                }
+            } else {
+                Button("Open Enclosing Folder") {
+                    window.openEnclosingFolder(canonical)
+                }
+                .disabled(!window.canOpenEnclosingFolder(canonical))
+
+                if !enclosing.isEmpty {
+                    Menu("Enclosing Folders") {
+                        enclosingFolderItems(enclosing)
+                    }
+                }
+
+                Button(EditorCommand.revealInFinder.descriptor.title) {
+                    window.revealInFinder(canonical)
+                }
+                .disabled(!window.canRevealInFinder(canonical))
+
+                Button("Copy Path") {
+                    window.copyToPasteboard(canonical.path)
+                }
+                if let relative {
+                    Button("Copy Relative Path") {
+                        window.copyToPasteboard(relative)
+                    }
+                }
+
+                if entry.kind == .mainFolder {
+                    let pre = PreFolder.url(main: canonical)
+                    Button("Open .pre Folder") { window.openFolder(pre) }
+                        .disabled(!FileManager.default.fileExists(atPath: pre.path))
+                    Button("Reveal .pre in Finder") { NSWorkspace.shared.activateFileViewerSelecting([pre]) }
+                        .disabled(!FileManager.default.fileExists(atPath: pre.path))
+                }
+
+                Divider()
+                Button(EditorCommand.newFile.descriptor.title) { window.promptNewFile(in: canonical) }
+                Button(EditorCommand.newFolder.descriptor.title) { window.promptNewFolder(in: canonical) }
+
+                if window.canMutateFileItem(canonical) {
+                    Divider()
+                    Button(EditorCommand.renameFile.descriptor.title) { window.promptRename(canonical) }
+                    Button(EditorCommand.duplicateFile.descriptor.title) { _ = window.duplicateItem(canonical) }
+                    Button(EditorCommand.moveToTrash.descriptor.title, role: .destructive) {
+                        window.requestMoveToTrash(canonical)
+                    }
+                }
+            }
+
+            Divider()
+            paneControls(for: entry)
+        }
+    }
+
+    @ViewBuilder
+    private func enclosingFolderItems(_ enclosing: [FileOperations.EnclosingFolder]) -> some View {
+        ForEach(enclosing, id: \.folder) { item in
+            Button {
+                window.openFolder(item.folder, selecting: item.child)
+            } label: {
+                Label(
+                    PanePathMenuHelpers.displayName(for: item.folder),
+                    systemImage: PanePathMenuHelpers.folderSymbol(for: item.folder)
+                )
+            }
+            .disabled(!FileManager.default.fileExists(atPath: item.folder.path))
+        }
+    }
+
+    @ViewBuilder
+    private func paneControls(for entry: SmartEntry) -> some View {
+        if let minimize {
+            Button("Minimize to Sidebar", action: minimize)
+        }
+        if let expand {
+            Button("Expand to Pane", action: expand)
+        }
+        if window.canTogglePin(entry) {
+            Button(entry.isPersistent ? "Unpin from Sidebar" : "Pin in Sidebar") {
+                window.togglePin(entry)
+            }
+        }
+        Button(isPopup ? "Close Popup" : "Close Pane", action: close)
+    }
+}
+
+/// Transparent overlay on a file or folder pane title that intercepts ⌘-click to present a
+/// Finder-style parent folder hierarchy menu. Plain clicks, drags, and right-clicks pass through.
+struct PaneTitlePathPopup: NSViewRepresentable {
+    let entry: SmartEntry
+    let url: URL
+    let window: WorkspaceWindowModel
+
+    func makeNSView(context: Context) -> PathPopupView {
+        let view = PathPopupView()
+        view.update(entry: entry, url: url, windowModel: window)
+        return view
+    }
+
+    func updateNSView(_ view: PathPopupView, context: Context) {
+        view.update(entry: entry, url: url, windowModel: window)
+    }
+
+    final class PathPopupView: NSView {
+        private var entry: SmartEntry?
+        private var url: URL?
+        private weak var windowModel: WorkspaceWindowModel?
+        private var activeTarget: MenuTarget?
+
+        override var isFlipped: Bool { true }
+        override func isAccessibilityElement() -> Bool { false }
+
+        func update(entry: SmartEntry, url: URL, windowModel: WorkspaceWindowModel) {
+            self.entry = entry
+            self.url = url
+            self.windowModel = windowModel
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let event = NSApp.currentEvent,
+                  event.type == .leftMouseDown,
+                  event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command
+            else { return nil }
+            return super.hitTest(point)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let entry, let url, let windowModel else { return }
+            let canonical = FileNode.canonical(url)
+            let enclosing = FileOperations.enclosingFolders(for: canonical)
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+
+            let target = MenuTarget(windowModel: windowModel, items: enclosing)
+            activeTarget = target
+            defer { activeTarget = nil }
+
+            let currentTitle = canonical.path == "/"
+                ? PanePathMenuHelpers.displayName(for: canonical)
+                : entry.title
+            let currentSymbol = canonical.path == "/" ? "internaldrive" : entry.kind.symbolName
+            let currentItem = NSMenuItem(title: currentTitle, action: #selector(MenuTarget.ignoreCurrent(_:)), keyEquivalent: "")
+            currentItem.target = target
+            currentItem.image = PanePathMenuHelpers.symbolImage(currentSymbol)
+            currentItem.isEnabled = true
+            menu.addItem(currentItem)
+
+            for (index, item) in enclosing.enumerated() {
+                let menuItem = NSMenuItem(
+                    title: PanePathMenuHelpers.displayName(for: item.folder),
+                    action: #selector(MenuTarget.openEnclosing(_:)),
+                    keyEquivalent: ""
+                )
+                menuItem.target = target
+                menuItem.tag = index
+                menuItem.image = PanePathMenuHelpers.symbolImage(PanePathMenuHelpers.folderSymbol(for: item.folder))
+                menuItem.isEnabled = FileManager.default.fileExists(atPath: item.folder.path)
+                menu.addItem(menuItem)
+            }
+
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 2), in: self)
+        }
+    }
+
+    @MainActor
+    private final class MenuTarget: NSObject {
+        weak var windowModel: WorkspaceWindowModel?
+        let items: [FileOperations.EnclosingFolder]
+
+        init(windowModel: WorkspaceWindowModel, items: [FileOperations.EnclosingFolder]) {
+            self.windowModel = windowModel
+            self.items = items
+        }
+
+        @objc func ignoreCurrent(_ sender: NSMenuItem) {}
+
+        @objc func openEnclosing(_ sender: NSMenuItem) {
+            let index = sender.tag
+            guard index >= 0, index < items.count else { return }
+            let item = items[index]
+            windowModel?.openFolder(item.folder, selecting: item.child)
+        }
+    }
+}
+
+private enum PanePathMenuHelpers {
+    static func displayName(for url: URL) -> String {
+        let name = FileManager.default.displayName(atPath: url.path)
+        return name.isEmpty ? url.lastPathComponent : name
+    }
+
+    static func folderSymbol(for url: URL) -> String {
+        url.path == "/" ? "internaldrive" : "folder"
+    }
+
+    static func symbolImage(_ name: String) -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config)
+        image?.isTemplate = true
+        return image
+    }
+}
