@@ -50,6 +50,32 @@ public struct AgentStreamDecoder<Parser: AgentStreamParser>: Sendable {
 }
 
 enum AgentJSON {
+    /// A JSON-RPC request id echoed back with its original type (Antigravity uses strings, Codex uses integers).
+    enum JSONID: Sendable, Hashable {
+        case string(String)
+        case number(Int)
+
+        var value: Any {
+            switch self {
+            case let .string(s): s
+            case let .number(n): n
+            }
+        }
+
+        var key: String {
+            switch self {
+            case let .string(s): s
+            case let .number(n): String(n)
+            }
+        }
+    }
+
+    static func jsonID(_ value: Any?) -> JSONID? {
+        if let s = value as? String { return .string(s) }
+        if let n = value as? Int { return .number(n) }
+        return nil
+    }
+
     static func parseObject(_ line: String) -> [String: Any]? {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let data = trimmed.data(using: .utf8) else {
@@ -104,7 +130,7 @@ enum AgentJSON {
 
     static func encodeLine(_ object: [String: Any]) -> Data? {
         guard JSONSerialization.isValidJSONObject(object),
-              var data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else {
+              var data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]) else {
             return nil
         }
         data.append(0x0A)

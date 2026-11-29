@@ -9,23 +9,26 @@ public struct CodexChatAdapter: ChatAdapter {
     public var sandbox: CodexSandboxMode
     public var approvalPolicy: CodexApprovalPolicy
     public var model: String?
+    public var effort: String?
 
     public init(connection: CodexAgentConnection, sandbox: CodexSandboxMode = .workspaceWrite,
-                approvalPolicy: CodexApprovalPolicy = .onRequest, model: String? = nil) {
+                approvalPolicy: CodexApprovalPolicy = .onRequest, model: String? = nil, effort: String? = nil) {
         self.connection = connection
         self.sandbox = sandbox
         self.approvalPolicy = approvalPolicy
         self.model = model
+        self.effort = effort
     }
 
     /// An adapter with its own connection, for tests and one-off use.
     public init(executable: String = "codex", workingDirectory: URL, sandbox: CodexSandboxMode = .workspaceWrite,
-                approvalPolicy: CodexApprovalPolicy = .onRequest, model: String? = nil, configProfile: String? = nil,
+                approvalPolicy: CodexApprovalPolicy = .onRequest, model: String? = nil, effort: String? = nil,
+                configProfile: String? = nil,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
                 runner: ProcessRunner = .shared) {
         self.init(connection: CodexAgentConnection(spec: .codex(executable: executable, configProfile: configProfile),
                                                    workingDirectory: workingDirectory, environment: environment, runner: runner),
-                  sandbox: sandbox, approvalPolicy: approvalPolicy, model: model)
+                  sandbox: sandbox, approvalPolicy: approvalPolicy, model: model, effort: effort)
     }
 
     public var executable: String { connection.spec.executable }
@@ -44,7 +47,7 @@ public struct CodexChatAdapter: ChatAdapter {
                              prompt: AgentPromptBuilder.prompt(for: request), sandbox: sandbox(for: request.profile),
                              approvalPolicy: approvalPolicy, readOnly: request.profile?.autonomy == .readOnly,
                              model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: model),
-                             effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: nil))
+                             effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: effort))
     }
 
     public func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent> {
@@ -58,11 +61,9 @@ public struct CodexChatAdapter: ChatAdapter {
         let folders = Set([workingDirectory.standardizedFileURL.path, workingDirectory.resolvingSymlinksInPath().path].map { $0 + "/" })
         return AsyncStream { continuation in
             let turn = connection.startTurn(client, emit: { event in
-                if case let .failed(.processFailed, message) = event, message.hasPrefix("Executable not found") {
-                    continuation.yield(.failed(kind: .missingExecutable, message: Self.missingExecutableMessage(executable)))
-                } else {
-                    continuation.yield(ClaudeChatAdapter.relativize(event, to: folders, executable: executable))
-                }
+                continuation.yield(event
+                    .relativized(to: folders)
+                    .mappingMissingExecutable(provider: .codex, executable: executable))
             }, finish: {
                 control.onAnswer(nil)
                 control.onSteer(nil)
@@ -86,6 +87,6 @@ public struct CodexChatAdapter: ChatAdapter {
     }
 
     public static func missingExecutableMessage(_ executable: String) -> String {
-        "Set Codex Binary in Settings › Agents to the installed codex executable (“\(executable)” wasn’t found)."
+        AgentProvider.codex.missingExecutableMessage(executable)
     }
 }

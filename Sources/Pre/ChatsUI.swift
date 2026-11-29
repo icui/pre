@@ -51,15 +51,18 @@ extension WorkspaceWindowModel {
             if let mainFolder {
                 CodexChatAdapter(connection: agentConnection(.codex(executable: codexExecutable,
                                                                    configProfile: settings.string(for: .agentCodexProfile)), in: mainFolder),
-                                 sandbox: CodexSandboxMode(rawValue: settings.string(for: .agentCodexSandbox)) ?? .readOnly,
+                                 sandbox: CodexSandboxMode(rawValue: settings.string(for: .agentCodexSandbox)) ?? .workspaceWrite,
                                  approvalPolicy: CodexApprovalPolicy(rawValue: settings.string(for: .agentCodexApprovalPolicy)) ?? .onRequest,
-                                 model: settings.string(for: .agentCodexModel))
+                                 model: settings.string(for: .agentCodexModel),
+                                 effort: settings.string(for: .agentCodexEffort))
             } else {
                 UnavailableChatAdapter(provider: .codex, message: "Open a folder to chat with Codex.")
             }
         case .antigravity:
             if let mainFolder {
-                AntigravityChatAdapter(connection: agentConnection(.antigravity(executable: antigravityExecutable), in: mainFolder))
+                AntigravityChatAdapter(connection: agentConnection(.antigravity(executable: antigravityExecutable), in: mainFolder),
+                                       model: settings.string(for: .agentAntigravityModel),
+                                       effort: settings.string(for: .agentAntigravityEffort))
             } else {
                 UnavailableChatAdapter(provider: .antigravity, message: "Open a folder to chat with Antigravity.")
             }
@@ -116,7 +119,7 @@ extension WorkspaceWindowModel {
         let model = AgentModelChoice.resolve(chat: session.model, profile: profile?.model,
                                              setting: modelSetting(session.provider))
         let effort = AgentModelChoice.resolve(chat: session.effort, profile: profile?.effort,
-                                              setting: session.provider == .claude ? settings.string(for: .agentClaudeEffort) : nil)
+                                              setting: effortSetting(session.provider))
         return (AgentModelChoice.option(for: model, in: AgentModelStore.shared.models(for: session.provider)), effort)
     }
 
@@ -141,11 +144,22 @@ extension WorkspaceWindowModel {
         return "/fixture-mode-blocked/" + url.lastPathComponent
     }
 
-    /// The workspace model setting for a CLI provider (Antigravity has none yet).
+    /// The workspace model setting for a CLI provider.
     private func modelSetting(_ provider: ChatProvider) -> String? {
         switch provider {
         case .codex: settings.string(for: .agentCodexModel)
         case .claude: settings.string(for: .agentClaudeModel)
+        case .antigravity: settings.string(for: .agentAntigravityModel)
+        default: nil
+        }
+    }
+
+    /// The workspace reasoning effort setting for a CLI provider.
+    private func effortSetting(_ provider: ChatProvider) -> String? {
+        switch provider {
+        case .codex: settings.string(for: .agentCodexEffort)
+        case .claude: settings.string(for: .agentClaudeEffort)
+        case .antigravity: settings.string(for: .agentAntigravityEffort)
         default: nil
         }
     }
@@ -313,8 +327,9 @@ extension WorkspaceWindowModel {
         composer.text = ""
         composer.attachments = []
         if chats.session(id)?.isRunning == true {
-            // A turn that takes messages mid-reply gets it now; otherwise it waits in the queue.
-            if chatControls[id]?.steer(draft) == true {
+            // A turn that takes messages mid-reply gets it now unless the profile changed;
+            // otherwise it waits in the queue so the new profile applies to the next turn.
+            if chatControls[id]?.profileName == session.profile, chatControls[id]?.steer(draft) == true {
                 chats.update(id) { $0.steer(draft) }
             } else {
                 chats.update(id) { $0.send(draft) }
@@ -324,25 +339,44 @@ extension WorkspaceWindowModel {
         }
     }
 
-    private func startChatTurn(_ id: SmartEntry.ID, _ draft: ChatDraft) {
+    /// Whether sending a message right now steers the running turn instead of queueing it.
+    func willSteerChat(_ session: ChatSession) -> Bool {
+        session.isRunning
+            && session.provider.agentProvider?.supportsSteering == true
+            && chatControls[session.id]?.profileName == session.profile
+    }
+
+    private func startChatTurn(_ id: SmartEntry.ID, _ draft: ChatDraft, retryHistory: [ChatMessage]? = nil) {
         guard let session = chats.session(id) else { return }
         let help = helpSelector.passage(for: draft.text)
-        let history = session.messages
+        let history = retryHistory ?? session.messages
         let profile = chatProfiles.profile(named: session.profile)
-        chats.update(id) { $0.send(draft, helpTopic: help.map { "\($0.topicTitle) › \($0.heading)" }) }
+        if retryHistory == nil {
+            chats.update(id) { $0.send(draft, helpTopic: help.map { "\($0.topicTitle) › \($0.heading)" }) }
+        } else {
+            chats.update(id) {
+                $0.run.isRunning = true
+                $0.run.lastFailure = nil
+            }
+        }
         sidebarActivity.record(id)
         let adapter = chatAdapter(for: session.provider)
         let sandbox = (adapter as? CodexChatAdapter)?.sandbox(for: profile)
-        let resumeID = sandbox == session.codexSandbox ? session.agentSessionID : nil
+        let resumeID = retryHistory == nil ? session.agentSessionID : nil
         let request = ChatTurnRequest(history: history, message: draft, help: help, profile: profile,
                                       resumeSessionID: resumeID, model: session.model, effort: session.effort)
         let provider = session.provider
-        let control = ChatTurnControl()
+        let control = ChatTurnControl(profileName: session.profile)
         chatControls[id] = control
         let stream = adapter.stream(request, control: control)
         chatTasks[id] = Task { [weak self] in
+            var retryFresh = false
             for await event in stream {
                 guard let self, !Task.isCancelled else { return }
+                if case .failed(kind: .sessionNotFound, _) = event, resumeID != nil, retryHistory == nil {
+                    retryFresh = true
+                    break
+                }
                 if case let .modelsReported(models) = event { AgentModelStore.shared.update(models, for: provider) }
                 self.chats.update(id) {
                     if case .sessionStarted = event { $0.codexSandbox = sandbox }
@@ -352,6 +386,16 @@ extension WorkspaceWindowModel {
             guard let self, !Task.isCancelled else { return }
             self.chatTasks[id] = nil
             if self.chatControls[id] === control { self.chatControls[id] = nil }
+            if retryFresh {
+                if let current = self.chats.session(id) { self.closeAgentSession(for: current) }
+                self.chats.update(id) {
+                    $0.agentSessionID = nil
+                    $0.messages.append(ChatMessage(role: .notice,
+                        text: "Previous session wasn’t found; starting a new session with recent chat history."))
+                }
+                self.startChatTurn(id, draft, retryHistory: history)
+                return
+            }
             if self.chats.session(id)?.isRunning == true {
                 // The stream ended without saying how; treat it as finished.
                 self.chats.update(id) { $0.apply(.turnCompleted(summary: nil, usage: nil)) }
@@ -364,16 +408,26 @@ extension WorkspaceWindowModel {
     }
 
     /// Answers a pending approval in a running chat; the reply continues (or explains the denial).
-    func answerChatApproval(_ id: SmartEntry.ID, request: AgentApprovalRequest, allow: Bool) {
-        guard chatControls[id]?.answer(request.id, allow ? .approveOnce : .deny) == true else {
+    func answerChatApproval(_ id: SmartEntry.ID, request: AgentApprovalRequest, decision: AgentApprovalDecision) {
+        guard chatControls[id]?.answer(request.id, decision) == true else {
             NSSound.beep()
             return
         }
+        let verb = switch decision {
+        case .approveOnce: "Allowed"
+        case .approveForSession: "Allowed for session"
+        case .deny, .cancel: "Denied"
+        }
         chats.update(id) { session in
             session.apply(.approvalResolved(id: request.id))
-            session.messages.append(ChatMessage(role: .notice, text: "\(allow ? "Allowed" : "Denied") \(request.toolName): \(request.summary)"))
+            session.messages.append(ChatMessage(role: .notice, text: "\(verb) \(request.toolName): \(request.summary)"))
             session.streamingMessageID = nil
         }
+    }
+
+    private func closeAgentSession(for session: ChatSession) {
+        guard let agent = session.provider.agentProvider, let saved = session.agentSessionID, !saved.isEmpty else { return }
+        agentConnections[agent]?.close(session: saved)
     }
 
     /// Stops the running turn. The transcript so far stays; queued follow-ups return to the composer.
@@ -399,6 +453,7 @@ extension WorkspaceWindowModel {
     /// Finish: an active chat becomes a past chat (stopping it first); its transcript stays.
     func finishChat(_ id: SmartEntry.ID) {
         stopChat(id)
+        if let session = chats.session(id) { closeAgentSession(for: session) }
         withAnimation(Motion.layout) { chats.finish(id) }
     }
 
@@ -421,9 +476,7 @@ extension WorkspaceWindowModel {
     /// Closing a past chat removes it and its views.
     func removeChat(_ id: SmartEntry.ID) {
         stopChat(id)
-        if let session = chats.session(id), session.provider == .claude, let saved = session.agentSessionID {
-            (agentConnections[.claude] as? ClaudeSessionPool)?.close(session: saved)
-        }
+        if let session = chats.session(id) { closeAgentSession(for: session) }
         chatComposers.removeValue(forKey: id)
         clearClosingRow(id)
         var area = self.area
@@ -573,6 +626,7 @@ struct ChatView: View {
                 Text(summary)
             }
             Text(Self.providerDescription(session.provider,
+                                          readOnly: profile?.autonomy == .readOnly,
                                           permissionMode: profile?.autonomy == .readOnly ? .plan : window.claudePermissionMode,
                                           interactiveApprovals: window.settings.bool(for: .agentClaudeInteractiveApprovals),
                                           codexSandbox: profile?.autonomy == .readOnly ? "read-only" : window.settings.string(for: .agentCodexSandbox)))
@@ -591,7 +645,7 @@ struct ChatView: View {
         }
     }
 
-    static func providerDescription(_ provider: ChatProvider, permissionMode: ClaudePermissionMode,
+    static func providerDescription(_ provider: ChatProvider, readOnly: Bool = false, permissionMode: ClaudePermissionMode,
                                     interactiveApprovals: Bool, codexSandbox: String) -> String {
         switch provider {
         case .onDevice:
@@ -602,8 +656,9 @@ struct ChatView: View {
             "Codex runs in this window's main folder with the " + codexSandbox + " sandbox. "
                 + "When it asks before a command or edit, the chat shows Allow and Deny, and the reply waits for your answer."
         case .antigravity:
-            "Antigravity runs in this window's main folder with its own permission settings and default mode. "
-                + "When it asks before an edit or command, the chat shows Allow and Deny, and the reply waits for your answer."
+            readOnly
+                ? "Antigravity runs in this window's main folder in Plan mode. It reads files and plans, and any edit or command it asks for is declined automatically."
+                : "Antigravity runs in this window's main folder with its own permission settings and default mode. When it asks before an edit or command, the chat shows Allow and Deny, and the reply waits for your answer."
         case .claude:
             "Claude Code runs in this window's main folder with your Claude settings and can also read the reference folders. "
                 + claudeModeDescription(permissionMode)
@@ -637,8 +692,11 @@ struct ChatView: View {
             }
             HStack {
                 Spacer()
-                Button("Deny") { window.answerChatApproval(chatID, request: request, allow: false) }
-                Button("Allow") { window.answerChatApproval(chatID, request: request, allow: true) }
+                Button("Deny") { window.answerChatApproval(chatID, request: request, decision: .deny) }
+                if request.allowsSessionGrant {
+                    Button("Allow for Session") { window.answerChatApproval(chatID, request: request, decision: .approveForSession) }
+                }
+                Button("Allow") { window.answerChatApproval(chatID, request: request, decision: .approveOnce) }
             }
         }
         .padding(10)
@@ -737,8 +795,9 @@ struct ChatView: View {
             HStack(alignment: .bottom, spacing: 8) {
                 addContextButton
                     .frame(minHeight: Self.rowHeight)
+                let willSteer = session.map(window.willSteerChat) == true
                 TextField(session?.isRunning == true
-                          ? ([.antigravity, .codex].contains(session?.provider) ? "Add to the reply" : "Queue a follow-up") : "Message", text: $composer.text, axis: .vertical)
+                          ? (willSteer ? "Add to the reply" : "Queue a follow-up") : "Message", text: $composer.text, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...8)
                     // One line centers in the row; longer messages grow and keep the buttons at the bottom.
@@ -804,8 +863,12 @@ struct ChatView: View {
             .buttonStyle(.plain)
             .foregroundStyle(.tint)
             .disabled(composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .help(session?.isRunning == true ? "Queue follow-up (Return)" : "Send (Return)")
-            .accessibilityLabel(session?.isRunning == true ? "Queue follow-up" : "Send")
+            .help(session?.isRunning == true
+                  ? (session.map(window.willSteerChat) == true ? "Send into running reply (Return)" : "Queue follow-up (Return)")
+                  : "Send (Return)")
+            .accessibilityLabel(session?.isRunning == true
+                                ? (session.map(window.willSteerChat) == true ? "Send into running reply" : "Queue follow-up")
+                                : "Send")
         }
     }
 
@@ -1074,9 +1137,9 @@ final class AgentModelStore: ObservableObject {
             return AgentModelOption.decodedCodexCatalog(from: data)
         }.value
         guard !Task.isCancelled else { return }
-        let options = AgentModelOption.builtInModels(for: .codex) + (models ?? [])
-        if models != nil { reconcile(options, for: .codex) }
-        if catalogs[.codex] != options { catalogs[.codex] = options }
+        guard let models else { return }
+        let options = AgentModelOption.builtInModels(for: .codex) + models
+        update(options, for: .codex)
     }
 
     func update(_ models: [AgentModelOption], for provider: ChatProvider) {
@@ -1111,7 +1174,9 @@ private struct ChatModelPicker: View {
         .help("Provider, model and thinking effort for the next message")
         .accessibilityLabel("Model: \(current.option.displayName), effort \(AgentModelOption.effortLabel(current.effort))")
         .task(id: composer.choosingModel) {
-            if composer.choosingModel || session.provider == .codex { await store.refreshCodexCatalog() }
+            if session.provider == .codex || (composer.choosingModel && session.canChangeProvider) {
+                await store.refreshCodexCatalog()
+            }
         }
         .popover(isPresented: $composer.choosingModel, arrowEdge: .top) {
             ChatModelPopover(window: window, chatID: chatID, session: session, store: store,
@@ -1156,11 +1221,11 @@ private struct ChatModelPopover: View {
     private func models(for provider: ChatProvider) -> [AgentModelOption] {
         let models = store.models(for: provider)
         if state.configuring { return models }
-        var choices = models
-        if provider == session.provider && !models.contains(where: { $0.id == current.id }) {
+        var choices = models.filter { store.shows($0, for: provider) }
+        if provider == session.provider && !choices.contains(where: { $0.id == current.id }) {
             choices.insert(current, at: 0)
         }
-        return choices.filter { store.shows($0, for: provider) }
+        return choices
     }
 
     private func isCurrent(_ model: AgentModelOption, _ provider: ChatProvider) -> Bool {

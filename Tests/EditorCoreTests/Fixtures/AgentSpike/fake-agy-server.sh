@@ -2,11 +2,13 @@
 # A synthetic `agy acp` server that holds several sessions in one process, for the shared agent
 # process (PLAN step 19d). It answers each line Pre writes as it arrives:
 #   session/new → session fake-<pid>-<n>; session/resume → the given session
+#   session/set_config_option → empty result
 #   session/prompt → "Reply <n> from <pid> in <session>: <text>", then end_turn, except:
 #     text with "wait"  → streams one chunk and waits for session/cancel (stopReason cancelled);
 #                         with "late" too, the cancel is answered 0.4 s later, after one more chunk
 #                         ("Late from <session>"), and a prompt for that session arriving before
-#                         then is answered only after it, as a slow agent would
+#                         then is answered only after it, as a slow agent would;
+#                         with "stuck" too, session/cancel is never answered (for cancelGrace tests)
 #     text with "edit"  → asks session/request_permission, then replies with the chosen option
 #     text with "crash" → exits 1
 #     a prompt for a session that is waiting steers it: "Steered in <session>: <text>", then both
@@ -23,7 +25,7 @@ echo "launch $$" >> "${FAKE_AGY_LAUNCH_LOG:-/dev/null}"
 field() { printf '%s' "$line" | sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
 say() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"%s"}}}}\n' "$1" "$2"; }
 done_turn() { printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"%s"}}\n' "$1" "$2"; }
-sessions=0 replies=0 waiting_id= waiting_sid= asking_id= asking_sid= waiting_late= late_sid=
+sessions=0 replies=0 waiting_id= waiting_sid= asking_id= asking_sid= waiting_late= waiting_stuck= late_sid=
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "$log"
   id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9]*\),.*/\1/p')
@@ -40,16 +42,21 @@ while IFS= read -r line; do
       printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"fake-%s-%s"}}\n' "$id" "$$" "$sessions" ;;
     *'"method":"session/resume"'*)
       printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id" ;;
+    *'"method":"session/set_config_option"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id" ;;
     *'"method":"session/cancel"'*)
       sid=$(field sessionId)
       if [ "$sid" = "$waiting_sid" ]; then
-        if [ -n "$waiting_late" ]; then
+        if [ -n "$waiting_stuck" ]; then
+          waiting_id= waiting_sid= waiting_stuck=
+        elif [ -n "$waiting_late" ]; then
           ( sleep 0.4; say "$sid" "Late from ${sid}"; done_turn "$waiting_id" cancelled ) &
           late_sid=$sid
+          waiting_id= waiting_sid= waiting_late=
         else
           done_turn "$waiting_id" cancelled
+          waiting_id= waiting_sid= waiting_late=
         fi
-        waiting_id= waiting_sid= waiting_late=
       fi ;;
     *'"method":"session/prompt"'*)
       sid=$(field sessionId)
@@ -58,7 +65,7 @@ while IFS= read -r line; do
         say "$sid" "Steered in $sid: $text"
         done_turn "$waiting_id" end_turn
         done_turn "$id" end_turn
-        waiting_id= waiting_sid=
+        waiting_id= waiting_sid= waiting_late= waiting_stuck=
         continue
       fi
       if [ "$sid" = "$late_sid" ]; then sleep 0.6; late_sid=; fi
@@ -66,7 +73,7 @@ while IFS= read -r line; do
         *crash*) exit 1 ;;
         *wait*)
           say "$sid" "Working in ${sid}…"; waiting_id=$id waiting_sid=$sid
-          case "$text" in *late*) waiting_late=1 ;; esac ;;
+          case "$text" in *late*) waiting_late=1 ;; *stuck*) waiting_stuck=1 ;; esac ;;
         *edit*)
           asking_id=$id asking_sid=$sid
           printf '{"jsonrpc":"2.0","id":"p%s","method":"session/request_permission","params":{"sessionId":"%s","toolCall":{"toolCallId":"c%s","name":"write_file","kind":"edit","title":"Write hello.txt","locations":[{"path":"hello.txt"}]},"options":[{"optionId":"allow","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]}}\n' "$id" "$sid" "$id" ;;

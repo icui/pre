@@ -119,12 +119,18 @@ public enum ClaudeControlCodec {
     public static func approvalResponse(
         requestID: String,
         decision: AgentApprovalDecision,
-        reason: String? = nil
+        reason: String? = nil,
+        updatedPermissions: [Any]? = nil
     ) -> Data? {
-        let responseBody: [String: Any]
+        var responseBody: [String: Any]
         switch decision {
-        case .approveOnce, .approveForSession:
+        case .approveOnce:
             responseBody = ["behavior": "allow"]
+        case .approveForSession:
+            responseBody = ["behavior": "allow"]
+            if let updatedPermissions, !updatedPermissions.isEmpty {
+                responseBody["updatedPermissions"] = updatedPermissions
+            }
         case .deny, .cancel:
             responseBody = [
                 "behavior": "deny",
@@ -372,6 +378,7 @@ public struct ClaudeStreamEventParser: AgentStreamParser {
         let input = AgentJSON.dict(request, "input") ?? [:]
         let summary = summarizeClaudeTool(name: toolName, input: input)
         let reason = AgentJSON.string(request, "decision_reason")
+        let allowsSession = AgentJSON.array(request, "permission_suggestions")?.isEmpty == false
         let kind: AgentApprovalKind
         if toolName == "Bash" || toolName == "PowerShell" {
             kind = .command
@@ -386,7 +393,7 @@ public struct ClaudeStreamEventParser: AgentStreamParser {
             toolName: toolName,
             summary: summary,
             detail: reason,
-            allowsSessionGrant: true
+            allowsSessionGrant: allowsSession
         ))]
     }
 
@@ -522,6 +529,10 @@ public struct ClaudeStreamEventParser: AgentStreamParser {
             || lower.contains("not logged in")
             || lower.contains("please run /login") {
             return .missingLogin
+        }
+        if lower.contains("no conversation found")
+            || lower.contains("session not found") {
+            return .sessionNotFound
         }
         if errorCode == "rate_limit"
             || errorCode == "usage_limit_reached"

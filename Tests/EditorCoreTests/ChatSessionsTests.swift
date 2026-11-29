@@ -90,6 +90,19 @@ struct ChatSessionsTests {
         #expect(session.queue.isEmpty)
     }
 
+    @Test func sessionEqualityIncludesCodexSandboxAndEffortLevelsMatchProvider() {
+        let a = ChatSession(id: "chat:1", title: "t", provider: .codex)
+        var b = a
+        #expect(a == b)
+        b.codexSandbox = .readOnly
+        #expect(a != b)
+
+        #expect(AgentModelOption.effortLevels(for: .claude) == ["low", "medium", "high", "xhigh", "max"])
+        #expect(AgentModelOption.effortLevels(for: .codex) == ["low", "medium", "high", "xhigh"])
+        #expect(AgentModelOption.effortLevels(for: .antigravity) == ["low", "medium", "high", "xhigh"])
+        #expect(AgentModelOption.effortLevels(for: nil) == ["low", "medium", "high", "xhigh", "max"])
+    }
+
     @Test func titleShortensAtAWord() {
         #expect(ChatSession.title(for: "") == "New Chat")
         #expect(ChatSession.title(for: "Explain how the sidebar ranking decides which entries move", limit: 30)

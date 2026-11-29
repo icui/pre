@@ -18,6 +18,11 @@ public enum AgentProvider: String, Codable, Hashable, Sendable, CaseIterable {
         self == .antigravity ? "agy" : rawValue
     }
 
+    /// Whether a running turn accepts steering messages mid-reply instead of queueing them.
+    public var supportsSteering: Bool {
+        self == .codex || self == .antigravity
+    }
+
     /// Interactive command to run in a Pre terminal (Step 13) when the provider is signed out.
     public var signInCommand: [String] {
         switch self {
@@ -34,6 +39,20 @@ public enum AgentProvider: String, Codable, Hashable, Sendable, CaseIterable {
         case .codex: return ["codex", "login", "status"]
         // No status command; a signed-out ACP session reports it when the turn starts.
         case .antigravity: return []
+        }
+    }
+
+    /// User-facing guidance when the configured executable isn't found on launch.
+    public func missingExecutableMessage(_ executable: String) -> String {
+        switch self {
+        case .claude:
+            "Claude Code isn’t installed, or “\(executable)” isn’t on your PATH. Install Claude Code, "
+                + "or set Settings › Agents › Claude Binary."
+        case .codex:
+            "Set Codex Binary in Settings › Agents to the installed codex executable (“\(executable)” wasn’t found)."
+        case .antigravity:
+            "Antigravity isn’t installed, or “\(executable)” isn’t on your PATH. Install the Antigravity CLI, "
+                + "or set Settings › Agents › Antigravity Binary."
         }
     }
 }
@@ -230,6 +249,8 @@ public enum AgentFailureKind: String, Equatable, Sendable {
     case missingLogin
     /// The CLI isn't installed or isn't on PATH.
     case missingExecutable
+    /// A saved session/thread ID could not be resumed because the provider no longer has it.
+    case sessionNotFound
     case rateLimited
     case permissionDenied
     case processFailed
@@ -257,6 +278,52 @@ public enum AgentEvent: Equatable, Sendable {
     case cancelled(message: String?)
     /// The models the CLI offers (Claude's `initialize` response), for the composer's model picker.
     case modelsReported([AgentModelOption])
+
+    /// Returns a copy with paths inside `folders` (each with trailing `/`) shortened to relative paths.
+    public func relativized(to folders: Set<String>) -> AgentEvent {
+        func relative(_ path: String) -> String {
+            folders.first(where: path.hasPrefix).map { String(path.dropFirst($0.count)) } ?? path
+        }
+        switch self {
+        case let .fileEdited(edits):
+            return .fileEdited(edits.map { edit in
+                var edit = edit
+                edit.path = relative(edit.path)
+                return edit
+            })
+        case let .toolStarted(tool):
+            var tool = tool
+            tool.summary = relative(tool.summary)
+            return .toolStarted(tool)
+        case let .toolUpdated(tool):
+            var tool = tool
+            tool.summary = relative(tool.summary)
+            return .toolUpdated(tool)
+        case let .toolCompleted(tool):
+            var tool = tool
+            tool.summary = relative(tool.summary)
+            return .toolCompleted(tool)
+        case let .approvalRequested(request):
+            var request = request
+            request.summary = relative(request.summary)
+            if let detail = request.detail { request.detail = relative(detail) }
+            return .approvalRequested(request)
+        case let .permissionDenied(denial):
+            var denial = denial
+            denial.summary = relative(denial.summary)
+            return .permissionDenied(denial)
+        default:
+            return self
+        }
+    }
+
+    /// Maps a `ProcessRunner` "Executable not found" failure to `.missingExecutable` with provider guidance.
+    public func mappingMissingExecutable(provider: AgentProvider, executable: String) -> AgentEvent {
+        if case let .failed(.processFailed, message) = self, message.hasPrefix("Executable not found") {
+            return .failed(kind: .missingExecutable, message: provider.missingExecutableMessage(executable))
+        }
+        return self
+    }
 }
 
 /// Sidebar smart-entry badge derived from run lifecycle and review status.

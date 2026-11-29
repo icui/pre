@@ -40,6 +40,18 @@ public struct AgentModelOption: Identifiable, Hashable, Codable, Sendable {
     /// Effort levels Claude Code 2.1.329 accepts, offered until a run reports the real ones.
     public static let claudeEffortLevels = ["low", "medium", "high", "xhigh", "max"]
 
+    /// Effort levels Codex and Antigravity accept by default.
+    public static let standardEffortLevels = ["low", "medium", "high", "xhigh"]
+
+    /// Effort levels offered for a provider in profile/settings pickers (`nil` means any provider).
+    public static func effortLevels(for provider: ChatProvider?) -> [String] {
+        switch provider {
+        case .claude, nil: claudeEffortLevels
+        case .codex, .antigravity: standardEffortLevels
+        case .onDevice, .fixture: []
+        }
+    }
+
     /// Shown before the first Claude run reports its list: the CLI's aliases, labeled by alias.
     public static let claudeAliases: [AgentModelOption] = [
         AgentModelOption(value: defaultValue, displayName: "Default", description: "Claude Code's default model",
@@ -53,12 +65,12 @@ public struct AgentModelOption: Identifiable, Hashable, Codable, Sendable {
     /// What the model button lists for a provider before (or without) a CLI report.
     public static func builtInModels(for provider: ChatProvider) -> [AgentModelOption] {
         switch provider {
-        case .codex: [AgentModelOption(value: defaultValue, displayName: "Codex Default", effortLevels: ["low", "medium", "high", "xhigh"])]
+        case .codex: [AgentModelOption(value: defaultValue, displayName: "Codex Default", effortLevels: standardEffortLevels)]
         case .claude: claudeAliases
         // Until a session reports the account's models (`configOptions`), only the CLI's own choice.
         case .antigravity: [AgentModelOption(value: defaultValue, displayName: "Antigravity Default",
                                              description: "The model chosen in Antigravity's own settings",
-                                             effortLevels: ["low", "medium", "high", "xhigh"])]
+                                             effortLevels: standardEffortLevels)]
         case .onDevice: [AgentModelOption(value: defaultValue, displayName: "On-Device",
                                           description: "Apple's on-device model; answers only")]
         case .fixture: [AgentModelOption(value: defaultValue, displayName: "Fixture",
@@ -102,7 +114,7 @@ public struct AgentModelOption: Identifiable, Hashable, Codable, Sendable {
 }
 
 /// A chat's model and effort: the composer's choice, else its profile's default, else the
-/// workspace setting (`agent.claude.model` / `agent.claude.effort`), else the CLI's default.
+/// workspace setting (`agent.<provider>.model` / `agent.<provider>.effort`), else the CLI's default.
 public enum AgentModelChoice {
     /// The `--model` / `--effort` values to send; nil means "leave it to the next layer".
     public static func resolve(chat: String?, profile: String?, setting: String?) -> String? {

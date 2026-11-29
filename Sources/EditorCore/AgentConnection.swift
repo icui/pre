@@ -57,10 +57,19 @@ public struct AgentClientStep: Sendable {
     public init() {}
 }
 
+/// Default empty per-session state for clients that don't need to persist state across turns.
+public struct EmptyAgentSessionState: Sendable, Equatable {
+    public init() {}
+}
+
 /// The client side of one chat turn in a process that holds many sessions (`AgentConnection`).
 /// Each protocol (ACP, Codex app-server) implements it; the connection does the process,
 /// routing and lifetime.
 public protocol AgentSessionClient: Sendable {
+    /// Per-session state carried by `AgentConnection` across turns on the same open session
+    /// (e.g. CLI defaults and current config values so switching back to Default/Code restores them).
+    associatedtype SessionState: Sendable = EmptyAgentSessionState
+
     /// The request id of `initialize`, sent once per process.
     static var initializeID: Int { get }
     static func initializeRequest() -> Data
@@ -80,6 +89,8 @@ public protocol AgentSessionClient: Sendable {
     var idBase: Int { get set }
     var resumeSessionID: String? { get }
     var sessionID: String? { get }
+    /// Latest per-session state learned during this turn, saved by `AgentConnection`.
+    var sessionState: SessionState? { get }
     /// This turn's id as the agent named it, once known.
     var turnKey: String? { get }
     /// The turn has its final event; after Stop, false while it still needs the agent's lines
@@ -87,7 +98,11 @@ public protocol AgentSessionClient: Sendable {
     var finished: Bool { get }
 
     func openRequest() -> Data
+    /// True when this turn must re-send `openRequest()` (`thread/resume` / `session/resume`)
+    /// instead of continuing the already-open session (e.g. reverting to an unknown CLI default).
+    func shouldReopenSession(state: SessionState) -> Bool
     mutating func continueOpenSession() -> AgentClientStep
+    mutating func continueOpenSession(state: SessionState?) -> AgentClientStep
     mutating func steer(_ text: String) -> Data?
     mutating func cancel() -> [Data]
     mutating func receive(_ line: String) -> AgentClientStep
@@ -96,15 +111,31 @@ public protocol AgentSessionClient: Sendable {
     mutating func finish(outcome: ProcessOutcome) -> [AgentEvent]
 }
 
+public extension AgentSessionClient {
+    func shouldReopenSession(state: SessionState) -> Bool { false }
+    mutating func continueOpenSession(state: SessionState?) -> AgentClientStep {
+        continueOpenSession()
+    }
+}
+
+public extension AgentSessionClient where SessionState == EmptyAgentSessionState {
+    var sessionState: EmptyAgentSessionState? { nil }
+}
+
 public typealias ACPAgentConnection = AgentConnection<AntigravityACPClient>
 public typealias CodexAgentConnection = AgentConnection<CodexAppServerClient>
 
 /// What a window needs from any agent process it keeps: the spec and folder it was made for, and
-/// a way to stop it.
+/// ways to close one session or stop the process.
 public protocol AgentProcessConnection: AnyObject, Sendable {
     var spec: AgentLaunchSpec { get }
     var workingDirectory: URL { get }
+    func close(session sessionID: String)
     func shutdown()
+}
+
+public extension AgentProcessConnection {
+    func close(session sessionID: String) {}
 }
 
 /// One long-lived agent process shared by a window's chats (PLAN step 19d), with one session
@@ -113,15 +144,19 @@ public protocol AgentProcessConnection: AnyObject, Sendable {
 /// saved ID) and then only prompts. Replies are routed by request id, because each turn gets its
 /// own block of 100 ids, and notifications and agent requests are routed by session.
 ///
-/// Stop cancels that session's turn only (`session/cancel`, `turn/interrupt`). If the process exits, its running turns
-/// fail and the next turn starts a new process, which resumes each chat by its saved ID. The
-/// process stops on `shutdown()` (window close and quit). There's no idle timeout; whether to
-/// add one is to be discussed with the human at the end of step 19.
+/// Stop cancels that session's turn only (`session/cancel`, `turn/interrupt`). If the stopped turn
+/// doesn't finish within `cancelGrace`, the connection drops it so follow-up turns on that session
+/// aren't blocked forever. If the process exits, its running turns fail and the next turn starts a
+/// new process, which resumes each chat by its saved ID. The process stops on `shutdown()` (window
+/// close and quit). There's no idle timeout; whether to add one is to be discussed with the human
+/// at the end of step 19.
 public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConnection, @unchecked Sendable {
     public let spec: AgentLaunchSpec
     public let workingDirectory: URL
     private let environment: @Sendable () async -> [String: String]
     private let runner: ProcessRunner
+    /// How long a stopped turn may stay detached before being dropped so follow-ups aren't blocked.
+    private let cancelGrace: TimeInterval
     private let lock = NSRecursiveLock()
 
     private var run: ProcessRun?
@@ -134,6 +169,8 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
     private var turns: [Int: Turn] = [:]
     /// Sessions this process has open, so a chat's next turn skips `session/resume`.
     private var openSessions: Set<String> = []
+    /// Per-session state carried across turns on open sessions.
+    private var sessionStates: [String: Client.SessionState] = [:]
     /// Agent turn ids of turns that are over or stopped; their late lines are dropped.
     private var retiredTurns: Set<String> = []
     private var launches = 0
@@ -178,11 +215,13 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
 
     public init(spec: AgentLaunchSpec, workingDirectory: URL,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
-                runner: ProcessRunner = .shared) {
+                runner: ProcessRunner = .shared,
+                cancelGrace: TimeInterval = 5) {
         self.spec = spec
         self.workingDirectory = workingDirectory
         self.environment = environment
         self.runner = runner
+        self.cancelGrace = cancelGrace
     }
 
     /// Whether the agent process is up.
@@ -207,11 +246,15 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
             turns[slot] = turn
             let run = run ?? launch()
             if let session = client.resumeSessionID, openSessions.contains(session) {
+                let state = sessionStates[session]
+                let reopen = state.map { turn.client.shouldReopenSession(state: $0) } ?? false
                 if turns.values.contains(where: { $0.detached && $0.client.sessionID == session }) {
                     // Its prompt would join the stopped one (ACP steering); go once that one ends.
                     turn.blocked = true
+                } else if reopen {
+                    effects.writes.append((run, turn.client.openRequest()))
                 } else {
-                    apply(turn.client.continueOpenSession(), to: turn, run: run, into: &effects)
+                    apply(turn.client.continueOpenSession(state: state), to: turn, run: run, into: &effects)
                 }
             } else if initialized {
                 effects.writes.append((run, turn.client.openRequest()))
@@ -257,9 +300,30 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
                 return
             }
             if let run { effects.writes += turn.client.cancel().map { (run, $0) } }
-            if turn.client.finished { remove(turn, into: &effects) } else { turn.detached = true }
+            if turn.client.finished {
+                remove(turn, into: &effects)
+            } else {
+                turn.detached = true
+                let slot = turn.slot
+                let gen = generation
+                let grace = cancelGrace
+                effects.actions.append { [weak self] in
+                    DispatchQueue.global().asyncAfter(deadline: .now() + grace) { [weak self] in
+                        self?.cancelTimedOut(slot: slot, generation: gen)
+                    }
+                }
+            }
         }
         effects.perform()
+    }
+
+    /// Forgets cached state for a finished or removed chat session so it doesn't accumulate.
+    public func close(session sessionID: String) {
+        guard !sessionID.isEmpty else { return }
+        lock.withLock {
+            openSessions.remove(sessionID)
+            sessionStates.removeValue(forKey: sessionID)
+        }
     }
 
     /// Ends the process (window close). Running turns end as cancelled.
@@ -277,6 +341,7 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
         launches += 1
         initialized = false
         openSessions.removeAll()
+        sessionStates.removeAll()
         retiredTurns.removeAll()
         stdout = LineStreamDecoder()
         stderr = LineStreamDecoder()
@@ -291,6 +356,15 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
         })
         self.run = run
         return run
+    }
+
+    private func cancelTimedOut(slot: Int, generation: Int) {
+        var effects = Effects()
+        lock.withLock {
+            guard generation == self.generation, let turn = turns[slot], turn.detached else { return }
+            remove(turn, into: &effects)
+        }
+        effects.perform()
     }
 
     private func received(_ stream: ProcessStream, _ chunk: Data, generation: Int) {
@@ -366,7 +440,12 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
 
     private func apply(_ step: AgentClientStep, to turn: Turn, run: ProcessRun, into effects: inout Effects) {
         effects.writes += step.writes.map { (run, $0) }
-        if let session = turn.client.sessionID, !session.isEmpty { openSessions.insert(session) }
+        if let session = turn.client.sessionID, !session.isEmpty {
+            openSessions.insert(session)
+            if let state = turn.client.sessionState {
+                sessionStates[session] = state
+            }
+        }
         if turn.detached {
             if step.closesInput || turn.client.finished { remove(turn, into: &effects) }
         } else if step.closesInput {
@@ -392,7 +471,12 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
               !turns.values.contains(where: { $0.detached && $0.client.sessionID == session }) else { return }
         for next in turns.values.sorted(by: { $0.slot < $1.slot }) where next.blocked && next.client.resumeSessionID == session {
             next.blocked = false
-            apply(next.client.continueOpenSession(), to: next, run: run, into: &effects)
+            let state = sessionStates[session]
+            if let state, next.client.shouldReopenSession(state: state) {
+                effects.writes.append((run, next.client.openRequest()))
+            } else {
+                apply(next.client.continueOpenSession(state: state), to: next, run: run, into: &effects)
+            }
         }
     }
 
@@ -403,6 +487,7 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
             run = nil
             initialized = false
             openSessions.removeAll()
+            sessionStates.removeAll()
             turns = turns.filter { !$0.value.detached }
             for turn in turns.values.sorted(by: { $0.slot < $1.slot }) where !turn.detached {
                 finish(turn, with: turn.client.finish(outcome: outcome), into: &effects)

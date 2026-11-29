@@ -44,18 +44,40 @@ import Testing
         let choices = AgentModelOption.codexModels(from: cache)
         #expect(choices == [AgentModelOption(value: "visible", displayName: "Visible", effortLevels: ["high"])])
         let choice = try #require(choices.first)
-        let adapter = CodexChatAdapter(workingDirectory: folder, sandbox: .dangerFullAccess)
+        let adapter = CodexChatAdapter(workingDirectory: folder, sandbox: .dangerFullAccess, effort: "medium")
         var client = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hello"), resumeSessionID: "existing",
                                                          model: choice.value, effort: choice.effortLevels.first))
         let open = String(decoding: client.openRequest(), as: UTF8.self)
         #expect(open.contains("\"thread/resume\"") && open.contains("\"threadId\":\"existing\"") && open.contains("danger-full-access"))
         let turn = String(decoding: try #require(client.continueOpenSession().writes.first), as: UTF8.self)
         #expect(turn.contains("\"turn/start\"") && turn.contains("\"model\":\"visible\"") && turn.contains("\"effort\":\"high\""))
-        // Read-only profiles run the read-only sandbox whatever the setting says.
-        let readOnly = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hi"), profile: .ask))
+        #expect(turn.contains("\"approvalPolicy\":\"on-request\"") && turn.contains("\"sandboxPolicy\":{\"type\":\"dangerFullAccess\"}"))
+        // Effort setting falls through when the request and profile don't override it.
+        var fromSetting = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hello"), resumeSessionID: "existing"))
+        let settingTurn = String(decoding: try #require(fromSetting.continueOpenSession().writes.first), as: UTF8.self)
+        #expect(settingTurn.contains("\"effort\":\"medium\""))
+        // Read-only profiles run the read-only sandbox whatever the setting says, on both thread open and turn/start.
+        var readOnly = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hi"), profile: .ask, resumeSessionID: "existing"))
         #expect(String(decoding: readOnly.openRequest(), as: UTF8.self).contains("\"sandbox\":\"read-only\""))
+        let readOnlyTurn = String(decoding: try #require(readOnly.continueOpenSession().writes.first), as: UTF8.self)
+        #expect(readOnlyTurn.contains("\"sandboxPolicy\":{\"type\":\"readOnly\"}"))
         #expect(AgentLaunchSpec.codex(executable: "codex", configProfile: "work").arguments == ["app-server", "-c", "profile=\"work\""])
         #expect(AgentModelOption.codexModels(from: Data()).isEmpty)
+    }
+
+    @Test func revertingToDefaultModelRestoresKnownDefaultOrReopensThread() throws {
+        // Known defaultModel is passed explicitly on turn/start so the thread reverts without reopening.
+        let known = CodexAppServerClient.SessionState(defaultModel: "gpt-5-codex", defaultEffort: "medium",
+                                                      usedCustomModel: true, usedCustomEffort: true)
+        var revertKnown = CodexAppServerClient(workingDirectory: "/w", resumeSessionID: "th-1", prompt: "Hi")
+        #expect(!revertKnown.shouldReopenSession(state: known))
+        let turn = String(decoding: try #require(revertKnown.continueOpenSession(state: known).writes.first), as: UTF8.self)
+        #expect(turn.contains("\"model\":\"gpt-5-codex\"") && turn.contains("\"effort\":\"medium\""))
+
+        // If a custom model was used from Turn 1 so defaultModel is unknown, shouldReopenSession requests thread/resume.
+        let unknown = CodexAppServerClient.SessionState(defaultModel: nil, defaultEffort: nil, usedCustomModel: true)
+        let revertUnknown = CodexAppServerClient(workingDirectory: "/w", resumeSessionID: "th-1", prompt: "Hi")
+        #expect(revertUnknown.shouldReopenSession(state: unknown))
     }
 
     /// The live recording: approval request with numeric id 0, deltas, then `turn/completed`.
@@ -233,19 +255,25 @@ import Testing
     }
 
     /// Live under `untrusted` (2026-11-27), a command approval offered `accept`, an execpolicy
-    /// amendment and `cancel`, but no `decline`, so Deny answers `cancel`.
+    /// amendment and `cancel`, but no `decline` or `acceptForSession`, so Deny answers `cancel`
+    /// and `allowsSessionGrant` is false.
     @Test func denyFallsBackToAnOfferedDecision() throws {
         let lines = try String(contentsOf: folder.appending(path: "codex-appserver-live-session.jsonl"), encoding: .utf8)
             .split(separator: "\n").map(String.init)
         let approval = try #require(lines.first { $0.contains("\"item/commandExecution/requestApproval\"") })
+        var parsedRequest: AgentApprovalRequest?
         func answer(_ decision: AgentApprovalDecision, readOnly: Bool = false) throws -> String {
             var client = CodexAppServerClient(workingDirectory: "/workspace/repo", resumeSessionID: nil, prompt: "Hi", readOnly: readOnly)
             _ = client.receive(#"{"id":2,"result":{"thread":{"id":"01a21b8a-432e-7ed3-a0f5-7ad5c17cd064"}}}"#)
             let step = client.receive(approval)
+            if !readOnly {
+                parsedRequest = step.events.compactMap { if case let .approvalRequested(req) = $0 { req } else { nil } }.first
+            }
             let line = try #require(readOnly ? step.writes.first : client.answer("0", decision))
             return String(decoding: line, as: UTF8.self)
         }
         #expect(try answer(.deny).contains("\"decision\":\"cancel\""))
+        #expect(parsedRequest?.allowsSessionGrant == false)
         #expect(try answer(.deny, readOnly: true).contains("\"decision\":\"cancel\""))
         #expect(try answer(.approveForSession).contains("\"decision\":\"accept\""))
         #expect(try answer(.approveOnce).contains("\"decision\":\"accept\""))

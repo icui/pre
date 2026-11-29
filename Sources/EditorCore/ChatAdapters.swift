@@ -47,11 +47,16 @@ public extension ChatAdapter {
 /// The way back into a running turn: the chat answers an `approvalRequested` event here and the
 /// adapter forwards it to the provider. Answers for a turn that has ended are ignored.
 public final class ChatTurnControl: @unchecked Sendable {
+    /// The chat profile this running turn was started with, so mid-turn profile changes queue
+    /// instead of steering into a turn running under a different autonomy/profile.
+    public let profileName: String?
     private let lock = NSLock()
     private var handler: (@Sendable (String, AgentApprovalDecision) -> Bool)?
     private var steerHandler: (@Sendable (ChatDraft) -> Bool)?
 
-    public init() {}
+    public init(profileName: String? = nil) {
+        self.profileName = profileName
+    }
 
     /// Set by the adapter while its turn can take answers; returns whether the answer was sent.
     public func onAnswer(_ handler: (@Sendable (String, AgentApprovalDecision) -> Bool)?) {
@@ -68,7 +73,7 @@ public final class ChatTurnControl: @unchecked Sendable {
         return handler?(requestID, decision) ?? false
     }
 
-    /// Set by adapters whose running turn can take another message (Antigravity's steering).
+    /// Set by adapters whose running turn can take another message (Antigravity / Codex steering).
     public func onSteer(_ handler: (@Sendable (ChatDraft) -> Bool)?) {
         lock.lock()
         steerHandler = handler

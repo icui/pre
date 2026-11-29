@@ -282,6 +282,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         lhs.id == rhs.id && lhs.title == rhs.title && lhs.provider == rhs.provider && lhs.profile == rhs.profile
             && lhs.pinnedContext == rhs.pinnedContext && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
             && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
+            && lhs.codexSandbox == rhs.codexSandbox
             && lhs.agentSessionID == rhs.agentSessionID && lhs.model == rhs.model && lhs.effort == rhs.effort
     }
 

@@ -1,27 +1,49 @@
 import Foundation
 
 /// The client side of one Antigravity turn over the Agent Client Protocol (`agy acp`, JSON-RPC
-/// over stdio), verified live against Antigravity CLI 1.5.16.
+/// over stdio), verified live against Antigravity CLI 1.5.16–1.5.18.
 ///
 /// A turn is `initialize` → `session/new` (or `session/resume` with the saved session ID) →
-/// `session/prompt`. `session/update` notifications become text, tool and edit events, and
+/// optional `session/set_config_option` (`model`, `thought_level`, `mode`) → `session/prompt`.
+/// `session/update` notifications become text, tool and edit events, and
 /// `session/request_permission` requests become approvals that the chat answers with one of
 /// the request's own options. The prompt's response (`stopReason`) ends the turn.
 public struct AntigravityACPClient: AgentSessionClient {
+    /// Per-session defaults and current config option values tracked across turns on one open session.
+    public struct SessionState: Sendable, Equatable {
+        public var defaultModel: String?
+        public var defaultEffort: String?
+        public var defaultMode: String?
+        public var currentModel: String?
+        public var currentEffort: String?
+        public var currentMode: String?
+
+        public init(defaultModel: String? = nil, defaultEffort: String? = nil, defaultMode: String? = nil,
+                    currentModel: String? = nil, currentEffort: String? = nil, currentMode: String? = nil) {
+            self.defaultModel = defaultModel
+            self.defaultEffort = defaultEffort
+            self.defaultMode = defaultMode
+            self.currentModel = currentModel
+            self.currentEffort = currentEffort
+            self.currentMode = currentMode
+        }
+    }
+
     public static let initializeID = 1
     public static let sessionID = 2
     public static let promptID = 3
     public static let modelID = 4
     public static let effortID = 5
+    public static let modeID = 6
     /// Steering prompts sent mid-reply use ids from here up to 99 in the turn's block.
     public static let firstSteerID = 10
 
     public var workingDirectory: String
     public var resumeSessionID: String?
     public var prompt: String
-    /// Read-only profiles decline edits and commands without asking.
+    /// Read-only profiles switch ACP mode to `plan` and decline edits and commands without asking.
     public var readOnly: Bool
-    /// Model family and thinking level (`configOptions` `model` / `thought_level`); nil keeps the CLI's.
+    /// Model family and thinking level (`configOptions` `model` / `thought_level`); nil keeps/restores the CLI's default.
     public var model: String?
     public var effort: String?
     /// Added to this turn's request ids, so turns sharing one process (`ACPAgentConnection`)
@@ -29,6 +51,7 @@ public struct AntigravityACPClient: AgentSessionClient {
     public var idBase = 0
 
     public private(set) var sessionID: String?
+    public private(set) var sessionState: SessionState?
     /// Set once the turn has a final event, so process exit adds nothing.
     public private(set) var finished = false
     /// Stop was sent; waiting for the agent to answer what's in flight.
@@ -36,6 +59,8 @@ public struct AntigravityACPClient: AgentSessionClient {
     private var pendingPermissions: [String: Permission] = [:]
     private var stderrTail: [String] = []
     private var tools: [String: AgentToolActivity] = [:]
+    /// Value sent in the currently in-flight `session/set_config_option` request.
+    private var pendingConfigValue: String?
     /// Prompt requests (local ids) sent and not yet answered: the turn's prompt and any steering.
     private var openPrompts: Set<Int> = []
     private var nextSteerID = firstSteerID
@@ -44,14 +69,8 @@ public struct AntigravityACPClient: AgentSessionClient {
 
     struct Permission: Sendable {
         /// The request's JSON-RPC id, echoed back as sent (Antigravity uses strings).
-        var rawID: JSONID
+        var rawID: AgentJSON.JSONID
         var options: [(id: String, kind: String)]
-    }
-
-    enum JSONID: Sendable {
-        case string(String)
-        case number(Int)
-        var value: Any { switch self { case let .string(s): s; case let .number(n): n } }
     }
 
     public init(workingDirectory: String, resumeSessionID: String?, prompt: String, readOnly: Bool = false,
@@ -85,10 +104,15 @@ public struct AntigravityACPClient: AgentSessionClient {
     }
 
     /// The start of a turn on a session the process already holds: no open request, straight
-    /// to the settings and the prompt.
+    /// to any changed settings and the prompt.
     public mutating func continueOpenSession() -> Step {
+        continueOpenSession(state: nil)
+    }
+
+    public mutating func continueOpenSession(state: SessionState?) -> Step {
         let session = resumeSessionID ?? ""
         sessionID = session
+        sessionState = state
         var step = Step()
         step.events = [.sessionStarted(sessionID: session, model: nil, permissionMode: nil), .turnStarted(turnID: nil)]
         step.writes = [nextSetup(after: Self.sessionID)]
@@ -117,7 +141,7 @@ public struct AntigravityACPClient: AgentSessionClient {
         cancelling = true
         var lines = pendingPermissions.values.compactMap { Self.permissionResponse($0, .cancel) }
         pendingPermissions.removeAll()
-        if let sessionID, let line = Self.line(["jsonrpc": "2.0", "method": "session/cancel", "params": ["sessionId": sessionID]]) {
+        if let sessionID, let line = AgentJSON.encodeLine(["jsonrpc": "2.0", "method": "session/cancel", "params": ["sessionId": sessionID]]) {
             lines.append(line)
         }
         return lines
@@ -136,7 +160,7 @@ public struct AntigravityACPClient: AgentSessionClient {
     /// A permission request for a session with no running turn is cancelled; other requests
     /// aren't supported.
     public static func unroutedReply(method: String, id: Any) -> Data? {
-        line(method == "session/request_permission"
+        AgentJSON.encodeLine(method == "session/request_permission"
             ? ["jsonrpc": "2.0", "id": id, "result": ["outcome": ["outcome": "cancelled"]]]
             : ["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Pre doesn't support \(method)."]])
     }
@@ -160,7 +184,7 @@ public struct AntigravityACPClient: AgentSessionClient {
             return step
         }
         if let method = message["method"] as? String {
-            if let id = Self.jsonID(message["id"]) {
+            if let id = AgentJSON.jsonID(message["id"]) {
                 handleRequest(method, id: id, params: AgentJSON.dict(message, "params") ?? [:], into: &step)
             } else if method == "session/update", let update = AgentJSON.dict(AgentJSON.dict(message, "params") ?? [:], "update") {
                 step.events += handleUpdate(update)
@@ -169,9 +193,13 @@ public struct AntigravityACPClient: AgentSessionClient {
         }
         guard let globalID = AgentJSON.int(message, "id") else { return step }
         let id = globalID - idBase
-        if let error = AgentJSON.dict(message, "error"), id == Self.modelID || id == Self.effortID {
+        if let error = AgentJSON.dict(message, "error"),
+           id == Self.modelID || id == Self.effortID || id == Self.modeID {
             // A setting the CLI refuses doesn't stop the turn; it runs with the CLI's own choice.
-            let what = id == Self.modelID ? "model “\(model ?? "")”" : "thinking level “\(effort ?? "")”"
+            let what = id == Self.modelID ? "model “\(pendingConfigValue ?? model ?? "")”"
+                : id == Self.effortID ? "thinking level “\(pendingConfigValue ?? effort ?? "")”"
+                : "mode “\(pendingConfigValue ?? "")”"
+            pendingConfigValue = nil
             step.events.append(.warning("Antigravity didn’t accept the \(what): " + (AgentJSON.string(error, "message") ?? "error") + "."))
             step.writes.append(nextSetup(after: id))
             return step
@@ -196,14 +224,40 @@ public struct AntigravityACPClient: AgentSessionClient {
         case Self.sessionID:
             let session = AgentJSON.string(result, "sessionId") ?? resumeSessionID ?? ""
             sessionID = session
+            updateSessionState(from: result, isInitial: true)
             let model = AgentJSON.dict(result, "models").flatMap { AgentJSON.string($0, "currentModelId") }
             let mode = AgentJSON.dict(result, "modes").flatMap { AgentJSON.string($0, "currentModeId") }
             step.events += [.sessionStarted(sessionID: session, model: model, permissionMode: mode), .turnStarted(turnID: nil)]
             let models = Self.models(in: result)
             if !models.isEmpty { step.events.append(.modelsReported(models)) }
             step.writes.append(nextSetup(after: Self.sessionID))
-        case Self.modelID, Self.effortID:
-            step.writes.append(nextSetup(after: id))
+        case Self.modelID:
+            if let value = pendingConfigValue {
+                var state = sessionState ?? SessionState()
+                state.currentModel = value
+                sessionState = state
+            }
+            pendingConfigValue = nil
+            updateSessionState(from: result, isInitial: false)
+            step.writes.append(nextSetup(after: Self.modelID))
+        case Self.effortID:
+            if let value = pendingConfigValue {
+                var state = sessionState ?? SessionState()
+                state.currentEffort = value
+                sessionState = state
+            }
+            pendingConfigValue = nil
+            updateSessionState(from: result, isInitial: false)
+            step.writes.append(nextSetup(after: Self.effortID))
+        case Self.modeID:
+            if let value = pendingConfigValue {
+                var state = sessionState ?? SessionState()
+                state.currentMode = value
+                sessionState = state
+            }
+            pendingConfigValue = nil
+            updateSessionState(from: result, isInitial: false)
+            step.writes.append(nextSetup(after: Self.modeID))
         case Self.promptID, Self.firstSteerID..<100:
             guard openPrompts.remove(id) != nil else { break }
             if id >= (lastPromptEnd?.id ?? 0) { lastPromptEnd = (id, Self.completion(result)) }
@@ -215,21 +269,68 @@ public struct AntigravityACPClient: AgentSessionClient {
         return step
     }
 
+    private mutating func updateSessionState(from object: [String: Any], isInitial: Bool) {
+        var state = sessionState ?? SessionState()
+        var updated = false
+        let options = (AgentJSON.array(object, "configOptions") ?? []).compactMap { $0 as? [String: Any] }
+        for option in options {
+            guard let configID = AgentJSON.string(option, "id"),
+                  let value = AgentJSON.string(option, "currentValue") else { continue }
+            switch configID {
+            case "model":
+                state.currentModel = value
+                if isInitial && state.defaultModel == nil { state.defaultModel = value }
+                updated = true
+            case "thought_level":
+                state.currentEffort = value
+                if isInitial && state.defaultEffort == nil { state.defaultEffort = value }
+                updated = true
+            case "mode":
+                state.currentMode = value
+                if isInitial && state.defaultMode == nil { state.defaultMode = value }
+                updated = true
+            default:
+                break
+            }
+        }
+        if let mode = AgentJSON.dict(object, "modes").flatMap({ AgentJSON.string($0, "currentModeId") }) {
+            if state.currentMode == nil { state.currentMode = mode }
+            if isInitial && state.defaultMode == nil { state.defaultMode = mode }
+            updated = true
+        }
+        if updated { sessionState = state }
+    }
+
     private mutating func endTurn(into step: inout Step) {
         finished = true
         step.closesInput = true
         step.events += lastPromptEnd?.events ?? Self.completion([:])
     }
 
-    /// The next request after `id`: the model, then the thinking level, then the prompt.
+    /// The next request after `id`: model, thinking level, mode (`plan` for read-only, else the
+    /// session's default mode), then the prompt. Each config setter is sent only when the desired
+    /// value differs from the session's current value.
     private mutating func nextSetup(after id: Int) -> Data {
         let session = sessionID ?? ""
-        if id == Self.sessionID, let model {
-            return request(Self.modelID, "session/set_config_option", ["sessionId": session, "configId": "model", "value": model])
+        let desiredModel = model ?? sessionState?.defaultModel
+        if id == Self.sessionID, let desiredModel, desiredModel != sessionState?.currentModel {
+            pendingConfigValue = desiredModel
+            return request(Self.modelID, "session/set_config_option", ["sessionId": session, "configId": "model", "value": desiredModel])
         }
-        if id < Self.effortID, id != Self.promptID, let effort {
-            return request(Self.effortID, "session/set_config_option", ["sessionId": session, "configId": "thought_level", "value": effort])
+        let desiredEffort = effort ?? sessionState?.defaultEffort
+        if (id == Self.sessionID || id == Self.modelID), let desiredEffort, desiredEffort != sessionState?.currentEffort {
+            pendingConfigValue = desiredEffort
+            return request(Self.effortID, "session/set_config_option", ["sessionId": session, "configId": "thought_level", "value": desiredEffort])
         }
+        let desiredMode: String? = readOnly
+            ? "plan"
+            : (sessionState?.defaultMode ?? (sessionState?.currentMode == "plan" ? "default" : nil))
+        if (id == Self.sessionID || id == Self.modelID || id == Self.effortID),
+           let desiredMode, desiredMode != sessionState?.currentMode {
+            pendingConfigValue = desiredMode
+            return request(Self.modeID, "session/set_config_option", ["sessionId": session, "configId": "mode", "value": desiredMode])
+        }
+        pendingConfigValue = nil
         openPrompts.insert(Self.promptID)
         return request(Self.promptID, "session/prompt", ["sessionId": session, "prompt": [["type": "text", "text": prompt]]])
     }
@@ -275,11 +376,11 @@ public struct AntigravityACPClient: AgentSessionClient {
 
     // MARK: Requests from the agent
 
-    private mutating func handleRequest(_ method: String, id: JSONID, params: [String: Any], into step: inout Step) {
+    private mutating func handleRequest(_ method: String, id: AgentJSON.JSONID, params: [String: Any], into step: inout Step) {
         guard method == "session/request_permission" else {
             // Pre offers no file system, terminal or question methods.
-            if let line = Self.line(["jsonrpc": "2.0", "id": id.value,
-                                     "error": ["code": -32601, "message": "Pre doesn't support \(method)."]]) {
+            if let line = AgentJSON.encodeLine(["jsonrpc": "2.0", "id": id.value,
+                                                "error": ["code": -32601, "message": "Pre doesn't support \(method)."]]) {
                 step.writes.append(line)
             }
             return
@@ -290,7 +391,7 @@ public struct AntigravityACPClient: AgentSessionClient {
             return (id, AgentJSON.string(option, "kind") ?? "")
         }
         let permission = Permission(rawID: id, options: options)
-        let key = Self.key(id)
+        let key = id.key
         let kind = AgentJSON.string(call, "kind") ?? ""
         let summary = summary(of: call)
         let name = AgentJSON.string(call, "name") ?? kind
@@ -322,7 +423,7 @@ public struct AntigravityACPClient: AgentSessionClient {
         case .cancel: nil
         }
         let outcome: [String: Any] = chosen.map { ["outcome": "selected", "optionId": $0] } ?? ["outcome": "cancelled"]
-        return line(["jsonrpc": "2.0", "id": permission.rawID.value, "result": ["outcome": outcome]])
+        return AgentJSON.encodeLine(["jsonrpc": "2.0", "id": permission.rawID.value, "result": ["outcome": outcome]])
     }
 
     // MARK: Session updates
@@ -337,8 +438,18 @@ public struct AntigravityACPClient: AgentSessionClient {
             return toolEvents(update, isNew: true)
         case "tool_call_update":
             return toolEvents(update, isNew: false)
+        case "config_option_update":
+            updateSessionState(from: update, isInitial: false)
+            return []
+        case "current_mode_update":
+            if let mode = AgentJSON.string(update, "currentModeId") {
+                var state = sessionState ?? SessionState()
+                state.currentMode = mode
+                sessionState = state
+            }
+            return []
         default:
-            // Thoughts, usage, titles, commands and modes aren't shown yet.
+            // Thoughts, usage, titles and commands aren't shown yet.
             return []
         }
     }
@@ -418,9 +529,27 @@ public struct AntigravityACPClient: AgentSessionClient {
     }
 
     public static func failure(_ error: [String: Any]) -> AgentEvent {
-        let message = AgentJSON.string(error, "message") ?? "Antigravity reported an error."
+        let rawMessage = AgentJSON.string(error, "message")
+        let message = rawMessage ?? "Antigravity reported an error."
+        let code = AgentJSON.int(error, "code")
         let lowered = message.lowercased()
-        if AgentJSON.int(error, "code") == -32000 || lowered.contains("auth") || lowered.contains("log in") || lowered.contains("sign in") {
+        if code == -32002
+            || lowered.contains("session not found")
+            || lowered.contains("unknown session")
+            || lowered.contains("no such session")
+            || lowered.contains("invalid session") {
+            return .failed(kind: .sessionNotFound, message: message)
+        }
+        let isAuthPhrase = lowered.contains("authentication")
+            || lowered.contains("unauthenticated")
+            || lowered.contains("not authenticated")
+            || lowered.contains("not logged in")
+            || lowered.contains("log in")
+            || lowered.contains("sign in")
+            || lowered.contains("login required")
+            || lowered.contains("credentials")
+            || lowered.contains("oauth")
+        if isAuthPhrase || (code == -32000 && (rawMessage?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)) {
             return .failed(kind: .missingLogin, message: "Antigravity isn’t signed in. " + message)
         }
         return .failed(kind: .protocolError, message: message)
@@ -434,24 +563,7 @@ public struct AntigravityACPClient: AgentSessionClient {
     }
 
     static func request(_ id: Int, _ method: String, _ params: [String: Any]) -> Data {
-        line(["jsonrpc": "2.0", "id": id, "method": method, "params": params]) ?? Data()
-    }
-
-    static func line(_ object: [String: Any]) -> Data? {
-        guard JSONSerialization.isValidJSONObject(object),
-              var data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
-        data.append(0x0A)
-        return data
-    }
-
-    static func jsonID(_ value: Any?) -> JSONID? {
-        if let s = value as? String { return .string(s) }
-        if let n = value as? Int { return .number(n) }
-        return nil
-    }
-
-    static func key(_ id: JSONID) -> String {
-        switch id { case let .string(s): s; case let .number(n): String(n) }
+        AgentJSON.encodeLine(["jsonrpc": "2.0", "id": id, "method": method, "params": params]) ?? Data()
     }
 }
 
@@ -462,17 +574,22 @@ public struct AntigravityACPClient: AgentSessionClient {
 public struct AntigravityChatAdapter: ChatAdapter {
     public let provider = ChatProvider.antigravity
     public let connection: ACPAgentConnection
+    public var model: String?
+    public var effort: String?
 
-    public init(connection: ACPAgentConnection) {
+    public init(connection: ACPAgentConnection, model: String? = nil, effort: String? = nil) {
         self.connection = connection
+        self.model = model
+        self.effort = effort
     }
 
     /// An adapter with its own connection, for tests and one-off use.
-    public init(executable: String = "agy", workingDirectory: URL,
+    public init(executable: String = "agy", workingDirectory: URL, model: String? = nil, effort: String? = nil,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
                 runner: ProcessRunner = .shared) {
-        connection = ACPAgentConnection(spec: .antigravity(executable: executable), workingDirectory: workingDirectory,
-                                        environment: environment, runner: runner)
+        self.init(connection: ACPAgentConnection(spec: .antigravity(executable: executable), workingDirectory: workingDirectory,
+                                                 environment: environment, runner: runner),
+                  model: model, effort: effort)
     }
 
     public var executable: String { connection.spec.executable }
@@ -485,8 +602,8 @@ public struct AntigravityChatAdapter: ChatAdapter {
     public func client(for request: ChatTurnRequest) -> AntigravityACPClient {
         AntigravityACPClient(workingDirectory: workingDirectory.standardizedFileURL.path, resumeSessionID: request.resumeSessionID,
                              prompt: AgentPromptBuilder.prompt(for: request), readOnly: request.profile?.autonomy == .readOnly,
-                             model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: nil),
-                             effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: nil))
+                             model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: model),
+                             effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: effort))
     }
 
     public func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent> {
@@ -501,11 +618,9 @@ public struct AntigravityChatAdapter: ChatAdapter {
         let folders = Set([workingDirectory.standardizedFileURL.path, workingDirectory.resolvingSymlinksInPath().path].map { $0 + "/" })
         return AsyncStream { continuation in
             let turn = connection.startTurn(client, emit: { event in
-                if case let .failed(.processFailed, message) = event, message.hasPrefix("Executable not found") {
-                    continuation.yield(.failed(kind: .missingExecutable, message: Self.missingExecutableMessage(executable)))
-                } else {
-                    continuation.yield(ClaudeChatAdapter.relativize(event, to: folders, executable: executable))
-                }
+                continuation.yield(event
+                    .relativized(to: folders)
+                    .mappingMissingExecutable(provider: .antigravity, executable: executable))
             }, finish: {
                 control.onAnswer(nil)
                 control.onSteer(nil)
@@ -530,28 +645,6 @@ public struct AntigravityChatAdapter: ChatAdapter {
     }
 
     public static func missingExecutableMessage(_ executable: String) -> String {
-        "Antigravity isn’t installed, or “\(executable)” isn’t on your PATH. Install the Antigravity CLI, "
-            + "or set Settings › Agents › Antigravity Binary."
-    }
-}
-
-final class LockedClient: @unchecked Sendable {
-    private var client: AntigravityACPClient
-    private let lock = NSLock()
-    init(_ client: AntigravityACPClient) { self.client = client }
-    func with<T>(_ body: (inout AntigravityACPClient) -> T) -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        return body(&client)
-    }
-}
-
-final class LockedLines: @unchecked Sendable {
-    private var decoder = LineStreamDecoder()
-    private let lock = NSLock()
-    func append(_ chunk: Data) -> [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return decoder.append(chunk)
+        AgentProvider.antigravity.missingExecutableMessage(executable)
     }
 }

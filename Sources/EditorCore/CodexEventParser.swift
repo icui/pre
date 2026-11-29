@@ -1,10 +1,19 @@
 import Foundation
 
-/// Sandbox policy passed to `codex exec --sandbox` or `codex app-server` `thread/start`.
+/// Sandbox policy passed to `codex exec --sandbox` or `codex app-server` `thread/start` / `turn/start`.
 public enum CodexSandboxMode: String, Codable, Hashable, Sendable, CaseIterable {
     case readOnly = "read-only"
     case workspaceWrite = "workspace-write"
     case dangerFullAccess = "danger-full-access"
+
+    /// The `sandboxPolicy.type` value accepted by `codex app-server` `turn/start`.
+    public var appServerPolicyType: String {
+        switch self {
+        case .readOnly: "readOnly"
+        case .workspaceWrite: "workspaceWrite"
+        case .dangerFullAccess: "dangerFullAccess"
+        }
+    }
 }
 
 /// Approval policy for `codex app-server` sessions (codex-cli 0.171.0).
@@ -412,7 +421,7 @@ public struct CodexAppServerEventParser: AgentStreamParser {
             // JSON-RPC response to a client request (e.g. initialize, thread/start, turn/start).
             if let error = AgentJSON.dict(object, "error"),
                let message = AgentJSON.string(error, "message") {
-                return [.failed(kind: .protocolError, message: message)]
+                return [.failed(kind: classifyCodexError(message, fallback: .protocolError), message: message)]
             }
             return []
         }
@@ -525,7 +534,7 @@ public struct CodexAppServerEventParser: AgentStreamParser {
             return [.approvalRequested(AgentApprovalRequest(
                 id: id,
                 kind: .command,
-                toolName: "commandExecution",
+                toolName: "Command",
                 summary: command,
                 detail: reason,
                 allowsSessionGrant: allowsSession
@@ -537,7 +546,7 @@ public struct CodexAppServerEventParser: AgentStreamParser {
             return [.approvalRequested(AgentApprovalRequest(
                 id: id,
                 kind: .fileEdit,
-                toolName: "fileChange",
+                toolName: "Edit",
                 summary: summary,
                 detail: reason,
                 allowsSessionGrant: true
@@ -548,7 +557,7 @@ public struct CodexAppServerEventParser: AgentStreamParser {
             return [.approvalRequested(AgentApprovalRequest(
                 id: id,
                 kind: .tool,
-                toolName: "permissions",
+                toolName: "Permissions",
                 summary: reason ?? "Additional permissions requested",
                 detail: reason,
                 allowsSessionGrant: true
@@ -590,7 +599,7 @@ public struct CodexAppServerEventParser: AgentStreamParser {
             }
             let activity = AgentToolActivity(
                 id: id,
-                name: "commandExecution",
+                name: "Command",
                 summary: command,
                 status: status,
                 output: output?.isEmpty == true ? nil : output,
@@ -612,8 +621,8 @@ public struct CodexAppServerEventParser: AgentStreamParser {
             }
             let activity = AgentToolActivity(
                 id: id,
-                name: "fileChange",
-                summary: summary.isEmpty ? "fileChange" : summary,
+                name: "Edit",
+                summary: summary.isEmpty ? "File changes" : summary,
                 status: status,
                 isError: status == .failed || status == .declined
             )
@@ -648,15 +657,7 @@ public struct CodexAppServerEventParser: AgentStreamParser {
 
     private func hasSessionDecision(_ raw: Any?) -> Bool {
         guard let list = raw as? [Any] else { return false }
-        for item in list {
-            if let str = item as? String, str == "acceptForSession" {
-                return true
-            }
-            if let dict = item as? [String: Any], dict["acceptWithExecpolicyAmendment"] != nil {
-                return true
-            }
-        }
-        return false
+        return list.contains { ($0 as? String) == "acceptForSession" }
     }
 }
 
@@ -667,6 +668,13 @@ func classifyCodexError(_ message: String, fallback: AgentFailureKind = .other) 
         || lower.contains("not logged in")
         || lower.contains("invalid_api_key") {
         return .missingLogin
+    }
+    if lower.contains("thread not found")
+        || lower.contains("no rollout found")
+        || lower.contains("session not found")
+        || lower.contains("unknown thread")
+        || lower.contains("no such thread") {
+        return .sessionNotFound
     }
     if lower.contains("429") || lower.contains("rate limit") {
         return .rateLimited

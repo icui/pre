@@ -1080,16 +1080,20 @@ private struct SettingsContent: View {
 
         let showCodexBinary = !filtering || matches(key: .agentCodexBinary)
         let showCodexModel = !filtering || matches(key: .agentCodexModel)
+        let showCodexEffort = !filtering || matches(key: .agentCodexEffort)
         let showCodexSandbox = !filtering || matches(key: .agentCodexSandbox)
         let showCodexProfile = !filtering || matches(key: .agentCodexProfile)
         let showCodexApproval = !filtering || matches(key: .agentCodexApprovalPolicy)
-        if showCodexBinary || showCodexModel || showCodexSandbox || showCodexProfile || showCodexApproval {
+        if showCodexBinary || showCodexModel || showCodexEffort || showCodexSandbox || showCodexProfile || showCodexApproval {
             Section("Codex") {
                 if showCodexBinary {
                     SettingTextRow(key: .agentCodexBinary, context: editContext, monospaced: true)
                 }
                 if showCodexModel {
                     SettingTextRow(key: .agentCodexModel, context: editContext, monospaced: true)
+                }
+                if showCodexEffort {
+                    SettingEnumPickerRow(key: .agentCodexEffort, context: editContext)
                 }
                 if showCodexSandbox {
                     SettingEnumPickerRow(key: .agentCodexSandbox, context: editContext)
@@ -1099,6 +1103,23 @@ private struct SettingsContent: View {
                 }
                 if showCodexApproval {
                     SettingEnumPickerRow(key: .agentCodexApprovalPolicy, context: editContext)
+                }
+            }
+        }
+
+        let showAntigravityBinary = !filtering || matches(key: .agentAntigravityBinary)
+        let showAntigravityModel = !filtering || matches(key: .agentAntigravityModel)
+        let showAntigravityEffort = !filtering || matches(key: .agentAntigravityEffort)
+        if showAntigravityBinary || showAntigravityModel || showAntigravityEffort {
+            Section("Antigravity") {
+                if showAntigravityBinary {
+                    SettingTextRow(key: .agentAntigravityBinary, context: editContext, monospaced: true)
+                }
+                if showAntigravityModel {
+                    SettingTextRow(key: .agentAntigravityModel, context: editContext, monospaced: true)
+                }
+                if showAntigravityEffort {
+                    SettingEnumPickerRow(key: .agentAntigravityEffort, context: editContext)
                 }
             }
         }
@@ -1725,11 +1746,18 @@ private struct ChatProfileEditor: View {
                         set: { draft.model = $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }))
                         .paneTextField()
                         .accessibilityLabel("Default model")
+                    let effortLevels: [String] = {
+                        var levels = AgentModelOption.effortLevels(for: draft.provider)
+                        if let current = draft.effort, !current.isEmpty, !levels.contains(current) {
+                            levels.append(current)
+                        }
+                        return levels
+                    }()
                     Picker("Effort", selection: Binding(
                         get: { draft.effort ?? "" },
                         set: { draft.effort = $0.isEmpty ? nil : $0 })) {
                         Text("Default effort").tag("")
-                        ForEach(AgentModelOption.claudeEffortLevels, id: \.self) {
+                        ForEach(effortLevels, id: \.self) {
                             Text(AgentModelOption.effortLabel($0)).tag($0)
                         }
                     }

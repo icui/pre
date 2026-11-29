@@ -4,7 +4,7 @@ import Foundation
 /// (PLAN step 19d). Claude holds one session per process, so each chat gets its own process,
 /// found again by the session ID the chat saved. A follow-up goes to the same stdin as another
 /// `user` message, with no new launch. The process is relaunched with `--resume` when it isn't
-/// running (first message after a restart, a crash or Stop) or when the turn needs other launch
+/// running (first message after a restart or a crash) or when the turn needs other launch
 /// options (model, effort, permission mode, reference folders, disallowed tools).
 ///
 /// Stop sends Claude's `interrupt` control request and keeps the process: output is ignored
@@ -48,8 +48,9 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
         var interrupting: Int?
         /// Bumped whenever the interrupt deadline restarts, so only the latest timer fires.
         var interruptDeadline = 0
-        /// `can_use_tool` requests of the running turn that haven't been answered.
-        var openApprovals: Set<String> = []
+        /// `can_use_tool` requests of the running turn that haven't been answered, mapped to
+        /// serialized `permission_suggestions` JSON (when offered) for `approveForSession`.
+        var openApprovals: [String: Data?] = [:]
         var stdout = LineStreamDecoder()
         var stderr = LineStreamDecoder()
 
@@ -161,9 +162,13 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
     public func answer(_ handle: TurnHandle, _ id: String, _ decision: AgentApprovalDecision) -> Bool {
         lock.withLock {
             guard let process = processes.values.first(where: { !$0.stopping && $0.turn?.serial == handle.serial }),
-                  let run = process.run,
-                  let line = ClaudeControlCodec.approvalResponse(requestID: id, decision: decision) else { return false }
-            process.openApprovals.remove(id)
+                  let run = process.run else { return false }
+            let suggestionsData = process.openApprovals.removeValue(forKey: id) ?? nil
+            let updatedPermissions: [Any]? = decision == .approveForSession
+                ? suggestionsData.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [Any] }
+                : nil
+            guard let line = ClaudeControlCodec.approvalResponse(requestID: id, decision: decision,
+                                                                 updatedPermissions: updatedPermissions) else { return false }
             run.writeStdin(line)
             return true
         }
@@ -189,7 +194,7 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
                     process.interrupting = handle.serial
                     // Written under the lock, so they reach stdin before any later message:
                     // denials for approvals Claude is waiting on, then the interrupt.
-                    for id in process.openApprovals.sorted() {
+                    for id in process.openApprovals.keys.sorted() {
                         if let deny = ClaudeControlCodec.approvalResponse(requestID: id, decision: .cancel) { run.writeStdin(deny) }
                     }
                     process.openApprovals.removeAll()
@@ -254,6 +259,15 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
         var options = options
         options.resumeSessionID = nil
         return options.arguments()
+    }
+
+    private static func permissionSuggestionsData(in line: String) -> Data? {
+        guard let object = AgentJSON.parseObject(line),
+              AgentJSON.string(object, "type") == "control_request",
+              let request = AgentJSON.dict(object, "request"),
+              let suggestions = AgentJSON.array(request, "permission_suggestions"),
+              !suggestions.isEmpty else { return nil }
+        return try? JSONSerialization.data(withJSONObject: suggestions)
     }
 
     /// Marks a process stopping and ends its running turn as cancelled. It stays in the pool
@@ -336,7 +350,9 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
                 let events = stream == .stdout ? turn.parser.parseStdoutLine(line) : turn.parser.parseStderrLine(line)
                 for event in events {
                     if case let .sessionStarted(session, _, _) = event { process.sessionID = session }
-                    if case let .approvalRequested(request) = event { process.openApprovals.insert(request.id) }
+                    if case let .approvalRequested(request) = event {
+                        process.openApprovals[request.id] = Self.permissionSuggestionsData(in: line)
+                    }
                 }
                 let emit = turn.emit
                 actions += events.map { event in { emit(event) } }

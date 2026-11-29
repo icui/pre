@@ -16,7 +16,7 @@ struct ChatProfilesTests {
             .object(["name": .string("Reviewer"), "instructions": .string("Point out bugs first.")]),
             .object(["name": .string("plan"), "provider": .string("fixture")]),
             .object(["provider": .string("onDevice")]),
-            .object(["name": .string("Codex"), "provider": .string("codex")]),
+            .object(["name": .string("Mystery"), "provider": .string("mystery")]),
             .object(["name": .string("Odd"), "autonomy": .string("everything")]),
         ])
         let profiles = ChatProfiles(setting: setting)
@@ -25,7 +25,7 @@ struct ChatProfilesTests {
         #expect(profiles.profile(named: "Plan")?.provider == .fixture)
         #expect(profiles.problems.count == 3)
         #expect(profiles.problems[0].contains("missing \"name\""))
-        #expect(profiles.problems[1].contains("unknown provider \"codex\""))
+        #expect(profiles.problems[1].contains("unknown provider \"mystery\""))
         #expect(profiles.problems[2].contains("unknown autonomy \"everything\""))
     }
 

@@ -137,6 +137,13 @@ struct ClaudeChatAdapterTests {
         #expect(session.run.badge == .review)
     }
 
+    @Test func allowForSessionSendsUpdatedPermissionsWhenSuggested() async throws {
+        let (_, stdin, _) = try await approvalRun(.approveForSession, fixture: "claude-live-approval-edit.jsonl", expectRequest: false)
+        let reply = try #require(stdin.last)
+        #expect(reply.contains("\"behavior\":\"allow\""))
+        #expect(reply.contains("\"updatedPermissions\"") && reply.contains("\"acceptEdits\""))
+    }
+
     @Test func initializeResponseReportsTheInstalledModels() throws {
         let text = try String(contentsOf: Self.fixtures.appending(path: "claude-live-approval-edit.jsonl"), encoding: .utf8)
         var parser = ClaudeStreamEventParser()
@@ -200,10 +207,19 @@ struct ClaudeChatAdapterTests {
         #expect(session.run.lastFailure == nil && !session.isRunning)
     }
 
-    @Test func editsInsideTheMainFolderAreRelative() {
-        let event = ClaudeChatAdapter.relativize(.fileEdited([AgentFileEdit(path: "/private/w/repo/a.txt", kind: .update)]),
-                                                 to: ["/w/repo/", "/private/w/repo/"], executable: "claude")
-        #expect(event == .fileEdited([AgentFileEdit(path: "a.txt", kind: .update)]))
+    @Test func editsToolsAndApprovalsInsideTheMainFolderAreRelative() {
+        let prefixes: Set<String> = ["/w/repo/", "/private/w/repo/"]
+        let edit = AgentEvent.fileEdited([AgentFileEdit(path: "/private/w/repo/a.txt", kind: .update)]).relativized(to: prefixes)
+        #expect(edit == .fileEdited([AgentFileEdit(path: "a.txt", kind: .update)]))
+        let updated = AgentEvent.toolUpdated(AgentToolActivity(id: "t1", name: "Edit", summary: "/w/repo/b.txt", status: .running))
+            .relativized(to: prefixes)
+        #expect(updated == .toolUpdated(AgentToolActivity(id: "t1", name: "Edit", summary: "b.txt", status: .running)))
+        let approval = AgentEvent.approvalRequested(AgentApprovalRequest(
+            id: "a1", kind: .fileEdit, toolName: "Edit", summary: "/w/repo/c.txt", detail: "/private/w/repo/c.txt"
+        )).relativized(to: prefixes)
+        #expect(approval == .approvalRequested(AgentApprovalRequest(
+            id: "a1", kind: .fileEdit, toolName: "Edit", summary: "c.txt", detail: "c.txt"
+        )))
     }
 
     @Test func signedOutRunFailsWithMissingLogin() async throws {

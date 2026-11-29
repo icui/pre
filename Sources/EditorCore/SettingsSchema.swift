@@ -275,10 +275,13 @@ public extension SettingKey where Value == String {
     static let agentClaudeEffort = SettingKey<String>("agent.claude.effort")
     static let agentCodexBinary = SettingKey<String>("agent.codex.binary")
     static let agentCodexModel = SettingKey<String>("agent.codex.model")
+    static let agentCodexEffort = SettingKey<String>("agent.codex.effort")
     static let agentCodexSandbox = SettingKey<String>("agent.codex.sandbox")
     static let agentCodexProfile = SettingKey<String>("agent.codex.profile")
     static let agentCodexApprovalPolicy = SettingKey<String>("agent.codex.approvalPolicy")
     static let agentAntigravityBinary = SettingKey<String>("agent.antigravity.binary")
+    static let agentAntigravityModel = SettingKey<String>("agent.antigravity.model")
+    static let agentAntigravityEffort = SettingKey<String>("agent.antigravity.effort")
 }
 
 public extension SettingKey where Value == Double {
@@ -761,17 +764,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             placeholder: "Auto (from PATH)"
         ),
         SettingDescriptor(
-            key: SettingKey.agentAntigravityBinary.rawValue,
-            title: "Antigravity Binary",
-            description: "Optional path to the agy executable (empty resolves from PATH). Chats run it as `agy acp`.",
-            section: .agents,
-            valueType: .string,
-            defaultValue: .string(""),
-            scope: .global,
-            agentPolicy: .readOnly,
-            placeholder: "Auto (from PATH)"
-        ),
-        SettingDescriptor(
             key: SettingKey.agentCodexModel.rawValue,
             title: "Codex Model",
             description: "Optional model for Codex turns (empty uses the CLI default).",
@@ -783,9 +775,25 @@ public struct SettingsRegistry: Equatable, Sendable {
             placeholder: "CLI default"
         ),
         SettingDescriptor(
+            key: SettingKey.agentCodexEffort.rawValue,
+            title: "Codex Reasoning Effort",
+            description: "Optional reasoning effort for Codex turns (empty uses the CLI default).",
+            section: .agents,
+            valueType: .enumeration([
+                SettingEnumOption(value: "", label: "CLI Default"),
+                SettingEnumOption(value: "low", label: "Low"),
+                SettingEnumOption(value: "medium", label: "Medium"),
+                SettingEnumOption(value: "high", label: "High"),
+                SettingEnumOption(value: "xhigh", label: "Extra High")
+            ]),
+            defaultValue: .string(""),
+            scope: .workspace,
+            agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
             key: SettingKey.agentCodexSandbox.rawValue,
             title: "Codex Sandbox",
-            description: "Sandbox policy for Codex threads (thread/start sandbox).",
+            description: "Sandbox policy for Codex turns.",
             section: .agents,
             valueType: .enumeration([
                 SettingEnumOption(value: "read-only", label: "Read Only"),
@@ -820,6 +828,44 @@ public struct SettingsRegistry: Equatable, Sendable {
             defaultValue: .string("on-request"),
             scope: .workspace,
             agentPolicy: .readOnly
+        ),
+        SettingDescriptor(
+            key: SettingKey.agentAntigravityBinary.rawValue,
+            title: "Antigravity Binary",
+            description: "Optional path to the agy executable (empty resolves from PATH). Chats run it as `agy acp`.",
+            section: .agents,
+            valueType: .string,
+            defaultValue: .string(""),
+            scope: .global,
+            agentPolicy: .readOnly,
+            placeholder: "Auto (from PATH)"
+        ),
+        SettingDescriptor(
+            key: SettingKey.agentAntigravityModel.rawValue,
+            title: "Antigravity Model",
+            description: "Optional model for Antigravity turns (empty uses the CLI default).",
+            section: .agents,
+            valueType: .string,
+            defaultValue: .string(""),
+            scope: .workspace,
+            agentPolicy: .proposeChange,
+            placeholder: "CLI default"
+        ),
+        SettingDescriptor(
+            key: SettingKey.agentAntigravityEffort.rawValue,
+            title: "Antigravity Reasoning Effort",
+            description: "Optional thinking level for Antigravity turns (empty uses the CLI default).",
+            section: .agents,
+            valueType: .enumeration([
+                SettingEnumOption(value: "", label: "CLI Default"),
+                SettingEnumOption(value: "low", label: "Low"),
+                SettingEnumOption(value: "medium", label: "Medium"),
+                SettingEnumOption(value: "high", label: "High"),
+                SettingEnumOption(value: "xhigh", label: "Extra High")
+            ]),
+            defaultValue: .string(""),
+            scope: .workspace,
+            agentPolicy: .proposeChange
         )
     ])
 }

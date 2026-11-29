@@ -15,10 +15,15 @@ import Testing
         func remove() { for url in [launches, stdin] { try? FileManager.default.removeItem(at: url) } }
     }
 
-    func adapter(_ logs: Logs) -> AntigravityChatAdapter {
-        AntigravityChatAdapter(executable: folder.appending(path: "fake-agy-server.sh").path, workingDirectory: folder,
-                               environment: { ["FAKE_AGY_LAUNCH_LOG": logs.launches.path, "FAKE_AGY_STDIN_LOG": logs.stdin.path,
-                                               "PATH": "/usr/bin:/bin"] })
+    func adapter(_ logs: Logs, cancelGrace: TimeInterval = 5) -> AntigravityChatAdapter {
+        let connection = ACPAgentConnection(
+            spec: .antigravity(executable: folder.appending(path: "fake-agy-server.sh").path),
+            workingDirectory: folder,
+            environment: { ["FAKE_AGY_LAUNCH_LOG": logs.launches.path, "FAKE_AGY_STDIN_LOG": logs.stdin.path,
+                            "PATH": "/usr/bin:/bin"] },
+            cancelGrace: cancelGrace
+        )
+        return AntigravityChatAdapter(connection: connection)
     }
 
     /// Sends `text` in `session` and applies the turn's events, answering approvals with `decision`.
@@ -112,6 +117,42 @@ import Testing
         #expect(!session.messages.contains { $0.text.contains("Late from") })
         #expect(session.messages.last?.text.hasSuffix("After stop") == true)
         #expect(session.run.lastFailure == nil)
+    }
+
+    /// If a stopped turn never gets a reply from the CLI, `cancelGrace` drops it so follow-ups go through.
+    @Test func cancelGraceUnblocksFollowUpWhenCancelNeverAnswers() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs, cancelGrace: 0.25)
+        defer { adapter.connection.shutdown() }
+        var session = ChatSession(id: "chat:1", title: "One", provider: .antigravity)
+        await send("Hello", in: &session, with: adapter)
+        let request = ChatTurnRequest(history: [], message: ChatDraft(text: "wait stuck"), resumeSessionID: session.agentSessionID)
+        let waiting = Task { for await event in adapter.stream(request) { _ = event } }
+        for _ in 0..<40 where !logs.written.contains(where: { $0.contains("wait stuck") }) { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(100))
+        waiting.cancel()
+        for _ in 0..<40 where !logs.written.contains(where: { $0.contains("\"session/cancel\"") }) { try await Task.sleep(for: .milliseconds(50)) }
+        await send("Unblocked", in: &session, with: adapter)
+        #expect(session.messages.last?.text.hasSuffix("Unblocked") == true)
+        #expect(session.run.lastFailure == nil)
+        #expect(logs.launchCount == 1)
+    }
+
+    /// Closing a session drops it from the open-session cache so a later turn resumes it explicitly.
+    @Test func closeSessionForcesResumeOnNextTurn() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        defer { adapter.connection.shutdown() }
+        var session = ChatSession(id: "chat:1", title: "One", provider: .antigravity)
+        await send("Hello", in: &session, with: adapter)
+        let saved = try #require(session.agentSessionID)
+        adapter.connection.close(session: saved)
+        await send("Back after close", in: &session, with: adapter)
+        #expect(logs.launchCount == 1)
+        #expect(logs.written.contains { $0.contains("\"session/resume\"") && $0.contains(saved) })
+        #expect(session.messages.last?.text.hasSuffix("Back after close") == true)
     }
 
     /// A message typed mid-reply goes into the running turn as another `session/prompt` (id 10 of

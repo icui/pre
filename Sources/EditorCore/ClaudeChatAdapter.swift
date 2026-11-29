@@ -10,8 +10,10 @@ import Foundation
 /// (`ClaudeSessionPool`, step 19d) with `--input-format stream-json --permission-prompts host`:
 /// stdin carries the `initialize` request and then each message, Claude's `can_use_tool` requests
 /// become `approvalRequested` events, and the chat's answers go back as `control_response` lines.
-/// Stop ends that chat's process. Without it, each turn is a one-shot run with the prompt after
-/// `--` and `--permission-prompts none`, so anything that would ask is denied and reported.
+/// Stop sends Claude's `interrupt` control request and keeps the process (ending it only if the
+/// interrupt times out or no session ID is known yet). Without `interactiveApprovals`, each turn
+/// is a one-shot run with the prompt after `--` and `--permission-prompts none`, so anything that
+/// would ask is denied and reported.
 public struct ClaudeChatAdapter: ChatAdapter {
     public let provider = ChatProvider.claude
 
@@ -101,19 +103,13 @@ public struct ClaudeChatAdapter: ChatAdapter {
         let process = processRequest(for: request)
         let runner = runner
         let environment = environment
-        let interactive = interactiveApprovals
         return AsyncStream { continuation in
             let decoder = LockedDecoder(AgentStreamDecoder(parser: ClaudeStreamEventParser()))
-            let handle = RunHandle()
             @Sendable func emit(_ events: [AgentEvent]) {
                 for event in events {
-                    continuation.yield(Self.relativize(event, to: folders, executable: executable))
-                    switch event {
-                    case .turnCompleted, .failed:
-                        // The turn is over; end input so the CLI exits instead of waiting for another message.
-                        if interactive { handle.run?.closeStdin() }
-                    default: break
-                    }
+                    continuation.yield(event
+                        .relativized(to: folders)
+                        .mappingMissingExecutable(provider: .claude, executable: executable))
                 }
             }
             let run = runner.startRaw(process, environmentProvider: environment, onData: { stream, chunk in
@@ -123,15 +119,6 @@ public struct ClaudeChatAdapter: ChatAdapter {
                 emit(decoder.with { $0.finish(outcome: outcome) })
                 continuation.finish()
             })
-            handle.run = run
-            if interactive {
-                control.onAnswer { id, decision in
-                    guard let line = ClaudeControlCodec.approvalResponse(requestID: id, decision: decision) else { return false }
-                    run.writeStdin(line)
-                    continuation.yield(.approvalResolved(id: id))
-                    return true
-                }
-            }
             continuation.onTermination = { _ in
                 control.onAnswer(nil)
                 run.cancel()
@@ -147,7 +134,9 @@ public struct ClaudeChatAdapter: ChatAdapter {
         let executable = executable
         return AsyncStream { continuation in
             let turn = sessions.startTurn(options, message: message, emit: { event in
-                continuation.yield(Self.relativize(event, to: folders, executable: executable))
+                continuation.yield(event
+                    .relativized(to: folders)
+                    .mappingMissingExecutable(provider: .claude, executable: executable))
             }, finish: {
                 control.onAnswer(nil)
                 continuation.finish()
@@ -164,54 +153,8 @@ public struct ClaudeChatAdapter: ChatAdapter {
         }
     }
 
-    /// Paths inside the main folder become relative; a missing executable gets its own kind and advice.
-    static func relativize(_ event: AgentEvent, to folders: Set<String>, executable: String) -> AgentEvent {
-        func relative(_ path: String) -> String {
-            folders.first(where: path.hasPrefix).map { String(path.dropFirst($0.count)) } ?? path
-        }
-        switch event {
-        case let .fileEdited(edits):
-            return .fileEdited(edits.map { edit in
-                var edit = edit
-                edit.path = relative(edit.path)
-                return edit
-            })
-        case let .toolStarted(tool):
-            var tool = tool
-            tool.summary = relative(tool.summary)
-            return .toolStarted(tool)
-        case let .toolCompleted(tool):
-            var tool = tool
-            tool.summary = relative(tool.summary)
-            return .toolCompleted(tool)
-        case let .approvalRequested(request):
-            var request = request
-            request.summary = relative(request.summary)
-            return .approvalRequested(request)
-        case let .permissionDenied(denial):
-            var denial = denial
-            denial.summary = relative(denial.summary)
-            return .permissionDenied(denial)
-        case let .failed(.processFailed, message) where message.hasPrefix("Executable not found"):
-            return .failed(kind: .missingExecutable, message: missingExecutableMessage(executable))
-        default:
-            return event
-        }
-    }
-
     public static func missingExecutableMessage(_ executable: String) -> String {
-        "Claude Code isn’t installed, or “\(executable)” isn’t on your PATH. Install Claude Code, "
-            + "or set Settings › Agents › Claude Binary."
-    }
-}
-
-/// The run, once started, for callbacks that fire before `startRaw` returns.
-final class RunHandle: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: ProcessRun?
-    var run: ProcessRun? {
-        get { lock.lock(); defer { lock.unlock() }; return stored }
-        set { lock.lock(); stored = newValue; lock.unlock() }
+        AgentProvider.claude.missingExecutableMessage(executable)
     }
 }
 
@@ -230,7 +173,7 @@ final class LockedDecoder<Parser: AgentStreamParser>: @unchecked Sendable {
 }
 
 /// The prompt text a CLI agent receives: the profile's instructions on the first turn, the
-/// message, its attached context and, for questions about Pre, the bundled Help topic's path.
+/// message, its attached context and, for questions about Pre, the bundled Help topic's passage.
 /// The CLI keeps the conversation itself (`--resume`), so earlier turns are included only
 /// when there's no session to resume.
 public enum AgentPromptBuilder {

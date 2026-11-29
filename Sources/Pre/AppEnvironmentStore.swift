@@ -3,7 +3,7 @@ import EditorCore
 import Foundation
 
 /// App-wide login-shell environment captured once per launch, layered with the user's
-/// Settings `environment.pathOverride` and resolved CLI tool versions (`git`, `gh`, `claude`, `codex`).
+/// Settings `environment.pathOverride` and resolved CLI tool versions (`git`, `gh`, `claude`, `codex`, `agy`).
 @MainActor
 final class AppEnvironmentStore: ObservableObject {
     static let shared = AppEnvironmentStore()
@@ -32,6 +32,7 @@ final class AppEnvironmentStore: ObservableObject {
     private var isSyncingFromSettings = false
     private var lastClaudeBinary = ""
     private var lastCodexBinary = ""
+    private var lastAntigravityBinary = ""
     private var subscriptions = Set<AnyCancellable>()
 
     private init() {
@@ -39,6 +40,7 @@ final class AppEnvironmentStore: ObservableObject {
         self.pathOverride = initial.string(for: .environmentPathOverride)
         self.lastClaudeBinary = initial.string(for: .agentClaudeBinary)
         self.lastCodexBinary = initial.string(for: .agentCodexBinary)
+        self.lastAntigravityBinary = initial.string(for: .agentAntigravityBinary)
 
         SettingsManager.shared.globalChanged
             .sink { [weak self] in
@@ -52,6 +54,7 @@ final class AppEnvironmentStore: ObservableObject {
         let nextPath = resolved.string(for: .environmentPathOverride)
         let nextClaude = resolved.string(for: .agentClaudeBinary)
         let nextCodex = resolved.string(for: .agentCodexBinary)
+        let nextAntigravity = resolved.string(for: .agentAntigravityBinary)
 
         var needsRefresh = false
         if nextPath != pathOverride {
@@ -60,9 +63,10 @@ final class AppEnvironmentStore: ObservableObject {
             isSyncingFromSettings = false
             needsRefresh = true
         }
-        if nextClaude != lastClaudeBinary || nextCodex != lastCodexBinary {
+        if nextClaude != lastClaudeBinary || nextCodex != lastCodexBinary || nextAntigravity != lastAntigravityBinary {
             lastClaudeBinary = nextClaude
             lastCodexBinary = nextCodex
+            lastAntigravityBinary = nextAntigravity
             needsRefresh = true
         }
         if needsRefresh {
@@ -104,7 +108,7 @@ final class AppEnvironmentStore: ObservableObject {
         startCapture()
     }
 
-    /// Immediately re-resolves `git`, `gh`, `claude`, and `codex` against the effective environment
+    /// Immediately re-resolves `git`, `gh`, `claude`, `codex`, and `agy` against the effective environment
     /// and any configured binary overrides.
     func refreshTools() {
         debounceTask?.cancel()

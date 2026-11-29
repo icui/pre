@@ -6,10 +6,27 @@ import Foundation
 ///
 /// A process gets `initialize` and then the `initialized` notification once. A chat's first turn
 /// in the process opens its thread (`thread/start`, or `thread/resume` with the saved thread ID),
-/// and every turn sends `turn/start`. Items stream as notifications routed by `threadId`, and
-/// approvals arrive as server requests answered with a decision. `turn/completed` ends the turn.
-/// A message typed mid-reply goes out as `turn/steer`, and Stop sends `turn/interrupt`.
+/// and every turn sends `turn/start` (with per-turn `sandboxPolicy` and `approvalPolicy` so
+/// switching profiles or settings keeps the same thread). Items stream as notifications routed by
+/// `threadId`, and approvals arrive as server requests answered with a decision. `turn/completed`
+/// ends the turn. A message typed mid-reply goes out as `turn/steer`, and Stop sends `turn/interrupt`.
 public struct CodexAppServerClient: AgentSessionClient {
+    /// Per-thread defaults and custom-override tracking across turns on one open thread.
+    public struct SessionState: Sendable, Equatable {
+        public var defaultModel: String?
+        public var defaultEffort: String?
+        public var usedCustomModel: Bool
+        public var usedCustomEffort: Bool
+
+        public init(defaultModel: String? = nil, defaultEffort: String? = nil,
+                    usedCustomModel: Bool = false, usedCustomEffort: Bool = false) {
+            self.defaultModel = defaultModel
+            self.defaultEffort = defaultEffort
+            self.usedCustomModel = usedCustomModel
+            self.usedCustomEffort = usedCustomEffort
+        }
+    }
+
     public static let initializeID = 1
     public static let threadID = 2
     public static let turnID = 3
@@ -29,6 +46,7 @@ public struct CodexAppServerClient: AgentSessionClient {
     public var idBase = 0
 
     public private(set) var sessionID: String?
+    public private(set) var sessionState: SessionState?
     /// The running turn's id, from the `turn/start` reply or `turn/started`.
     public private(set) var codexTurnID: String?
     public private(set) var finished = false
@@ -39,7 +57,7 @@ public struct CodexAppServerClient: AgentSessionClient {
     private var pendingApprovals: [String: PendingApproval] = [:]
 
     struct PendingApproval: Sendable {
-        var id: AntigravityACPClient.JSONID
+        var id: AgentJSON.JSONID
         var method: String
         /// A permissions request's `permissions` (JSON), granted as asked on allow.
         var requested: Data?
@@ -136,7 +154,7 @@ public struct CodexAppServerClient: AgentSessionClient {
             }
             result = ["decision": value]
         }
-        return line(["jsonrpc": "2.0", "id": id, "result": result])
+        return AgentJSON.encodeLine(["jsonrpc": "2.0", "id": id, "result": result])
     }
 
     // MARK: Turn
@@ -152,19 +170,51 @@ public struct CodexAppServerClient: AgentSessionClient {
         return request(Self.threadID, "thread/start", params)
     }
 
+    /// Reopen via `thread/resume` when switching back to Default after a custom model/effort
+    /// and the CLI's default wasn't observed on an earlier turn.
+    public func shouldReopenSession(state: SessionState) -> Bool {
+        if model == nil && state.usedCustomModel && state.defaultModel == nil { return true }
+        if effort == nil && state.usedCustomEffort && state.defaultEffort == nil { return true }
+        return false
+    }
+
     public mutating func continueOpenSession() -> AgentClientStep {
+        continueOpenSession(state: nil)
+    }
+
+    public mutating func continueOpenSession(state: SessionState?) -> AgentClientStep {
         let thread = resumeSessionID ?? ""
         sessionID = thread
+        sessionState = state
         var step = AgentClientStep()
         step.events = [.sessionStarted(sessionID: thread, model: nil, permissionMode: nil)]
         step.writes = [turnStartRequest()]
         return step
     }
 
-    private func turnStartRequest() -> Data {
-        var params: [String: Any] = ["threadId": sessionID ?? "", "input": [["type": "text", "text": prompt]]]
-        if let model { params["model"] = model }
-        if let effort { params["effort"] = effort }
+    private mutating func turnStartRequest() -> Data {
+        var params: [String: Any] = [
+            "threadId": sessionID ?? "",
+            "input": [["type": "text", "text": prompt]],
+            "approvalPolicy": approvalPolicy.rawValue,
+            "sandboxPolicy": ["type": sandbox.appServerPolicyType],
+        ]
+        var state = sessionState ?? SessionState()
+        let effectiveModel = model ?? (state.usedCustomModel ? state.defaultModel : nil)
+        let effectiveEffort = effort ?? (state.usedCustomEffort ? state.defaultEffort : nil)
+        if let effectiveModel { params["model"] = effectiveModel }
+        if let effectiveEffort { params["effort"] = effectiveEffort }
+        if model != nil {
+            state.usedCustomModel = true
+        } else if effectiveModel != nil {
+            state.usedCustomModel = false
+        }
+        if effort != nil {
+            state.usedCustomEffort = true
+        } else if effectiveEffort != nil {
+            state.usedCustomEffort = false
+        }
+        sessionState = state
         return request(Self.turnID, "turn/start", params)
     }
 
@@ -231,6 +281,16 @@ public struct CodexAppServerClient: AgentSessionClient {
             let thread = AgentJSON.dict(result, "thread")
             let session = thread.flatMap { AgentJSON.string($0, "id") } ?? resumeSessionID ?? ""
             sessionID = session
+            var state = sessionState ?? SessionState()
+            if model == nil, let reportedModel = AgentJSON.string(result, "model"), !reportedModel.isEmpty {
+                state.defaultModel = reportedModel
+                state.usedCustomModel = false
+            }
+            if effort == nil, let reportedEffort = AgentJSON.string(result, "reasoningEffort"), !reportedEffort.isEmpty {
+                state.defaultEffort = reportedEffort
+                state.usedCustomEffort = false
+            }
+            sessionState = state
             if interruptPending {
                 // Stopped before the thread opened: keep the thread for next time, start no turn.
                 interruptPending = false
@@ -309,7 +369,6 @@ public struct CodexAppServerClient: AgentSessionClient {
             }
             return
         }
-        let key = Self.key(id)
         let offered = (params["availableDecisions"] as? [Any]).map { Set($0.compactMap { $0 as? String }) }
         if readOnly {
             if let reply = Self.approvalResponse(method: method, id: id, decision: .deny, requested: nil, offered: offered) {
@@ -317,12 +376,13 @@ public struct CodexAppServerClient: AgentSessionClient {
             }
             let command = AgentJSON.string(params, "command")
             step.events.append(.permissionDenied(AgentPermissionDenial(
-                toolName: method == "item/commandExecution/requestApproval" ? "commandExecution"
-                    : method == Self.permissionsMethod ? "permissions" : "fileChange",
+                toolName: method == "item/commandExecution/requestApproval" ? "Command"
+                    : method == Self.permissionsMethod ? "Permissions" : "Edit",
                 toolUseID: AgentJSON.string(params, "itemId"), summary: command ?? AgentJSON.string(params, "reason") ?? "File changes")))
             return
         }
-        guard let jsonID = AntigravityACPClient.jsonID(id) else { return }
+        guard let jsonID = AgentJSON.jsonID(id) else { return }
+        let key = jsonID.key
         let requested = AgentJSON.dict(params, "permissions").flatMap { try? JSONSerialization.data(withJSONObject: $0) }
         pendingApprovals[key] = PendingApproval(id: jsonID, method: method, requested: requested, offered: offered)
         step.events += parser.parseStdoutLine(line).map { event in
@@ -364,19 +424,11 @@ public struct CodexAppServerClient: AgentSessionClient {
     // MARK: JSON-RPC
 
     func request(_ id: Int, _ method: String, _ params: [String: Any]) -> Data {
-        Self.line(["jsonrpc": "2.0", "id": idBase + id, "method": method, "params": params]) ?? Data()
+        AgentJSON.encodeLine(["jsonrpc": "2.0", "id": idBase + id, "method": method, "params": params]) ?? Data()
     }
 
     static func unsupported(_ method: String, id: Any) -> Data? {
-        line(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Pre doesn't support \(method)."]])
-    }
-
-    static func line(_ object: [String: Any]) -> Data? { AntigravityACPClient.line(object) }
-
-    static func key(_ id: Any) -> String {
-        if let s = id as? String { return s }
-        if let n = id as? Int { return String(n) }
-        return "\(id)"
+        AgentJSON.encodeLine(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Pre doesn't support \(method)."]])
     }
 
     /// `codexErrorInfo` when it's a plain string (`unauthorized`, `usageLimitExceeded`, …).

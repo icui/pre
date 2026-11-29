@@ -98,6 +98,60 @@ import Testing
         #expect(text(step).contains("\"session/prompt\""))
     }
 
+    @Test func readOnlySetsPlanModeAndOpenSessionRestoresDefaults() throws {
+        func text(_ step: AntigravityACPClient.Step) -> String { step.writes.compactMap { String(data: $0, encoding: .utf8) }.joined() }
+        let initialState = AntigravityACPClient.SessionState(
+            defaultModel: "gemini-4-neon", defaultEffort: "high", defaultMode: "default",
+            currentModel: "gemini-3.8-flash", currentEffort: "low", currentMode: "default"
+        )
+        // Read-only turn on an open session switches to mode = plan and restores default model & effort when nil.
+        var readOnlyTurn = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Ask", readOnly: true)
+        let step1 = readOnlyTurn.continueOpenSession(state: initialState)
+        #expect(text(step1).contains("\"configId\":\"model\"") && text(step1).contains("\"value\":\"gemini-4-neon\""))
+        let step2 = readOnlyTurn.receive(#"{"jsonrpc":"2.0","id":4,"result":{}}"#)
+        #expect(text(step2).contains("\"configId\":\"thought_level\"") && text(step2).contains("\"value\":\"high\""))
+        let step3 = readOnlyTurn.receive(#"{"jsonrpc":"2.0","id":5,"result":{}}"#)
+        #expect(text(step3).contains("\"configId\":\"mode\"") && text(step3).contains("\"value\":\"plan\""))
+        let step4 = readOnlyTurn.receive(#"{"jsonrpc":"2.0","id":6,"result":{}}"#)
+        #expect(text(step4).contains("\"session/prompt\""))
+
+        // Switching back to an edit profile on the same open session restores mode = default.
+        let stateAfterPlan = try #require(readOnlyTurn.sessionState)
+        #expect(stateAfterPlan.currentMode == "plan")
+        var editTurn = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Edit", readOnly: false)
+        let restoreMode = editTurn.continueOpenSession(state: stateAfterPlan)
+        #expect(text(restoreMode).contains("\"configId\":\"mode\"") && text(restoreMode).contains("\"value\":\"default\""))
+        let afterRestore = editTurn.receive(#"{"jsonrpc":"2.0","id":6,"result":{}}"#)
+        #expect(text(afterRestore).contains("\"session/prompt\""))
+    }
+
+    @Test func errorClassificationDistinguishesAuthMissingSessionAndProtocolErrors() {
+        #expect(AntigravityACPClient.failure(["code": -32000, "message": "Request timed out"])
+                == .failed(kind: .protocolError, message: "Request timed out"))
+        #expect(AntigravityACPClient.failure(["code": -32603, "message": "Invalid author field"])
+                == .failed(kind: .protocolError, message: "Invalid author field"))
+        #expect(AntigravityACPClient.failure(["code": -32002, "message": "Session not found"])
+                == .failed(kind: .sessionNotFound, message: "Session not found"))
+        if case let .failed(kind, _) = AntigravityACPClient.failure(["code": -32000, "message": "Authentication required"]) {
+            #expect(kind == .missingLogin)
+        } else {
+            Issue.record("Expected missingLogin failure")
+        }
+    }
+
+    @Test func adapterAppliesSettingsModelAndEffortDefaults() {
+        let adapter = AntigravityChatAdapter(workingDirectory: folder, model: "gemini-4-neon", effort: "high")
+        let draft = ChatDraft(text: "Hi")
+        let fromSettings = adapter.client(for: ChatTurnRequest(history: [], message: draft))
+        #expect(fromSettings.model == "gemini-4-neon" && fromSettings.effort == "high")
+        let profile = ChatProfile(name: "Quick", provider: .antigravity, model: "gemini-3.8-flash", effort: "low")
+        let fromProfile = adapter.client(for: ChatTurnRequest(history: [], message: draft, profile: profile))
+        #expect(fromProfile.model == "gemini-3.8-flash" && fromProfile.effort == "low")
+        let cliDefault = adapter.client(for: ChatTurnRequest(history: [], message: draft, profile: profile,
+                                                             model: AgentModelOption.defaultValue, effort: AgentModelOption.defaultValue))
+        #expect(cliDefault.model == nil && cliDefault.effort == nil)
+    }
+
     /// Live agy 1.5.18 through Pre (2026-11-27): a message sent while a command ran was sent as a
     /// second `session/prompt` (id 510). Agy answered the first prompt (503) at once and streamed
     /// the rest of the reply, steered text included, before answering the second.

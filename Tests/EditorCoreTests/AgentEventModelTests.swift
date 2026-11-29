@@ -231,6 +231,7 @@ struct AgentEventModelTests {
             if case .approvalRequested(let req) = event {
                 #expect(req.id == "0")
                 #expect(req.kind == .command)
+                #expect(req.toolName == "Command")
                 #expect(req.summary == "/bin/zsh -lc 'echo approved-ok'")
                 #expect(state.badge == .needsYou)
                 sawNeedsYou = true
@@ -378,7 +379,7 @@ struct AgentEventModelTests {
             toolName: "Bash",
             summary: "echo hello-perm",
             detail: "Bash command requires approval in manual mode",
-            allowsSessionGrant: true
+            allowsSessionGrant: false
         ))))
         #expect(events.contains(.toolCompleted(AgentToolActivity(
             id: "toolu_bash_01",
@@ -393,6 +394,50 @@ struct AgentEventModelTests {
             toolUseID: "toolu_bash_01",
             summary: "echo hello-perm"
         ))))
+
+        // Live approval with permission_suggestions offers a session grant.
+        let liveEvents = replayLines(
+            parser: ClaudeStreamEventParser(),
+            stdout: try fixtureText("claude-live-approval-edit.jsonl"),
+            outcome: .exited(0)
+        )
+        let liveApproval = try #require(liveEvents.compactMap { event -> AgentApprovalRequest? in
+            if case let .approvalRequested(req) = event { return req }
+            return nil
+        }.first)
+        #expect(liveApproval.allowsSessionGrant)
+    }
+
+    @Test("Classifies missing sessions and Codex app-server display names and session grants")
+    func sessionNotFoundAndAppServerDisplayNames() {
+        var claude = ClaudeStreamEventParser()
+        let claudeEvents = claude.parseStdoutLine(#"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"No conversation found with session ID: abc"}"#)
+        #expect(claudeEvents == [.failed(kind: .sessionNotFound, message: "No conversation found with session ID: abc")])
+
+        #expect(classifyCodexError("thread not found: th-1", fallback: .protocolError) == .sessionNotFound)
+        #expect(classifyCodexError("no rollout found for thread", fallback: .protocolError) == .sessionNotFound)
+
+        var appServer = CodexAppServerEventParser()
+        let amendmentOnly = appServer.parseStdoutLine(#"{"method":"item/commandExecution/requestApproval","id":1,"params":{"command":"echo hi","availableDecisions":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["echo"]}},"cancel"]}}"#)
+        guard case let .approvalRequested(cmdReq)? = amendmentOnly.first else {
+            Issue.record("Expected approvalRequested, got \(amendmentOnly)")
+            return
+        }
+        #expect(cmdReq.toolName == "Command" && !cmdReq.allowsSessionGrant)
+
+        let editApproval = appServer.parseStdoutLine(#"{"method":"item/fileChange/requestApproval","id":2,"params":{"reason":"Edit hello.txt"}}"#)
+        guard case let .approvalRequested(editReq)? = editApproval.first else {
+            Issue.record("Expected fileChange approvalRequested, got \(editApproval)")
+            return
+        }
+        #expect(editReq.toolName == "Edit")
+
+        let permApproval = appServer.parseStdoutLine(#"{"method":"item/permissions/requestApproval","id":3,"params":{"reason":"Network"}}"#)
+        guard case let .approvalRequested(permReq)? = permApproval.first else {
+            Issue.record("Expected permissions approvalRequested, got \(permApproval)")
+            return
+        }
+        #expect(permReq.toolName == "Permissions" && permReq.allowsSessionGrant)
     }
 
     // MARK: - Fragmented streams, stderr, and process failures
