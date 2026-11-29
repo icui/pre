@@ -171,7 +171,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
             layout.focus(existing)
             return existing
         }
-        let location = memory.location(for: current.entry, in: layout)
+        let location = rememberedLocation(for: current.entry)
             ?? DefaultLocation.location(for: current.kind, in: layout)
         return place(current.entry, at: location)
     }
@@ -208,7 +208,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
             layout.focus(existing)
             return existing
         }
-        let location = memory.location(for: entry.id, in: layout)
+        let location = rememberedLocation(for: entry.id)
             ?? DefaultLocation.location(for: entry.kind, in: layout)
         return place(entry.id, at: location)
     }
@@ -234,6 +234,19 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         memory.remember(target, pane: pane, fallback: .replaced(entry: previous))
     }
 
+    private func launcher(for entry: String) -> String? {
+        if entry.hasPrefix(ChatSessions.idPrefix) { return SmartEntry.chatLauncherID }
+        if TerminalSessions.isTerminalID(entry) { return SmartEntry.terminalLauncherID }
+        return nil
+    }
+
+    private func rememberedLocation(for entry: String) -> MainAreaLayout.Location? {
+        if let own = memory.location(for: entry, in: layout) { return own }
+        guard let launcher = launcher(for: entry) else { return nil }
+        if let pane = layout.pane(containing: launcher) { return .replace(pane) }
+        return memory.location(for: launcher, in: layout)
+    }
+
     private mutating func place(_ entry: String, at location: MainAreaLayout.Location?) -> MainAreaLayout.PaneID {
         var fallback: LocationMemory.Fallback?
         switch location {
@@ -244,6 +257,13 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         case nil: break
         }
         let pane = layout.open(entry, at: location)
+        if let launcher = launcher(for: entry) {
+            // Reusing the session pane keeps the anchor that can recreate its split.
+            if case .replace = location, let previous = memory.record(for: launcher), previous.pane == pane {
+                fallback = previous.fallback
+            }
+            memory.remember(launcher, pane: pane, fallback: fallback)
+        }
         memory.remember(entry, pane: pane, fallback: fallback)
         return pane
     }

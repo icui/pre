@@ -7,6 +7,25 @@ import Testing
     private func folder(_ name: String) -> SmartEntry { SmartEntry(id: name, kind: .mainFolder, title: name) }
     private let size = CGSize(width: 400, height: 200)
 
+    @Test func newSessionsReuseSavedSplit() throws {
+        for launcher in [SmartEntry.chatLauncher, .terminalLauncher] {
+            var state = MainAreaState()
+            let anchor = state.open(file("file:notes"))
+            func session(_ number: Int) -> SmartEntry {
+                SmartEntry(id: "\(launcher.id):\(number)", kind: launcher.kind, title: "Session")
+            }
+            let split = state.open(session(1), at: .split(anchor, .bottom))
+            state.focus(anchor)
+            #expect(state.open(session(2)) == split)
+            state.close(split)
+            state.prune { !$0.hasPrefix(launcher.id + ":") }
+            state = try JSONDecoder().decode(MainAreaState.self, from: JSONEncoder().encode(state))
+            let reopened = state.open(session(3))
+            #expect(reopened != anchor)
+            #expect(state.memory.record(for: launcher.id)?.fallback == .split(entry: "file:notes", edge: .bottom))
+        }
+    }
+
     // MARK: Drop zones
 
     @Test func centerReplacesAndEdgesSplit() {

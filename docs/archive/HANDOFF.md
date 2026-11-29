@@ -244,3 +244,37 @@
 ## Review of fix for finding 1
 
 Traced the working-tree diff with `git diff -- Sources/EditorCore/AgentConnection.swift Sources/Pre/ChatsUI.swift`. A second send reuses the busy connection when only skill roots differ. The next send after all turns finish adopts the new roots. Source review only.
+
+## Review of 8e91582 · 2026-11-29
+
+Reviewed the permission and skill changes at the human’s request. Traced composer actions to provider requests and checked the installed policy description with `codex --help`. Accept Edits delegates command approval to Codex; Auto inherits Full Access when configured; switching from On-Device to a cloud provider can discard an explicit Read-only choice in Revise in Chat. Provider behavior was reviewed offline. No implementation changes.
+
+## Replace Chat Modes with Permission Manager and pure standard skills · 2026-11-29
+
+- **Request** — Replace Chat Modes with a unified permission manager and leave instructions purely to standard `SKILL.md` skills (Option 1: keep `SKILL.md` frontmatter strictly standard—`name` + `description` only, no `autonomy` hint).
+- **Changes** —
+  1. **Permission Manager** (`Sources/EditorCore/AgentPermissions.swift`, deleted `ChatProfiles.swift`): added `AgentPermissionLevel` (`readOnly`, `ask`, `acceptEdits`, `auto`) and `AgentPermissionManager` mapping each level to Claude (`--permission-mode` + `claudeReadOnlyDisallowedTools`), Codex (`sandbox` bounded by `agent.codex.sandbox` + `approvalPolicy`), and Antigravity ACP (`mode`: `"plan"` / `"default"` / `"accept-edits"` / `"auto"`).
+  2. **Sessions, Archive, Adapters & Settings** (`Sources/EditorCore/ChatSessions.swift`, `ChatArchive.swift`, `ChatAdapters.swift`, `AgentSkills.swift`, `AgentModels.swift`, `AgentProviderDescriptor.swift`, `ClaudeChatAdapter.swift`, `CodexChatAdapter.swift`, `AntigravityChatAdapter.swift`, `SettingsSchema.swift`): replaced `profile` with `permission: AgentPermissionLevel` + `pinnedSkills: [String]` on `ChatSession`/`ChatDraft`/`ChatTurnRequest`/`ChatTurnControl` and `permission`/`skills` on `ChatMessage`; bumped `ChatArchive.version` to 4; simplified `AgentModelChoice.resolve(chat:setting:)`; replaced `agent.chatMode`, `agent.chatModes`, `agent.claude.permissionMode`, and `agent.codex.approvalPolicy` with `SettingKey.agentPermissionLevel` (`"agent.permissionLevel"`, default `"ask"`, `scope: .workspace`, `agentPolicy: .readOnly`); kept `agent.claude.interactiveApprovals` and `agent.codex.sandbox`.
+  3. **UI** (`Sources/Pre/ChatsUI.swift`, `ChatContextPicker.swift`, `SettingsView.swift`, `PlanUI.swift`, `WorkspaceWindow.swift`): replaced the composer mode menu with a Permission menu (`Read-only`, `Ask`, `Accept Edits`, `Auto`); added a searchable **Skills** section to the `+` context picker and removable `ChatSkillPill` pills in the composer bar and sent messages; updated `PlanUI.revisePlanInChat()` to open a chat with `permission: .readOnly, skills: ["plan"]`; replaced Settings › Agents › Chat Modes with **Permissions** (`agent.permissionLevel`) and a read-only **Skills** section (`AgentSkillsSection` with source badges, Open for non-bundled skills, Reload, and Reveal Global/Workspace Skills Folder buttons).
+  4. **Tests & Docs**: deleted `ChatProfilesTests.swift`, added `AgentPermissionsTests.swift`, updated `AgentSkillsTests.swift`, `ChatArchiveTests.swift`, `ChatSessionsTests.swift`, `ClaudeChatAdapterTests.swift`, `CodexChatAdapterTests.swift`, `AntigravityChatAdapterTests.swift`, `SettingsTests.swift`, `docs/help/08-chats.md`, and `.agents/skills/agent-sessions/SKILL.md`.
+- **Verified** —
+  - `timeout 180 swift build` succeeded cleanly (exit 0).
+  - `timeout 180 scripts/test.sh --filter "AgentPermissionsTests|AgentSkillsTests|ChatArchiveTests|ChatSessionsTests|ClaudeChatAdapterTests|ClaudeSessionPoolTests|CodexChatAdapterTests|AntigravityChatAdapterTests|SettingsTests"` passed all **108 tests in 11 suites** (1.906 s).
+  - `timeout 240 scripts/build-app.sh` built and signed `build/Pre.app` cleanly; `! pgrep -x Pre` confirmed Pre is not running.
+  - Grep confirmed zero stale `ChatProfile` / `ChatAutonomy` / `agent.chatMode` / `agent.claude.permissionMode` / `agent.codex.approvalPolicy` references in `Sources/`, `Tests/`, and `docs/help/`. No real agent CLI was started. Left uncommitted per AGENTS.md.
+- **Note** — The new composer permission menu, `+` Skills picker, skill pills, and Settings › Agents › Permissions/Skills UI were built into `build/Pre.app` but not interactively exercised or screenshot-checked in this pass; listed under Needs human check.
+
+## Remove legacy chat-profile migrations and rename to agent.chatMode(s) · 2026-11-29
+
+- **Request** — Remove all three legacy chat-profile leftovers: instruction-only `extractedSkills` conversion, pre-18d migrations (`migratedName` and provider-based autonomy inference), and rename `agent.chatProfile` / `agent.chatProfiles` to `agent.chatMode` / `agent.chatModes`.
+- **Changes** —
+  1. `Sources/EditorCore/ChatProfiles.swift` & `AgentSkills.swift`: removed `isInstructionOnlySkill`, `asSkill()`, `migratedName`, `extractedSkills`, `AgentSkill.Source.profile`, and `SkillCatalog.load(..., extraSkills:)`. Built-in mode overrides without explicit `"autonomy"` now inherit `base.autonomy`; custom entries default to `.readOnly`. Error messages reference `agent.chatModes[...]`.
+  2. `Sources/EditorCore/SettingsSchema.swift`, `ClaudeChatAdapter.swift`, `ChatSessions.swift`, `Sources/Pre/WorkspaceWindow.swift`, `ChatsUI.swift`, `SettingsView.swift`: renamed `SettingKey.agentChatProfile` → `.agentChatMode` (`"agent.chatMode"`) and `"agent.chatProfiles"` → `"agent.chatModes"`, removed `ChatProfile.migratedName` calls and the extracted-skills UI/preservation plumbing in Settings › Agents.
+  3. Updated tests (`AgentSkillsTests.swift`, `ChatProfilesTests.swift`, `ClaudeChatAdapterTests.swift`), removed the migration row from `docs/TEMPORARY.md`, and updated `docs/help/08-chats.md` and `.agents/skills/agent-sessions/SKILL.md`.
+- **Verified** — `timeout 180 swift build` succeeded cleanly. `timeout 180 scripts/test.sh --filter "ChatProfilesTests|AgentSkillsTests|ChatSessionsTests|ClaudeChatAdapterTests|SettingsTests"` passed all **64 tests in 7 suites** (0.347 s). Grep confirmed zero stale `extractedSkills` / `isInstructionOnlySkill` / `migratedName` / `agentChatProfile` / `agent.chatProfile` references in `Sources/`, `Tests/`, `docs/help/`, `docs/TEMPORARY.md`, and `.agents/`. No real agent CLI was started; `Pre` was not running. Left uncommitted per AGENTS.md.
+
+## Keep busy agent process on a skill-folder change · 2026-11-29
+
+- **Request** — Fix review finding: creating `.pre/skills` or the global skills folder while a Codex reply runs, then sending in another Codex chat, cancelled the running reply.
+- **Changes** — `Sources/Pre/ChatsUI.swift` `agentConnection(_:in:)` reuses the existing connection when it has turns and the spec differs only in `skillFolders`; `Sources/EditorCore/AgentConnection.swift` adds `AgentLaunchSpec.ignoringSkillFolders` and `AgentConnection.hasTurns`.
+- **Verified** — `timeout 300 swift build` succeeded. Not exercised in the bundled app or by tests (the replacement logic is in the app target). Pre not running.
