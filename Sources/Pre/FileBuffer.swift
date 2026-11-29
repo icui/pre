@@ -63,7 +63,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     private var gutter: LineNumberGutter? { hasBuiltScrollView ? editorView.gutter : nil }
     private var bracketHighlightRanges: [NSRange] = []
     /// Per-buffer in-page Find & Replace state (`⌘F` / `⌥⌘F`), owned here so queries and
-    /// match highlights persist when switching views or popping out.
+    /// match highlights persist when switching panes or popping out.
     let findState = EditorFindState()
     private var isUpdatingFindSelection = false
     private var deferredFindRefreshTask: Task<Void, Never>?
@@ -1374,7 +1374,7 @@ private extension NSTextStorage {
 }
 
 /// Shows a buffer's text view. SwiftUI only hosts it; the buffer owns the AppKit objects.
-/// The buffer's scroll view has one owner at a time. `MainAreaState` shows an entry in a view
+/// The buffer's scroll view has one owner at a time. `MainAreaState` shows an entry in a pane
 /// or the popup, never both, but during a handoff (a pane fading out while the popup grows)
 /// two containers can be in the window together: the one that joined the window last claims
 /// it, and an older one only takes it back once it is orphaned. SwiftUI may also build a

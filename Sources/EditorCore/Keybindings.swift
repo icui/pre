@@ -1,12 +1,12 @@
 import Foundation
 
 /// Where a keyboard shortcut applies (PLAN step 13b). Focus scopes name the control with the
-/// keys; view scopes name the kind of the focused view. More specific scopes win.
+/// keys; pane scopes name the kind of the focused pane. More specific scopes win.
 public enum KeyScope: String, CaseIterable, Sendable {
     case global
     // The control with keyboard focus.
     case editor, terminal, inputBox, sidebar
-    // The focused view's kind.
+    // The focused pane's kind.
     case explorer, find, changes, problems, settings
 
     public var title: String {
@@ -27,26 +27,26 @@ public enum KeyScope: String, CaseIterable, Sendable {
     public var isFocusScope: Bool { [.editor, .terminal, .inputBox, .sidebar].contains(self) }
 }
 
-/// Where keyboard focus is: the focused control's scope, the focused view's kind, then global.
+/// Where keyboard focus is: the focused control's scope, the focused pane's kind, then global.
 public struct KeyContext: Equatable, Hashable, Sendable {
     public var focus: KeyScope?
-    public var view: KeyScope?
+    public var pane: KeyScope?
 
-    public init(focus: KeyScope? = nil, view: KeyScope? = nil) {
+    public init(focus: KeyScope? = nil, pane: KeyScope? = nil) {
         self.focus = focus
-        self.view = view
+        self.pane = pane
     }
 
     public static let global = KeyContext()
 
     /// Most specific first.
-    public var scopes: [KeyScope] { [focus, view].compactMap { $0 } + [.global] }
+    public var scopes: [KeyScope] { [focus, pane].compactMap { $0 } + [.global] }
 
     /// 0 for the most specific scope that applies; nil when `scope` doesn't apply here.
     public func rank(_ scope: KeyScope) -> Int? { scopes.firstIndex(of: scope) }
 
-    /// The view scope for a focused entry kind, if it has one.
-    public static func viewScope(for kind: SmartEntry.Kind?) -> KeyScope? {
+    /// The pane scope for a focused entry kind, if it has one.
+    public static func paneScope(for kind: SmartEntry.Kind?) -> KeyScope? {
         switch kind {
         case .mainFolder, .referenceFolder, .folder: .explorer
         case .find: .find

@@ -72,7 +72,7 @@ extension WorkspaceWindowModel {
         if terminals.session(entry.id) != nil {
             // A swipe has already confirmed (or the terminal is idle); the context menu asks.
             if !bySwipe, terminals.session(entry.id)?.state == .busy {
-                confirmTerminate([entry.id], scope: .view) { [weak self] in
+                confirmTerminate([entry.id], scope: .pane) { [weak self] in
                     withAnimation(Motion.layout) { self?.closeTerminal(entry.id) }
                 }
                 return false
@@ -82,7 +82,7 @@ extension WorkspaceWindowModel {
         }
         if entry.kind == .build {
             if !bySwipe, taskRuns.run(entry.id)?.isRunning == true {
-                confirmTerminate([entry.id], scope: .view) { [weak self] in
+                confirmTerminate([entry.id], scope: .pane) { [weak self] in
                     withAnimation(Motion.layout) { self?.closeBuildEntryFromSidebar(entry) }
                 }
                 return false
@@ -96,7 +96,7 @@ extension WorkspaceWindowModel {
         }
         if entry.kind == .file, unsavedEntries.contains(entry.id), let url = entry.url,
            let buffer = unsavedBuffers.first(where: { $0.url == FileNode.canonical(url) }) {
-            ask(about: [buffer], scope: .view) { [weak self] decision in
+            ask(about: [buffer], scope: .pane) { [weak self] decision in
                 guard let self else { return }
                 switch decision {
                 case .save:
@@ -201,7 +201,7 @@ extension WorkspaceWindowModel {
             }
         }
         removedReference = nil
-        if area.layout.view(containing: record.entry.id) != nil || area.popup?.entry == record.entry.id {
+        if area.layout.pane(containing: record.entry.id) != nil || area.popup?.entry == record.entry.id {
             sidebarActivity.record(record.entry.id)
             intelligence.recordEntryOpened(record.entry.id)
             intelligence.promoteOpened(record.entry.id)

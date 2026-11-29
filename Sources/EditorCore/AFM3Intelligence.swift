@@ -194,7 +194,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         var lines: [String] = []
         lines.append("Workspace: \(request.workspaceName)")
         if let focused = request.focusedEntryTitle {
-            lines.append("Focused view: \(focused)")
+            lines.append("Focused pane: \(focused)")
         }
         if request.activeBuildErrorCount > 0 {
             lines.append("Active build errors: \(request.activeBuildErrorCount)")
@@ -246,9 +246,9 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                 model: SystemLanguageModel.default,
                 instructions: """
                 You rank non-persistent sidebar entries for a macOS code editor.
-                Return the most relevant items first (build errors, unsaved files, focused view, modified files, recently closed views).
+                Return the most relevant items first (build errors, unsaved files, focused pane, modified files, recently closed panes).
                 Only pick candidate numbers from the provided list.
-                Base each item's reason strictly on that item's own tags (never say "Focused view" unless that item has the "focused" tag). Keep each reason under 6 words.
+                Base each item's reason strictly on that item's own tags (never say "Focused pane" unless that item has the "focused" tag). Keep each reason under 6 words.
                 """
             )
             let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 220)

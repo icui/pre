@@ -15,14 +15,14 @@ public struct SavedState: Equatable, Sendable {
 
 /// Which unsaved files a close would affect, and how to ask about them.
 public enum UnsavedChanges {
-    /// Closing a view asks when it shows an unsaved file (an entry has at most one view).
-    public static func needsDecision(closing view: MainAreaLayout.ViewID, in layout: MainAreaLayout,
+    /// Closing a pane asks when it shows an unsaved file (an entry has at most one pane).
+    public static func needsDecision(closing pane: MainAreaLayout.PaneID, in layout: MainAreaLayout,
                                      unsaved: Set<SmartEntry.ID>) -> SmartEntry.ID? {
-        guard let entry = layout.entry(in: view), unsaved.contains(entry) else { return nil }
+        guard let entry = layout.entry(in: pane), unsaved.contains(entry) else { return nil }
         return entry
     }
 
-    public enum Scope: Equatable, Sendable { case view, window, app }
+    public enum Scope: Equatable, Sendable { case pane, window, app }
 
     public struct Prompt: Equatable, Sendable {
         public var message: String
@@ -40,7 +40,7 @@ public enum UnsavedChanges {
                           information: information, saveTitle: "Save", discardTitle: "Don't Save")
         }
         let action = switch scope {
-        case .view, .window: "closing this window"
+        case .pane, .window: "closing this window"
         case .app: "quitting"
         }
         let list = names.count <= 5 ? names.joined(separator: ", ") : names.prefix(5).joined(separator: ", ") + ", …"

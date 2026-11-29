@@ -70,21 +70,21 @@ import Testing
 
 @Test func fileViewModeAfterRowClickResetsFocusedAndPreservesMinimizedOrUnfocusedFiles() {
     // Closed/replaced files have no stored mode and open in `.file`.
-    #expect(FileViewMode.modeAfterRowClick(current: nil, isFocusedView: false, isSplitting: false) == .file)
-    #expect(FileViewMode.modeAfterRowClick(current: nil, isFocusedView: false, isSplitting: true) == .file)
+    #expect(FileViewMode.modeAfterRowClick(current: nil, isFocusedPane: false, isSplitting: false) == .file)
+    #expect(FileViewMode.modeAfterRowClick(current: nil, isFocusedPane: false, isSplitting: true) == .file)
 
-    // Clicking a minimized or unfocused split view preserves its current mode.
-    #expect(FileViewMode.modeAfterRowClick(current: .unstaged, isFocusedView: false, isSplitting: false) == .unstaged)
-    #expect(FileViewMode.modeAfterRowClick(current: .staged, isFocusedView: false, isSplitting: false) == .staged)
-    #expect(FileViewMode.modeAfterRowClick(current: .comparison, isFocusedView: false, isSplitting: false) == .comparison)
+    // Clicking a minimized or unfocused split pane preserves its current mode.
+    #expect(FileViewMode.modeAfterRowClick(current: .unstaged, isFocusedPane: false, isSplitting: false) == .unstaged)
+    #expect(FileViewMode.modeAfterRowClick(current: .staged, isFocusedPane: false, isSplitting: false) == .staged)
+    #expect(FileViewMode.modeAfterRowClick(current: .comparison, isFocusedPane: false, isSplitting: false) == .comparison)
 
-    // Clicking an already-focused view without splitting resets it to `.file`.
-    #expect(FileViewMode.modeAfterRowClick(current: .file, isFocusedView: true, isSplitting: false) == .file)
-    #expect(FileViewMode.modeAfterRowClick(current: .unstaged, isFocusedView: true, isSplitting: false) == .file)
-    #expect(FileViewMode.modeAfterRowClick(current: .staged, isFocusedView: true, isSplitting: false) == .file)
-    #expect(FileViewMode.modeAfterRowClick(current: .comparison, isFocusedView: true, isSplitting: false) == .file)
+    // Clicking an already-focused pane without splitting resets it to `.file`.
+    #expect(FileViewMode.modeAfterRowClick(current: .file, isFocusedPane: true, isSplitting: false) == .file)
+    #expect(FileViewMode.modeAfterRowClick(current: .unstaged, isFocusedPane: true, isSplitting: false) == .file)
+    #expect(FileViewMode.modeAfterRowClick(current: .staged, isFocusedPane: true, isSplitting: false) == .file)
+    #expect(FileViewMode.modeAfterRowClick(current: .comparison, isFocusedPane: true, isSplitting: false) == .file)
 
     // Splitting preserves the current mode.
-    #expect(FileViewMode.modeAfterRowClick(current: .unstaged, isFocusedView: true, isSplitting: true) == .unstaged)
-    #expect(FileViewMode.modeAfterRowClick(current: .staged, isFocusedView: false, isSplitting: true) == .staged)
+    #expect(FileViewMode.modeAfterRowClick(current: .unstaged, isFocusedPane: true, isSplitting: true) == .unstaged)
+    #expect(FileViewMode.modeAfterRowClick(current: .staged, isFocusedPane: false, isSplitting: true) == .staged)
 }

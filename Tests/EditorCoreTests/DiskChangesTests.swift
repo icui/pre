@@ -62,16 +62,16 @@ import Testing
         #expect(!outline.isExpanded(URL(filePath: "/w/lib")))
     }
 
-    @Test func renamedEntryKeepsItsViewMemoryAndRecentSlot() {
+    @Test func renamedEntryKeepsItsPaneMemoryAndRecentSlot() {
         var state = MainAreaState()
         let a = SmartEntry.file(URL(filePath: "/w/a.txt"), relativeTo: root)
         let b = SmartEntry.file(URL(filePath: "/w/b.txt"), relativeTo: root)
-        let view = state.open(a)
-        _ = state.open(b, at: .split(view, .right))
+        let pane = state.open(a)
+        _ = state.open(b, at: .split(pane, .right))
         state.rename(entry: a.id, to: "file:/w/c.txt")
-        #expect(state.layout.view(containing: "file:/w/c.txt") == view)
+        #expect(state.layout.pane(containing: "file:/w/c.txt") == pane)
         #expect(state.memory.record(for: a.id) == nil)
-        #expect(state.memory.record(for: "file:/w/c.txt")?.view == view)
+        #expect(state.memory.record(for: "file:/w/c.txt")?.pane == pane)
         if case let .split(anchor, edge)? = state.memory.record(for: b.id)?.fallback {
             #expect(anchor == "file:/w/c.txt")
             #expect(edge == .right)

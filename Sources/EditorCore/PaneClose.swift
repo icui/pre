@@ -1,14 +1,14 @@
 import Foundation
 
-/// What closing a view (its × button or ⌘W) does to the entry it shows. Closing ends or
-/// resets what is behind the view; − (Minimize to Sidebar) is the way to put a view away
+/// What closing a pane (its × button or ⌘W) does to the entry it shows. Closing ends or
+/// resets what is behind the pane; − (Minimize to Sidebar) is the way to put a pane away
 /// unchanged. Running work asks first.
-public enum ViewCloseAction: Equatable, Sendable {
-    /// Nothing behind the view to end or reset (a recent file, a past chat, a launcher).
-    case closeView
-    /// Unsaved work only this view shows (a file, the task editor's drafts): Save, Discard or Cancel.
+public enum PaneCloseAction: Equatable, Sendable {
+    /// Nothing behind the pane to end or reset (a recent file, a past chat, a launcher).
+    case closePane
+    /// Unsaved work only this pane shows (a file, the task editor's drafts): Save, Discard or Cancel.
     case saveOrDiscard
-    /// A persistent view (folder, Changes, Find, Settings …): close it and reset its state.
+    /// A persistent pane (folder, Changes, Find, Settings …): close it and reset its state.
     case reset
     /// A live terminal ends and becomes a past terminal.
     case endTerminal(confirm: Bool)
@@ -34,23 +34,23 @@ public enum ViewCloseAction: Equatable, Sendable {
         }
     }
 
-    public static func `for`(_ entry: SmartEntry, _ context: Context) -> ViewCloseAction {
+    public static func `for`(_ entry: SmartEntry, _ context: Context) -> PaneCloseAction {
         if context.isUnsaved { return .saveOrDiscard }
-        if entry.id == SmartEntry.terminalLauncherID || entry.id == SmartEntry.chatLauncherID { return .closeView }
+        if entry.id == SmartEntry.terminalLauncherID || entry.id == SmartEntry.chatLauncherID { return .closePane }
         switch entry.kind {
         case .terminal:
-            return context.isLive ? .endTerminal(confirm: context.isBusy) : .closeView
+            return context.isLive ? .endTerminal(confirm: context.isBusy) : .closePane
         case .chat:
-            return context.isLive ? .finishChat(confirm: context.isBusy) : .closeView
+            return context.isLive ? .finishChat(confirm: context.isBusy) : .closePane
         case .build:
-            guard context.isLive else { return .closeView }
+            guard context.isLive else { return .closePane }
             return SmartEntry.isConfiguredTaskID(entry.id) ? .resetTask(confirm: context.isBusy)
                 : .endTaskRun(confirm: context.isBusy)
         case .home, .mainFolder, .referenceFolder, .changes, .worktrees, .tasksEditor,
              .problems, .settings, .help, .find, .plan:
             return .reset
         case .file, .folder, .diff, .commit, .recentlyClosed:
-            return .closeView
+            return .closePane
         }
     }
 }

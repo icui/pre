@@ -60,10 +60,10 @@ public enum PopupPlacement {
                       width: width, height: height)
     }
 
-    /// Where a popup opened from inside a view goes (a Find result, a diff peek, the explorer):
-    /// beside the view at `avoiding` on whichever side has more room, so that view stays visible,
+    /// Where a popup opened from inside a pane goes (a Find result, a diff peek, the explorer):
+    /// beside the pane at `avoiding` on whichever side has more room, so that pane stays visible,
     /// with its content centered vertically on `source` (the clicked item) so the eye only moves
-    /// sideways. When neither side fits `minimumWidth`, or there is no view to avoid, it is
+    /// sideways. When neither side fits `minimumWidth`, or there is no pane to avoid, it is
     /// centered horizontally on `centerX` (default: over `bounds`), still level with `source`.
     public static func besideFrame(
         size: CGSize,
@@ -94,7 +94,7 @@ public enum PopupPlacement {
     }
 
     /// Where a popup opened from a context menu in a list goes (the explorer): next to the
-    /// right-clicked point rather than beside the whole view, with its near edge `pointerGap`
+    /// right-clicked point rather than beside the whole pane, with its near edge `pointerGap`
     /// from `source` on whichever side has more room, and narrowed to fit that side. Content is
     /// centered vertically on `source`. When neither side fits `minimumWidth`, it is centered on
     /// `source` horizontally (kept inside `bounds`).

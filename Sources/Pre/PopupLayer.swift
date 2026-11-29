@@ -238,8 +238,8 @@ struct EntryCardContent: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                if !isPopup, let entry, let view = window.layout.view(containing: entry.id) {
-                    HistoryButtons(window: window, view: view).fixedSize()
+                if !isPopup, let entry, let pane = window.layout.pane(containing: entry.id) {
+                    HistoryButtons(window: window, pane: pane).fixedSize()
                 }
                 title.overlay {
                     if let entry {
@@ -375,16 +375,16 @@ struct EntryCardContent: View {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                     }
                     .buttonStyle(FlatToolbarButtonStyle())
-                    .help("Expand to View")
-                    .accessibilityLabel("Expand to View")
+                    .help("Expand to Pane")
+                    .accessibilityLabel("Expand to Pane")
                 }
                 Button(action: close) {
                     Image(systemName: "xmark")
                 }
                 .buttonStyle(FlatToolbarButtonStyle())
                 .keyboardShortcut(isPopup ? .cancelAction : nil)
-                .help(isPopup ? "Close Popup" : "Close View")
-                .accessibilityLabel(isPopup ? "Close Popup" : "Close View")
+                .help(isPopup ? "Close Popup" : "Close Pane")
+                .accessibilityLabel(isPopup ? "Close Popup" : "Close Pane")
             }
             .padding(.horizontal, PopupMetrics.titleInset)
             .frame(height: PopupMetrics.headerHeight)
@@ -399,7 +399,7 @@ struct EntryCardContent: View {
 
     private var title: some View {
         Label {
-            Text(entry?.title ?? "View")
+            Text(entry?.title ?? "Pane")
         } icon: {
             Image(systemName: entry?.kind.symbolName ?? "rectangle")
                 .symbolRenderingMode(.monochrome)
@@ -429,9 +429,9 @@ struct EntryCard: View {
     var deferNativeEditor: Bool = false
     var peekMode: FileViewMode? = nil
     let close: () -> Void
-    /// Views only: minimizes the view directly into the sidebar without closing its buffer.
+    /// Panes only: minimizes the pane directly into the sidebar without closing its buffer.
     var minimize: (() -> Void)?
-    /// Popups only: turns the popup into a view.
+    /// Popups only: turns the popup into a pane.
     var expand: (() -> Void)?
     var beginDrag: () -> Void = {}
     var endDrag: () -> Void = {}
@@ -472,7 +472,7 @@ struct EntryCard: View {
             .shadow(color: .black.opacity((0.10 + 0.12 * floatWeight) * fraction),
                     radius: (3 + 13 * floatWeight) * fraction, y: (1 + 5 * floatWeight) * fraction)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("\(isPopup ? "Popup" : "View"): \(entry?.title ?? "View")")
+            .accessibilityLabel("\(isPopup ? "Popup" : "Pane"): \(entry?.title ?? "Pane")")
     }
 }
 
@@ -480,7 +480,7 @@ struct EntryCard: View {
 struct PopupOpenPresentation: Equatable {
     var isPane = false
     var popupID: UUID
-    /// Starting frame in window coordinates: the sidebar row for popups, an inset pane for views.
+    /// Starting frame in window coordinates: the sidebar row for popups, an inset frame for panes.
     var sourceFrame: CGRect
     /// Resting target frame in window coordinates (top-left origin).
     var restingFrame: CGRect
@@ -523,11 +523,11 @@ struct CoreAnimationCardOpener: View {
                 openWindowAction: openWindow,
                 peekMode: peekMode,
                 close: {
-                    if presentation.isPane, let view = model.layout.view(containing: entry.id) {
-                        model.requestCloseView(view)
+                    if presentation.isPane, let pane = model.layout.pane(containing: entry.id) {
+                        model.requestClosePane(pane)
                     } else { controller.dismissPopup() }
                 },
-                minimize: presentation.isPane ? { controller.minimizeView(entry) } : nil,
+                minimize: presentation.isPane ? { controller.minimizePane(entry) } : nil,
                 expand: presentation.isPane ? nil : { controller.expandPopup() }
             )
             .environmentObject(model)
@@ -1131,7 +1131,7 @@ extension NSColor {
     }
 }
 
-/// Plain search field used at the top of main-area views (Problems, Settings), matching the
+/// Plain search field used at the top of main-area panes (Problems, Settings), matching the
 /// Find in Files query row: 13 pt secondary magnifier, 13 pt primary text, no fill, tertiary clear button.
 struct PaneSearchField: View {
     let placeholder: String

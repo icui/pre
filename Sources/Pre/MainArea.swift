@@ -108,7 +108,7 @@ struct MainArea: View {
                 Text(entry.detail ?? "This view isn't built yet.")
             }
         } else {
-            ContentUnavailableView("No View Open", systemImage: "sidebar.left",
+            ContentUnavailableView("Nothing Open", systemImage: "sidebar.left",
                                    description: Text("Choose an entry in the sidebar."))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())

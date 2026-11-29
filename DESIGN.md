@@ -19,7 +19,7 @@ Everything the user can look at is a smart entry in one sidebar. A curated algor
 
 **Native macOS conventions.** When a new UI element has a familiar macOS counterpart, use it as the starting point for placement, appearance, and interaction. For example, the explorer follows Finder by showing the current view’s icon in a toolbar menu and marking the selected view in that menu.
 
-**View toolbars.** Use monochrome symbols in the system secondary label color for pane and popup actions. Show hover and press with neutral background fills. A selected segment keeps a neutral fill and uses the primary label color. Disabled actions use the system disabled appearance. Menu selections use the native checkmark, and keyboard focus uses the system focus indicator.
+**Pane toolbars.** Use monochrome symbols in the system secondary label color for pane and popup actions. Show hover and press with neutral background fills. A selected segment keeps a neutral fill and uses the primary label color. Disabled actions use the system disabled appearance. Menu selections use the native checkmark, and keyboard focus uses the system focus indicator.
 
 ## Planning, project management and review
 
@@ -100,25 +100,25 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 
 | Action | Result |
 | --- | --- |
-| **Click** | Opens the entry in the main area as a view, at its remembered location. |
-| **Drag into the main area** | Drop zones on the target view: **center** replaces that view; **top**, **left**, **right** or **bottom** splits it on that side. The location is remembered for the entry, and the next click opens it there. |
-| **Swipe right on a sidebar entry** | If the entry is only in the sidebar, its row transforms into a popup. Right swipe on the row body is disabled for an open view; right swipe on an interactive Git status badge peeks the file’s diff as a popup (for both closed and open files) without changing an open file pane’s view mode. |
+| **Click** | Opens the entry in the main area as a pane, at its remembered location. |
+| **Drag into the main area** | Drop zones on the target pane: **center** replaces that pane; **top**, **left**, **right** or **bottom** splits it on that side. The location is remembered for the entry, and the next click opens it there. |
+| **Swipe right on a sidebar entry** | If the entry is only in the sidebar, its row transforms into a popup. Right swipe on the row body is disabled for an open pane; right swipe on an interactive Git status badge peeks the file’s diff as a popup (for both closed and open files) without changing an open file pane’s view mode. |
 | **Swipe right on the popup title bar or blank area** | The popup expands smoothly into its pane, using the same placement as the Expand button and ⌘Return. |
-| **Swipe left on a view title bar** | That view becomes a popup. Expanding it restores its place in the split if the layout still permits. |
+| **Swipe left on a pane title bar** | That pane becomes a popup. Expanding it restores its place in the split if the layout still permits. |
 | **Swipe left on the popup title bar or blank area** | The popup minimizes into its sidebar row. Its entry stays available there with its edits and ongoing work. |
-| **Swipe left on a sidebar entry** | **Closes** the entry with a sliding animation. Its view closes, and the entry leaves the sidebar. A persistent entry becomes hidden; a non-persistent entry is dismissed. An entry with live work asks for confirmation first (see below). |
+| **Swipe left on a sidebar entry** | **Closes** the entry with a sliding animation. Its pane closes, and the entry leaves the sidebar. A persistent entry becomes hidden; a non-persistent entry is dismissed. An entry with live work asks for confirmation first (see below). |
 
 - **Gesture targets.** The starting point determines the action. While a popup is open, “blank area” means anywhere in the window outside the popup, including another pane, the popup’s own sidebar row, or another sidebar entry. The popup body keeps its content gestures.
 - **First open.** Each entry type has a default location for its first open (for example, files next to the sidebar). The defaults per type are set when each type is built, in its PLAN.md step.
 - **Location memory.** After that, each entry remembers where in the main area it was last placed, and a click reopens it there. Memory is per workspace and stored in `.pre/`.
 - **Confirm before closing live work.** Closing from the sidebar asks first on anything running or unsaved (an unsaved file, a running terminal or build). An idle terminal closes without asking.
 - **Row appearance during a swipe.** The sidebar row and the popup share one layout, so the entry reads as one object moving.
-- **One place at a time.** An entry is either a view in the main area or a popup, never both (with one read-only exception: peeking a file’s Git diff via its status badge floats a diff-only popup over an open File pane without disturbing it, and expanding that peek switches the existing pane to the diff). Its sidebar row stays visible in the same position while the entry is open as a popup or a pane.
+- **One place at a time.** An entry is either a pane in the main area or a popup, never both (with one read-only exception: peeking a file’s Git diff via its status badge floats a diff-only popup over an open File pane without disturbing it, and expanding that peek switches the existing pane to the diff). Its sidebar row stays visible in the same position while the entry is open as a popup or a pane.
 - **Undo a sidebar close.** Closing a sidebar entry collapses its row immediately. ⌘Z undoes the latest sidebar close (when no text view holds focus).
-- **Closed by swipe means "not now".** A view closed by a left swipe is not added to recently closed views. Closing a view any other way is.
-- **Equivalents.** Every gesture has a context-menu, keyboard and menu equivalent (Open, Open as Popup, Expand to View, Minimize to Sidebar, Close or Hide), per the design goals. Drag has a menu equivalent for "split to the left/right/top/bottom of the focused view".
-- **Pin, unpin, and sort.** Hovering a toggleable sidebar row's leading icon swaps it to a pin (`pin` for dynamic entries, `pin.slash` for persistent entries) inside a compact pill; clicking it toggles whether the entry is persistent or dynamic without stealing focus or changing selection (clicking the rest of the row opens normally). Any entry can be pinned or unpinned except Home when no folder is open. Context menus (`Pin`/`Unpin`), `View › Pin in Sidebar`/`Unpin from Sidebar`, and VoiceOver (`AXButton`) provide equivalents. Persistent entries can be drag-sorted within the persistent section (while dragging out into the main area still opens or splits a view), with `Move Up` and `Move Down` context-menu equivalents; the `Go` menu and `⌘1`–`⌘9` follow the sorted order. Pin overrides and custom persistent order are saved per workspace in `.pre/main-area.json`.
-- **Badge shortcuts.** A sidebar row isn’t restricted to a single click target: clicking a state badge can jump straight to that state, with hover feedback and a context-menu and accessibility equivalent. For a file with Git changes, clicking its status badge opens the file card directly to one predictable diff mode: Unstaged whenever unstaged, untracked or conflicted changes exist (including `MM`), otherwise Staged. When a file is in a non-default view mode (open or minimized/parked in the sidebar), its sidebar row shows that mode’s icon and its Git status badge becomes non-interactive while a Git view is active; minimizing a view or replacing it with another entry preserves its current mode, while closing it (`×` / `⌘W` or closing from the sidebar) or clicking an already-focused file row resets it to the default File view (clicking a minimized or unfocused file restores or focuses it first without changing its mode). Right-swiping an interactive Git status badge (or choosing Peek Unstaged/Staged Changes from its context menu) opens a dedicated diff popup (with no view-mode picker) for both closed and open files without altering the file’s stored mode; dismissing leaves the file unchanged, and expanding promotes that diff into a view.
+- **Closed by swipe means "not now".** A pane closed by a left swipe is not added to recently closed panes. Closing a pane any other way is.
+- **Equivalents.** Every gesture has a context-menu, keyboard and menu equivalent (Open, Open as Popup, Expand to Pane, Minimize to Sidebar, Close or Hide), per the design goals. Drag has a menu equivalent for "split to the left/right/top/bottom of the focused pane".
+- **Pin, unpin, and sort.** Hovering a toggleable sidebar row's leading icon swaps it to a pin (`pin` for dynamic entries, `pin.slash` for persistent entries) inside a compact pill; clicking it toggles whether the entry is persistent or dynamic without stealing focus or changing selection (clicking the rest of the row opens normally). Any entry can be pinned or unpinned except Home when no folder is open. Context menus (`Pin`/`Unpin`), `View › Pin in Sidebar`/`Unpin from Sidebar`, and VoiceOver (`AXButton`) provide equivalents. Persistent entries can be drag-sorted within the persistent section (while dragging out into the main area still opens or splits a pane), with `Move Up` and `Move Down` context-menu equivalents; the `Go` menu and `⌘1`–`⌘9` follow the sorted order. Pin overrides and custom persistent order are saved per workspace in `.pre/main-area.json`.
+- **Badge shortcuts.** A sidebar row isn’t restricted to a single click target: clicking a state badge can jump straight to that state, with hover feedback and a context-menu and accessibility equivalent. For a file with Git changes, clicking its status badge opens the file card directly to one predictable diff mode: Unstaged whenever unstaged, untracked or conflicted changes exist (including `MM`), otherwise Staged. When a file is in a non-default view mode (open or minimized/parked in the sidebar), its sidebar row shows that mode’s icon and its Git status badge becomes non-interactive while a Git view is active; minimizing a pane or replacing it with another entry preserves its current mode, while closing it (`×` / `⌘W` or closing from the sidebar) or clicking an already-focused file row resets it to the default File view (clicking a minimized or unfocused file restores or focuses it first without changing its mode). Right-swiping an interactive Git status badge (or choosing Peek Unstaged/Staged Changes from its context menu) opens a dedicated diff popup (with no view-mode picker) for both closed and open files without altering the file’s stored mode; dismissing leaves the file unchanged, and expanding promotes that diff into a pane.
 
 ### 3. Persistent smart entries
 
@@ -144,7 +144,7 @@ Rules:
 
 **Decided.** Entries that come and go with activity, listed below the persistent entries. Including, but not limited to:
 
-- **Recently closed views** (not those closed by a left swipe).
+- **Recently closed panes** (not those closed by a left swipe).
 - **Recently edited or changed files** (by the user or an agent).
 - **Past chats.**
 - **Git commits.**
@@ -163,7 +163,7 @@ Rules:
 **Decided.** The single place to type commands, searches and free-form intent, centered in the main area's title bar and focused by Just type, with ⌘L (the browser address-bar shortcut) as the one fallback; ⌘K is not an input-box shortcut, and in a terminal it clears the screen as in Terminal (decided 2026-11-24: the habit should be Just type). A bare line number such as `42` or `42:7` ranks Go to Line first while a file is open, so ⌘L, a number and Return goes to that line as in Xcode. The box stays in view when the sidebar collapses. On focus or typing, AppKit presents the results in a rounded menu panel centered beneath the field, with compact two-line rows and an accent-colored selection. Both use a fixed 480-point content width, reduced when needed to fit a narrow main area. Filtering changes the height.
 
 - **Instant deterministic results (no model).** Searches smart entries (including hidden persistent entries and anything not currently shown), creates smart entries (new file, chat or terminal), and executes commands, ordered by a curated algorithm. Because AFM3 is not in the loop for these matches, results are instant and predictable.
-- **Just type.** Typing while no text input has focus focuses the box and keeps what was typed, so lookup never needs ⌘L first. Keys a focused view handles itself (the editor, a terminal, a view's own shortcuts) never reach it; lists (sidebar, explorer) give up type-to-select so typed text reaches it, and Esc returns focus to where it was.
+- **Just type.** Typing while no text input has focus focuses the box and keeps what was typed, so lookup never needs ⌘L first. Keys a focused pane handles itself (the editor, a terminal, a pane's own shortcuts) never reach it; lists (sidebar, explorer) give up type-to-select so typed text reaches it, and Esc returns focus to where it was.
 - **Intent preview (AFM3).** For free-form text, AFM3 interprets the intent (chat message, terminal command, commit message, app action), displays its proposed interpretation and target directly in the popover sheet, and acts only after the user confirms. A prefix (`$`, `/`) can force the intent without waiting on the model.
 - **Model unavailable.** When AFM3 is unavailable, the deterministic results work unchanged and the intent preview section in the popover sheet is omitted (with a brief explanation if no deterministic result matches).
 
@@ -171,17 +171,19 @@ Rules:
 
 Everything that can be looked at: code editor, diff, chat, terminal, file explorer, Changes, and future content types.
 
+**Decided (2026-11-29): terminology.** Each tile of the main area is a **pane**, which shows one smart entry; a **popup** floats the entry over the panes instead; a **split** divides panes. Use these words in UI text, help, docs and code (`MainAreaLayout.PaneID`, `focusedPane`, Close Pane). Reserve "view" for SwiftUI and AppKit views, the View menu and view modes (File, Unstaged, Staged).
+
 When adding a new way to view a file, prefer adding a segment to the existing file pane. Unstaged and Staged changes follow this pattern, and a future Markdown preview should follow it too. A compact, symbol-only chooser on the trailing side of the pane header offers File and the available Unstaged and Staged modes. It follows Xcode's toolbar groups but stays mostly flat: a light capsule with a hairline edge and a faint shadow, with the selected symbol on a gray pill. Each segment has a tooltip and an accessibility label. Opening a Changes row selects the corresponding segment in the same file card, including in a popup. If the selected side becomes empty, keep it visible until the user leaves it. File › Compare with Last Commit opens the combined patch as a temporary Comparison segment.
 
 **Committing.** One commit button whose title and caption always say what it will do: what goes in, and what is left out. A scope menu defaults to Automatic: staged changes if any, otherwise every tracked change. Amend reuses the last message and warns when that commit is already pushed. Less common options (sign off, skip hooks) sit in a menu, and a commit made in Pre can be undone at once, keeping its changes staged.
 
-**Settings.** Settings is a dynamic smart entry opened inside the workspace window as a popup by default via `⌘,` (`Pre › Settings…`, opening a Home window with the Settings popup when no window is open), and can be expanded into a split view, minimized to the sidebar, or pinned. Keeping Settings inside the window lets a growing two-column searchable form (with a compact header capsule for `Global | Workspace` matching the file view-mode chooser plus standalone `Open JSON` and `Reveal in Finder` header buttons, category list and filter on the left, and grouped controls on the right) sit directly over or beside live code, and gives step 16's on-device model (AFM3) a visible popup card where natural-language setting changes can be focused, highlighted and confirmed in place.
+**Settings.** Settings is a dynamic smart entry opened inside the workspace window as a popup by default via `⌘,` (`Pre › Settings…`, opening a Home window with the Settings popup when no window is open), and can be expanded into a pane, minimized to the sidebar, or pinned. Keeping Settings inside the window lets a growing two-column searchable form (with a compact header capsule for `Global | Workspace` matching the file view-mode chooser plus standalone `Open JSON` and `Reveal in Finder` header buttons, category list and filter on the left, and grouped controls on the right) sit directly over or beside live code, and gives step 16's on-device model (AFM3) a visible popup card where natural-language setting changes can be focused, highlighted and confirmed in place.
 
 **User Guide.** Help opens a workspace popup that can expand into a pane. Each window keeps its selected Markdown topic and filter. Wide panes have a topic column; narrow panes use a topic menu. Unified input searches topic titles, headings and article text. Confirming a Help intent opens the selected topic in the same window.
 
-- **Views and splits.** Views tile the main area. Dragging an entry onto a view's drop zones replaces or splits it (see Smart entry interactions).
-- **Popups** share a container with the tiled views and float one layer above them. The same card moves between its popup frame and pane frame.
-- **Proposed.** Each view has a small header naming the entry and its state, and keeps its own Back and Forward history for the two-finger swipe inside the view body.
+- **Panes and splits.** Panes tile the main area. Dragging an entry onto a pane's drop zones replaces or splits it (see Smart entry interactions).
+- **Popups** share a container with the tiled panes and float one layer above them. The same card moves between its popup frame and pane frame.
+- **Proposed.** Each pane has a small header naming the entry and its state, and keeps its own Back and Forward history for the two-finger swipe inside the pane body.
 
 ### Terminal lifetime
 
@@ -208,7 +210,7 @@ Rules:
 
 ## Interaction
 
-- Two-finger swipes on sidebar entries, title bars and the popup backdrop follow the rules in §2. Swipes inside a view body navigate back and forward. Motion follows the fingers and can be cancelled midway.
+- Two-finger swipes on sidebar entries, title bars and the popup backdrop follow the rules in §2. Swipes inside a pane body navigate back and forward. Motion follows the fingers and can be cancelled midway.
 - Gestures respect the system's settings and Reduce Motion.
 - Prefer Core Animation for transitions that zoom in on UI, such as a sidebar row growing into a pane. When practical, lay out the content at its final size and animate the layer transform so text and controls don’t reflow during the zoom.
 - Every gesture also has a mouse, keyboard and menu equivalent.
@@ -219,7 +221,7 @@ Rules:
 
 Settings › Keyboard edits the global `commands.keybindings` list. For example, `{"key":"cmd+j","command":"toggleComment","when":"editor"}` adds ⌘J in text editors. A leading minus on the command removes a binding. Omitting the key on a removal clears that command’s bindings. Older command-to-key maps remain readable. Agents can propose edits for review.
 
-Pre resolves a key against the focused control (editor, terminal, input box or sidebar), then the view (explorer, Find, Changes or Settings), then global bindings. Within a scope, a user binding overrides a built-in one. Two user bindings on the same key in that scope conflict. The menu shows the first effective binding in the most specific applicable scope. Shortcuts use one keystroke so standard menus can display and dispatch them.
+Pre resolves a key against the focused control (editor, terminal, input box or sidebar), then the focused pane (explorer, Find, Changes or Settings), then global bindings. Within a scope, a user binding overrides a built-in one. Two user bindings on the same key in that scope conflict. The menu shows the first effective binding in the most specific applicable scope. Shortcuts use one keystroke so standard menus can display and dispatch them.
 
 A focused terminal receives typing and unassigned Control keys. Pre handles its active command shortcuts, including ⌘K to clear the screen. Option uses the keyboard layout by default. Enabling **Use Option as Meta in Terminals** sends Meta input to the terminal, including existing sessions.
 

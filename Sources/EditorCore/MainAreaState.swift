@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where a dragged entry lands on a view: the middle replaces it, an edge band splits that side.
+/// Where a dragged entry lands on a pane: the middle replaces it, an edge band splits that side.
 public enum DropZone: Equatable, Sendable {
     case replace
     case split(MainAreaLayout.Edge)
@@ -8,9 +8,9 @@ public enum DropZone: Equatable, Sendable {
     /// Share of the width (or height) each edge band takes.
     public static let edgeBand = 0.25
 
-    /// The zone under `point`, given in the view's own coordinates (any origin convention for
+    /// The zone under `point`, given in the pane's own coordinates (any origin convention for
     /// the vertical axis is fine as long as `top` is `y == 0`). Inside an edge band the nearest
-    /// edge wins; at a corner the edge nearer in proportion to the view's size wins, and a tie
+    /// edge wins; at a corner the edge nearer in proportion to the pane's size wins, and a tie
     /// goes to left/right.
     public static func zone(at point: CGPoint, in size: CGSize, band: Double = edgeBand) -> DropZone {
         guard size.width > 0, size.height > 0 else { return .replace }
@@ -23,35 +23,37 @@ public enum DropZone: Equatable, Sendable {
         return .split(fy < 0.5 ? .top : .bottom)
     }
 
-    /// The zone for dragging `entry` over `view`. Its own view is one zone: a drop there only
+    /// The zone for dragging `entry` over `pane`. Its own pane is one zone: a drop there only
     /// focuses it, so offering edges would promise a split that never happens.
-    public static func zone(dragging entry: String?, over view: MainAreaLayout.ViewID,
+    public static func zone(dragging entry: String?, over pane: MainAreaLayout.PaneID,
                             in layout: MainAreaLayout, at point: CGPoint, size: CGSize) -> DropZone {
-        if let entry, layout.entry(in: view) == entry { return .replace }
+        if let entry, layout.entry(in: pane) == entry { return .replace }
         return zone(at: point, in: size)
     }
 
-    public func location(in view: MainAreaLayout.ViewID) -> MainAreaLayout.Location {
+    public func location(in pane: MainAreaLayout.PaneID) -> MainAreaLayout.Location {
         switch self {
-        case .replace: .replace(view)
-        case let .split(edge): .split(view, edge)
+        case .replace: .replace(pane)
+        case let .split(edge): .split(pane, edge)
         }
     }
 }
 
 /// Where each entry was last shown, so clicking it in the sidebar brings it back there.
 public struct LocationMemory: Equatable, Sendable, Codable {
-    /// What to fall back on when the remembered view is gone.
+    /// What to fall back on when the remembered pane is gone.
     public enum Fallback: Equatable, Sendable, Codable {
         /// It was split off `entry` on this edge.
         case split(entry: String, edge: MainAreaLayout.Edge)
-        /// It took over the view that held `entry`.
+        /// It took over the pane that held `entry`.
         case replaced(entry: String)
     }
 
     public struct Record: Equatable, Sendable, Codable {
-        public var view: MainAreaLayout.ViewID
+        public var pane: MainAreaLayout.PaneID
         public var fallback: Fallback?
+
+        private enum CodingKeys: String, CodingKey { case pane = "view", fallback }
     }
 
     public private(set) var records: [String: Record] = [:]
@@ -60,8 +62,8 @@ public struct LocationMemory: Equatable, Sendable, Codable {
 
     public func record(for entry: String) -> Record? { records[entry] }
 
-    public mutating func remember(_ entry: String, view: MainAreaLayout.ViewID, fallback: Fallback?) {
-        records[entry] = Record(view: view, fallback: fallback)
+    public mutating func remember(_ entry: String, pane: MainAreaLayout.PaneID, fallback: Fallback?) {
+        records[entry] = Record(pane: pane, fallback: fallback)
     }
 
     public mutating func forget(_ entry: String) { records[entry] = nil }
@@ -80,17 +82,17 @@ public struct LocationMemory: Equatable, Sendable, Codable {
         }
     }
 
-    /// Remembered view if it still exists (the entry replaces whatever shows there), else the
-    /// fallback: split the anchor entry's view on the same edge, or replace the entry it replaced
+    /// Remembered pane if it still exists (the entry replaces whatever shows there), else the
+    /// fallback: split the anchor entry's pane on the same edge, or replace the entry it replaced
     /// if it is still open. `nil` means nothing usable is remembered.
     public func location(for entry: String, in layout: MainAreaLayout) -> MainAreaLayout.Location? {
         guard let record = records[entry] else { return nil }
-        if layout.entry(in: record.view) != nil { return .replace(record.view) }
+        if layout.entry(in: record.pane) != nil { return .replace(record.pane) }
         switch record.fallback {
         case let .split(anchor, edge)?:
-            if let view = layout.view(containing: anchor) { return .split(view, edge) }
+            if let pane = layout.pane(containing: anchor) { return .split(pane, edge) }
         case let .replaced(old)?:
-            if let view = layout.view(containing: old) { return .replace(view) }
+            if let pane = layout.pane(containing: old) { return .replace(pane) }
         case nil: break
         }
         return nil
@@ -99,10 +101,10 @@ public struct LocationMemory: Equatable, Sendable, Codable {
 
 /// The layout plus its location memory: the whole persisted state of a window's main area.
 ///
-/// One place at a time: an entry shows in a view or in the popup, never both, so a file's
-/// single text view always has one owner. Opening the popup takes the entry out of its view
+/// One place at a time: an entry shows in a pane or in the popup, never both, so a file's
+/// single text view always has one owner. Opening the popup takes the entry out of its pane
 /// (keeping its memory). Closing the popup just closes it; expanding it turns it back into a
-/// view, where it came from if it left one.
+/// pane, where it came from if it left one.
 public struct MainAreaState: Equatable, Sendable, Codable {
     public private(set) var layout = MainAreaLayout()
     public private(set) var memory = LocationMemory()
@@ -112,15 +114,15 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     public struct Popup: Equatable, Sendable {
         public var entry: String
         var kind: SmartEntry.Kind
-        /// The layout before the entry left its view, and right after. If nothing changed
-        /// while the popup was open, closing it restores the first exactly (same view IDs).
+        /// The layout before the entry left its pane, and right after. If nothing changed
+        /// while the popup was open, closing it restores the first exactly (same pane IDs).
         var layoutBefore: MainAreaLayout?
         var layoutAfter: MainAreaLayout?
         /// True when peeking a read-only representation (such as a Git diff) over an
-        /// already-open view without taking that view out of the layout.
-        public var keepsView = false
-        /// It left a view to become the popup; expanding it goes back there.
-        public var cameFromView: Bool { layoutBefore != nil }
+        /// already-open pane without taking that pane out of the layout.
+        public var keepsPane = false
+        /// It left a pane to become the popup; expanding it goes back there.
+        public var cameFromPane: Bool { layoutBefore != nil }
     }
 
     private enum CodingKeys: String, CodingKey { case layout, memory }
@@ -129,19 +131,19 @@ public struct MainAreaState: Equatable, Sendable, Codable {
 
     public var focusedEntry: String? { layout.focusedEntry }
 
-    /// What keyboard commands such as Save act on: the popup, else the focused view's entry.
+    /// What keyboard commands such as Save act on: the popup, else the focused pane's entry.
     public var activeEntry: String? { popup?.entry ?? layout.focusedEntry }
 
-    /// Shows `entry` as the popup, closing any other popup. Unless `keepsView` is true (a
-    /// read-only peek such as a Git diff), an entry shown in a view leaves it: the split
+    /// Shows `entry` as the popup, closing any other popup. Unless `keepsPane` is true (a
+    /// read-only peek such as a Git diff), an entry shown in a pane leaves it: the split
     /// collapses and focus moves to its sibling.
-    public mutating func openPopup(_ entry: SmartEntry, keepsView: Bool = false) {
-        if popup?.entry == entry.id && popup?.keepsView == keepsView { return }
+    public mutating func openPopup(_ entry: SmartEntry, keepsPane: Bool = false) {
+        if popup?.entry == entry.id && popup?.keepsPane == keepsPane { return }
         popup = nil
-        var next = Popup(entry: entry.id, kind: entry.kind, keepsView: keepsView)
-        if !keepsView, let view = layout.view(containing: entry.id) {
+        var next = Popup(entry: entry.id, kind: entry.kind, keepsPane: keepsPane)
+        if !keepsPane, let pane = layout.pane(containing: entry.id) {
             next.layoutBefore = layout
-            layout.close(view)
+            layout.close(pane)
             next.layoutAfter = layout
         }
         popup = next
@@ -151,21 +153,21 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     /// it from the sidebar later brings it back where it was last shown.
     public mutating func closePopup() { popup = nil }
 
-    /// Expands the popup into a view, which is focused and returned. An entry that came from a
-    /// view goes back exactly where it was if the layout hasn't changed meanwhile; otherwise
-    /// (or for an entry that wasn't in a view) it opens at its remembered location or its
+    /// Expands the popup into a pane, which is focused and returned. An entry that came from a
+    /// pane goes back exactly where it was if the layout hasn't changed meanwhile; otherwise
+    /// (or for an entry that wasn't in a pane) it opens at its remembered location or its
     /// kind's default, as a click on its row would.
     @discardableResult
-    public mutating func expandPopup() -> MainAreaLayout.ViewID? {
+    public mutating func expandPopup() -> MainAreaLayout.PaneID? {
         guard let current = popup else { return nil }
         popup = nil
         if let before = current.layoutBefore, layout == current.layoutAfter,
-           let view = before.view(containing: current.entry) {
+           let pane = before.pane(containing: current.entry) {
             layout = before
-            layout.focus(view)
-            return view
+            layout.focus(pane)
+            return pane
         }
-        if let existing = layout.view(containing: current.entry) {
+        if let existing = layout.pane(containing: current.entry) {
             layout.focus(existing)
             return existing
         }
@@ -175,19 +177,19 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     }
 
     /// A popup that never finished opening (a swipe let go early): an entry that came from a
-    /// view returns to it, as if nothing happened; otherwise it just closes.
+    /// pane returns to it, as if nothing happened; otherwise it just closes.
     public mutating func cancelPopup() {
         if let before = popup?.layoutBefore, layout == popup?.layoutAfter {
             layout = before
             popup = nil
-        } else if popup?.cameFromView == true {
+        } else if popup?.cameFromPane == true {
             expandPopup()
         } else {
             popup = nil
         }
     }
 
-    public mutating func focus(_ view: MainAreaLayout.ViewID) { layout.focus(view) }
+    public mutating func focus(_ pane: MainAreaLayout.PaneID) { layout.focus(pane) }
 
     public mutating func setSplitFraction(_ fraction: Double, for divider: SplitGeometry.Divider.ID) {
         layout.setSplitFraction(fraction, for: divider)
@@ -197,12 +199,12 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         layout.resetSplitFraction(for: divider)
     }
 
-    /// Opens an entry from the sidebar: an entry already in a view is focused; otherwise it goes
+    /// Opens an entry from the sidebar: an entry already in a pane is focused; otherwise it goes
     /// where it was last shown, else at its kind's default location.
     @discardableResult
-    public mutating func open(_ entry: SmartEntry) -> MainAreaLayout.ViewID {
+    public mutating func open(_ entry: SmartEntry) -> MainAreaLayout.PaneID {
         if popup?.entry == entry.id { popup = nil }
-        if let existing = layout.view(containing: entry.id) {
+        if let existing = layout.pane(containing: entry.id) {
             layout.focus(existing)
             return existing
         }
@@ -212,12 +214,12 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     }
 
     /// Opens an entry at an explicit location (a drop or a menu command). An entry already in
-    /// another view moves there; dropped on its own view it is only focused.
+    /// another pane moves there; dropped on its own pane it is only focused.
     @discardableResult
-    public mutating func open(_ entry: SmartEntry, at location: MainAreaLayout.Location) -> MainAreaLayout.ViewID {
+    public mutating func open(_ entry: SmartEntry, at location: MainAreaLayout.Location) -> MainAreaLayout.PaneID {
         if popup?.entry == entry.id { popup = nil }
-        if let existing = layout.view(containing: entry.id) {
-            if existing == location.view || layout.entry(in: location.view) == nil {
+        if let existing = layout.pane(containing: entry.id) {
+            if existing == location.pane || layout.entry(in: location.pane) == nil {
                 layout.focus(existing)
                 return existing
             }
@@ -226,30 +228,30 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         return place(entry.id, at: location)
     }
 
-    public mutating func navigate(in view: MainAreaLayout.ViewID, offset: Int) {
-        guard popup == nil, let previous = layout.entry(in: view),
-              let target = layout.navigate(in: view, offset: offset) else { return }
-        memory.remember(target, view: view, fallback: .replaced(entry: previous))
+    public mutating func navigate(in pane: MainAreaLayout.PaneID, offset: Int) {
+        guard popup == nil, let previous = layout.entry(in: pane),
+              let target = layout.navigate(in: pane, offset: offset) else { return }
+        memory.remember(target, pane: pane, fallback: .replaced(entry: previous))
     }
 
-    private mutating func place(_ entry: String, at location: MainAreaLayout.Location?) -> MainAreaLayout.ViewID {
+    private mutating func place(_ entry: String, at location: MainAreaLayout.Location?) -> MainAreaLayout.PaneID {
         var fallback: LocationMemory.Fallback?
         switch location {
-        case let .replace(view)?:
-            fallback = layout.entry(in: view).map { .replaced(entry: $0) }
-        case let .split(view, edge)?:
-            fallback = layout.entry(in: view).map { .split(entry: $0, edge: edge) }
+        case let .replace(pane)?:
+            fallback = layout.entry(in: pane).map { .replaced(entry: $0) }
+        case let .split(pane, edge)?:
+            fallback = layout.entry(in: pane).map { .split(entry: $0, edge: edge) }
         case nil: break
         }
-        let view = layout.open(entry, at: location)
-        memory.remember(entry, view: view, fallback: fallback)
-        return view
+        let pane = layout.open(entry, at: location)
+        memory.remember(entry, pane: pane, fallback: fallback)
+        return pane
     }
 
-    /// Closes a view. Its entry keeps its memory, so it reopens at the fallback.
-    public mutating func close(_ view: MainAreaLayout.ViewID) { layout.close(view) }
+    /// Closes a pane. Its entry keeps its memory, so it reopens at the fallback.
+    public mutating func close(_ pane: MainAreaLayout.PaneID) { layout.close(pane) }
 
-    /// Takes an entry out of the main area wherever it shows, as a view or the popup (a
+    /// Takes an entry out of the main area wherever it shows, as a pane or the popup (a
     /// sidebar close). Its memory is kept, so reopening it brings it back where it was.
     public mutating func remove(_ entry: String) {
         if popup?.entry == entry { popup = nil }
@@ -257,18 +259,18 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     }
 
     /// Puts back the state from before a `remove`, given the state right after it: exactly
-    /// (view IDs, popup) if the split tree hasn't changed since, otherwise the entry reopens
+    /// (pane IDs, popup) if the split tree hasn't changed since, otherwise the entry reopens
     /// at its remembered location if it was showing.
     public mutating func restore(_ entry: SmartEntry, before: MainAreaState, after: MainAreaState) {
         if layout.root == after.layout.root, popup == nil {
             self = before
             return
         }
-        let wasShown = before.layout.view(containing: entry.id) != nil || before.popup?.entry == entry.id
+        let wasShown = before.layout.pane(containing: entry.id) != nil || before.popup?.entry == entry.id
         if wasShown { open(entry) }
     }
 
-    /// An entry's file was renamed: its view, popup and memory follow it to the new ID.
+    /// An entry's file was renamed: its pane, popup and memory follow it to the new ID.
     public mutating func rename(entry old: String, to new: String) {
         guard old != new else { return }
         layout.rename(entry: old, to: new)
@@ -282,20 +284,20 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     /// pane histories and memory, and forgets fallbacks that name them.
     public mutating func prune(keeping isValid: (String) -> Bool) {
         if let popup, !isValid(popup.entry) { self.popup = nil }
-        for leaf in layout.leaves where !isValid(leaf.entry) { layout.close(leaf.view) }
+        for leaf in layout.leaves where !isValid(leaf.entry) { layout.close(leaf.pane) }
         layout.pruneHistories(keeping: isValid)
         for (entry, record) in memory.records {
             if !isValid(entry) { memory.forget(entry); continue }
             switch record.fallback {
             case let .split(anchor, _)? where !isValid(anchor), let .replaced(anchor)? where !isValid(anchor):
-                memory.remember(entry, view: record.view, fallback: nil)
+                memory.remember(entry, pane: record.pane, fallback: nil)
             default: break
             }
         }
     }
 }
 
-/// The main folder's `.pre/main-area.json`: the layout (with view IDs and split proportions),
+/// The main folder's `.pre/main-area.json`: the layout (with pane IDs and split proportions),
 /// the location memory and the recently opened files, so a window returns as it was.
 /// Paths are absolute.
 public enum MainAreaStore {

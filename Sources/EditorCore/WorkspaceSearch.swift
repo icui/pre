@@ -211,7 +211,7 @@ public enum SearchStreamEvent: Equatable, Sendable {
 // MARK: - Step 16 AFM3 Hooks (bounded context, proposals, result reordering)
 
 /// Hook for Step 16 (AFM3): a structured search proposed from a natural-language question,
-/// displayed in the Find view so the user can edit and run it before anything executes.
+/// displayed in Find so the user can edit and run it before anything executes.
 public struct SearchQueryProposal: Equatable, Sendable, Codable {
     public let question: String
     public let proposedQuery: SearchQuery

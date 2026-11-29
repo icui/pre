@@ -236,17 +236,17 @@ public struct SettingKey<Value: Sendable>: Hashable, Sendable {
 
 /// Where clicking or activating a match in Find in Files opens the target file by default.
 public enum FindResultOpenMode: String, CaseIterable, Equatable, Hashable, Sendable {
-    /// Opens matches in the main area when Find is a popup, and as a popup when Find is a view.
+    /// Opens matches in the main area when Find is a popup, and as a popup when Find is a pane.
     case automatic
     /// Opens the matched file as a popup (already-open panes focus in place).
     case popup
     /// Opens the matched file in the main area through location memory.
     case mainArea
-    /// Opens the matched file in a split beside the focused view.
+    /// Opens the matched file in a split beside the focused pane.
     case split
 
     /// Resolves `.automatic` into a concrete placement (`.mainArea` when Find is a popup,
-    /// `.popup` when Find is a docked view); explicit modes return themselves unchanged.
+    /// `.popup` when Find is a docked pane); explicit modes return themselves unchanged.
     public func resolved(findIsPopup: Bool) -> FindResultOpenMode {
         switch self {
         case .automatic:
@@ -559,23 +559,23 @@ public struct SettingsRegistry: Equatable, Sendable {
         ),
 
         SettingDescriptor(key: SettingKey.sidebarFileLimit.rawValue, title: "Visible Recent Files",
-            description: "How many closed unpinned files appear in the sidebar (open views always appear). Other recent files remain searchable.",
+            description: "How many closed unpinned files appear in the sidebar (open panes always appear). Other recent files remain searchable.",
             section: .workspace, valueType: .int(min: -1, max: 20), defaultValue: .int(8),
             scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarFolderLimit.rawValue, title: "Visible Recent Folders",
-            description: "How many closed unpinned folders appear in the sidebar (open views always appear). Other recent folders remain searchable.",
+            description: "How many closed unpinned folders appear in the sidebar (open panes always appear). Other recent folders remain searchable.",
             section: .workspace, valueType: .int(min: -1, max: 20), defaultValue: .int(3),
             scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarHistoryLimit.rawValue, title: "Visible Past Terminals",
-            description: "How many closed archived terminals appear in the sidebar (open views always appear). Search all retained terminals in the unified input.",
+            description: "How many closed archived terminals appear in the sidebar (open panes always appear). Search all retained terminals in the unified input.",
             section: .workspace, valueType: .int(min: -1, max: 100), defaultValue: .int(1),
             scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarCommitLimit.rawValue, title: "Visible Recent Commits",
-            description: "How many closed recent commits appear in the sidebar (open views always appear). Search the latest \(SettingKey.loadedCommitCount) in the unified input.",
+            description: "How many closed recent commits appear in the sidebar (open panes always appear). Search the latest \(SettingKey.loadedCommitCount) in the unified input.",
             section: .workspace, valueType: .int(min: 0, max: SettingKey.loadedCommitCount), defaultValue: .int(3),
             scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarChatLimit.rawValue, title: "Visible Past Chats",
-            description: "How many closed finished chats appear in the sidebar (open views always appear). Search all past chats in the unified input.",
+            description: "How many closed finished chats appear in the sidebar (open panes always appear). Search all past chats in the unified input.",
             section: .workspace, valueType: .int(min: -1, max: 100), defaultValue: .int(3),
             scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarOrder.rawValue, title: "Dynamic Entry Order",
@@ -603,7 +603,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: SettingKey.findOpenResultIn.rawValue,
             title: "Open Find Results In",
-            description: "Where clicking or pressing Return on a Find in Files match opens the file. Automatic opens in the main area from a Find popup, and as a popup from a Find view (already-open panes focus in place).",
+            description: "Where clicking or pressing Return on a Find in Files match opens the file. Automatic opens in the main area from a Find popup, and as a popup from a Find pane (already-open panes focus in place).",
             section: .workspace,
             valueType: .enumeration([
                 SettingEnumOption(value: FindResultOpenMode.automatic.rawValue, label: "Automatic"),

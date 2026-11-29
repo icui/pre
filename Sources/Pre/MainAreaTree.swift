@@ -3,7 +3,7 @@ import EditorCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Smart entries dragged from the sidebar to a view carry their ID under this type, which is
+/// Smart entries dragged from the sidebar to a pane carry their ID under this type, which is
 /// private to Pre: `NSTextView` accepts plain-text drops itself and would insert the ID.
 extension UTType {
     static let preSmartEntry = UTType(exportedAs: "com.pre.smart-entry", conformingTo: .data)
@@ -37,10 +37,10 @@ struct MainAreaTree: View {
                                      fractions: model.layout.splitFractionsCGFloat)
         let popup = popupState.popup
         let panes = geometry.panes.map {
-            Card(id: $0.entry, entryID: $0.entry, view: $0.id, frame: $0.frame.offsetBy(dx: area.minX, dy: area.minY))
+            Card(id: $0.entry, entryID: $0.entry, pane: $0.id, frame: $0.frame.offsetBy(dx: area.minX, dy: area.minY))
         }
         let opening = reduceMotion || popup != nil ? nil : popupState.paneOpening
-        let cards = panes.filter { popup?.keepsView == true || $0.entryID != popup?.entry.id } + (popup.map { [popupCard($0, area: area)] } ?? [])
+        let cards = panes.filter { popup?.keepsPane == true || $0.entryID != popup?.entry.id } + (popup.map { [popupCard($0, area: area)] } ?? [])
         ZStack(alignment: .topLeading) {
             let main = layoutState.mainAreaFrame
             Color.clear
@@ -55,10 +55,10 @@ struct MainAreaTree: View {
                     .contentShape(Rectangle())
                     .overlay {
                         if model.dropTarget != nil {
-                            Rectangle().fill(ViewLeaf.dropFill).allowsHitTesting(false)
+                            Rectangle().fill(PaneLeaf.dropFill).allowsHitTesting(false)
                         }
                     }
-                    .onDrop(of: [.preSmartEntry], delegate: ViewDropDelegate(view: nil, size: area.size, model: model, controller: controller))
+                    .onDrop(of: [.preSmartEntry], delegate: PaneDropDelegate(pane: nil, size: area.size, model: model, controller: controller))
                     .position(x: area.midX, y: area.midY)
             }
             PopupEventOcclusionGuard(isActive: popup != nil && popup?.isDismissing != true && popup?.isDragging != true)
@@ -72,12 +72,12 @@ struct MainAreaTree: View {
                     .zIndex(popup.isDragging ? -2 : 1)
             }
             ForEach(cards) { card in
-                let floating = card.view == nil ? popup : nil
+                let floating = card.pane == nil ? popup : nil
                 let openingWithCA = !reduceMotion && floating?.isOpeningWithCA == true
                 let openingPane = opening?.entry.id == card.entryID
                 let draggingThisPopup = floating?.isDragging == true
                 let allowBackgroundHits = popup == nil || popup?.isDismissing == true || popup?.isDragging == true
-                // Standard SwiftUI card motion drives docked views, expanding a popup to a view,
+                // Standard SwiftUI card motion drives docked panes, expanding a popup to a pane,
                 // pane-to-popup transitions, and settled popups. While opening from a sidebar row
                 // via Core Animation (`openingWithCA`), hold the live SwiftUI card quietly at its
                 // resting target frame so it is pre-warmed for a zero-flash handoff.
@@ -90,7 +90,7 @@ struct MainAreaTree: View {
                         return popup
                     }
                     let frame = animated.map { popupCard($0, area: area).frame } ?? card.frame
-                    ViewLeaf(view: card.view, entry: floating?.entry ?? model.entry(id: card.entryID),
+                    PaneLeaf(pane: card.pane, entry: floating?.entry ?? model.entry(id: card.entryID),
                              model: model, controller: controller, popup: animated,
                              fraction: reduceMotion ? 1 : min(max(animated?.fraction ?? 1, 0), 1),
                              paneFraction: animated?.paneFraction ?? 1,
@@ -104,8 +104,8 @@ struct MainAreaTree: View {
                     .opacity((draggingThisPopup || openingWithCA || openingPane) ? 0 : (reduceMotion ? min(floating?.fraction ?? 1, 1) : 1))
                     .allowsHitTesting(floating?.isPresented ?? allowBackgroundHits)
                     .transition(floating != nil || openingPane ? .identity : (reduceMotion ? .opacity : .scale(scale: Motion.paneInsertionScale).combined(with: .opacity)))
-                    // Keep the focused destination above its neighbors as the popup lands; drop a dragged popup behind views so every drop zone underneath is reachable.
-                    .zIndex(draggingThisPopup ? -1 : (floating != nil ? 2 : (card.view == model.layout.focusedView ? 0.5 : 0)))
+                    // Keep the focused destination above its neighbors as the popup lands; drop a dragged popup behind panes so every drop zone underneath is reachable.
+                    .zIndex(draggingThisPopup ? -1 : (floating != nil ? 2 : (card.pane == model.layout.focusedPane ? 0.5 : 0)))
             }
             if let popup, popup.isOpeningWithCA, !reduceMotion {
                 let target = controller.targetFrame(for: popup)
@@ -192,19 +192,19 @@ struct MainAreaTree: View {
     private struct Card: Identifiable {
         let id: String
         let entryID: SmartEntry.ID
-        let view: MainAreaLayout.ViewID?
+        let pane: MainAreaLayout.PaneID?
         let frame: CGRect
     }
 
     private func popupCard(_ popup: SwipeController.Popup, area: CGRect) -> Card {
-        let cardID = popup.keepsView ? "peek:\(popup.entry.id)" : popup.entry.id
+        let cardID = popup.keepsPane ? "peek:\(popup.entry.id)" : popup.entry.id
         let target = controller.targetFrame(for: popup)
         if reduceMotion {
             // Under Reduce Motion, avoid teleporting a pane mid-swipe before the gesture commits.
             if popup.startedFromPane, popup.isTracking, let pane = projectedPaneFrame(in: area) {
-                return Card(id: cardID, entryID: popup.entry.id, view: nil, frame: pane)
+                return Card(id: cardID, entryID: popup.entry.id, pane: nil, frame: pane)
             }
-            return Card(id: cardID, entryID: popup.entry.id, view: nil, frame: target)
+            return Card(id: cardID, entryID: popup.entry.id, pane: nil, frame: target)
         }
         let source = popup.sourceFrame
         var frame = interpolate(source, target, popup.fraction)
@@ -219,16 +219,16 @@ struct MainAreaTree: View {
         if popup.paneFraction > 0, let pane = projectedPaneFrame(in: area) {
             frame = interpolate(target, pane, popup.paneFraction)
         }
-        return Card(id: cardID, entryID: popup.entry.id, view: nil, frame: frame)
+        return Card(id: cardID, entryID: popup.entry.id, pane: nil, frame: frame)
     }
 
     private func projectedPaneFrame(in area: CGRect) -> CGRect? {
         guard !area.isEmpty else { return nil }
         var preview = model.area
-        guard let view = preview.expandPopup() else { return nil }
+        guard let pane = preview.expandPopup() else { return nil }
         let geometry = SplitGeometry(root: preview.layout.root, size: area.size,
                                      fractions: preview.layout.splitFractionsCGFloat)
-        return geometry.panes.first(where: { $0.id == view })?.frame.offsetBy(dx: area.minX, dy: area.minY)
+        return geometry.panes.first(where: { $0.id == pane })?.frame.offsetBy(dx: area.minX, dy: area.minY)
     }
 
     /// Linear between the two frames; beyond 1 it keeps growing about the target's center.
@@ -257,8 +257,8 @@ private struct PopupMotion<Content: View>: View, Animatable {
     var body: some View { content(fraction, paneFraction) }
 }
 
-private struct ViewLeaf: View {
-    let view: MainAreaLayout.ViewID?
+private struct PaneLeaf: View {
+    let pane: MainAreaLayout.PaneID?
     let entry: SmartEntry?
     @ObservedObject var model: WorkspaceWindowModel
 
@@ -279,8 +279,8 @@ private struct ViewLeaf: View {
                       fullSize: popup.flatMap { $0.paneFraction == 0 ? controller.targetFrame(for: $0).size : nil } ?? proxy.size,
                       deferNativeEditor: deferNativeEditor,
                       peekMode: popup?.peekMode,
-                      close: { if let view { model.requestCloseView(view) } else { controller.dismissPopup() } },
-                      minimize: (!isFloatingPopup && entry != nil) ? { if let entry { controller.minimizeView(entry) } } : nil,
+                      close: { if let pane { model.requestClosePane(pane) } else { controller.dismissPopup() } },
+                      minimize: (!isFloatingPopup && entry != nil) ? { if let entry { controller.minimizePane(entry) } } : nil,
                       expand: isFloatingPopup ? { controller.expandPopup() } : nil,
                       beginDrag: isFloatingPopup ? { controller.beginPopupDrag() } : {},
                       endDrag: isFloatingPopup ? { controller.endPopupDrag() } : {})
@@ -292,30 +292,30 @@ private struct ViewLeaf: View {
                 }
                 .contentShape(Rectangle())
                 .overlay { dropHighlight(size: proxy.size) }
-                .onDrop(of: popup == nil ? [.preSmartEntry] : [], delegate: ViewDropDelegate(view: view, size: proxy.size, model: model, controller: controller))
+                .onDrop(of: popup == nil ? [.preSmartEntry] : [], delegate: PaneDropDelegate(pane: pane, size: proxy.size, model: model, controller: controller))
         }
         .background(FocusOnClick {
-            guard let view, entry?.kind != .home,
+            guard let pane, entry?.kind != .home,
                   controller.popup == nil || controller.popup?.isDismissing == true else { return false }
-            model.focusView(view)
+            model.focusPane(pane)
             return true
         } escape: { model.escape() })
     }
 
-    /// The focused view shows its ring only while it takes the keys, so the ring shows with a
-    /// single view too, and goes when Escape (or a click in the sidebar or the input box)
+    /// The focused pane shows its ring only while it takes the keys, so the ring shows with a
+    /// single pane too, and goes when Escape (or a click in the sidebar or the input box)
     /// moves the keys elsewhere.
     private func hasKeyFocus(in frame: CGRect) -> Bool {
-        guard let view, model.layout.focusedView == view, let key = model.keyResponderFrame else { return false }
-        // The popup floats over the views and takes the keys while it is up; its editor can
-        // sit inside the focused view's frame, which would otherwise light that view's ring.
+        guard let pane, model.layout.focusedPane == pane, let key = model.keyResponderFrame else { return false }
+        // The popup floats over the panes and takes the keys while it is up; its editor can
+        // sit inside the focused pane's frame, which would otherwise light that pane's ring.
         if let popup = controller.popup, !popup.isDismissing { return false }
         return frame.contains(CGPoint(x: key.midX, y: key.midY))
     }
 
     @ViewBuilder
     private func dropHighlight(size: CGSize) -> some View {
-        if let view, let target = model.dropTarget, target.view == view {
+        if let pane, let target = model.dropTarget, target.pane == pane {
             let bounds = CGRect(origin: .zero, size: size)
             let rect: CGRect = switch target.zone {
             case .replace: bounds
@@ -324,7 +324,7 @@ private struct ViewLeaf: View {
                 bounds.divided(atDistance: edge == .left || edge == .right ? size.width / 2 : size.height / 2,
                                from: edge.rectEdge).slice
             }
-            // Round only the corners the highlight shares with the view, so it follows the card's shape.
+            // Round only the corners the highlight shares with the pane, so it follows the card's shape.
             let r = PopupMetrics.cornerRadius
             let shape: UnevenRoundedRectangle = switch target.zone {
             case .replace: UnevenRoundedRectangle(cornerRadii: .init(topLeading: r, bottomLeading: r, bottomTrailing: r, topTrailing: r))
@@ -354,8 +354,8 @@ private extension MainAreaLayout.Edge {
     }
 }
 
-private struct ViewDropDelegate: DropDelegate {
-    let view: MainAreaLayout.ViewID?
+private struct PaneDropDelegate: DropDelegate {
+    let pane: MainAreaLayout.PaneID?
     let size: CGSize
     let model: WorkspaceWindowModel
     let controller: SwipeController
@@ -370,20 +370,20 @@ private struct ViewDropDelegate: DropDelegate {
     }
 
     private func zone(_ info: DropInfo) -> DropZone {
-        guard let view else { return DropZone.zone(at: info.location, in: size) }
-        return DropZone.zone(dragging: draggedEntry, over: view, in: model.layout, at: info.location, size: size)
+        guard let pane else { return DropZone.zone(at: info.location, in: size) }
+        return DropZone.zone(dragging: draggedEntry, over: pane, in: model.layout, at: info.location, size: size)
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         let zone = zone(info)
-        if model.dropTarget?.view != view || model.dropTarget?.zone != zone {
-            model.dropTarget = (view, zone)
+        if model.dropTarget?.pane != pane || model.dropTarget?.zone != zone {
+            model.dropTarget = (pane, zone)
         }
         return DropProposal(operation: .copy)
     }
 
     func dropExited(info: DropInfo) {
-        if model.dropTarget?.view == view { model.dropTarget = nil }
+        if model.dropTarget?.pane == pane { model.dropTarget = nil }
     }
 
     func performDrop(info: DropInfo) -> Bool {
@@ -391,19 +391,19 @@ private struct ViewDropDelegate: DropDelegate {
         model.dropTarget = nil
         if let id = draggedEntry {
             let mode = controller.popup?.entry.id == id ? controller.popup?.peekMode : nil
-            model.drop(entryID: id, on: view, zone: zone, committingMode: mode)
+            model.drop(entryID: id, on: pane, zone: zone, committingMode: mode)
             if controller.popup?.entry.id == id { controller.clearPopup() }
             return true
         }
         guard let provider = info.itemProviders(for: [.preSmartEntry]).first else { return false }
-        let view = view
+        let pane = pane
         let model = model
         let controller = controller
         provider.loadDataRepresentation(forTypeIdentifier: UTType.preSmartEntry.identifier) { data, _ in
             guard let data, let id = String(data: data, encoding: .utf8) else { return }
             DispatchQueue.main.async {
                 let mode = controller.popup?.entry.id == id ? controller.popup?.peekMode : nil
-                model.drop(entryID: id, on: view, zone: zone, committingMode: mode)
+                model.drop(entryID: id, on: pane, zone: zone, committingMode: mode)
                 if controller.popup?.entry.id == id { controller.clearPopup() }
             }
         }
@@ -412,11 +412,11 @@ private struct ViewDropDelegate: DropDelegate {
 }
 
 /// Reports a left mouse-down inside its bounds without consuming it, so clicking in any
-/// content (including AppKit text views) focuses the view.
+/// content (including AppKit text views) focuses the pane.
 private struct FocusOnClick: NSViewRepresentable {
-    /// Focuses the view; false when the click belongs to something above it (the popup).
+    /// Focuses the pane; false when the click belongs to something above it (the popup).
     let action: () -> Bool
-    /// Escape while this view holds the keys: closes a popup, or lets go of the keys.
+    /// Escape while this pane holds the keys: closes a popup, or lets go of the keys.
     var escape: () -> Void = {}
 
     func makeNSView(context: Context) -> MonitorView {
@@ -445,8 +445,8 @@ private struct FocusOnClick: NSViewRepresentable {
                         let point = self.convert(event.locationInWindow, from: nil)
                         if self.bounds.contains(point) {
                             guard self.action?() == true else { return }
-                            // After the click is handled: if nothing inside the view took the
-                            // keys (Home, blank space), this view takes them, so the view shows
+                            // After the click is handled: if nothing inside the pane took the
+                            // keys (Home, blank space), this pane takes them, so the pane shows
                             // as focused and Escape works the same everywhere.
                             DispatchQueue.main.async { [weak self] in self?.takeKeysUnlessInside() }
                         }

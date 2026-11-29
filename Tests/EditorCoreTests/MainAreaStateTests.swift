@@ -34,7 +34,7 @@ import Testing
         #expect(DropZone.zone(at: CGPoint(x: 400, y: 200), in: size) == .split(.right))
     }
 
-    @Test func anEntrysOwnViewIsOneZone() {
+    @Test func anEntrysOwnPaneIsOneZone() {
         var layout = MainAreaLayout()
         let a = layout.open("a")
         let b = layout.open("b", at: .split(a, .right))
@@ -73,12 +73,12 @@ import Testing
         state.open(file("a"), at: .split(c, .bottom))
         #expect(state.layout.leaves.map(\.entry).sorted() == ["a", "b", "c"])
         #expect(state.layout.leaves.count == 3)
-        #expect(state.layout.view(containing: "a") != a)
-        // Dropped on its own view: only focused.
-        let own = state.layout.view(containing: "b")!
+        #expect(state.layout.pane(containing: "a") != a)
+        // Dropped on its own pane: only focused.
+        let own = state.layout.pane(containing: "b")!
         state.open(file("b"), at: .split(own, .left))
         #expect(state.layout.leaves.count == 3)
-        #expect(state.layout.focusedView == own)
+        #expect(state.layout.focusedPane == own)
     }
 
     // MARK: Memory
@@ -88,12 +88,12 @@ import Testing
         let alpha = folder("alpha")
         let lexer = state.open(file("lexer"))
         let tokens = state.open(file("tokens"), at: .split(lexer, .right))
-        state.open(alpha, at: .replace(tokens))      // Alpha replaces Tokens' view
-        #expect(state.layout.view(containing: "tokens") == nil)
+        state.open(alpha, at: .replace(tokens))      // Alpha replaces Tokens' pane
+        #expect(state.layout.pane(containing: "tokens") == nil)
         state.open(file("tokens"))
-        #expect(state.layout.view(containing: "tokens") == tokens)
+        #expect(state.layout.pane(containing: "tokens") == tokens)
         #expect(state.layout.leaves.map(\.entry) == ["lexer", "tokens"])
-        #expect(state.layout.view(containing: "alpha") == nil)
+        #expect(state.layout.pane(containing: "alpha") == nil)
     }
 
     @Test func closedSlotFallsBackToSplittingTheNeighborOnTheSameEdge() {
@@ -105,28 +105,28 @@ import Testing
         state.open(file("tokens"))
         #expect(state.layout.leaves.map(\.entry) == ["lexer", "tokens"])
         #expect(state.layout.root == .split(.vertical, first: .leaf(lexer, entry: "lexer"),
-                                            second: .leaf(state.layout.view(containing: "tokens")!, entry: "tokens")))
+                                            second: .leaf(state.layout.pane(containing: "tokens")!, entry: "tokens")))
     }
 
     @Test func closedSlotFallsBackToTheEntryItReplaced() {
         var state = MainAreaState()
         let a = state.open(file("a"))
         let b = state.open(file("b"), at: .split(a, .right))
-        state.open(file("c"), at: .replace(b))       // c replaced b in view b
-        state.open(file("d"), at: .replace(a))       // d replaced a in view a
-        state.close(b)                               // c's view closes; its fallback was b (gone)
-        state.open(file("b"), at: .split(a, .right)) // b returns, in a new view
-        let c = state.open(file("c"))                // slot gone, fallback `b` is open: replaces its view
-        #expect(state.layout.view(containing: "b") == nil)
-        #expect(state.layout.view(containing: "c") == c)
+        state.open(file("c"), at: .replace(b))       // c replaced b in pane b
+        state.open(file("d"), at: .replace(a))       // d replaced a in pane a
+        state.close(b)                               // c's pane closes; its fallback was b (gone)
+        state.open(file("b"), at: .split(a, .right)) // b returns, in a new pane
+        let c = state.open(file("c"))                // slot gone, fallback `b` is open: replaces its pane
+        #expect(state.layout.pane(containing: "b") == nil)
+        #expect(state.layout.pane(containing: "c") == c)
     }
 
     @Test func defaultWhenNothingIsRemembered() {
         var state = MainAreaState()
         let lexer = state.open(file("lexer"))
-        state.open(file("tokens"))          // a file replaces the leading view
+        state.open(file("tokens"))          // a file replaces the leading pane
         #expect(state.layout.leaves.map(\.entry) == ["tokens"])
-        #expect(state.layout.leadingView == lexer)
+        #expect(state.layout.leadingPane == lexer)
         // Slot closed and anchor gone: default again.
         var other = MainAreaState()
         let first = other.open(file("a"))
@@ -141,9 +141,9 @@ import Testing
         var state = MainAreaState()
         let a = state.open(file("a"))
         let b = state.open(file("b"), at: .split(a, .right))
-        #expect(state.layout.focusedView == b)
+        #expect(state.layout.focusedPane == b)
         state.open(file("a"))
-        #expect(state.layout.focusedView == a)
+        #expect(state.layout.focusedPane == a)
         #expect(state.layout.leaves.count == 2)
     }
 
@@ -170,13 +170,16 @@ import Testing
         state.setSplitFraction(0.72, for: divider)
         let saved = MainAreaStore.File(state: state, recentFiles: [b.path, a.path])
         try MainAreaStore.save(saved, main: main)
+        // Files written before the "pane" rename use these keys; they must still load.
+        let json = try String(contentsOf: MainAreaStore.fileURL(main: main), encoding: .utf8)
+        #expect(json.contains("\"focusedView\"") && json.contains("\"nextViewID\"") && json.contains("\"view\""))
         #expect(FileManager.default.fileExists(atPath: PreFolder.url(main: main).appending(path: ".gitignore").path))
         let loaded = try #require(MainAreaStore.load(main: main))
         #expect(loaded == saved)
-        #expect(loaded.state.layout.focusedView == 2)
+        #expect(loaded.state.layout.focusedPane == 2)
         #expect(loaded.state.layout.splitFraction(for: divider) == 0.72)
-        #expect(loaded.state.memory.record(for: idb.id)?.view == 2)
-        // View IDs keep counting after a restore.
+        #expect(loaded.state.memory.record(for: idb.id)?.pane == 2)
+        // Pane IDs keep counting after a restore.
         var restored = loaded.state
         let c = main.appending(path: "c.txt")
         try "c".write(to: c, atomically: true, encoding: .utf8)
@@ -250,7 +253,7 @@ import Testing
         try FileManager.default.removeItem(at: b)
         let loaded = try #require(MainAreaStore.load(main: main))
         #expect(loaded.state.layout.root == .leaf(va, entry: ida.id))
-        #expect(loaded.state.layout.focusedView == va)
+        #expect(loaded.state.layout.focusedPane == va)
         #expect(loaded.state.memory.record(for: idb.id) == nil)
         #expect(loaded.recentFiles == [a.path])
     }

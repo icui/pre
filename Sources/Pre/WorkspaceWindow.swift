@@ -136,14 +136,14 @@ final class WorkspaceWindowModel: ObservableObject {
         return SmartEntry.file(url, relativeTo: mainFolder)
     }
 
-    /// Changes rows: opens the file with its changes showing (as a view, or as a popup).
+    /// Changes rows: opens the file with its changes showing (as a pane, or as a popup).
     func openChanges(of change: GitChange, group: String, asPopup: Bool = false) -> Bool {
         guard let entry = changedFileEntry(change), let url = entry.url else { return false }
         fileModes[entry.id] = group == "Staged" ? .staged : .unstaged
         if asPopup {
             sidebarClose.unhide(entry.id)
             recordRecent(entry)
-            presentViewPopup(entry, nil)
+            presentPanePopup(entry, nil)
         } else {
             openFile(url, relativeTo: mainFolder)
         }
@@ -296,9 +296,9 @@ final class WorkspaceWindowModel: ObservableObject {
     var commands: CommandRegistry { commandRegistry.with(context: keyContext) }
     /// The focused control's keybinding scope (editor, terminal, input box, sidebar), if any.
     @Published private(set) var keyFocusScope: KeyScope?
-    /// Where keybindings resolve: the focused control, then the focused view's kind, then global.
+    /// Where keybindings resolve: the focused control, then the focused pane's kind, then global.
     var keyContext: KeyContext {
-        KeyContext(focus: keyFocusScope, view: KeyContext.viewScope(for: area.activeEntry.flatMap(entry(id:))?.kind))
+        KeyContext(focus: keyFocusScope, pane: KeyContext.paneScope(for: area.activeEntry.flatMap(entry(id:))?.kind))
     }
     @Published var inputText = ""
     /// Bumped by Go › Search, Create, Run (⌘K); the input box takes focus when it changes.
@@ -335,8 +335,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var sidebarPins = SidebarPins() { didSet { if sidebarPins != oldValue { saveArea() } } }
     /// A reference folder removed by a sidebar close, so undo can put it back in its place.
     var removedReference: (url: URL, index: Int, wasUnpinned: Bool, orderIndex: Int?)?
-    /// Where a drag hovers: the view and the zone of it that a drop would use.
-    @Published var dropTarget: (view: MainAreaLayout.ViewID?, zone: DropZone)?
+    /// Where a drag hovers: the pane and the zone of it that a drop would use.
+    @Published var dropTarget: (pane: MainAreaLayout.PaneID?, zone: DropZone)?
     /// Off while the sidebar shows a prototype fixture, so fixtures never overwrite saved layouts.
     var persistsArea = true
     private var isRestoringArea = false
@@ -399,10 +399,10 @@ final class WorkspaceWindowModel: ObservableObject {
     var presentPopup: (SmartEntry) -> Void = { _ in }
     /// Opens a popup from a keyboard shortcut or menu command: centered in the upper third.
     var presentCommandPopup: (SmartEntry) -> Void = { _ in }
-    /// Opens a popup from inside a view (a Find result, a diff peek): beside the clicked item's
-    /// view, level with it, fading in place. The second value is the view to fall back to when
+    /// Opens a popup from inside a pane (a Find result, a diff peek): beside the clicked item's
+    /// pane, level with it, fading in place. The second value is the pane to fall back to when
     /// the keyboard opened it.
-    var presentViewPopup: (SmartEntry, SmartEntry.ID?) -> Void = { _, _ in }
+    var presentPanePopup: (SmartEntry, SmartEntry.ID?) -> Void = { _, _ in }
     /// Opens a popup next to the pointer (or the right-click that opened a context menu).
     var presentPointerPopup: (SmartEntry) -> Void = { _ in }
     /// The open popup's resting frame in window coordinates, if one is up.
@@ -446,7 +446,7 @@ final class WorkspaceWindowModel: ObservableObject {
     }
     /// Where the keyboard focus is, in SwiftUI's global (top-left) coordinates: the visible
     /// part of the first responder, or nil when the window itself has it (after Escape). A
-    /// view shows its focus ring only while this lies inside it, so the ring means "keys go here".
+    /// pane shows its focus ring only while this lies inside it, so the ring means "keys go here".
     @Published private(set) var keyResponderFrame: CGRect?
     /// True while the sidebar's outline view holds keyboard focus (so a moving selection pill
     /// knows whether to draw emphasized accent blue or unemphasized gray).
@@ -633,7 +633,7 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
-    /// Opens a file from an explorer: lists it in the sidebar and opens it as a view.
+    /// Opens a file from an explorer: lists it in the sidebar and opens it as a pane.
     func openFile(_ url: URL, relativeTo folder: URL?) {
         let entry = SmartEntry.file(url, relativeTo: folder)
         open(entry)
@@ -826,11 +826,11 @@ final class WorkspaceWindowModel: ObservableObject {
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
-    /// Clicking in a view focuses it; the sidebar selection follows.
-    func focusView(_ view: MainAreaLayout.ViewID) {
-        guard area.layout.focusedView != view else { return }
-        area.focus(view)
-        if let id = area.layout.entry(in: view) {
+    /// Clicking in a pane focuses it; the sidebar selection follows.
+    func focusPane(_ pane: MainAreaLayout.PaneID) {
+        guard area.layout.focusedPane != pane else { return }
+        area.focus(pane)
+        if let id = area.layout.entry(in: pane) {
             sidebarActivity.record(id)
             intelligence.recordEntryOpened(id)
             intelligence.promoteOpened(id)
@@ -839,8 +839,8 @@ final class WorkspaceWindowModel: ObservableObject {
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
-    /// Open, Open to the Right/Left/Above/Below: splits the focused view on that side (a
-    /// drop on its edge, by menu), or only focuses an entry that is already in a view there.
+    /// Open, Open to the Right/Left/Above/Below: splits the focused pane on that side (a
+    /// drop on its edge, by menu), or only focuses an entry that is already in a pane there.
     func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil) {
         // Go › Terminal restores a dismissed launcher so it can be used again.
         if sidebarClose.hidden.contains(entry.id) {
@@ -854,7 +854,7 @@ final class WorkspaceWindowModel: ObservableObject {
         intelligence.recordEntryOpened(entry.id)
         intelligence.promoteOpened(entry.id)
         if let popup = area.popup, popup.entry != entry.id { area.closePopup() }
-        if let edge, let focused = area.layout.focusedView {
+        if let edge, let focused = area.layout.focusedPane {
             area.open(entry, at: .split(focused, edge))
         } else if area.popup?.entry == entry.id {
             area.expandPopup()
@@ -865,7 +865,7 @@ final class WorkspaceWindowModel: ObservableObject {
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
-    func drop(entryID: SmartEntry.ID, on view: MainAreaLayout.ViewID?, zone: DropZone,
+    func drop(entryID: SmartEntry.ID, on pane: MainAreaLayout.PaneID?, zone: DropZone,
               committingMode: FileViewMode? = nil) {
         guard let entry = entry(id: entryID) ?? droppedFileOrFolder(id: entryID) else { return }
         ensureListedInSidebar(entry)
@@ -875,8 +875,8 @@ final class WorkspaceWindowModel: ObservableObject {
         if let mode = committingMode {
             fileModes[entryID] = mode == .file ? nil : mode
         }
-        if let view {
-            area.open(entry, at: zone.location(in: view))
+        if let pane {
+            area.open(entry, at: zone.location(in: pane))
         } else {
             area.open(entry)
         }
@@ -920,19 +920,19 @@ final class WorkspaceWindowModel: ObservableObject {
         saveArea()
     }
 
-    /// A popup opened: the entry leaves its view unless `keepsView` is true (a read-only Git
+    /// A popup opened: the entry leaves its pane unless `keepsPane` is true (a read-only Git
     /// diff peek over an open file). The sidebar selection stays on it as the row becomes the popup.
-    func popupOpened(_ entry: SmartEntry, keepsView: Bool = false) {
+    func popupOpened(_ entry: SmartEntry, keepsPane: Bool = false) {
         ensureListedInSidebar(entry)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
         intelligence.promoteOpened(entry.id)
-        area.openPopup(entry, keepsView: keepsView)
+        area.openPopup(entry, keepsPane: keepsPane)
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
-    /// The popup was dismissed: it just closes, and the selection follows the focused view.
-    /// A popup that never finished opening (`cancelled`) puts an entry back in its view.
+    /// The popup was dismissed: it just closes, and the selection follows the focused pane.
+    /// A popup that never finished opening (`cancelled`) puts an entry back in its pane.
     func popupDismissed(cancelled: Bool) {
         if cancelled { area.cancelPopup() } else { area.closePopup() }
         syncSelection()
@@ -951,32 +951,32 @@ final class WorkspaceWindowModel: ObservableObject {
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
-    func closeView(_ view: MainAreaLayout.ViewID? = nil) {
-        guard let view = view ?? area.layout.focusedView else { return }
-        if let id = area.layout.entry(in: view) {
+    func closePane(_ pane: MainAreaLayout.PaneID? = nil) {
+        guard let pane = pane ?? area.layout.focusedPane else { return }
+        if let id = area.layout.entry(in: pane) {
             fileModes.removeValue(forKey: id)
-            intelligence.recordViewClosed(id)
+            intelligence.recordPaneClosed(id)
         }
-        area.close(view)
+        area.close(pane)
         syncSelection()
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
-    func destinations(in view: Int, forward: Bool) -> [(offset: Int, title: String)] {
+    func destinations(in pane: Int, forward: Bool) -> [(offset: Int, title: String)] {
         guard area.popup == nil else { return [] }
-        return layout.destinations(in: view, forward: forward).enumerated().compactMap { index, id in
-            guard layout.view(containing: id) == nil, !sidebarClose.hidden.contains(id),
+        return layout.destinations(in: pane, forward: forward).enumerated().compactMap { index, id in
+            guard layout.pane(containing: id) == nil, !sidebarClose.hidden.contains(id),
                   let entry = entry(id: id) else { return nil }
             return ((index + 1) * (forward ? 1 : -1), entry.title)
         }
     }
 
-    func navigate(in view: Int, offset: Int) {
+    func navigate(in pane: Int, offset: Int) {
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            area.navigate(in: view, offset: offset)
-            if let id = area.layout.entry(in: view) {
+            area.navigate(in: pane, offset: offset)
+            if let id = area.layout.entry(in: pane) {
                 if let entry = entry(id: id) { ensureListedInSidebar(entry) }
                 sidebarActivity.record(id)
                 intelligence.recordEntryOpened(id)
@@ -1199,7 +1199,7 @@ final class WorkspaceWindowModel: ObservableObject {
             || restoredPins.pinned.contains(SmartEntry.homeID) {
             folders.isHomeShown = true
         }
-        if state.layout.view(containing: SmartEntry.userGuide.id) != nil || restoredPins.pinned.contains(SmartEntry.userGuide.id) {
+        if state.layout.pane(containing: SmartEntry.userGuide.id) != nil || restoredPins.pinned.contains(SmartEntry.userGuide.id) {
             folders.isGuideShown = true
         }
         if state.layout.leaves.contains(where: { $0.entry == SmartEntry.settingsID })
@@ -1304,15 +1304,15 @@ final class WorkspaceWindowModel: ObservableObject {
         let guide = SmartEntry.userGuide
         folders.isGuideShown = true
         sidebarClose.unhide(guide.id)
-        if let view = area.layout.view(containing: guide.id) {
-            focusView(view)
+        if let pane = area.layout.pane(containing: guide.id) {
+            focusPane(pane)
         } else if area.popup?.entry != guide.id {
             presentCommandPopup(guide)
         }
     }
 
     /// Pre › Settings… (`⌘,`): opens Settings inside this window as a dynamic smart entry,
-    /// presented as a popup by default (or focusing its existing docked view if already open).
+    /// presented as a popup by default (or focusing its existing docked pane if already open).
     /// Passing `focusKey` scrolls to and highlights that setting (hook for Step 16 AFM3).
     func showSettings(focusKey: String? = nil, scope: SettingsLayerKind? = nil) {
         if let scope {
@@ -1326,8 +1326,8 @@ final class WorkspaceWindowModel: ObservableObject {
         folders.isSettingsShown = true
         sidebarClose.unhide(SmartEntry.settingsID)
         let settingsEntry = entry(id: SmartEntry.settingsID) ?? .settings()
-        if let view = area.layout.view(containing: SmartEntry.settingsID) {
-            focusView(view)
+        if let pane = area.layout.pane(containing: SmartEntry.settingsID) {
+            focusPane(pane)
         } else if area.popup?.entry == SmartEntry.settingsID {
             // Already open as a popup; keep it presented with updated focus/scope.
         } else {
@@ -1361,8 +1361,8 @@ final class WorkspaceWindowModel: ObservableObject {
         folders.isFindShown = true
         sidebarClose.unhide(SmartEntry.findID)
         let findEntry = entry(id: SmartEntry.findID) ?? .find()
-        if let view = area.layout.view(containing: SmartEntry.findID) {
-            focusView(view)
+        if let pane = area.layout.pane(containing: SmartEntry.findID) {
+            focusPane(pane)
         } else if area.popup?.entry == SmartEntry.findID {
             // Already open as a popup; keep presented and refocus query field.
         } else {
@@ -1406,7 +1406,7 @@ final class WorkspaceWindowModel: ObservableObject {
         saveArea()
 
         isNavigatingHistory = true
-        let alreadyOpenInMainArea = area.layout.view(containing: fileEntry.id) != nil
+        let alreadyOpenInMainArea = area.layout.pane(containing: fileEntry.id) != nil
         switch placement {
         case .configuredDefault:
             switch effectiveFindResultOpenMode {
@@ -1414,7 +1414,7 @@ final class WorkspaceWindowModel: ObservableObject {
                 if alreadyOpenInMainArea {
                     open(fileEntry)
                 } else {
-                    presentViewPopup(fileEntry, SmartEntry.findID)
+                    presentPanePopup(fileEntry, SmartEntry.findID)
                 }
             case .mainArea, .automatic:
                 open(fileEntry)
@@ -1428,7 +1428,7 @@ final class WorkspaceWindowModel: ObservableObject {
         case .mainArea:
             open(fileEntry)
         case .popup:
-            presentViewPopup(fileEntry, SmartEntry.findID)
+            presentPanePopup(fileEntry, SmartEntry.findID)
         case .split(let edge):
             open(fileEntry, splitting: edge)
         }
@@ -1548,7 +1548,7 @@ final class WorkspaceWindowModel: ObservableObject {
         followRenames(changes)
     }
 
-    /// Removes open views, popups, buffers and sidebar entries at or under a trashed path.
+    /// Removes open panes, popups, buffers and sidebar entries at or under a trashed path.
     func removeItemsAtOrUnder(_ target: URL) {
         let target = FileNode.canonical(target)
         var candidateIDs = Set<SmartEntry.ID>()
@@ -1580,7 +1580,7 @@ final class WorkspaceWindowModel: ObservableObject {
         saveArea()
     }
 
-    /// Renamed (or moved) files keep their entry's place in the sidebar, their view, their
+    /// Renamed (or moved) files keep their entry's place in the sidebar, their pane, their
     /// remembered location and their buffer, with its unsaved edits and undo history.
     private func followRenames(_ changes: DiskChanges) {
         var knownFileIDs = Set<SmartEntry.ID>()
@@ -1643,7 +1643,7 @@ final class WorkspaceWindowModel: ObservableObject {
         var changed = false
         for entry in recentFiles.entries {
             guard let url = entry.url, !FileManager.default.fileExists(atPath: url.path) else { continue }
-            let shown = area.layout.view(containing: entry.id) != nil || area.popup?.entry == entry.id
+            let shown = area.layout.pane(containing: entry.id) != nil || area.popup?.entry == entry.id
             if shown || buffers[url]?.isDirty == true { continue }
             fileModes.removeValue(forKey: entry.id)
             sidebarPins.remove(entry.id)
@@ -1734,7 +1734,7 @@ private struct SidebarColumn: View {
         } set: { value in
             guard model.area.popup == nil else { return }
             // Ignore the List echoing nil back while a left swipe temporarily hides the native pill
-            // or during a structural row update while a view is focused in the main area.
+            // or during a structural row update while a pane is focused in the main area.
             if value == nil, model.area.focusedEntry != nil { return }
             if value == nil, let swiping = swipeSelection.leftSwipingID, model.selection == swiping { return }
             if swipe.revealedCloseID != nil { swipe.cancelRevealedClose() }
@@ -1795,7 +1795,7 @@ struct WorkspaceWindow: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                     swipe.mainAreaFrame = frame
                 }
-                // Opening the popup's entry in a view (a menu, a drop) ends the popup.
+                // Opening the popup's entry in a pane (a menu, a drop) ends the popup.
                 .onChange(of: model.area.popup?.entry) { popupEntryChanged() }
                 .onChange(of: model.area.layout.root) { swipe.endPopupIfShownInLayout(model.area.layout) }
                 // Saving or reverting a file elsewhere (e.g. ⌘S) cancels its revealed Save / Discard actions.
@@ -1938,7 +1938,7 @@ struct WorkspaceWindow: View {
 
     private func popupEntryChanged() {
         guard model.area.popup == nil, let popup = swipe.popup else { return }
-        if !popup.keepsView, model.area.layout.view(containing: popup.entry.id) != nil {
+        if !popup.keepsPane, model.area.layout.pane(containing: popup.entry.id) != nil {
             swipe.clearPopup()
         } else if !popup.isDismissing {
             swipe.dismissPopup()
@@ -1962,14 +1962,14 @@ struct WorkspaceWindow: View {
             .compactMap { model.entry(id: $0.id) }
         model.persistentEntries = currentlyPersistent + unpinnedBuiltIns
         swipe.entryLookup = { [weak model] in model?.entry(id: $0) }
-        swipe.popupOpened = { [weak model] entry, keepsView in model?.popupOpened(entry, keepsView: keepsView) }
+        swipe.popupOpened = { [weak model] entry, keepsPane in model?.popupOpened(entry, keepsPane: keepsPane) }
         swipe.popupDismissed = { [weak model] in model?.popupDismissed(cancelled: $0) }
         swipe.popupExpanded = { [weak model] mode in model?.expandPopup(committingMode: mode) }
         model.openSidebarCommand = { [weak model, weak swipe] entry, edge in
             guard let model else { return }
             if entry.kind == .file {
                 let mode = FileViewMode.modeAfterRowClick(current: model.fileModes[entry.id],
-                    isFocusedView: model.area.focusedEntry == entry.id, isSplitting: edge != nil)
+                    isFocusedPane: model.area.focusedEntry == entry.id, isSplitting: edge != nil)
                 model.fileModes[entry.id] = mode == .file ? nil : mode
             }
             swipe?.preparePaneOpening(entry, in: model)
@@ -1977,7 +1977,7 @@ struct WorkspaceWindow: View {
         }
         model.presentPopup = { [weak swipe] in swipe?.presentPopup($0) }
         model.presentCommandPopup = { [weak swipe] in swipe?.presentPopup($0, origin: .command) }
-        model.presentViewPopup = { [weak swipe] entry, fallback in
+        model.presentPanePopup = { [weak swipe] entry, fallback in
             guard let swipe else { return }
             swipe.presentPopup(entry, origin: swipe.viewOrigin(fallbackEntry: fallback))
         }

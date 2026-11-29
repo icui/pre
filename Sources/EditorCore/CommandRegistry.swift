@@ -28,7 +28,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .save: ("Save", "File", "cmd+s")
         case .saveAll: ("Save All", "File", "cmd+opt+s")
         case .closeWindow: ("Close Window", "File", "cmd+shift+w")
-        case .expandPopup: ("Expand Popup to View", "File", "cmd+return")
+        case .expandPopup: ("Expand Popup to Pane", "File", "cmd+return")
         case .compare: ("Compare with Last Commit", "File", nil)
         case .previousCursorPosition: ("Previous Cursor Position", "Go", "cmd+ctrl+left")
         case .nextCursorPosition: ("Next Cursor Position", "Go", "cmd+ctrl+right")
@@ -42,7 +42,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .findNext: ("Find Next", "Edit", "cmd+g")
         case .findPrevious: ("Find Previous", "Edit", "cmd+shift+g")
         case .findSelection: ("Use Selection for Find", "Edit", "cmd+e")
-        case .close: ("Close View", "File", "cmd+w")
+        case .close: ("Close Pane", "File", "cmd+w")
         case .undo: ("Undo", "Edit", "cmd+z")
         case .redo: ("Redo", "Edit", "cmd+shift+z")
         case .toggleComment: ("Toggle Comment", "Edit", "cmd+/")
@@ -87,7 +87,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     }
 
     /// Where the built-in shortcut applies. Commands that act on the focused editor stay global,
-    /// because they work while the editor is the focused view even if the sidebar has the keys.
+    /// because they work while the editor is the focused pane even if the sidebar has the keys.
     public var defaultScope: KeyScope {
         switch self {
         case .clearTerminal, .clearTerminalScrollback: .terminal

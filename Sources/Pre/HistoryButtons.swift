@@ -4,7 +4,7 @@ import SwiftUI
 /// AppKit tracks a segment click and a press-and-hold menu as distinct actions.
 struct HistoryButtons: NSViewRepresentable {
     @ObservedObject var window: WorkspaceWindowModel
-    let view: Int
+    let pane: Int
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -27,9 +27,9 @@ struct HistoryButtons: NSViewRepresentable {
 
     func updateNSView(_ control: NSSegmentedControl, context: Context) {
         let coordinator = context.coordinator
-        coordinator.choose = { window.navigate(in: view, offset: $0) }
+        coordinator.choose = { window.navigate(in: pane, offset: $0) }
         for index in 0..<2 {
-            let destinations = window.destinations(in: view, forward: index == 1)
+            let destinations = window.destinations(in: pane, forward: index == 1)
             coordinator.steps[index] = destinations.first?.offset
             control.setEnabled(!destinations.isEmpty, forSegment: index)
             let menu = NSMenu()

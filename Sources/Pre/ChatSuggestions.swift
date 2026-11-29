@@ -48,8 +48,8 @@ extension WorkspaceWindowModel {
     }
 
     private func chatSuggestion(for entry: SmartEntry) -> ChatSuggestion {
-        let fallback = ChatAttachment(kind: .view, title: entry.title,
-                                      text: "Open view: " + entry.title,
+        let fallback = ChatAttachment(kind: .pane, title: entry.title,
+                                      text: "Open pane: " + entry.title,
                                       path: entry.url.map(chatPath(for:)))
         switch entry.kind {
         case .file:

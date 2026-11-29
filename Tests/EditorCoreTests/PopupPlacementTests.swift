@@ -105,7 +105,7 @@ import Testing
         #expect(frame.maxY == small.maxY - 8)
     }
 
-    @Test func besideFrameOpensOnTheRoomierSideOfTheSourceView() {
+    @Test func besideFrameOpensOnTheRoomierSideOfTheSourcePane() {
         let leftPane = CGRect(x: 200, y: 52, width: 300, height: 668)
         let frame = PopupPlacement.besideFrame(size: size, source: CGPoint(x: 300, y: 400),
                                                avoiding: leftPane, bounds: bounds, headerHeight: 44)

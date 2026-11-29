@@ -102,7 +102,7 @@ struct SmartEntrySidebar: View {
             else { return .ignored }
             return .handled
         }
-        // Escape closes a popup first; otherwise the sidebar lets go of the keys, as a view does.
+        // Escape closes a popup first; otherwise the sidebar lets go of the keys, as a pane does.
         .onExitCommand { window.escape() }
         .overlay {
             ZStack {
@@ -430,8 +430,8 @@ struct SidebarEntryRow: View {
         let showDirtyActions = shownActions != nil
         let isMovingHighlight = isSelected && !popupSelected && isLeftSwiping
         let movingEmphasized = controlActiveState == .key && window.isSidebarFocused
-        // Already showing in a view: a right swipe won't open a popup, so the icon fills in.
-        let isInView = window.area.layout.view(containing: entry.id) != nil
+        // Already showing in a pane: a right swipe won't open a popup, so the icon fills in.
+        let isInPane = window.area.layout.pane(containing: entry.id) != nil
         let canTogglePin = window.canTogglePin(entry)
         let isPinInteractive = canTogglePin && !isClosing && !isRevealed && !isLeftSwiping && window.area.popup == nil
         let changesMode = window.gitBadgeShortcutMode(for: entry)
@@ -444,12 +444,12 @@ struct SidebarEntryRow: View {
         let isBuildActionInteractive = isConfiguredBuild && !isClosing && !isRevealed && !isLeftSwiping && window.area.popup == nil
         SmartEntryRow(entry: entry, isSelected: isSelected,
                       selectionIsEmphasized: popupSelected ? false : (isMovingHighlight ? movingEmphasized : nil),
-                      isInView: isInView,
+                      isInPane: isInPane,
                       badgeInteraction: gitBadge != nil ? badgeInteraction : nil,
                       pinInteraction: canTogglePin ? pinInteraction : nil,
                       buildActionInteraction: isConfiguredBuild ? buildActionInteraction : nil,
                       isBuildRunning: isBuildRunning)
-            .accessibilityValue(isInView ? "open in a view" : "")
+            .accessibilityValue(isInPane ? "open in a pane" : "")
             .background {
                 // Selection pill that moves with the row during a left swipe (and while Save /
                 // Discard buttons are revealed) so the highlight doesn't stay behind it.
@@ -1190,8 +1190,8 @@ struct SmartEntryRow: View {
     var isSelected: Bool?
     /// Floating popup labels use the same neutral selection colors as their sidebar row.
     var selectionIsEmphasized: Bool?
-    /// Shown in a view: the icon uses its filled variant.
-    var isInView = false
+    /// Shown in a pane: the icon uses its filled variant.
+    var isInPane = false
     /// Hover/press state when the trailing Git status badge is clickable.
     var badgeInteraction: BadgeInteractionState? = nil
     /// Hover/press state when the leading icon swaps to pin/unpin on button hover.
@@ -1205,12 +1205,12 @@ struct SmartEntryRow: View {
         let emphasized = selected && (selectionIsEmphasized ?? (prominence == .increased))
         HStack(spacing: 5) {
             if let pinInteraction {
-                LeadingEntryIcon(symbolName: entry.kind.symbolName, isInView: isInView,
+                LeadingEntryIcon(symbolName: entry.kind.symbolName, isInPane: isInPane,
                                  isPersistent: entry.isPersistent, emphasized: emphasized,
                                  interaction: pinInteraction)
             } else {
                 Image(systemName: entry.kind.symbolName)
-                    .symbolVariant(isInView ? .fill : .none)
+                    .symbolVariant(isInPane ? .fill : .none)
                     .contentTransition(.identity)
                     .font(.system(size: 17))
                     .frame(width: 24)
@@ -1306,7 +1306,7 @@ struct SmartEntryRow: View {
 /// `pin` / `pin.slash` inside a subtle pill when hovering or pressing the button itself.
 private struct LeadingEntryIcon: View {
     let symbolName: String
-    let isInView: Bool
+    let isInPane: Bool
     let isPersistent: Bool
     let emphasized: Bool
     @ObservedObject var interaction: PinInteractionState
@@ -1319,7 +1319,7 @@ private struct LeadingEntryIcon: View {
         // Keep the entry's 17 pt kind icon as the layout anchor so swapping to the 14 pt pin
         // glyph never shifts row height or text baseline.
         Image(systemName: symbolName)
-            .symbolVariant(isInView ? .fill : .none)
+            .symbolVariant(isInPane ? .fill : .none)
             .contentTransition(.identity)
             .font(.system(size: 17))
             .frame(width: 24)
@@ -1502,8 +1502,8 @@ extension SmartEntry.Badge {
 }
 
 extension SmartEntry.Kind {
-    /// Every symbol that can show in a view needs a `.fill` variant: the sidebar fills the
-    /// icon of an entry that is open in a view.
+    /// Every symbol that can show in a pane needs a `.fill` variant: the sidebar fills the
+    /// icon of an entry that is open in a pane.
     var symbolName: String {
         switch self {
         case .home: "house"

@@ -2,12 +2,12 @@ import AppKit
 import EditorCore
 import SwiftUI
 
-/// Saving and the save/discard/cancel prompts for closing a view, a window or the app.
+/// Saving and the save/discard/cancel prompts for closing a pane, a window or the app.
 extension WorkspaceWindowModel {
     enum Decision { case save, discard, cancel }
 
     /// The buffer File › Save acts on: the text view with keyboard focus, else the popup's
-    /// file, else the focused view's.
+    /// file, else the focused pane's.
     var activeBuffer: FileBuffer? {
         let buffers = openBuffers
         if let responder = window?.firstResponder as? NSTextView,
@@ -29,7 +29,7 @@ extension WorkspaceWindowModel {
     }
 
     /// The file Edit › Undo and Redo act on when no text has keyboard focus (for example after
-    /// a click on a sidebar row): the focused view's. SwiftUI's hosting view gives non-text
+    /// a click on a sidebar row): the focused pane's. SwiftUI's hosting view gives non-text
     /// responders its own empty undo manager and never asks the window delegate, so the
     /// standard action would find nothing to undo. Nil while text has focus: then the
     /// standard action goes to that text.
@@ -59,50 +59,50 @@ extension WorkspaceWindowModel {
         return true
     }
 
-    /// Closes a view (× or ⌘W) and ends or resets what it shows (`ViewCloseAction`): a terminal
-    /// or chat ends, a task stops and clears, a persistent view starts fresh next time, and
+    /// Closes a pane (× or ⌘W) and ends or resets what it shows (`PaneCloseAction`): a terminal
+    /// or chat ends, a task stops and clears, a persistent pane starts fresh next time, and
     /// unsaved work asks first. − (Minimize to Sidebar) is the way to keep things as they are.
-    func requestCloseView(_ view: MainAreaLayout.ViewID? = nil) {
-        guard let view = view ?? area.layout.focusedView else { return }
-        guard let id = area.layout.entry(in: view), let entry = entry(id: id) else { return closeView(view) }
-        let close = { [weak self] in withAnimation(Motion.layout) { self?.closeView(view) } }
-        switch ViewCloseAction.for(entry, viewCloseContext(entry)) {
-        case .closeView:
-            closeView(view)
+    func requestClosePane(_ pane: MainAreaLayout.PaneID? = nil) {
+        guard let pane = pane ?? area.layout.focusedPane else { return }
+        guard let id = area.layout.entry(in: pane), let entry = entry(id: id) else { return closePane(pane) }
+        let close = { [weak self] in withAnimation(Motion.layout) { self?.closePane(pane) } }
+        switch PaneCloseAction.for(entry, paneCloseContext(entry)) {
+        case .closePane:
+            closePane(pane)
         case .saveOrDiscard:
             if entry.kind == .tasksEditor {
                 askAboutTaskDrafts { [weak self] in self?.resetViewState(entry); close() }
                 return
             }
             guard let buffer = unsavedBuffers.first(where: { SmartEntry.file($0.url, relativeTo: nil).id == id })
-            else { return closeView(view) }
-            ask(about: [buffer], scope: .view) { [weak self] decision in
+            else { return closePane(pane) }
+            ask(about: [buffer], scope: .pane) { [weak self] decision in
                 guard let self else { return }
                 switch decision {
-                case .save: if self.save([buffer]) { self.closeView(view) }
-                case .discard: buffer.revert(); self.closeView(view)
+                case .save: if self.save([buffer]) { self.closePane(pane) }
+                case .discard: buffer.revert(); self.closePane(pane)
                 case .cancel: break
                 }
             }
         case .reset:
             resetViewState(entry)
-            closeView(view)
+            closePane(pane)
         case .endTerminal:
-            confirmTerminate([id], scope: .view) { [weak self] in
+            confirmTerminate([id], scope: .pane) { [weak self] in
                 withAnimation(Motion.layout) { self?.closeTerminal(id) }
             }
         case .finishChat:
             confirmStopChat(id) { [weak self] in self?.finishChat(id); close() }
         case .resetTask:
-            confirmTerminate([id], scope: .view) { [weak self] in self?.resetConfiguredTask(id); close() }
+            confirmTerminate([id], scope: .pane) { [weak self] in self?.resetConfiguredTask(id); close() }
         case .endTaskRun:
-            confirmTerminate([id], scope: .view) { [weak self] in
+            confirmTerminate([id], scope: .pane) { [weak self] in
                 withAnimation(Motion.layout) { self?.closeTaskRun(id) }
             }
         }
     }
 
-    func viewCloseContext(_ entry: SmartEntry) -> ViewCloseAction.Context {
+    func paneCloseContext(_ entry: SmartEntry) -> PaneCloseAction.Context {
         let id = entry.id
         if let session = terminals.session(id) {
             return .init(isBusy: session.state == .busy, isLive: true)
@@ -117,7 +117,7 @@ extension WorkspaceWindowModel {
         return .init(isUnsaved: unsavedEntries.contains(id))
     }
 
-    /// Puts a persistent view's state back to how a fresh window shows it.
+    /// Puts a persistent pane's state back to how a fresh window shows it.
     func resetViewState(_ entry: SmartEntry) {
         switch entry.kind {
         case .mainFolder, .referenceFolder, .folder:

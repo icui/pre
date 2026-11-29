@@ -59,7 +59,7 @@ final class SettingsViewState: ObservableObject {
 
     private var clearHighlightTask: Task<Void, Never>?
 
-    /// Back to a fresh Settings view (closing its view).
+    /// Back to a fresh Settings (closing its pane).
     func reset() {
         clearHighlightTask?.cancel()
         clearHighlightTask = nil
@@ -99,7 +99,7 @@ final class SettingsViewState: ObservableObject {
 }
 
 /// In-window Settings smart entry (`⌘,` / `Pre › Settings…`), presented as a popup by default
-/// and expandable into a split view or pinnable in the sidebar.
+/// and expandable into a pane or pinnable in the sidebar.
 ///
 /// Uses a two-column searchable layout (category list + filter on the left, grouped settings
 /// on the right) that collapses to a compact top picker in narrow splits (`< 500 pt`), with a

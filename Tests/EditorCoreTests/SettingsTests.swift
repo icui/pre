@@ -462,17 +462,17 @@ struct SettingsTests {
         #expect(!close.hidden.contains(SmartEntry.settingsID))
         #expect(area.popup?.entry == SmartEntry.settingsID)
 
-        // Default docked location replaces the focused view
+        // Default docked location replaces the focused pane
         let loc = DefaultLocation.location(for: .settings, in: area.layout)
-        #expect(loc == area.layout.focusedView.map { .replace($0) })
+        #expect(loc == area.layout.focusedPane.map { .replace($0) })
     }
 
-    @Test("find.openResultIn defaults to automatic, resolves popup vs view context, validates values, and supports workspace overrides")
+    @Test("find.openResultIn defaults to automatic, resolves popup vs pane context, validates values, and supports workspace overrides")
     func findOpenResultInSetting() {
         let defaults = ResolvedSettings(registry: .builtIn)
         #expect(defaults.string(for: .findOpenResultIn) == FindResultOpenMode.automatic.rawValue)
 
-        // Automatic resolves to mainArea when Find is a popup and popup when Find is a docked view
+        // Automatic resolves to mainArea when Find is a popup and popup when Find is a docked pane
         #expect(FindResultOpenMode.automatic.resolved(findIsPopup: true) == .mainArea)
         #expect(FindResultOpenMode.automatic.resolved(findIsPopup: false) == .popup)
         // Explicit overrides remain strict regardless of Find's container

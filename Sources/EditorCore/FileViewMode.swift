@@ -42,15 +42,15 @@ public enum FileViewMode: String, CaseIterable, Sendable {
     }
 
     /// View mode after clicking a file's sidebar row body (or invoking Open / Open to a side):
-    /// clicking an already-focused view without splitting resets it to `.file`; otherwise the
+    /// clicking an already-focused pane without splitting resets it to `.file`; otherwise the
     /// current mode is preserved (closed entries have `current == nil` -> `.file`, while
-    /// minimized, replaced, or unfocused split views keep their mode).
+    /// minimized, replaced, or unfocused split panes keep their mode).
     public static func modeAfterRowClick(
         current: Self?,
-        isFocusedView: Bool,
+        isFocusedPane: Bool,
         isSplitting: Bool
     ) -> Self {
-        if isFocusedView, !isSplitting { return .file }
+        if isFocusedPane, !isSplitting { return .file }
         return current ?? .file
     }
 

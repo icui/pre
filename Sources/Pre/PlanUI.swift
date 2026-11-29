@@ -5,7 +5,7 @@ import SwiftUI
 /// The project plan (PLAN step 17): saved from a Plan chat to `.pre/plan.md`, shown as the
 /// Plan entry, and delegated a step at a time to a chat.
 extension WorkspaceWindowModel {
-    /// Reads `.pre/plan.md`. When it's gone (deleted here or on disk), the Plan entry and its views go too.
+    /// Reads `.pre/plan.md`. When it's gone (deleted here or on disk), the Plan entry and its pane go too.
     func reloadPlan() {
         let plan = mainFolder.flatMap(ProjectPlan.load)
         guard plan != projectPlan else { return }
@@ -88,7 +88,7 @@ extension WorkspaceWindowModel {
         newChat(attachments: [attachment], permission: .readOnly, skills: ["plan"])
     }
 
-    /// Delete Plan: removes `.pre/plan.md` after asking; the Plan entry and its views go.
+    /// Delete Plan: removes `.pre/plan.md` after asking; the Plan entry and its pane go.
     func confirmDeletePlan() {
         guard let mainFolder, let plan = projectPlan else { return }
         let alert = NSAlert()

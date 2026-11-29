@@ -14,7 +14,7 @@ import Testing
         #expect(state.isDirty("let a = 1\n"))
     }
 
-    @Test func closingTheLastViewOfAnUnsavedFileAsks() {
+    @Test func closingTheLastPaneOfAnUnsavedFileAsks() {
         var layout = MainAreaLayout()
         let a = layout.open("file:/a")
         let b = layout.open("file:/b", at: .split(a, .right))
@@ -25,7 +25,7 @@ import Testing
 
     @Test func promptsNameTheFiles() {
         #expect(UnsavedChanges.prompt(for: [], scope: .app) == nil)
-        let one = UnsavedChanges.prompt(for: ["Lexer.swift"], scope: .view)
+        let one = UnsavedChanges.prompt(for: ["Lexer.swift"], scope: .pane)
         #expect(one?.message == "Do you want to save the changes you made to Lexer.swift?")
         #expect(one?.saveTitle == "Save")
         let two = UnsavedChanges.prompt(for: ["Lexer.swift", "Tokens.swift"], scope: .app)

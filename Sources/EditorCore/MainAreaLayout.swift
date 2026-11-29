@@ -1,9 +1,9 @@
 import Foundation
 
-/// The main area as a split tree. Each leaf is a view holding one smart entry, and one leaf
-/// has focus. An entry has at most one view ("one place at a time", DESIGN.md §2).
+/// The main area as a split tree. Each leaf is a pane holding one smart entry, and one leaf
+/// has focus. An entry has at most one pane ("one place at a time", DESIGN.md §2).
 public struct MainAreaLayout: Equatable, Sendable, Codable {
-    public typealias ViewID = Int
+    public typealias PaneID = Int
 
     public enum Edge: String, Equatable, Sendable, Codable { case top, left, right, bottom }
     public enum Axis: String, Equatable, Sendable, Codable {
@@ -15,68 +15,74 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
 
     /// Where an entry opens.
     public enum Location: Equatable, Sendable {
-        /// Takes over an existing view.
-        case replace(ViewID)
-        /// Opens in a new view on the given side of an existing view.
-        case split(ViewID, Edge)
+        /// Takes over an existing pane.
+        case replace(PaneID)
+        /// Opens in a new pane on the given side of an existing pane.
+        case split(PaneID, Edge)
     }
 
     public indirect enum Node: Equatable, Sendable, Codable {
-        case leaf(ViewID, entry: String)
+        case leaf(PaneID, entry: String)
         /// `first` is the leading (left or top) child.
         case split(Axis, first: Node, second: Node)
 
         /// Leaves, depth first, leading child first.
-        public var leaves: [(view: ViewID, entry: String)] {
+        public var leaves: [(pane: PaneID, entry: String)] {
             switch self {
-            case let .leaf(view, entry): [(view, entry)]
+            case let .leaf(pane, entry): [(pane, entry)]
             case let .split(_, first, second): first.leaves + second.leaves
             }
         }
     }
 
     public private(set) var root: Node?
-    public private(set) var focusedView: ViewID?
-    private var nextViewID: ViewID = 1
+    public private(set) var focusedPane: PaneID?
+    private var nextPaneID: PaneID = 1
 
     private struct History: Codable, Equatable, Sendable {
         var back: [String] = []
         var forward: [String] = []
     }
     // Optional so layouts saved before navigation history still decode.
-    private var histories: [ViewID: History]?
+    private var histories: [PaneID: History]?
     // Persisted split proportions keyed by `Divider.ID.key` ("first:second").
     // Optional so older v1 `.pre/main-area.json` files decode without migration.
     private var fractions: [String: Double]?
 
-    public func destinations(in view: ViewID, forward: Bool) -> [String] {
-        guard let history = histories?[view] else { return [] }
+    // JSON keys keep their pre-"pane" names so existing `.pre/main-area.json` files load.
+    private enum CodingKeys: String, CodingKey {
+        case root, histories, fractions
+        case focusedPane = "focusedView", nextPaneID = "nextViewID"
+    }
+
+    public func destinations(in pane: PaneID, forward: Bool) -> [String] {
+        guard let history = histories?[pane] else { return [] }
         return (forward ? history.forward : history.back).reversed()
     }
 
-    mutating func navigate(in view: ViewID, offset: Int) -> String? {
-        guard offset != 0, var history = histories?[view], var current = entry(in: view),
+    mutating func navigate(in pane: PaneID, offset: Int) -> String? {
+        guard offset != 0, var history = histories?[pane], var current = entry(in: pane),
               let root else { return nil }
         let forward = offset > 0
         let stack = forward ? \History.forward : \History.back
         let opposite = forward ? \History.back : \History.forward
         guard offset.magnitude <= history[keyPath: stack].count else { return nil }
         let target = history[keyPath: stack][history[keyPath: stack].count - abs(offset)]
-        guard self.view(containing: target) == nil else { return nil }
+        guard self.pane(containing: target) == nil else { return nil }
         for _ in 0..<abs(offset) {
             history[keyPath: opposite].append(current)
             current = history[keyPath: stack].removeLast()
         }
-        histories?[view] = history
-        self.root = Self.replacing(root, view: view, entry: current)
-        focusedView = view
+        histories?[pane] = history
+        self.root = Self.replacing(root, pane: pane, entry: current)
+        focusedPane = pane
         return current
     }
 
     public init() {}
 
     public var isEmpty: Bool { root == nil }
-    public var leaves: [(view: ViewID, entry: String)] { root?.leaves ?? [] }
+    public var leaves: [(pane: PaneID, entry: String)] { root?.leaves ?? [] }
 
     /// Saved custom split proportions for live dividers in `root`.
     public var splitFractions: [SplitGeometry.Divider.ID: Double] {
@@ -115,36 +121,36 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     /// Drops any history references to entries that fail `isValid`.
     public mutating func pruneHistories(keeping isValid: (String) -> Bool) {
         guard var current = histories else { return }
-        for (view, var history) in current {
+        for (pane, var history) in current {
             history.back.removeAll { !isValid($0) }
             history.forward.removeAll { !isValid($0) }
             if history.back.isEmpty && history.forward.isEmpty {
-                current.removeValue(forKey: view)
+                current.removeValue(forKey: pane)
             } else {
-                current[view] = history
+                current[pane] = history
             }
         }
         histories = current.isEmpty ? nil : current
     }
 
-    /// The first view, depth first: the one next to the sidebar.
-    public var leadingView: ViewID? { leaves.first?.view }
+    /// The first pane, depth first: the one next to the sidebar.
+    public var leadingPane: PaneID? { leaves.first?.pane }
 
-    public func view(containing entry: String) -> ViewID? {
-        leaves.first { $0.entry == entry }?.view
+    public func pane(containing entry: String) -> PaneID? {
+        leaves.first { $0.entry == entry }?.pane
     }
 
-    public func entry(in view: ViewID) -> String? {
-        leaves.first { $0.view == view }?.entry
+    public func entry(in pane: PaneID) -> String? {
+        leaves.first { $0.pane == pane }?.entry
     }
 
-    public var focusedEntry: String? { focusedView.flatMap(entry(in:)) }
+    public var focusedEntry: String? { focusedPane.flatMap(entry(in:)) }
 
-    /// The same view now shows the entry under a new ID (its file was renamed).
+    /// The same pane now shows the entry under a new ID (its file was renamed).
     public mutating func rename(entry old: String, to new: String) {
         func renamed(_ node: Node) -> Node {
             switch node {
-            case let .leaf(view, entry): .leaf(view, entry: entry == old ? new : entry)
+            case let .leaf(pane, entry): .leaf(pane, entry: entry == old ? new : entry)
             case let .split(axis, first, second): .split(axis, first: renamed(first), second: renamed(second))
             }
         }
@@ -155,33 +161,33 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         }
     }
 
-    public mutating func focus(_ view: ViewID) {
-        if entry(in: view) != nil { focusedView = view }
+    public mutating func focus(_ pane: PaneID) {
+        if entry(in: pane) != nil { focusedPane = pane }
     }
 
-    /// Opens `entry` and focuses its view, which is returned. An entry that already has a view
-    /// is only focused. With no location (or one naming a missing view), an empty layout gets a
-    /// single view and otherwise the focused view is replaced.
+    /// Opens `entry` and focuses its pane, which is returned. An entry that already has a pane
+    /// is only focused. With no location (or one naming a missing pane), an empty layout gets a
+    /// single pane and otherwise the focused pane is replaced.
     @discardableResult
-    public mutating func open(_ entry: String, at location: Location? = nil) -> ViewID {
-        if let existing = view(containing: entry) {
-            focusedView = existing
+    public mutating func open(_ entry: String, at location: Location? = nil) -> PaneID {
+        if let existing = pane(containing: entry) {
+            focusedPane = existing
             return existing
         }
         guard let root else {
             return createRoot(entry)
         }
-        let target: ViewID
+        let target: PaneID
         switch location {
-        case let .replace(view)?, let .split(view, _)? :
-            target = self.entry(in: view) != nil ? view : (focusedView ?? leadingView!)
+        case let .replace(pane)?, let .split(pane, _)? :
+            target = self.entry(in: pane) != nil ? pane : (focusedPane ?? leadingPane!)
         case nil:
-            target = focusedView ?? leadingView!
+            target = focusedPane ?? leadingPane!
         }
-        if case let .split(_, edge)? = location, self.entry(in: location!.view) != nil {
+        if case let .split(_, edge)? = location, self.entry(in: location!.pane) != nil {
             let id = allocate()
-            self.root = Self.splitting(root, view: target, edge: edge, newLeaf: .leaf(id, entry: entry))
-            focusedView = id
+            self.root = Self.splitting(root, pane: target, edge: edge, newLeaf: .leaf(id, entry: entry))
+            focusedPane = id
             return id
         }
         if let previous = self.entry(in: target) {
@@ -191,95 +197,95 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
             if histories == nil { histories = [:] }
             histories?[target] = history
         }
-        self.root = Self.replacing(root, view: target, entry: entry)
-        focusedView = target
+        self.root = Self.replacing(root, pane: target, entry: entry)
+        focusedPane = target
         return target
     }
 
-    /// Closes a view; its sibling takes the parent split's place while surviving ancestor splits
-    /// keep their saved proportions. Focus moves to the sibling's leading view if the closed view had it.
-    public mutating func close(_ view: ViewID) {
-        guard let root, entry(in: view) != nil else { return }
-        histories?[view] = nil
+    /// Closes a pane; its sibling takes the parent split's place while surviving ancestor splits
+    /// keep their saved proportions. Focus moves to the sibling's leading pane if the closed pane had it.
+    public mutating func close(_ pane: PaneID) {
+        guard let root, entry(in: pane) != nil else { return }
+        histories?[pane] = nil
         if histories?.isEmpty == true { histories = nil }
-        let wasFocused = focusedView == view
-        var neighbor: ViewID?
+        let wasFocused = focusedPane == pane
+        var neighbor: PaneID?
         var survivingFractions: [String: Double] = [:]
-        self.root = Self.removing(root, view: view, neighbor: &neighbor,
+        self.root = Self.removing(root, pane: pane, neighbor: &neighbor,
                                   existingFractions: fractions ?? [:],
                                   survivingFractions: &survivingFractions)
         fractions = survivingFractions.isEmpty ? nil : survivingFractions
-        if wasFocused || focusedView == nil {
-            focusedView = neighbor
+        if wasFocused || focusedPane == nil {
+            focusedPane = neighbor
         }
     }
 
-    /// Closes the view holding `entry`, if any.
+    /// Closes the pane holding `entry`, if any.
     public mutating func close(entry: String) {
-        if let view = view(containing: entry) { close(view) }
+        if let pane = pane(containing: entry) { close(pane) }
     }
 
     // MARK: - Tree edits
 
-    private mutating func createRoot(_ entry: String) -> ViewID {
+    private mutating func createRoot(_ entry: String) -> PaneID {
         let id = allocate()
         root = .leaf(id, entry: entry)
-        focusedView = id
+        focusedPane = id
         return id
     }
 
-    private mutating func allocate() -> ViewID {
-        defer { nextViewID += 1 }
-        return nextViewID
+    private mutating func allocate() -> PaneID {
+        defer { nextPaneID += 1 }
+        return nextPaneID
     }
 
-    private static func replacing(_ node: Node, view: ViewID, entry: String) -> Node {
+    private static func replacing(_ node: Node, pane: PaneID, entry: String) -> Node {
         switch node {
-        case let .leaf(id, _): id == view ? .leaf(id, entry: entry) : node
+        case let .leaf(id, _): id == pane ? .leaf(id, entry: entry) : node
         case let .split(axis, first, second):
-            .split(axis, first: replacing(first, view: view, entry: entry),
-                   second: replacing(second, view: view, entry: entry))
+            .split(axis, first: replacing(first, pane: pane, entry: entry),
+                   second: replacing(second, pane: pane, entry: entry))
         }
     }
 
-    private static func splitting(_ node: Node, view: ViewID, edge: Edge, newLeaf: Node) -> Node {
+    private static func splitting(_ node: Node, pane: PaneID, edge: Edge, newLeaf: Node) -> Node {
         switch node {
         case let .leaf(id, _):
-            guard id == view else { return node }
+            guard id == pane else { return node }
             let axis: Axis = (edge == .left || edge == .right) ? .horizontal : .vertical
             let newFirst = edge == .left || edge == .top
             return .split(axis, first: newFirst ? newLeaf : node, second: newFirst ? node : newLeaf)
         case let .split(axis, first, second):
-            return .split(axis, first: splitting(first, view: view, edge: edge, newLeaf: newLeaf),
-                          second: splitting(second, view: view, edge: edge, newLeaf: newLeaf))
+            return .split(axis, first: splitting(first, pane: pane, edge: edge, newLeaf: newLeaf),
+                          second: splitting(second, pane: pane, edge: edge, newLeaf: newLeaf))
         }
     }
 
-    private static func removing(_ node: Node, view: ViewID, neighbor: inout ViewID?,
+    private static func removing(_ node: Node, pane: PaneID, neighbor: inout PaneID?,
                                  existingFractions: [String: Double],
                                  survivingFractions: inout [String: Double]) -> Node? {
         switch node {
-        case let .leaf(id, _): return id == view ? nil : node
+        case let .leaf(id, _): return id == pane ? nil : node
         case let .split(axis, first, second):
-            let oldKey = SplitGeometry.Divider.ID(first: first.oldestView, second: second.oldestView).key
-            let a = removing(first, view: view, neighbor: &neighbor,
+            let oldKey = SplitGeometry.Divider.ID(first: first.oldestPane, second: second.oldestPane).key
+            let a = removing(first, pane: pane, neighbor: &neighbor,
                              existingFractions: existingFractions,
                              survivingFractions: &survivingFractions)
-            let b = removing(second, view: view, neighbor: &neighbor,
+            let b = removing(second, pane: pane, neighbor: &neighbor,
                              existingFractions: existingFractions,
                              survivingFractions: &survivingFractions)
             switch (a, b) {
             case let (a?, b?):
                 if let saved = existingFractions[oldKey] {
-                    let newKey = SplitGeometry.Divider.ID(first: a.oldestView, second: b.oldestView).key
+                    let newKey = SplitGeometry.Divider.ID(first: a.oldestPane, second: b.oldestPane).key
                     survivingFractions[newKey] = saved
                 }
                 return .split(axis, first: a, second: b)
             case let (a?, nil):
-                neighbor = a.leaves.first?.view
+                neighbor = a.leaves.first?.pane
                 return a
             case let (nil, b?):
-                neighbor = b.leaves.first?.view
+                neighbor = b.leaves.first?.pane
                 return b
             case (nil, nil): return nil
             }
@@ -288,30 +294,30 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
 }
 
 extension MainAreaLayout.Location {
-    var view: MainAreaLayout.ViewID {
+    var pane: MainAreaLayout.PaneID {
         switch self {
-        case let .replace(view), let .split(view, _): view
+        case let .replace(pane), let .split(pane, _): pane
         }
     }
 }
 
 /// Where an entry opens the first time, by kind (DESIGN.md §2, First open).
 public enum DefaultLocation {
-    /// Files open next to the sidebar; every other kind replaces the focused view.
-    /// `nil` for an empty layout, which gets a single view.
+    /// Files open next to the sidebar; every other kind replaces the focused pane.
+    /// `nil` for an empty layout, which gets a single pane.
     public static func location(for kind: SmartEntry.Kind, in layout: MainAreaLayout) -> MainAreaLayout.Location? {
         switch kind {
         case .file:
-            layout.leadingView.map { .replace($0) }
+            layout.leadingPane.map { .replace($0) }
         case .chat:
-            // Next to the file being discussed, so the code stays in view.
-            if let focused = layout.focusedView, layout.entry(in: focused)?.hasPrefix("file:") == true {
+            // Next to the file being discussed, so the code stays in pane.
+            if let focused = layout.focusedPane, layout.entry(in: focused)?.hasPrefix("file:") == true {
                 .split(focused, .right)
             } else {
-                layout.focusedView.map { .replace($0) } ?? layout.leadingView.map { .replace($0) }
+                layout.focusedPane.map { .replace($0) } ?? layout.leadingPane.map { .replace($0) }
             }
         default:
-            layout.focusedView.map { .replace($0) } ?? layout.leadingView.map { .replace($0) }
+            layout.focusedPane.map { .replace($0) } ?? layout.leadingPane.map { .replace($0) }
         }
     }
 }
@@ -319,7 +325,7 @@ public enum DefaultLocation {
 public extension MainAreaLayout {
     /// Opens an entry at its kind's default location.
     @discardableResult
-    mutating func openAtDefault(_ entry: SmartEntry) -> ViewID {
+    mutating func openAtDefault(_ entry: SmartEntry) -> PaneID {
         open(entry.id, at: DefaultLocation.location(for: entry.kind, in: self))
     }
 }

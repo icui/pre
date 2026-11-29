@@ -810,7 +810,7 @@ struct GitContent: View {
                                                 Divider()
                                             }
                                             Button("Open as Popup") {
-                                                if change.map({ !model.openChanges(of: $0, group: group, asPopup: true) }) ?? true { model.presentViewPopup(diff, nil) }
+                                                if change.map({ !model.openChanges(of: $0, group: group, asPopup: true) }) ?? true { model.presentPanePopup(diff, nil) }
                                             }
                                             if let change {
                                                 let fileURL = repo.root.appending(path: change.path)

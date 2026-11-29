@@ -14,7 +14,7 @@ struct FolderEntryTests {
         #expect(!entry.isPersistent)
         #expect(SmartEntry.folder(URL(fileURLWithPath: "/w/pre/Sources"), relativeTo: main).detail == nil)
         #expect(entry.kind.showsExplorer && SmartEntry.Kind.referenceFolder.showsExplorer && !SmartEntry.Kind.file.showsExplorer)
-        #expect(KeyContext.viewScope(for: .folder) == .explorer)
+        #expect(KeyContext.paneScope(for: .folder) == .explorer)
     }
 
     @Test func sidebarShowsThreeRecentFoldersByDefault() {

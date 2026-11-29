@@ -25,14 +25,14 @@ import Testing
         let second = layout.open("changes", at: .split(first, .right))
         let third = layout.open("terminal", at: .split(second, .bottom))
         layout.close(third)
-        #expect(layout.focusedView == second)
+        #expect(layout.focusedPane == second)
     }
 
     private func entry(_ name: String, _ kind: SmartEntry.Kind) -> SmartEntry {
         SmartEntry(id: name, kind: kind, title: name)
     }
 
-    @Test func chatOpensBesideAFocusedFileAndReplacesOtherViews() {
+    @Test func chatOpensBesideAFocusedFileAndReplacesOtherPanes() {
         var layout = MainAreaLayout()
         let editor = layout.open("file:/p/A.swift")
         let chat = layout.openAtDefault(SmartEntry(id: "chat:1", kind: .chat, title: "c"))
@@ -43,37 +43,37 @@ import Testing
         #expect(second == chat)
     }
 
-    @Test func emptyLayoutGetsOneView() {
+    @Test func emptyLayoutGetsOnePane() {
         var layout = MainAreaLayout()
         let id = layout.openAtDefault(entry("a", .file))
         #expect(layout.leaves.count == 1)
-        #expect(layout.focusedView == id)
-        #expect(layout.leadingView == id)
+        #expect(layout.focusedPane == id)
+        #expect(layout.leadingPane == id)
     }
 
-    @Test func fileReplacesLeadingViewWithOneView() {
+    @Test func fileReplacesLeadingPaneWithOnePane() {
         var layout = MainAreaLayout()
         layout.openAtDefault(entry("folder", .mainFolder))
         layout.openAtDefault(entry("f", .file))
         #expect(layout.leaves.map(\.entry) == ["f"])
     }
 
-    @Test func fileGoesToLeadingAndFolderToFocusedWithTwoViews() {
+    @Test func fileGoesToLeadingAndFolderToFocusedWithTwoPanes() {
         var layout = MainAreaLayout()
         let first = layout.open("a")
         let second = layout.open("b", at: .split(first, .right))
-        #expect(layout.focusedView == second)
+        #expect(layout.focusedPane == second)
         layout.openAtDefault(entry("f", .file))
         #expect(layout.entry(in: first) == "f")
         #expect(layout.entry(in: second) == "b")
-        #expect(layout.focusedView == first)
+        #expect(layout.focusedPane == first)
         layout.focus(second)
         layout.openAtDefault(entry("g", .folder))
         #expect(layout.entry(in: second) == "g")
         #expect(layout.entry(in: first) == "f")
     }
 
-    @Test func replaceKeepsViewCount() {
+    @Test func replaceKeepsPaneCount() {
         var layout = MainAreaLayout()
         let id = layout.open("a")
         layout.open("b", at: .replace(id))
@@ -106,20 +106,20 @@ import Testing
         #expect(layout.leaves.map(\.entry) == ["a", "b"])
         layout.close(b)
         #expect(layout.root == .leaf(a, entry: "a"))
-        #expect(layout.focusedView == a)
+        #expect(layout.focusedPane == a)
         layout.close(a)
         #expect(layout.isEmpty)
-        #expect(layout.focusedView == nil)
+        #expect(layout.focusedPane == nil)
     }
 
-    @Test func reopeningFocusesExistingView() {
+    @Test func reopeningFocusesExistingPane() {
         var layout = MainAreaLayout()
         let a = layout.open("a")
         let b = layout.open("b", at: .split(a, .right))
-        #expect(layout.focusedView == b)
+        #expect(layout.focusedPane == b)
         let again = layout.open("a", at: .split(b, .bottom))
         #expect(again == a)
-        #expect(layout.focusedView == a)
+        #expect(layout.focusedPane == a)
         #expect(layout.leaves.count == 2)
     }
 

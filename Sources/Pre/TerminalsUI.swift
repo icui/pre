@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Terminal sessions in a window (PLAN step 13): opening, closing and their sidebar state.
 extension WorkspaceWindowModel {
-    /// File › New Terminal: the login shell in the main folder, shown in the focused view and
+    /// File › New Terminal: the login shell in the main folder, shown in the focused pane and
     /// listed as a persistent terminal-session entry.
     /// The sidebar's terminal rows: sessions, or the Terminal entry while none runs.
     var terminalSidebarEntries: [SmartEntry] { mainFolder == nil ? [] : terminals.sidebarEntries + terminalHistory.map(\.entry) }
@@ -43,14 +43,14 @@ extension WorkspaceWindowModel {
     }
 
     /// Rerun on an exited command terminal: the same command, folder and environment
-    /// additions, in the same entry and view, with a fresh screen.
+    /// additions, in the same entry and pane, with a fresh screen.
     func rerunTerminal(_ id: SmartEntry.ID) {
         guard let session = terminals.session(id), let command = session.command, !session.isRunning else { return }
         terminalControllers.removeValue(forKey: id)?.close()
         terminals.setState(.busy, for: id)
         start(session, launch: commandLaunch(command, in: session.workingDirectory,
                                              environmentAdditions: commandAdditions[id] ?? [:]))
-        if area.layout.view(containing: id) != nil || area.popup?.entry == id { focusTerminal(id) }
+        if area.layout.pane(containing: id) != nil || area.popup?.entry == id { focusTerminal(id) }
     }
 
     private func commandLaunch(_ command: String, in folder: URL, environmentAdditions: [String: String]) -> TerminalLaunch {
@@ -115,9 +115,9 @@ extension WorkspaceWindowModel {
     private func show(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil) {
         guard let session = terminals.session(id) else { return }
         if let popup = area.popup, popup.entry != id { _ = dismissPopupForEscape() }
-        // A view showing the Terminal entry becomes this terminal.
-        if let view = area.layout.view(containing: SmartEntry.terminalLauncherID), edge == nil {
-            area.focus(view)
+        // A pane showing the Terminal entry becomes this terminal.
+        if let pane = area.layout.pane(containing: SmartEntry.terminalLauncherID), edge == nil {
+            area.focus(pane)
         }
         open(session.entry, splitting: edge)
         focusTerminal(id)
@@ -152,7 +152,7 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Ends the terminal's shell and removes its entry and views. Not undoable: the process is gone.
+    /// Ends the terminal's shell and removes its entry and panes. Not undoable: the process is gone.
     func closeTerminal(_ id: SmartEntry.ID) {
         if let controller = terminalControllers[id], let session = terminals.session(id),
            settings.int(for: .terminalHistoryLimit) > 0 {
@@ -228,7 +228,7 @@ extension WorkspaceWindowModel {
         }
         let them = titles.count == 1 ? "it" : "them"
         switch scope {
-        case .view: alert.informativeText = "Closing it ends the running command."
+        case .pane: alert.informativeText = "Closing it ends the running command."
         case .window: alert.informativeText = "Closing this window ends \(them)."
         case .app: alert.informativeText = "Quitting Pre ends \(them)."
         }

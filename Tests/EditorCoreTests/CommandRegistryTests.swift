@@ -222,12 +222,12 @@ struct CommandRegistryTests {
         #expect(registry.shortcut(for: .home, in: terminal) == "cmd+shift+h")
         #expect(registry.shortcut(for: .clearTerminal, in: .global) == nil)
         #expect(registry.shortcut(for: .clearTerminal, in: terminal) == "cmd+k")
-        // Focus scope beats view scope; an editor-only binding does nothing in a terminal.
-        let editorInExplorer = KeyContext(focus: .editor, view: .explorer)
+        // Focus scope beats pane scope; an editor-only binding does nothing in a terminal.
+        let editorInExplorer = KeyContext(focus: .editor, pane: .explorer)
         #expect(registry.shortcut(for: .toggleComment, in: editorInExplorer) == "cmd+j")
         #expect(registry.shortcut(for: .toggleComment, in: terminal) == "cmd+/")
         #expect(registry.binding(forKey: "cmd+j", in: editorInExplorer)?.command == .toggleComment)
-        #expect(registry.binding(forKey: "cmd+j", in: KeyContext(focus: .sidebar, view: .explorer))?.command == .findInFiles)
+        #expect(registry.binding(forKey: "cmd+j", in: KeyContext(focus: .sidebar, pane: .explorer))?.command == .findInFiles)
         #expect(registry.binding(forKey: "cmd+j", in: terminal)?.command == .showTerminal)
         #expect(registry.with(context: terminal).menuShortcut(.clearTerminal) == "cmd+k")
     }

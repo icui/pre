@@ -114,7 +114,7 @@ final class WorkspaceIntelligenceState: ObservableObject {
 
     private var editClock: Int = 0
     private var editRanks: [SmartEntry.ID: Int] = [:]
-    private var closedViewDates: [SmartEntry.ID: Date] = [:]
+    private var closedPaneDates: [SmartEntry.ID: Date] = [:]
     private var boostTask: Task<Void, Never>?
     private var lastBoostContextKey: String?
 
@@ -123,12 +123,12 @@ final class WorkspaceIntelligenceState: ObservableObject {
         editRanks[id] = editClock
     }
 
-    func recordViewClosed(_ id: SmartEntry.ID) {
-        closedViewDates[id] = Date()
+    func recordPaneClosed(_ id: SmartEntry.ID) {
+        closedPaneDates[id] = Date()
     }
 
     func recordEntryOpened(_ id: SmartEntry.ID) {
-        closedViewDates.removeValue(forKey: id)
+        closedPaneDates.removeValue(forKey: id)
     }
 
     /// A file or folder was just opened: drops it from the smart-boost order so the sidebar shows
@@ -167,7 +167,7 @@ final class WorkspaceIntelligenceState: ObservableObject {
         isUsingSmartBoost = false
         editClock = 0
         editRanks = [:]
-        closedViewDates = [:]
+        closedPaneDates = [:]
         lastBoostContextKey = nil
         boostRevision += 1
     }
@@ -222,7 +222,7 @@ final class WorkspaceIntelligenceState: ObservableObject {
         var historyIndex = 0
 
         let candidates: [SidebarRankingCandidate] = recentEntries.map { entry in
-            let isOpen = window.area.layout.view(containing: entry.id) != nil || window.area.popup?.entry == entry.id
+            let isOpen = window.area.layout.pane(containing: entry.id) != nil || window.area.popup?.entry == entry.id
             let isFocused = focusedID == entry.id
             let isUnsaved = window.unsavedEntries.contains(entry.id)
             let gitStatus: String? = {
@@ -253,7 +253,7 @@ final class WorkspaceIntelligenceState: ObservableObject {
                 gitStatus: gitStatus,
                 activityRank: window.sidebarActivity.rank(for: entry.id),
                 editRecencyRank: editRanks[entry.id] ?? 0,
-                closedAt: closedViewDates[entry.id],
+                closedAt: closedPaneDates[entry.id],
                 buildErrorCount: errorSignal?.errorCount ?? 0,
                 buildWarningCount: errorSignal?.warningCount ?? 0,
                 buildTaskLabel: errorSignal?.taskLabel,

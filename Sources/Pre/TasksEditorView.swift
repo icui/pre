@@ -112,7 +112,7 @@ final class TasksEditorState: ObservableObject {
         return drafts.first { $0.id == selectedID }
     }
 
-    /// Back to a fresh task editor (closing its view): drafts dropped, workspace scope; the
+    /// Back to a fresh task editor (closing its pane): drafts dropped, workspace scope; the
     /// next appearance loads tasks from disk.
     func reset() {
         scope = .workspace

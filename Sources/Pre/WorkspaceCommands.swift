@@ -187,9 +187,9 @@ struct FindCommands: Commands {
     }
 }
 
-/// File › Close View (⌘W), Close Window (⇧⌘W), Save (⌘S) and Save All (⌥⌘S). Views are the
-/// window's tabs, so ⌘W closes the open popup or the focused view first, and the window only
-/// once no view is left, as closing the last tab does in Safari.
+/// File › Close Pane (⌘W), Close Window (⇧⌘W), Save (⌘S) and Save All (⌥⌘S). Panes are the
+/// window's tabs, so ⌘W closes the open popup or the focused pane first, and the window only
+/// once no pane is left, as closing the last tab does in Safari.
 struct CloseAndSaveCommands: Commands {
     @FocusedObject private var window: WorkspaceWindowModel?
     @FocusedObject private var swipeCommands: SwipeController.CommandState?
@@ -217,7 +217,7 @@ struct CloseAndSaveCommands: Commands {
 
     private var closeTitle: String {
         if swipeCommands?.isPopupPresented == true { return "Close Popup" }
-        if window?.layout.focusedView != nil { return "Close View" }
+        if window?.layout.focusedPane != nil { return "Close Pane" }
         return "Close Window"
     }
 
@@ -229,8 +229,8 @@ struct CloseAndSaveCommands: Commands {
         }
         if let swipe = swipeCommands?.controller, swipe.popup?.isPresented == true {
             swipe.dismissPopup()
-        } else if window.layout.focusedView != nil {
-            window.requestCloseView()
+        } else if window.layout.focusedPane != nil {
+            window.requestClosePane()
         } else {
             key.performClose(nil)
         }
@@ -267,7 +267,7 @@ struct TaskCommands: Commands {
 }
 
 /// Edit › Undo and Redo. With text focused they send the standard actions; otherwise they
-/// undo/redo workspace file operations, sidebar closes, or the focused view's file buffer.
+/// undo/redo workspace file operations, sidebar closes, or the focused pane's file buffer.
 struct UndoCommands: Commands {
     @FocusedObject private var window: WorkspaceWindowModel?
 

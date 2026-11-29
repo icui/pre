@@ -10,7 +10,7 @@ enum SearchOpenPlacement: Equatable {
     case mainArea
     /// Opens the matched file directly as a popup card.
     case popup
-    /// Opens the matched file in a split on the given edge of the focused view.
+    /// Opens the matched file in a split on the given edge of the focused pane.
     case split(MainAreaLayout.Edge)
 }
 
@@ -212,7 +212,7 @@ final class WorkspaceFindState: ObservableObject {
         isModelReordered = false
     }
 
-    /// Back to a fresh Find view: no query, default options, no results (closing its view).
+    /// Back to a fresh Find: no query, default options, no results (closing its pane).
     func reset() {
         searchTask?.cancel(); searchTask = nil
         prewarmTask?.cancel(); prewarmTask = nil

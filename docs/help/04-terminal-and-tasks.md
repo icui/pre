@@ -2,9 +2,9 @@
 
 Press ⌘J to show or hide the terminal. Use **New Terminal** for another shell. With the terminal focused, ⌘K clears the screen.
 
-Closing a terminal's view with ⌘W or its × button ends the shell, and the terminal moves to past terminals. If a command is still running, Pre asks before terminating it. To put the view away and keep the shell, click − (Minimize to Sidebar) instead.
+Closing a terminal's pane with ⌘W or its × button ends the shell, and the terminal moves to past terminals. If a command is still running, Pre asks before terminating it. To put the pane away and keep the shell, click − (Minimize to Sidebar) instead.
 
-Closing a task's view stops the task if it's running (Pre asks first) and clears its output and problems. The task stays in the sidebar, ready to run again.
+Closing a task's pane stops the task if it's running (Pre asks first) and clears its output and problems. The task stays in the sidebar, ready to run again.
 
 ## Define a task
 

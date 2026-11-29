@@ -4,7 +4,7 @@ import Foundation
 /// gains or loses an ancestor, so the renderer can move the same editor into its new frame.
 public struct SplitGeometry {
     public struct Pane: Identifiable {
-        public let id: MainAreaLayout.ViewID
+        public let id: MainAreaLayout.PaneID
         public let entry: String
         public let frame: CGRect
     }
@@ -57,7 +57,7 @@ public struct SplitGeometry {
             let length = horizontal ? rect.width : rect.height
             let gap = min(10, length / 3)
             let space = length - gap
-            let id = Divider.ID(first: first.oldestView, second: second.oldestView)
+            let id = Divider.ID(first: first.oldestPane, second: second.oldestPane)
             let minimum = min(horizontal ? 140 : 88, space / 2)
             let leading = max(minimum, min(space - minimum, space * (fractions[id] ?? 0.5)))
             let edge: CGRectEdge = horizontal ? .minXEdge : .minYEdge
@@ -71,10 +71,10 @@ public struct SplitGeometry {
 }
 
 extension MainAreaLayout.Node {
-    var oldestView: Int {
+    var oldestPane: Int {
         switch self {
         case let .leaf(id, _): id
-        case let .split(_, first, second): min(first.oldestView, second.oldestView)
+        case let .split(_, first, second): min(first.oldestPane, second.oldestPane)
         }
     }
 
@@ -84,7 +84,7 @@ extension MainAreaLayout.Node {
             return []
         case let .split(_, first, second):
             var ids = first.dividerIDs.union(second.dividerIDs)
-            ids.insert(SplitGeometry.Divider.ID(first: first.oldestView, second: second.oldestView))
+            ids.insert(SplitGeometry.Divider.ID(first: first.oldestPane, second: second.oldestPane))
             return ids
         }
     }

@@ -73,7 +73,7 @@ public struct DynamicSidebarOrder: Sendable {
     /// past chats newest-finished first; limits keep the first rows of each. Past terminals are
     /// ordered by closing time; their activity only places the group (or the rows in `.entries` mode).
     ///
-    /// Entries in `openIDs` (currently open in a main-area view or popup) are excluded from
+    /// Entries in `openIDs` (currently open in a main-area pane or popup) are excluded from
     /// `limits` and never dropped while `heldOrder` is active: limits cap only non-open entries,
     /// and while held, an unheld open entry is placed immediately in its group (or at the top in
     /// `.entries` mode) without reshuffling held rows.
@@ -91,7 +91,7 @@ public struct DynamicSidebarOrder: Sendable {
         var limits = limits
         var entries = entries
         // Past terminals, commits and past chats arrive newest first; their limits cap only
-        // non-open rows, so any currently open view or popup stays visible in addition.
+        // non-open rows, so any currently open pane or popup stays visible in addition.
         for fixed in [DynamicSidebarGroup.history, .commits, .chats] {
             guard let count = limits.removeValue(forKey: fixed), count >= 0 else { continue }
             let groupEntries = entries.filter { DynamicSidebarGroup($0) == fixed }
@@ -101,7 +101,7 @@ public struct DynamicSidebarOrder: Sendable {
             entries.removeAll { DynamicSidebarGroup($0) == fixed && !kept.contains($0.id) }
         }
         // Choose the most recently used non-open members up to each group limit; entries open in
-        // a view or popup are always shown and do not count toward the limit.
+        // a pane or popup are always shown and do not count toward the limit.
         func limited(_ candidates: [SmartEntry]) -> [SmartEntry] {
             var remaining = limits
             return candidates.filter { entry in

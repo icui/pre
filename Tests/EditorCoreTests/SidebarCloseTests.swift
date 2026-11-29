@@ -18,7 +18,7 @@ import Testing
         return (area, recents)
     }
 
-    @Test func closingAFileClosesItsViewAndDismissesItsRowImmediately() {
+    @Test func closingAFileClosesItsPaneAndDismissesItsRowImmediately() {
         var (area, recents) = tokensAndLexer()
         var close = SidebarClose()
         close.close(file("Lexer.swift"), area: &area, recents: &recents)
@@ -48,10 +48,10 @@ import Testing
         var (area, recents) = tokensAndLexer()
         var close = SidebarClose()
         close.close(file("Lexer.swift"), area: &area, recents: &recents)
-        area.open(file("Parser.swift"), at: .split(area.layout.leadingView!, .bottom))
+        area.open(file("Parser.swift"), at: .split(area.layout.leadingPane!, .bottom))
         close.undo(area: &area, recents: &recents)
-        #expect(area.layout.view(containing: "file:/Lexer.swift") != nil)
-        #expect(area.layout.view(containing: "file:/Parser.swift") != nil)
+        #expect(area.layout.pane(containing: "file:/Lexer.swift") != nil)
+        #expect(area.layout.pane(containing: "file:/Parser.swift") != nil)
         #expect(area.focusedEntry == "file:/Lexer.swift")
     }
 
@@ -60,7 +60,7 @@ import Testing
         let before = area
         var close = SidebarClose()
         close.close(file("Lexer.swift"), area: &area, recents: &recents)
-        area.focus(area.layout.leadingView!)
+        area.focus(area.layout.leadingPane!)
         close.undo(area: &area, recents: &recents)
         #expect(area == before)
     }
@@ -86,7 +86,7 @@ import Testing
         close.close(file("Parser.swift"), area: &area, recents: &recents)
         area.open(file("Grammar.swift"))
         close.undo(area: &area, recents: &recents)
-        #expect(area.layout.view(containing: "file:/Parser.swift") == nil)
+        #expect(area.layout.pane(containing: "file:/Parser.swift") == nil)
         #expect(recents.entries.first?.title == "Parser.swift")
         _ = before
     }

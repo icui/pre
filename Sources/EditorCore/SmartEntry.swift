@@ -116,17 +116,17 @@ public extension SmartEntry {
         SmartEntry(id: homeID, kind: .home, title: "Home", isPersistent: pinned)
     }
 
-    /// Dynamic by default, opened as a popup via `⌘,` and expandable into a split view or pinnable.
+    /// Dynamic by default, opened as a popup via `⌘,` and expandable into a pane or pinnable.
     static func settings(pinned: Bool = false) -> SmartEntry {
         SmartEntry(id: settingsID, kind: .settings, title: "Settings", isPersistent: pinned)
     }
 
-    /// Dynamic by default, opened as a popup via `⇧⌘F` and expandable into a split view or pinnable.
+    /// Dynamic by default, opened as a popup via `⇧⌘F` and expandable into a pane or pinnable.
     static func find(pinned: Bool = false, badge: Badge? = nil) -> SmartEntry {
         SmartEntry(id: findID, kind: .find, title: "Find", badge: badge, isPersistent: pinned)
     }
 
-    /// Dynamic by default, opened as a popup via `⇧⌘M` (or from a build run) and expandable into a split view or pinnable.
+    /// Dynamic by default, opened as a popup via `⇧⌘M` (or from a build run) and expandable into a pane or pinnable.
     /// The project plan saved in `.pre/plan.md`, pinned while it has one; the detail names the next step.
     static func plan(nextStep: String?) -> SmartEntry {
         SmartEntry(id: planID, kind: .plan, title: "Plan", detail: nextStep.map { "Next: " + $0 } ?? "All steps done",

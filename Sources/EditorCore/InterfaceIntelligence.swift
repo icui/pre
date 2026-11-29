@@ -67,7 +67,7 @@ public struct SidebarRankingCandidate: Equatable, Hashable, Sendable, Codable {
     public let activityRank: Int
     /// Monotonic edit counter for files (higher = more recently edited; 0 = not edited this session).
     public let editRecencyRank: Int
-    /// When this view was closed from the main area (nil if not recently closed).
+    /// When this pane was closed from the main area (nil if not recently closed).
     public let closedAt: Date?
     public let buildErrorCount: Int
     public let buildWarningCount: Int
@@ -295,7 +295,7 @@ public enum CuratedSidebarRanker {
                 }
             }
 
-            // 6. Recently closed view
+            // 6. Recently closed pane
             if let closedAt = c.closedAt {
                 let ageSeconds = max(0, request.referenceDate.timeIntervalSince(closedAt))
                 let decay = max(4.0, 26.0 - min(22.0, ageSeconds / 120.0))

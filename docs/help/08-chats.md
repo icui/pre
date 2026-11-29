@@ -9,15 +9,15 @@ Click **Chat** in the sidebar, or choose **File → New Chat** (⌘K). If a file
 - Right-click a file in the sidebar and choose **New Chat with File**.
 - Right-click in the editor and choose **New Chat with Selection**.
 - Type a question in the unified input box (⌘L) and choose **Ask in New Chat**. With the on-device model on, press Tab to get a suggestion; it can send the question to an active chat you name (see On-device intelligence).
-- Click **Ask in Chat** (the speech bubbles) in the Find in Files header or the Problems view, or press ⌘K while one of them is focused. The chat gets the search and its matched lines, or every problem with its file and line, errors first. Very long lists are cut off, and the attachment says how many files or problems it left out.
+- Click **Ask in Chat** (the speech bubbles) in the Find in Files header or in Problems, or press ⌘K while one of them is focused. The chat gets the search and its matched lines, or every problem with its file and line, errors first. Very long lists are cut off, and the attachment says how many files or problems it left out.
 
 Press Esc in the message field to release keyboard focus and keep your draft. Click the field to resume typing.
 
 ## Add context to a draft
 
-Pre automatically includes the other views open in your window. The pills above the message field show the sources. Open editors contribute their selection or current file text, including unsaved edits. Find, Problems, Plan, terminals and builds contribute their current results or output. Select text in a terminal or build to send just that text instead; its pill shows the view's name and a short preview, such as `zsh · “swift build…”`. Other views contribute their names. The on-device model fits attachments to its context budget.
+Pre automatically includes the other panes and popups open in your window. The pills above the message field show the sources. Open editors contribute their selection or current file text, including unsaved edits. Find, Problems, Plan, terminals and builds contribute their current results or output. Select text in a terminal or build to send just that text instead; its pill shows the terminal's or build's name and a short preview, such as `zsh · “swift build…”`. Other panes contribute their names. The on-device model fits attachments to its context budget.
 
-Click a suggestion’s **×** to dismiss it in this chat until you close and reopen the source view. Unpinned context has a light fill and dashed outline. Click the pill to keep its current snapshot for future messages, even after the source closes or you reopen the workspace. Click the filled pill to unpin it. Selecting different text in the same file adds a new suggestion alongside the pinned excerpt.
+Click a suggestion’s **×** to dismiss it in this chat until you close and reopen the source. Unpinned context has a light fill and dashed outline. Click the pill to keep its current snapshot for future messages, even after the source closes or you reopen the workspace. Click the filled pill to unpin it. Selecting different text in the same file adds a new suggestion alongside the pinned excerpt.
 
 Right-click in an editor, on a sidebar file, on a Find match, or on a Problems row and choose **Add to Chat**. Pre pins the item to the active chat. If several chats are active, choose a title. If none are active, Pre opens a new draft.
 
@@ -98,7 +98,7 @@ A saved plan appears as **Plan** near the top of the sidebar, with the next step
 - Click a step's circle to mark it done, or click again to undo.
 - Click **Start in Chat** to open a chat with that step, how to tell it's done, and the goal in the message field. Pick your permission level and press Return to send. The step shows as **Started**.
 - Click **Revise in Chat** to open a Read-only chat with the `plan` skill and the saved plan attached. It stays Read-only if you switch to another model.
-- Click **Open plan.md** to edit the file directly; the Plan view follows your edits.
+- Click **Open plan.md** to edit the file directly; the Plan entry follows your edits.
 - Click **Delete Plan…** to remove it. Chats about the plan stay.
 
 ```text
@@ -119,7 +119,7 @@ In `plan.md`, `[x]` marks a done step and `[~]` a started one.
 
 While no chat is active, the sidebar shows a pinned **Chat** entry, just like **Terminal**. Click it to start a chat, which then takes its place. An active chat stays pinned near the top of the sidebar. Its badge shows a spinner while it runs, an eye when it reported edits you haven't reviewed, and a warning when it failed. Click **Mark as Reviewed** in the chat to clear the eye.
 
-Choose **Finish Chat** from the row's context menu, swipe left on it, or close its view with ⌘W or ×, to move it to past chats below the separator. Click − (Minimize to Sidebar) to put the view away and keep the chat active. Its transcript stays readable. If a reply is still running, swiping shows **Stop** and closing the view asks first; confirm to stop the reply and finish the chat. Swiping left on a past chat removes it.
+Choose **Finish Chat** from the row's context menu, swipe left on it, or close its pane with ⌘W or ×, to move it to past chats below the separator. Click − (Minimize to Sidebar) to put the pane away and keep the chat active. Its transcript stays readable. If a reply is still running, swiping shows **Stop** and closing the pane asks first; confirm to stop the reply and finish the chat. Swiping left on a past chat removes it.
 
 Swiping left on the **Chat** entry shows **Hide**. Choose **File → New Chat** to get a chat again.
 

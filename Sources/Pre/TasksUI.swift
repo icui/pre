@@ -244,7 +244,7 @@ extension WorkspaceWindowModel {
                 fallbackShell: ShellEnvironment.defaultUserShell()
             )
         } catch let error as TaskResolutionError {
-            // If the build view itself is focused and the task used ${file}/${selection}, fall back
+            // If the build pane itself is focused and the task used ${file}/${selection}, fall back
             // to the previous resolved launch as long as the task definition didn't change.
             if case .unsetVariables = error,
                taskToRun.trustFingerprint == run.task.trustFingerprint,
@@ -273,7 +273,7 @@ extension WorkspaceWindowModel {
             ) else { return }
             self.taskLaunches[id] = resolved
             self.startTaskController(for: updated, resolved: resolved)
-            if self.area.layout.view(containing: id) != nil || self.area.popup?.entry == id {
+            if self.area.layout.pane(containing: id) != nil || self.area.popup?.entry == id {
                 self.focusTaskTerminal(id)
             } else {
                 self.showTaskRun(id)
@@ -501,8 +501,8 @@ extension WorkspaceWindowModel {
         markProblemsShown()
         sidebarClose.unhide(SmartEntry.problemsID)
         let problemsEntry = entry(id: SmartEntry.problemsID) ?? .problems(count: problemCount)
-        if let view = area.layout.view(containing: SmartEntry.problemsID) {
-            focusView(view)
+        if let pane = area.layout.pane(containing: SmartEntry.problemsID) {
+            focusPane(pane)
         } else if area.popup?.entry == SmartEntry.problemsID {
             // Already open as a popup; keep presented.
         } else {
@@ -530,8 +530,8 @@ extension WorkspaceWindowModel {
         let editorEntry = entry(id: SmartEntry.configureBuildID)
             ?? .configureBuild(pinned: !hasWorkspaceTasks, hasError: tasksCatalog.workspace.isMalformed)
 
-        if let view = area.layout.view(containing: SmartEntry.configureBuildID) {
-            focusView(view)
+        if let pane = area.layout.pane(containing: SmartEntry.configureBuildID) {
+            focusPane(pane)
         } else if area.popup?.entry == SmartEntry.configureBuildID {
             // Already open as a popup; keep presented.
         } else if asPopup {

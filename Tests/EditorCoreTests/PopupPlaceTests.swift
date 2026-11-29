@@ -2,18 +2,18 @@ import Foundation
 import Testing
 @testable import EditorCore
 
-/// One place at a time: an entry shows in a view or the popup, never both.
+/// One place at a time: an entry shows in a pane or the popup, never both.
 @Suite struct PopupPlaceTests {
     private func file(_ name: String) -> SmartEntry { SmartEntry(id: name, kind: .file, title: name) }
 
-    @Test func openingThePopupTakesTheEntryOutOfItsView() {
+    @Test func openingThePopupTakesTheEntryOutOfItsPane() {
         var state = MainAreaState()
         let a = state.open(file("a"))
         state.open(file("b"), at: .split(a, .right))
         state.openPopup(file("b"))
         #expect(state.popup?.entry == "b")
         #expect(state.layout.root == .leaf(a, entry: "a"))
-        #expect(state.layout.focusedView == a)
+        #expect(state.layout.focusedPane == a)
         #expect(state.activeEntry == "b")
     }
 
@@ -32,7 +32,7 @@ import Testing
         _ = b
     }
 
-    @Test func cancellingReturnsOnlyAnEntryThatCameFromAView() {
+    @Test func cancellingReturnsOnlyAnEntryThatCameFromAPane() {
         var state = MainAreaState()
         let a = state.open(file("a"))
         let b = state.open(file("b"), at: .split(a, .right))
@@ -41,21 +41,21 @@ import Testing
         state.openPopup(file("b"))
         state.cancelPopup()
         #expect(state.layout == before)
-        #expect(state.layout.view(containing: "b") == b)
+        #expect(state.layout.pane(containing: "b") == b)
         state.openPopup(file("x"))
         state.cancelPopup()
         #expect(state.popup == nil)
-        #expect(state.layout.view(containing: "x") == nil)
+        #expect(state.layout.pane(containing: "x") == nil)
     }
 
-    @Test func expandingAnEntryNotInAViewOpensItLikeAClick() {
+    @Test func expandingAnEntryNotInAPaneOpensItLikeAClick() {
         var state = MainAreaState()
         let a = state.open(SmartEntry(id: "home", kind: .home, title: "Home"))
         state.openPopup(file("x"))
-        let view = state.expandPopup()
+        let pane = state.expandPopup()
         #expect(state.popup == nil)
-        // A file's default replaces the leading view.
-        #expect(view == a)
+        // A file's default replaces the leading pane.
+        #expect(pane == a)
         #expect(state.layout.root == .leaf(a, entry: "x"))
     }
 
@@ -69,12 +69,12 @@ import Testing
         state.openPopup(file("b"))
         #expect(state.expandPopup() == b)
         #expect(state.layout.root == before)
-        #expect(state.layout.focusedView == b)
+        #expect(state.layout.focusedPane == b)
         #expect(state.popup == nil)
         #expect(state.activeEntry == "b")
     }
 
-    @Test func soleViewEmptiesAndComesBack() {
+    @Test func solePaneEmptiesAndComesBack() {
         var state = MainAreaState()
         let a = state.open(file("a"))
         state.openPopup(file("a"))
@@ -89,23 +89,23 @@ import Testing
         state.open(file("b"), at: .split(a, .right))
         state.openPopup(file("b"))
         state.open(file("c"), at: .split(a, .bottom))
-        let view = state.expandPopup()
-        #expect(view != nil)
+        let pane = state.expandPopup()
+        #expect(pane != nil)
         // b was split off a on the right, so it goes back there.
         #expect(state.layout.leaves.map(\.entry) == ["a", "b", "c"])
         #expect(state.layout.focusedEntry == "b")
     }
 
-    @Test func peekPopupKeepsOpenViewAndExpandingFocusesIt() {
+    @Test func peekPopupKeepsOpenPaneAndExpandingFocusesIt() {
         var state = MainAreaState()
         let a = state.open(file("a"))
         let b = state.open(file("b"), at: .split(a, .right))
         state.focus(a)
         let before = state.layout
 
-        state.openPopup(file("b"), keepsView: true)
+        state.openPopup(file("b"), keepsPane: true)
         #expect(state.popup?.entry == "b")
-        #expect(state.popup?.keepsView == true)
+        #expect(state.popup?.keepsPane == true)
         #expect(state.layout == before)
 
         // Dismissing or cancelling leaves the open split untouched.
@@ -113,21 +113,21 @@ import Testing
         #expect(state.popup == nil)
         #expect(state.layout == before)
 
-        state.openPopup(file("b"), keepsView: true)
+        state.openPopup(file("b"), keepsPane: true)
         state.cancelPopup()
         #expect(state.popup == nil)
         #expect(state.layout == before)
 
-        // Expanding focuses the existing open view instead of adding a duplicate pane.
-        state.openPopup(file("b"), keepsView: true)
+        // Expanding focuses the existing open pane instead of adding a duplicate pane.
+        state.openPopup(file("b"), keepsPane: true)
         let expanded = state.expandPopup()
         #expect(expanded == b)
         #expect(state.popup == nil)
         #expect(state.layout.leaves.map(\.entry) == ["a", "b"])
-        #expect(state.layout.focusedView == b)
+        #expect(state.layout.focusedPane == b)
     }
 
-    @Test func anEntryNotInAViewLeavesTheLayoutAlone() {
+    @Test func anEntryNotInAPaneLeavesTheLayoutAlone() {
         var state = MainAreaState()
         let a = state.open(file("a"))
         state.openPopup(file("x"))
@@ -137,7 +137,7 @@ import Testing
         #expect(state.activeEntry == "a")
     }
 
-    @Test func openingInAViewEndsThePopup() {
+    @Test func openingInAPaneEndsThePopup() {
         var state = MainAreaState()
         let a = state.open(file("a"))
         state.open(file("b"), at: .split(a, .right))
@@ -148,7 +148,7 @@ import Testing
         #expect(state.layout.focusedEntry == "b")
 
         state.openPopup(file("a"))
-        let b = state.layout.view(containing: "b")!
+        let b = state.layout.pane(containing: "b")!
         state.open(file("a"), at: .split(b, .bottom))
         #expect(state.popup == nil)
         #expect(state.layout.leaves.map(\.entry) == ["b", "a"])

@@ -183,7 +183,7 @@ extension WorkspaceWindowModel {
         runInTerminal(executable: agentExecutable(provider), arguments: Array(agent.signInCommand.dropFirst()))
     }
 
-    /// File › New Chat (⌘K): opens a chat with context from the open views. `prompt` fills the composer; `send` sends it straight away.
+    /// File › New Chat (⌘K): opens a chat with context from the open panes. `prompt` fills the composer; `send` sends it straight away.
     func newChat(prompt: String = "", attachments: [ChatAttachment]? = nil, permission: AgentPermissionLevel? = nil,
                  skills: [String] = [], send: Bool = false,
                  splitting edge: MainAreaLayout.Edge? = nil) {
@@ -201,9 +201,9 @@ extension WorkspaceWindowModel {
         for attachment in attachments ?? [] { pinChatContext(attachment, to: session.id) }
         sidebarClose.unhide(session.id)
         if let popup = area.popup, popup.entry != session.id { _ = dismissPopupForEscape() }
-        // A view showing the Chat entry becomes this chat.
-        if edge == nil, let view = area.layout.view(containing: SmartEntry.chatLauncherID) {
-            area.focus(view)
+        // A pane showing the Chat entry becomes this chat.
+        if edge == nil, let pane = area.layout.pane(containing: SmartEntry.chatLauncherID) {
+            area.focus(pane)
         }
         open(session.entry, splitting: edge)
         if let previousSource, !area.chatContextEntries.contains(previousSource), let previousPopupContext {
@@ -488,7 +488,7 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Closing a past chat removes it and its views.
+    /// Closing a past chat removes it and its panes.
     func removeChat(_ id: SmartEntry.ID) {
         stopChat(id)
         if let session = chats.session(id) { closeAgentSession(for: session) }
@@ -525,7 +525,7 @@ extension WorkspaceWindowModel {
 
 // MARK: - View
 
-/// A chat in a view or popup: the streamed transcript, then the composer with context pills.
+/// A chat in a pane or popup: the streamed transcript, then the composer with context pills.
 struct ChatView: View {
     let chatID: SmartEntry.ID
     @ObservedObject var window: WorkspaceWindowModel
@@ -846,7 +846,7 @@ struct ChatView: View {
     }
 
     /// Actions share one vertical center. The outer row anchors the group below a growing draft.
-    /// Before the message field: add a file, selection or view as context.
+    /// Before the message field: add a file, selection or pane as context.
     private var addContextButton: some View {
         Button { composer.choosingContext = true } label: {
             Image(systemName: "plus.circle")
@@ -1012,7 +1012,7 @@ private struct ChatAttachmentPill: View {
         case .terminal: "terminal"
         case .build: "hammer"
         case .helpTopic: "book"
-        case .view: "macwindow"
+        case .pane: "macwindow"
         }
     }
 }

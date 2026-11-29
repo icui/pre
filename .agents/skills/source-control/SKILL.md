@@ -11,7 +11,7 @@ Keep GitHub state specific to the selected remote and host. Probe gh presence an
 
 ## In the sidebar and main area
 
-`Changes` is a persistent smart entry with a change-count badge; file entries carry state badges; recent commits are non-persistent entries. The Git view, individual diffs and commits open as views or popups like any entry. Keep Git Changes (everything available to stage) distinct from an agent run's review (against the run's pre-run snapshot). Commit, push and PR actions are the human's: the on-device model may prefill a commit message or propose an action in the unified input box, but nothing runs without the user's confirmation. Pre never commits, pushes or opens a PR on an agent's or the model's behalf.
+`Changes` is a persistent smart entry with a change-count badge; file entries carry state badges; recent commits are non-persistent entries. The Git view, individual diffs and commits open as panes or popups like any entry. Keep Git Changes (everything available to stage) distinct from an agent run's review (against the run's pre-run snapshot). Commit, push and PR actions are the human's: the on-device model may prefill a commit message or propose an action in the unified input box, but nothing runs without the user's confirmation. Pre never commits, pushes or opens a PR on an agent's or the model's behalf.
 
 ## Colors
 
