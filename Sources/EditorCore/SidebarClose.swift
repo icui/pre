@@ -37,11 +37,12 @@ public struct SidebarClose: Equatable, Sendable {
     /// (exactly, if nothing changed there since). Returns what was undone, for the app to
     /// restore anything it removed itself (a reference folder) and present a popup.
     @discardableResult
-    public mutating func undo(area: inout MainAreaState, recents: inout RecentFiles) -> Record? {
+    public mutating func undo(area: inout MainAreaState, recents: inout RecentFiles,
+                              preserving protected: Set<SmartEntry.ID> = []) -> Record? {
         guard let record = last else { return nil }
         last = nil
         hidden.remove(record.entry.id)
-        if let index = record.recentIndex { recents.insert(record.entry, at: index) }
+        if let index = record.recentIndex { recents.insert(record.entry, at: index, preserving: protected.union([record.entry.id])) }
         area.restore(record.entry, before: record.before, after: record.after)
         return record
     }

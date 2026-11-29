@@ -142,7 +142,7 @@ final class WorkspaceWindowModel: ObservableObject {
         fileModes[entry.id] = group == "Staged" ? .staged : .unstaged
         if asPopup {
             sidebarClose.unhide(entry.id)
-            recentFiles.record(entry)
+            recordRecent(entry)
             presentViewPopup(entry, nil)
         } else {
             openFile(url, relativeTo: mainFolder)
@@ -664,22 +664,29 @@ final class WorkspaceWindowModel: ObservableObject {
         return ids
     }
 
+    /// Open and pinned IDs that `recentFiles` must never evict while trimming to its cap.
+    var protectedRecentIDs: Set<SmartEntry.ID> {
+        Set(orderedOpenSidebarEntryIDs).union(sidebarPins.pinned)
+    }
+
+    /// Records a file or dynamic folder in `recentFiles` without evicting any open or pinned entry.
+    func recordRecent(_ entry: SmartEntry) {
+        var stored = entry
+        stored.isPersistent = false
+        stored.badge = nil
+        recentFiles.record(stored, preserving: protectedRecentIDs)
+    }
+
     /// Ensures `entry` is present in the sidebar's source list and unhidden before opening it.
     private func ensureListedInSidebar(_ entry: SmartEntry) {
         sidebarClose.unhide(entry.id)
         guard fixture == nil else { return }
         switch entry.kind {
         case .file:
-            var stored = entry
-            stored.isPersistent = false
-            stored.badge = nil
-            recentFiles.record(stored)
+            recordRecent(entry)
         case .folder:
             if folders.folder(for: entry.id) == nil {
-                var stored = entry
-                stored.isPersistent = false
-                stored.badge = nil
-                recentFiles.record(stored)
+                recordRecent(entry)
             }
         case .home:
             if folders.main != nil, !folders.isHomeShown { folders.isHomeShown = true }
@@ -719,6 +726,15 @@ final class WorkspaceWindowModel: ObservableObject {
         if id == SmartEntry.settingsID { return .settings(pinned: false) }
         if id == SmartEntry.findID { return .find(pinned: false) }
         if id == SmartEntry.problemsID { return .problems(pinned: false, count: problemCount) }
+        if fixture == nil, protectedRecentIDs.contains(id) {
+            if id.hasPrefix("file:") {
+                let url = FileNode.canonical(URL(filePath: String(id.dropFirst(5))))
+                return SmartEntry.file(url, relativeTo: containingFolder(of: url))
+            }
+            if id.hasPrefix("folder:") {
+                return folderEntry(URL(filePath: String(id.dropFirst(7))))
+            }
+        }
         return nil
     }
 
@@ -876,7 +892,7 @@ final class WorkspaceWindowModel: ObservableObject {
             sidebarClose.unhide(entry.id)
             intelligence.recordEntryOpened(entry.id)
             intelligence.promoteOpened(entry.id)
-            if entry.kind == .folder { recentFiles.record(entry) }
+            if entry.kind == .folder { recordRecent(entry) }
             return self.entry(id: entry.id)
         }
         guard id.hasPrefix("file:") else { return nil }
@@ -887,7 +903,7 @@ final class WorkspaceWindowModel: ObservableObject {
         sidebarClose.unhide(entry.id)
         intelligence.recordEntryOpened(entry.id)
         intelligence.promoteOpened(entry.id)
-        recentFiles.record(entry)
+        recordRecent(entry)
         return self.entry(id: entry.id)
     }
 
@@ -1090,7 +1106,7 @@ final class WorkspaceWindowModel: ObservableObject {
         isNavigatingHistory = true
         fileModes[entry.id] = nil
         sidebarClose.unhide(entry.id)
-        recentFiles.record(entry)
+        recordRecent(entry)
         open(entry)
         let targetBuffer = buffer(for: canonical)
         targetBuffer.goToLine(location.line, column: location.column)
@@ -1154,27 +1170,28 @@ final class WorkspaceWindowModel: ObservableObject {
                 || (id.hasPrefix("folder:") && file.recentFolders?.contains(String(id.dropFirst(7))) == true)
         }
         var recents = RecentFiles()
+        let restoredPins = SidebarPins(pinned: file.pinned ?? [], unpinned: Set(file.unpinned ?? []), order: file.persistentOrder ?? [])
+        let restoredProtected = Set(state.layout.leaves.map(\.entry)).union(restoredPins.pinned)
         let folderURLs = [folders.main].compactMap { $0 } + folders.references
         func fileEntry(_ url: URL) -> SmartEntry {
             let folder = folderURLs.first { url.path.hasPrefix(FileNode.canonical($0).path + "/") }
             return SmartEntry.file(url, relativeTo: folder)
         }
-        for path in file.recentFiles.reversed() { recents.record(fileEntry(URL(filePath: path))) }
+        for path in file.recentFiles.reversed() { recents.record(fileEntry(URL(filePath: path)), preserving: restoredProtected) }
         for path in (file.recentFolders ?? []).reversed() {
             let url = FileNode.canonical(URL(filePath: path))
             guard !folders.entries.contains(where: { $0.id == SmartEntry.folderID(url) }) else { continue }
             let folder = folderURLs.first { url.path.hasPrefix(FileNode.canonical($0).path + "/") }
-            recents.record(.folder(url, relativeTo: folder))
+            recents.record(.folder(url, relativeTo: folder), preserving: restoredProtected)
         }
         for leaf in state.layout.leaves where leaf.entry.hasPrefix("file:") {
             if !recents.entries.contains(where: { $0.id == leaf.entry }) {
-                recents.record(fileEntry(URL(filePath: String(leaf.entry.dropFirst(5)))))
+                recents.record(fileEntry(URL(filePath: String(leaf.entry.dropFirst(5)))), preserving: restoredProtected)
             }
         }
-        let restoredPins = SidebarPins(pinned: file.pinned ?? [], unpinned: Set(file.unpinned ?? []), order: file.persistentOrder ?? [])
         for id in restoredPins.pinned where id.hasPrefix("file:") {
             if !recents.entries.contains(where: { $0.id == id }) {
-                recents.record(fileEntry(URL(filePath: String(id.dropFirst(5)))))
+                recents.record(fileEntry(URL(filePath: String(id.dropFirst(5)))), preserving: restoredProtected)
             }
         }
         recentFiles = recents
@@ -1385,7 +1402,7 @@ final class WorkspaceWindowModel: ObservableObject {
         let fileEntry = SmartEntry.file(canonical, relativeTo: result.rootURL)
         fileModes[fileEntry.id] = nil
         sidebarClose.unhide(fileEntry.id)
-        recentFiles.record(fileEntry)
+        recordRecent(fileEntry)
         saveArea()
 
         isNavigatingHistory = true

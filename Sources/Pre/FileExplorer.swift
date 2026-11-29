@@ -245,7 +245,7 @@ struct FileExplorer: View {
                 Button("Open as Popup") {
                     let entry = window.folderEntry(node.url)
                     window.sidebarClose.unhide(entry.id)
-                    if entry.kind == .folder { window.recentFiles.record(entry) }
+                    if entry.kind == .folder { window.recordRecent(entry) }
                     window.intelligence.promoteOpened(entry.id)
                     window.presentPointerPopup(entry)
                 }
@@ -253,7 +253,7 @@ struct FileExplorer: View {
                 Button("Open as Popup") {
                     let entry = SmartEntry.file(node.url, relativeTo: model.root)
                     window.sidebarClose.unhide(entry.id)
-                    window.recentFiles.record(entry)
+                    window.recordRecent(entry)
                     window.intelligence.promoteOpened(entry.id)
                     window.presentPointerPopup(entry)
                 }

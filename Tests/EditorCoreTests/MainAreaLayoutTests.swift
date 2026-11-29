@@ -144,6 +144,20 @@ import Testing
         #expect(recent.entries.count == 2)
     }
 
+    @Test func recentFilesPreservesOpenAndPinnedEntriesPastLimit() {
+        var recent = RecentFiles(limit: 3)
+        let leftSplit = SmartEntry.file(URL(filePath: "/x/left.swift"), relativeTo: nil)
+        let pinned = SmartEntry.file(URL(filePath: "/x/pinned.swift"), relativeTo: nil)
+        let protected: Set<SmartEntry.ID> = [leftSplit.id, pinned.id]
+        recent.record(leftSplit, preserving: protected)
+        recent.record(pinned, preserving: protected)
+        for i in 1...5 {
+            recent.record(SmartEntry.file(URL(filePath: "/x/r\(i).swift"), relativeTo: nil), preserving: protected)
+        }
+        // Protected entries survive past the 3-item cap, while closed/unpinned entries stay capped at 3.
+        #expect(recent.entries.map(\.title) == ["r5.swift", "r4.swift", "r3.swift", "pinned.swift", "left.swift"])
+    }
+
     @Test func fileEntry() {
         let e = SmartEntry.file(URL(filePath: "/p/Alpha/Sources/Parser/Lexer.swift"), relativeTo: URL(filePath: "/p/Alpha"))
         #expect(e.id == "file:/p/Alpha/Sources/Parser/Lexer.swift")

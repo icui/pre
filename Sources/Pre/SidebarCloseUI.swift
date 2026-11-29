@@ -147,6 +147,7 @@ extension WorkspaceWindowModel {
             || terminalSidebarEntries.contains { $0.id == id }
             || chatSidebarEntries.contains { $0.id == id }
             || buildSidebarEntries.contains { $0.id == id }
+            || orderedOpenSidebarEntryIDs.contains(id)
     }
 
     func close(_ entry: SmartEntry) {
@@ -189,7 +190,7 @@ extension WorkspaceWindowModel {
         var area = self.area
         var recents = recentFiles
         var close = sidebarClose
-        guard let record = close.undo(area: &area, recents: &recents) else { return }
+        guard let record = close.undo(area: &area, recents: &recents, preserving: protectedRecentIDs) else { return }
         clearClosingRow(record.entry.id)
         if record.entry.kind == .referenceFolder, let removed = removedReference {
             restoreReference(removed.url, at: removed.index)

@@ -331,10 +331,10 @@ public struct RecentFiles: Equatable, Sendable {
 
     public init(limit: Int = 20) { self.limit = limit }
 
-    public mutating func record(_ entry: SmartEntry) {
+    public mutating func record(_ entry: SmartEntry, preserving protected: Set<SmartEntry.ID> = []) {
         entries.removeAll { $0.id == entry.id }
         entries.insert(entry, at: 0)
-        if entries.count > limit { entries.removeLast(entries.count - limit) }
+        trim(preserving: protected)
     }
 
     public mutating func remove(_ id: SmartEntry.ID) {
@@ -351,9 +351,19 @@ public struct RecentFiles: Equatable, Sendable {
     }
 
     /// Puts an entry back at `index` (an undone close), without making it the most recent.
-    public mutating func insert(_ entry: SmartEntry, at index: Int) {
+    public mutating func insert(_ entry: SmartEntry, at index: Int, preserving protected: Set<SmartEntry.ID> = []) {
         entries.removeAll { $0.id == entry.id }
         entries.insert(entry, at: min(max(index, 0), entries.count))
-        if entries.count > limit { entries.removeLast(entries.count - limit) }
+        trim(preserving: protected)
+    }
+
+    private mutating func trim(preserving protected: Set<SmartEntry.ID>) {
+        var keptNonProtected = 0
+        entries = entries.filter { entry in
+            if protected.contains(entry.id) { return true }
+            guard keptNonProtected < limit else { return false }
+            keptNonProtected += 1
+            return true
+        }
     }
 }

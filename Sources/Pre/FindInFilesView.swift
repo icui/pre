@@ -1204,8 +1204,7 @@ private struct FindFileGroupHeader: View {
                 Button("Open Below") { onOpenFile(.split(.bottom)) }
                 Divider()
                 Button(EditorCommand.openContainingFolder.descriptor.title) { onOpenFolder() }
-                Button(EditorCommand.openContainingFolder.descriptor.title) { onOpenFolder() }
-            Button("Reveal in Finder") { onRevealInFinder() }
+                Button("Reveal in Finder") { onRevealInFinder() }
             }
 
             if let modelReason, !modelReason.isEmpty {
@@ -1316,6 +1315,7 @@ private struct FindMatchRow: View {
             Button("Open Above") { onOpen(.split(.top)) }
             Button("Open Below") { onOpen(.split(.bottom)) }
             Divider()
+            Button(EditorCommand.openContainingFolder.descriptor.title) { onOpenFolder() }
             Button("Reveal in Finder") { onRevealInFinder() }
         }
     }

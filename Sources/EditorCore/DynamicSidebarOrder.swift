@@ -73,9 +73,10 @@ public struct DynamicSidebarOrder: Sendable {
     /// past chats newest-finished first; limits keep the first rows of each. Past terminals are
     /// ordered by closing time; their activity only places the group (or the rows in `.entries` mode).
     ///
-    /// Entries in `openIDs` (currently open in a main-area view or popup) are never hidden by
-    /// `limits` or dropped while `heldOrder` is active: while held, an unheld open entry is placed
-    /// immediately in its group (or at the top in `.entries` mode) without reshuffling held rows.
+    /// Entries in `openIDs` (currently open in a main-area view or popup) are excluded from
+    /// `limits` and never dropped while `heldOrder` is active: limits cap only non-open entries,
+    /// and while held, an unheld open entry is placed immediately in its group (or at the top in
+    /// `.entries` mode) without reshuffling held rows.
     ///
     /// When `preferredOrder` (from `CuratedSidebarRanker` + optional AFM3 smart boost) is supplied
     /// and `heldOrder` is nil, it refines entry ordering while preserving `limits`, `.custom` group
@@ -89,34 +90,26 @@ public struct DynamicSidebarOrder: Sendable {
                        openIDs: Set<String> = []) -> [SmartEntry] {
         var limits = limits
         var entries = entries
-        // Past terminals, commits and past chats arrive newest first; their limits keep the
-        // newest rows plus any currently open view or popup in that group.
+        // Past terminals, commits and past chats arrive newest first; their limits cap only
+        // non-open rows, so any currently open view or popup stays visible in addition.
         for fixed in [DynamicSidebarGroup.history, .commits, .chats] {
             guard let count = limits.removeValue(forKey: fixed), count >= 0 else { continue }
             let groupEntries = entries.filter { DynamicSidebarGroup($0) == fixed }
             let openInGroup = Set(groupEntries.filter { openIDs.contains($0.id) }.map(\.id))
-            let extraCount = max(0, count - openInGroup.count)
-            let extra = groupEntries.filter { !openInGroup.contains($0.id) }.prefix(extraCount).map(\.id)
-            let kept = openInGroup.union(extra)
+            let closedKept = groupEntries.filter { !openInGroup.contains($0.id) }.prefix(count).map(\.id)
+            let kept = openInGroup.union(closedKept)
             entries.removeAll { DynamicSidebarGroup($0) == fixed && !kept.contains($0.id) }
         }
-        // Choose the most recently used members even when group positions are fixed, while never
-        // hiding an entry that is currently open in a view or popup.
+        // Choose the most recently used non-open members up to each group limit; entries open in
+        // a view or popup are always shown and do not count toward the limit.
         func limited(_ candidates: [SmartEntry]) -> [SmartEntry] {
-            var openCounts: [DynamicSidebarGroup: Int] = [:]
-            for entry in candidates where openIDs.contains(entry.id) {
-                openCounts[DynamicSidebarGroup(entry), default: 0] += 1
-            }
-            var remainingNonOpen: [DynamicSidebarGroup: Int] = [:]
-            for (group, limit) in limits where limit >= 0 {
-                remainingNonOpen[group] = max(0, limit - openCounts[group, default: 0])
-            }
+            var remaining = limits
             return candidates.filter { entry in
                 if openIDs.contains(entry.id) { return true }
                 let key = DynamicSidebarGroup(entry)
-                guard let count = remainingNonOpen[key] else { return true }
+                guard let count = remaining[key], count >= 0 else { return true }
                 guard count > 0 else { return false }
-                remainingNonOpen[key] = count - 1
+                remaining[key] = count - 1
                 return true
             }
         }

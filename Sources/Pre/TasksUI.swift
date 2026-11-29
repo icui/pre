@@ -472,7 +472,7 @@ extension WorkspaceWindowModel {
         let fileEntry = SmartEntry.file(canonical, relativeTo: containingFolder(of: canonical))
         fileModes[fileEntry.id] = nil
         sidebarClose.unhide(fileEntry.id)
-        recentFiles.record(fileEntry)
+        recordRecent(fileEntry)
         saveArea()
 
         isNavigatingHistory = true

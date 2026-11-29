@@ -118,15 +118,15 @@ func droppedFileLeadsUntilNextActivity(mode: DynamicSidebarMode) {
     let all = [fileA, fileB] + folders + [commit]
 
     // In groups/custom mode, the newly opened folder lands at the top of the Folders group,
-    // keeps held files and commits in place, and trims the oldest non-open folder to stay within limit 3.
+    // keeps held files and commits in place, and does not count against the 3 non-open folders.
     let grouped = activity.sorted(all, mode: .groups, custom: [], heldOrder: held,
                                   limits: [.folders: 3], openIDs: [folders[3].id])
-    #expect(grouped.map(\.id) == [fileA.id, fileB.id, folders[3].id, folders[0].id, folders[1].id, commit.id])
+    #expect(grouped.map(\.id) == [fileA.id, fileB.id, folders[3].id, folders[0].id, folders[1].id, folders[2].id, commit.id])
 
     // In entries mode, an unheld open entry appears at the top immediately without reshuffling held rows.
     let byEntries = activity.sorted(all, mode: .entries, custom: [], heldOrder: held,
                                     limits: [.folders: 3], openIDs: [folders[3].id])
-    #expect(byEntries.map(\.id) == [folders[3].id, fileA.id, fileB.id, folders[0].id, folders[1].id, commit.id])
+    #expect(byEntries.map(\.id) == [folders[3].id, fileA.id, fileB.id, folders[0].id, folders[1].id, folders[2].id, commit.id])
 
     // In custom mode when the newly opened entry's group isn't in heldOrder yet, it takes its custom group slot.
     let custom = activity.sorted([fileA, folders[3], commit], mode: .custom,
@@ -137,7 +137,7 @@ func droppedFileLeadsUntilNextActivity(mode: DynamicSidebarMode) {
 }
 
 @Test(arguments: DynamicSidebarMode.allCases)
-func openEntriesNeverDroppedByLimitsOrPreferredOrder(mode: DynamicSidebarMode) {
+func openEntriesAreExcludedFromLimits(mode: DynamicSidebarMode) {
     let files = (1...4).map { SmartEntry(id: "file:\($0)", kind: .file, title: "File \($0)") }
     let folders = (1...4).map { SmartEntry(id: "folder:\($0)", kind: .folder, title: "Folder \($0)") }
     let commits = (1...4).map { SmartEntry(id: "git-commit/\($0)", kind: .commit, title: "C\($0)") }
@@ -147,7 +147,7 @@ func openEntriesNeverDroppedByLimitsOrPreferredOrder(mode: DynamicSidebarMode) {
     activity.record(files[3].id)
     activity.record(folders[3].id)
 
-    // Even when preferredOrder ranks closed items ahead and limits are tight (or 0), open views stay visible.
+    // Open entries always show and do not consume the group's visible-entry limit for non-open entries.
     let open: Set<String> = [files[3].id, folders[2].id, folders[3].id, commits[3].id, history[2].id, chats[3].id]
     let ranked = activity.sorted(
         files + folders + commits + history + chats,
@@ -159,10 +159,10 @@ func openEntriesNeverDroppedByLimitsOrPreferredOrder(mode: DynamicSidebarMode) {
     )
     let ids = Set(ranked.map(\.id))
     #expect(open.isSubset(of: ids))
-    // Non-open rows fill only the remaining limit slots.
-    #expect(ranked.filter { $0.kind == .file }.map(\.id).count == 2)
-    #expect(ranked.filter { $0.kind == .folder }.map(\.id).count == 2) // both open folders kept despite limit 1
-    #expect(Set(ranked.filter { $0.kind == .commit }.map(\.id)) == [commits[0].id, commits[3].id])
+    // Limits apply only to non-open entries, so each group keeps all open entries + up to `limit` non-open entries.
+    #expect(Set(ranked.filter { $0.kind == .file }.map(\.id)) == [files[0].id, files[1].id, files[3].id])
+    #expect(Set(ranked.filter { $0.kind == .folder }.map(\.id)) == [folders[0].id, folders[2].id, folders[3].id])
+    #expect(Set(ranked.filter { $0.kind == .commit }.map(\.id)) == [commits[0].id, commits[1].id, commits[3].id])
     #expect(ranked.filter { $0.id.hasPrefix("terminal-history:") }.map(\.id) == [history[2].id])
-    #expect(Set(ranked.filter { $0.kind == .chat }.map(\.id)) == [chats[0].id, chats[3].id])
+    #expect(Set(ranked.filter { $0.kind == .chat }.map(\.id)) == [chats[0].id, chats[1].id, chats[3].id])
 }
