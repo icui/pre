@@ -5,7 +5,7 @@
 - Steps 1–18d are complete. Claude chat supports approvals, model selection and session resume. Modes (Ask, Plan, Code) and providers have separate composer buttons. See PLAN.md for product intent, the log for verification, and the matching editor skills for implementation details.
 - Step 19 added Codex (`codex app-server`) and Antigravity (`agy acp`) to the composer alongside Claude (`ClaudeSessionPool`). All three support per-chat model/effort pickers, Settings defaults (binary, model, reasoning effort), Allow / Allow for Session (when offered) / Deny approvals, automatic fresh-session retry on missing/expired CLI sessions, and keeping the Codex thread across Ask/Plan/Code sandbox switches (`turn/start` `sandboxPolicy`/`approvalPolicy`). Configure Models saves app-wide visibility.
 - All provider/account calls, including login-status probes, need the human’s confirm button per AGENTS.md. Use fixture executables for automated checks. Run the test wrapper with a timeout and filter. Test the bundle in build/Pre.app and quit it afterwards. Commit only on request.
-- Step 19d (done, all three checked live) is the shared agent framework in `AgentConnection.swift`: `AgentLaunchSpec` plus `AgentConnection<Client: AgentSessionClient>`, one process per provider per window with one session per chat (with `SessionState`, `cancelGrace`, and `close(session:)` on finish/remove). It starts on the first message, relaunches after a crash and resumes by saved ID, and stops on window close or quit (no idle timeout; discuss again at the end of step 19). Antigravity and Codex steer mid-reply unless the user switches profiles mid-turn (which queues instead); Claude queues. Order: 19c skills behind modes, 19e suggested model, then 20 change review. Repo is icui/pre (origin, SSH).
+- Step 19d (done, all three checked live) is the shared agent framework in `AgentConnection.swift`: `AgentLaunchSpec` plus `AgentConnection<Client: AgentSessionClient>`, one process per provider per window with one session per chat (with `SessionState`, `cancelGrace`, and `close(session:)` on finish/remove). It starts on the first message, relaunches after a crash and resumes by saved ID, and stops on window close or quit (no idle timeout; discuss again at the end of step 19). Antigravity and Codex steer mid-reply unless the user switches profiles mid-turn (which queues instead); Claude queues. Order: 19c skills behind modes, 19e suggested model, 19f plan system (added 2026-11-29: migrate PLAN/DESIGN/HANDOFF/archive into Pre's plan framework losslessly), then 20 change review. Repo is icui/pre (origin, SSH).
 - Review-fix rounds on chat are closed (2026-11-29). The tree was reset to 038b8d6, and only the fixes that meet AGENTS.md › Reviews and bug fixes were re-applied. The discarded commits are on branch `backup/before-reset-05ce102`. Don't revive the dropped items.
 - **Next** — Start PLAN step 19c (skills behind modes): read its PLAN row, then find out offline (`claude --help`, `codex --help`, `agy --help`, docs in the binaries) how each CLI discovers skills from a host folder, and record it in the agent-sessions skill before building. Before step 20, discuss the idle-process timeout with the human.
 
@@ -18,6 +18,12 @@
 - Prior UI checks carry forward for chat context and split placement, model picker feel, AFM3 ranking and preview, worktrees, terminal scrolling, keyboard input methods and appearance.
 
 ## Log
+
+## Add PLAN step 19f (plan system) · 2026-11-29
+
+- **Request** — Before step 20, add a step to examine the plan system and make it more feature-complete, consistent and compatible, so `DESIGN.md`, `PLAN.md` and the archived history migrate seamlessly into it.
+- **Changes** — `PLAN.md`: new row 19f after 19e (19e now says Next step 19f). It lists the gaps found in `Sources/EditorCore/ProjectPlan.swift` (title-as-ID, label-only parsing, three statuses, whole-file rewrite, `.pre/plan.md` only) and asks for an agreed gap list before building. HANDOFF Current state order updated.
+- **Verified** — Docs only; no build or tests needed.
 
 ## Restore FIFO steering guard and Claude approval check · 2026-11-29
 
