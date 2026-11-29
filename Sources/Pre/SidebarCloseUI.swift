@@ -7,11 +7,24 @@ import SwiftUI
 extension WorkspaceWindowModel {
     /// The sidebar's rows for `source` (a `SidebarSource` name), after pin overrides and sidebar closes.
     func sidebarList(source: String, limitVisibleRows: Bool = true) -> SidebarList {
-        let raw = SidebarSource.entries(for: source, folders: folders,
+        var raw = SidebarSource.entries(for: source, folders: folders,
                                         recentFiles: gitFiles, unsaved: unsavedEntries, git: git,
                                         terminals: terminalSidebarEntries,
                                         builds: buildSidebarEntries,
                                         chats: chatSidebarEntries)
+        let openIDs: Set<SmartEntry.ID>
+        if source == SidebarSource.workspace {
+            let orderedOpen = orderedOpenSidebarEntryIDs
+            openIDs = Set(orderedOpen)
+            let existingIDs = Set(raw.map(\.id))
+            for id in orderedOpen where !existingIDs.contains(id) {
+                if let resolved = rawEntry(id: id) {
+                    raw.append(resolved)
+                }
+            }
+        } else {
+            openIDs = []
+        }
         var list = SidebarList(entries: sidebarPins.apply(to: raw), close: sidebarClose)
         if source == SidebarSource.workspace {
             let mode = DynamicSidebarMode(rawValue: settings.string(for: .sidebarOrder)) ?? .groups
@@ -24,7 +37,8 @@ extension WorkspaceWindowModel {
                                             .history: settings.int(for: .sidebarHistoryLimit),
                                             .commits: settings.int(for: .sidebarCommitLimit),
                                             .chats: settings.int(for: .sidebarChatLimit)] : [:],
-                preferredOrder: preferredOrder))
+                preferredOrder: preferredOrder,
+                openIDs: openIDs))
         }
         return list
     }
@@ -186,6 +200,11 @@ extension WorkspaceWindowModel {
             }
         }
         removedReference = nil
+        if area.layout.view(containing: record.entry.id) != nil || area.popup?.entry == record.entry.id {
+            sidebarActivity.record(record.entry.id)
+            intelligence.recordEntryOpened(record.entry.id)
+            intelligence.promoteOpened(record.entry.id)
+        }
         withAnimation(Motion.layout) {
             sidebarClose = close
             recentFiles = recents

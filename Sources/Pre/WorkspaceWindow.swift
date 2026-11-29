@@ -633,30 +633,19 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
-    /// Opens a file from an explorer: lists it in the sidebar and selects it. The window's
-    /// layout follows the selection.
+    /// Opens a file from an explorer: lists it in the sidebar and opens it as a view.
     func openFile(_ url: URL, relativeTo folder: URL?) {
         let entry = SmartEntry.file(url, relativeTo: folder)
-        sidebarClose.unhide(entry.id)
-        sidebarActivity.record(entry.id)
-        intelligence.recordEntryOpened(entry.id)
-        intelligence.promoteOpened(entry.id)
-        recentFiles.record(entry)
-        selection = entry.id
+        open(entry)
         saveArea()
-        intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
     /// Opens a folder from an explorer or the unified input box as its own entry, showing its
     /// explorer. The main folder and reference folders open their own entries instead.
     func openFolder(_ url: URL) {
         let entry = folderEntry(url)
-        sidebarClose.unhide(entry.id)
-        intelligence.promoteOpened(entry.id)
-        if entry.kind == .folder { recentFiles.record(entry) }
         open(entry)
         saveArea()
-        intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
     /// The main or reference folder entry for `url`, else a dynamic folder entry.
@@ -666,7 +655,50 @@ final class WorkspaceWindowModel: ObservableObject {
         return SmartEntry.folder(url, relativeTo: containingFolder(of: url))
     }
 
-    private func rawEntry(id: SmartEntry.ID) -> SmartEntry? {
+    /// Entry IDs currently open in the main area or presented as a popup, in deterministic order.
+    var orderedOpenSidebarEntryIDs: [SmartEntry.ID] {
+        var ids = area.layout.leaves.map(\.entry)
+        if let popup = area.popup?.entry, !ids.contains(popup) {
+            ids.append(popup)
+        }
+        return ids
+    }
+
+    /// Ensures `entry` is present in the sidebar's source list and unhidden before opening it.
+    private func ensureListedInSidebar(_ entry: SmartEntry) {
+        sidebarClose.unhide(entry.id)
+        guard fixture == nil else { return }
+        switch entry.kind {
+        case .file:
+            var stored = entry
+            stored.isPersistent = false
+            stored.badge = nil
+            recentFiles.record(stored)
+        case .folder:
+            if folders.folder(for: entry.id) == nil {
+                var stored = entry
+                stored.isPersistent = false
+                stored.badge = nil
+                recentFiles.record(stored)
+            }
+        case .home:
+            if folders.main != nil, !folders.isHomeShown { folders.isHomeShown = true }
+        case .help:
+            if !folders.isGuideShown { folders.isGuideShown = true }
+        case .settings:
+            if !folders.isSettingsShown { folders.isSettingsShown = true }
+        case .find:
+            if !folders.isFindShown { folders.isFindShown = true }
+        case .problems:
+            markProblemsShown()
+        case .tasksEditor:
+            markTasksEditorShown()
+        default:
+            break
+        }
+    }
+
+    func rawEntry(id: SmartEntry.ID) -> SmartEntry? {
         if let found = fixture?.entries.first(where: { $0.id == id }) { return found }
         if let found = (folders.entries + recentFiles.entries).first(where: { $0.id == id }) { return found }
         if let entry = gitEntry(id) { return entry }
@@ -769,8 +801,10 @@ final class WorkspaceWindowModel: ObservableObject {
         if entry.id == SmartEntry.terminalLauncherID { return newTerminal() }
         if entry.id == SmartEntry.chatLauncherID { return newChat() }
         guard entry.id != area.focusedEntry else { return }
+        ensureListedInSidebar(entry)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
+        intelligence.promoteOpened(entry.id)
         area.open(entry)
         syncSelection()
         intelligence.scheduleSmartBoostIfNeeded(in: self)
@@ -780,8 +814,13 @@ final class WorkspaceWindowModel: ObservableObject {
     func focusView(_ view: MainAreaLayout.ViewID) {
         guard area.layout.focusedView != view else { return }
         area.focus(view)
-        if let id = area.layout.entry(in: view) { sidebarActivity.record(id) }
+        if let id = area.layout.entry(in: view) {
+            sidebarActivity.record(id)
+            intelligence.recordEntryOpened(id)
+            intelligence.promoteOpened(id)
+        }
         syncSelection()
+        intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
     /// Open, Open to the Right/Left/Above/Below: splits the focused view on that side (a
@@ -794,8 +833,10 @@ final class WorkspaceWindowModel: ObservableObject {
         }
         if entry.id == SmartEntry.terminalLauncherID { return newTerminal(splitting: edge) }
         if entry.id == SmartEntry.chatLauncherID { return newChat(splitting: edge) }
+        ensureListedInSidebar(entry)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
+        intelligence.promoteOpened(entry.id)
         if let popup = area.popup, popup.entry != entry.id { area.closePopup() }
         if let edge, let focused = area.layout.focusedView {
             area.open(entry, at: .split(focused, edge))
@@ -805,12 +846,16 @@ final class WorkspaceWindowModel: ObservableObject {
             area.open(entry)
         }
         syncSelection()
+        intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
     func drop(entryID: SmartEntry.ID, on view: MainAreaLayout.ViewID?, zone: DropZone,
               committingMode: FileViewMode? = nil) {
         guard let entry = entry(id: entryID) ?? droppedFileOrFolder(id: entryID) else { return }
+        ensureListedInSidebar(entry)
         sidebarActivity.record(entry.id)
+        intelligence.recordEntryOpened(entry.id)
+        intelligence.promoteOpened(entry.id)
         if let mode = committingMode {
             fileModes[entryID] = mode == .file ? nil : mode
         }
@@ -820,6 +865,7 @@ final class WorkspaceWindowModel: ObservableObject {
             area.open(entry)
         }
         syncSelection()
+        intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
     /// A file or folder dragged from an explorer that the sidebar doesn't list yet: lists it, as opening
@@ -861,8 +907,12 @@ final class WorkspaceWindowModel: ObservableObject {
     /// A popup opened: the entry leaves its view unless `keepsView` is true (a read-only Git
     /// diff peek over an open file). The sidebar selection stays on it as the row becomes the popup.
     func popupOpened(_ entry: SmartEntry, keepsView: Bool = false) {
+        ensureListedInSidebar(entry)
         sidebarActivity.record(entry.id)
+        intelligence.recordEntryOpened(entry.id)
+        intelligence.promoteOpened(entry.id)
         area.openPopup(entry, keepsView: keepsView)
+        intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
     /// The popup was dismissed: it just closes, and the selection follows the focused view.
@@ -875,10 +925,14 @@ final class WorkspaceWindowModel: ObservableObject {
     func expandPopup(committingMode: FileViewMode? = nil) {
         let entryID = area.popup?.entry
         guard area.expandPopup() != nil else { return }
-        if let entryID, let mode = committingMode {
-            fileModes[entryID] = mode == .file ? nil : mode
+        if let entryID {
+            if let mode = committingMode {
+                fileModes[entryID] = mode == .file ? nil : mode
+            }
+            intelligence.promoteOpened(entryID)
         }
         syncSelection()
+        intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
     func closeView(_ view: MainAreaLayout.ViewID? = nil) {
@@ -906,8 +960,15 @@ final class WorkspaceWindowModel: ObservableObject {
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             area.navigate(in: view, offset: offset)
+            if let id = area.layout.entry(in: view) {
+                if let entry = entry(id: id) { ensureListedInSidebar(entry) }
+                sidebarActivity.record(id)
+                intelligence.recordEntryOpened(id)
+                intelligence.promoteOpened(id)
+            }
             syncSelection()
         }
+        intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
     func syncSelection() {
@@ -1655,7 +1716,9 @@ private struct SidebarColumn: View {
             return model.selection
         } set: { value in
             guard model.area.popup == nil else { return }
-            // Ignore the List echoing nil back while a left swipe temporarily hides the native pill.
+            // Ignore the List echoing nil back while a left swipe temporarily hides the native pill
+            // or during a structural row update while a view is focused in the main area.
+            if value == nil, model.area.focusedEntry != nil { return }
             if value == nil, let swiping = swipeSelection.leftSwipingID, model.selection == swiping { return }
             if swipe.revealedCloseID != nil { swipe.cancelRevealedClose() }
             if value != model.selection, let value, let entry = list.entry(id: value) {

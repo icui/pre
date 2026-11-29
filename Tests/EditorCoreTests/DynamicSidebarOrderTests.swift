@@ -105,3 +105,64 @@ func droppedFileLeadsUntilNextActivity(mode: DynamicSidebarMode) {
     activity.record(a.id)
     #expect(visible() == [a])
 }
+
+@Test func newlyOpenedFolderAppearsImmediatelyWhileSidebarIsHeld() {
+    let fileA = SmartEntry(id: "file:a", kind: .file, title: "A.swift")
+    let fileB = SmartEntry(id: "file:b", kind: .file, title: "B.swift")
+    let folders = (1...4).map { SmartEntry(id: "folder:\($0)", kind: .folder, title: "Folder \($0)") }
+    let commit = SmartEntry(id: "git-commit/1", kind: .commit, title: "Init")
+    var activity = DynamicSidebarOrder()
+    activity.record(folders[3].id)
+
+    let held = [fileA.id, fileB.id, folders[0].id, folders[1].id, folders[2].id, commit.id]
+    let all = [fileA, fileB] + folders + [commit]
+
+    // In groups/custom mode, the newly opened folder lands at the top of the Folders group,
+    // keeps held files and commits in place, and trims the oldest non-open folder to stay within limit 3.
+    let grouped = activity.sorted(all, mode: .groups, custom: [], heldOrder: held,
+                                  limits: [.folders: 3], openIDs: [folders[3].id])
+    #expect(grouped.map(\.id) == [fileA.id, fileB.id, folders[3].id, folders[0].id, folders[1].id, commit.id])
+
+    // In entries mode, an unheld open entry appears at the top immediately without reshuffling held rows.
+    let byEntries = activity.sorted(all, mode: .entries, custom: [], heldOrder: held,
+                                    limits: [.folders: 3], openIDs: [folders[3].id])
+    #expect(byEntries.map(\.id) == [folders[3].id, fileA.id, fileB.id, folders[0].id, folders[1].id, commit.id])
+
+    // In custom mode when the newly opened entry's group isn't in heldOrder yet, it takes its custom group slot.
+    let custom = activity.sorted([fileA, folders[3], commit], mode: .custom,
+                                 custom: ["Files", "Folders", "Commits"],
+                                 heldOrder: [fileA.id, commit.id],
+                                 limits: [.folders: 3], openIDs: [folders[3].id])
+    #expect(custom.map(\.id) == [fileA.id, folders[3].id, commit.id])
+}
+
+@Test(arguments: DynamicSidebarMode.allCases)
+func openEntriesNeverDroppedByLimitsOrPreferredOrder(mode: DynamicSidebarMode) {
+    let files = (1...4).map { SmartEntry(id: "file:\($0)", kind: .file, title: "File \($0)") }
+    let folders = (1...4).map { SmartEntry(id: "folder:\($0)", kind: .folder, title: "Folder \($0)") }
+    let commits = (1...4).map { SmartEntry(id: "git-commit/\($0)", kind: .commit, title: "C\($0)") }
+    let history = (1...3).map { SmartEntry(id: "terminal-history:\($0)", kind: .terminal, title: "Shell \($0)") }
+    let chats = (1...4).map { SmartEntry(id: "chat:\($0)", kind: .chat, title: "Chat \($0)") }
+    var activity = DynamicSidebarOrder()
+    activity.record(files[3].id)
+    activity.record(folders[3].id)
+
+    // Even when preferredOrder ranks closed items ahead and limits are tight (or 0), open views stay visible.
+    let open: Set<String> = [files[3].id, folders[2].id, folders[3].id, commits[3].id, history[2].id, chats[3].id]
+    let ranked = activity.sorted(
+        files + folders + commits + history + chats,
+        mode: mode,
+        custom: [],
+        limits: [.files: 2, .folders: 1, .commits: 2, .history: 0, .chats: 2],
+        preferredOrder: [files[0].id, files[1].id, files[2].id, files[3].id, folders[0].id, folders[1].id],
+        openIDs: open
+    )
+    let ids = Set(ranked.map(\.id))
+    #expect(open.isSubset(of: ids))
+    // Non-open rows fill only the remaining limit slots.
+    #expect(ranked.filter { $0.kind == .file }.map(\.id).count == 2)
+    #expect(ranked.filter { $0.kind == .folder }.map(\.id).count == 2) // both open folders kept despite limit 1
+    #expect(Set(ranked.filter { $0.kind == .commit }.map(\.id)) == [commits[0].id, commits[3].id])
+    #expect(ranked.filter { $0.id.hasPrefix("terminal-history:") }.map(\.id) == [history[2].id])
+    #expect(Set(ranked.filter { $0.kind == .chat }.map(\.id)) == [chats[0].id, chats[3].id])
+}

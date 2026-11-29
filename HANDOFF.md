@@ -22,6 +22,16 @@
 
 ## Log
 
+## Show any opened view in sidebar immediately with highlight · 2026-11-29
+
+- **Request** — Make opened folder entries (and systematically any entry opened as a view or popup) appear immediately in the sidebar with proper selection highlight, without waiting for an AFM3 update or leaving the sidebar.
+- **Changes** —
+  1. `Sources/EditorCore/DynamicSidebarOrder.swift`: added `openIDs: Set<String> = []` to `DynamicSidebarOrder.sorted(...)`. Entries currently open in a view or popup are never dropped by fixed-order group limits (`.history`, `.commits`, `.chats`) or dynamic group limits (`.files`, `.folders`) — non-open rows fill only the remaining `max(0, limit - openCount)` slots — and when `heldOrder` is active (pointer hover or keyboard focus in the sidebar), unheld open entries insert immediately at the start of their group (or at their custom-group slot / top in `.entries` mode) without reshuffling held rows.
+  2. `Sources/Pre/SidebarCloseUI.swift`: in `sidebarList(source:limitVisibleRows:)`, appends any open view/popup ID missing from `raw` (such as `.diff` or older commits resolved via `rawEntry(id:)`) and passes `openIDs` to `DynamicSidebarOrder.sorted`; `undoSidebarClose()` also promotes restored open views.
+  3. `Sources/Pre/WorkspaceWindow.swift`: added `orderedOpenSidebarEntryIDs` and `ensureListedInSidebar(_:)` (unhides, records normalized `.file`/`.folder` in `recentFiles`, and sets `folders.is*Shown` for built-in dynamic entries); centralized `ensureListedInSidebar`, `sidebarActivity.record`, `intelligence.recordEntryOpened`, `intelligence.promoteOpened`, and `intelligence.scheduleSmartBoostIfNeeded` across `open(_:splitting:)`, `openFile`, `openFolder`, `drop`, `popupOpened`, `selectionChanged`, `focusView`, `expandPopup`, and `navigate`; guarded `SidebarColumn.displayedSelection` against transient `List` `nil` echoes while `area.focusedEntry != nil`.
+  4. `Tests/EditorCoreTests/DynamicSidebarOrderTests.swift`: added `newlyOpenedFolderAppearsImmediatelyWhileSidebarIsHeld()` and `openEntriesNeverDroppedByLimitsOrPreferredOrder(mode:)`.
+- **Verified** — `timeout 180 scripts/test.sh --filter "dynamicSidebarActivityAndCustomOrder|...|InterfaceIntelligenceTests|FolderEntryTests"` passed all 25 tests in 2 suites (0.010 s). Built `build/Pre.app` with `timeout 240 scripts/build-app.sh` and verified live on `/Users/ccui/Documents/pre` (3 folders already at limit): opening `DynamicSidebarOrder.swift` via `⌘L` then `File › Open Folder` (`EditorCore`) appeared immediately (0.1 s, before AFM3 debounce) at the top of the dynamic list with `sel=true`, filled folder icon, bold title, and native highlight pill (confirmed via cropped screenshot); with keyboard focus held in the sidebar (`heldSidebarOrder` active), selecting `build-app.sh` and running `File › Open Folder` immediately inserted `scripts [sel=true]` at the top of Folders while preserving held file order. Pre quit cleanly and verified exited (`! pgrep -x Pre`). Left uncommitted per AGENTS.md.
+
 ## Add Open Folder action across file and folder locations · 2026-11-29
 
 - **Request** — Add **Open Folder** to relevant locations (e.g., file entries in the sidebar).

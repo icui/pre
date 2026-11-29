@@ -73,6 +73,10 @@ public struct DynamicSidebarOrder: Sendable {
     /// past chats newest-finished first; limits keep the first rows of each. Past terminals are
     /// ordered by closing time; their activity only places the group (or the rows in `.entries` mode).
     ///
+    /// Entries in `openIDs` (currently open in a main-area view or popup) are never hidden by
+    /// `limits` or dropped while `heldOrder` is active: while held, an unheld open entry is placed
+    /// immediately in its group (or at the top in `.entries` mode) without reshuffling held rows.
+    ///
     /// When `preferredOrder` (from `CuratedSidebarRanker` + optional AFM3 smart boost) is supplied
     /// and `heldOrder` is nil, it refines entry ordering while preserving `limits`, `.custom` group
     /// positions, and past-terminal closing order. Entries it doesn't list appeared since it was
@@ -81,36 +85,82 @@ public struct DynamicSidebarOrder: Sendable {
     /// commit) takes its group's best place. Commits keep newest-first order within their group.
     public func sorted(_ entries: [SmartEntry], mode: DynamicSidebarMode, custom: [String],
                        heldOrder: [String]? = nil, limits: [DynamicSidebarGroup: Int] = [:],
-                       preferredOrder: [String]? = nil) -> [SmartEntry] {
+                       preferredOrder: [String]? = nil,
+                       openIDs: Set<String> = []) -> [SmartEntry] {
         var limits = limits
         var entries = entries
         // Past terminals, commits and past chats arrive newest first; their limits keep the
-        // newest rows, whatever was opened since.
+        // newest rows plus any currently open view or popup in that group.
         for fixed in [DynamicSidebarGroup.history, .commits, .chats] {
             guard let count = limits.removeValue(forKey: fixed), count >= 0 else { continue }
-            let kept = Set(entries.filter { DynamicSidebarGroup($0) == fixed }.prefix(count).map(\.id))
+            let groupEntries = entries.filter { DynamicSidebarGroup($0) == fixed }
+            let openInGroup = Set(groupEntries.filter { openIDs.contains($0.id) }.map(\.id))
+            let extraCount = max(0, count - openInGroup.count)
+            let extra = groupEntries.filter { !openInGroup.contains($0.id) }.prefix(extraCount).map(\.id)
+            let kept = openInGroup.union(extra)
             entries.removeAll { DynamicSidebarGroup($0) == fixed && !kept.contains($0.id) }
         }
-        // Choose the most recently used members even when group positions are fixed.
-        // A held sidebar keeps its current members first until interaction ends.
+        // Choose the most recently used members even when group positions are fixed, while never
+        // hiding an entry that is currently open in a view or popup.
         func limited(_ candidates: [SmartEntry]) -> [SmartEntry] {
-            var remaining = limits
+            var openCounts: [DynamicSidebarGroup: Int] = [:]
+            for entry in candidates where openIDs.contains(entry.id) {
+                openCounts[DynamicSidebarGroup(entry), default: 0] += 1
+            }
+            var remainingNonOpen: [DynamicSidebarGroup: Int] = [:]
+            for (group, limit) in limits where limit >= 0 {
+                remainingNonOpen[group] = max(0, limit - openCounts[group, default: 0])
+            }
             return candidates.filter { entry in
+                if openIDs.contains(entry.id) { return true }
                 let key = DynamicSidebarGroup(entry)
-                guard let count = remaining[key], count >= 0 else { return true }
+                guard let count = remainingNonOpen[key] else { return true }
                 guard count > 0 else { return false }
-                remaining[key] = count - 1
+                remainingNonOpen[key] = count - 1
                 return true
             }
-        }
-        if let heldOrder {
-            let positions = Dictionary(uniqueKeysWithValues: heldOrder.enumerated().map { ($1, $0) })
-            return limited(entries.sorted { positions[$0.id, default: .max] < positions[$1.id, default: .max] })
         }
         let groups = DynamicSidebarGroup.normalized(custom)
         func group(_ entry: SmartEntry) -> DynamicSidebarGroup {
             let group = DynamicSidebarGroup(entry)
             return mode == .groups && group == .problems ? .builds : group
+        }
+        if let heldOrder {
+            let heldPositions = Dictionary(heldOrder.enumerated().map { ($1, Double($0)) }, uniquingKeysWith: { first, _ in first })
+            var groupFirst: [DynamicSidebarGroup: Double] = [:]
+            for entry in entries {
+                guard let pos = heldPositions[entry.id] else { continue }
+                let key = group(entry)
+                groupFirst[key] = min(groupFirst[key] ?? .infinity, pos)
+            }
+            func heldKey(_ entry: SmartEntry) -> Double {
+                if let pos = heldPositions[entry.id] { return pos }
+                guard openIDs.contains(entry.id) else { return .infinity }
+                let key = group(entry)
+                if mode != .entries, let first = groupFirst[key] {
+                    return first - 0.5
+                }
+                if mode == .custom, let targetIndex = groups.firstIndex(of: key) {
+                    var nextPos: Double?
+                    for (heldGroup, first) in groupFirst {
+                        if let heldIndex = groups.firstIndex(of: heldGroup), heldIndex > targetIndex {
+                            nextPos = min(nextPos ?? .infinity, first)
+                        }
+                    }
+                    return (nextPos ?? Double(heldOrder.count)) - 0.5
+                }
+                return -1.0
+            }
+            let ordered = entries.sorted { lhs, rhs in
+                let lp = heldKey(lhs), rp = heldKey(rhs)
+                if lp != rp { return lp < rp }
+                if openIDs.contains(lhs.id) && openIDs.contains(rhs.id) {
+                    let la = activity[lhs.id] ?? 0, ra = activity[rhs.id] ?? 0
+                    if la != ra { return la > ra }
+                }
+                return false
+            }
+            return limited(ordered)
         }
         // A past terminal ranks at least as recent as any terminal closed before it,
         // ties going to the newer one, so rows keep closing order.
