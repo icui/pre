@@ -13,6 +13,7 @@ struct FolderEntryTests {
         #expect(entry.detail == "Sources")
         #expect(!entry.isPersistent)
         #expect(SmartEntry.folder(URL(fileURLWithPath: "/w/pre/Sources"), relativeTo: main).detail == nil)
+        #expect(SmartEntry.folder(URL(fileURLWithPath: "/Users/me/Library/Application Support/Pre/skills"), relativeTo: nil).detail == "Pre")
         #expect(entry.kind.showsExplorer && SmartEntry.Kind.referenceFolder.showsExplorer && !SmartEntry.Kind.file.showsExplorer)
         #expect(KeyContext.viewScope(for: .folder) == .explorer)
     }

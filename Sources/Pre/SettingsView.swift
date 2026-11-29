@@ -1571,13 +1571,18 @@ private struct SettingEnumPickerRow: View {
 
 // MARK: - Skills
 
-/// Settings › Agents › Skills: lists loaded `SKILL.md` skills and opens the global, `.agents/skills`, and `.pre/skills` folders.
+/// Settings › Agents › Skills: lists loaded `SKILL.md` skills and opens the global, `.agents/skills`, and `.pre/skills` folders in Pre.
 private struct AgentSkillsSection: View {
     @ObservedObject var window: WorkspaceWindowModel
 
-    private func revealFolder(_ url: URL) {
+    private func openSkillFolder(_ url: URL, preparePreFolder: Bool = false) {
+        if preparePreFolder, let mainFolder = window.mainFolder {
+            _ = try? PreFolder.prepare(main: mainFolder, keepOutOfGit: window.keepsDotPreOutOfGit)
+        }
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        window.dismissSettingsPopupIfOpen()
+        window.openFolder(url)
+        window.window?.makeKeyAndOrderFront(nil)
     }
 
     private func sourceHelp(_ source: AgentSkill.Source) -> String {
@@ -1607,7 +1612,9 @@ private struct AgentSkillsSection: View {
                                 .help(sourceHelp(skill.source))
                             if skill.source != .bundled, let url = skill.fileURL {
                                 Button("Open") {
+                                    window.dismissSettingsPopupIfOpen()
                                     window.openFile(url, relativeTo: window.mainFolder ?? url.deletingLastPathComponent())
+                                    window.window?.makeKeyAndOrderFront(nil)
                                 }
                                 .controlSize(.small)
                             }
@@ -1620,26 +1627,27 @@ private struct AgentSkillsSection: View {
                     }
                 }
             }
-            LabeledContent("Reveal Folder") {
+            LabeledContent("Open Folder") {
                 HStack(spacing: 8) {
                     if let globalFolder = SkillCatalog.defaultGlobalFolder() {
                         Button("Global") {
-                            revealFolder(globalFolder)
+                            openSkillFolder(globalFolder)
                         }
                         .controlSize(.small)
-                        .help("Reveal ~/Library/Application Support/Pre/skills/ in Finder")
+                        .help("Open ~/Library/Application Support/Pre/skills/ in Pre")
                     }
                     if let mainFolder = window.mainFolder {
                         Button(".agents/skills") {
-                            revealFolder(mainFolder.appendingPathComponent(".agents/skills", isDirectory: true))
+                            openSkillFolder(mainFolder.appendingPathComponent(".agents/skills", isDirectory: true))
                         }
                         .controlSize(.small)
-                        .help("Reveal shared project skills (.agents/skills/) in Finder")
+                        .help("Open shared project skills (.agents/skills/) in Pre")
                         Button(".pre/skills") {
-                            revealFolder(mainFolder.appendingPathComponent(".pre/skills", isDirectory: true))
+                            openSkillFolder(mainFolder.appendingPathComponent(".pre/skills", isDirectory: true),
+                                            preparePreFolder: true)
                         }
                         .controlSize(.small)
-                        .help("Reveal personal workspace skills (.pre/skills/) in Finder")
+                        .help("Open personal workspace skills (.pre/skills/) in Pre")
                     }
                 }
             }

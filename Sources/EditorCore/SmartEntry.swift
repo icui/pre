@@ -163,6 +163,11 @@ public extension SmartEntry {
             if canonical.path.hasPrefix(prefix), parent.count + 1 > prefix.count {
                 detail = String(parent.dropFirst(prefix.count))
             }
+        } else {
+            let parent = canonical.deletingLastPathComponent().lastPathComponent
+            if !parent.isEmpty, parent != "/" {
+                detail = parent
+            }
         }
         return SmartEntry(id: folderID(canonical), kind: .folder, title: canonical.lastPathComponent,
                           detail: detail, url: canonical)
