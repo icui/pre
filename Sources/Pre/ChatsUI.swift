@@ -51,7 +51,7 @@ extension WorkspaceWindowModel {
             if let mainFolder {
                 CodexChatAdapter(connection: agentConnection(.codex(executable: codexExecutable,
                                                                    configProfile: settings.string(for: .agentCodexProfile)), in: mainFolder),
-                                 sandbox: CodexSandboxMode(rawValue: settings.string(for: .agentCodexSandbox)) ?? .workspaceWrite,
+                                 sandbox: CodexSandboxMode(rawValue: settings.string(for: .agentCodexSandbox)) ?? .readOnly,
                                  approvalPolicy: CodexApprovalPolicy(rawValue: settings.string(for: .agentCodexApprovalPolicy)) ?? .onRequest,
                                  model: settings.string(for: .agentCodexModel),
                                  effort: settings.string(for: .agentCodexEffort))
@@ -323,13 +323,14 @@ extension WorkspaceWindowModel {
             !explicit.contains { $0.kind == snapshot.kind && $0.path == snapshot.path
                 && $0.title == snapshot.title && $0.text == snapshot.text }
         }
-        let draft = ChatDraft(text: text, attachments: explicit + automatic)
+        let draft = ChatDraft(text: text, attachments: explicit + automatic,
+                              profile: chatProfiles.profile(named: session.profile) ?? .ask)
         composer.text = ""
         composer.attachments = []
-        if chats.session(id)?.isRunning == true {
-            // A turn that takes messages mid-reply gets it now unless the profile changed;
-            // otherwise it waits in the queue so the new profile applies to the next turn.
-            if chatControls[id]?.profileName == session.profile, chatControls[id]?.steer(draft) == true {
+        if let running = chats.session(id), running.isRunning {
+            // A turn that takes messages mid-reply gets it now unless the profile changed or
+            // earlier follow-ups are already queued; otherwise it waits in the queue.
+            if running.queue.isEmpty, chatControls[id]?.profile == draft.profile, chatControls[id]?.steer(draft) == true {
                 chats.update(id) { $0.steer(draft) }
             } else {
                 chats.update(id) { $0.send(draft) }
@@ -342,15 +343,16 @@ extension WorkspaceWindowModel {
     /// Whether sending a message right now steers the running turn instead of queueing it.
     func willSteerChat(_ session: ChatSession) -> Bool {
         session.isRunning
+            && session.queue.isEmpty
             && session.provider.agentProvider?.supportsSteering == true
-            && chatControls[session.id]?.profileName == session.profile
+            && chatControls[session.id]?.profile == (chatProfiles.profile(named: session.profile) ?? .ask)
     }
 
     private func startChatTurn(_ id: SmartEntry.ID, _ draft: ChatDraft, retryHistory: [ChatMessage]? = nil) {
         guard let session = chats.session(id) else { return }
         let help = helpSelector.passage(for: draft.text)
         let history = retryHistory ?? session.messages
-        let profile = chatProfiles.profile(named: session.profile)
+        let profile = draft.profile
         if retryHistory == nil {
             chats.update(id) { $0.send(draft, helpTopic: help.map { "\($0.topicTitle) › \($0.heading)" }) }
         } else {
@@ -366,7 +368,7 @@ extension WorkspaceWindowModel {
         let request = ChatTurnRequest(history: history, message: draft, help: help, profile: profile,
                                       resumeSessionID: resumeID, model: session.model, effort: session.effort)
         let provider = session.provider
-        let control = ChatTurnControl(profileName: session.profile)
+        let control = ChatTurnControl(profile: profile)
         chatControls[id] = control
         let stream = adapter.stream(request, control: control)
         chatTasks[id] = Task { [weak self] in

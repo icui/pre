@@ -144,6 +144,14 @@ struct ClaudeChatAdapterTests {
         #expect(reply.contains("\"updatedPermissions\"") && reply.contains("\"acceptEdits\""))
     }
 
+    @Test func mixedPermissionDestinationsDisableSessionGrant() {
+        let safe = ["type": "setMode", "mode": "acceptEdits", "destination": "session"]
+        for unsafe in [["type": "setMode", "mode": "acceptEdits", "destination": "userSettings"],
+                       ["type": "unknown", "destination": "session"]] {
+            #expect(ClaudeControlCodec.sessionPermissions(in: ["permission_suggestions": [safe, unsafe]]) == nil)
+        }
+    }
+
     @Test func initializeResponseReportsTheInstalledModels() throws {
         let text = try String(contentsOf: Self.fixtures.appending(path: "claude-live-approval-edit.jsonl"), encoding: .utf8)
         var parser = ClaudeStreamEventParser()

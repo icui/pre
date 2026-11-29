@@ -199,6 +199,9 @@ public struct AntigravityACPClient: AgentSessionClient {
             let what = id == Self.modelID ? "model “\(pendingConfigValue ?? model ?? "")”"
                 : id == Self.effortID ? "thinking level “\(pendingConfigValue ?? effort ?? "")”"
                 : "mode “\(pendingConfigValue ?? "")”"
+            if id == Self.modeID && readOnly {
+                return unconfirmedPlanMode()
+            }
             pendingConfigValue = nil
             step.events.append(.warning("Antigravity didn’t accept the \(what): " + (AgentJSON.string(error, "message") ?? "error") + "."))
             step.writes.append(nextSetup(after: id))
@@ -224,7 +227,8 @@ public struct AntigravityACPClient: AgentSessionClient {
         case Self.sessionID:
             let session = AgentJSON.string(result, "sessionId") ?? resumeSessionID ?? ""
             sessionID = session
-            updateSessionState(from: result, isInitial: true)
+            // A resumed session reports its current config (maybe Plan from an Ask turn), not its defaults.
+            updateSessionState(from: result, isInitial: resumeSessionID == nil)
             let model = AgentJSON.dict(result, "models").flatMap { AgentJSON.string($0, "currentModelId") }
             let mode = AgentJSON.dict(result, "modes").flatMap { AgentJSON.string($0, "currentModeId") }
             step.events += [.sessionStarted(sessionID: session, model: model, permissionMode: mode), .turnStarted(turnID: nil)]
@@ -250,13 +254,20 @@ public struct AntigravityACPClient: AgentSessionClient {
             updateSessionState(from: result, isInitial: false)
             step.writes.append(nextSetup(after: Self.effortID))
         case Self.modeID:
-            if let value = pendingConfigValue {
-                var state = sessionState ?? SessionState()
-                state.currentMode = value
-                sessionState = state
+            if readOnly {
+                // Send a read-only prompt only once Antigravity confirms Plan mode in its reply.
+                updateSessionState(from: result, isInitial: false)
+                guard sessionState?.currentMode == "plan" else { return unconfirmedPlanMode() }
+                pendingConfigValue = nil
+            } else {
+                if let value = pendingConfigValue {
+                    var state = sessionState ?? SessionState()
+                    state.currentMode = value
+                    sessionState = state
+                }
+                pendingConfigValue = nil
+                updateSessionState(from: result, isInitial: false)
             }
-            pendingConfigValue = nil
-            updateSessionState(from: result, isInitial: false)
             step.writes.append(nextSetup(after: Self.modeID))
         case Self.promptID, Self.firstSteerID..<100:
             guard openPrompts.remove(id) != nil else { break }
@@ -266,6 +277,14 @@ public struct AntigravityACPClient: AgentSessionClient {
         default:
             break
         }
+        return step
+    }
+
+    private mutating func unconfirmedPlanMode() -> Step {
+        finished = true
+        var step = Step()
+        step.closesInput = true
+        step.events = [.failed(kind: .permissionDenied, message: "Antigravity did not confirm Plan mode. Your message was withheld.")]
         return step
     }
 
@@ -395,7 +414,7 @@ public struct AntigravityACPClient: AgentSessionClient {
         let kind = AgentJSON.string(call, "kind") ?? ""
         let summary = summary(of: call)
         let name = AgentJSON.string(call, "name") ?? kind
-        if readOnly, ["edit", "delete", "move", "execute"].contains(kind) {
+        if readOnly, !["read", "search", "think"].contains(kind) {
             if let line = Self.permissionResponse(permission, .deny) { step.writes.append(line) }
             step.events.append(.permissionDenied(AgentPermissionDenial(toolName: name, toolUseID: AgentJSON.string(call, "toolCallId"),
                                                                        summary: summary)))

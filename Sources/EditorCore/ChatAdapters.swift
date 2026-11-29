@@ -49,13 +49,13 @@ public extension ChatAdapter {
 public final class ChatTurnControl: @unchecked Sendable {
     /// The chat profile this running turn was started with, so mid-turn profile changes queue
     /// instead of steering into a turn running under a different autonomy/profile.
-    public let profileName: String?
+    public let profile: ChatProfile?
     private let lock = NSLock()
     private var handler: (@Sendable (String, AgentApprovalDecision) -> Bool)?
     private var steerHandler: (@Sendable (ChatDraft) -> Bool)?
 
-    public init(profileName: String? = nil) {
-        self.profileName = profileName
+    public init(profile: ChatProfile? = nil) {
+        self.profile = profile
     }
 
     /// Set by the adapter while its turn can take answers; returns whether the answer was sent.

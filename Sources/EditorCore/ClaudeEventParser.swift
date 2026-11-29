@@ -116,6 +116,17 @@ public enum ClaudeControlCodec {
         ])
     }
 
+    /// The session-scoped Accept Edits suggestions Allow for Session may echo back. Others (for
+    /// example rules saved to settings files) outlast the session, so they leave only Allow and Deny.
+    static func sessionPermissions(in request: [String: Any]) -> [[String: Any]]? {
+        guard let updates = request["permission_suggestions"] as? [[String: Any]], !updates.isEmpty,
+              updates.allSatisfy({ update in
+                  update["destination"] as? String == "session" && update["type"] as? String == "setMode"
+                      && update["mode"] as? String == "acceptEdits"
+              }) else { return nil }
+        return updates
+    }
+
     public static func approvalResponse(
         requestID: String,
         decision: AgentApprovalDecision,
@@ -378,7 +389,7 @@ public struct ClaudeStreamEventParser: AgentStreamParser {
         let input = AgentJSON.dict(request, "input") ?? [:]
         let summary = summarizeClaudeTool(name: toolName, input: input)
         let reason = AgentJSON.string(request, "decision_reason")
-        let allowsSession = AgentJSON.array(request, "permission_suggestions")?.isEmpty == false
+        let allowsSession = ClaudeControlCodec.sessionPermissions(in: request) != nil
         let kind: AgentApprovalKind
         if toolName == "Bash" || toolName == "PowerShell" {
             kind = .command

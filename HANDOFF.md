@@ -6,7 +6,8 @@
 - Step 19 added Codex (`codex app-server`) and Antigravity (`agy acp`) to the composer alongside Claude (`ClaudeSessionPool`). All three support per-chat model/effort pickers, Settings defaults (binary, model, reasoning effort), Allow / Allow for Session (when offered) / Deny approvals, automatic fresh-session retry on missing/expired CLI sessions, and keeping the Codex thread across Ask/Plan/Code sandbox switches (`turn/start` `sandboxPolicy`/`approvalPolicy`). Configure Models saves app-wide visibility.
 - All provider/account calls, including login-status probes, need the human’s confirm button per AGENTS.md. Use fixture executables for automated checks. Run the test wrapper with a timeout and filter. Test the bundle in build/Pre.app and quit it afterwards. Commit only on request.
 - Step 19d (done, all three checked live) is the shared agent framework in `AgentConnection.swift`: `AgentLaunchSpec` plus `AgentConnection<Client: AgentSessionClient>`, one process per provider per window with one session per chat (with `SessionState`, `cancelGrace`, and `close(session:)` on finish/remove). It starts on the first message, relaunches after a crash and resumes by saved ID, and stops on window close or quit (no idle timeout; discuss again at the end of step 19). Antigravity and Codex steer mid-reply unless the user switches profiles mid-turn (which queues instead); Claude queues. Order: 19c skills behind modes, 19e suggested model, then 20 change review. Repo is icui/pre (origin, SSH).
-- **Next** — Before 19c, resolve the remaining permission and turn-isolation findings in the 2026-11-28 follow-up review. Then start PLAN step 19c (skills behind modes): read its PLAN row, then find out offline (`claude --help`, `codex --help`, `agy --help`, docs in the binaries) how each CLI discovers skills from a host folder, and record it in the agent-sessions skill before building. Before step 20, discuss the idle-process timeout with the human.
+- Review-fix rounds on chat are closed (2026-11-29). The tree was reset to 038b8d6, and only the fixes that meet AGENTS.md › Reviews and bug fixes were re-applied. The discarded commits are on branch `backup/before-reset-05ce102`. Don't revive the dropped items.
+- **Next** — Start PLAN step 19c (skills behind modes): read its PLAN row, then find out offline (`claude --help`, `codex --help`, `agy --help`, docs in the binaries) how each CLI discovers skills from a host folder, and record it in the agent-sessions skill before building. Before step 20, discuss the idle-process timeout with the human.
 
 **Needs human check**
 - Live checks for newly wired protocol details (need confirmation before calling CLIs): Antigravity `mode = "plan"` enforcement via `session/set_config_option` and mode restoration on Code; Codex per-turn `sandboxPolicy` switching across Ask/Code on one thread; **Allow for Session** on Claude (`updatedPermissions`), Codex (`acceptForSession` / `scope: "session"`), and Antigravity; and fresh-session recovery when resuming an expired CLI session.
@@ -17,6 +18,28 @@
 - Prior UI checks carry forward for chat context and split placement, model picker feel, AFM3 ranking and preview, worktrees, terminal scrolling, keyboard input methods and appearance.
 
 ## Log
+
+## Restore FIFO steering guard and Claude approval check · 2026-11-29
+
+- **Request** — After resetting to 038b8d6 and re-applying real fixes (`4528c86`), check whether any dropped change from `backup/before-reset-05ce102` is worth adding back, then apply it.
+- **Changes** —
+  1. `Sources/Pre/ChatsUI.swift`: require `queue.isEmpty` in `sendChat` and `willSteerChat` so a message sent mid-reply doesn't steer ahead of already-queued follow-ups.
+  2. `Sources/EditorCore/ClaudeSessionPool.swift`: reject `answer(_:_:_:)` when the approval ID isn't pending (or `.approveForSession` has no session grant) and use `openApprovals.updateValue(..., forKey:)` explicitly.
+- **Verified** — `timeout 180 swift build` succeeded; `timeout 180 scripts/test.sh --filter 'ClaudeSessionPoolTests'` passed all 13 tests in 1 suite. No provider calls; `pgrep -x Pre` confirmed Pre is not running.
+
+## Reset to 038b8d6 and re-apply the fixes that matter · 2026-11-29
+
+- **Request** — Chat review fixes had become a loop. Reset to 038b8d6 and re-apply only the fixes from the discarded commits (96c7d72, 8cc50bc, f3d0cef/05ce102) that address real issues. Also add a rule that reviews raise only issues that matter.
+- **Changes** — `git reset --hard 038b8d6`. The old head is on `backup/before-reset-05ce102`. Re-applied:
+  1. Antigravity Ask/Plan withholds the prompt unless the mode reply's `configOptions` confirm `plan`, and declines every permission request except `read`/`search`/`think` (`AntigravityChatAdapter.swift`). The fake ACP server now echoes `configOptions` like real agy.
+  2. A resumed ACP session doesn't record its current mode or model as defaults, so Ask → relaunch → Code leaves Plan.
+  3. `ChatDraft.profile`: a queued or steered message keeps the profile selected when it was sent. `ChatTurnControl` holds the profile (`ChatSessions.swift`, `ChatAdapters.swift`, `ChatsUI.swift`).
+  4. Claude Allow for Session only for session-scoped Accept Edits suggestions (`ClaudeControlCodec.sessionPermissions`).
+  5. `cancelGrace` only on ACP, so a Codex turn stopped before its turnId arrives can't overlap the next turn (`AgentConnection.swift`).
+  6. Codex sandbox fallback for an unrecognized setting is read-only.
+  - Dropped: interrupted-session tracking, guessed ACP error codes and auth wording, the retry guard and its reworks, persisted Antigravity defaults and the legacy probe, Codex defaults only from `thread/start`, the Codex catalog cache reset, the queue-before-steer check, the `resolvedChatProfile` refactor and the unnamed-tool fallback.
+  - Added AGENTS.md › Reviews and bug fixes. Updated chat help and the agent-sessions skill.
+- **Verified** — `timeout 300 swift build` succeeded. `timeout 300 scripts/test.sh --filter 'ChatSessionsTests|AgentConnectionTests|AntigravityChatAdapterTests|ClaudeChatAdapterTests|ClaudeSessionPoolTests|CodexChatAdapterTests'` passed 84 tests in 8 suites. New tests: `unconfirmedPlanWithholdsPrompt`, `resumedSessionDoesNotRecordPlanAsDefault`, `queuedProfileSurvivesComposerChange`, `mixedPermissionDestinationsDisableSessionGrant`. The bundled app wasn't rebuilt or exercised. No provider calls.
 
 ## Pre-19c integration review fixes (Claude, Codex, Antigravity) · 2026-11-28
 

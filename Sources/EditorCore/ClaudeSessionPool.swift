@@ -163,7 +163,9 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
         lock.withLock {
             guard let process = processes.values.first(where: { !$0.stopping && $0.turn?.serial == handle.serial }),
                   let run = process.run else { return false }
-            let suggestionsData = process.openApprovals.removeValue(forKey: id) ?? nil
+            guard let suggestionsData = process.openApprovals[id],
+                  decision != .approveForSession || suggestionsData != nil else { return false }
+            process.openApprovals.removeValue(forKey: id)
             let updatedPermissions: [Any]? = decision == .approveForSession
                 ? suggestionsData.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [Any] }
                 : nil
@@ -265,8 +267,7 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
         guard let object = AgentJSON.parseObject(line),
               AgentJSON.string(object, "type") == "control_request",
               let request = AgentJSON.dict(object, "request"),
-              let suggestions = AgentJSON.array(request, "permission_suggestions"),
-              !suggestions.isEmpty else { return nil }
+              let suggestions = ClaudeControlCodec.sessionPermissions(in: request) else { return nil }
         return try? JSONSerialization.data(withJSONObject: suggestions)
     }
 
@@ -351,7 +352,7 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
                 for event in events {
                     if case let .sessionStarted(session, _, _) = event { process.sessionID = session }
                     if case let .approvalRequested(request) = event {
-                        process.openApprovals[request.id] = Self.permissionSuggestionsData(in: line)
+                        process.openApprovals.updateValue(Self.permissionSuggestionsData(in: line), forKey: request.id)
                     }
                 }
                 let emit = turn.emit

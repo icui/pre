@@ -3,6 +3,20 @@ import Testing
 @testable import EditorCore
 
 struct ChatSessionsTests {
+    @Test func queuedProfileSurvivesComposerChange() throws {
+        var session = ChatSession(id: "chat", title: "Test", provider: .codex)
+        session.send(ChatDraft(text: "Run", profile: .code))
+        session.select(.plan)
+        session.send(ChatDraft(text: "Review", profile: .plan))
+        session.select(.code)
+        session.apply(.turnCompleted(summary: nil, usage: nil))
+        let next = session.dequeue()
+        let queued = try #require(next)
+        #expect(queued.profile == .plan)
+        session.send(queued)
+        #expect(session.messages.last?.profile == ChatProfile.planName)
+    }
+
     private var helpFolder: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("docs/help")

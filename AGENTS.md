@@ -30,6 +30,26 @@ Document each new or changed user-facing feature in the matching Markdown topic 
 
 List anything temporary you add (a prototype menu item, sample data, a debug or test switch, migration code) in `docs/TEMPORARY.md` in the same step, with its purpose and when to remove or hide it; remove the entry when the item goes.
 
+## Reviews and bug fixes
+
+**Raise only issues that actually matter.** A review is not a search for every imaginable edge case, and finding nothing is a good result. Report "No issues that matter" when that's the case. An issue matters only if it is one of these:
+
+- A bug that someone using the app normally can plausibly hit, causing a wrong result, a crash, a hang, or lost work or messages.
+- A safety hole, for example a read-only mode (Ask, Plan) that can write files or run commands, or a sandbox or approval that is bypassed.
+- A broken rule from this file.
+
+For each finding, give the concrete steps in the app that trigger it and what the person sees. If you can't write those steps, it isn't a finding. List at most five, most serious first.
+
+Don't raise:
+
+- Guesses about CLI behavior nobody has observed (error codes, message wording, JSON shapes). Handle those when a live check or recorded fixture shows them.
+- Races or sequences that need several unlikely things to happen together (an expired session *and* a steer within the same second *and* a mode switch).
+- Migration of chats, settings or archives written by earlier development builds. Pre has no outside users yet, so a stale dev chat can just be started again.
+- Test-only imprecision, naming, style, comments, or "could be more uniform" refactors.
+- New edge cases in code that a previous fix just added. Reviewing a fix means checking that it fixes its issue and doesn't break something that worked before.
+
+When fixing, first check that each finding meets the bar above, and drop the ones that don't, saying why in one line. Fix with the smallest change, and don't add new state, persisted fields, retries or heuristics just to handle a rare case. A rare failure that shows a clear error the person can recover from (start a new chat, send again) is acceptable as it is. If the same area has already had two rounds of review fixes, stop. List any remaining concerns under **Needs human check** in HANDOFF.md and move on to Next.
+
 ## Agent CLIs (Claude Code, Codex, Antigravity)
 
 While implementing the cloud agent integration (PLAN steps 18–20), **always ask the human with a confirm button (the AskUserQuestion tool or the client's equivalent) before you start any agent CLI process that talks to the provider or uses the account**, such as `claude -p`, `codex exec`, `codex app-server`, sign-in, or login-status probes (`claude auth status`, `codex login status`). Local commands that only print from the installed binary, such as `--version`, `--help` and offline schema generators (`codex app-server generate-json-schema`), are fine without asking (human, 2026-11-26), and so is Pre's own `--version` check for Settings › Tools. A standing permission mode such as bypass permissions does not count as confirmation. Each confirmation covers only the calls it names, so say in the question what you will run, with which prompt, and why a recorded fixture won't do.

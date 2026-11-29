@@ -144,7 +144,7 @@ public extension AgentProcessConnection {
 /// saved ID) and then only prompts. Replies are routed by request id, because each turn gets its
 /// own block of 100 ids, and notifications and agent requests are routed by session.
 ///
-/// Stop cancels that session's turn only (`session/cancel`, `turn/interrupt`). If the stopped turn
+/// Stop cancels that session's turn only (`session/cancel`, `turn/interrupt`). If a stopped ACP turn
 /// doesn't finish within `cancelGrace`, the connection drops it so follow-up turns on that session
 /// aren't blocked forever. If the process exits, its running turns fail and the next turn starts a
 /// new process, which resumes each chat by its saved ID. The process stops on `shutdown()` (window
@@ -304,12 +304,16 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
                 remove(turn, into: &effects)
             } else {
                 turn.detached = true
-                let slot = turn.slot
-                let gen = generation
-                let grace = cancelGrace
-                effects.actions.append { [weak self] in
-                    DispatchQueue.global().asyncAfter(deadline: .now() + grace) { [weak self] in
-                        self?.cancelTimedOut(slot: slot, generation: gen)
+                // Only ACP turns time out. A Codex turn stopped before its turnId arrives stays
+                // detached until `learnTurn` interrupts it, so it never overlaps the next turn.
+                if spec.wireProtocol == .acp {
+                    let slot = turn.slot
+                    let gen = generation
+                    let grace = cancelGrace
+                    effects.actions.append { [weak self] in
+                        DispatchQueue.global().asyncAfter(deadline: .now() + grace) { [weak self] in
+                            self?.cancelTimedOut(slot: slot, generation: gen)
+                        }
                     }
                 }
             }

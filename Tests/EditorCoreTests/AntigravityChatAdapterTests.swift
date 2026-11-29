@@ -48,10 +48,33 @@ import Testing
         let request = """
         {"jsonrpc":"2.0","method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c","name":"run_command","kind":"execute","title":"rm x"},"options":[{"optionId":"allow","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]},"id":"7"}
         """
+        let unknown = client.receive(request.replacingOccurrences(of: "execute", with: "unknown"))
+        #expect(unknown.events.contains { if case .permissionDenied = $0 { true } else { false } })
         let step = client.receive(request)
         #expect(step.events == [.permissionDenied(AgentPermissionDenial(toolName: "run_command", toolUseID: "c", summary: "rm x"))])
         let reply = try #require(step.writes.first.flatMap { String(data: $0, encoding: .utf8) })
         #expect(reply.contains("\"id\":\"7\"") && reply.contains("\"optionId\":\"deny\""))
+    }
+
+    @Test func unconfirmedPlanWithholdsPrompt() {
+        for response in [#"{"id":6,"error":{"message":"unsupported"}}"#, #"{"id":6,"result":{}}"#,
+                         #"{"id":6,"result":{"configOptions":[{"id":"mode","currentValue":"auto"}]}}"#] {
+            var client = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Hi", readOnly: true)
+            _ = client.continueOpenSession()
+            let step = client.receive(response)
+            #expect(step.writes.isEmpty && step.closesInput && client.finished)
+            #expect(step.events.contains { if case .failed(kind: .permissionDenied, _) = $0 { true } else { false } })
+        }
+    }
+
+    @Test func resumedSessionDoesNotRecordPlanAsDefault() throws {
+        func text(_ step: AntigravityACPClient.Step) -> String { step.writes.compactMap { String(data: $0, encoding: .utf8) }.joined() }
+        // Ask, relaunch, then Code: the resumed session is in Plan, and Code must switch it back.
+        var resumed = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s1", prompt: "Edit", readOnly: false)
+        let step = resumed.receive(#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1","configOptions":[{"id":"mode","currentValue":"plan"}]}}"#)
+        let state = try #require(resumed.sessionState)
+        #expect(state.defaultMode == nil && state.currentMode == "plan")
+        #expect(text(step).contains("\"configId\":\"mode\"") && text(step).contains("\"value\":\"default\""))
     }
 
     @Test func signedOutAndMissingBinary() async {
@@ -112,7 +135,7 @@ import Testing
         #expect(text(step2).contains("\"configId\":\"thought_level\"") && text(step2).contains("\"value\":\"high\""))
         let step3 = readOnlyTurn.receive(#"{"jsonrpc":"2.0","id":5,"result":{}}"#)
         #expect(text(step3).contains("\"configId\":\"mode\"") && text(step3).contains("\"value\":\"plan\""))
-        let step4 = readOnlyTurn.receive(#"{"jsonrpc":"2.0","id":6,"result":{}}"#)
+        let step4 = readOnlyTurn.receive(#"{"jsonrpc":"2.0","id":6,"result":{"configOptions":[{"id":"mode","currentValue":"plan"}]}}"#)
         #expect(text(step4).contains("\"session/prompt\""))
 
         // Switching back to an edit profile on the same open session restores mode = default.

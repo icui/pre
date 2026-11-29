@@ -43,7 +43,7 @@ while IFS= read -r line; do
     *'"method":"session/resume"'*)
       printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id" ;;
     *'"method":"session/set_config_option"'*)
-      printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id" ;;
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":[{"id":"%s","currentValue":"%s"}]}}\n' "$id" "$(field configId)" "$(field value)" ;;
     *'"method":"session/cancel"'*)
       sid=$(field sessionId)
       if [ "$sid" = "$waiting_sid" ]; then

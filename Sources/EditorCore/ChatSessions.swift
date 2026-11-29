@@ -193,7 +193,11 @@ public struct ChatDraft: Hashable, Sendable {
     public var text: String
     public var attachments: [ChatAttachment]
 
-    public init(text: String, attachments: [ChatAttachment] = []) {
+    /// The profile selected when the message was sent, so a queued message keeps it.
+    public let profile: ChatProfile?
+
+    public init(text: String, attachments: [ChatAttachment] = [], profile: ChatProfile? = nil) {
+        self.profile = profile
         self.text = text
         self.attachments = attachments
     }
@@ -334,7 +338,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         if messages.isEmpty { title = Self.title(for: draft.text) }
         finished = nil
         messages.append(ChatMessage(role: .user, text: draft.text, attachments: draft.attachments, helpTopic: helpTopic,
-                                    profile: profile))
+                                    profile: draft.profile?.name ?? profile))
         streamingMessageID = nil
         run.apply(.turnStarted(turnID: nil))
         return true
@@ -343,7 +347,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// Adds a message the running turn took mid-reply (steering). The reply continues in a new
     /// assistant message below it.
     public mutating func steer(_ draft: ChatDraft) {
-        messages.append(ChatMessage(role: .user, text: draft.text, attachments: draft.attachments, profile: profile))
+        messages.append(ChatMessage(role: .user, text: draft.text, attachments: draft.attachments,
+                                    profile: draft.profile?.name ?? profile))
         streamingMessageID = nil
     }
 
