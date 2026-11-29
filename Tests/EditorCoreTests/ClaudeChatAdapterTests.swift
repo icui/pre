@@ -298,11 +298,11 @@ struct ClaudeChatAdapterTests {
     }
 
     @Test func resumedPromptRestatesInstructionsAfterAProfileSwitch() {
-        let history = [ChatMessage(role: .user, text: "Fix it", profile: "Claude"), ChatMessage(role: .assistant, text: "Done")]
+        let history = [ChatMessage(role: .user, text: "Fix it", profile: ChatProfile.codeName), ChatMessage(role: .assistant, text: "Done")]
         let draft = ChatDraft(text: "Now plan the rest")
         let same = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: history, message: draft, profile: .code,
                                                                   resumeSessionID: "abc"))
-        #expect(same == "Now plan the rest") // "Claude" is the old name of Code
+        #expect(same == "Now plan the rest")
         let switched = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: history, message: draft, profile: .plan,
                                                                       resumeSessionID: "abc"))
         #expect(switched.hasPrefix("Instructions for this chat from now on"))

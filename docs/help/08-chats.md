@@ -57,10 +57,10 @@ Reusable instructions live as **skills** (`SKILL.md` files with `name` and `desc
 
 Pre exposes its skills to each provider in the way that provider supports: Claude Code receives host skill folders with `--plugin-dir` alongside pinned mode instructions; Codex receives host skill roots on startup and file-backed pinned skills on each turn; Antigravity receives pinned skill text in the prompt; and the on-device model receives pinned skills plus matching skills picked to fit its context budget.
 
-To customize **Ask**, **Plan**, or **Code** — for example, to set a suggested provider, default model, effort, or comma-separated **Pinned skills** — open **Settings → Agents → Chat Modes** and click **Customize** or **Edit**. Nothing is written until you click **Save**; **Cancel** keeps the saved version. Customizations are stored in `agent.chatProfiles`, globally or in `.pre/settings.json`. Instruction-only custom entries in `agent.chatProfiles` are loaded as skills automatically:
+To customize **Ask**, **Plan**, or **Code** — for example, to set a suggested provider, default model, effort, or comma-separated **Pinned skills** — open **Settings → Agents → Chat Modes** and click **Customize** or **Edit**. Nothing is written until you click **Save**; **Cancel** keeps the saved version. Customizations are stored in `agent.chatModes`, globally or in `.pre/settings.json`:
 
 ```json
-"agent.chatProfiles": [
+"agent.chatModes": [
   {"name": "Plan", "autonomy": "readOnly", "skills": ["plan"], "provider": "claude", "model": "opus"}
 ]
 ```
@@ -76,7 +76,7 @@ The model button shows the model the next message uses, such as **Fable 5.2 · H
 A new chat starts with its mode's model and effort, if the mode sets them, otherwise with **Settings → Agents → Claude Model** and **Claude Reasoning Effort**. To give a mode defaults, fill in **Default model** and the effort menu in **Settings → Agents → Chat Modes**, or add them in settings:
 
 ```json
-"agent.chatProfiles": [
+"agent.chatModes": [
   {"name": "Code", "autonomy": "edits", "provider": "claude", "model": "fable", "effort": "high"}
 ]
 ```

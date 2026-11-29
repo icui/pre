@@ -30,9 +30,9 @@ extension WorkspaceWindowModel {
         return composer
     }
 
-    /// The profile a new chat starts with: the `agent.chatProfile` setting, else Ask.
+    /// The mode a new chat starts with: the `agent.chatMode` setting, else Ask.
     var defaultChatProfile: ChatProfile {
-        chatProfiles.defaultProfile(preferred: settings.string(for: .agentChatProfile))
+        chatProfiles.defaultProfile(preferred: settings.string(for: .agentChatMode))
     }
 
     /// Who answers a new chat with `profile`: its suggestion, else `agent.defaultProvider`
@@ -910,7 +910,7 @@ struct ChatView: View {
                     .disabled(reason != nil)
                 }
                 Divider()
-                Button("Edit Modes…") { window.showSettings(focusKey: "agent.chatProfiles") }
+                Button("Edit Modes…") { window.showSettings(focusKey: "agent.chatModes") }
             }
         } label: {
             Text(session?.profile ?? "")

@@ -61,17 +61,14 @@ struct AgentSkillsTests {
             to: agentsLint.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8
         )
 
-        let profileSkill = AgentSkill(name: "reviewer", description: "Bug review", body: "Find bugs.", source: .profile)
         let catalog = SkillCatalog.load(
             bundledFolder: SkillCatalog.bundledFolder(),
             globalFolder: globalDir,
-            workspaceFolder: workspaceDir,
-            extraSkills: [profileSkill]
+            workspaceFolder: workspaceDir
         )
         #expect(catalog.skill(named: "plan")?.body == "Workspace plan body")
         #expect(catalog.skill(named: "plan")?.source == .workspace)
         #expect(catalog.skill(named: "lint")?.source == .workspace)
-        #expect(catalog.skill(named: "reviewer")?.source == .profile)
         #expect(catalog.hostRootFolders.contains { $0.standardizedFileURL == globalDir.standardizedFileURL })
     }
 

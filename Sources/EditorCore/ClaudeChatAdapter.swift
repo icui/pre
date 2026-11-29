@@ -200,7 +200,7 @@ public enum AgentPromptBuilder {
             catalog: skillCatalog
         )
         // A resumed session already has the instructions, unless the mode changed since the last message.
-        let previous = request.history.last { $0.role == .user }?.profile.map(ChatProfile.migratedName)
+        let previous = request.history.last { $0.role == .user }?.profile
         let switched = resuming && previous != nil && previous != request.profile?.name
         if !resuming, !instructions.isEmpty {
             parts.append("Instructions for this chat:\n" + instructions)

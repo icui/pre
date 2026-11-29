@@ -268,7 +268,7 @@ public extension SettingKey where Value == String {
     static let editorFontFamily = SettingKey<String>("editor.fontFamily")
     static let environmentPathOverride = SettingKey<String>("environment.pathOverride")
     static let agentDefaultProvider = SettingKey<String>("agent.defaultProvider")
-    static let agentChatProfile = SettingKey<String>("agent.chatProfile")
+    static let agentChatMode = SettingKey<String>("agent.chatMode")
     static let agentClaudeBinary = SettingKey<String>("agent.claude.binary")
     static let agentClaudeModel = SettingKey<String>("agent.claude.model")
     static let agentClaudePermissionMode = SettingKey<String>("agent.claude.permissionMode")
@@ -655,7 +655,7 @@ public struct SettingsRegistry: Equatable, Sendable {
 
         // MARK: Agents (from Step 8)
         SettingDescriptor(
-            key: SettingKey.agentChatProfile.rawValue,
+            key: SettingKey.agentChatMode.rawValue,
             title: "New Chat Mode",
             description: "The mode a new chat starts with (Ask, Plan or Code). Empty uses Ask.",
             section: .agents,
@@ -666,9 +666,9 @@ public struct SettingsRegistry: Equatable, Sendable {
             placeholder: "Ask"
         ),
         SettingDescriptor(
-            key: "agent.chatProfiles",
+            key: "agent.chatModes",
             title: "Chat Modes",
-            description: "Customizations for Ask, Plan, and Code modes: a list of {\"name\": \"Plan\", \"autonomy\": \"readOnly\", \"skills\": [\"plan\"], \"provider\": \"claude\", \"model\": \"opus\"}. Instruction-only entries are loaded as skills; reusable skills can also live in .pre/skills/<name>/SKILL.md or .agents/skills/<name>/SKILL.md.",
+            description: "Customizations for Ask, Plan, and Code modes: a list of {\"name\": \"Plan\", \"autonomy\": \"readOnly\", \"skills\": [\"plan\"], \"provider\": \"claude\", \"model\": \"opus\"}. Reusable skills live in .pre/skills/<name>/SKILL.md, .agents/skills/<name>/SKILL.md, or ~/Library/Application Support/Pre/skills/<name>/SKILL.md.",
             section: .agents,
             valueType: .objectList,
             defaultValue: .array([]),

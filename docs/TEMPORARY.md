@@ -32,7 +32,6 @@ Set with `open build/Pre.app --args -Key value` or `defaults write dev.ccui.pre 
 
 | Item | Where | Plan |
 |---|---|---|
-| Old built-in profile names (`Claude` → Code, `Fixture` → Ask) in saved chats and `agent.chatProfile`; `agent.chatProfiles` entries without `autonomy` (edits only when they name a CLI provider) | `ChatProfile.migratedName`, `ChatProfiles.profile(from:)` in `Sources/EditorCore/ChatProfiles.swift` | Remove once saved chats and settings from before step 18d are gone (only the developer's). |
 | One-time import of `PreSyntaxTheme`, `PrePathOverride` and the keep-out-of-Git default into `settings.json` | `migrateLegacyUserDefaultsIfNeeded` in `Sources/Pre/SettingsManager.swift` | Remove once no Mac has a pre–step-9 install (only the developer's ever did). |
 
 ## Test-only switches

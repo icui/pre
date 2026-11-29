@@ -222,7 +222,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         self.id = id
         self.title = title
         self.provider = provider
-        self.profile = profile.map(ChatProfile.migratedName) ?? ChatProfile.askName
+        self.profile = profile ?? ChatProfile.askName
     }
 
     /// The provider is fixed after the first message: it keeps its own session.

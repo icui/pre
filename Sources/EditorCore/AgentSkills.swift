@@ -1,19 +1,17 @@
 import Foundation
 
-/// A reusable instruction set loaded from a `SKILL.md` file (bundled in Pre, global, workspace, or
-/// converted from an instruction-only entry in `agent.chatProfiles`).
+/// A reusable instruction set loaded from a `SKILL.md` file (bundled in Pre, global, or workspace).
 public struct AgentSkill: Identifiable, Hashable, Sendable {
     public enum Source: String, Codable, Hashable, Sendable {
         case bundled
         case global
         case workspace
-        case profile
     }
 
     public var name: String
     public var description: String
     public var body: String
-    /// Path to `SKILL.md` on disk, or nil for inline skills synthesized from `agent.chatProfiles`.
+    /// Path to `SKILL.md` on disk, if backed by a file.
     public var fileURL: URL?
     public var source: Source
 
@@ -67,8 +65,7 @@ public struct AgentSkill: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Skills available to a workspace window: bundled mode skills, optional global/workspace skill
-/// folders, and any instruction-only profiles converted from `agent.chatProfiles`.
+/// Skills available to a workspace window: bundled mode skills and optional global/workspace skill folders.
 public struct SkillCatalog: Equatable, Sendable {
     public struct OnDeviceSelection: Equatable, Sendable {
         public var pinned: [AgentSkill]
@@ -118,13 +115,12 @@ public struct SkillCatalog: Equatable, Sendable {
     /// Skills bundled with Pre.
     public static let bundled: SkillCatalog = load(bundledFolder: bundledFolder())
 
-    /// Loads skills from bundled, global, profile-converted, and workspace sources. Higher-priority
+    /// Loads skills from bundled, global, and workspace sources. Higher-priority
     /// sources override lower-priority skills with the same name (case-insensitive).
     public static func load(
         bundledFolder: URL? = bundledFolder(),
         globalFolder: URL? = nil,
-        workspaceFolder: URL? = nil,
-        extraSkills: [AgentSkill] = []
+        workspaceFolder: URL? = nil
     ) -> SkillCatalog {
         var byID: [String: AgentSkill] = [:]
         var order: [String] = []
@@ -149,9 +145,6 @@ public struct SkillCatalog: Equatable, Sendable {
 
         loadFolder(bundledFolder, source: .bundled, isHostRoot: true)
         loadFolder(globalFolder, source: .global, isHostRoot: true)
-        for skill in extraSkills {
-            insert(skill)
-        }
         if let workspaceFolder {
             loadFolder(workspaceFolder.appendingPathComponent(".pre/skills", isDirectory: true),
                        source: .workspace, isHostRoot: true)

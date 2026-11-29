@@ -1044,7 +1044,7 @@ private struct SettingsContent: View {
 
     @ViewBuilder
     private func agentsSections(filtering: Bool) -> some View {
-        if !filtering || matches(key: .agentChatProfile) || matchesKeywords(["profile", "chat"]) {
+        if !filtering || matches(key: .agentChatMode) || matchesKeywords(["mode", "skill", "chat"]) {
             ChatProfilesSection(context: editContext)
         }
         if !filtering || matches(key: .agentDefaultProvider) {
@@ -1572,15 +1572,15 @@ private struct SettingEnumPickerRow: View {
 // MARK: - Chat Profiles
 
 /// Settings › Agents › Chat Modes: the built-in modes (Ask, Plan, Code) plus any saved
-/// overrides or skill entries in `agent.chatProfiles`. Edit opens a form that writes only on Save.
+/// overrides in `agent.chatModes`. Edit opens a form that writes only on Save.
 private struct ChatProfilesSection: View {
     let context: SettingsEditContext
     @StateObject private var editing = ChatProfileEditing()
 
     private var layerValue: SettingValue? {
         switch context.scope {
-        case .global: context.settings.globalLayer.values["agent.chatProfiles"]
-        case .workspace: context.window.workspaceSettingsLayer?.values["agent.chatProfiles"]
+        case .global: context.settings.globalLayer.values["agent.chatModes"]
+        case .workspace: context.window.workspaceSettingsLayer?.values["agent.chatModes"]
         }
     }
 
@@ -1591,36 +1591,26 @@ private struct ChatProfilesSection: View {
         return all.profiles.filter { names.contains($0.name.lowercased()) }
     }
 
-    /// Instruction-only entries in the active settings file (loaded as skills).
-    private var extractedSkills: [AgentSkill] {
-        ChatProfiles(setting: layerValue ?? .array([])).extractedSkills
-    }
-
     private var customNames: [String] {
         guard case .array(let items)? = layerValue else { return [] }
         return items.compactMap { $0.objectValue?["name"]?.stringValue?.trimmingCharacters(in: .whitespaces).lowercased() }
     }
 
-    private func write(_ profiles: [ChatProfile], keeping skills: [AgentSkill]) {
-        let skillEntries = skills.map {
-            ChatProfile(name: $0.name, autonomy: .readOnly, instructions: $0.body, summary: $0.description)
-        }
-        let combined = profiles + skillEntries
-        if combined.isEmpty { context.reset(key: "agent.chatProfiles") } else {
-            context.set(ChatProfiles.settingValue(combined), forKey: "agent.chatProfiles")
+    private func write(_ profiles: [ChatProfile]) {
+        if profiles.isEmpty { context.reset(key: "agent.chatModes") } else {
+            context.set(ChatProfiles.settingValue(profiles), forKey: "agent.chatModes")
         }
     }
 
     var body: some View {
         let custom = custom
-        let skills = extractedSkills
         let customNames = Set(custom.map { $0.name.lowercased() })
         let isBusy = context.isActiveFileMalformed || editing.target != nil
         Section {
-            SettingTextRow(key: .agentChatProfile, context: context)
+            SettingTextRow(key: .agentChatMode, context: context)
             ForEach(ChatProfile.builtIn.filter { !customNames.contains($0.name.lowercased()) }) { profile in
                 if editing.target == .new(profile.name.lowercased()) {
-                    editor(for: profile, isNew: true) { write(custom + [$0], keeping: skills) }
+                    editor(for: profile, isNew: true) { write(custom + [$0]) }
                 } else {
                     LabeledContent {
                         Button("Customize") { editing.target = .new(profile.name.lowercased()) }
@@ -1637,7 +1627,7 @@ private struct ChatProfilesSection: View {
                     editor(for: profile, isNew: false) { edited in
                         var list = custom
                         list[index] = edited
-                        write(list, keeping: skills)
+                        write(list)
                     }
                 } else {
                     LabeledContent {
@@ -1647,7 +1637,7 @@ private struct ChatProfilesSection: View {
                             Button(role: .destructive) {
                                 var list = custom
                                 list.remove(at: index)
-                                write(list, keeping: skills)
+                                write(list)
                             } label: {
                                 Image(systemName: "minus.circle")
                             }
@@ -1660,24 +1650,6 @@ private struct ChatProfilesSection: View {
                         Text(profile.name)
                         Text(ChatProfileEditor.detail(profile))
                     }
-                }
-            }
-            ForEach(Array(skills.enumerated()), id: \.element.id) { index, skill in
-                LabeledContent {
-                    Button(role: .destructive) {
-                        var remaining = skills
-                        remaining.remove(at: index)
-                        write(custom, keeping: remaining)
-                    } label: {
-                        Image(systemName: "minus.circle")
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Remove Skill Entry")
-                    .accessibilityLabel("Remove \(skill.name)")
-                    .disabled(isBusy)
-                } label: {
-                    Text(skill.name)
-                    Text(skill.description.isEmpty ? "Loaded as a skill (from agent.chatProfiles)" : "Skill · \(skill.description)")
                 }
             }
         } header: {
