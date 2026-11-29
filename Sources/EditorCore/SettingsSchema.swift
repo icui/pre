@@ -252,42 +252,62 @@ public enum EntryPlacement: String, CaseIterable, Sendable {
     }
 }
 
-/// Sidebar entry kinds that share one Open … In setting.
-public enum EntryPlacementGroup: String, CaseIterable, Sendable {
-    case files, folders, chats, terminals, sourceControl, other
+/// Each entry kind's Open … In setting in Settings › Sidebar › Opening from the Sidebar.
+public extension SmartEntry.Kind {
+    /// The order of the Open … In pickers. Lists every kind.
+    static let placementOrder: [SmartEntry.Kind] = [
+        .file, .folder, .mainFolder, .referenceFolder, .chat, .plan, .terminal, .build,
+        .changes, .diff, .commit, .worktrees, .find, .problems, .tasksEditor,
+        .home, .settings, .help, .recentlyClosed,
+    ]
 
-    public init(kind: SmartEntry.Kind) {
-        switch kind {
-        case .file: self = .files
-        case .folder, .mainFolder, .referenceFolder: self = .folders
-        case .chat, .plan: self = .chats
-        case .terminal: self = .terminals
-        case .changes, .worktrees, .diff, .commit: self = .sourceControl
-        case .home, .build, .tasksEditor, .problems, .settings, .help, .find, .recentlyClosed: self = .other
+    var placementKey: SettingKey<String> { SettingKey<String>("sidebar.placement.\(rawValue)") }
+
+    internal var placementTitle: String {
+        switch self {
+        case .file: "Open Files In"
+        case .folder: "Open Folders In"
+        case .mainFolder: "Open Main Folder In"
+        case .referenceFolder: "Open Reference Folders In"
+        case .chat: "Open Chats In"
+        case .plan: "Open Plans In"
+        case .terminal: "Open Terminals In"
+        case .build: "Open Builds In"
+        case .changes: "Open Changes In"
+        case .diff: "Open Diffs In"
+        case .commit: "Open Commits In"
+        case .worktrees: "Open Worktrees In"
+        case .find: "Open Find In"
+        case .problems: "Open Problems In"
+        case .tasksEditor: "Open Tasks In"
+        case .home: "Open Home In"
+        case .settings: "Open Settings In"
+        case .help: "Open Help In"
+        case .recentlyClosed: "Open Recently Closed In"
         }
     }
 
-    public var settingKey: SettingKey<String> { SettingKey<String>("sidebar.placement.\(rawValue)") }
-
-    var title: String {
+    internal var placementDetail: String {
         switch self {
-        case .files: "Open Files In"
-        case .folders: "Open Folders In"
-        case .chats: "Open Chats In"
-        case .terminals: "Open Terminals In"
-        case .sourceControl: "Open Changes and Commits In"
-        case .other: "Open Other Entries In"
-        }
-    }
-
-    var detail: String {
-        switch self {
-        case .files: "Files from the sidebar, Projects, the Go menu or the input box."
-        case .folders: "Folder explorers, including the main and reference folders."
-        case .chats: "New Chat, past chats and plans."
-        case .terminals: "New Terminal and past terminals."
-        case .sourceControl: "Changes, worktrees, diffs and commits."
-        case .other: "Home, builds, tasks, Problems, Find, Settings, Help and Recently Closed."
+        case .file: "Recent and pinned files."
+        case .folder: "Recent and pinned folder explorers."
+        case .mainFolder: "The workspace's main folder explorer."
+        case .referenceFolder: "Reference folder explorers."
+        case .chat: "New Chat and past chats."
+        case .plan: "Plans written by chats."
+        case .terminal: "New Terminal and past terminals."
+        case .build: "Running and finished task output."
+        case .changes: "The Changes list."
+        case .diff: "Diffs of changed files."
+        case .commit: "Recent commits."
+        case .worktrees: "The Worktrees list."
+        case .find: "Find in Files."
+        case .problems: "The Problems list."
+        case .tasksEditor: "The tasks editor."
+        case .home: "The Home page."
+        case .settings: "Settings."
+        case .help: "Pre Help."
+        case .recentlyClosed: "The Recently Closed list."
         }
     }
 }
@@ -636,9 +656,9 @@ public struct SettingsRegistry: Equatable, Sendable {
             description: "How many closed finished chats appear in the sidebar (open panes always appear). Search all past chats in the unified input.",
             section: .sidebar, valueType: .int(min: -1, max: 100), defaultValue: .int(3),
             scope: .workspace, agentPolicy: .proposeChange),
-    ] + EntryPlacementGroup.allCases.map { group in
-        SettingDescriptor(key: group.settingKey.rawValue, title: group.title,
-            description: "\(group.detail) Last Used follows the last pane or split you chose. Full Area puts the other panes away. Splits open beside the focused pane.",
+    ] + SmartEntry.Kind.placementOrder.map { kind in
+        SettingDescriptor(key: kind.placementKey.rawValue, title: kind.placementTitle,
+            description: kind.placementDetail,
             section: .sidebar, valueType: .enumeration(EntryPlacement.allCases.map {
                 SettingEnumOption(value: $0.rawValue, label: $0.label)
             }), defaultValue: .string(EntryPlacement.lastUsed.rawValue), scope: .workspace, agentPolicy: .proposeChange)

@@ -83,8 +83,12 @@ import Testing
             #expect(shown.layout.leaves.map(\.entry) == original.layout.leaves.map(\.entry))
             #expect(shown.layout.focusedPane == previous)
         }
-        #expect(EntryPlacementGroup(kind: .commit) == .sourceControl)
-        #expect(EntryPlacementGroup(kind: .plan) == .chats)
+        // Every entry kind has its own Open … In setting.
+        #expect(Set(SmartEntry.Kind.placementOrder) == Set(SmartEntry.Kind.allCases))
+        #expect(SmartEntry.Kind.placementOrder.count == SmartEntry.Kind.allCases.count)
+        for kind in SmartEntry.Kind.allCases {
+            #expect(SettingsRegistry.builtIn.descriptor(forKey: kind.placementKey.rawValue) != nil)
+        }
     }
 
     // MARK: Drop zones

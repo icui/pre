@@ -636,7 +636,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Opens a file from an explorer: lists it in the sidebar and opens it as a pane.
     func openFile(_ url: URL, relativeTo folder: URL?) {
         let entry = SmartEntry.file(url, relativeTo: folder)
-        open(entry, asConfigured: true)
+        open(entry)
         saveArea()
     }
 
@@ -644,7 +644,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// explorer. The main folder and reference folders open their own entries instead.
     func openFolder(_ url: URL) {
         let entry = folderEntry(url)
-        open(entry, asConfigured: true)
+        open(entry)
         saveArea()
     }
 
@@ -839,23 +839,27 @@ final class WorkspaceWindowModel: ObservableObject {
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
-    /// The Settings › Sidebar › Open … In choice for an entry's group.
+    /// The Settings › Sidebar › Open … In choice for an entry's kind.
     func configuredPlacement(for entry: SmartEntry) -> EntryPlacement {
-        EntryPlacement(rawValue: settings.string(for: EntryPlacementGroup(kind: entry.kind).settingKey)) ?? .lastUsed
+        EntryPlacement(rawValue: settings.string(for: entry.kind.placementKey)) ?? .lastUsed
     }
 
-    /// True when opening `entry` from the sidebar should show it as a popup: its group opens
-    /// in a popup and it isn't shown yet. The Chat and Terminal entries start a session instead.
-    func opensAsPopup(_ entry: SmartEntry) -> Bool {
+    /// True when `entry` isn't in a pane or the popup yet, so an Open … In choice applies.
+    /// The Chat and Terminal entries start a session instead.
+    private func isUnshown(_ entry: SmartEntry) -> Bool {
         ![SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID].contains(entry.id)
-            && configuredPlacement(for: entry) == .popup
             && area.layout.pane(containing: entry.id) == nil && area.popup?.entry != entry.id
+    }
+
+    /// True when opening `entry` from the sidebar should show it as a popup.
+    func opensAsPopup(_ entry: SmartEntry) -> Bool {
+        configuredPlacement(for: entry) == .popup && isUnshown(entry)
     }
 
     /// Open, Open to the Right/Left/Above/Below: splits the focused pane on that side (a
     /// drop on its edge, by menu), or only focuses an entry that is already in a pane there.
-    /// `asConfigured` (a sidebar row, the Go menu, the input box, Projects, a new session)
-    /// applies the entry group's Open … In setting when no edge is given.
+    /// `asConfigured` (a sidebar row, the Go menu, the input box's Sidebar matches, a new
+    /// session) applies the entry kind's Open … In setting when no edge is given.
     func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false) {
         // Go › Terminal restores a dismissed launcher so it can be used again.
         if sidebarClose.hidden.contains(entry.id) {
@@ -869,7 +873,7 @@ final class WorkspaceWindowModel: ObservableObject {
         intelligence.recordEntryOpened(entry.id)
         intelligence.promoteOpened(entry.id)
         let placement = asConfigured && edge == nil ? configuredPlacement(for: entry) : .lastUsed
-        if placement == .popup, opensAsPopup(entry) {
+        if placement == .popup, isUnshown(entry) {
             presentCommandPopup(entry)
             syncSelection()
             return
@@ -1830,20 +1834,6 @@ struct WorkspaceWindow: View {
         workspaceSplit
         .safeAreaInset(edge: .bottom) {
             if !model.gitProblem.isEmpty { Text(model.gitProblem) }
-            if !model.configurationProblems.isEmpty {
-                ScrollView {
-                    Text(model.configurationProblems.joined(separator: "\n"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .popupSafeTextSelection()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                }
-                .frame(maxHeight: 68)
-                .background(.bar)
-                .accessibilityIdentifier("PreConfigurationProblemsBanner")
-            }
         }
         .navigationTitle(model.mainFolder?.lastPathComponent ?? "Pre")
         // The input box shows the title while idle; the window keeps it for the Window menu.

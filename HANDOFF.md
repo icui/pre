@@ -13,7 +13,7 @@
 - Review of 45306d6 found that Settings search skips Skills for the new folder keywords. See the review entry below.
 - Terminology (2026-11-29): a main-area tile is a **pane** (popups float, splits divide). Code, UI, help, DESIGN/PLAN and skills now say pane (`PaneID`, `focusedPane`, `PaneCloseAction`, Close Pane); `.pre/main-area.json` keeps its old `focusedView`/`nextViewID`/`view` keys via `CodingKeys`. Reserve "view" for SwiftUI/AppKit views, the View menu and file view modes.
 - Recheck of d1b84ad and 538505b fixes: Find in Files menus corrected. Open split rows now survive recent-file trimming. Workspaces help explains the new counting rule, Settings help still omits it.
-- Settings › Sidebar › Opening Entries has one Open … In picker per entry group (`EntryPlacementGroup`: files, folders, chats, terminals, changes and commits, other; keys `sidebar.placement.<group>`): Last Used (default), Full Area, four splits, Popup. User-initiated opens pass `asConfigured: true`; history navigation, Find results and internal opens don't. Fixed choices never touch the remembered placement.
+- Settings › Sidebar › Opening from the Sidebar has one Open … In picker per `SmartEntry.Kind` (19, `sidebar.placement.<kind>`, order in `SmartEntry.Kind.placementOrder`): Last Used (default), Full Area, four splits, Popup. Only sidebar rows, the Go menu, ⌘L Sidebar matches and New Chat/New Terminal pass `asConfigured: true`; Projects, Find matches (own `find.openResultIn`), Problems, Changes and history keep their own placement. Fixed choices never touch the remembered placement.
 - **Next** — Start PLAN step **19e (suggested model per message)**: read `PLAN.md` row 19e, add `classifyRequest` (guided generation, greedy decoding) to the interface-intelligence protocol and a deterministic model-tier + effort-clamping table in `EditorCore` with fixture tests, run a `PRE_LIVE_AFM3=1` benchmark on ~10 recorded messages, and add the composer suggestion chip that applies only on click and drops stale results.
 
 **Needs human check**
@@ -22,10 +22,26 @@
 - Codex on app-server: the signed-out failure (everything else checked live on 2026-11-27).
 - The Antigravity picker shows only Gemini 4 Neon, Orchestrator (Neon) and Claude Opus 5.5, because `PreHiddenModels.antigravity` hides the other nine, including Antigravity Default. Confirm those switches are what you meant.
 - Antigravity Sign In… (`agy acp --login`), Codex real sign-in, Claude real sign-in, Deny and permission switching.
-- Settings › Sidebar › Opening Entries layout (six pickers above the Sidebar section), and each placement for a file row click (Popup grows from the row), New Chat and New Terminal. Clicks by System Events coordinates did not reach the Settings view after three rounds, so this wasn't seen in the bundle.
+- Settings › Sidebar › Opening from the Sidebar layout (19 pickers plus footer, below the Sidebar section), and each placement for a file row click (Popup grows from the row), New Chat and New Terminal. Clicks by System Events coordinates did not reach the Settings view after three rounds, so this wasn't seen in the bundle.
 - Prior UI checks carry forward for chat context and split placement, model picker feel, AFM3 ranking and preview, worktrees, terminal scrolling, keyboard input methods and appearance.
 
 ## Log
+
+## Remove the configuration problems banner · 2026-11-29
+
+- The human found the cut-off paths at the bottom of the window useless. They were unknown-key diagnostics for four keys left in the global `settings.json` by earlier builds of this session. Rewrote that file to the per-kind keys (backup `/tmp/pre-settings-backup.json`). Removed the `PreConfigurationProblemsBanner` inset from `configuredSplit` (`WorkspaceWindow.swift`); the messages remain in Problems and Settings › General › Settings Diagnostics. The `gitProblem` line in the same inset stays. Settings help now says where settings mistakes appear.
+- `swift build` succeeded. Not checked in the bundle.
+
+## Sidebar-only scope; restore Open Find Results In · 2026-11-29
+
+- The human agreed that Open Find Results In is not a duplicate: it places a match relative to Find, and inheriting Open Files In made Full Area or a split put away or split the Find pane. Restored `find.openResultIn`, `FindResultOpenMode`, its test, `FindInFilesView.swift` and PLAN.md to 768b2e1. Projects file/folder opens no longer use the setting. Renamed the section Opening from the Sidebar with a footer naming its routes. Updated help 01/06, DESIGN and the native-editor skill.
+- `swift build` succeeded; `timeout 240 scripts/test.sh --filter 'configuredPlacementPreservesLastUsed|builtInSchemaIsValid|findOpenResultInSetting'` passed 3 tests. Bundle not checked visually.
+- Then moved the Opening from the Sidebar section below the Sidebar section (`sidebarSections` in `SettingsView.swift`); `swift build` succeeded.
+
+## One Open … In setting per entry kind; remove Open Find Results In · 2026-11-29
+
+- Human asked for every entry kind to be configurable on its own and for duplicate options elsewhere to be removed. Replaced `EntryPlacementGroup` with `SmartEntry.Kind.placementOrder`/`placementKey`/`placementTitle`/`placementDetail` (`SettingsSchema.swift`). Removed `find.openResultIn`, `FindResultOpenMode` and its test; `WorkspaceWindowModel.findResultPlacement` derives Find's default from Open Files In and `open(_:splitting:asConfigured:placement:)` takes an explicit placement. Find's hint, ⌥/⌘-click and hover buttons use `EntryPlacement`. No other setting duplicated placement (retention, visible counts and ordering do different jobs). Updated help 04/06, DESIGN, PLAN rows 12 and 16 and the native-editor skill.
+- `swift build` succeeded; `timeout 240 scripts/test.sh --filter 'configuredPlacementPreservesLastUsed|builtInSchemaIsValid'` passed 2 tests (every kind has a descriptor). Not checked in the bundle: three earlier rounds couldn't reach the Settings view by coordinates.
 
 ## Open … In settings for every sidebar entry group · 2026-11-29
 

@@ -599,14 +599,6 @@ private struct SettingsContent: View {
 
     @ViewBuilder
     private func sidebarSections(filtering: Bool) -> some View {
-        let placementKeys = EntryPlacementGroup.allCases.map(\.settingKey)
-        if !filtering || placementKeys.contains(where: { matches(key: $0) }) {
-            Section("Opening Entries") {
-                ForEach(placementKeys, id: \.rawValue) { key in
-                    SettingEnumPickerRow(key: key, context: editContext)
-                }
-            }
-        }
         if !filtering || matches(key: .sidebarOrder) || matches(key: .sidebarGroupOrder)
             || matches(key: .sidebarFileLimit) || matches(key: .sidebarFolderLimit) || matches(key: .sidebarHistoryLimit)
             || matches(key: .sidebarCommitLimit) || matches(key: .sidebarChatLimit) {
@@ -625,6 +617,18 @@ private struct SettingsContent: View {
                     range: 0...SettingKey.loadedCommitCount, context: editContext)
                 SettingIntStepperRow(key: .sidebarChatLimit, unitSingular: "chat", unitPlural: "chats",
                     range: -1...100, context: editContext, unlimitedValue: -1)
+            }
+        }
+        let placementKeys = SmartEntry.Kind.placementOrder.map(\.placementKey)
+        if !filtering || placementKeys.contains(where: { matches(key: $0) }) {
+            Section {
+                ForEach(placementKeys.filter { !filtering || matches(key: $0) }, id: \.rawValue) { key in
+                    SettingEnumPickerRow(key: key, context: editContext)
+                }
+            } header: {
+                Text("Opening from the Sidebar")
+            } footer: {
+                Text("Where an entry opens when you choose it from the sidebar, the Go menu or the unified input box, or start a new chat or terminal, and it isn't shown yet. Last Used follows the last pane or split you chose for that kind. Full Area puts the other panes away. Splits open beside the focused pane. Find in Files has its own setting under General.")
             }
         }
     }

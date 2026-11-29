@@ -2,13 +2,15 @@
 
 Press ⌘, and search for a setting. Pick **Global** for your defaults or **Workspace** for this folder. Use **Open JSON** to edit the selected settings file. Workspace preferences live in `.pre/settings.json`.
 
+If a settings file has a mistake, such as an unknown key or a wrong value, Pre ignores that entry and lists it in **Problems** and under **Settings › General › Settings Diagnostics**.
+
 Adjust editor font, tab width, line numbers, and wrapping under editor settings. Use **Keyboard Shortcuts** to customize commands. Shortcuts can depend on which pane has focus.
 
 ## Sidebar
 
 Under **Settings › Sidebar**, choose how many closed dynamic entries appear below the divider. The defaults are 8 recent files, 3 recent folders, 1 past terminal, 3 recent commits and 3 past chats. Entries currently open in a pane or popup always appear and don't count toward these limits. The newest commits, terminals and chats are shown, and the most recently used files and folders. The unified input box (⌘L) still finds the hidden ones, including the latest 20 commits.
 
-Under **Opening Entries**, choose where each kind of sidebar entry opens when it isn't already shown: files, folders, chats, terminals, changes and commits, and other entries (Home, builds, tasks, Problems, Find, Settings, Help). The choice applies to sidebar clicks, the Go menu, the unified input box, Projects, **New Chat** and **New Terminal**.
+Under **Opening from the Sidebar**, choose where each kind of entry opens when you choose it and it isn't already shown. Every kind has its own picker: files, folders, the main and reference folders, chats, plans, terminals, builds, Changes, diffs, commits, Worktrees, Find, Problems, Tasks, Home, Settings, Help and Recently Closed. The choice applies to sidebar clicks, the Go menu, sidebar matches in the unified input box, **New Chat** and **New Terminal**. Opening a file from Projects or a Find match keeps its own behavior.
 
 - **Last Used** (the default) follows the last pane or split you chose for that kind, else its usual place.
 - **Full Area** puts the other panes away. Their sessions and edits stay available in the sidebar.
