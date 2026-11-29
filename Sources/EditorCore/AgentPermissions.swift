@@ -9,7 +9,7 @@ public enum AgentPermissionLevel: String, Codable, Hashable, Sendable, CaseItera
     case ask
     /// Applies file edits automatically; asks before running commands.
     case acceptEdits
-    /// Runs edits and commands without asking, within the workspace sandbox.
+    /// Lets the provider decide which actions can run automatically.
     case auto
 
     public var id: String { rawValue }
@@ -39,8 +39,30 @@ public enum AgentPermissionLevel: String, Codable, Hashable, Sendable, CaseItera
         case .readOnly: "Reads files and answers; never edits files or runs commands."
         case .ask: "Reads freely; asks before editing files or running commands."
         case .acceptEdits: "Applies file edits automatically; asks before running commands."
-        case .auto: "Runs edits and commands without asking, within the workspace sandbox."
+        case .auto: "Lets the provider decide which actions can run automatically."
         }
+    }
+
+    /// `summary` as it applies on `provider`. Codex has no level that accepts edits but asks
+    /// before commands: Accept Edits maps to `on-request`, which runs sandboxed commands freely.
+    public func summary(on provider: ChatProvider, codexSandbox: CodexSandboxMode = .workspaceWrite) -> String {
+        if self == .auto {
+            switch provider {
+            case .codex:
+                switch codexSandbox {
+                case .dangerFullAccess: return "Full Access allows edits outside the workspace and commands without approval."
+                case .workspaceWrite: return "Runs commands and can edit workspace files without approval."
+                case .readOnly: return "Runs commands without approval under the read-only sandbox."
+                }
+            case .claude: return "Claude decides which actions are safe to run without asking."
+            case .antigravity: return "Approves edits and safe commands automatically. Asks before irreversible actions."
+            default: return summary
+            }
+        }
+        if self == .acceptEdits, provider == .codex {
+            return "Applies file edits and runs commands inside the sandbox without asking; asks only to go outside it."
+        }
+        return summary
     }
 
     public var isReadOnly: Bool { self == .readOnly }

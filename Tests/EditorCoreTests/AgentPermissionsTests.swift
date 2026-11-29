@@ -31,6 +31,13 @@ struct AgentPermissionsTests {
         #expect(AgentPermissionManager.antigravityMode(for: .auto) == "auto")
     }
 
+    @Test func codexAutoDescribesFullAccessInMenuAndChat() {
+        let summary = AgentPermissionLevel.auto.summary(on: .codex, codexSandbox: .dangerFullAccess)
+        #expect(summary.contains("outside the workspace"))
+        #expect(ChatProvider.codex.descriptor.permissionsSummary(permission: .auto, codexSandbox: .dangerFullAccess)
+            .contains(summary))
+    }
+
     @Test func defaultProviderAndPermissionResolution() {
         #expect(AgentPermissionManager.defaultProvider(preferred: "", onDeviceAvailable: true) == .onDevice)
         #expect(AgentPermissionManager.defaultProvider(preferred: "onDevice", onDeviceAvailable: false) == .fixture)
@@ -63,6 +70,12 @@ struct AgentPermissionsTests {
         let switchedToOnDevice = session.select(provider: .onDevice, defaultPermission: .ask)
         #expect(switchedToOnDevice)
         #expect(session.provider == .onDevice && session.permission == .readOnly && session.model == nil)
+
+        // Read-only picked on purpose survives a switch to an editable provider.
+        var chosen = ChatSession(id: "chat-9", title: "Plan", provider: .onDevice)
+        chosen.select(permission: .readOnly)
+        chosen.select(provider: .claude, defaultPermission: .ask)
+        #expect(chosen.permission == .readOnly)
 
         // Pinning skills works independently of permissions.
         session.pinSkill("plan")

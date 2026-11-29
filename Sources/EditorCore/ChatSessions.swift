@@ -225,6 +225,10 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public var permission: AgentPermissionLevel
     /// Skill names (`SKILL.md`) pinned for this chat, carried onto each message until removed.
     public var pinnedSkills: [String] = []
+    /// Read-only was picked on purpose (menu or Revise in Chat), not forced by a provider that
+    /// can't edit, so switching to an editable provider keeps it. Not saved: it only matters
+    /// before the first message.
+    public private(set) var readOnlyChosen = false
     public var messages: [ChatMessage] = []
     public var pinnedContext: [PinnedChatContext] = []
     public var run = AgentRunState()
@@ -259,12 +263,14 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public mutating func select(permission: AgentPermissionLevel) -> Bool {
         guard permission.unavailableReason(on: provider) == nil else { return false }
         self.permission = permission
+        readOnlyChosen = permission == .readOnly
         return true
     }
 
     /// Switches provider before the first message. Models belong to a provider, so the model
     /// and effort choice resets. Moving to a non-editable provider clamps to `.readOnly`; moving
-    /// from a non-editable provider to an editable one adopts `defaultPermission`.
+    /// from a non-editable provider to an editable one adopts `defaultPermission` unless
+    /// Read-only was chosen on purpose.
     @discardableResult
     public mutating func select(provider: ChatProvider, defaultPermission: AgentPermissionLevel = .ask) -> Bool {
         guard canChangeProvider else { return provider == self.provider }
@@ -275,7 +281,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         effort = nil
         if permission.unavailableReason(on: provider) != nil {
             permission = .readOnly
-        } else if wasNonEditable, provider.canEdit, permission == .readOnly {
+        } else if wasNonEditable, provider.canEdit, permission == .readOnly, !readOnlyChosen {
             permission = defaultPermission.unavailableReason(on: provider) == nil ? defaultPermission : .readOnly
         }
         return true

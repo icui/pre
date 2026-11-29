@@ -39,16 +39,16 @@ Two controls beside the message field decide who answers and what it is allowed 
 - The **permission menu** picks what the agent may do on the next message:
   - **Read-only** — reads and answers without editing files or running commands.
   - **Ask** — asks for your approval before editing files or running commands.
-  - **Accept Edits** — applies file edits directly and asks before running commands.
-  - **Auto** — edits files and runs commands automatically inside the agent's sandbox.
+  - **Accept Edits** — applies file edits directly and asks before running commands. On Codex it also runs commands inside the sandbox without asking, and asks only to go outside it.
+  - **Auto** — lets the provider decide which actions run automatically. Claude assesses each action. Antigravity approves edits and safe commands and asks before irreversible actions. Codex skips approval prompts and uses the configured Codex Sandbox. With **Full Access**, it can edit files outside the workspace.
 
 In the model picker, choose **Configure Models…**. Scroll through **Model visibility** and use the switch beside each Claude Code or Codex model to show or hide it across chats. **Done** stays available below the list and returns you to the picker. Hiding a model preserves the choice in chats already using it. When a vendor catalog refreshes, new models appear automatically and Pre drops visibility preferences for retired models.
 
 Permissions are enforced per provider:
 
-- **On-Device** can't edit files or run commands, so it stays **Read-only**. Picking the on-device model switches a writable chat to Read-only. (**Fixture** replays a recorded transcript without touching files.)
+- **On-Device** can't edit files or run commands, so it stays **Read-only**. Picking the on-device model switches a writable chat to Read-only. Picking a Claude Code or Codex model afterwards goes back to your default level, unless you chose Read-only yourself. (**Fixture** replays a recorded transcript without touching files.)
 - **Claude Code** runs **Read-only** in plan mode with edit tools and shell turned off (so it can't change anything even if you click Allow), **Ask** in manual approval mode, **Accept Edits** in accept-edits mode, and **Auto** in auto mode.
-- **Codex** runs **Read-only** in the `read-only` sandbox and declines approvals without asking. Writable levels use **Settings → Agents → Codex Sandbox** (default `workspace-write`) with `untrusted` (**Ask**), `on-request` (**Accept Edits**), or `never` (**Auto**).
+- **Codex** runs **Read-only** in the `read-only` sandbox and declines approvals without asking. Writable levels use **Settings → Agents → Codex Sandbox** (default `workspace-write`) with `untrusted` (**Ask**), `on-request` (**Accept Edits**, so commands inside the sandbox run without asking), or `never` (**Auto**).
 - **Antigravity** runs **Read-only** only after confirming Plan mode and declines every permission request except reading, searching and thinking. Writable levels set Antigravity's `default` (**Ask**), `accept-edits` (**Accept Edits**), or `auto` (**Auto**) mode.
 
 You can change permissions on any message. You can change the provider only before the first message, because the chat keeps that provider's session. A new chat starts with **Settings → Agents → Default Provider** and **Settings → Agents → Default Permission** (`Ask` by default; `Read-only` for providers that can't edit). The on-device model is used only while it's available; otherwise the chat starts with Fixture.
@@ -96,7 +96,7 @@ A saved plan appears as **Plan** near the top of the sidebar, with the next step
 
 - Click a step's circle to mark it done, or click again to undo.
 - Click **Start in Chat** to open a chat with that step, how to tell it's done, and the goal in the message field. Pick your permission level and press Return to send. The step shows as **Started**.
-- Click **Revise in Chat** to open a Read-only chat with the `plan` skill and the saved plan attached.
+- Click **Revise in Chat** to open a Read-only chat with the `plan` skill and the saved plan attached. It stays Read-only if you switch to another model.
 - Click **Open plan.md** to edit the file directly; the Plan view follows your edits.
 - Click **Delete Plan…** to remove it. Chats about the plan stay.
 

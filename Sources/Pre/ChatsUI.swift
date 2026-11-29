@@ -38,6 +38,10 @@ extension WorkspaceWindowModel {
                                                       onDeviceAvailable: onDevice)
     }
 
+    var configuredCodexSandbox: CodexSandboxMode {
+        CodexSandboxMode(rawValue: settings.string(for: .agentCodexSandbox)) ?? .workspaceWrite
+    }
+
     /// Configured default permission level (`agent.permissionLevel`), defaulting to Ask.
     var defaultPermissionLevel: AgentPermissionLevel {
         AgentPermissionLevel(rawValue: settings.string(for: .agentPermissionLevel)) ?? .ask
@@ -61,7 +65,7 @@ extension WorkspaceWindowModel {
                                              configProfile: settings.string(for: .agentCodexProfile),
                                              skillFolders: skillCatalog.hostRootFolders)
             return CodexChatAdapter(connection: agentConnection(spec, in: mainFolder),
-                                    sandbox: CodexSandboxMode(rawValue: settings.string(for: .agentCodexSandbox)) ?? .workspaceWrite,
+                                    sandbox: configuredCodexSandbox,
                                     model: modelSetting(.codex),
                                     effort: effortSetting(.codex),
                                     skillCatalog: skillCatalog)
@@ -187,6 +191,8 @@ extension WorkspaceWindowModel {
         let chosenPermission = permission.map { $0.unavailableReason(on: provider) == nil ? $0 : .readOnly }
             ?? defaultPermission(for: provider)
         let session = chats.add(provider: provider, permission: chosenPermission, pinnedSkills: skills)
+        // An explicit Read-only (Revise in Chat) survives a later switch to Claude or Codex.
+        if permission == .readOnly { chats.update(session.id) { _ = $0.select(permission: .readOnly) } }
         let composer = chatComposer(for: session.id)
         composer.text = prompt
         // A popup may close as the new chat opens. Keep its explicitly focused context for the first turn.
@@ -652,13 +658,12 @@ struct ChatView: View {
     }
 
     private func emptyState(_ session: ChatSession) -> some View {
-        let configuredSandbox = CodexSandboxMode(rawValue: window.settings.string(for: .agentCodexSandbox)) ?? .workspaceWrite
         return VStack(alignment: .leading, spacing: 6) {
             Text("\(session.provider.displayName) · \(session.permission.displayName)").font(.headline)
             Text(Self.providerDescription(session.provider,
                                           permission: session.permission,
                                           interactiveApprovals: window.settings.bool(for: .agentClaudeInteractiveApprovals),
-                                          codexSandbox: configuredSandbox))
+                                          codexSandbox: window.configuredCodexSandbox))
                 .foregroundStyle(.paneSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -919,7 +924,7 @@ struct ChatView: View {
                         } else {
                             Text(level.displayName)
                         }
-                        Text(reason ?? level.summary)
+                        Text(reason ?? level.summary(on: session.provider, codexSandbox: window.configuredCodexSandbox))
                     }
                     .disabled(reason != nil)
                 }
@@ -936,7 +941,7 @@ struct ChatView: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Permission: \(session.map { "\($0.permission.displayName) — \($0.permission.summary)" } ?? "")")
+        .help("Permission: \(session.map { "\($0.permission.displayName) — \($0.permission.summary(on: $0.provider, codexSandbox: window.configuredCodexSandbox))" } ?? "")")
         .accessibilityLabel("Permission")
     }
 }
