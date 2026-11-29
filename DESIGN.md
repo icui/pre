@@ -110,7 +110,7 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 
 - **Gesture targets.** The starting point determines the action. While a popup is open, “blank area” means anywhere in the window outside the popup, including another pane, the popup’s own sidebar row, or another sidebar entry. The popup body keeps its content gestures.
 - **First open.** Each entry type has a default location for its first open (for example, files next to the sidebar). The defaults per type are set when each type is built, in its PLAN.md step.
-- **Location memory.** After that, each entry remembers where in the main area it was last placed, and a click reopens it there. Memory is per workspace and stored in `.pre/`.
+- **Location memory.** Dragging an entry to a pane or choosing a directional open command remembers that placement. A click reuses it. Automatic opening, navigation and split collapse preserve the choice. Memory is per workspace and stored in `.pre/`.
 - **Confirm before closing live work.** Closing from the sidebar asks first on anything running or unsaved (an unsaved file, a running terminal or build). An idle terminal closes without asking.
 - **Row appearance during a swipe.** The sidebar row and the popup share one layout, so the entry reads as one object moving.
 - **One place at a time.** An entry is either a pane in the main area or a popup, never both (with one read-only exception: peeking a file’s Git diff via its status badge floats a diff-only popup over an open File pane without disturbing it, and expanding that peek switches the existing pane to the diff). Its sidebar row stays visible in the same position while the entry is open as a popup or a pane.

@@ -26,6 +26,18 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         /// `first` is the leading (left or top) child.
         case split(Axis, first: Node, second: Node)
 
+        /// The neighboring entry and edge that recreate a leaf's immediate split.
+        func splitPosition(of pane: PaneID) -> LocationMemory.Fallback? {
+            guard case let .split(axis, first, second) = self else { return nil }
+            if case let .leaf(id, _) = first, id == pane, let neighbor = second.leaves.first {
+                return .split(entry: neighbor.entry, edge: axis == .horizontal ? .left : .top)
+            }
+            if case let .leaf(id, _) = second, id == pane, let neighbor = first.leaves.last {
+                return .split(entry: neighbor.entry, edge: axis == .horizontal ? .right : .bottom)
+            }
+            return first.splitPosition(of: pane) ?? second.splitPosition(of: pane)
+        }
+
         /// Leaves, depth first, leading child first.
         public var leaves: [(pane: PaneID, entry: String)] {
             switch self {

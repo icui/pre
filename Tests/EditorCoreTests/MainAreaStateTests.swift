@@ -26,6 +26,27 @@ import Testing
         }
     }
 
+    @Test func automaticPlacementDoesNotTeachAFullWindowPreference() {
+        for launcher in [SmartEntry.chatLauncher, .terminalLauncher] {
+            var state = MainAreaState()
+            func session(_ number: Int) -> SmartEntry {
+                SmartEntry(id: "\(launcher.id):\(number)", kind: launcher.kind, title: "Session")
+            }
+            let first = state.open(session(1))
+            #expect(state.memory.records.isEmpty)
+            state.close(first)
+            let editor = state.open(file("notes"))
+            let bottom = state.open(session(2), at: .split(editor, .bottom))
+            state.close(editor)
+            state.open(file("other"))
+            #expect(state.layout.focusedPane == bottom)
+            let next = state.open(session(3))
+            #expect(state.layout.root == .split(.vertical, first: .leaf(bottom, entry: "other"),
+                                               second: .leaf(next, entry: session(3).id)))
+            #expect(state.open(session(4)) == next)
+        }
+    }
+
     // MARK: Drop zones
 
     @Test func centerReplacesAndEdgesSplit() {

@@ -87,10 +87,14 @@ public struct LocationMemory: Equatable, Sendable, Codable {
     /// if it is still open. `nil` means nothing usable is remembered.
     public func location(for entry: String, in layout: MainAreaLayout) -> MainAreaLayout.Location? {
         guard let record = records[entry] else { return nil }
+        if case let .split(_, edge)? = record.fallback, case let .leaf(only, _)? = layout.root {
+            // A surviving pane can now fill the window. Recreate the chosen edge.
+            return .split(only, edge)
+        }
         if layout.entry(in: record.pane) != nil { return .replace(record.pane) }
         switch record.fallback {
         case let .split(anchor, edge)?:
-            if let pane = layout.pane(containing: anchor) { return .split(pane, edge) }
+            if let pane = layout.pane(containing: anchor) ?? layout.focusedPane { return .split(pane, edge) }
         case let .replaced(old)?:
             if let pane = layout.pane(containing: old) { return .replace(pane) }
         case nil: break
@@ -171,9 +175,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
             layout.focus(existing)
             return existing
         }
-        let location = rememberedLocation(for: current.entry)
-            ?? DefaultLocation.location(for: current.kind, in: layout)
-        return place(current.entry, at: location)
+        return openRemembered(current.entry, kind: current.kind)
     }
 
     /// A popup that never finished opening (a swipe let go early): an entry that came from a
@@ -208,18 +210,16 @@ public struct MainAreaState: Equatable, Sendable, Codable {
             layout.focus(existing)
             return existing
         }
-        let location = rememberedLocation(for: entry.id)
-            ?? DefaultLocation.location(for: entry.kind, in: layout)
-        return place(entry.id, at: location)
+        return openRemembered(entry.id, kind: entry.kind)
     }
 
     /// Opens an entry at an explicit location (a drop or a menu command). An entry already in
     /// another pane moves there; dropped on its own pane it is only focused.
     @discardableResult
-    public mutating func open(_ entry: SmartEntry, at location: MainAreaLayout.Location) -> MainAreaLayout.PaneID {
+    public mutating func open(_ entry: SmartEntry, at location: MainAreaLayout.Location?) -> MainAreaLayout.PaneID {
         if popup?.entry == entry.id { popup = nil }
         if let existing = layout.pane(containing: entry.id) {
-            if existing == location.pane || layout.entry(in: location.pane) == nil {
+            guard let location, existing != location.pane, layout.entry(in: location.pane) != nil else {
                 layout.focus(existing)
                 return existing
             }
@@ -229,22 +229,33 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     }
 
     public mutating func navigate(in pane: MainAreaLayout.PaneID, offset: Int) {
-        guard popup == nil, let previous = layout.entry(in: pane),
-              let target = layout.navigate(in: pane, offset: offset) else { return }
-        memory.remember(target, pane: pane, fallback: .replaced(entry: previous))
+        guard popup == nil else { return }
+        _ = layout.navigate(in: pane, offset: offset)
     }
 
     private func launcher(for entry: String) -> String? {
-        if entry.hasPrefix(ChatSessions.idPrefix) { return SmartEntry.chatLauncherID }
-        if TerminalSessions.isTerminalID(entry) { return SmartEntry.terminalLauncherID }
+        if entry == SmartEntry.chatLauncherID || entry.hasPrefix(ChatSessions.idPrefix) { return SmartEntry.chatLauncherID }
+        if entry == SmartEntry.terminalLauncherID || TerminalSessions.isTerminalID(entry) { return SmartEntry.terminalLauncherID }
         return nil
     }
 
-    private func rememberedLocation(for entry: String) -> MainAreaLayout.Location? {
-        if let own = memory.location(for: entry, in: layout) { return own }
-        guard let launcher = launcher(for: entry) else { return nil }
-        if let pane = layout.pane(containing: launcher) { return .replace(pane) }
-        return memory.location(for: launcher, in: layout)
+    private mutating func openRemembered(_ entry: String, kind: SmartEntry.Kind) -> MainAreaLayout.PaneID {
+        let shared = launcher(for: entry)
+        if memory.record(for: entry) == nil, let shared, let pane = layout.pane(containing: shared) {
+            return layout.open(entry, at: .replace(pane))
+        }
+        for key in [entry, shared].compactMap({ $0 }) {
+            if let location = memory.location(for: key, in: layout), let record = memory.record(for: key) {
+                let pane = layout.open(entry, at: location)
+                // Track a recreated slot while keeping the original positioning choice.
+                memory.remember(key, pane: pane, fallback: record.fallback)
+                if let shared, key == entry, memory.record(for: shared) == record {
+                    memory.remember(shared, pane: pane, fallback: record.fallback)
+                }
+                return pane
+            }
+        }
+        return layout.open(entry, at: DefaultLocation.location(for: kind, in: layout))
     }
 
     private mutating func place(_ entry: String, at location: MainAreaLayout.Location?) -> MainAreaLayout.PaneID {
@@ -258,9 +269,8 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         }
         let pane = layout.open(entry, at: location)
         if let launcher = launcher(for: entry) {
-            // Reusing the session pane keeps the anchor that can recreate its split.
-            if case .replace = location, let previous = memory.record(for: launcher), previous.pane == pane {
-                fallback = previous.fallback
+            if case .replace = location, let position = layout.root?.splitPosition(of: pane) {
+                fallback = position
             }
             memory.remember(launcher, pane: pane, fallback: fallback)
         }
@@ -309,7 +319,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         for (entry, record) in memory.records {
             if !isValid(entry) { memory.forget(entry); continue }
             switch record.fallback {
-            case let .split(anchor, _)? where !isValid(anchor), let .replaced(anchor)? where !isValid(anchor):
+            case let .replaced(anchor)? where !isValid(anchor):
                 memory.remember(entry, pane: record.pane, fallback: nil)
             default: break
             }

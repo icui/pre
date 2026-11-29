@@ -875,11 +875,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let mode = committingMode {
             fileModes[entryID] = mode == .file ? nil : mode
         }
-        if let pane {
-            area.open(entry, at: zone.location(in: pane))
-        } else {
-            area.open(entry)
-        }
+        area.open(entry, at: pane.map { zone.location(in: $0) })
         syncSelection()
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
