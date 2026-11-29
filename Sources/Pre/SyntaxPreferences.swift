@@ -9,6 +9,7 @@ final class SyntaxPreferences: ObservableObject {
     static let support = URL.applicationSupportDirectory.appending(path: "Pre")
     static let languages = support.appending(path: "Languages")
     static let themes = support.appending(path: "Themes")
+    static let skills = support.appending(path: "skills")
 
     @Published private(set) var choices: [String: SyntaxTheme] = [:]
     @Published private(set) var problems: [String] = []
@@ -23,6 +24,7 @@ final class SyntaxPreferences: ObservableObject {
     }
     let languagesChanged = PassthroughSubject<Void, Never>()
     let themeChanged = PassthroughSubject<Void, Never>()
+    let globalSkillsChanged = PassthroughSubject<Void, Never>()
 
     private var watcher: FolderWatcher?
     private var palettes: [String: [SyntaxKind: NSColor]] = [:]
@@ -37,6 +39,7 @@ final class SyntaxPreferences: ObservableObject {
         watcher = FolderWatcher(folders: [Self.support]) { [weak self] events in
             if Self.affects(Self.languages, events) { self?.languagesChanged.send() }
             if Self.affects(Self.themes, events) { self?.reloadThemes() }
+            if Self.affects(Self.skills, events) { self?.globalSkillsChanged.send() }
         }
         SettingsManager.shared.globalChanged
             .sink { [weak self] in

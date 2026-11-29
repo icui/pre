@@ -115,6 +115,32 @@ struct AgentSkillsTests {
         #expect(!instructions.contains("Use fractional units."))
     }
 
+    @Test func onDeviceSkillSelectionSkipsUnpinnedSkillsForHelpQuestions() {
+        let catalog = SkillCatalog.bundled
+        // A plain planning request still selects the skill when no Help passage is attached.
+        let planRelease = catalog.selectForOnDevice(message: "Plan the release", pinned: [], tokenBudget: 800)
+        #expect(planRelease.relevant.map(\.name) == ["plan"])
+
+        // When a Pre User Guide passage is matched, unpinned skills are skipped even with multiple word hits,
+        // while explicitly pinned skills are still preserved.
+        let help = HelpPassage(topicID: "08-chats", topicTitle: "Chats", heading: "Plans", text: "Click Save as Project Plan.")
+        let helpAsk = ChatTurnRequest(
+            history: [],
+            message: ChatDraft(text: "How do I draft and save a project plan in Pre?", permission: .readOnly),
+            help: help
+        )
+        let askInstructions = ChatPromptBuilder.instructions(for: helpAsk, contextTokens: 4096, skillCatalog: catalog)
+        #expect(!askInstructions.contains("Goal: <one sentence>"))
+
+        let helpWithPinned = ChatTurnRequest(
+            history: [],
+            message: ChatDraft(text: "How do I draft a project plan in Pre?", permission: .readOnly, skills: ["plan"]),
+            help: help
+        )
+        let pinnedInstructions = ChatPromptBuilder.instructions(for: helpWithPinned, contextTokens: 4096, skillCatalog: catalog)
+        #expect(pinnedInstructions.contains("Goal: <one sentence>"))
+    }
+
     @Test func providerDescriptorsCoverAllProviders() {
         #expect(AgentProviderDescriptor.all.count == ChatProvider.allCases.count)
         for provider in ChatProvider.allCases {

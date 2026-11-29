@@ -242,6 +242,10 @@ public enum ChatPromptBuilder {
                 remaining -= cost
             }
             selection = SkillCatalog.OnDeviceSelection(pinned: preselected.pinned, relevant: relevant)
+        } else if request.help != nil {
+            // Keep explicitly pinned skills, but don't auto-attach unpinned skills when a Pre User Guide
+            // passage was already matched for a question about Pre.
+            selection = skillCatalog.selectForOnDevice(message: "", pinned: pinned, tokenBudget: budget)
         } else {
             selection = skillCatalog.selectForOnDevice(message: request.message.text, pinned: pinned, tokenBudget: budget)
         }

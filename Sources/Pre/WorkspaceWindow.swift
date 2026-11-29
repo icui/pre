@@ -190,6 +190,9 @@ final class WorkspaceWindowModel: ObservableObject {
         preferences.themeChanged.sink { [weak self] in
             self?.applyThemeAndEditorSettingsToBuffers()
         }.store(in: &subscriptions)
+        preferences.globalSkillsChanged.sink { [weak self] in
+            self?.reloadSkills()
+        }.store(in: &subscriptions)
         SettingsManager.shared.globalChanged.sink { [weak self] in
             self?.reloadSettings()
         }.store(in: &subscriptions)
