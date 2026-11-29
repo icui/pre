@@ -1054,7 +1054,7 @@ private struct SettingsContent: View {
                 SettingEnumPickerRow(key: .agentDefaultProvider, context: editContext)
             }
         }
-        if !filtering || matchesKeywords(["skill", "skills", "instruction", "plan"]) {
+        if !filtering || matchesKeywords(["skill", "skills", "instruction", "plan", ".agents", ".pre"]) {
             AgentSkillsSection(window: window)
         }
 
@@ -1571,13 +1571,22 @@ private struct SettingEnumPickerRow: View {
 
 // MARK: - Skills
 
-/// Settings › Agents › Skills: lists loaded `SKILL.md` skills and opens the global/workspace skill folders.
+/// Settings › Agents › Skills: lists loaded `SKILL.md` skills and opens the global, `.agents/skills`, and `.pre/skills` folders.
 private struct AgentSkillsSection: View {
     @ObservedObject var window: WorkspaceWindowModel
 
     private func revealFolder(_ url: URL) {
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    private func sourceHelp(_ source: AgentSkill.Source) -> String {
+        switch source {
+        case .bundled: "Bundled with Pre"
+        case .global: "Global skill in ~/Library/Application Support/Pre/skills/"
+        case .agents: "Shared project skill in .agents/skills/"
+        case .pre: "Personal workspace skill in .pre/skills/ (overrides .agents/skills/)"
+        }
     }
 
     var body: some View {
@@ -1595,6 +1604,7 @@ private struct AgentSkillsSection: View {
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(.quaternary, in: Capsule())
+                                .help(sourceHelp(skill.source))
                             if skill.source != .bundled, let url = skill.fileURL {
                                 Button("Open") {
                                     window.openFile(url, relativeTo: window.mainFolder ?? url.deletingLastPathComponent())
@@ -1610,18 +1620,27 @@ private struct AgentSkillsSection: View {
                     }
                 }
             }
-            HStack(spacing: 8) {
-                if let globalFolder = SkillCatalog.defaultGlobalFolder() {
-                    Button("Reveal Global Skills Folder") {
-                        revealFolder(globalFolder)
+            LabeledContent("Reveal Folder") {
+                HStack(spacing: 8) {
+                    if let globalFolder = SkillCatalog.defaultGlobalFolder() {
+                        Button("Global") {
+                            revealFolder(globalFolder)
+                        }
+                        .controlSize(.small)
+                        .help("Reveal ~/Library/Application Support/Pre/skills/ in Finder")
                     }
-                    .controlSize(.small)
-                }
-                if let mainFolder = window.mainFolder {
-                    Button("Reveal Workspace Skills Folder") {
-                        revealFolder(mainFolder.appendingPathComponent(".pre/skills", isDirectory: true))
+                    if let mainFolder = window.mainFolder {
+                        Button(".agents/skills") {
+                            revealFolder(mainFolder.appendingPathComponent(".agents/skills", isDirectory: true))
+                        }
+                        .controlSize(.small)
+                        .help("Reveal shared project skills (.agents/skills/) in Finder")
+                        Button(".pre/skills") {
+                            revealFolder(mainFolder.appendingPathComponent(".pre/skills", isDirectory: true))
+                        }
+                        .controlSize(.small)
+                        .help("Reveal personal workspace skills (.pre/skills/) in Finder")
                     }
-                    .controlSize(.small)
                 }
             }
         } header: {
@@ -1632,7 +1651,7 @@ private struct AgentSkillsSection: View {
                     .controlSize(.small)
             }
         } footer: {
-            Text("Attach skills from the + button in any chat. Pre loads SKILL.md files from bundled skills, ~/Library/Application Support/Pre/skills/, .pre/skills/, and .agents/skills/ (workspace overrides global, which overrides bundled).")
+            Text("Attach skills from the + button in any chat. Pre loads SKILL.md files from bundled skills, ~/Library/Application Support/Pre/skills/, .agents/skills/ (shared), and .pre/skills/ (personal, highest priority).")
                 .font(.caption)
                 .foregroundStyle(.paneSecondary)
         }

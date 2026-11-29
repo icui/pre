@@ -59,7 +59,8 @@ Reusable instructions live as standard **skills** (`SKILL.md` files with `name` 
 
 - Bundled skills (such as `plan`) inside `Pre.app`
 - `~/Library/Application Support/Pre/skills/<name>/SKILL.md` for global skills
-- `.pre/skills/<name>/SKILL.md` and `.agents/skills/<name>/SKILL.md` in your workspace (workspace skills override global and bundled ones with the same name)
+- `.agents/skills/<name>/SKILL.md` for shared project skills (overrides global and bundled skills)
+- `.pre/skills/<name>/SKILL.md` for personal workspace skills (kept out of Git by default; highest priority, overriding `.agents/skills/`)
 
 ```markdown
 ---
@@ -72,7 +73,7 @@ Point out bugs and edge cases before style notes.
 
 Click **+** beside the message field and choose a skill to attach it to the chat. Attached skills appear as pills above the message field; click a pill's **×** to remove it for later messages. Pre delivers skills in the way each provider supports: Claude Code receives host skill folders via `--plugin-dir` alongside attached skill instructions; Codex receives host skill roots on startup and attaches file-backed skills natively on each turn; Antigravity receives attached skill text in the prompt; and the on-device model receives attached skills plus matching skills picked to fit its context budget.
 
-Open **Settings → Agents → Skills** to view loaded skills, open a global or workspace `SKILL.md` in Pre, reload after editing a workspace skill, or reveal the global or workspace skills folder in Finder. Changes to global skills load automatically and apply from your next message.
+Open **Settings → Agents → Skills** to view loaded skills with their source (`Bundled`, `Global`, `.agents`, or `.pre`), open any non-bundled `SKILL.md` in Pre, reload after editing, or reveal the Global, `.agents/skills`, or `.pre/skills` folder in Finder. Changes to global skills load automatically and apply from your next message.
 
 ## Claude Code
 

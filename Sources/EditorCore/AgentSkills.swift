@@ -1,17 +1,19 @@
 import Foundation
 
-/// A reusable instruction set loaded from a `SKILL.md` file (bundled in Pre, global, or workspace).
+/// A reusable instruction set loaded from a `SKILL.md` file (bundled in Pre, global, `.agents/skills`, or `.pre/skills`).
 public struct AgentSkill: Identifiable, Hashable, Sendable {
     public enum Source: String, Codable, Hashable, Sendable {
         case bundled
         case global
-        case workspace
+        case agents
+        case pre
 
         public var displayName: String {
             switch self {
             case .bundled: "Bundled"
             case .global: "Global"
-            case .workspace: "Workspace"
+            case .agents: ".agents"
+            case .pre: ".pre"
             }
         }
     }
@@ -123,8 +125,9 @@ public struct SkillCatalog: Equatable, Sendable {
     /// Skills bundled with Pre.
     public static let bundled: SkillCatalog = load(bundledFolder: bundledFolder())
 
-    /// Loads skills from bundled, global, and workspace sources. Higher-priority
-    /// sources override lower-priority skills with the same name (case-insensitive).
+    /// Loads skills from bundled, global, `.agents/skills`, and `.pre/skills` in increasing
+    /// priority order. Higher-priority sources override lower-priority skills with the same name
+    /// (case-insensitive), so personal `.pre/skills` overrides shared `.agents/skills`.
     public static func load(
         bundledFolder: URL? = bundledFolder(),
         globalFolder: URL? = nil,
@@ -154,11 +157,12 @@ public struct SkillCatalog: Equatable, Sendable {
         loadFolder(bundledFolder, source: .bundled, isHostRoot: true)
         loadFolder(globalFolder, source: .global, isHostRoot: true)
         if let workspaceFolder {
-            loadFolder(workspaceFolder.appendingPathComponent(".pre/skills", isDirectory: true),
-                       source: .workspace, isHostRoot: true)
             // CLIs already discover `<workspace>/.agents/skills/` natively, so don't add it to hostRoots.
             loadFolder(workspaceFolder.appendingPathComponent(".agents/skills", isDirectory: true),
-                       source: .workspace, isHostRoot: false)
+                       source: .agents, isHostRoot: false)
+            // Personal workspace skills in `.pre/skills/` take highest priority over shared `.agents/skills/`.
+            loadFolder(workspaceFolder.appendingPathComponent(".pre/skills", isDirectory: true),
+                       source: .pre, isHostRoot: true)
         }
 
         let resolved = order.compactMap { byID[$0] }

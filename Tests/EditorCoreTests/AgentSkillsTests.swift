@@ -13,12 +13,16 @@ struct AgentSkillsTests {
         Check invariants first.
         Point out bugs before style.
         """
-        let skill = AgentSkill.parse(markdown: md, fallbackName: "fallback", source: .workspace)
+        let skill = AgentSkill.parse(markdown: md, fallbackName: "fallback", source: .pre)
         #expect(skill?.name == "code-review")
         #expect(skill?.description == "Focus on correctness and edge cases")
         #expect(skill?.body == "Check invariants first.\nPoint out bugs before style.")
-        #expect(skill?.source == .workspace)
-        #expect(AgentSkill.parse(markdown: "---\nname: empty\n---\n\n   ", fallbackName: "x", source: .workspace) == nil)
+        #expect(skill?.source == .pre)
+        #expect(AgentSkill.Source.bundled.displayName == "Bundled")
+        #expect(AgentSkill.Source.global.displayName == "Global")
+        #expect(AgentSkill.Source.agents.displayName == ".agents")
+        #expect(AgentSkill.Source.pre.displayName == ".pre")
+        #expect(AgentSkill.parse(markdown: "---\nname: empty\n---\n\n   ", fallbackName: "x", source: .pre) == nil)
     }
 
     @Test func bundledCatalogLoadsPlanSkillAndPluginFolder() {
@@ -38,27 +42,39 @@ struct AgentSkillsTests {
         #expect(catalog.pinned(named: []).isEmpty)
     }
 
-    @Test func catalogPrecedenceWorkspaceOverridesGlobalAndBundled() throws {
+    @Test func catalogPrecedencePreOverridesAgentsOverridesGlobalAndBundled() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pre-skills-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
 
         let globalDir = root.appendingPathComponent("global")
         let workspaceDir = root.appendingPathComponent("workspace")
         let globalPlan = globalDir.appendingPathComponent("plan")
-        let workspacePlan = workspaceDir.appendingPathComponent(".pre/skills/plan")
+        let agentsPlan = workspaceDir.appendingPathComponent(".agents/skills/plan")
+        let prePlan = workspaceDir.appendingPathComponent(".pre/skills/plan")
         let agentsLint = workspaceDir.appendingPathComponent(".agents/skills/lint")
-        try FileManager.default.createDirectory(at: globalPlan, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: workspacePlan, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: agentsLint, withIntermediateDirectories: true)
+        let globalReview = globalDir.appendingPathComponent("review")
+        let agentsReview = workspaceDir.appendingPathComponent(".agents/skills/review")
+        for dir in [globalPlan, agentsPlan, prePlan, agentsLint, globalReview, agentsReview] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
 
         try "---\nname: plan\ndescription: Global plan\n---\nGlobal body".write(
             to: globalPlan.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8
         )
-        try "---\nname: plan\ndescription: Workspace plan\n---\nWorkspace plan body".write(
-            to: workspacePlan.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8
+        try "---\nname: plan\ndescription: Agents plan\n---\nAgents plan body".write(
+            to: agentsPlan.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8
+        )
+        try "---\nname: plan\ndescription: Pre plan\n---\nPre plan body".write(
+            to: prePlan.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8
         )
         try "---\nname: lint\ndescription: Run swiftlint rules\n---\nCheck formatting.".write(
             to: agentsLint.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8
+        )
+        try "---\nname: review\ndescription: Global review\n---\nGlobal review body".write(
+            to: globalReview.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8
+        )
+        try "---\nname: review\ndescription: Agents review\n---\nAgents review body".write(
+            to: agentsReview.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8
         )
 
         let catalog = SkillCatalog.load(
@@ -66,21 +82,27 @@ struct AgentSkillsTests {
             globalFolder: globalDir,
             workspaceFolder: workspaceDir
         )
-        #expect(catalog.skill(named: "plan")?.body == "Workspace plan body")
-        #expect(catalog.skill(named: "plan")?.source == .workspace)
-        #expect(catalog.skill(named: "lint")?.source == .workspace)
+        #expect(catalog.skill(named: "plan")?.body == "Pre plan body")
+        #expect(catalog.skill(named: "plan")?.source == .pre)
+        #expect(catalog.skill(named: "review")?.body == "Agents review body")
+        #expect(catalog.skill(named: "review")?.source == .agents)
+        #expect(catalog.skill(named: "lint")?.source == .agents)
+        let preSkillsRoot = workspaceDir.appendingPathComponent(".pre/skills", isDirectory: true).standardizedFileURL
+        let agentsSkillsRoot = workspaceDir.appendingPathComponent(".agents/skills", isDirectory: true).standardizedFileURL
         #expect(catalog.hostRootFolders.contains { $0.standardizedFileURL == globalDir.standardizedFileURL })
+        #expect(catalog.hostRootFolders.contains { $0.standardizedFileURL == preSkillsRoot })
+        #expect(!catalog.hostRootFolders.contains { $0.standardizedFileURL == agentsSkillsRoot })
     }
 
     @Test func onDeviceSkillSelectionScoresAndRespectsBudget() {
         let pinned = AgentSkill(name: "plan", description: "Write a project plan",
                                 body: "Pinned plan instructions.", source: .bundled)
         let relevant = AgentSkill(name: "migrations", description: "SQLite schema migrations and rollback safety",
-                                  body: "Always wrap SQLite migrations in a transaction.", source: .workspace)
+                                  body: "Always wrap SQLite migrations in a transaction.", source: .agents)
         let unrelated = AgentSkill(name: "css-grid", description: "Responsive CSS grid layout helpers",
-                                   body: "Use fractional units.", source: .workspace)
+                                   body: "Use fractional units.", source: .agents)
         let huge = AgentSkill(name: "sqlite-encyclopedia", description: "SQLite migrations deep reference",
-                              body: String(repeating: "migration details ", count: 400), source: .workspace)
+                              body: String(repeating: "migration details ", count: 400), source: .pre)
         let catalog = SkillCatalog(skills: [pinned, relevant, unrelated, huge])
 
         // Tight budget (~100 tokens): pinned + relevant fit, unrelated doesn't match, huge doesn't fit.
@@ -224,7 +246,7 @@ struct AgentSkillsTests {
         #expect(!client.prompt.contains("Goal: <one sentence>"))
 
         // Inline-only skills (no fileURL) still go in the prompt text.
-        let inlineSkill = AgentSkill(name: "brief", body: "Keep steps under 5 words.", fileURL: nil, source: .workspace)
+        let inlineSkill = AgentSkill(name: "brief", body: "Keep steps under 5 words.", fileURL: nil, source: .pre)
         let customClient = adapter.client(for: ChatTurnRequest(
             history: [],
             message: ChatDraft(text: "Plan it", permission: .readOnly, skills: ["plan", "brief"]),
