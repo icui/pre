@@ -5,25 +5,26 @@ import FoundationModels
 #endif
 
 /// One turn sent to a chat adapter: the earlier transcript, the new message with its attached
-/// context, the bundled Help passage chosen for it (if the question is about Pre), and the mode's
-/// pinned / selected skills.
+/// context, the bundled Help passage chosen for it (if the question is about Pre), its permission
+/// level, and any pinned / relevance-selected skills.
 public struct ChatTurnRequest: Sendable {
     public var history: [ChatMessage]
     public var message: ChatDraft
     public var help: HelpPassage?
-    /// The profile/mode the message is sent with; its pinned skills and instructions join the turn.
-    public var profile: ChatProfile?
-    /// Skills explicitly pinned for this turn; nil resolves `profile.skills` from the catalog.
+    /// How much autonomy the agent has for this turn.
+    public var permission: AgentPermissionLevel
+    /// Skills explicitly pinned for this turn; nil resolves `message.skills` from the catalog.
     public var pinnedSkills: [AgentSkill]?
     /// Additional skills picked by relevance (used on device within context budget).
     public var relevantSkills: [AgentSkill]
     /// The CLI session to continue (`claude --resume`), from the chat's earlier turns.
     public var resumeSessionID: String?
-    /// The chat's model and effort (`ChatSession.model`/`effort`); nil leaves them to the profile and settings.
+    /// The chat's model and effort (`ChatSession.model`/`effort`); nil leaves them to workspace settings.
     public var model: String?
     public var effort: String?
 
-    public init(history: [ChatMessage], message: ChatDraft, help: HelpPassage? = nil, profile: ChatProfile? = nil,
+    public init(history: [ChatMessage], message: ChatDraft, help: HelpPassage? = nil,
+                permission: AgentPermissionLevel? = nil,
                 pinnedSkills: [AgentSkill]? = nil, relevantSkills: [AgentSkill] = [],
                 resumeSessionID: String? = nil, model: String? = nil, effort: String? = nil) {
         self.model = model
@@ -31,31 +32,27 @@ public struct ChatTurnRequest: Sendable {
         self.history = history
         self.message = message
         self.help = help
-        self.profile = profile
+        self.permission = permission ?? message.permission
         self.pinnedSkills = pinnedSkills
         self.relevantSkills = relevantSkills
         self.resumeSessionID = resumeSessionID
     }
 
-    /// Pinned skills for this turn: explicit `pinnedSkills` when supplied, else `profile.skills`
+    /// Pinned skills for this turn: explicit `pinnedSkills` when supplied, else `message.skills`
     /// resolved from `catalog`.
     public func resolvedPinnedSkills(catalog: SkillCatalog = .bundled) -> [AgentSkill] {
         if let pinnedSkills { return pinnedSkills }
-        return catalog.pinned(for: profile)
+        return catalog.pinned(named: message.skills)
     }
 
     /// Combined instruction text for prompt injection: pinned skill bodies (when `includeFileBackedSkills`
-    /// is true, or always for inline-only skills without a file on disk) followed by any inline
-    /// `profile.instructions`.
+    /// is true, or always for inline-only skills without a file on disk).
     public func effectiveInstructions(includeFileBackedSkills: Bool = true, catalog: SkillCatalog = .bundled) -> String {
         var parts: [String] = []
         for skill in resolvedPinnedSkills(catalog: catalog) {
             if !includeFileBackedSkills, skill.fileURL != nil { continue }
             let body = skill.body.trimmingCharacters(in: .whitespacesAndNewlines)
             if !body.isEmpty { parts.append(body) }
-        }
-        if let inline = profile?.instructions.trimmingCharacters(in: .whitespacesAndNewlines), !inline.isEmpty {
-            parts.append(inline)
         }
         return parts.joined(separator: "\n\n")
     }
@@ -78,15 +75,17 @@ public extension ChatAdapter {
 /// The way back into a running turn: the chat answers an `approvalRequested` event here and the
 /// adapter forwards it to the provider. Answers for a turn that has ended are ignored.
 public final class ChatTurnControl: @unchecked Sendable {
-    /// The chat profile this running turn was started with, so mid-turn profile changes queue
-    /// instead of steering into a turn running under a different autonomy/profile.
-    public let profile: ChatProfile?
+    /// The permission level and pinned skills this running turn was started with, so mid-turn
+    /// changes queue instead of steering into a turn running under different settings.
+    public let permission: AgentPermissionLevel
+    public let skills: [String]
     private let lock = NSLock()
     private var handler: (@Sendable (String, AgentApprovalDecision) -> Bool)?
     private var steerHandler: (@Sendable (ChatDraft) -> Bool)?
 
-    public init(profile: ChatProfile? = nil) {
-        self.profile = profile
+    public init(permission: AgentPermissionLevel = .ask, skills: [String] = []) {
+        self.permission = permission
+        self.skills = skills
     }
 
     /// Set by the adapter while its turn can take answers; returns whether the answer was sent.
@@ -222,8 +221,8 @@ public enum ChatPromptBuilder {
         min(800, max(200, (contextTokens - responseTokens) / 4))
     }
 
-    /// The session instructions for a request: Pre's own, then pinned skills (plus any inline
-    /// profile instructions), then relevance-selected skills within `skillBudget`.
+    /// The session instructions for a request: Pre's own, then pinned skills, then
+    /// relevance-selected skills within `skillBudget`.
     public static func instructions(
         for request: ChatTurnRequest,
         contextTokens: Int = 4096,
@@ -251,9 +250,6 @@ public enum ChatPromptBuilder {
         for skill in selection.pinned {
             let body = skill.body.trimmingCharacters(in: .whitespacesAndNewlines)
             if !body.isEmpty { parts.append(body) }
-        }
-        if let extra = request.profile?.instructions.trimmingCharacters(in: .whitespacesAndNewlines), !extra.isEmpty {
-            parts.append(extra)
         }
         for skill in selection.relevant {
             parts.append(SkillCatalog.formattedRelevantSkill(skill))

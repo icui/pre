@@ -21,10 +21,10 @@ import Testing
                                          "PATH": "/usr/bin:/bin"] })
     }
 
-    func send(_ text: String, in session: inout ChatSession, with adapter: CodexChatAdapter, profile: ChatProfile? = nil,
-              decision: AgentApprovalDecision = .approveOnce) async {
-        let draft = ChatDraft(text: text)
-        let request = ChatTurnRequest(history: [], message: draft, profile: profile, resumeSessionID: session.agentSessionID)
+    func send(_ text: String, in session: inout ChatSession, with adapter: CodexChatAdapter,
+              permission: AgentPermissionLevel = .ask, decision: AgentApprovalDecision = .approveOnce) async {
+        let draft = ChatDraft(text: text, permission: permission)
+        let request = ChatTurnRequest(history: [], message: draft, permission: permission, resumeSessionID: session.agentSessionID)
         session.send(draft)
         let control = ChatTurnControl()
         for await event in adapter.stream(request, control: control) {
@@ -45,19 +45,26 @@ import Testing
         #expect(choices == [AgentModelOption(value: "visible", displayName: "Visible", effortLevels: ["high"])])
         let choice = try #require(choices.first)
         let adapter = CodexChatAdapter(workingDirectory: folder, sandbox: .dangerFullAccess, effort: "medium")
-        var client = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hello"), resumeSessionID: "existing",
+        var client = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hello"), permission: .acceptEdits,
+                                                         resumeSessionID: "existing",
                                                          model: choice.value, effort: choice.effortLevels.first))
         let open = String(decoding: client.openRequest(), as: UTF8.self)
         #expect(open.contains("\"thread/resume\"") && open.contains("\"threadId\":\"existing\"") && open.contains("danger-full-access"))
         let turn = String(decoding: try #require(client.continueOpenSession().writes.first), as: UTF8.self)
         #expect(turn.contains("\"turn/start\"") && turn.contains("\"model\":\"visible\"") && turn.contains("\"effort\":\"high\""))
         #expect(turn.contains("\"approvalPolicy\":\"on-request\"") && turn.contains("\"sandboxPolicy\":{\"type\":\"dangerFullAccess\"}"))
-        // Effort setting falls through when the request and profile don't override it.
-        var fromSetting = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hello"), resumeSessionID: "existing"))
+        // Effort setting falls through when the request doesn't override it; `.ask` maps to `untrusted`, `.auto` maps to `never`.
+        var fromSetting = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hello"), permission: .ask,
+                                                              resumeSessionID: "existing"))
         let settingTurn = String(decoding: try #require(fromSetting.continueOpenSession().writes.first), as: UTF8.self)
-        #expect(settingTurn.contains("\"effort\":\"medium\""))
-        // Read-only profiles run the read-only sandbox whatever the setting says, on both thread open and turn/start.
-        var readOnly = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hi"), profile: .ask, resumeSessionID: "existing"))
+        #expect(settingTurn.contains("\"effort\":\"medium\"") && settingTurn.contains("\"approvalPolicy\":\"untrusted\""))
+        var autoClient = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hello"), permission: .auto,
+                                                             resumeSessionID: "existing"))
+        let autoTurn = String(decoding: try #require(autoClient.continueOpenSession().writes.first), as: UTF8.self)
+        #expect(autoTurn.contains("\"approvalPolicy\":\"never\""))
+        // Read-only runs the read-only sandbox whatever the configured sandbox says, on both thread open and turn/start.
+        var readOnly = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hi"), permission: .readOnly,
+                                                           resumeSessionID: "existing"))
         #expect(String(decoding: readOnly.openRequest(), as: UTF8.self).contains("\"sandbox\":\"read-only\""))
         let readOnlyTurn = String(decoding: try #require(readOnly.continueOpenSession().writes.first), as: UTF8.self)
         #expect(readOnlyTurn.contains("\"sandboxPolicy\":{\"type\":\"readOnly\"}"))
@@ -148,13 +155,13 @@ import Testing
         #expect(!session.isRunning)
     }
 
-    @Test func readOnlyProfileDeclinesWithoutAsking() async {
+    @Test func readOnlyPermissionDeclinesWithoutAsking() async {
         let logs = Logs()
         defer { logs.remove() }
         let adapter = adapter(logs)
         defer { adapter.connection.shutdown() }
         var session = ChatSession(id: "chat:1", title: "One", provider: .codex)
-        await send("run something", in: &session, with: adapter, profile: .ask)
+        await send("run something", in: &session, with: adapter, permission: .readOnly)
         #expect(logs.written.contains("{\"id\":0,\"jsonrpc\":\"2.0\",\"result\":{\"decision\":\"decline\"}}"))
         #expect(logs.written.contains { $0.contains("\"thread/start\"") && $0.contains("\"sandbox\":\"read-only\"") })
         #expect(session.messages.last?.text == "Answered decline.")

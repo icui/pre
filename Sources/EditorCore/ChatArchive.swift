@@ -5,7 +5,7 @@ import Foundation
 /// streaming comes back stopped, with a notice saying so.
 public enum ChatArchive {
     public static let folderName = "chats"
-    static let version = 3
+    static let version = 4
 
     public static func folder(main: URL) -> URL {
         PreFolder.url(main: main).appending(path: folderName, directoryHint: .isDirectory)
@@ -27,14 +27,15 @@ public enum ChatArchive {
         var id: String
         var title: String
         var provider: ChatProvider
-        var profile: String
+        var permission: AgentPermissionLevel
+        var pinnedSkills: [String]?
         var pinnedContext: [PinnedChatContext]?
         var messages: [ChatMessage]
         var finished: Date?
-        /// The CLI session to resume (version 3).
+        /// The CLI session to resume.
         var codexSandbox: CodexSandboxMode?
         var agentSessionID: String?
-        /// The chat's model and effort choice (optional, version 3).
+        /// The chat's model and effort choice.
         var model: String?
         var effort: String?
         /// A reply was streaming when this was written.
@@ -45,9 +46,10 @@ public enum ChatArchive {
 
     public static func encode(_ session: ChatSession) throws -> Data {
         let stored = Stored(version: version, id: session.id, title: session.title, provider: session.provider,
-                            profile: session.profile,
+                            permission: session.permission, pinnedSkills: session.pinnedSkills,
                             pinnedContext: session.pinnedContext, messages: session.messages, finished: session.finished,
-                            codexSandbox: session.codexSandbox, agentSessionID: session.agentSessionID, model: session.model, effort: session.effort, interrupted: session.isRunning)
+                            codexSandbox: session.codexSandbox, agentSessionID: session.agentSessionID,
+                            model: session.model, effort: session.effort, interrupted: session.isRunning)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -60,7 +62,8 @@ public enum ChatArchive {
         decoder.dateDecodingStrategy = .iso8601
         guard let stored = try? decoder.decode(Stored.self, from: data), stored.version <= version,
               number(of: stored.id) != nil else { return nil }
-        var session = ChatSession(id: stored.id, title: stored.title, provider: stored.provider, profile: stored.profile)
+        var session = ChatSession(id: stored.id, title: stored.title, provider: stored.provider,
+                                  permission: stored.permission, pinnedSkills: stored.pinnedSkills ?? [])
         session.pinnedContext = stored.pinnedContext ?? []
         session.messages = stored.messages
         session.finished = stored.finished
@@ -101,7 +104,7 @@ public enum ChatArchive {
                             keepOutOfGit: Bool = true) -> [SmartEntry.ID: ChatSession] {
         var now = saved
         for session in chats.sessions where saved[session.id].map({ !sameStoredContent($0, session) }) ?? true {
-            guard !session.messages.isEmpty || !session.pinnedContext.isEmpty || saved[session.id] != nil else { continue }
+            guard !session.messages.isEmpty || !session.pinnedContext.isEmpty || !session.pinnedSkills.isEmpty || saved[session.id] != nil else { continue }
             if (try? save(session, main: main, keepOutOfGit: keepOutOfGit)) != nil { now[session.id] = session }
         }
         for id in saved.keys where chats.session(id) == nil {
@@ -112,8 +115,8 @@ public enum ChatArchive {
     }
 
     static func sameStoredContent(_ a: ChatSession, _ b: ChatSession) -> Bool {
-        a.title == b.title && a.provider == b.provider && a.profile == b.profile && a.messages == b.messages
-            && a.pinnedContext == b.pinnedContext && a.finished == b.finished && a.isRunning == b.isRunning
+        a.title == b.title && a.provider == b.provider && a.permission == b.permission && a.pinnedSkills == b.pinnedSkills
+            && a.messages == b.messages && a.pinnedContext == b.pinnedContext && a.finished == b.finished && a.isRunning == b.isRunning
             && a.codexSandbox == b.codexSandbox && a.agentSessionID == b.agentSessionID && a.model == b.model && a.effort == b.effort
     }
 }

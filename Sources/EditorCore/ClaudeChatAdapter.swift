@@ -26,7 +26,6 @@ public struct ClaudeChatAdapter: ChatAdapter {
     public var pluginDirectories: [URL]
     public var skillCatalog: SkillCatalog
     public var model: String?
-    public var permissionMode: ClaudePermissionMode
     public var effort: String?
     /// Answer Claude's approval prompts in the chat (`agent.claude.interactiveApprovals`).
     public var interactiveApprovals: Bool
@@ -38,7 +37,7 @@ public struct ClaudeChatAdapter: ChatAdapter {
 
     public init(executable: String = "claude", workingDirectory: URL, additionalDirectories: [URL] = [],
                 pluginDirectories: [URL] = [], skillCatalog: SkillCatalog = .bundled,
-                model: String? = nil, permissionMode: ClaudePermissionMode = .manual, effort: String? = nil,
+                model: String? = nil, effort: String? = nil,
                 interactiveApprovals: Bool = true,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
                 runner: ProcessRunner = .shared, sessions: ClaudeSessionPool? = nil) {
@@ -50,7 +49,6 @@ public struct ClaudeChatAdapter: ChatAdapter {
         self.pluginDirectories = pluginDirectories
         self.skillCatalog = skillCatalog
         self.model = model
-        self.permissionMode = permissionMode
         self.effort = effort
         self.interactiveApprovals = interactiveApprovals
         self.environment = environment
@@ -62,24 +60,17 @@ public struct ClaudeChatAdapter: ChatAdapter {
         .available(variant: "Claude Code", contextSize: 200_000)
     }
 
-    /// Tools a read-only profile turns off on top of plan mode, so even an approved prompt
-    /// can't edit or leave plan mode (Claude Code 2.1.329 tool names).
-    public static let readOnlyDisallowedTools = ["Edit", "Write", "NotebookEdit", "Bash", "ExitPlanMode"]
-
-    /// The permission mode a turn runs with: plan for a read-only profile, else the setting.
-    public func permissionMode(for profile: ChatProfile?) -> ClaudePermissionMode {
-        profile?.autonomy == .readOnly ? .plan : permissionMode
-    }
+    public static var readOnlyDisallowedTools: [String] { AgentPermissionManager.claudeReadOnlyDisallowedTools }
 
     public func options(for request: ChatTurnRequest) -> ClaudeLaunchOptions {
-        let readOnly = request.profile?.autonomy == .readOnly
-        return ClaudeLaunchOptions(model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: model),
-                            permissionMode: permissionMode(for: request.profile), interactiveHostPrompts: interactiveApprovals,
+        ClaudeLaunchOptions(model: AgentModelChoice.resolve(chat: request.model, setting: model),
+                            permissionMode: AgentPermissionManager.claudeMode(for: request.permission),
+                            interactiveHostPrompts: interactiveApprovals,
                             resumeSessionID: request.resumeSessionID, additionalDirectories: additionalDirectories,
                             pluginDirectories: pluginDirectories,
                             includePartialMessages: true,
-                            effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: effort),
-                            disallowedTools: readOnly ? Self.readOnlyDisallowedTools : [])
+                            effort: AgentModelChoice.resolve(chat: request.effort, setting: effort),
+                            disallowedTools: AgentPermissionManager.claudeDisallowedTools(for: request.permission))
     }
 
     public static let initializeRequestID = "pre-init"
@@ -181,9 +172,9 @@ final class LockedDecoder<Parser: AgentStreamParser>: @unchecked Sendable {
     }
 }
 
-/// The prompt text a CLI agent receives: the mode's pinned skill text and instructions on the first
-/// turn (when the provider doesn't take file-backed skills natively), the message, its attached
-/// context and, for questions about Pre, the bundled Help topic's passage.
+/// The prompt text a CLI agent receives: pinned skill instructions on the first turn (when the
+/// provider doesn't take file-backed skills natively), the message, its attached context and,
+/// for questions about Pre, the bundled Help topic's passage.
 /// The CLI keeps the conversation itself (`--resume`), so earlier turns are included only
 /// when there's no session to resume.
 public enum AgentPromptBuilder {
@@ -199,9 +190,11 @@ public enum AgentPromptBuilder {
             includeFileBackedSkills: delivery.inlinesPinnedSkillsInPrompt,
             catalog: skillCatalog
         )
-        // A resumed session already has the instructions, unless the mode changed since the last message.
-        let previous = request.history.last { $0.role == .user }?.profile
-        let switched = resuming && previous != nil && previous != request.profile?.name
+        // A resumed session already has the pinned skill instructions, unless the skill list changed since the last message.
+        let previousSkills = request.history.last { $0.role == .user }.map { normalizeSkillNames($0.skills) }
+        let currentSkills = request.resolvedPinnedSkills(catalog: skillCatalog).map(\.id)
+        let switched = resuming && delivery.inlinesPinnedSkillsInPrompt
+            && previousSkills != nil && previousSkills != currentSkills
         if !resuming, !instructions.isEmpty {
             parts.append("Instructions for this chat:\n" + instructions)
         } else if switched {
@@ -231,5 +224,15 @@ public enum AgentPromptBuilder {
                 + help.text)
         }
         return parts.joined(separator: "\n\n")
+    }
+
+    private static func normalizeSkillNames(_ names: [String]) -> [String] {
+        var seen: Set<String> = []
+        var result: [String] = []
+        for name in names {
+            let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !key.isEmpty, seen.insert(key).inserted { result.append(key) }
+        }
+        return result
     }
 }

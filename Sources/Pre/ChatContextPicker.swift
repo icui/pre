@@ -82,14 +82,40 @@ struct ChatContextPicker: View {
     let window: WorkspaceWindowModel
     let chatID: SmartEntry.ID
     let pick: (ChatAttachment) -> Void
+    let pickSkill: (AgentSkill) -> Void
     @StateObject private var state = PickerState()
+
+    private var matchingSkills: [AgentSkill] {
+        let pinned = Set((window.chats.session(chatID)?.pinnedSkills ?? []).map { $0.lowercased() })
+        return window.skillCatalog.skills.filter { skill in
+            guard !pinned.contains(skill.id) else { return false }
+            guard !state.query.isEmpty else { return true }
+            return skill.name.localizedCaseInsensitiveContains(state.query)
+                || skill.description.localizedCaseInsensitiveContains(state.query)
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Search workspace files", text: $state.query)
+            TextField("Search files and skills", text: $state.query)
                 .paneTextField()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 7) {
+                    let skills = matchingSkills
+                    if !skills.isEmpty {
+                        Text("Skills")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        ForEach(skills) { skill in
+                            Button {
+                                pickSkill(skill)
+                            } label: {
+                                Label(skill.name, systemImage: "sparkles")
+                            }
+                            .help(skill.description.isEmpty ? "Attach \(skill.name) skill" : skill.description)
+                        }
+                        Divider()
+                    }
                     if state.query.isEmpty {
                         if let selection = window.lastChatSelection {
                             Button("Selection · " + selection.title) { pick(selection) }
@@ -131,8 +157,8 @@ struct ChatContextPicker: View {
                     let matches = state.files.filter { state.query.isEmpty || $0.path.localizedCaseInsensitiveContains(state.query) }
                     if state.loading {
                         ProgressView().controlSize(.small)
-                    } else if matches.isEmpty {
-                        Text("No matching files").foregroundStyle(.secondary)
+                    } else if matches.isEmpty && skills.isEmpty {
+                        Text("No matching files or skills").foregroundStyle(.secondary)
                     }
                     ForEach(matches.prefix(100), id: \.url) { file in
                         Button(window.folders.references.isEmpty ? file.path : file.root.lastPathComponent + "/" + file.path) {
@@ -145,7 +171,7 @@ struct ChatContextPicker: View {
             }
         }
         .padding(12)
-        .frame(width: 320, height: 290)
+        .frame(width: 320, height: 300)
         .task {
             let roots = [window.mainFolder].compactMap { $0 } + window.folders.references
             let scan = Task.detached(priority: .utility) {

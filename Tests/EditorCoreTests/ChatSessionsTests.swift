@@ -3,18 +3,22 @@ import Testing
 @testable import EditorCore
 
 struct ChatSessionsTests {
-    @Test func queuedProfileSurvivesComposerChange() throws {
+    @Test func queuedPermissionAndSkillsSurviveComposerChange() throws {
         var session = ChatSession(id: "chat", title: "Test", provider: .codex)
-        session.send(ChatDraft(text: "Run", profile: .code))
-        session.select(.plan)
-        session.send(ChatDraft(text: "Review", profile: .plan))
-        session.select(.code)
+        session.send(ChatDraft(text: "Run", permission: .ask))
+        session.select(permission: .readOnly)
+        session.pinSkill("plan")
+        session.send(ChatDraft(text: "Review", permission: .readOnly, skills: ["plan"]))
+        session.select(permission: .acceptEdits)
+        session.unpinSkill("plan")
         session.apply(.turnCompleted(summary: nil, usage: nil))
         let next = session.dequeue()
         let queued = try #require(next)
-        #expect(queued.profile == .plan)
+        #expect(queued.permission == .readOnly)
+        #expect(queued.skills == ["plan"])
         session.send(queued)
-        #expect(session.messages.last?.profile == ChatProfile.planName)
+        #expect(session.messages.last?.permission == .readOnly)
+        #expect(session.messages.last?.skills == ["plan"])
     }
 
     private var helpFolder: URL {
@@ -192,7 +196,7 @@ struct ChatSessionsTests {
         // Recorded: this planning request got "Editing files › Find and replace".
         #expect(selector.passage(for: "Plan a small notes app: a list of notes, editing a note, and search.") == nil)
         // Questions, and requests that name Pre, still get one.
-        #expect(selector.passage(for: "explain how chat profiles are stored")?.topicID == "08-chats")
+        #expect(selector.passage(for: "explain how chat permissions and skills work")?.topicID == "08-chats")
         #expect(selector.passage(for: "Show me find and replace in Pre for editing files") != nil)
     }
 }

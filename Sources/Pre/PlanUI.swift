@@ -81,11 +81,11 @@ extension WorkspaceWindowModel {
         newChat(prompt: plan.delegationPrompt(for: index), attachments: [])
     }
 
-    /// Revise in Chat: a Plan chat with the saved plan attached.
+    /// Revise in Chat: a read-only chat with the `plan` skill and the saved plan attached.
     func revisePlanInChat() {
         guard let plan = projectPlan else { return }
         let attachment = ChatAttachment(kind: .file, title: "plan.md", text: plan.markdown, path: ".pre/plan.md")
-        newChat(attachments: [attachment], profile: chatProfiles.profile(named: ChatProfile.planName))
+        newChat(attachments: [attachment], permission: .readOnly, skills: ["plan"])
     }
 
     /// Delete Plan: removes `.pre/plan.md` after asking; the Plan entry and its views go.
@@ -165,7 +165,7 @@ struct PlanView: View {
             ContentUnavailableView {
                 Label("No Plan", systemImage: SmartEntry.Kind.plan.symbolName)
             } description: {
-                Text("Draft one in a chat with the Plan profile, then click Save as Project Plan.")
+                Text("Draft one in a chat with the plan skill attached, then click Save as Project Plan.")
             }
         }
     }

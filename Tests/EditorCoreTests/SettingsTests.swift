@@ -346,9 +346,10 @@ struct SettingsTests {
         #expect(tabSize["maximum"] == .int(16))
         #expect(tabSize["x-pre-scope"] == .string("language"))
 
-        let permMode = try #require(properties["agent.claude.permissionMode"]?.objectValue)
-        #expect(permMode["x-pre-agentPolicy"] == .string("readOnly"))
-        #expect(permMode["enum"]?.stringArrayValue?.contains("manual") == true)
+        let permLevel = try #require(properties["agent.permissionLevel"]?.objectValue)
+        #expect(permLevel["x-pre-agentPolicy"] == .string("readOnly"))
+        let allowedLevels = try #require(permLevel["enum"]?.stringArrayValue)
+        #expect(allowedLevels == ["readOnly", "ask", "acceptEdits", "auto"])
 
         let patternProps = try #require(root["patternProperties"]?.objectValue)
         let langBlock = try #require(patternProps["^(\\[[^\\]]+\\])+$"]?.objectValue)
@@ -372,12 +373,11 @@ struct SettingsTests {
         // Security / safeguard / binary settings are read-only for agents
         for readOnlyKey in [
             "environment.pathOverride",
+            "agent.permissionLevel",
             "agent.claude.binary",
-            "agent.claude.permissionMode",
             "agent.claude.interactiveApprovals",
             "agent.codex.binary",
-            "agent.codex.sandbox",
-            "agent.codex.approvalPolicy"
+            "agent.codex.sandbox"
         ] {
             let check = SettingsAgentBridge.checkProposal(
                 key: readOnlyKey,

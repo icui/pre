@@ -44,7 +44,7 @@ public enum SettingAgentPolicy: String, Equatable, Hashable, Sendable {
 }
 
 /// Extensible UI/schema grouping for settings. Future steps (keybindings, terminal, tasks,
-/// find, profiles) can define new sections without changing core storage or UI plumbing.
+/// find) can define new sections without changing core storage or UI plumbing.
 public struct SettingSection: Equatable, Hashable, Sendable {
     public let id: String
     public let title: String
@@ -268,17 +268,15 @@ public extension SettingKey where Value == String {
     static let editorFontFamily = SettingKey<String>("editor.fontFamily")
     static let environmentPathOverride = SettingKey<String>("environment.pathOverride")
     static let agentDefaultProvider = SettingKey<String>("agent.defaultProvider")
-    static let agentChatMode = SettingKey<String>("agent.chatMode")
+    static let agentPermissionLevel = SettingKey<String>("agent.permissionLevel")
     static let agentClaudeBinary = SettingKey<String>("agent.claude.binary")
     static let agentClaudeModel = SettingKey<String>("agent.claude.model")
-    static let agentClaudePermissionMode = SettingKey<String>("agent.claude.permissionMode")
     static let agentClaudeEffort = SettingKey<String>("agent.claude.effort")
     static let agentCodexBinary = SettingKey<String>("agent.codex.binary")
     static let agentCodexModel = SettingKey<String>("agent.codex.model")
     static let agentCodexEffort = SettingKey<String>("agent.codex.effort")
     static let agentCodexSandbox = SettingKey<String>("agent.codex.sandbox")
     static let agentCodexProfile = SettingKey<String>("agent.codex.profile")
-    static let agentCodexApprovalPolicy = SettingKey<String>("agent.codex.approvalPolicy")
     static let agentAntigravityBinary = SettingKey<String>("agent.antigravity.binary")
     static let agentAntigravityModel = SettingKey<String>("agent.antigravity.model")
     static let agentAntigravityEffort = SettingKey<String>("agent.antigravity.effort")
@@ -653,32 +651,11 @@ public struct SettingsRegistry: Equatable, Sendable {
             placeholder: "/opt/homebrew/bin:~/.local/bin"
         ),
 
-        // MARK: Agents (from Step 8)
-        SettingDescriptor(
-            key: SettingKey.agentChatMode.rawValue,
-            title: "New Chat Mode",
-            description: "The mode a new chat starts with (Ask, Plan or Code). Empty uses Ask.",
-            section: .agents,
-            valueType: .string,
-            defaultValue: .string(""),
-            scope: .workspace,
-            agentPolicy: .proposeChange,
-            placeholder: "Ask"
-        ),
-        SettingDescriptor(
-            key: "agent.chatModes",
-            title: "Chat Modes",
-            description: "Customizations for Ask, Plan, and Code modes: a list of {\"name\": \"Plan\", \"autonomy\": \"readOnly\", \"skills\": [\"plan\"], \"provider\": \"claude\", \"model\": \"opus\"}. Reusable skills live in .pre/skills/<name>/SKILL.md, .agents/skills/<name>/SKILL.md, or ~/Library/Application Support/Pre/skills/<name>/SKILL.md.",
-            section: .agents,
-            valueType: .objectList,
-            defaultValue: .array([]),
-            scope: .workspace,
-            agentPolicy: .proposeChange
-        ),
+        // MARK: Agents
         SettingDescriptor(
             key: SettingKey.agentDefaultProvider.rawValue,
             title: "Default Provider",
-            description: "Who answers a new chat unless its profile suggests a provider. The on-device model is used only while it's available; otherwise the fixture transcript.",
+            description: "Who answers a new chat. The on-device model is used only while it's available; otherwise the fixture transcript.",
             section: .agents,
             valueType: .enumeration([
                 SettingEnumOption(value: "onDevice", label: "On-Device Model"),
@@ -689,6 +666,18 @@ public struct SettingsRegistry: Equatable, Sendable {
             defaultValue: .string("onDevice"),
             scope: .workspace,
             agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
+            key: SettingKey.agentPermissionLevel.rawValue,
+            title: "Default Permission",
+            description: "How much autonomy new chats start with on editable providers (Claude Code, Codex, Antigravity). On-Device Model is always Read-only.",
+            section: .agents,
+            valueType: .enumeration(AgentPermissionLevel.allCases.map {
+                SettingEnumOption(value: $0.rawValue, label: $0.displayName, description: $0.summary)
+            }),
+            defaultValue: .string(AgentPermissionLevel.ask.rawValue),
+            scope: .workspace,
+            agentPolicy: .readOnly
         ),
         SettingDescriptor(
             key: SettingKey.agentClaudeBinary.rawValue,
@@ -711,22 +700,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             scope: .workspace,
             agentPolicy: .proposeChange,
             placeholder: "CLI default"
-        ),
-        SettingDescriptor(
-            key: SettingKey.agentClaudePermissionMode.rawValue,
-            title: "Claude Permission Mode",
-            description: "Permission mode passed to Claude Code via --permission-mode.",
-            section: .agents,
-            valueType: .enumeration([
-                SettingEnumOption(value: "manual", label: "Manual (Ask)"),
-                SettingEnumOption(value: "acceptEdits", label: "Accept Edits"),
-                SettingEnumOption(value: "plan", label: "Plan Only"),
-                SettingEnumOption(value: "dontAsk", label: "Don't Ask"),
-                SettingEnumOption(value: "auto", label: "Auto")
-            ]),
-            defaultValue: .string("manual"),
-            scope: .workspace,
-            agentPolicy: .readOnly
         ),
         SettingDescriptor(
             key: SettingKey.agentClaudeInteractiveApprovals.rawValue,
@@ -806,7 +779,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: SettingKey.agentCodexSandbox.rawValue,
             title: "Codex Sandbox",
-            description: "Sandbox policy for Codex turns.",
+            description: "Maximum filesystem sandbox for writable Codex turns. Read-only chats always use Read Only.",
             section: .agents,
             valueType: .enumeration([
                 SettingEnumOption(value: "read-only", label: "Read Only"),
@@ -827,20 +800,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             scope: .workspace,
             agentPolicy: .proposeChange,
             placeholder: "None"
-        ),
-        SettingDescriptor(
-            key: SettingKey.agentCodexApprovalPolicy.rawValue,
-            title: "Codex Approval Policy",
-            description: "Approval policy used by interactive Codex app-server sessions.",
-            section: .agents,
-            valueType: .enumeration([
-                SettingEnumOption(value: "untrusted", label: "Untrusted"),
-                SettingEnumOption(value: "on-request", label: "On Request"),
-                SettingEnumOption(value: "never", label: "Never")
-            ]),
-            defaultValue: .string("on-request"),
-            scope: .workspace,
-            agentPolicy: .readOnly
         ),
         SettingDescriptor(
             key: SettingKey.agentCodexIdleTimeoutMinutes.rawValue,

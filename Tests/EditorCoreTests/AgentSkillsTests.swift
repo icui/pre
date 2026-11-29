@@ -34,8 +34,8 @@ struct AgentSkillsTests {
         #expect(catalog.claudePluginFolders.allSatisfy {
             FileManager.default.fileExists(atPath: $0.appendingPathComponent(".claude-plugin/plugin.json").path)
         })
-        #expect(catalog.pinned(for: .plan).map(\.name) == ["plan"])
-        #expect(catalog.pinned(for: .ask).isEmpty)
+        #expect(catalog.pinned(named: ["plan", "PLAN"]).map(\.name) == ["plan"])
+        #expect(catalog.pinned(named: []).isEmpty)
     }
 
     @Test func catalogPrecedenceWorkspaceOverridesGlobalAndBundled() throws {
@@ -106,8 +106,7 @@ struct AgentSkillsTests {
         // ChatPromptBuilder injects both pinned and relevant skills for on-device requests.
         let request = ChatTurnRequest(
             history: [],
-            message: ChatDraft(text: "Write a SQLite schema migration"),
-            profile: .plan,
+            message: ChatDraft(text: "Write a SQLite schema migration", permission: .readOnly, skills: ["plan"]),
             pinnedSkills: [pinned]
         )
         let instructions = ChatPromptBuilder.instructions(for: request, contextTokens: 4096, skillCatalog: catalog)
@@ -161,7 +160,7 @@ struct AgentSkillsTests {
             skillCatalog: catalog,
             interactiveApprovals: false
         )
-        let request = ChatTurnRequest(history: [], message: ChatDraft(text: "Plan the refactor"), profile: .plan)
+        let request = ChatTurnRequest(history: [], message: ChatDraft(text: "Plan the refactor", permission: .readOnly, skills: ["plan"]))
         let args = adapter.options(for: request).arguments()
         let pluginFlagIndex = args.firstIndex(of: "--plugin-dir")
         #expect(pluginFlagIndex != nil)
@@ -193,14 +192,18 @@ struct AgentSkillsTests {
         defer { adapter.connection.shutdown() }
 
         // File-backed `plan` skill is delivered via SkillUserInput, not duplicated in prompt text.
-        let request = ChatTurnRequest(history: [], message: ChatDraft(text: "Plan the release"), profile: .plan)
+        let request = ChatTurnRequest(history: [], message: ChatDraft(text: "Plan the release", permission: .readOnly, skills: ["plan"]))
         let client = adapter.client(for: request)
         #expect(client.pinnedSkills.map(\.name) == ["plan"])
         #expect(!client.prompt.contains("Goal: <one sentence>"))
 
-        // Inline-only instructions (no fileURL) still go in the prompt text.
-        let customMode = ChatProfile(name: "Plan", autonomy: .readOnly, skills: ["plan"], instructions: "Keep steps under 5 words.")
-        let customClient = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Plan it"), profile: customMode))
+        // Inline-only skills (no fileURL) still go in the prompt text.
+        let inlineSkill = AgentSkill(name: "brief", body: "Keep steps under 5 words.", fileURL: nil, source: .workspace)
+        let customClient = adapter.client(for: ChatTurnRequest(
+            history: [],
+            message: ChatDraft(text: "Plan it", permission: .readOnly, skills: ["plan", "brief"]),
+            pinnedSkills: catalog.pinned(named: ["plan"]) + [inlineSkill]
+        ))
         #expect(customClient.prompt.contains("Keep steps under 5 words."))
         #expect(customClient.pinnedSkills.map(\.name) == ["plan"])
 
@@ -227,7 +230,7 @@ struct AgentSkillsTests {
 
     @Test func antigravityInjectsPinnedPlanSkillIntoPrompt() {
         let adapter = AntigravityChatAdapter(workingDirectory: URL(fileURLWithPath: "/tmp"), skillCatalog: .bundled)
-        let client = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Plan this"), profile: .plan))
+        let client = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Plan this", permission: .readOnly, skills: ["plan"])))
         #expect(client.prompt.contains("Goal: <one sentence>"))
         #expect(client.readOnly)
     }
@@ -237,7 +240,7 @@ struct AgentSkillsTests {
         Goal: Ship step 19c cleanly with verified skill delivery.
 
         Steps:
-        1. Move Plan instructions into bundled SKILL.md — Done when: Plan mode pins the plan skill
+        1. Move Plan instructions into bundled SKILL.md — Done when: Plan chats pin the plan skill
         2. Wire skill delivery per provider — Done when: tests pass
 
         Blockers:

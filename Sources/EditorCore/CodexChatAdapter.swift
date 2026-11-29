@@ -6,18 +6,17 @@ import Foundation
 public struct CodexChatAdapter: ChatAdapter {
     public let provider = ChatProvider.codex
     public let connection: CodexAgentConnection
+    /// Configured sandbox ceiling (`agent.codex.sandbox`); `.readOnly` turns always use `.readOnly`.
     public var sandbox: CodexSandboxMode
-    public var approvalPolicy: CodexApprovalPolicy
     public var model: String?
     public var effort: String?
     public var skillCatalog: SkillCatalog
 
     public init(connection: CodexAgentConnection, sandbox: CodexSandboxMode = .workspaceWrite,
-                approvalPolicy: CodexApprovalPolicy = .onRequest, model: String? = nil, effort: String? = nil,
+                model: String? = nil, effort: String? = nil,
                 skillCatalog: SkillCatalog = .bundled) {
         self.connection = connection
         self.sandbox = sandbox
-        self.approvalPolicy = approvalPolicy
         self.model = model
         self.effort = effort
         self.skillCatalog = skillCatalog
@@ -25,14 +24,14 @@ public struct CodexChatAdapter: ChatAdapter {
 
     /// An adapter with its own connection, for tests and one-off use.
     public init(executable: String = "codex", workingDirectory: URL, sandbox: CodexSandboxMode = .workspaceWrite,
-                approvalPolicy: CodexApprovalPolicy = .onRequest, model: String? = nil, effort: String? = nil,
+                model: String? = nil, effort: String? = nil,
                 configProfile: String? = nil, skillFolders: [URL] = [], skillCatalog: SkillCatalog = .bundled,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
                 runner: ProcessRunner = .shared) {
         self.init(connection: CodexAgentConnection(spec: .codex(executable: executable, configProfile: configProfile,
                                                                 skillFolders: skillFolders),
                                                    workingDirectory: workingDirectory, environment: environment, runner: runner),
-                  sandbox: sandbox, approvalPolicy: approvalPolicy, model: model, effort: effort,
+                  sandbox: sandbox, model: model, effort: effort,
                   skillCatalog: skillCatalog)
     }
 
@@ -43,8 +42,8 @@ public struct CodexChatAdapter: ChatAdapter {
         .available(variant: "Codex", contextSize: 200_000)
     }
 
-    public func sandbox(for profile: ChatProfile?) -> CodexSandboxMode {
-        profile?.autonomy == .readOnly ? .readOnly : sandbox
+    public func sandbox(for permission: AgentPermissionLevel) -> CodexSandboxMode {
+        AgentPermissionManager.codexSandbox(for: permission, configured: sandbox)
     }
 
     public func client(for request: ChatTurnRequest) -> CodexAppServerClient {
@@ -53,11 +52,11 @@ public struct CodexChatAdapter: ChatAdapter {
             workingDirectory: workingDirectory.standardizedFileURL.path,
             resumeSessionID: request.resumeSessionID,
             prompt: AgentPromptBuilder.prompt(for: request, delivery: .codexExtraRoots, skillCatalog: skillCatalog),
-            sandbox: sandbox(for: request.profile),
-            approvalPolicy: approvalPolicy,
-            readOnly: request.profile?.autonomy == .readOnly,
-            model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: model),
-            effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: effort),
+            sandbox: sandbox(for: request.permission),
+            approvalPolicy: AgentPermissionManager.codexApprovalPolicy(for: request.permission),
+            readOnly: request.permission.isReadOnly,
+            model: AgentModelChoice.resolve(chat: request.model, setting: model),
+            effort: AgentModelChoice.resolve(chat: request.effort, setting: effort),
             pinnedSkills: pinned
         )
     }

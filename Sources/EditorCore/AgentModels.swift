@@ -43,7 +43,7 @@ public struct AgentModelOption: Identifiable, Hashable, Codable, Sendable {
     /// Effort levels Codex and Antigravity accept by default.
     public static let standardEffortLevels = ["low", "medium", "high", "xhigh"]
 
-    /// Effort levels offered for a provider in profile/settings pickers (`nil` means any provider).
+    /// Effort levels offered for a provider in settings pickers (`nil` means any provider).
     public static func effortLevels(for provider: ChatProvider?) -> [String] {
         provider?.descriptor.defaultEffortLevels ?? claudeEffortLevels
     }
@@ -98,12 +98,12 @@ public struct AgentModelOption: Identifiable, Hashable, Codable, Sendable {
     }
 }
 
-/// A chat's model and effort: the composer's choice, else its profile's default, else the
-/// workspace setting (`agent.<provider>.model` / `agent.<provider>.effort`), else the CLI's default.
+/// A chat's model and effort: the composer's choice, else the workspace setting
+/// (`agent.<provider>.model` / `agent.<provider>.effort`), else the CLI's default.
 public enum AgentModelChoice {
     /// The `--model` / `--effort` values to send; nil means "leave it to the next layer".
-    public static func resolve(chat: String?, profile: String?, setting: String?) -> String? {
-        for value in [chat, profile, setting] {
+    public static func resolve(chat: String?, setting: String?) -> String? {
+        for value in [chat, setting] {
             if let value = value?.trimmingCharacters(in: .whitespaces), !value.isEmpty {
                 return value == AgentModelOption.defaultValue ? nil : value
             }

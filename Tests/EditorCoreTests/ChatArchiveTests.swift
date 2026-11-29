@@ -13,17 +13,18 @@ struct ChatArchiveTests {
         let main = try scratch()
         defer { try? FileManager.default.removeItem(at: main) }
         var chats = ChatSessions()
-        let first = chats.add(provider: .onDevice, profile: ChatProfile.planName)
+        let first = chats.add(provider: .onDevice, permission: .readOnly, pinnedSkills: ["plan"])
         chats.update(first.id) { session in
-            session.send(ChatDraft(text: "Plan a notes app", attachments: [.file("let x = 1", path: "Main.swift")]),
+            session.send(ChatDraft(text: "Plan a notes app", attachments: [.file("let x = 1", path: "Main.swift")],
+                                   permission: .readOnly, skills: ["plan"]),
                          helpTopic: "Chats › Plan your project")
             session.apply(.assistantTextDelta(messageID: nil, text: "Goal: notes"))
             session.apply(.turnCompleted(summary: nil, usage: nil))
         }
         let finishedAt = Date(timeIntervalSince1970: 1_800_000_000)
         chats.finish(first.id, at: finishedAt)
-        let second = chats.add(provider: .fixture)
-        chats.update(second.id) { $0.send(ChatDraft(text: "Still streaming")) }
+        let second = chats.add(provider: .fixture, permission: .acceptEdits)
+        chats.update(second.id) { $0.send(ChatDraft(text: "Still streaming", permission: .acceptEdits)) }
         _ = chats.add(provider: .onDevice) // empty: not written
 
         let saved = ChatArchive.sync(chats, saved: [:], main: main)
@@ -34,8 +35,10 @@ struct ChatArchiveTests {
         #expect(loaded.map(\.id) == [first.id, second.id])
         #expect(loaded[0].messages == chats.session(first.id)!.messages)
         #expect(loaded[0].finished == finishedAt)
-        #expect(loaded[0].profile == ChatProfile.planName)
+        #expect(loaded[0].permission == .readOnly)
+        #expect(loaded[0].pinnedSkills == ["plan"])
         #expect(loaded[0].messages[0].attachments.first?.title == "Main.swift")
+        #expect(loaded[1].permission == .acceptEdits)
         #expect(!loaded[1].isRunning)
         #expect(loaded[1].messages.last?.text == ChatArchive.interruptedNotice)
 
@@ -78,9 +81,12 @@ struct ChatArchiveTests {
         #expect(ChatArchive.load(main: main).first?.pinnedContext == [])
     }
 
-    @Test func versionOneArchiveWithNoPinsStillLoads() {
-        let json = #"{"version":1,"id":"chat:1","title":"Old","provider":"fixture","profile":"Fixture","messages":[],"interrupted":false}"#
-        #expect(ChatArchive.decode(Data(json.utf8))?.pinnedContext == [])
+    @Test func archiveWithoutOptionalPinsLoadsCleanly() {
+        let json = #"{"version":4,"id":"chat:1","title":"Old","provider":"fixture","permission":"ask","messages":[],"interrupted":false}"#
+        let decoded = ChatArchive.decode(Data(json.utf8))
+        #expect(decoded?.pinnedContext == [])
+        #expect(decoded?.pinnedSkills == [])
+        #expect(decoded?.permission == .ask)
     }
 
     @Test func unreadableFilesAreSkipped() throws {

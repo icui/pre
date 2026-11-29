@@ -30,17 +30,22 @@ extension WorkspaceWindowModel {
         return composer
     }
 
-    /// The mode a new chat starts with: the `agent.chatMode` setting, else Ask.
-    var defaultChatProfile: ChatProfile {
-        chatProfiles.defaultProfile(preferred: settings.string(for: .agentChatMode))
+    /// Who answers a new chat: `agent.defaultProvider` (the on-device model while it's available,
+    /// else the fixture transcript).
+    var defaultChatProvider: ChatProvider {
+        let onDevice = settings.bool(for: .intelligenceEnabled) && OnDeviceChatAdapter().availability().isAvailable
+        return AgentPermissionManager.defaultProvider(preferred: settings.string(for: .agentDefaultProvider),
+                                                      onDeviceAvailable: onDevice)
     }
 
-    /// Who answers a new chat with `profile`: its suggestion, else `agent.defaultProvider`
-    /// (the on-device model while it's available, else the fixture transcript).
-    func defaultChatProvider(for profile: ChatProfile) -> ChatProvider {
-        let onDevice = settings.bool(for: .intelligenceEnabled) && OnDeviceChatAdapter().availability().isAvailable
-        return ChatProfiles.provider(for: profile, preferred: settings.string(for: .agentDefaultProvider),
-                                     onDeviceAvailable: onDevice)
+    /// Configured default permission level (`agent.permissionLevel`), defaulting to Ask.
+    var defaultPermissionLevel: AgentPermissionLevel {
+        AgentPermissionLevel(rawValue: settings.string(for: .agentPermissionLevel)) ?? .ask
+    }
+
+    /// The permission level a new chat starts with on `provider`.
+    func defaultPermission(for provider: ChatProvider) -> AgentPermissionLevel {
+        AgentPermissionManager.defaultPermission(from: settings.string(for: .agentPermissionLevel), for: provider)
     }
 
     func chatAdapter(for provider: ChatProvider) -> any ChatAdapter {
@@ -56,8 +61,7 @@ extension WorkspaceWindowModel {
                                              configProfile: settings.string(for: .agentCodexProfile),
                                              skillFolders: skillCatalog.hostRootFolders)
             return CodexChatAdapter(connection: agentConnection(spec, in: mainFolder),
-                                    sandbox: CodexSandboxMode(rawValue: settings.string(for: .agentCodexSandbox)) ?? .readOnly,
-                                    approvalPolicy: CodexApprovalPolicy(rawValue: settings.string(for: .agentCodexApprovalPolicy)) ?? .onRequest,
+                                    sandbox: CodexSandboxMode(rawValue: settings.string(for: .agentCodexSandbox)) ?? .workspaceWrite,
                                     model: modelSetting(.codex),
                                     effort: effortSetting(.codex),
                                     skillCatalog: skillCatalog)
@@ -80,7 +84,6 @@ extension WorkspaceWindowModel {
                                      pluginDirectories: skillCatalog.claudePluginFolders,
                                      skillCatalog: skillCatalog,
                                      model: modelSetting(.claude),
-                                     permissionMode: claudePermissionMode,
                                      effort: effortSetting(.claude),
                                      interactiveApprovals: settings.bool(for: .agentClaudeInteractiveApprovals),
                                      environment: { await AppEnvironmentStore.shared.environment() },
@@ -131,17 +134,14 @@ extension WorkspaceWindowModel {
     }
 
     /// The model and effort the next message in a chat uses, as the picker shows them:
-    /// the chat's choice, else its profile's default, else the workspace setting, else the CLI default.
+    /// the chat's choice, else the workspace setting, else the CLI default.
     func chatModel(_ session: ChatSession) -> (option: AgentModelOption, effort: String?) {
         guard session.provider.agentProvider != nil else {
             return (AgentModelStore.shared.models(for: session.provider).first ?? AgentModelOption(value: AgentModelOption.defaultValue,
                                                                                                     displayName: session.provider.shortName), nil)
         }
-        let profile = chatProfiles.profile(named: session.profile)
-        let model = AgentModelChoice.resolve(chat: session.model, profile: profile?.model,
-                                             setting: modelSetting(session.provider))
-        let effort = AgentModelChoice.resolve(chat: session.effort, profile: profile?.effort,
-                                              setting: effortSetting(session.provider))
+        let model = AgentModelChoice.resolve(chat: session.model, setting: modelSetting(session.provider))
+        let effort = AgentModelChoice.resolve(chat: session.effort, setting: effortSetting(session.provider))
         return (AgentModelChoice.option(for: model, in: AgentModelStore.shared.models(for: session.provider)), effort)
     }
 
@@ -173,10 +173,6 @@ extension WorkspaceWindowModel {
         return Self.fixtureGuarded(resolved)
     }
 
-    var claudePermissionMode: ClaudePermissionMode {
-        ClaudePermissionMode(rawValue: settings.string(for: .agentClaudePermissionMode)) ?? .manual
-    }
-
     /// Signed out: runs `claude auth login` in a Pre terminal.
     func signInToChatProvider(_ provider: ChatProvider) {
         guard let agent = provider.agentProvider else { return }
@@ -184,11 +180,13 @@ extension WorkspaceWindowModel {
     }
 
     /// File › New Chat (⌘K): opens a chat with context from the open views. `prompt` fills the composer; `send` sends it straight away.
-    func newChat(prompt: String = "", attachments: [ChatAttachment]? = nil, profile: ChatProfile? = nil, send: Bool = false,
+    func newChat(prompt: String = "", attachments: [ChatAttachment]? = nil, permission: AgentPermissionLevel? = nil,
+                 skills: [String] = [], send: Bool = false,
                  splitting edge: MainAreaLayout.Edge? = nil) {
-        let profile = profile ?? defaultChatProfile
-        let session = chats.add(provider: defaultChatProvider(for: profile), profile: profile.name)
-        chats.update(session.id) { $0.select(profile) }
+        let provider = defaultChatProvider
+        let chosenPermission = permission.map { $0.unavailableReason(on: provider) == nil ? $0 : .readOnly }
+            ?? defaultPermission(for: provider)
+        let session = chats.add(provider: provider, permission: chosenPermission, pinnedSkills: skills)
         let composer = chatComposer(for: session.id)
         composer.text = prompt
         // A popup may close as the new chat opens. Keep its explicitly focused context for the first turn.
@@ -306,6 +304,14 @@ extension WorkspaceWindowModel {
         chatComposer(for: id).attachments.removeAll(where: matches)
     }
 
+    func pinChatSkill(_ name: String, to id: SmartEntry.ID) {
+        chats.update(id) { $0.pinSkill(name) }
+    }
+
+    func unpinChatSkill(_ name: String, from id: SmartEntry.ID) {
+        chats.update(id) { $0.unpinSkill(name) }
+    }
+
     /// Sends the composer's text, or queues it while a turn runs.
     func sendChat(_ id: SmartEntry.ID) {
         let composer = chatComposer(for: id)
@@ -319,13 +325,16 @@ extension WorkspaceWindowModel {
                 && $0.title == snapshot.title && $0.text == snapshot.text }
         }
         let draft = ChatDraft(text: text, attachments: explicit + automatic,
-                              profile: chatProfiles.profile(named: session.profile) ?? .ask)
+                              permission: session.permission, skills: session.pinnedSkills)
         composer.text = ""
         composer.attachments = []
         if let running = chats.session(id), running.isRunning {
-            // A turn that takes messages mid-reply gets it now unless the profile changed or
-            // earlier follow-ups are already queued; otherwise it waits in the queue.
-            if running.queue.isEmpty, chatControls[id]?.profile == draft.profile, chatControls[id]?.steer(draft) == true {
+            // A turn that takes messages mid-reply gets it now unless permissions or pinned skills
+            // changed or earlier follow-ups are already queued; otherwise it waits in the queue.
+            if running.queue.isEmpty,
+               chatControls[id]?.permission == draft.permission,
+               chatControls[id]?.skills == draft.skills,
+               chatControls[id]?.steer(draft) == true {
                 chats.update(id) { $0.steer(draft) }
             } else {
                 chats.update(id) { $0.send(draft) }
@@ -340,14 +349,14 @@ extension WorkspaceWindowModel {
         session.isRunning
             && session.queue.isEmpty
             && session.provider.agentProvider?.supportsSteering == true
-            && chatControls[session.id]?.profile == (chatProfiles.profile(named: session.profile) ?? .ask)
+            && chatControls[session.id]?.permission == session.permission
+            && chatControls[session.id]?.skills == session.pinnedSkills
     }
 
     private func startChatTurn(_ id: SmartEntry.ID, _ draft: ChatDraft, retryHistory: [ChatMessage]? = nil) {
         guard let session = chats.session(id) else { return }
         let help = helpSelector.passage(for: draft.text)
         let history = retryHistory ?? session.messages
-        let profile = draft.profile
         if retryHistory == nil {
             chats.update(id) { $0.send(draft, helpTopic: help.map { "\($0.topicTitle) › \($0.heading)" }) }
         } else {
@@ -358,14 +367,15 @@ extension WorkspaceWindowModel {
         }
         sidebarActivity.record(id)
         let adapter = chatAdapter(for: session.provider)
-        let sandbox = (adapter as? CodexChatAdapter)?.sandbox(for: profile)
+        let sandbox = (adapter as? CodexChatAdapter)?.sandbox(for: draft.permission)
         let resumeID = retryHistory == nil ? session.agentSessionID : nil
-        let pinnedSkills = profile.map { skillCatalog.pinned(for: $0) }
-        let request = ChatTurnRequest(history: history, message: draft, help: help, profile: profile,
+        let pinnedSkills = skillCatalog.pinned(named: draft.skills)
+        let request = ChatTurnRequest(history: history, message: draft, help: help,
+                                      permission: draft.permission,
                                       pinnedSkills: pinnedSkills,
                                       resumeSessionID: resumeID, model: session.model, effort: session.effort)
         let provider = session.provider
-        let control = ChatTurnControl(profile: profile)
+        let control = ChatTurnControl(permission: draft.permission, skills: draft.skills)
         chatControls[id] = control
         let stream = adapter.stream(request, control: control)
         chatTasks[id] = Task { [weak self] in
@@ -642,20 +652,13 @@ struct ChatView: View {
     }
 
     private func emptyState(_ session: ChatSession) -> some View {
-        let profile = window.chatProfiles.profile(named: session.profile)
+        let configuredSandbox = CodexSandboxMode(rawValue: window.settings.string(for: .agentCodexSandbox)) ?? .workspaceWrite
         return VStack(alignment: .leading, spacing: 6) {
-            Text("\(session.profile) · \(session.provider.displayName)").font(.headline)
-            if let reason = profile?.unavailableReason(on: session.provider) {
-                Label(reason + " Pick another profile.", systemImage: "exclamationmark.triangle")
-            }
-            if let summary = profile?.summary, !summary.isEmpty {
-                Text(summary)
-            }
+            Text("\(session.provider.displayName) · \(session.permission.displayName)").font(.headline)
             Text(Self.providerDescription(session.provider,
-                                          readOnly: profile?.autonomy == .readOnly,
-                                          permissionMode: profile?.autonomy == .readOnly ? .plan : window.claudePermissionMode,
+                                          permission: session.permission,
                                           interactiveApprovals: window.settings.bool(for: .agentClaudeInteractiveApprovals),
-                                          codexSandbox: profile?.autonomy == .readOnly ? "read-only" : window.settings.string(for: .agentCodexSandbox)))
+                                          codexSandbox: configuredSandbox))
                 .foregroundStyle(.paneSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -667,10 +670,11 @@ struct ChatView: View {
     }
 
     /// What the provider sees and may do, in ordinary language, shown before the first message.
-    static func providerDescription(_ provider: ChatProvider, readOnly: Bool = false, permissionMode: ClaudePermissionMode,
-                                    interactiveApprovals: Bool, codexSandbox: String) -> String {
-        provider.descriptor.permissionsSummary(readOnly: readOnly, claudePermissionMode: permissionMode,
-                                               claudeInteractiveApprovals: interactiveApprovals, codexSandbox: codexSandbox)
+    static func providerDescription(_ provider: ChatProvider, permission: AgentPermissionLevel,
+                                    interactiveApprovals: Bool, codexSandbox: CodexSandboxMode) -> String {
+        provider.descriptor.permissionsSummary(permission: permission,
+                                               claudeInteractiveApprovals: interactiveApprovals,
+                                               codexSandbox: codexSandbox)
     }
 
     /// A question from the agent: what it wants to do, and Allow / Deny.
@@ -741,11 +745,18 @@ struct ChatView: View {
 
     @ViewBuilder
     private var contextBar: some View {
+        let pinnedSkills = session?.pinnedSkills ?? []
         let pinned = session?.pinnedContext ?? []
         let suggestions = window.chatSuggestions(for: chatID, composer: composer, pinned: pinned)
-        if !pinned.isEmpty || !composer.attachments.isEmpty || !suggestions.isEmpty {
+        if !pinnedSkills.isEmpty || !pinned.isEmpty || !composer.attachments.isEmpty || !suggestions.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
+                    ForEach(pinnedSkills, id: \.self) { skillName in
+                        let description = window.skillCatalog.skill(named: skillName)?.description
+                        ChatSkillPill(name: skillName, description: description) {
+                            window.unpinChatSkill(skillName, from: chatID)
+                        }
+                    }
                     ForEach(pinned) { pin in
                         ChatAttachmentPill(attachment: pin.attachment, pinned: true, togglePin: {
                             removePin(pin)
@@ -836,20 +847,23 @@ struct ChatView: View {
             Image(systemName: "plus.circle")
         }
         .buttonStyle(.borderless)
-        .accessibilityLabel("Add Context")
-        .help("Add Context")
+        .accessibilityLabel("Add Context or Skill")
+        .help("Add Context or Skill")
         .popover(isPresented: $composer.choosingContext) {
-            ChatContextPicker(window: window, chatID: chatID) { attachment in
+            ChatContextPicker(window: window, chatID: chatID, pick: { attachment in
                 composer.choosingContext = false
                 window.addChatContext(attachment, to: chatID)
-            }
+            }, pickSkill: { skill in
+                composer.choosingContext = false
+                window.pinChatSkill(skill.name, to: chatID)
+            })
         }
     }
 
     private var composerActions: some View {
         HStack(alignment: .center, spacing: 8) {
             // The model label is right-aligned in a fixed width, so its spare room borders the
-            // message field and the profile menu and Send never move while the effort changes.
+            // message field and the permission menu and Send never move while the effort changes.
             if let session {
                 ChatModelPicker(window: window, composer: composer, session: session,
                                 composerSpace: Self.composerSpace,
@@ -861,7 +875,7 @@ struct ChatView: View {
                                     composer.choosingModel.toggle()
                                 })
             }
-            providerMenu
+            permissionMenu
             if session?.isRunning == true {
                 Button {
                     window.stopChat(chatID)
@@ -890,35 +904,40 @@ struct ChatView: View {
         }
     }
 
-    /// The profile for the next message; it can change on any message. A profile the chat's
-    /// provider can't honor (Code on the on-device model) is shown disabled with the reason.
-    private var providerMenu: some View {
+    /// The permission level for the next message; it can change on any message. Levels the chat's
+    /// provider can't honor (write levels on the on-device model) are shown disabled with the reason.
+    private var permissionMenu: some View {
         Menu {
             if let session {
-                ForEach(window.chatProfiles.profiles) { profile in
-                    let reason = session.canChangeProvider ? nil : profile.unavailableReason(on: session.provider)
+                ForEach(AgentPermissionLevel.allCases) { level in
+                    let reason = level.unavailableReason(on: session.provider)
                     Button {
-                        window.chats.update(chatID) { $0.select(profile) }
+                        window.chats.update(chatID) { $0.select(permission: level) }
                     } label: {
-                        if session.profile == profile.name {
-                            Label(profile.name, systemImage: "checkmark")
+                        if session.permission == level {
+                            Label(level.displayName, systemImage: "checkmark")
                         } else {
-                            Text(profile.name)
+                            Text(level.displayName)
                         }
-                        if let reason { Text(reason) } else if !profile.summary.isEmpty { Text(profile.summary) }
+                        Text(reason ?? level.summary)
                     }
                     .disabled(reason != nil)
                 }
                 Divider()
-                Button("Edit Modes…") { window.showSettings(focusKey: "agent.chatModes") }
+                Button("Permission Settings…") { window.showSettings(focusKey: SettingKey.agentPermissionLevel.rawValue) }
             }
         } label: {
-            Text(session?.profile ?? "")
+            HStack(spacing: 4) {
+                if let symbol = session?.permission.symbolName {
+                    Image(systemName: symbol)
+                }
+                Text(session?.permission.shortName ?? "")
+            }
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Mode: \(session.map { "\($0.profile) · \(window.chatProfiles.profile(named: $0.profile)?.autonomy.displayName ?? "")" } ?? "")")
-        .accessibilityLabel("Mode")
+        .help("Permission: \(session.map { "\($0.permission.displayName) — \($0.permission.summary)" } ?? "")")
+        .accessibilityLabel("Permission")
     }
 }
 
@@ -993,6 +1012,39 @@ private struct ChatAttachmentPill: View {
     }
 }
 
+private struct ChatSkillPill: View {
+    let name: String
+    var description: String? = nil
+    var remove: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Image(systemName: "sparkles")
+                Text(name).lineLimit(1)
+            }
+            .padding(.leading, 8)
+            .padding(.trailing, remove == nil ? 8 : 4)
+            .padding(.vertical, 3)
+            .help(description?.isEmpty == false ? description! : "Skill: \(name)")
+            if let remove {
+                Button(action: remove) {
+                    Image(systemName: "xmark.circle.fill")
+                        .padding(.trailing, 8)
+                        .padding(.vertical, 3)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.paneSecondary)
+                .accessibilityLabel("Remove skill \(name)")
+                .help("Remove skill from this chat")
+            }
+        }
+        .font(.callout)
+        .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+    }
+}
+
 private struct ChatMessageView: View {
     let message: ChatMessage
     let reuse: (ChatAttachment) -> Void
@@ -1006,8 +1058,11 @@ private struct ChatMessageView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.15)))
-                if !message.attachments.isEmpty || message.helpTopic != nil {
+                if !message.skills.isEmpty || !message.attachments.isEmpty || message.helpTopic != nil {
                     HStack(spacing: 6) {
+                        ForEach(message.skills, id: \.self) { skill in
+                            ChatSkillPill(name: skill)
+                        }
                         ForEach(message.attachments) { attachment in
                             ChatAttachmentPill(attachment: attachment)
                                 .contextMenu { Button("Use Again") { reuse(attachment) } }
@@ -1356,7 +1411,7 @@ private struct ChatModelPopover: View {
                              session: ChatSession, current: AgentModelOption) -> some View {
         Button {
             window.chats.update(chatID) { session in
-                session.select(provider: provider, profiles: window.chatProfiles)
+                session.select(provider: provider, defaultPermission: window.defaultPermissionLevel)
                 session.model = provider.agentProvider == nil ? nil : model.value
                 // Keep the effort only if the new model supports it.
                 if let effort = window.chatModel(session).effort, !model.effortLevels.contains(effort) {

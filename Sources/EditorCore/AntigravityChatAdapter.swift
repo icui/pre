@@ -41,8 +41,10 @@ public struct AntigravityACPClient: AgentSessionClient {
     public var workingDirectory: String
     public var resumeSessionID: String?
     public var prompt: String
-    /// Read-only profiles switch ACP mode to `plan` and decline edits and commands without asking.
-    public var readOnly: Bool
+    /// Permission level mapped to ACP `mode` (`plan`, `default`, `accept-edits`, `auto`).
+    /// `.readOnly` requires confirmed `plan` mode and declines edits and commands without asking.
+    public var permission: AgentPermissionLevel
+    public var readOnly: Bool { permission.isReadOnly }
     /// Model family and thinking level (`configOptions` `model` / `thought_level`); nil keeps/restores the CLI's default.
     public var model: String?
     public var effort: String?
@@ -73,14 +75,15 @@ public struct AntigravityACPClient: AgentSessionClient {
         var options: [(id: String, kind: String)]
     }
 
-    public init(workingDirectory: String, resumeSessionID: String?, prompt: String, readOnly: Bool = false,
+    public init(workingDirectory: String, resumeSessionID: String?, prompt: String,
+                permission: AgentPermissionLevel = .ask,
                 model: String? = nil, effort: String? = nil) {
         self.model = model
         self.effort = effort
         self.workingDirectory = workingDirectory
         self.resumeSessionID = resumeSessionID?.isEmpty == false ? resumeSessionID : nil
         self.prompt = prompt
-        self.readOnly = readOnly
+        self.permission = permission
     }
 
     /// The first line Pre writes.
@@ -227,7 +230,7 @@ public struct AntigravityACPClient: AgentSessionClient {
         case Self.sessionID:
             let session = AgentJSON.string(result, "sessionId") ?? resumeSessionID ?? ""
             sessionID = session
-            // A resumed session reports its current config (maybe Plan from an Ask turn), not its defaults.
+            // A resumed session reports its current config (maybe Plan from an earlier turn), not its defaults.
             updateSessionState(from: result, isInitial: resumeSessionID == nil)
             let model = AgentJSON.dict(result, "models").flatMap { AgentJSON.string($0, "currentModelId") }
             let mode = AgentJSON.dict(result, "modes").flatMap { AgentJSON.string($0, "currentModeId") }
@@ -326,9 +329,9 @@ public struct AntigravityACPClient: AgentSessionClient {
         step.events += lastPromptEnd?.events ?? Self.completion([:])
     }
 
-    /// The next request after `id`: model, thinking level, mode (`plan` for read-only, else the
-    /// session's default mode), then the prompt. Each config setter is sent only when the desired
-    /// value differs from the session's current value.
+    /// The next request after `id`: model, thinking level, mode (mapped from `permission`), then
+    /// the prompt. Each config setter is sent only when the desired value differs from the
+    /// session's current value.
     private mutating func nextSetup(after id: Int) -> Data {
         let session = sessionID ?? ""
         let desiredModel = model ?? sessionState?.defaultModel
@@ -341,9 +344,14 @@ public struct AntigravityACPClient: AgentSessionClient {
             pendingConfigValue = desiredEffort
             return request(Self.effortID, "session/set_config_option", ["sessionId": session, "configId": "thought_level", "value": desiredEffort])
         }
-        let desiredMode: String? = readOnly
-            ? "plan"
-            : (sessionState?.defaultMode ?? (sessionState?.currentMode == "plan" ? "default" : nil))
+        let desiredMode: String? = switch permission {
+        case .readOnly:
+            AgentPermissionManager.antigravityMode(for: .readOnly)
+        case .ask:
+            sessionState?.currentMode == nil ? nil : (sessionState?.defaultMode ?? AgentPermissionManager.antigravityMode(for: .ask))
+        case .acceptEdits, .auto:
+            AgentPermissionManager.antigravityMode(for: permission)
+        }
         if (id == Self.sessionID || id == Self.modelID || id == Self.effortID),
            let desiredMode, desiredMode != sessionState?.currentMode {
             pendingConfigValue = desiredMode
@@ -627,9 +635,9 @@ public struct AntigravityChatAdapter: ChatAdapter {
             workingDirectory: workingDirectory.standardizedFileURL.path,
             resumeSessionID: request.resumeSessionID,
             prompt: AgentPromptBuilder.prompt(for: request, delivery: .promptInjection, skillCatalog: skillCatalog),
-            readOnly: request.profile?.autonomy == .readOnly,
-            model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: model),
-            effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: effort)
+            permission: request.permission,
+            model: AgentModelChoice.resolve(chat: request.model, setting: model),
+            effort: AgentModelChoice.resolve(chat: request.effort, setting: effort)
         )
     }
 

@@ -68,9 +68,7 @@ final class WorkspaceWindowModel: ObservableObject {
     var chatComposers: [SmartEntry.ID: ChatComposer] = [:]
     /// What `.pre/chats/` holds, per chat, so only changed chats are rewritten.
     var savedChats: [SmartEntry.ID: ChatSession] = [:]
-    /// Built-in chat modes plus overrides from `agent.chatModes`.
-    @Published private(set) var chatProfiles = ChatProfiles(ChatProfile.builtIn)
-    /// Bundled, global, workspace, and profile-extracted skills (PLAN step 19c).
+    /// Bundled, global, and workspace skills (PLAN step 19c).
     @Published private(set) var skillCatalog = SkillCatalog.bundled
     /// Chooses the bundled Help passage for chat questions about Pre.
     lazy var helpSelector = HelpContextSelector(
@@ -238,12 +236,11 @@ final class WorkspaceWindowModel: ObservableObject {
         settings = resolved
         updateTerminalHistory()
         commandRegistry = CommandRegistry(overrides: resolved.resolve(key: "commands.keybindings")?.value)
-        chatProfiles = ChatProfiles(setting: resolved.resolve(key: "agent.chatModes")?.value)
         reloadSkills()
         for (provider, connection) in agentConnections {
             connection.updateIdleTimeout(agentIdleTimeout(for: provider))
         }
-        settingsProblems = resolved.problemMessages + commandRegistry.problems + chatProfiles.problems
+        settingsProblems = resolved.problemMessages + commandRegistry.problems
         let optionAsMeta = resolved.bool(for: .terminalOptionAsMeta)
         for controller in terminalControllers.values { controller.view.optionAsMetaKey = optionAsMeta }
         for controller in taskControllers.values { controller.view.optionAsMetaKey = optionAsMeta }

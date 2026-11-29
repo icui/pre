@@ -31,9 +31,10 @@ struct ClaudeChatAdapterTests {
     /// Sends one message the way the window does and returns the chat afterwards.
     private func send(_ text: String, in session: inout ChatSession, with adapter: ClaudeChatAdapter) async {
         let history = session.messages
-        let draft = ChatDraft(text: text)
+        let draft = ChatDraft(text: text, permission: session.permission, skills: session.pinnedSkills)
         session.send(draft)
-        let request = ChatTurnRequest(history: history, message: draft, resumeSessionID: session.agentSessionID)
+        let request = ChatTurnRequest(history: history, message: draft, permission: session.permission,
+                                      resumeSessionID: session.agentSessionID)
         for await event in adapter.stream(request) { session.apply(event) }
     }
 
@@ -54,7 +55,7 @@ struct ClaudeChatAdapterTests {
         defer { try? FileManager.default.removeItem(at: reference) }
         // The recorded paths are under /workspace/repo, outside this run's folder, so they stay absolute.
         let runner = adapter(fixture: "claude-edit-and-resume.jsonl", folder: folder, log: log, references: [reference])
-        var session = ChatSession(id: "chat:1", title: "New Chat", provider: .claude, profile: ChatProfile.codeName)
+        var session = ChatSession(id: "chat:1", title: "New Chat", provider: .claude, permission: .ask)
 
         await send("Add spike to hello.txt", in: &session, with: runner)
         #expect(session.agentSessionID == "28b77b21-ea4a-48ae-9561-b3406a74bb4e")
@@ -88,7 +89,7 @@ struct ClaudeChatAdapterTests {
         let input = folder.appending(path: "stdin.log")
         let claude = adapter(fixture: fixture, folder: folder, log: args,
                              interactive: true, stdinLog: input)
-        var session = ChatSession(id: "chat:1", title: "New Chat", provider: .claude, profile: ChatProfile.codeName)
+        var session = ChatSession(id: "chat:1", title: "New Chat", provider: .claude, permission: .ask)
         let draft = ChatDraft(text: "Print a greeting")
         session.send(draft)
         let control = ChatTurnControl()
@@ -168,32 +169,28 @@ struct ClaudeChatAdapterTests {
         #expect(models.first { $0.value == "claude-haiku-4-5-20251001" }?.effortLevels == [])
     }
 
-    @Test func modelAndEffortFollowChatThenProfileThenSetting() {
+    @Test func modelAndEffortFollowChatThenSetting() {
         let claude = ClaudeChatAdapter(workingDirectory: URL(filePath: "/tmp"), model: "sonnet", effort: "low")
-        let profile = ChatProfile(name: "Deep", provider: .claude, model: "fable", effort: "high")
         func args(_ request: ChatTurnRequest) -> [String] { claude.options(for: request).arguments(prompt: "x") }
         func value(_ flag: String, _ args: [String]) -> String? { args.firstIndex(of: flag).map { args[$0 + 1] } }
         let draft = ChatDraft(text: "x")
         let settingOnly = args(ChatTurnRequest(history: [], message: draft))
         #expect(value("--model", settingOnly) == "sonnet" && value("--effort", settingOnly) == "low")
-        let fromProfile = args(ChatTurnRequest(history: [], message: draft, profile: profile))
-        #expect(value("--model", fromProfile) == "fable" && value("--effort", fromProfile) == "high")
-        let fromChat = args(ChatTurnRequest(history: [], message: draft, profile: profile, model: "opus", effort: "max"))
+        let fromChat = args(ChatTurnRequest(history: [], message: draft, model: "opus", effort: "max"))
         #expect(value("--model", fromChat) == "opus" && value("--effort", fromChat) == "max")
-        // "default" in the chat means the CLI's own choice: no flag, even over a profile default.
-        let cliDefault = args(ChatTurnRequest(history: [], message: draft, profile: profile, model: "default", effort: "default"))
+        // "default" in the chat means the CLI's own choice: no flag, even over a setting default.
+        let cliDefault = args(ChatTurnRequest(history: [], message: draft, model: "default", effort: "default"))
         #expect(value("--model", cliDefault) == nil && value("--effort", cliDefault) == nil)
     }
 
-    @Test func profileDefaultsSetTheChatsPickerAndArchiveKeepsIt() throws {
-        var session = ChatSession(id: "chat:2", title: "New Chat", provider: .claude, profile: ChatProfile.codeName)
-        session.select(ChatProfile(name: "Deep", provider: .claude, model: "fable", effort: "high"))
-        #expect(session.model == "fable" && session.effort == "high")
-        session.select(.code) // no defaults: keeps the chat's choice
-        #expect(session.model == "fable")
-        session.send(ChatDraft(text: "Hi"))
+    @Test func chatModelPermissionAndSkillsSurviveArchiveRoundTrip() throws {
+        var session = ChatSession(id: "chat:2", title: "New Chat", provider: .claude, permission: .acceptEdits, pinnedSkills: ["plan"])
+        session.model = "fable"
+        session.effort = "high"
+        session.send(ChatDraft(text: "Hi", permission: .acceptEdits, skills: ["plan"]))
         let loaded = try #require(ChatArchive.decode(try ChatArchive.encode(session)))
         #expect(loaded.model == "fable" && loaded.effort == "high")
+        #expect(loaded.permission == .acceptEdits && loaded.pinnedSkills == ["plan"])
     }
 
     @Test func allowSendsAllowBehavior() async throws {
@@ -206,7 +203,7 @@ struct ClaudeChatAdapterTests {
     @Test func liveRunWithoutPromptToolReportsDenials() async throws {
         let folder = try scratch()
         defer { try? FileManager.default.removeItem(at: folder) }
-        var session = ChatSession(id: "chat:1", title: "New Chat", provider: .claude, profile: ChatProfile.codeName)
+        var session = ChatSession(id: "chat:1", title: "New Chat", provider: .claude, permission: .ask)
         await send("Run echo hi", in: &session,
                    with: adapter(fixture: "claude-live-host-without-prompt-tool.jsonl", folder: folder))
         #expect(session.agentSessionID == "db5155e8-9c39-403f-8a8c-4359d80659df")
@@ -233,7 +230,7 @@ struct ClaudeChatAdapterTests {
     @Test func signedOutRunFailsWithMissingLogin() async throws {
         let folder = try scratch()
         defer { try? FileManager.default.removeItem(at: folder) }
-        var session = ChatSession(id: "chat:1", title: "New Chat", provider: .claude, profile: ChatProfile.codeName)
+        var session = ChatSession(id: "chat:1", title: "New Chat", provider: .claude, permission: .ask)
         await send("Hello", in: &session, with: adapter(fixture: "claude-missing-login.jsonl", folder: folder))
         #expect(session.run.lastFailure?.kind == .missingLogin)
         #expect(session.run.badge == .failed)
@@ -243,7 +240,7 @@ struct ClaudeChatAdapterTests {
     @Test func missingExecutableSaysHowToFixIt() async throws {
         let folder = try scratch()
         defer { try? FileManager.default.removeItem(at: folder) }
-        var session = ChatSession(id: "chat:1", title: "New Chat", provider: .claude, profile: ChatProfile.codeName)
+        var session = ChatSession(id: "chat:1", title: "New Chat", provider: .claude, permission: .ask)
         await send("Hello", in: &session, with: adapter(fixture: "claude-missing-login.jsonl", folder: folder,
                                                         executable: "pre-no-such-claude"))
         #expect(session.run.lastFailure?.kind == .missingExecutable)
@@ -269,51 +266,55 @@ struct ClaudeChatAdapterTests {
     }
 
     @Test func promptCarriesInstructionsHistoryAndContextOnlyWithoutResume() {
-        let profile = ChatProfile(name: "Reviewer", provider: .claude, instructions: "Point out bugs first.")
-        let history = [ChatMessage(role: .user, text: "Earlier question"), ChatMessage(role: .notice, text: "Read: x")]
-        let draft = ChatDraft(text: "Review this", attachments: [.selection("let a = 1", path: "A.swift", firstLine: 3, lastLine: 3)])
-        let fresh = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: history, message: draft, profile: profile))
+        let reviewer = AgentSkill(name: "reviewer", body: "Point out bugs first.")
+        let history = [ChatMessage(role: .user, text: "Earlier question", skills: ["reviewer"]), ChatMessage(role: .notice, text: "Read: x")]
+        let draft = ChatDraft(text: "Review this", attachments: [.selection("let a = 1", path: "A.swift", firstLine: 3, lastLine: 3)],
+                              skills: ["reviewer"])
+        let fresh = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: history, message: draft, pinnedSkills: [reviewer]))
         #expect(fresh.hasPrefix("Instructions for this chat:\nPoint out bugs first."))
         #expect(fresh.contains("User: Earlier question"))
         #expect(!fresh.contains("Read: x"))
         #expect(fresh.contains("```\nlet a = 1\n```"))
-        let resumed = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: history, message: draft, profile: profile,
+        let resumed = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: history, message: draft, pinnedSkills: [reviewer],
                                                                      resumeSessionID: "abc"))
         #expect(resumed.hasPrefix("Review this"))
         #expect(!resumed.contains("Earlier question"))
     }
 
-    @Test func readOnlyProfilesRunInPlanModeWithEditToolsOff() {
-        let claude = ClaudeChatAdapter(workingDirectory: URL(filePath: "/tmp"), permissionMode: .acceptEdits)
-        func args(_ profile: ChatProfile) -> [String] {
-            claude.options(for: ChatTurnRequest(history: [], message: ChatDraft(text: "x"), profile: profile)).arguments(prompt: "x")
+    @Test func permissionLevelsMapToClaudeFlags() {
+        let claude = ClaudeChatAdapter(workingDirectory: URL(filePath: "/tmp"))
+        func args(_ permission: AgentPermissionLevel) -> [String] {
+            claude.options(for: ChatTurnRequest(history: [], message: ChatDraft(text: "x"), permission: permission)).arguments(prompt: "x")
         }
         func value(_ flag: String, _ args: [String]) -> String? { args.firstIndex(of: flag).map { args[$0 + 1] } }
-        for profile in [ChatProfile.ask, .plan] {
-            #expect(value("--permission-mode", args(profile)) == "plan")
-            #expect(value("--disallowedTools", args(profile)) == "Edit,Write,NotebookEdit,Bash,ExitPlanMode")
-        }
-        #expect(value("--permission-mode", args(.code)) == "acceptEdits")
-        #expect(value("--disallowedTools", args(.code)) == nil)
+        #expect(value("--permission-mode", args(.readOnly)) == "plan")
+        #expect(value("--disallowedTools", args(.readOnly)) == "Edit,Write,NotebookEdit,Bash,ExitPlanMode")
+        #expect(value("--permission-mode", args(.ask)) == "manual")
+        #expect(value("--disallowedTools", args(.ask)) == nil)
+        #expect(value("--permission-mode", args(.acceptEdits)) == "acceptEdits")
+        #expect(value("--disallowedTools", args(.acceptEdits)) == nil)
+        #expect(value("--permission-mode", args(.auto)) == "auto")
+        #expect(value("--disallowedTools", args(.auto)) == nil)
     }
 
-    @Test func resumedPromptRestatesInstructionsAfterAProfileSwitch() {
-        let history = [ChatMessage(role: .user, text: "Fix it", profile: ChatProfile.codeName), ChatMessage(role: .assistant, text: "Done")]
+    @Test func resumedPromptRestatesInstructionsAfterASkillChange() {
+        let history = [ChatMessage(role: .user, text: "Fix it"), ChatMessage(role: .assistant, text: "Done")]
         let draft = ChatDraft(text: "Now plan the rest")
-        let same = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: history, message: draft, profile: .code,
+        let same = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: history, message: draft, pinnedSkills: [],
                                                                   resumeSessionID: "abc"))
         #expect(same == "Now plan the rest")
-        let switched = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: history, message: draft, profile: .plan,
-                                                                      resumeSessionID: "abc"))
+        let planSkill = SkillCatalog.bundled.skill(named: "plan")!
+        let switched = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: history, message: ChatDraft(text: "Now plan the rest", skills: ["plan"]),
+                                                                      pinnedSkills: [planSkill], resumeSessionID: "abc"))
         #expect(switched.hasPrefix("Instructions for this chat from now on"))
         #expect(switched.contains("Goal: <one sentence>"))
-        let toAsk = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: [ChatMessage(role: .user, text: "x", profile: "Plan")],
-                                                                   message: draft, profile: .ask, resumeSessionID: "abc"))
-        #expect(toAsk.hasPrefix("From now on, earlier instructions"))
+        let cleared = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: [ChatMessage(role: .user, text: "x", skills: ["plan"])],
+                                                                     message: draft, pinnedSkills: [], resumeSessionID: "abc"))
+        #expect(cleared.hasPrefix("From now on, earlier instructions"))
     }
 
     @Test func archiveKeepsTheCLISessionForResume() throws {
-        var session = ChatSession(id: "chat:4", title: "Edit", provider: .claude, profile: ChatProfile.codeName)
+        var session = ChatSession(id: "chat:4", title: "Edit", provider: .claude, permission: .ask)
         session.send(ChatDraft(text: "Edit"))
         session.apply(.sessionStarted(sessionID: "sess-1", model: nil, permissionMode: nil))
         session.apply(.turnCompleted(summary: nil, usage: nil))

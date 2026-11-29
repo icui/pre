@@ -153,17 +153,35 @@ public struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
     public var attachments: [ChatAttachment]
     /// The bundled Help topic passed to the model with this message, if any.
     public var helpTopic: String?
-    /// The profile a user message was sent with.
-    public var profile: String?
+    /// The permission level a user message was sent with.
+    public var permission: AgentPermissionLevel?
+    /// Skill names (`SKILL.md`) pinned when a user message was sent.
+    public var skills: [String]
 
     public init(id: UUID = UUID(), role: Role, text: String, attachments: [ChatAttachment] = [], helpTopic: String? = nil,
-                profile: String? = nil) {
+                permission: AgentPermissionLevel? = nil, skills: [String] = []) {
         self.id = id
         self.role = role
         self.text = text
         self.attachments = attachments
         self.helpTopic = helpTopic
-        self.profile = profile
+        self.permission = permission
+        self.skills = skills
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, role, text, attachments, helpTopic, permission, skills
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        role = try container.decode(Role.self, forKey: .role)
+        text = try container.decode(String.self, forKey: .text)
+        attachments = try container.decodeIfPresent([ChatAttachment].self, forKey: .attachments) ?? []
+        helpTopic = try container.decodeIfPresent(String.self, forKey: .helpTopic)
+        permission = try container.decodeIfPresent(AgentPermissionLevel.self, forKey: .permission)
+        skills = try container.decodeIfPresent([String].self, forKey: .skills) ?? []
     }
 }
 
@@ -171,14 +189,17 @@ public struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
 public struct ChatDraft: Hashable, Sendable {
     public var text: String
     public var attachments: [ChatAttachment]
+    /// The permission level selected when the message was sent, so a queued message keeps it.
+    public let permission: AgentPermissionLevel
+    /// The skill names pinned when the message was sent.
+    public let skills: [String]
 
-    /// The profile selected when the message was sent, so a queued message keeps it.
-    public let profile: ChatProfile?
-
-    public init(text: String, attachments: [ChatAttachment] = [], profile: ChatProfile? = nil) {
-        self.profile = profile
+    public init(text: String, attachments: [ChatAttachment] = [],
+                permission: AgentPermissionLevel = .ask, skills: [String] = []) {
         self.text = text
         self.attachments = attachments
+        self.permission = permission
+        self.skills = skills
     }
 }
 
@@ -200,8 +221,10 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public let id: SmartEntry.ID
     public var title: String
     public var provider: ChatProvider
-    /// The profile the next message is sent with (`ChatProfile.name`).
-    public var profile: String
+    /// The permission level the next message is sent with.
+    public var permission: AgentPermissionLevel
+    /// Skill names (`SKILL.md`) pinned for this chat, carried onto each message until removed.
+    public var pinnedSkills: [String] = []
     public var messages: [ChatMessage] = []
     public var pinnedContext: [PinnedChatContext] = []
     public var run = AgentRunState()
@@ -214,55 +237,66 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// The CLI's own session (`system:init` `session_id`), resumed by follow-ups and saved with the chat.
     public var codexSandbox: CodexSandboxMode?
     public var agentSessionID: String?
-    /// The composer's model and effort for the next message; nil follows the profile and settings.
+    /// The composer's model and effort for the next message; nil follows settings and CLI defaults.
     public var model: String?
     public var effort: String?
 
-    public init(id: SmartEntry.ID, title: String, provider: ChatProvider, profile: String? = nil) {
+    public init(id: SmartEntry.ID, title: String, provider: ChatProvider,
+                permission: AgentPermissionLevel? = nil, pinnedSkills: [String] = []) {
         self.id = id
         self.title = title
         self.provider = provider
-        self.profile = profile ?? ChatProfile.askName
+        let chosen = permission ?? (provider.canEdit ? .ask : .readOnly)
+        self.permission = chosen.unavailableReason(on: provider) == nil ? chosen : .readOnly
+        for skill in pinnedSkills { pinSkill(skill) }
     }
 
     /// The provider is fixed after the first message: it keeps its own session.
     public var canChangeProvider: Bool { messages.isEmpty }
 
-    /// Switches to a profile for the next message. Before the first message, a profile's
-    /// suggested provider applies; after it, a profile the chat's provider can't honor is refused.
+    /// Switches permission level for the next message. Refuses write levels on providers that can't edit.
     @discardableResult
-    public mutating func select(_ profile: ChatProfile) -> Bool {
-        if canChangeProvider, let suggested = profile.provider, suggested != provider {
-            select(provider: suggested)
-        } else if canChangeProvider, profile.unavailableReason(on: provider) != nil {
-            select(provider: .claude)
-        }
-        guard profile.unavailableReason(on: provider) == nil else { return false }
-        self.profile = profile.name
-        // A profile with its own model or effort sets the picker; otherwise the chat keeps its choice.
-        if let model = profile.model { self.model = model }
-        if let effort = profile.effort { self.effort = effort }
+    public mutating func select(permission: AgentPermissionLevel) -> Bool {
+        guard permission.unavailableReason(on: provider) == nil else { return false }
+        self.permission = permission
         return true
     }
 
     /// Switches provider before the first message. Models belong to a provider, so the model
-    /// and effort choice resets; a profile the new provider can't honor falls back to Ask.
+    /// and effort choice resets. Moving to a non-editable provider clamps to `.readOnly`; moving
+    /// from a non-editable provider to an editable one adopts `defaultPermission`.
     @discardableResult
-    public mutating func select(provider: ChatProvider, profiles: ChatProfiles? = nil) -> Bool {
+    public mutating func select(provider: ChatProvider, defaultPermission: AgentPermissionLevel = .ask) -> Bool {
         guard canChangeProvider else { return provider == self.provider }
         guard provider != self.provider else { return true }
+        let wasNonEditable = !self.provider.canEdit
         self.provider = provider
         model = nil
         effort = nil
-        if let current = profiles?.profile(named: profile) ?? ChatProfile.builtIn.first(where: { $0.name == profile }),
-           current.unavailableReason(on: provider) != nil {
-            profile = ChatProfile.askName
+        if permission.unavailableReason(on: provider) != nil {
+            permission = .readOnly
+        } else if wasNonEditable, provider.canEdit, permission == .readOnly {
+            permission = defaultPermission.unavailableReason(on: provider) == nil ? defaultPermission : .readOnly
         }
         return true
     }
 
+    /// Pins a skill by name for this chat (case-insensitive deduplication).
+    public mutating func pinSkill(_ name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              !pinnedSkills.contains(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) else { return }
+        pinnedSkills.append(trimmed)
+    }
+
+    /// Removes a pinned skill by name (case-insensitive).
+    public mutating func unpinSkill(_ name: String) {
+        pinnedSkills.removeAll { $0.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
     public static func == (lhs: ChatSession, rhs: ChatSession) -> Bool {
-        lhs.id == rhs.id && lhs.title == rhs.title && lhs.provider == rhs.provider && lhs.profile == rhs.profile
+        lhs.id == rhs.id && lhs.title == rhs.title && lhs.provider == rhs.provider
+            && lhs.permission == rhs.permission && lhs.pinnedSkills == rhs.pinnedSkills
             && lhs.pinnedContext == rhs.pinnedContext && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
             && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
             && lhs.codexSandbox == rhs.codexSandbox
@@ -288,9 +322,10 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
                           badge: badge, isPersistent: true)
     }
 
-    /// The row detail: the provider, with the profile when it isn't Ask.
+    /// The row detail: the provider, with the permission level when it differs from Ask on an editable provider.
     public var detail: String {
-        profile == ChatProfile.askName ? provider.shortName : "\(profile) · \(provider.shortName)"
+        guard provider.canEdit, permission != .ask else { return provider.shortName }
+        return "\(permission.shortName) · \(provider.shortName)"
     }
 
     /// A chat's title: the first line of its first message, shortened.
@@ -317,7 +352,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         if messages.isEmpty { title = Self.title(for: draft.text) }
         finished = nil
         messages.append(ChatMessage(role: .user, text: draft.text, attachments: draft.attachments, helpTopic: helpTopic,
-                                    profile: draft.profile?.name ?? profile))
+                                    permission: draft.permission, skills: draft.skills))
         streamingMessageID = nil
         run.apply(.turnStarted(turnID: nil))
         return true
@@ -327,7 +362,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// assistant message below it.
     public mutating func steer(_ draft: ChatDraft) {
         messages.append(ChatMessage(role: .user, text: draft.text, attachments: draft.attachments,
-                                    profile: draft.profile?.name ?? profile))
+                                    permission: draft.permission, skills: draft.skills))
         streamingMessageID = nil
     }
 
@@ -413,8 +448,10 @@ public struct ChatSessions: Equatable, Sendable {
     public func session(_ id: SmartEntry.ID) -> ChatSession? { sessions.first { $0.id == id } }
 
     @discardableResult
-    public mutating func add(provider: ChatProvider, profile: String? = nil, title: String = "New Chat") -> ChatSession {
-        let session = ChatSession(id: Self.idPrefix + String(nextNumber), title: title, provider: provider, profile: profile)
+    public mutating func add(provider: ChatProvider, permission: AgentPermissionLevel? = nil,
+                             pinnedSkills: [String] = [], title: String = "New Chat") -> ChatSession {
+        let session = ChatSession(id: Self.idPrefix + String(nextNumber), title: title, provider: provider,
+                                  permission: permission, pinnedSkills: pinnedSkills)
         nextNumber += 1
         sessions.append(session)
         return session

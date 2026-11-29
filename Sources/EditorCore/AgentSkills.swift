@@ -6,6 +6,14 @@ public struct AgentSkill: Identifiable, Hashable, Sendable {
         case bundled
         case global
         case workspace
+
+        public var displayName: String {
+            switch self {
+            case .bundled: "Bundled"
+            case .global: "Global"
+            case .workspace: "Workspace"
+            }
+        }
     }
 
     public var name: String
@@ -65,7 +73,7 @@ public struct AgentSkill: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Skills available to a workspace window: bundled mode skills and optional global/workspace skill folders.
+/// Skills available to a workspace window: bundled skills and optional global/workspace skill folders.
 public struct SkillCatalog: Equatable, Sendable {
     public struct OnDeviceSelection: Equatable, Sendable {
         public var pinned: [AgentSkill]
@@ -163,9 +171,9 @@ public struct SkillCatalog: Equatable, Sendable {
         return skills.first { $0.id == key }
     }
 
-    /// Resolves a profile's pinned skill names in order, deduplicated.
-    public func pinned(for profile: ChatProfile?) -> [AgentSkill] {
-        guard let names = profile?.skills, !names.isEmpty else { return [] }
+    /// Resolves pinned skill names in order, deduplicated.
+    public func pinned(named names: [String]) -> [AgentSkill] {
+        guard !names.isEmpty else { return [] }
         var seen: Set<String> = []
         var result: [AgentSkill] = []
         for name in names {

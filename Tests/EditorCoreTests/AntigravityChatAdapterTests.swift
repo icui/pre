@@ -44,7 +44,7 @@ import Testing
     }
 
     @Test func readOnlyDeniesWithoutAsking() throws {
-        var client = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Hi", readOnly: true)
+        var client = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Hi", permission: .readOnly)
         let request = """
         {"jsonrpc":"2.0","method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c","name":"run_command","kind":"execute","title":"rm x"},"options":[{"optionId":"allow","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]},"id":"7"}
         """
@@ -59,7 +59,7 @@ import Testing
     @Test func unconfirmedPlanWithholdsPrompt() {
         for response in [#"{"id":6,"error":{"message":"unsupported"}}"#, #"{"id":6,"result":{}}"#,
                          #"{"id":6,"result":{"configOptions":[{"id":"mode","currentValue":"auto"}]}}"#] {
-            var client = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Hi", readOnly: true)
+            var client = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Hi", permission: .readOnly)
             _ = client.continueOpenSession()
             let step = client.receive(response)
             #expect(step.writes.isEmpty && step.closesInput && client.finished)
@@ -69,8 +69,8 @@ import Testing
 
     @Test func resumedSessionDoesNotRecordPlanAsDefault() throws {
         func text(_ step: AntigravityACPClient.Step) -> String { step.writes.compactMap { String(data: $0, encoding: .utf8) }.joined() }
-        // Ask, relaunch, then Code: the resumed session is in Plan, and Code must switch it back.
-        var resumed = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s1", prompt: "Edit", readOnly: false)
+        // Read-only, relaunch, then Ask: the resumed session is in Plan, and Ask must switch it back to default.
+        var resumed = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s1", prompt: "Edit", permission: .ask)
         let step = resumed.receive(#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1","configOptions":[{"id":"mode","currentValue":"plan"}]}}"#)
         let state = try #require(resumed.sessionState)
         #expect(state.defaultMode == nil && state.currentMode == "plan")
@@ -121,14 +121,14 @@ import Testing
         #expect(text(step).contains("\"session/prompt\""))
     }
 
-    @Test func readOnlySetsPlanModeAndOpenSessionRestoresDefaults() throws {
+    @Test func permissionLevelsSetAntigravityModeAndRestoreDefaults() throws {
         func text(_ step: AntigravityACPClient.Step) -> String { step.writes.compactMap { String(data: $0, encoding: .utf8) }.joined() }
         let initialState = AntigravityACPClient.SessionState(
             defaultModel: "gemini-4-neon", defaultEffort: "high", defaultMode: "default",
             currentModel: "gemini-3.8-flash", currentEffort: "low", currentMode: "default"
         )
         // Read-only turn on an open session switches to mode = plan and restores default model & effort when nil.
-        var readOnlyTurn = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Ask", readOnly: true)
+        var readOnlyTurn = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Ask", permission: .readOnly)
         let step1 = readOnlyTurn.continueOpenSession(state: initialState)
         #expect(text(step1).contains("\"configId\":\"model\"") && text(step1).contains("\"value\":\"gemini-4-neon\""))
         let step2 = readOnlyTurn.receive(#"{"jsonrpc":"2.0","id":4,"result":{}}"#)
@@ -138,14 +138,21 @@ import Testing
         let step4 = readOnlyTurn.receive(#"{"jsonrpc":"2.0","id":6,"result":{"configOptions":[{"id":"mode","currentValue":"plan"}]}}"#)
         #expect(text(step4).contains("\"session/prompt\""))
 
-        // Switching back to an edit profile on the same open session restores mode = default.
+        // Switching to Ask restores mode = default.
         let stateAfterPlan = try #require(readOnlyTurn.sessionState)
         #expect(stateAfterPlan.currentMode == "plan")
-        var editTurn = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Edit", readOnly: false)
-        let restoreMode = editTurn.continueOpenSession(state: stateAfterPlan)
+        var askTurn = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Edit", permission: .ask)
+        let restoreMode = askTurn.continueOpenSession(state: stateAfterPlan)
         #expect(text(restoreMode).contains("\"configId\":\"mode\"") && text(restoreMode).contains("\"value\":\"default\""))
-        let afterRestore = editTurn.receive(#"{"jsonrpc":"2.0","id":6,"result":{}}"#)
+        let afterRestore = askTurn.receive(#"{"jsonrpc":"2.0","id":6,"result":{}}"#)
         #expect(text(afterRestore).contains("\"session/prompt\""))
+
+        // Accept Edits and Auto map to accept-edits and auto.
+        let stateAfterAsk = try #require(askTurn.sessionState)
+        var acceptEditsTurn = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Edit", permission: .acceptEdits)
+        #expect(text(acceptEditsTurn.continueOpenSession(state: stateAfterAsk)).contains("\"value\":\"accept-edits\""))
+        var autoTurn = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Run", permission: .auto)
+        #expect(text(autoTurn.continueOpenSession(state: stateAfterAsk)).contains("\"value\":\"auto\""))
     }
 
     @Test func errorClassificationDistinguishesAuthMissingSessionAndProtocolErrors() {
@@ -167,10 +174,9 @@ import Testing
         let draft = ChatDraft(text: "Hi")
         let fromSettings = adapter.client(for: ChatTurnRequest(history: [], message: draft))
         #expect(fromSettings.model == "gemini-4-neon" && fromSettings.effort == "high")
-        let profile = ChatProfile(name: "Quick", provider: .antigravity, model: "gemini-3.8-flash", effort: "low")
-        let fromProfile = adapter.client(for: ChatTurnRequest(history: [], message: draft, profile: profile))
-        #expect(fromProfile.model == "gemini-3.8-flash" && fromProfile.effort == "low")
-        let cliDefault = adapter.client(for: ChatTurnRequest(history: [], message: draft, profile: profile,
+        let fromChat = adapter.client(for: ChatTurnRequest(history: [], message: draft, model: "gemini-3.8-flash", effort: "low"))
+        #expect(fromChat.model == "gemini-3.8-flash" && fromChat.effort == "low")
+        let cliDefault = adapter.client(for: ChatTurnRequest(history: [], message: draft,
                                                              model: AgentModelOption.defaultValue, effort: AgentModelOption.defaultValue))
         #expect(cliDefault.model == nil && cliDefault.effort == nil)
     }

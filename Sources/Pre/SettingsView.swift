@@ -1044,31 +1044,32 @@ private struct SettingsContent: View {
 
     @ViewBuilder
     private func agentsSections(filtering: Bool) -> some View {
-        if !filtering || matches(key: .agentChatMode) || matchesKeywords(["mode", "skill", "chat"]) {
-            ChatProfilesSection(context: editContext)
+        if !filtering || matches(key: .agentPermissionLevel) {
+            Section("Permissions") {
+                SettingEnumPickerRow(key: .agentPermissionLevel, context: editContext)
+            }
         }
         if !filtering || matches(key: .agentDefaultProvider) {
             Section("Default") {
                 SettingEnumPickerRow(key: .agentDefaultProvider, context: editContext)
             }
         }
+        if !filtering || matchesKeywords(["skill", "skills", "instruction", "plan"]) {
+            AgentSkillsSection(window: window)
+        }
 
         let showClaudeBinary = !filtering || matches(key: .agentClaudeBinary)
         let showClaudeModel = !filtering || matches(key: .agentClaudeModel)
-        let showClaudePerm = !filtering || matches(key: .agentClaudePermissionMode)
         let showClaudeInteractive = !filtering || matches(key: .agentClaudeInteractiveApprovals)
         let showClaudeEffort = !filtering || matches(key: .agentClaudeEffort)
         let showClaudeIdle = !filtering || matches(key: .agentClaudeIdleTimeoutMinutes)
-        if showClaudeBinary || showClaudeModel || showClaudePerm || showClaudeInteractive || showClaudeEffort || showClaudeIdle {
+        if showClaudeBinary || showClaudeModel || showClaudeInteractive || showClaudeEffort || showClaudeIdle {
             Section("Claude Code") {
                 if showClaudeBinary {
                     SettingTextRow(key: .agentClaudeBinary, context: editContext, monospaced: true)
                 }
                 if showClaudeModel {
                     SettingTextRow(key: .agentClaudeModel, context: editContext, monospaced: true)
-                }
-                if showClaudePerm {
-                    SettingEnumPickerRow(key: .agentClaudePermissionMode, context: editContext)
                 }
                 if showClaudeInteractive {
                     SettingToggleRow(key: .agentClaudeInteractiveApprovals, context: editContext)
@@ -1088,9 +1089,8 @@ private struct SettingsContent: View {
         let showCodexEffort = !filtering || matches(key: .agentCodexEffort)
         let showCodexSandbox = !filtering || matches(key: .agentCodexSandbox)
         let showCodexProfile = !filtering || matches(key: .agentCodexProfile)
-        let showCodexApproval = !filtering || matches(key: .agentCodexApprovalPolicy)
         let showCodexIdle = !filtering || matches(key: .agentCodexIdleTimeoutMinutes)
-        if showCodexBinary || showCodexModel || showCodexEffort || showCodexSandbox || showCodexProfile || showCodexApproval || showCodexIdle {
+        if showCodexBinary || showCodexModel || showCodexEffort || showCodexSandbox || showCodexProfile || showCodexIdle {
             Section("Codex") {
                 if showCodexBinary {
                     SettingTextRow(key: .agentCodexBinary, context: editContext, monospaced: true)
@@ -1106,9 +1106,6 @@ private struct SettingsContent: View {
                 }
                 if showCodexProfile {
                     SettingTextRow(key: .agentCodexProfile, context: editContext, monospaced: true)
-                }
-                if showCodexApproval {
-                    SettingEnumPickerRow(key: .agentCodexApprovalPolicy, context: editContext)
                 }
                 if showCodexIdle {
                     SettingIntStepperRow(key: .agentCodexIdleTimeoutMinutes, unitSingular: "minute", unitPlural: "minutes",
@@ -1252,6 +1249,9 @@ private struct SettingsContent: View {
             if matchesKeywords(["tools", "command-line", "cli", "git", "gh", "claude", "codex", "agy", "antigravity"]) {
                 count += 1
             }
+        }
+        if category == .agents, matchesKeywords(["skill", "skills", "instruction", "plan"]) {
+            count += 1
         }
         return count
     }
@@ -1569,242 +1569,72 @@ private struct SettingEnumPickerRow: View {
     }
 }
 
-// MARK: - Chat Profiles
+// MARK: - Skills
 
-/// Settings › Agents › Chat Modes: the built-in modes (Ask, Plan, Code) plus any saved
-/// overrides in `agent.chatModes`. Edit opens a form that writes only on Save.
-private struct ChatProfilesSection: View {
-    let context: SettingsEditContext
-    @StateObject private var editing = ChatProfileEditing()
+/// Settings › Agents › Skills: lists loaded `SKILL.md` skills and opens the global/workspace skill folders.
+private struct AgentSkillsSection: View {
+    @ObservedObject var window: WorkspaceWindowModel
 
-    private var layerValue: SettingValue? {
-        switch context.scope {
-        case .global: context.settings.globalLayer.values["agent.chatModes"]
-        case .workspace: context.window.workspaceSettingsLayer?.values["agent.chatModes"]
-        }
-    }
-
-    /// Mode overrides written in the active settings file.
-    private var custom: [ChatProfile] {
-        let all = ChatProfiles(setting: layerValue ?? .array([]))
-        let names = Set(customNames)
-        return all.profiles.filter { names.contains($0.name.lowercased()) }
-    }
-
-    private var customNames: [String] {
-        guard case .array(let items)? = layerValue else { return [] }
-        return items.compactMap { $0.objectValue?["name"]?.stringValue?.trimmingCharacters(in: .whitespaces).lowercased() }
-    }
-
-    private func write(_ profiles: [ChatProfile]) {
-        if profiles.isEmpty { context.reset(key: "agent.chatModes") } else {
-            context.set(ChatProfiles.settingValue(profiles), forKey: "agent.chatModes")
-        }
+    private func revealFolder(_ url: URL) {
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
     var body: some View {
-        let custom = custom
-        let customNames = Set(custom.map { $0.name.lowercased() })
-        let isBusy = context.isActiveFileMalformed || editing.target != nil
         Section {
-            SettingTextRow(key: .agentChatMode, context: context)
-            ForEach(ChatProfile.builtIn.filter { !customNames.contains($0.name.lowercased()) }) { profile in
-                if editing.target == .new(profile.name.lowercased()) {
-                    editor(for: profile, isNew: true) { write(custom + [$0]) }
-                } else {
+            if window.skillCatalog.skills.isEmpty {
+                Text("No skills found.")
+                    .foregroundStyle(.paneSecondary)
+            } else {
+                ForEach(window.skillCatalog.skills) { skill in
                     LabeledContent {
-                        Button("Customize") { editing.target = .new(profile.name.lowercased()) }
-                            .controlSize(.small)
-                            .disabled(isBusy)
+                        HStack(spacing: 6) {
+                            Text(skill.source.displayName)
+                                .font(.caption2)
+                                .foregroundStyle(.paneSecondary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(.quaternary, in: Capsule())
+                            if skill.source != .bundled, let url = skill.fileURL {
+                                Button("Open") {
+                                    window.openFile(url, relativeTo: window.mainFolder ?? url.deletingLastPathComponent())
+                                }
+                                .controlSize(.small)
+                            }
+                        }
                     } label: {
-                        Text(profile.name)
-                        Text(ChatProfileEditor.detail(profile))
+                        Text(skill.name)
+                        if !skill.description.isEmpty {
+                            Text(skill.description)
+                        }
                     }
                 }
             }
-            ForEach(Array(custom.enumerated()), id: \.element.name) { index, profile in
-                if editing.target == .existing(profile.name.lowercased()) {
-                    editor(for: profile, isNew: false) { edited in
-                        var list = custom
-                        list[index] = edited
-                        write(list)
+            HStack(spacing: 8) {
+                if let globalFolder = SkillCatalog.defaultGlobalFolder() {
+                    Button("Reveal Global Skills Folder") {
+                        revealFolder(globalFolder)
                     }
-                } else {
-                    LabeledContent {
-                        HStack(spacing: 6) {
-                            Button("Edit") { editing.target = .existing(profile.name.lowercased()) }
-                                .controlSize(.small)
-                            Button(role: .destructive) {
-                                var list = custom
-                                list.remove(at: index)
-                                write(list)
-                            } label: {
-                                Image(systemName: "minus.circle")
-                            }
-                            .buttonStyle(.borderless)
-                            .help(profile.isBuiltInMode ? "Reset Mode to Default" : "Remove Mode")
-                            .accessibilityLabel("Remove \(profile.name)")
-                        }
-                        .disabled(isBusy)
-                    } label: {
-                        Text(profile.name)
-                        Text(ChatProfileEditor.detail(profile))
+                    .controlSize(.small)
+                }
+                if let mainFolder = window.mainFolder {
+                    Button("Reveal Workspace Skills Folder") {
+                        revealFolder(mainFolder.appendingPathComponent(".pre/skills", isDirectory: true))
                     }
+                    .controlSize(.small)
                 }
             }
         } header: {
-            Text("Chat Modes")
+            HStack {
+                Text("Skills")
+                Spacer()
+                Button("Reload") { window.reloadSkills() }
+                    .controlSize(.small)
+            }
         } footer: {
-            Text("Pick a mode (Ask, Plan or Code) next to a chat's Send button. Modes map to each provider's permission level and can pin skills by name. Reusable skills live in .pre/skills/<name>/SKILL.md, .agents/skills/<name>/SKILL.md or ~/Library/Application Support/Pre/skills/; Pre bundles the plan skill.")
+            Text("Attach skills from the + button in any chat. Pre loads SKILL.md files from bundled skills, ~/Library/Application Support/Pre/skills/, .pre/skills/, and .agents/skills/ (workspace overrides global, which overrides bundled).")
                 .font(.caption)
                 .foregroundStyle(.paneSecondary)
-        }
-    }
-
-    private func editor(for profile: ChatProfile, isNew: Bool, save: @escaping @MainActor (ChatProfile) -> Void) -> some View {
-        ChatProfileEditor(profile: profile, isNew: isNew, isReadOnly: context.isActiveFileMalformed,
-                          onSave: { save($0); editing.target = nil },
-                          onCancel: { editing.target = nil })
-    }
-}
-
-/// Which profile's form is open. At most one at a time.
-@MainActor
-private final class ChatProfileEditing: ObservableObject {
-    enum Target: Equatable {
-        case existing(String)     // lowercased custom profile name
-        case new(String)          // lowercased built-in name being customized
-        case added(ChatProfile)   // a new profile from Add Profile
-    }
-    @Published var target: Target?
-}
-
-@MainActor
-private final class ChatProfileDraft: ObservableObject {
-    @Published var profile: ChatProfile
-    init(_ profile: ChatProfile) { self.profile = profile }
-}
-
-private struct ChatProfileEditor: View {
-    let profile: ChatProfile
-    /// A customized built-in or an added profile, not yet in the settings file.
-    let isNew: Bool
-    let isReadOnly: Bool
-    let onSave: @MainActor (ChatProfile) -> Void
-    let onCancel: @MainActor () -> Void
-    @StateObject private var store: ChatProfileDraft
-    private var draft: ChatProfile {
-        get { store.profile }
-        nonmutating set { store.profile = newValue }
-    }
-
-    init(profile: ChatProfile, isNew: Bool, isReadOnly: Bool,
-         onSave: @escaping @MainActor (ChatProfile) -> Void, onCancel: @escaping @MainActor () -> Void) {
-        self.profile = profile
-        self.isNew = isNew
-        self.isReadOnly = isReadOnly
-        self.onSave = onSave
-        self.onCancel = onCancel
-        _store = StateObject(wrappedValue: ChatProfileDraft(profile))
-    }
-
-    /// The row's second line: autonomy, suggested provider, pinned skills and summary.
-    static func detail(_ profile: ChatProfile) -> String {
-        let skills = profile.skills.isEmpty ? nil : "Skills: " + profile.skills.joined(separator: ", ")
-        return ([profile.autonomy.displayName, profile.provider?.displayName, skills]
-            + [profile.summary.isEmpty ? nil : profile.summary])
-            .compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private var hasName: Bool { !draft.name.trimmingCharacters(in: .whitespaces).isEmpty }
-
-    private func save() {
-        guard hasName else { return }
-        guard isNew || draft != profile else { onCancel(); return }
-        var edited = draft
-        edited.name = edited.name.trimmingCharacters(in: .whitespaces)
-        onSave(edited)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                TextField("Name", text: $store.profile.name)
-                    .paneTextField()
-                    .frame(maxWidth: 160)
-                    .onSubmit(save)
-                    .accessibilityLabel("Profile name")
-                Picker("Autonomy", selection: $store.profile.autonomy) {
-                    ForEach(ChatAutonomy.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                }
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityLabel("Autonomy")
-                Picker("Suggested provider", selection: $store.profile.provider) {
-                    Text("Any provider").tag(ChatProvider?.none)
-                    ForEach(ChatProvider.allCases, id: \.self) { Text($0.displayName).tag(Optional($0)) }
-                }
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityLabel("Suggested provider")
-                Spacer()
-            }
-            TextField("What it's for", text: $store.profile.summary)
-                .paneTextField()
-            if draft.provider == nil || draft.provider?.agentProvider != nil {
-                HStack(spacing: 8) {
-                    TextField("Default model (e.g. opus, fable)", text: Binding(
-                        get: { draft.model ?? "" },
-                        set: { draft.model = $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }))
-                        .paneTextField()
-                        .accessibilityLabel("Default model")
-                    let effortLevels: [String] = {
-                        var levels = AgentModelOption.effortLevels(for: draft.provider)
-                        if let current = draft.effort, !current.isEmpty, !levels.contains(current) {
-                            levels.append(current)
-                        }
-                        return levels
-                    }()
-                    Picker("Effort", selection: Binding(
-                        get: { draft.effort ?? "" },
-                        set: { draft.effort = $0.isEmpty ? nil : $0 })) {
-                        Text("Default effort").tag("")
-                        ForEach(effortLevels, id: \.self) {
-                            Text(AgentModelOption.effortLabel($0)).tag($0)
-                        }
-                    }
-                    .labelsHidden()
-                    .fixedSize()
-                    .accessibilityLabel("Default thinking effort")
-                }
-            }
-            TextField("Pinned skills (comma-separated, e.g. plan)", text: Binding(
-                get: { draft.skills.joined(separator: ", ") },
-                set: { raw in
-                    draft.skills = raw.split(separator: ",")
-                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                        .filter { !$0.isEmpty }
-                }))
-                .paneTextField()
-                .accessibilityLabel("Pinned skills")
-            TextField("Extra instructions added to messages", text: $store.profile.instructions, axis: .vertical)
-                .lineLimit(2...8)
-                .paneTextField()
-            }
-            .disabled(isReadOnly)
-            HStack(spacing: 8) {
-                if !hasName {
-                    Text("Give the profile a name to save it")
-                        .font(.caption)
-                        .foregroundStyle(.paneSecondary)
-                }
-                Spacer()
-                Button("Cancel") { onCancel() }
-                Button("Save", action: save)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!hasName || isReadOnly)
-            }
         }
     }
 }

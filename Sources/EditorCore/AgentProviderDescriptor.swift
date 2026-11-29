@@ -2,7 +2,7 @@ import Foundation
 
 /// How a provider receives Pre's bundled and pinned skills (PLAN step 19c).
 public enum AgentSkillDelivery: String, Equatable, Sendable {
-    /// Exposes a host plugin directory via `--plugin-dir` on launch; pinned mode skill bodies are
+    /// Exposes a host plugin directory via `--plugin-dir` on launch; pinned skill bodies are
     /// also included in the prompt because stream-json has no structured per-turn skill field.
     case claudePluginDir
     /// Registers host skill roots via `skills/extraRoots/set` after `initialize`, and attaches
@@ -121,10 +121,9 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
 
     /// What this provider sees and may do, in ordinary language, shown before the first message.
     public func permissionsSummary(
-        readOnly: Bool = false,
-        claudePermissionMode: ClaudePermissionMode = .manual,
+        permission: AgentPermissionLevel = .ask,
         claudeInteractiveApprovals: Bool = true,
-        codexSandbox: String = CodexSandboxMode.workspaceWrite.rawValue
+        codexSandbox: CodexSandboxMode = .workspaceWrite
     ) -> String {
         switch provider {
         case .onDevice:
@@ -132,28 +131,49 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         case .fixture:
             return "Replays a recorded transcript so you can try the chat view without a model. Ask it to fix or change something to see the review badge."
         case .codex:
-            return "Codex runs in this window's main folder with the " + codexSandbox + " sandbox. "
-                + "When it asks before a command or edit, the chat shows Allow and Deny, and the reply waits for your answer."
+            let effectiveSandbox = AgentPermissionManager.codexSandbox(for: permission, configured: codexSandbox)
+            let behavior: String = switch permission {
+            case .readOnly:
+                "Permission Read-only: it reads files and answers, and any edit or command is declined automatically."
+            case .ask:
+                "Permission Ask: it reads files; edits and commands ask for your approval in the chat."
+            case .acceptEdits:
+                "Permission Accept Edits: edits inside the sandbox apply automatically; commands ask when needed."
+            case .auto:
+                "Permission Auto: edits and commands run without asking inside the sandbox."
+            }
+            return "Codex runs in this window's main folder with the \(effectiveSandbox.rawValue) sandbox. \(behavior)"
         case .antigravity:
-            return readOnly
-                ? "Antigravity runs in this window's main folder in Plan mode. It reads files and plans, and any edit or command it asks for is declined automatically."
-                : "Antigravity runs in this window's main folder with its own permission settings and default mode. When it asks before an edit or command, the chat shows Allow and Deny, and the reply waits for your answer."
+            let behavior: String = switch permission {
+            case .readOnly:
+                "Permission Read-only (Plan mode): it reads files and plans, and any edit or command it asks for is declined automatically."
+            case .ask:
+                "Permission Ask (default mode): when it asks before an edit or command, the chat shows Allow and Deny, and the reply waits for your answer."
+            case .acceptEdits:
+                "Permission Accept Edits: file edits apply automatically; commands ask for your approval in the chat."
+            case .auto:
+                "Permission Auto: edits and commands run automatically as Antigravity's rules allow."
+            }
+            return "Antigravity runs in this window's main folder. \(behavior)"
         case .claude:
+            let mode = AgentPermissionManager.claudeMode(for: permission)
             return "Claude Code runs in this window's main folder with your Claude settings and can also read the reference folders. "
-                + Self.claudeModeDescription(claudePermissionMode)
-                + (claudeInteractiveApprovals
-                    ? " When it asks, the chat shows Allow and Deny, and the reply waits for your answer."
-                    : " Interactive approvals are off in Settings, so anything that would ask you is declined and listed in the chat.")
+                + Self.claudeModeDescription(mode)
+                + (permission.isReadOnly
+                    ? " Edit and command tools are disabled."
+                    : (claudeInteractiveApprovals
+                        ? " When it asks, the chat shows Allow and Deny, and the reply waits for your answer."
+                        : " Interactive approvals are off in Settings, so anything that would ask you is declined and listed in the chat."))
         }
     }
 
     public static func claudeModeDescription(_ mode: ClaudePermissionMode) -> String {
         switch mode {
-        case .manual: "Permission mode Manual: it reads files, but edits and commands need approval."
-        case .acceptEdits: "Permission mode Accept Edits: file edits apply immediately; commands need approval."
-        case .plan: "Permission mode Plan: it reads and plans but doesn't edit files or run commands."
-        case .dontAsk: "Permission mode Don't Ask: only actions your Claude settings already allow run."
-        case .auto: "Permission mode Auto: Claude decides which actions are safe to run without asking."
+        case .manual: "Permission Ask: it reads files, and edits and commands need approval."
+        case .acceptEdits: "Permission Accept Edits: file edits apply immediately; commands need approval."
+        case .plan: "Permission Read-only (Plan mode): it reads and plans without editing files or running commands."
+        case .dontAsk: "Permission Don't Ask: only actions your Claude settings already allow run."
+        case .auto: "Permission Auto: Claude decides which actions are safe to run without asking."
         }
     }
 
