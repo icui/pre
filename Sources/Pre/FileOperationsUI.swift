@@ -105,24 +105,53 @@ extension WorkspaceWindowModel {
         containingFolderTarget(for: url) != nil
     }
 
-    /// Target for File › Open Folder and `⌘L`.
-    var openContainingFolderTarget: (folder: URL, select: URL?)? {
+    /// Enclosing folder for a directory `url`, selecting `url` inside its parent when it exists.
+    /// Returns `nil` at filesystem root `/` or when the parent does not exist.
+    func enclosingFolderTarget(for url: URL) -> (folder: URL, select: URL?)? {
+        let canonical = FileNode.canonical(url)
+        let parent = FileNode.canonical(canonical.deletingLastPathComponent())
+        guard parent != canonical else { return nil }
+        var parentIsDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: parent.path, isDirectory: &parentIsDir),
+              parentIsDir.boolValue else { return nil }
+        let itemExists = FileManager.default.fileExists(atPath: canonical.path)
+        return (parent, itemExists ? canonical : nil)
+    }
+
+    func canOpenEnclosingFolder(_ url: URL) -> Bool {
+        enclosingFolderTarget(for: url) != nil
+    }
+
+    /// Target for File › Open Folder (or Open Enclosing Folder) and `⌘L`.
+    var openContainingFolderTarget: (folder: URL, select: URL?, isEnclosing: Bool)? {
         if let explorer = activeExplorer {
-            guard let selected = explorer.selection,
-                  let target = containingFolderTarget(for: selected),
-                  target.folder != explorer.root else { return nil }
-            return target
+            if let selected = explorer.selection {
+                guard let target = containingFolderTarget(for: selected),
+                      target.folder != explorer.root else { return nil }
+                return (target.folder, target.select, false)
+            }
+            return enclosingFolderTarget(for: explorer.root).map { ($0.folder, $0.select, true) }
         }
-        if let entry = area.activeEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url {
-            return containingFolderTarget(for: url)
+        if let entry = area.activeEntry.flatMap(entry(id:)), let url = entry.url {
+            if entry.kind == .file {
+                return containingFolderTarget(for: url).map { ($0.folder, $0.select, false) }
+            }
+            if entry.kind.showsExplorer {
+                return enclosingFolderTarget(for: url).map { ($0.folder, $0.select, true) }
+            }
         }
-        if let entry = selectedEntry, entry.kind == .file, let url = entry.url {
-            return containingFolderTarget(for: url)
+        if let entry = selectedEntry, let url = entry.url {
+            if entry.kind == .file {
+                return containingFolderTarget(for: url).map { ($0.folder, $0.select, false) }
+            }
+            if entry.kind.showsExplorer {
+                return enclosingFolderTarget(for: url).map { ($0.folder, $0.select, true) }
+            }
         }
         if let terminalID = focusedTerminalID ?? (area.activeEntry.flatMap { terminals.session($0)?.id }),
            let session = terminals.session(terminalID) {
             let directory = terminalControllers[terminalID]?.directory ?? session.workingDirectory
-            return containingFolderTarget(for: directory)
+            return containingFolderTarget(for: directory).map { ($0.folder, $0.select, false) }
         }
         return nil
     }
@@ -332,16 +361,37 @@ extension WorkspaceWindowModel {
         let resolved: (folder: URL, select: URL?)? = if let url {
             containingFolderTarget(for: url)
         } else {
-            openContainingFolderTarget
+            openContainingFolderTarget.map { ($0.folder, $0.select) }
         }
+        openResolvedFolder(resolved)
+    }
+
+    func openEnclosingFolder(_ url: URL) {
+        openResolvedFolder(enclosingFolderTarget(for: url))
+    }
+
+    private func openResolvedFolder(_ resolved: (folder: URL, select: URL?)?) {
         guard let resolved else {
             NSSound.beep()
             return
         }
         openFolder(resolved.folder)
-        if let item = resolved.select {
-            explorer(for: resolved.folder).selection = item
+        guard let item = resolved.select else { return }
+        let explorer = explorer(for: resolved.folder)
+        guard let node = explorer.outline.children[resolved.folder]?.first(where: { $0.url == item }) else {
+            return
         }
+        if node.isDirectory {
+            // In List/Icons, selecting a directory navigates into it; leave selection nil so the enclosing folder stays visible.
+            if explorer.mode == .list || explorer.mode == .icons {
+                explorer.selection = nil
+                return
+            }
+            if explorer.mode == .columns {
+                explorer.outline.expand(item)
+            }
+        }
+        explorer.selection = item
     }
 
     func revealInFinder(_ url: URL? = nil) {

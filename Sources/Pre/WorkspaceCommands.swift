@@ -64,7 +64,13 @@ struct FolderCommands: Commands {
             windowCommandButton(.duplicateFile, window)
 
             windowCommandButton(.moveToTrash, window)
-            windowCommandButton(.openContainingFolder, window)
+            Button(window?.openContainingFolderTarget?.isEnclosing == true
+                   ? "Open Enclosing Folder"
+                   : EditorCommand.openContainingFolder.descriptor.title) {
+                _ = window?.perform(.openContainingFolder)
+            }
+            .commandShortcut(.openContainingFolder, window?.commands ?? CommandRegistry())
+            .disabled(window?.available(.openContainingFolder, entry: window?.selectedEntry) != true)
             windowCommandButton(.revealInFinder, window)
         }
     }

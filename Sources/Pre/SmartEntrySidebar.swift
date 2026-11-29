@@ -666,6 +666,8 @@ struct SidebarEntryRow: View {
                     Divider()
                     Button(EditorCommand.newFile.descriptor.title) { window.promptNewFile(in: url) }
                     Button(EditorCommand.newFolder.descriptor.title) { window.promptNewFolder(in: url) }
+                    Button("Open Enclosing Folder") { window.openEnclosingFolder(url) }
+                        .disabled(!window.canOpenEnclosingFolder(url))
                     Button(EditorCommand.revealInFinder.descriptor.title) { window.revealInFinder(url) }
                         .disabled(!window.canRevealInFinder(url))
                     if entry.kind == .mainFolder {
