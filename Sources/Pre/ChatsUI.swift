@@ -518,6 +518,33 @@ struct ChatView: View {
     @ObservedObject var window: WorkspaceWindowModel
     @ObservedObject var composer: ChatComposer
     @FocusState private var composerFocused: Bool
+    @StateObject private var modelAnchor = ModelAnchorState()
+
+    private static let composerSpace = "chatComposer"
+
+    private struct ModelPopoverAnchor: Equatable {
+        var trailingInset: CGFloat = 0
+        var bottomInset: CGFloat = 0
+        var size: CGSize = .zero
+    }
+
+    /// Tracks the model button's frame inside `composerBar` without redrawing while closed;
+    /// `freeze()` snapshots it on open so model, profile or Stop changes never shift the popover.
+    @MainActor
+    private final class ModelAnchorState: ObservableObject {
+        var composerSize: CGSize = .zero
+        var buttonFrame: CGRect = .zero
+        @Published var frozen = ModelPopoverAnchor()
+
+        func freeze() {
+            guard buttonFrame.width > 0, composerSize.width > 0 else { return }
+            frozen = ModelPopoverAnchor(
+                trailingInset: max(0, composerSize.width - buttonFrame.maxX),
+                bottomInset: max(0, composerSize.height - buttonFrame.maxY),
+                size: buttonFrame.size
+            )
+        }
+    }
 
     private var session: ChatSession? { window.chats.session(chatID) }
 
@@ -819,6 +846,21 @@ struct ChatView: View {
             }
         }
         .padding(12)
+        .coordinateSpace(name: Self.composerSpace)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { modelAnchor.composerSize = $0 }
+        .overlay(alignment: .bottomTrailing) {
+            Color.clear
+                .frame(width: max(1, modelAnchor.frozen.size.width),
+                       height: max(1, modelAnchor.frozen.size.height))
+                .popover(isPresented: $composer.choosingModel, arrowEdge: .top) {
+                    if let session {
+                        ChatModelPopover(window: window, chatID: chatID, session: session, store: AgentModelStore.shared)
+                    }
+                }
+                .padding(.trailing, modelAnchor.frozen.trailingInset)
+                .padding(.bottom, modelAnchor.frozen.bottomInset)
+                .allowsHitTesting(false)
+        }
     }
 
     /// Actions share one vertical center. The outer row anchors the group below a growing draft.
@@ -843,7 +885,15 @@ struct ChatView: View {
             // The model label is right-aligned in a fixed width, so its spare room borders the
             // message field and the profile menu and Send never move while the effort changes.
             if let session {
-                ChatModelPicker(window: window, composer: composer, chatID: chatID, session: session)
+                ChatModelPicker(window: window, composer: composer, session: session,
+                                composerSpace: Self.composerSpace,
+                                onFrameChange: { modelAnchor.buttonFrame = $0 },
+                                onToggle: {
+                                    if !composer.choosingModel {
+                                        modelAnchor.freeze()
+                                    }
+                                    composer.choosingModel.toggle()
+                                })
             }
             providerMenu
             if session?.isRunning == true {
@@ -1157,15 +1207,17 @@ final class AgentModelStore: ObservableObject {
 private struct ChatModelPicker: View {
     @ObservedObject var window: WorkspaceWindowModel
     @ObservedObject var composer: ChatComposer
-    let chatID: SmartEntry.ID
     let session: ChatSession
+    let composerSpace: String
+    let onFrameChange: (CGRect) -> Void
+    let onToggle: () -> Void
     @ObservedObject private var store = AgentModelStore.shared
 
     var body: some View {
         let current = window.chatModel(session)
-        Button { composer.choosingModel.toggle() } label: {
+        Button(action: onToggle) {
             // Sized for the widest effort of this model, so dragging the slider changes only the
-            // text: the composer row and the popover anchored to this button stay put.
+            // text and doesn't jitter the message field.
             ZStack(alignment: .trailing) {
                 ForEach(Self.labels(current.option, session.provider), id: \.self) { Text($0).hidden() }
                 Text(Self.label(current.option, current.effort, session.provider))
@@ -1173,16 +1225,13 @@ private struct ChatModelPicker: View {
         }
         .buttonStyle(.borderless)
         .fixedSize()
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(composerSpace)) } action: { onFrameChange($0) }
         .help("Provider, model and thinking effort for the next message")
         .accessibilityLabel("Model: \(current.option.displayName), effort \(AgentModelOption.effortLabel(current.effort))")
         .task(id: composer.choosingModel) {
             if session.provider == .codex || (composer.choosingModel && session.canChangeProvider) {
                 await store.refreshCodexCatalog()
             }
-        }
-        .popover(isPresented: $composer.choosingModel, arrowEdge: .top) {
-            ChatModelPopover(window: window, chatID: chatID, session: session, store: store,
-                             current: current.option, effort: current.effort)
         }
     }
 }
@@ -1205,22 +1254,29 @@ private struct ChatModelPopover: View {
     let chatID: SmartEntry.ID
     let session: ChatSession
     @ObservedObject var store: AgentModelStore
-    let current: AgentModelOption
-    let effort: String?
 
     private final class PickerState: ObservableObject {
         @Published var configuring = false
+        @Published var listHeight: CGFloat = 0
+        @Published var topBarHeight: CGFloat = 32
+        @Published var baseBottomBarHeight: CGFloat = 42
+        @Published var effortHeight: CGFloat = 54
     }
 
     @StateObject private var state = PickerState()
 
+    private static let maxPopoverHeight: CGFloat = 354
+    private static let topScrollMargin: CGFloat = 10
+
+    private var activeSession: ChatSession { window.chats.session(chatID) ?? session }
+
     /// Every provider before the first message; afterwards only the chat's own (it keeps its session).
-    private var providers: [ChatProvider] {
+    private func providers(for session: ChatSession) -> [ChatProvider] {
         if state.configuring { return [.claude, .codex, .antigravity] }
         return session.canChangeProvider ? [.onDevice, .claude, .codex, .antigravity, .fixture] : [session.provider]
     }
 
-    private func models(for provider: ChatProvider) -> [AgentModelOption] {
+    private func models(for provider: ChatProvider, session: ChatSession, current: AgentModelOption) -> [AgentModelOption] {
         let models = store.models(for: provider)
         if state.configuring { return models }
         var choices = models.filter { store.shows($0, for: provider) }
@@ -1230,21 +1286,37 @@ private struct ChatModelPopover: View {
         return choices
     }
 
-    private func isCurrent(_ model: AgentModelOption, _ provider: ChatProvider) -> Bool {
+    private func isCurrent(_ model: AgentModelOption, _ provider: ChatProvider,
+                           session: ChatSession, current: AgentModelOption) -> Bool {
         provider == session.provider && model.value == current.value
     }
 
-    /// Slider stops: Default (the CLI's), then the model's levels.
-    private var stops: [String?] { [nil] + current.effortLevels.map(Optional.some) }
-
     var body: some View {
+        let session = activeSession
+        let resolved = window.chatModel(session)
+        let current = resolved.option
+        let effort = resolved.effort
+        let stops: [String?] = [nil] + current.effortLevels.map(Optional.some)
+        let visibleProviders = providers(for: session)
+        let anyModelHasEffort = visibleProviders.contains { provider in
+            models(for: provider, session: session, current: current).contains { !$0.effortLevels.isEmpty }
+        }
+        let showEffort = !state.configuring && !current.effortLevels.isEmpty
+        // Keep the popover's total height steady when switching between models with and without effort:
+        // applying maxHeight outside the safeAreaBars caps long lists to one height, and minHeight
+        // reserves the effort controls' room on short lists that mix effort and non-effort models.
+        let minPopoverHeight: CGFloat? = !state.configuring && anyModelHasEffort && !showEffort && state.listHeight > 0
+            ? min(Self.maxPopoverHeight, state.topBarHeight + Self.topScrollMargin + state.listHeight
+                  + state.baseBottomBarHeight + state.effortHeight)
+            : nil
+
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(providers.filter { !models(for: $0).isEmpty }, id: \.self) { provider in
+                ForEach(visibleProviders.filter { !models(for: $0, session: session, current: current).isEmpty }, id: \.self) { provider in
                     Text(provider == .fixture ? "Prototype" : provider.displayName)
                         .font(.headline)
-                        .padding(.top, provider == providers.first ? 0 : 8)
-                    ForEach(models(for: provider)) { model in
+                        .padding(.top, provider == visibleProviders.first ? 0 : 8)
+                    ForEach(models(for: provider, session: session, current: current)) { model in
                         if state.configuring {
                             Toggle(isOn: Binding(
                                 get: { store.shows(model, for: provider) },
@@ -1256,7 +1328,7 @@ private struct ChatModelPopover: View {
                             .controlSize(.small)
                             .padding(.vertical, 3)
                         } else {
-                            modelButton(model, provider: provider)
+                            modelButton(model, provider: provider, session: session, current: current)
                         }
                     }
                 }
@@ -1264,49 +1336,58 @@ private struct ChatModelPopover: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
             .padding(.bottom, 10)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if state.listHeight != $0 { state.listHeight = $0 } }
         }
-        .contentMargins(.top, 10, for: .scrollContent)
+        .contentMargins(.top, Self.topScrollMargin, for: .scrollContent)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
-        .frame(maxHeight: 280)
         .safeAreaBar(edge: .top, spacing: 0) {
             Text(state.configuring ? "Model visibility" : "Choose a model")
                 .font(.headline)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if state.topBarHeight != $0 { state.topBarHeight = $0 } }
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
-                if !state.configuring && !current.effortLevels.isEmpty {
-                    HStack {
-                        Text("Thinking effort").font(.headline)
-                        Spacer()
-                        Text(AgentModelOption.effortLabel(effort)).foregroundStyle(.paneSecondary)
+                if showEffort {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Thinking effort").font(.headline)
+                            Spacer()
+                            Text(AgentModelOption.effortLabel(effort)).foregroundStyle(.paneSecondary)
+                        }
+                        Slider(value: Binding(
+                            get: { Double(stops.firstIndex(of: effort) ?? 0) },
+                            set: { value in
+                                let level = stops[min(stops.count - 1, max(0, Int(value.rounded())))]
+                                window.chats.update(chatID) { $0.effort = level ?? AgentModelOption.defaultValue }
+                            }), in: 0...Double(stops.count - 1), step: 1) {
+                            Text("Thinking effort")
+                        } minimumValueLabel: {
+                            Text("Default").font(.caption)
+                        } maximumValueLabel: {
+                            Text(AgentModelOption.effortLabel(stops.last ?? nil)).font(.caption)
+                        }
+                        .labelsHidden()
                     }
-                    Slider(value: Binding(
-                        get: { Double(stops.firstIndex(of: effort) ?? 0) },
-                        set: { value in
-                            let level = stops[min(stops.count - 1, max(0, Int(value.rounded())))]
-                            window.chats.update(chatID) { $0.effort = level ?? AgentModelOption.defaultValue }
-                        }), in: 0...Double(stops.count - 1), step: 1) {
-                        Text("Thinking effort")
-                    } minimumValueLabel: {
-                        Text("Default").font(.caption)
-                    } maximumValueLabel: {
-                        Text(AgentModelOption.effortLabel(stops.last ?? nil)).font(.caption)
-                    }
-                    .labelsHidden()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height + 10 } action: { if state.effortHeight != $0 { state.effortHeight = $0 } }
                 }
                 Button(state.configuring ? "Done" : "Configure Models…") { state.configuring.toggle() }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height + 18 } action: {
+                        if state.baseBottomBarHeight != $0 { state.baseBottomBarHeight = $0 }
+                    }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
         }
         .frame(width: 300)
+        .frame(minHeight: minPopoverHeight, maxHeight: Self.maxPopoverHeight)
     }
 
-    private func modelButton(_ model: AgentModelOption, provider: ChatProvider) -> some View {
+    private func modelButton(_ model: AgentModelOption, provider: ChatProvider,
+                             session: ChatSession, current: AgentModelOption) -> some View {
         Button {
             window.chats.update(chatID) { session in
                 session.select(provider: provider, profiles: window.chatProfiles)
@@ -1318,7 +1399,7 @@ private struct ChatModelPopover: View {
             }
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "checkmark").opacity(isCurrent(model, provider) ? 1 : 0)
+                Image(systemName: "checkmark").opacity(isCurrent(model, provider, session: session, current: current) ? 1 : 0)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(model.displayName)
                     if !model.description.isEmpty {
