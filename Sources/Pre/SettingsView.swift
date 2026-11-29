@@ -1548,8 +1548,8 @@ private struct SettingEnumPickerRow: View {
 
 // MARK: - Chat Profiles
 
-/// Settings › Agents › Chat Profiles: the built-in profiles, then the active layer's own
-/// (`agent.chatProfiles`). Each shows as a row; Edit opens a form that writes only on Save.
+/// Settings › Agents › Chat Modes: the built-in modes (Ask, Plan, Code) plus any saved
+/// overrides or skill entries in `agent.chatProfiles`. Edit opens a form that writes only on Save.
 private struct ChatProfilesSection: View {
     let context: SettingsEditContext
     @StateObject private var editing = ChatProfileEditing()
@@ -1561,11 +1561,16 @@ private struct ChatProfilesSection: View {
         }
     }
 
-    /// The profiles written in the active settings file.
+    /// Mode overrides written in the active settings file.
     private var custom: [ChatProfile] {
         let all = ChatProfiles(setting: layerValue ?? .array([]))
         let names = Set(customNames)
         return all.profiles.filter { names.contains($0.name.lowercased()) }
+    }
+
+    /// Instruction-only entries in the active settings file (loaded as skills).
+    private var extractedSkills: [AgentSkill] {
+        ChatProfiles(setting: layerValue ?? .array([])).extractedSkills
     }
 
     private var customNames: [String] {
@@ -1573,21 +1578,26 @@ private struct ChatProfilesSection: View {
         return items.compactMap { $0.objectValue?["name"]?.stringValue?.trimmingCharacters(in: .whitespaces).lowercased() }
     }
 
-    private func write(_ profiles: [ChatProfile]) {
-        if profiles.isEmpty { context.reset(key: "agent.chatProfiles") } else {
-            context.set(ChatProfiles.settingValue(profiles), forKey: "agent.chatProfiles")
+    private func write(_ profiles: [ChatProfile], keeping skills: [AgentSkill]) {
+        let skillEntries = skills.map {
+            ChatProfile(name: $0.name, autonomy: .readOnly, instructions: $0.body, summary: $0.description)
+        }
+        let combined = profiles + skillEntries
+        if combined.isEmpty { context.reset(key: "agent.chatProfiles") } else {
+            context.set(ChatProfiles.settingValue(combined), forKey: "agent.chatProfiles")
         }
     }
 
     var body: some View {
         let custom = custom
+        let skills = extractedSkills
         let customNames = Set(custom.map { $0.name.lowercased() })
         let isBusy = context.isActiveFileMalformed || editing.target != nil
         Section {
             SettingTextRow(key: .agentChatProfile, context: context)
             ForEach(ChatProfile.builtIn.filter { !customNames.contains($0.name.lowercased()) }) { profile in
                 if editing.target == .new(profile.name.lowercased()) {
-                    editor(for: profile, isNew: true) { write(custom + [$0]) }
+                    editor(for: profile, isNew: true) { write(custom + [$0], keeping: skills) }
                 } else {
                     LabeledContent {
                         Button("Customize") { editing.target = .new(profile.name.lowercased()) }
@@ -1604,7 +1614,7 @@ private struct ChatProfilesSection: View {
                     editor(for: profile, isNew: false) { edited in
                         var list = custom
                         list[index] = edited
-                        write(list)
+                        write(list, keeping: skills)
                     }
                 } else {
                     LabeledContent {
@@ -1614,12 +1624,12 @@ private struct ChatProfilesSection: View {
                             Button(role: .destructive) {
                                 var list = custom
                                 list.remove(at: index)
-                                write(list)
+                                write(list, keeping: skills)
                             } label: {
                                 Image(systemName: "minus.circle")
                             }
                             .buttonStyle(.borderless)
-                            .help("Remove Profile")
+                            .help(profile.isBuiltInMode ? "Reset Mode to Default" : "Remove Mode")
                             .accessibilityLabel("Remove \(profile.name)")
                         }
                         .disabled(isBusy)
@@ -1629,22 +1639,28 @@ private struct ChatProfilesSection: View {
                     }
                 }
             }
-            if case .added(let profile)? = editing.target {
-                editor(for: profile, isNew: true) { write(custom + [$0]) }
-            }
-            HStack {
-                Spacer()
-                Button("Add Profile") {
-                    var number = custom.count + 1
-                    while context.window.chatProfiles.profile(named: "Profile \(number)") != nil { number += 1 }
-                    editing.target = .added(ChatProfile(name: "Profile \(number)", autonomy: .readOnly))
+            ForEach(Array(skills.enumerated()), id: \.element.id) { index, skill in
+                LabeledContent {
+                    Button(role: .destructive) {
+                        var remaining = skills
+                        remaining.remove(at: index)
+                        write(custom, keeping: remaining)
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Remove Skill Entry")
+                    .accessibilityLabel("Remove \(skill.name)")
+                    .disabled(isBusy)
+                } label: {
+                    Text(skill.name)
+                    Text(skill.description.isEmpty ? "Loaded as a skill (from agent.chatProfiles)" : "Skill · \(skill.description)")
                 }
-                .disabled(isBusy)
             }
         } header: {
-            Text("Chat Profiles")
+            Text("Chat Modes")
         } footer: {
-            Text("Pick a profile from the menu next to a chat's Send button. It works with any provider from the model button that can honor its autonomy, and its instructions are added to messages sent with it. A suggested provider, model and effort set what a new chat with the profile starts with. A custom profile named Ask, Plan or Code replaces the built-in one.")
+            Text("Pick a mode (Ask, Plan or Code) next to a chat's Send button. Modes map to each provider's permission level and can pin skills by name. Reusable skills live in .pre/skills/<name>/SKILL.md, .agents/skills/<name>/SKILL.md or ~/Library/Application Support/Pre/skills/; Pre bundles the plan skill.")
                 .font(.caption)
                 .foregroundStyle(.paneSecondary)
         }
@@ -1697,9 +1713,11 @@ private struct ChatProfileEditor: View {
         _store = StateObject(wrappedValue: ChatProfileDraft(profile))
     }
 
-    /// The row's second line: autonomy, suggested provider and summary.
+    /// The row's second line: autonomy, suggested provider, pinned skills and summary.
     static func detail(_ profile: ChatProfile) -> String {
-        ([profile.autonomy.displayName, profile.provider?.displayName] + [profile.summary.isEmpty ? nil : profile.summary])
+        let skills = profile.skills.isEmpty ? nil : "Skills: " + profile.skills.joined(separator: ", ")
+        return ([profile.autonomy.displayName, profile.provider?.displayName, skills]
+            + [profile.summary.isEmpty ? nil : profile.summary])
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -1766,7 +1784,16 @@ private struct ChatProfileEditor: View {
                     .accessibilityLabel("Default thinking effort")
                 }
             }
-            TextField("Instructions added to every message", text: $store.profile.instructions, axis: .vertical)
+            TextField("Pinned skills (comma-separated, e.g. plan)", text: Binding(
+                get: { draft.skills.joined(separator: ", ") },
+                set: { raw in
+                    draft.skills = raw.split(separator: ",")
+                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .filter { !$0.isEmpty }
+                }))
+                .paneTextField()
+                .accessibilityLabel("Pinned skills")
+            TextField("Extra instructions added to messages", text: $store.profile.instructions, axis: .vertical)
                 .lineLimit(2...8)
                 .paneTextField()
             }

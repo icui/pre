@@ -2,6 +2,7 @@
 # A synthetic `codex app-server` that holds several threads in one process, for the shared agent
 # process (PLAN step 19d). Message shapes follow codex-appserver-approval.jsonl (codex-cli
 # 0.171.0). It answers each line Pre writes as it arrives:
+#   skills/extraRoots/set → {}
 #   thread/start → thread fake-<pid>-<n>; thread/resume → the given thread
 #   turn/start → turn t<n>, then "Reply <n> from <pid> in <thread>: <text>" and turn/completed, except:
 #     text with "wait"  → streams one delta and waits for turn/interrupt (status interrupted);
@@ -50,6 +51,8 @@ while IFS= read -r line; do
       fi
       reply "$id" '{"userAgent":"fake-codex/0.171.0","platformOs":"macos"}' ;;
     *'"method":"initialized"'*) ;;
+    *'"method":"skills/extraRoots/set"'*)
+      reply "$id" '{}' ;;
     *'"method":"thread/start"'*)
       threads=$((threads + 1))
       tid="fake-$$-${threads}"

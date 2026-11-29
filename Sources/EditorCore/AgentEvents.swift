@@ -6,54 +6,24 @@ public enum AgentProvider: String, Codable, Hashable, Sendable, CaseIterable {
     case codex
     case antigravity
 
-    public var displayName: String {
-        switch self {
-        case .claude: return "Claude Code"
-        case .codex: return "Codex"
-        case .antigravity: return "Antigravity"
-        }
-    }
+    public var descriptor: AgentProviderDescriptor { .descriptor(for: self) }
 
-    public var defaultExecutableName: String {
-        self == .antigravity ? "agy" : rawValue
-    }
+    public var displayName: String { descriptor.displayName }
+
+    public var defaultExecutableName: String { descriptor.defaultExecutableName ?? rawValue }
 
     /// Whether a running turn accepts steering messages mid-reply instead of queueing them.
-    public var supportsSteering: Bool {
-        self == .codex || self == .antigravity
-    }
+    public var supportsSteering: Bool { descriptor.supportsSteering }
 
     /// Interactive command to run in a Pre terminal (Step 13) when the provider is signed out.
-    public var signInCommand: [String] {
-        switch self {
-        case .claude: return ["claude", "auth", "login"]
-        case .codex: return ["codex", "login"]
-        case .antigravity: return ["agy", "acp", "--login"]
-        }
-    }
+    public var signInCommand: [String] { descriptor.signInCommand }
 
     /// Non-interactive command that reports authentication state.
-    public var authStatusCommand: [String] {
-        switch self {
-        case .claude: return ["claude", "auth", "status"]
-        case .codex: return ["codex", "login", "status"]
-        // No status command; a signed-out ACP session reports it when the turn starts.
-        case .antigravity: return []
-        }
-    }
+    public var authStatusCommand: [String] { descriptor.authStatusCommand }
 
     /// User-facing guidance when the configured executable isn't found on launch.
     public func missingExecutableMessage(_ executable: String) -> String {
-        switch self {
-        case .claude:
-            "Claude Code isn’t installed, or “\(executable)” isn’t on your PATH. Install Claude Code, "
-                + "or set Settings › Agents › Claude Binary."
-        case .codex:
-            "Set Codex Binary in Settings › Agents to the installed codex executable (“\(executable)” wasn’t found)."
-        case .antigravity:
-            "Antigravity isn’t installed, or “\(executable)” isn’t on your PATH. Install the Antigravity CLI, "
-                + "or set Settings › Agents › Antigravity Binary."
-        }
+        descriptor.missingExecutableMessage(executable)
     }
 }
 

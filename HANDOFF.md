@@ -2,22 +2,41 @@
 
 ## Current state
 
-- Steps 1–18d are complete. Claude chat supports approvals, model selection and session resume. Modes (Ask, Plan, Code) and providers have separate composer buttons. See PLAN.md for product intent, the log for verification, and the matching editor skills for implementation details.
-- Step 19 added Codex (`codex app-server`) and Antigravity (`agy acp`) to the composer alongside Claude (`ClaudeSessionPool`). All three support per-chat model/effort pickers, Settings defaults (binary, model, reasoning effort), Allow / Allow for Session (when offered) / Deny approvals, automatic fresh-session retry on missing/expired CLI sessions, and keeping the Codex thread across Ask/Plan/Code sandbox switches (`turn/start` `sandboxPolicy`/`approvalPolicy`). Configure Models saves app-wide visibility.
-- All provider/account calls, including login-status probes, need the human’s confirm button per AGENTS.md. Use fixture executables for automated checks. Run the test wrapper with a timeout and filter. Test the bundle in build/Pre.app and quit it afterwards. Commit only on request.
-- Step 19d (done, all three checked live) is the shared agent framework in `AgentConnection.swift`: `AgentLaunchSpec` plus `AgentConnection<Client: AgentSessionClient>`, one process per provider per window with one session per chat (with `SessionState`, `cancelGrace`, and `close(session:)` on finish/remove). It starts on the first message, relaunches after a crash and resumes by saved ID, and stops on window close or quit (no idle timeout; discuss again at the end of step 19). Antigravity and Codex steer mid-reply unless the user switches profiles mid-turn (which queues instead); Claude queues. Order: 19c skills behind modes, 19e suggested model, 19f plan system (added 2026-11-29: migrate PLAN/DESIGN/HANDOFF/archive into Pre's plan framework losslessly), then 20 change review. Repo is icui/pre (origin, SSH).
-- Review-fix rounds on chat are closed (2026-11-29). The tree was reset to 038b8d6, and only the fixes that meet AGENTS.md › Reviews and bug fixes were re-applied. The discarded commits are on branch `backup/before-reset-05ce102`. Don't revive the dropped items.
-- **Next** — Start PLAN step 19c (skills behind modes): read its PLAN row, then find out offline (`claude --help`, `codex --help`, `agy --help`, docs in the binaries) how each CLI discovers skills from a host folder, and record it in the agent-sessions skill before building. Before step 20, discuss the idle-process timeout with the human.
+- Steps 1–19d and **19c** are complete. Claude (`ClaudeSessionPool`), Codex (`codex app-server`), and Antigravity (`agy acp`) run as persistent processes (one per provider per window on `AgentConnection.swift`, or one per chat for Claude) with per-chat model/effort pickers, Settings defaults, Allow / Allow for Session / Deny approvals, expired-session recovery, and steering (Codex & Antigravity; Claude queues). Modes (`Ask`, `Plan`, `Code`) stay separate from the model button.
+- Step **19c** (done 2026-11-29) moved built-in Plan instructions into bundled `docs/skills/plan/SKILL.md` (with `.claude-plugin/plugin.json` copied into `Pre.app/Contents/Resources/Skills`), added `AgentSkills.swift` (`SkillCatalog` loading bundled, `~/Library/Application Support/Pre/skills`, extracted instruction-only profiles, and workspace `.pre/skills` + `.agents/skills`, plus budgeted on-device relevance selection), wired per-provider skill delivery (Claude `--plugin-dir`, Codex `skills/extraRoots/set` + `SkillUserInput`, Antigravity prompt text, on-device AFM3 budgeted injection), and consolidated per-provider metadata/switches into `AgentProviderDescriptor` (`AgentProviderDescriptor.swift`).
+- All provider/account calls, including login-status probes, need the human’s confirm button per AGENTS.md. Use fixture executables via `scripts/open-fixture-app.sh` for automated checks. Run `scripts/test.sh` with a timeout and filter. Test the bundle in `build/Pre.app` and quit it afterwards. Commit only on request.
+- Order: **19e** suggested model per message → **19f** plan system (migrate `PLAN.md`/`DESIGN.md`/`HANDOFF.md`/`docs/archive/` losslessly) → **20** change review. Idle-process timeout (dropped in 19d; Zed none vs VS Code per-chat release) is queued for discussion with the human before step 20. Repo is `icui/pre` (origin, SSH).
+- **Next** — Start PLAN step **19e (suggested model per message)**: read `PLAN.md` row 19e, add `classifyRequest` (guided generation, greedy decoding) to the interface-intelligence protocol and a deterministic model-tier + effort-clamping table in `EditorCore` with fixture tests, run a `PRE_LIVE_AFM3=1` benchmark on ~10 recorded messages, and add the composer suggestion chip that applies only on click and drops stale results.
 
 **Needs human check**
-- Live checks for newly wired protocol details (need confirmation before calling CLIs): Antigravity `mode = "plan"` enforcement via `session/set_config_option` and mode restoration on Code; Codex per-turn `sandboxPolicy` switching across Ask/Code on one thread; **Allow for Session** on Claude (`updatedPermissions`), Codex (`acceptForSession` / `scope: "session"`), and Antigravity; and fresh-session recovery when resuming an expired CLI session.
+- Live CLI checks (need confirmation before calling CLIs): real `claude --plugin-dir` loading Pre's bundled `plan` plugin; real `codex app-server` `skills/extraRoots/set` + `SkillUserInput` on `turn/start`; Antigravity `mode = "plan"` enforcement via `session/set_config_option` and mode restoration on Code; Codex per-turn `sandboxPolicy` switching across Ask/Code on one thread; **Allow for Session** on Claude (`updatedPermissions`), Codex (`acceptForSession` / `scope: "session"`), and Antigravity; and fresh-session recovery on an expired CLI session.
+- Settings › Agents › Chat Modes visual layout (Pinned skills field, extracted instruction-only skills list) and Antigravity / Codex reasoning effort rows.
 - Codex on app-server: the signed-out failure (everything else checked live on 2026-11-27).
 - The Antigravity picker shows only Gemini 4 Neon, Orchestrator (Neon) and Claude Opus 5.5, because `PreHiddenModels.antigravity` hides the other nine, including Antigravity Default. Confirm those switches are what you meant.
-- Antigravity Sign In… (`agy acp --login`); the signed-out reply is synthetic in the fixture. Chat, Stop, steering and resume were checked live on 2026-11-27.
-- Codex real sign-in. Claude real sign-in, Deny and profile switching. Settings › Agents new Antigravity section and Codex reasoning effort row layout.
+- Antigravity Sign In… (`agy acp --login`), Codex real sign-in, Claude real sign-in, Deny and profile switching.
 - Prior UI checks carry forward for chat context and split placement, model picker feel, AFM3 ranking and preview, worktrees, terminal scrolling, keyboard input methods and appearance.
 
 ## Log
+
+## Skills behind modes and provider descriptor (step 19c) · 2026-11-29
+
+- **Request** — Proceed implementing PLAN step 19c (skills behind modes + unified `AgentProviderDescriptor`).
+- **Changes** —
+  1. **Offline CLI discovery** (`.agents/skills/agent-sessions/SKILL.md`): checked `claude --help` / `claude plugin validate --help` (uses `--plugin-dir <path>` with `.claude-plugin/plugin.json` + `<skill>/SKILL.md`), `codex app-server generate-json-schema` (`skills/extraRoots/set` with `extraRoots: [String]` plus `SkillUserInput` `{"type":"skill","name":...,"path":...}` on `turn/start`), and `agy --help` / `agy help acp` (no host-folder flag/method; falls back to prompt text).
+  2. **Bundled skills** (`docs/skills/.claude-plugin/plugin.json`, `docs/skills/plan/SKILL.md`, `scripts/build-app.sh`): moved built-in Plan mode instructions into `docs/skills/plan/SKILL.md` (validated offline with `claude plugin validate --json docs/skills` → `success: true`, `provides.skills: ["pre:plan"]`) and copied `docs/skills` into `build/Pre.app/Contents/Resources/Skills`.
+  3. **Skill catalog & on-device selection** (`Sources/EditorCore/AgentSkills.swift`, `Sources/EditorCore/ChatAdapters.swift`, `Sources/Pre/WorkspaceWindow.swift`): added `AgentSkill` (YAML frontmatter + Markdown body parser) and `SkillCatalog` (loads bundled, `~/Library/Application Support/Pre/skills`, extracted profile skills, and workspace `.pre/skills` + `.agents/skills` in increasing precedence; reloads on settings/watcher changes). Added `SkillCatalog.selectForOnDevice(message:pinned:tokenBudget:)` (pinned first with truncation guard, then relevance-scored unpinned skills like `HelpContextSelector`) and wired `ChatPromptBuilder.instructions` + `OnDeviceChatAdapter` to use it.
+  4. **Modes & skill extraction** (`Sources/EditorCore/ChatProfiles.swift`, `Sources/EditorCore/SettingsSchema.swift`, `Sources/Pre/SettingsView.swift`): added `ChatProfile.skills: [String]`, set `ChatProfile.plan` to pin `["plan"]` with empty inline `instructions`, inherited built-in `skills`/`summary` on built-in overrides, converted instruction-only custom `agent.chatProfiles` entries into `ChatProfiles.extractedSkills`, and updated Settings › Agents to **Chat Modes** (`Ask`, `Plan`, `Code`) with a Pinned skills field and extracted-skills list.
+  5. **Per-provider skill delivery & `AgentProviderDescriptor`** (`Sources/EditorCore/AgentProviderDescriptor.swift`, `AgentEvents.swift`, `ChatSessions.swift`, `AgentModels.swift`, `AgentConnection.swift`, `ClaudeEventParser.swift`, `ClaudeChatAdapter.swift`, `CodexEventParser.swift`, `CodexAppServerClient.swift`, `CodexChatAdapter.swift`, `AntigravityChatAdapter.swift`, `Sources/Pre/AppEnvironmentStore.swift`, `Sources/Pre/ChatsUI.swift`): centralized provider names, settings keys, default executables, launch specs, skill delivery modes, built-in models/effort, sign-in/auth commands, missing-executable messages, and permissions summaries into `AgentProviderDescriptor`, replacing per-provider `switch` branches across `EditorCore` and `Pre`. Wired Claude `--plugin-dir`, Codex `afterInitialize` `skills/extraRoots/set` (id `0`, guarded in `AgentConnection.route`) + `SkillUserInput`, and Antigravity prompt injection. Updated `docs/help/08-chats.md` and `fake-codex-server.sh`.
+- **Verified** —
+  - `timeout 180 scripts/test.sh --filter "AgentSkillsTests|ChatProfilesTests|ChatSessionsTests|AgentEventModelTests|AgentConnectionTests|ClaudeChatAdapterTests|ClaudeSessionPoolTests|CodexChatAdapterTests|AntigravityChatAdapterTests"`: all **118 tests in 11 suites passed** (1.901 s), including 9 new tests in `AgentSkillsTests` (also caught and fixed a bug in `ChatPromptBuilder.instructions` where non-nil `pinnedSkills` skipped on-device relevance selection).
+  - `timeout 240 scripts/build-app.sh` succeeded; verified `build/Pre.app/Contents/Resources/Skills/{plan/SKILL.md,.claude-plugin/plugin.json}` and `codesign --verify --strict build/Pre.app`.
+  - Bundled fixture app checks via `scripts/open-fixture-app.sh` with workspace `/tmp/pre-19c-check/ws` (containing `.pre/skills/local-note/SKILL.md`):
+    - On-device AFM3 in Plan mode loaded bundled `plan/SKILL.md` and returned a plan parsed by `ProjectPlan.parse` (`2 steps · no blockers`).
+    - Fake Claude received `--plugin-dir /Users/ccui/Documents/pre/build/Pre.app/Contents/Resources/Skills` plus the inherited `plan` skill instructions.
+    - Fake Codex received `skills/extraRoots/set` with `[".../build/Pre.app/Contents/Resources/Skills", "/tmp/pre-19c-check/ws/.pre/skills"]` and `turn/start` `input` containing `{"type":"skill","name":"plan","path":".../build/Pre.app/Contents/Resources/Skills/plan/SKILL.md"}`.
+    - Fake Antigravity received `session/set_config_option` `mode = "plan"` and the bundled `plan` skill text in `session/prompt`.
+  - Quit Pre and verified `pgrep -x Pre` and `pgrep -fl 'fake-(claude|codex|agy)'` returned nothing. No real cloud agent CLIs were started.
+- **Note** — Settings › Agents › Chat Modes UI compiled cleanly and was wired to `ChatProfiles`/`extractedSkills`, but its visual layout wasn't inspected via screenshot; listed under Needs human check along with live `claude --plugin-dir` and `codex skills/extraRoots/set` checks. Raised the idle-process timeout discussion (Zed vs VS Code) with the human before step 20.
 
 ## Add PLAN step 19f (plan system) · 2026-11-29
 
@@ -189,30 +208,3 @@
 - **Verified** — `scripts/test.sh --filter AntigravityChatAdapterTests` passed 3 tests: replayed approvals, edit and resume, read-only auto-deny, signed-out and missing binary. In `build/Pre.app` with `-PreSettingsPath /tmp/pre-agy-check/settings.json` (fake-agy, and a custom "Agy Code" profile with provider antigravity), ⌘K → "Create hello.txt" showed the Edit this file? card and the needs-you badge. Allow → Run this command? → Allow → the reply streamed with the Edited row and the review badge. The follow-up "What file did you create?" resumed (fixture reply). Quit Pre and verified exit.
 - **Note** — A first app check used the built-in Code profile. It suggests Claude, so it started a real `claude -p` with "Create hello.txt" without confirmation. Quitting Pre stopped it at the edit approval, and no file was written. For fixture app checks, set `agent.claude.binary`/`agent.codex.binary` to a missing path and use a profile whose provider is the one under test. The related-suite run (`--filter ChatProfilesTests`) hung and was stopped after 450 s. It was not rerun.
 - **Next** — See Current state.
-
-## Increase model picker button clearance · 2026-11-26
-
-- **Request and change** — Give Configure Models more breathing room and balance its margins. Increased the shared vertical inset in ChatsUI.swift from six to nine points.
-- **Verified** — Ran `scripts/build-app.sh`, opened File → New Chat → model picker, and checked the footer crop. The scroll frame ended at y=825 and the button began at y=834. The visible gaps at the divider and lower rim were about nine points each.
-- **Needs human check** — Confirm the revised spacing looks balanced at your display scale.
-- **Next** — Resume step 19b from Current state.
-
-## Center the model picker footer button · 2026-11-26
-
-- **Request** — Correct the low button position in the compact footer.
-- **Changes** — In ChatsUI.swift, moved the bottom scroll margin into the list contents and gave the footer six points of padding on each vertical edge.
-- **Verified** — Built with `scripts/build-app.sh`. In New Chat → model picker, checked a cropped screenshot and the accessibility frames. The list ended at y=831 and Configure Models began at y=837. The 24-point button had six points of visible clearance above and below. Opened Configure Models and pressed Done. Quit Pre and verified exit.
-- **Next** — Resume step 19b from Current state.
-
-## Compact model picker footer · 2026-11-26
-
-- **Request** — Reduce the height of the background around Configure Models.
-- **Changes** — Reduced vertical padding on the bottom safe-area bar in ChatsUI.swift from 10 to 3 points.
-- **Verified** — Ran `scripts/build-app.sh`, then opened New Chat → model picker → Configure Models → Done. Accessibility frames in both modes showed a 368-point popover, down from 382, with a 260-point scroll area and a 24-point action button. Quit Pre and verified exit.
-- **Next** — Resume step 19b from Current state.
-
-## Follow-up review of pre-19c fixes · 2026-11-28
-
-- Checked the updated implementation. Remaining issues: ACP proceeds if plan mode is refused and offers Allow for unknown permission kinds; queue/retry resolves the current profile at dispatch; after the cancel grace period ACP can route late updates to the next turn; Claude session grants forward every suggested permission update without checking its destination.
-- Verified: `timeout 120 scripts/test.sh --filter 'AgentConnectionTests|AntigravityChatAdapterTests|CodexChatAdapterTests|ClaudeChatAdapterTests|ChatSessionsTests'` passed 67 tests. Offline `codex app-server generate-json-schema --out <temporary directory>` confirmed the per-turn sandbox policy shapes. No live provider or UI exercise. Pre was closed.
-- Next: Exercise a refused Antigravity Plan setter and ensure the prompt is withheld, then cover mode capture at Send, late ACP events after timeout and scoped Claude grants before 19c.

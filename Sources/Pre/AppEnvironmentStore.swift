@@ -30,17 +30,13 @@ final class AppEnvironmentStore: ObservableObject {
     private var toolProbeTask: Task<Void, Never>?
     private var toolProbeGeneration = 0
     private var isSyncingFromSettings = false
-    private var lastClaudeBinary = ""
-    private var lastCodexBinary = ""
-    private var lastAntigravityBinary = ""
+    private var lastAgentBinaries: [AgentProvider: String] = [:]
     private var subscriptions = Set<AnyCancellable>()
 
     private init() {
         let initial = SettingsManager.shared.globalResolved()
         self.pathOverride = initial.string(for: .environmentPathOverride)
-        self.lastClaudeBinary = initial.string(for: .agentClaudeBinary)
-        self.lastCodexBinary = initial.string(for: .agentCodexBinary)
-        self.lastAntigravityBinary = initial.string(for: .agentAntigravityBinary)
+        self.lastAgentBinaries = Self.agentBinaries(from: initial)
 
         SettingsManager.shared.globalChanged
             .sink { [weak self] in
@@ -49,12 +45,18 @@ final class AppEnvironmentStore: ObservableObject {
             .store(in: &subscriptions)
     }
 
+    private static func agentBinaries(from resolved: ResolvedSettings) -> [AgentProvider: String] {
+        var result: [AgentProvider: String] = [:]
+        for provider in AgentProvider.allCases {
+            result[provider] = provider.descriptor.binarySettingKey.map { resolved.string(for: $0) } ?? ""
+        }
+        return result
+    }
+
     private func syncFromSettings() {
         let resolved = SettingsManager.shared.globalResolved()
         let nextPath = resolved.string(for: .environmentPathOverride)
-        let nextClaude = resolved.string(for: .agentClaudeBinary)
-        let nextCodex = resolved.string(for: .agentCodexBinary)
-        let nextAntigravity = resolved.string(for: .agentAntigravityBinary)
+        let nextBinaries = Self.agentBinaries(from: resolved)
 
         var needsRefresh = false
         if nextPath != pathOverride {
@@ -63,10 +65,8 @@ final class AppEnvironmentStore: ObservableObject {
             isSyncingFromSettings = false
             needsRefresh = true
         }
-        if nextClaude != lastClaudeBinary || nextCodex != lastCodexBinary || nextAntigravity != lastAntigravityBinary {
-            lastClaudeBinary = nextClaude
-            lastCodexBinary = nextCodex
-            lastAntigravityBinary = nextAntigravity
+        if nextBinaries != lastAgentBinaries {
+            lastAgentBinaries = nextBinaries
             needsRefresh = true
         }
         if needsRefresh {
@@ -108,8 +108,8 @@ final class AppEnvironmentStore: ObservableObject {
         startCapture()
     }
 
-    /// Immediately re-resolves `git`, `gh`, `claude`, `codex`, and `agy` against the effective environment
-    /// and any configured binary overrides.
+    /// Immediately re-resolves `git`, `gh`, and every agent CLI descriptor against the effective
+    /// environment and any configured binary overrides.
     func refreshTools() {
         debounceTask?.cancel()
         debounceTask = nil
@@ -119,13 +119,14 @@ final class AppEnvironmentStore: ObservableObject {
         isCheckingTools = true
 
         let resolved = SettingsManager.shared.globalResolved()
-        let specs: [ToolSpec] = [
+        var specs: [ToolSpec] = [
             ToolSpec(name: "git"),
-            ToolSpec(name: "gh"),
-            ToolSpec(name: "claude", executableOverride: resolved.string(for: .agentClaudeBinary)),
-            ToolSpec(name: "codex", executableOverride: resolved.string(for: .agentCodexBinary)),
-            ToolSpec(name: "agy", executableOverride: resolved.string(for: .agentAntigravityBinary))
+            ToolSpec(name: "gh")
         ]
+        for provider in AgentProvider.allCases {
+            let override = provider.descriptor.binarySettingKey.map { resolved.string(for: $0) } ?? ""
+            specs.append(ToolSpec(name: provider.defaultExecutableName, executableOverride: override))
+        }
 
         toolProbeTask = Task { [weak self] in
             guard let self else { return }

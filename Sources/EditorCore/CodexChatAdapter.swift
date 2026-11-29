@@ -10,25 +10,30 @@ public struct CodexChatAdapter: ChatAdapter {
     public var approvalPolicy: CodexApprovalPolicy
     public var model: String?
     public var effort: String?
+    public var skillCatalog: SkillCatalog
 
     public init(connection: CodexAgentConnection, sandbox: CodexSandboxMode = .workspaceWrite,
-                approvalPolicy: CodexApprovalPolicy = .onRequest, model: String? = nil, effort: String? = nil) {
+                approvalPolicy: CodexApprovalPolicy = .onRequest, model: String? = nil, effort: String? = nil,
+                skillCatalog: SkillCatalog = .bundled) {
         self.connection = connection
         self.sandbox = sandbox
         self.approvalPolicy = approvalPolicy
         self.model = model
         self.effort = effort
+        self.skillCatalog = skillCatalog
     }
 
     /// An adapter with its own connection, for tests and one-off use.
     public init(executable: String = "codex", workingDirectory: URL, sandbox: CodexSandboxMode = .workspaceWrite,
                 approvalPolicy: CodexApprovalPolicy = .onRequest, model: String? = nil, effort: String? = nil,
-                configProfile: String? = nil,
+                configProfile: String? = nil, skillFolders: [URL] = [], skillCatalog: SkillCatalog = .bundled,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
                 runner: ProcessRunner = .shared) {
-        self.init(connection: CodexAgentConnection(spec: .codex(executable: executable, configProfile: configProfile),
+        self.init(connection: CodexAgentConnection(spec: .codex(executable: executable, configProfile: configProfile,
+                                                                skillFolders: skillFolders),
                                                    workingDirectory: workingDirectory, environment: environment, runner: runner),
-                  sandbox: sandbox, approvalPolicy: approvalPolicy, model: model, effort: effort)
+                  sandbox: sandbox, approvalPolicy: approvalPolicy, model: model, effort: effort,
+                  skillCatalog: skillCatalog)
     }
 
     public var executable: String { connection.spec.executable }
@@ -43,11 +48,18 @@ public struct CodexChatAdapter: ChatAdapter {
     }
 
     public func client(for request: ChatTurnRequest) -> CodexAppServerClient {
-        CodexAppServerClient(workingDirectory: workingDirectory.standardizedFileURL.path, resumeSessionID: request.resumeSessionID,
-                             prompt: AgentPromptBuilder.prompt(for: request), sandbox: sandbox(for: request.profile),
-                             approvalPolicy: approvalPolicy, readOnly: request.profile?.autonomy == .readOnly,
-                             model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: model),
-                             effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: effort))
+        let pinned = request.resolvedPinnedSkills(catalog: skillCatalog).filter { $0.fileURL != nil }
+        return CodexAppServerClient(
+            workingDirectory: workingDirectory.standardizedFileURL.path,
+            resumeSessionID: request.resumeSessionID,
+            prompt: AgentPromptBuilder.prompt(for: request, delivery: .codexExtraRoots, skillCatalog: skillCatalog),
+            sandbox: sandbox(for: request.profile),
+            approvalPolicy: approvalPolicy,
+            readOnly: request.profile?.autonomy == .readOnly,
+            model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: model),
+            effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: effort),
+            pinnedSkills: pinned
+        )
     }
 
     public func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent> {

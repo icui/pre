@@ -4,12 +4,14 @@ import Foundation
 /// checked against the offline schema of codex-cli 0.171.0 (`codex app-server
 /// generate-json-schema`) and the live `codex-appserver-approval.jsonl` recording.
 ///
-/// A process gets `initialize` and then the `initialized` notification once. A chat's first turn
-/// in the process opens its thread (`thread/start`, or `thread/resume` with the saved thread ID),
-/// and every turn sends `turn/start` (with per-turn `sandboxPolicy` and `approvalPolicy` so
-/// switching profiles or settings keeps the same thread). Items stream as notifications routed by
-/// `threadId`, and approvals arrive as server requests answered with a decision. `turn/completed`
-/// ends the turn. A message typed mid-reply goes out as `turn/steer`, and Stop sends `turn/interrupt`.
+/// A process gets `initialize`, then the `initialized` notification and (when host skill folders
+/// are configured) `skills/extraRoots/set` once. A chat's first turn in the process opens its
+/// thread (`thread/start`, or `thread/resume` with the saved thread ID), and every turn sends
+/// `turn/start` (with per-turn `sandboxPolicy`, `approvalPolicy`, and any file-backed pinned
+/// skills as `SkillUserInput` items so switching modes or settings keeps the same thread). Items
+/// stream as notifications routed by `threadId`, and approvals arrive as server requests answered
+/// with a decision. `turn/completed` ends the turn. A message typed mid-reply goes out as
+/// `turn/steer`, and Stop sends `turn/interrupt`.
 public struct CodexAppServerClient: AgentSessionClient {
     /// Per-thread defaults and custom-override tracking across turns on one open thread.
     public struct SessionState: Sendable, Equatable {
@@ -27,6 +29,8 @@ public struct CodexAppServerClient: AgentSessionClient {
         }
     }
 
+    /// Process-level request id for `skills/extraRoots/set` (0 is ignored by `AgentConnection`'s turn router).
+    public static let extraRootsID = 0
     public static let initializeID = 1
     public static let threadID = 2
     public static let turnID = 3
@@ -43,6 +47,8 @@ public struct CodexAppServerClient: AgentSessionClient {
     public var readOnly: Bool
     public var model: String?
     public var effort: String?
+    /// File-backed pinned skills attached to `turn/start` `input` as `SkillUserInput`.
+    public var pinnedSkills: [AgentSkill]
     public var idBase = 0
 
     public private(set) var sessionID: String?
@@ -75,7 +81,8 @@ public struct CodexAppServerClient: AgentSessionClient {
 
     public init(workingDirectory: String, resumeSessionID: String?, prompt: String,
                 sandbox: CodexSandboxMode = .workspaceWrite, approvalPolicy: CodexApprovalPolicy = .onRequest,
-                readOnly: Bool = false, model: String? = nil, effort: String? = nil) {
+                readOnly: Bool = false, model: String? = nil, effort: String? = nil,
+                pinnedSkills: [AgentSkill] = []) {
         self.workingDirectory = workingDirectory
         self.resumeSessionID = resumeSessionID?.isEmpty == false ? resumeSessionID : nil
         self.prompt = prompt
@@ -84,6 +91,7 @@ public struct CodexAppServerClient: AgentSessionClient {
         self.readOnly = readOnly
         self.model = model
         self.effort = effort
+        self.pinnedSkills = pinnedSkills
     }
 
     // MARK: Process-wide
@@ -94,6 +102,16 @@ public struct CodexAppServerClient: AgentSessionClient {
 
     public static func afterInitialize() -> [Data] {
         [CodexAppServerCodec.initializedNotification()].compactMap { $0 }
+    }
+
+    public static func afterInitialize(spec: AgentLaunchSpec) -> [Data] {
+        var lines = afterInitialize()
+        let roots = spec.skillFolders.map { $0.standardizedFileURL.path }
+        if !roots.isEmpty,
+           let extraRoots = CodexAppServerCodec.setExtraSkillRootsRequest(id: extraRootsID, roots: roots) {
+            lines.append(extraRoots)
+        }
+        return lines
     }
 
     public static func failure(_ error: [String: Any]) -> AgentEvent {
@@ -193,9 +211,19 @@ public struct CodexAppServerClient: AgentSessionClient {
     }
 
     private mutating func turnStartRequest() -> Data {
+        var input: [[String: Any]] = [["type": "text", "text": prompt]]
+        for skill in pinnedSkills {
+            if let fileURL = skill.fileURL {
+                input.append([
+                    "type": "skill",
+                    "name": skill.name,
+                    "path": fileURL.standardizedFileURL.path
+                ])
+            }
+        }
         var params: [String: Any] = [
             "threadId": sessionID ?? "",
-            "input": [["type": "text", "text": prompt]],
+            "input": input,
             "approvalPolicy": approvalPolicy.rawValue,
             "sandboxPolicy": ["type": sandbox.appServerPolicyType],
         ]

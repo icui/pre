@@ -20,6 +20,8 @@ public struct ClaudeLaunchOptions: Equatable, Sendable {
     public var interactiveHostPrompts: Bool
     public var resumeSessionID: String?
     public var additionalDirectories: [URL]
+    /// Host plugin directories passed via `--plugin-dir` so Claude discovers Pre's bundled/user skills.
+    public var pluginDirectories: [URL]
     public var includePartialMessages: Bool
     public var effort: String?
     /// Tools the run may not use (`--disallowedTools`), e.g. edit tools for a read-only profile.
@@ -31,6 +33,7 @@ public struct ClaudeLaunchOptions: Equatable, Sendable {
         interactiveHostPrompts: Bool = true,
         resumeSessionID: String? = nil,
         additionalDirectories: [URL] = [],
+        pluginDirectories: [URL] = [],
         includePartialMessages: Bool = true,
         effort: String? = nil,
         disallowedTools: [String] = []
@@ -41,6 +44,7 @@ public struct ClaudeLaunchOptions: Equatable, Sendable {
         self.interactiveHostPrompts = interactiveHostPrompts
         self.resumeSessionID = resumeSessionID
         self.additionalDirectories = additionalDirectories
+        self.pluginDirectories = pluginDirectories
         self.includePartialMessages = includePartialMessages
         self.effort = effort
     }
@@ -77,6 +81,9 @@ public struct ClaudeLaunchOptions: Equatable, Sendable {
         }
         for dir in additionalDirectories {
             args.append(contentsOf: ["--add-dir", dir.path])
+        }
+        for dir in pluginDirectories {
+            args.append(contentsOf: ["--plugin-dir", dir.path])
         }
         if !interactiveHostPrompts, let prompt {
             args.append("--")

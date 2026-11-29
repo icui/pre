@@ -8,10 +8,13 @@ struct ChatProfilesTests {
         #expect(profiles.profiles.map(\.name) == ["Ask", "Plan", "Code"])
         #expect(profiles.profiles.map(\.autonomy) == [.readOnly, .readOnly, .edits])
         #expect(profiles.profiles.map(\.provider) == [nil, nil, .claude])
+        #expect(profiles.profile(named: "Plan")?.skills == ["plan"])
+        #expect(profiles.profile(named: "Plan")?.instructions == "")
+        #expect(profiles.extractedSkills.isEmpty)
         #expect(profiles.problems.isEmpty)
     }
 
-    @Test func customProfilesAppendOrReplaceBuiltIns() {
+    @Test func instructionOnlyEntriesBecomeSkillsAndBuiltInsInheritSkills() {
         let setting = SettingValue.array([
             .object(["name": .string("Reviewer"), "instructions": .string("Point out bugs first.")]),
             .object(["name": .string("plan"), "provider": .string("fixture")]),
@@ -20,9 +23,16 @@ struct ChatProfilesTests {
             .object(["name": .string("Odd"), "autonomy": .string("everything")]),
         ])
         let profiles = ChatProfiles(setting: setting)
-        #expect(profiles.profiles.map(\.name) == ["Ask", "plan", "Code", "Reviewer"])
-        #expect(profiles.profile(named: "reviewer")?.provider == nil)
+        // Instruction-only Reviewer becomes an extracted skill; built-in modes stay Ask/Plan/Code.
+        #expect(profiles.profiles.map(\.name) == ["Ask", "plan", "Code"])
+        #expect(profiles.profile(named: "Reviewer") == nil)
+        #expect(profiles.extractedSkills.count == 1)
+        #expect(profiles.extractedSkills[0].name == "Reviewer")
+        #expect(profiles.extractedSkills[0].body == "Point out bugs first.")
+        #expect(profiles.extractedSkills[0].source == .profile)
+        // Overriding Plan's provider preserves its bundled `plan` skill.
         #expect(profiles.profile(named: "Plan")?.provider == .fixture)
+        #expect(profiles.profile(named: "Plan")?.skills == ["plan"])
         #expect(profiles.problems.count == 3)
         #expect(profiles.problems[0].contains("missing \"name\""))
         #expect(profiles.problems[1].contains("unknown provider \"mystery\""))
@@ -43,7 +53,8 @@ struct ChatProfilesTests {
     }
 
     @Test func settingValueRoundTrips() {
-        let custom = [ChatProfile(name: "Reviewer", provider: .fixture, autonomy: .readOnly, instructions: "Be brief.", summary: "Reviews"),
+        let custom = [ChatProfile(name: "Reviewer", provider: .fixture, autonomy: .readOnly,
+                                  skills: ["plan", "review"], instructions: "Be brief.", summary: "Reviews"),
                       ChatProfile(name: "Deep", provider: .claude, model: "fable", effort: "high"),
                       ChatProfile(name: "Any", autonomy: .edits)]
         let profiles = ChatProfiles(setting: ChatProfiles.settingValue(custom))

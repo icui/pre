@@ -12,39 +12,18 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
     /// The installed Antigravity CLI over ACP (`agy acp`, PLAN step 19b).
     case antigravity
 
-    public var displayName: String {
-        switch self {
-        case .onDevice: "On-Device Model"
-        case .fixture: "Fixture Transcript"
-        case .claude: "Claude Code"
-        case .codex: "Codex"
-        case .antigravity: "Antigravity"
-        }
-    }
+    public var descriptor: AgentProviderDescriptor { .descriptor(for: self) }
+
+    public var displayName: String { descriptor.displayName }
 
     /// Whether it can edit files and run commands (the fixture only pretends, to show review).
-    public var canEdit: Bool { self != .onDevice }
+    public var canEdit: Bool { descriptor.canEdit }
 
     /// The CLI provider behind this chat provider, if any.
-    public var agentProvider: AgentProvider? {
-        switch self {
-        case .claude: .claude
-        case .codex: .codex
-        case .antigravity: .antigravity
-        case .onDevice, .fixture: nil
-        }
-    }
+    public var agentProvider: AgentProvider? { descriptor.agentProvider }
 
     /// Short label for the sidebar row's detail.
-    public var shortName: String {
-        switch self {
-        case .onDevice: "On-device"
-        case .fixture: "Fixture"
-        case .claude: "Claude"
-        case .codex: "Codex"
-        case .antigravity: "Antigravity"
-        }
-    }
+    public var shortName: String { descriptor.shortName }
 }
 
 /// Context the person attached to a chat message: shown as a removable pill before Send

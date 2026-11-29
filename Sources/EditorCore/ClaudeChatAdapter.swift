@@ -3,8 +3,9 @@ import Foundation
 /// Chat with the installed Claude Code CLI (PLAN step 18), verified against Claude Code 2.1.329.
 ///
 /// Claude runs as `claude -p --output-format stream-json` in the main folder, with reference
-/// folders through `--add-dir` and `--resume <session id>` when a chat's session moves to a new
-/// process. Output goes through `ClaudeStreamEventParser`.
+/// folders through `--add-dir`, host skill directories through `--plugin-dir`, and
+/// `--resume <session id>` when a chat's session moves to a new process. Output goes through
+/// `ClaudeStreamEventParser`.
 ///
 /// With `interactiveApprovals` (the default), each chat keeps one long-lived process
 /// (`ClaudeSessionPool`, step 19d) with `--input-format stream-json --permission-prompts host`:
@@ -21,6 +22,9 @@ public struct ClaudeChatAdapter: ChatAdapter {
     public var executable: String
     public var workingDirectory: URL
     public var additionalDirectories: [URL]
+    /// Host plugin directories passed via `--plugin-dir` so Claude discovers Pre's skills.
+    public var pluginDirectories: [URL]
+    public var skillCatalog: SkillCatalog
     public var model: String?
     public var permissionMode: ClaudePermissionMode
     public var effort: String?
@@ -33,6 +37,7 @@ public struct ClaudeChatAdapter: ChatAdapter {
     public let sessions: ClaudeSessionPool
 
     public init(executable: String = "claude", workingDirectory: URL, additionalDirectories: [URL] = [],
+                pluginDirectories: [URL] = [], skillCatalog: SkillCatalog = .bundled,
                 model: String? = nil, permissionMode: ClaudePermissionMode = .manual, effort: String? = nil,
                 interactiveApprovals: Bool = true,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
@@ -42,6 +47,8 @@ public struct ClaudeChatAdapter: ChatAdapter {
                                                       environment: environment, runner: runner)
         self.workingDirectory = workingDirectory
         self.additionalDirectories = additionalDirectories
+        self.pluginDirectories = pluginDirectories
+        self.skillCatalog = skillCatalog
         self.model = model
         self.permissionMode = permissionMode
         self.effort = effort
@@ -69,6 +76,7 @@ public struct ClaudeChatAdapter: ChatAdapter {
         return ClaudeLaunchOptions(model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: model),
                             permissionMode: permissionMode(for: request.profile), interactiveHostPrompts: interactiveApprovals,
                             resumeSessionID: request.resumeSessionID, additionalDirectories: additionalDirectories,
+                            pluginDirectories: pluginDirectories,
                             includePartialMessages: true,
                             effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: effort),
                             disallowedTools: readOnly ? Self.readOnlyDisallowedTools : [])
@@ -77,7 +85,7 @@ public struct ClaudeChatAdapter: ChatAdapter {
     public static let initializeRequestID = "pre-init"
 
     public func processRequest(for request: ChatTurnRequest) -> ProcessRequest {
-        let prompt = AgentPromptBuilder.prompt(for: request)
+        let prompt = AgentPromptBuilder.prompt(for: request, delivery: .claudePluginDir, skillCatalog: skillCatalog)
         var process = ProcessRequest(executable: executable, arguments: options(for: request).arguments(prompt: prompt),
                                      workingDirectory: workingDirectory, terminationGracePeriod: 2)
         if interactiveApprovals {
@@ -130,7 +138,8 @@ public struct ClaudeChatAdapter: ChatAdapter {
     private func persistentStream(_ request: ChatTurnRequest, control: ChatTurnControl, folders: Set<String>) -> AsyncStream<AgentEvent> {
         let sessions = sessions
         let options = options(for: request)
-        let message = ClaudeControlCodec.userMessage(AgentPromptBuilder.prompt(for: request)) ?? Data()
+        let prompt = AgentPromptBuilder.prompt(for: request, delivery: .claudePluginDir, skillCatalog: skillCatalog)
+        let message = ClaudeControlCodec.userMessage(prompt) ?? Data()
         let executable = executable
         return AsyncStream { continuation in
             let turn = sessions.startTurn(options, message: message, emit: { event in
@@ -172,19 +181,25 @@ final class LockedDecoder<Parser: AgentStreamParser>: @unchecked Sendable {
     }
 }
 
-/// The prompt text a CLI agent receives: the profile's instructions on the first turn, the
-/// message, its attached context and, for questions about Pre, the bundled Help topic's passage.
+/// The prompt text a CLI agent receives: the mode's pinned skill text and instructions on the first
+/// turn (when the provider doesn't take file-backed skills natively), the message, its attached
+/// context and, for questions about Pre, the bundled Help topic's passage.
 /// The CLI keeps the conversation itself (`--resume`), so earlier turns are included only
 /// when there's no session to resume.
 public enum AgentPromptBuilder {
     /// Upper bound on attached context, so a huge file can't exceed the argument limit.
     public static let attachmentLimit = 200_000
 
-    public static func prompt(for request: ChatTurnRequest) -> String {
+    public static func prompt(for request: ChatTurnRequest,
+                              delivery: AgentSkillDelivery = .promptInjection,
+                              skillCatalog: SkillCatalog = .bundled) -> String {
         var parts: [String] = []
         let resuming = request.resumeSessionID?.isEmpty == false
-        let instructions = request.profile?.instructions.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        // A resumed session already has the instructions, unless the profile changed since the last message.
+        let instructions = request.effectiveInstructions(
+            includeFileBackedSkills: delivery.inlinesPinnedSkillsInPrompt,
+            catalog: skillCatalog
+        )
+        // A resumed session already has the instructions, unless the mode changed since the last message.
         let previous = request.history.last { $0.role == .user }?.profile.map(ChatProfile.migratedName)
         let switched = resuming && previous != nil && previous != request.profile?.name
         if !resuming, !instructions.isEmpty {

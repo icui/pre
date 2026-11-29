@@ -18,29 +18,30 @@ public struct AgentLaunchSpec: Sendable, Equatable {
     public var executable: String
     public var arguments: [String]
     public var wireProtocol: WireProtocol
+    /// Host skill roots to expose to the CLI process (e.g. bundled `Skills/` via Codex `skills/extraRoots/set`).
+    public var skillFolders: [URL]
 
-    public init(provider: AgentProvider, executable: String, arguments: [String], wireProtocol: WireProtocol) {
+    public init(provider: AgentProvider, executable: String, arguments: [String], wireProtocol: WireProtocol,
+                skillFolders: [URL] = []) {
         self.provider = provider
         self.executable = executable.isEmpty ? provider.defaultExecutableName : executable
         self.arguments = arguments
         self.wireProtocol = wireProtocol
+        self.skillFolders = skillFolders
     }
 
-    public static func antigravity(executable: String) -> AgentLaunchSpec {
-        AgentLaunchSpec(provider: .antigravity, executable: executable, arguments: ["acp"], wireProtocol: .acp)
+    public static func antigravity(executable: String, skillFolders: [URL] = []) -> AgentLaunchSpec {
+        AgentProviderDescriptor.antigravity.launchSpec(executable: executable, skillFolders: skillFolders)!
     }
 
-    public static func claude(executable: String) -> AgentLaunchSpec {
-        AgentLaunchSpec(provider: .claude, executable: executable, arguments: [], wireProtocol: .claudeStreamJSON)
+    public static func claude(executable: String, skillFolders: [URL] = []) -> AgentLaunchSpec {
+        AgentProviderDescriptor.claude.launchSpec(executable: executable, skillFolders: skillFolders)!
     }
 
     /// `codex app-server`, with the named config profile (`-c profile=…`) when there is one.
-    public static func codex(executable: String, configProfile: String? = nil) -> AgentLaunchSpec {
-        var arguments = ["app-server"]
-        if let configProfile, !configProfile.isEmpty {
-            arguments += ["-c", "profile=" + AgentLaunchSpec.tomlString(configProfile)]
-        }
-        return AgentLaunchSpec(provider: .codex, executable: executable, arguments: arguments, wireProtocol: .codexAppServer)
+    public static func codex(executable: String, configProfile: String? = nil, skillFolders: [URL] = []) -> AgentLaunchSpec {
+        AgentProviderDescriptor.codex.launchSpec(executable: executable, configProfile: configProfile,
+                                                 skillFolders: skillFolders)!
     }
 
     static func tomlString(_ value: String) -> String {
@@ -75,6 +76,8 @@ public protocol AgentSessionClient: Sendable {
     static func initializeRequest() -> Data
     /// Lines to send once `initialize` succeeds (Codex's `initialized` notification).
     static func afterInitialize() -> [Data]
+    /// Lines to send once `initialize` succeeds, with access to the launch spec (e.g. skill roots).
+    static func afterInitialize(spec: AgentLaunchSpec) -> [Data]
     /// The failure every waiting turn reports when `initialize` fails.
     static func failure(_ error: [String: Any]) -> AgentEvent
     /// The session (ACP) or thread (Codex) a notification or agent request belongs to.
@@ -112,6 +115,7 @@ public protocol AgentSessionClient: Sendable {
 }
 
 public extension AgentSessionClient {
+    static func afterInitialize(spec: AgentLaunchSpec) -> [Data] { afterInitialize() }
     func shouldReopenSession(state: SessionState) -> Bool { false }
     mutating func continueOpenSession(state: SessionState?) -> AgentClientStep {
         continueOpenSession()
@@ -145,7 +149,7 @@ public extension AgentProcessConnection {
 /// own block of 100 ids, and notifications and agent requests are routed by session.
 ///
 /// Stop cancels that session's turn only (`session/cancel`, `turn/interrupt`). If a stopped ACP turn
-/// doesn't finish within `cancelGrace`, the connection drops it so follow-up turns on that session
+/// doesn't finish within `cancelGrace`, the connection drops it so follow-ups on that session
 /// aren't blocked forever. If the process exits, its running turns fail and the next turn starts a
 /// new process, which resumes each chat by its saved ID. The process stops on `shutdown()` (window
 /// close and quit). There's no idle timeout; whether to add one is to be discussed with the human
@@ -431,14 +435,14 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
                 return
             }
             initialized = true
-            effects.writes += Client.afterInitialize().map { (run, $0) }
+            effects.writes += Client.afterInitialize(spec: spec).map { (run, $0) }
             for turn in turns.values.sorted(by: { $0.slot < $1.slot }) where turn.waiting {
                 turn.waiting = false
                 effects.writes.append((run, turn.client.openRequest()))
             }
             return
         }
-        guard let turn = turns[id / 100] else { return }
+        guard id > 0, let turn = turns[id / 100] else { return }
         apply(turn.client.receive(line), to: turn, run: run, into: &effects)
     }
 

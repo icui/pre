@@ -68,8 +68,10 @@ final class WorkspaceWindowModel: ObservableObject {
     var chatComposers: [SmartEntry.ID: ChatComposer] = [:]
     /// What `.pre/chats/` holds, per chat, so only changed chats are rewritten.
     var savedChats: [SmartEntry.ID: ChatSession] = [:]
-    /// Built-in chat profiles plus those from `agent.chatProfiles`.
+    /// Built-in chat modes plus overrides from `agent.chatProfiles`.
     @Published private(set) var chatProfiles = ChatProfiles(ChatProfile.builtIn)
+    /// Bundled, global, workspace, and profile-extracted skills (PLAN step 19c).
+    @Published private(set) var skillCatalog = SkillCatalog.bundled
     /// Chooses the bundled Help passage for chat questions about Pre.
     lazy var helpSelector = HelpContextSelector(
         folder: Bundle.main.resourceURL?.appendingPathComponent("Help") ?? URL(fileURLWithPath: "/nonexistent"))
@@ -237,6 +239,7 @@ final class WorkspaceWindowModel: ObservableObject {
         updateTerminalHistory()
         commandRegistry = CommandRegistry(overrides: resolved.resolve(key: "commands.keybindings")?.value)
         chatProfiles = ChatProfiles(setting: resolved.resolve(key: "agent.chatProfiles")?.value)
+        reloadSkills()
         settingsProblems = resolved.problemMessages + commandRegistry.problems + chatProfiles.problems
         let optionAsMeta = resolved.bool(for: .terminalOptionAsMeta)
         for controller in terminalControllers.values { controller.view.optionAsMetaKey = optionAsMeta }
@@ -256,6 +259,15 @@ final class WorkspaceWindowModel: ObservableObject {
                 refreshGit()
             }
         }
+    }
+
+    func reloadSkills() {
+        skillCatalog = SkillCatalog.load(
+            bundledFolder: SkillCatalog.bundledFolder(),
+            globalFolder: SkillCatalog.defaultGlobalFolder(),
+            workspaceFolder: mainFolder,
+            extraSkills: chatProfiles.extractedSkills
+        )
     }
 
     private func applyThemeAndEditorSettingsToBuffers() {
@@ -1405,6 +1417,13 @@ final class WorkspaceWindowModel: ObservableObject {
         if let workspaceSettingsURL, SettingsManager.affects(workspaceSettingsURL, events) { reloadSettings() }
         if let workspaceTasksURL, SettingsManager.affects(workspaceTasksURL, events) { reloadTasks() }
         if let mainFolder, SettingsManager.affects(ProjectPlan.url(main: mainFolder), events) { reloadPlan() }
+        if let mainFolder,
+           events.contains(where: {
+               DiskChanges.url($0.url, isAtOrUnder: mainFolder.appending(path: ".pre/skills"))
+                   || DiskChanges.url($0.url, isAtOrUnder: mainFolder.appending(path: ".agents/skills"))
+           }) {
+            reloadSkills()
+        }
         let fileManager = FileManager.default
         let changes = DiskChanges(events) { fileManager.fileExists(atPath: $0.path) }
         guard !changes.isEmpty else { return }

@@ -44,41 +44,47 @@ extension WorkspaceWindowModel {
     }
 
     func chatAdapter(for provider: ChatProvider) -> any ChatAdapter {
+        let descriptor = provider.descriptor
         switch provider {
-        case .onDevice: OnDeviceChatAdapter()
-        case .fixture: FixtureChatAdapter()
+        case .onDevice: return OnDeviceChatAdapter(skillCatalog: skillCatalog)
+        case .fixture: return FixtureChatAdapter()
         case .codex:
-            if let mainFolder {
-                CodexChatAdapter(connection: agentConnection(.codex(executable: codexExecutable,
-                                                                   configProfile: settings.string(for: .agentCodexProfile)), in: mainFolder),
-                                 sandbox: CodexSandboxMode(rawValue: settings.string(for: .agentCodexSandbox)) ?? .readOnly,
-                                 approvalPolicy: CodexApprovalPolicy(rawValue: settings.string(for: .agentCodexApprovalPolicy)) ?? .onRequest,
-                                 model: settings.string(for: .agentCodexModel),
-                                 effort: settings.string(for: .agentCodexEffort))
-            } else {
-                UnavailableChatAdapter(provider: .codex, message: "Open a folder to chat with Codex.")
+            guard let mainFolder else {
+                return UnavailableChatAdapter(provider: .codex, message: descriptor.openFolderPrompt ?? "")
             }
+            let spec = AgentLaunchSpec.codex(executable: agentExecutable(.codex),
+                                             configProfile: settings.string(for: .agentCodexProfile),
+                                             skillFolders: skillCatalog.hostRootFolders)
+            return CodexChatAdapter(connection: agentConnection(spec, in: mainFolder),
+                                    sandbox: CodexSandboxMode(rawValue: settings.string(for: .agentCodexSandbox)) ?? .readOnly,
+                                    approvalPolicy: CodexApprovalPolicy(rawValue: settings.string(for: .agentCodexApprovalPolicy)) ?? .onRequest,
+                                    model: modelSetting(.codex),
+                                    effort: effortSetting(.codex),
+                                    skillCatalog: skillCatalog)
         case .antigravity:
-            if let mainFolder {
-                AntigravityChatAdapter(connection: agentConnection(.antigravity(executable: antigravityExecutable), in: mainFolder),
-                                       model: settings.string(for: .agentAntigravityModel),
-                                       effort: settings.string(for: .agentAntigravityEffort))
-            } else {
-                UnavailableChatAdapter(provider: .antigravity, message: "Open a folder to chat with Antigravity.")
+            guard let mainFolder else {
+                return UnavailableChatAdapter(provider: .antigravity, message: descriptor.openFolderPrompt ?? "")
             }
+            let spec = AgentLaunchSpec.antigravity(executable: agentExecutable(.antigravity))
+            return AntigravityChatAdapter(connection: agentConnection(spec, in: mainFolder),
+                                          model: modelSetting(.antigravity),
+                                          effort: effortSetting(.antigravity),
+                                          skillCatalog: skillCatalog)
         case .claude:
-            if let mainFolder {
-                ClaudeChatAdapter(executable: claudeExecutable, workingDirectory: mainFolder,
-                                  additionalDirectories: folders.references,
-                                  model: settings.string(for: .agentClaudeModel),
-                                  permissionMode: claudePermissionMode,
-                                  effort: settings.string(for: .agentClaudeEffort),
-                                  interactiveApprovals: settings.bool(for: .agentClaudeInteractiveApprovals),
-                                  environment: { await AppEnvironmentStore.shared.environment() },
-                                  sessions: claudeSessions(executable: claudeExecutable, in: mainFolder))
-            } else {
-                UnavailableChatAdapter(provider: .claude, message: "Open a folder to chat with Claude Code. It works in the window’s main folder.")
+            guard let mainFolder else {
+                return UnavailableChatAdapter(provider: .claude, message: descriptor.openFolderPrompt ?? "")
             }
+            let executable = agentExecutable(.claude)
+            return ClaudeChatAdapter(executable: executable, workingDirectory: mainFolder,
+                                     additionalDirectories: folders.references,
+                                     pluginDirectories: skillCatalog.claudePluginFolders,
+                                     skillCatalog: skillCatalog,
+                                     model: modelSetting(.claude),
+                                     permissionMode: claudePermissionMode,
+                                     effort: effortSetting(.claude),
+                                     interactiveApprovals: settings.bool(for: .agentClaudeInteractiveApprovals),
+                                     environment: { await AppEnvironmentStore.shared.environment() },
+                                     sessions: claudeSessions(executable: executable, in: mainFolder))
         }
     }
 
@@ -123,17 +129,6 @@ extension WorkspaceWindowModel {
         return (AgentModelChoice.option(for: model, in: AgentModelStore.shared.models(for: session.provider)), effort)
     }
 
-    /// `agent.claude.binary`, or `claude` from PATH.
-    var claudeExecutable: String {
-        let binary = settings.string(for: .agentClaudeBinary).trimmingCharacters(in: .whitespaces)
-        return Self.fixtureGuarded(binary.isEmpty ? AgentProvider.claude.defaultExecutableName : binary)
-    }
-
-    var codexExecutable: String {
-        let binary = settings.string(for: .agentCodexBinary).trimmingCharacters(in: .whitespaces)
-        return Self.fixtureGuarded(binary.isEmpty ? "codex" : binary)
-    }
-
     /// Launched with `-PreAgentFixturesOnly YES` (scripts/open-fixture-app.sh), chats may run only
     /// fixture scripts (`fake-*` at an absolute path); any other agent binary resolves to a missing
     /// path, so an app check can't reach a real provider. Test switch, listed in docs/TEMPORARY.md.
@@ -146,36 +141,20 @@ extension WorkspaceWindowModel {
 
     /// The workspace model setting for a CLI provider.
     private func modelSetting(_ provider: ChatProvider) -> String? {
-        switch provider {
-        case .codex: settings.string(for: .agentCodexModel)
-        case .claude: settings.string(for: .agentClaudeModel)
-        case .antigravity: settings.string(for: .agentAntigravityModel)
-        default: nil
-        }
+        provider.descriptor.modelSettingKey.map { settings.string(for: $0) }
     }
 
     /// The workspace reasoning effort setting for a CLI provider.
     private func effortSetting(_ provider: ChatProvider) -> String? {
-        switch provider {
-        case .codex: settings.string(for: .agentCodexEffort)
-        case .claude: settings.string(for: .agentClaudeEffort)
-        case .antigravity: settings.string(for: .agentAntigravityEffort)
-        default: nil
-        }
+        provider.descriptor.effortSettingKey.map { settings.string(for: $0) }
     }
 
-    /// `agent.antigravity.binary`, or `agy` from PATH.
-    var antigravityExecutable: String {
-        let binary = settings.string(for: .agentAntigravityBinary).trimmingCharacters(in: .whitespaces)
-        return Self.fixtureGuarded(binary.isEmpty ? AgentProvider.antigravity.defaultExecutableName : binary)
-    }
-
+    /// The configured binary for a CLI provider, or its default executable name from PATH.
     func agentExecutable(_ provider: ChatProvider) -> String {
-        switch provider {
-        case .codex: codexExecutable
-        case .antigravity: antigravityExecutable
-        default: claudeExecutable
-        }
+        let descriptor = provider.descriptor
+        let binary = descriptor.binarySettingKey.map { settings.string(for: $0).trimmingCharacters(in: .whitespaces) } ?? ""
+        let resolved = binary.isEmpty ? (descriptor.defaultExecutableName ?? provider.rawValue) : binary
+        return Self.fixtureGuarded(resolved)
     }
 
     var claudePermissionMode: ClaudePermissionMode {
@@ -365,7 +344,9 @@ extension WorkspaceWindowModel {
         let adapter = chatAdapter(for: session.provider)
         let sandbox = (adapter as? CodexChatAdapter)?.sandbox(for: profile)
         let resumeID = retryHistory == nil ? session.agentSessionID : nil
+        let pinnedSkills = profile.map { skillCatalog.pinned(for: $0) }
         let request = ChatTurnRequest(history: history, message: draft, help: help, profile: profile,
+                                      pinnedSkills: pinnedSkills,
                                       resumeSessionID: resumeID, model: session.model, effort: session.effort)
         let provider = session.provider
         let control = ChatTurnControl(profile: profile)
@@ -664,47 +645,16 @@ struct ChatView: View {
         }
     }
 
-    /// What the provider sees and may do, in ordinary language, shown before the first message.
     /// The setting that names a CLI provider's executable.
     static func binarySetting(_ provider: ChatProvider) -> String {
-        switch provider {
-        case .codex: SettingKey.agentCodexBinary.rawValue
-        case .antigravity: SettingKey.agentAntigravityBinary.rawValue
-        default: SettingKey.agentClaudeBinary.rawValue
-        }
+        provider.descriptor.binarySettingKey?.rawValue ?? SettingKey.agentClaudeBinary.rawValue
     }
 
+    /// What the provider sees and may do, in ordinary language, shown before the first message.
     static func providerDescription(_ provider: ChatProvider, readOnly: Bool = false, permissionMode: ClaudePermissionMode,
                                     interactiveApprovals: Bool, codexSandbox: String) -> String {
-        switch provider {
-        case .onDevice:
-            "Answers come from Apple's on-device model. It sees only your message, the context shown below and, for questions about Pre, a passage from the User Guide. It can't edit files or run commands."
-        case .fixture:
-            "Replays a recorded transcript so you can try the chat view without a model. Ask it to fix or change something to see the review badge."
-        case .codex:
-            "Codex runs in this window's main folder with the " + codexSandbox + " sandbox. "
-                + "When it asks before a command or edit, the chat shows Allow and Deny, and the reply waits for your answer."
-        case .antigravity:
-            readOnly
-                ? "Antigravity runs in this window's main folder in Plan mode. It reads files and plans, and any edit or command it asks for is declined automatically."
-                : "Antigravity runs in this window's main folder with its own permission settings and default mode. When it asks before an edit or command, the chat shows Allow and Deny, and the reply waits for your answer."
-        case .claude:
-            "Claude Code runs in this window's main folder with your Claude settings and can also read the reference folders. "
-                + claudeModeDescription(permissionMode)
-                + (interactiveApprovals
-                    ? " When it asks, the chat shows Allow and Deny, and the reply waits for your answer."
-                    : " Interactive approvals are off in Settings, so anything that would ask you is declined and listed in the chat.")
-        }
-    }
-
-    static func claudeModeDescription(_ mode: ClaudePermissionMode) -> String {
-        switch mode {
-        case .manual: "Permission mode Manual: it reads files, but edits and commands need approval."
-        case .acceptEdits: "Permission mode Accept Edits: file edits apply immediately; commands need approval."
-        case .plan: "Permission mode Plan: it reads and plans but doesn't edit files or run commands."
-        case .dontAsk: "Permission mode Don't Ask: only actions your Claude settings already allow run."
-        case .auto: "Permission mode Auto: Claude decides which actions are safe to run without asking."
-        }
+        provider.descriptor.permissionsSummary(readOnly: readOnly, claudePermissionMode: permissionMode,
+                                               claudeInteractiveApprovals: interactiveApprovals, codexSandbox: codexSandbox)
     }
 
     /// A question from the agent: what it wants to do, and Allow / Deny.
@@ -944,15 +894,15 @@ struct ChatView: View {
                     .disabled(reason != nil)
                 }
                 Divider()
-                Button("Edit Profiles…") { window.showSettings(focusKey: "agent.chatProfiles") }
+                Button("Edit Modes…") { window.showSettings(focusKey: "agent.chatProfiles") }
             }
         } label: {
             Text(session?.profile ?? "")
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Profile: \(session.map { "\($0.profile) · \(window.chatProfiles.profile(named: $0.profile)?.autonomy.displayName ?? "")" } ?? "")")
-        .accessibilityLabel("Profile")
+        .help("Mode: \(session.map { "\($0.profile) · \(window.chatProfiles.profile(named: $0.profile)?.autonomy.displayName ?? "")" } ?? "")")
+        .accessibilityLabel("Mode")
     }
 }
 

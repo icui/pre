@@ -45,11 +45,7 @@ public struct AgentModelOption: Identifiable, Hashable, Codable, Sendable {
 
     /// Effort levels offered for a provider in profile/settings pickers (`nil` means any provider).
     public static func effortLevels(for provider: ChatProvider?) -> [String] {
-        switch provider {
-        case .claude, nil: claudeEffortLevels
-        case .codex, .antigravity: standardEffortLevels
-        case .onDevice, .fixture: []
-        }
+        provider?.descriptor.defaultEffortLevels ?? claudeEffortLevels
     }
 
     /// Shown before the first Claude run reports its list: the CLI's aliases, labeled by alias.
@@ -64,18 +60,7 @@ public struct AgentModelOption: Identifiable, Hashable, Codable, Sendable {
 
     /// What the model button lists for a provider before (or without) a CLI report.
     public static func builtInModels(for provider: ChatProvider) -> [AgentModelOption] {
-        switch provider {
-        case .codex: [AgentModelOption(value: defaultValue, displayName: "Codex Default", effortLevels: standardEffortLevels)]
-        case .claude: claudeAliases
-        // Until a session reports the account's models (`configOptions`), only the CLI's own choice.
-        case .antigravity: [AgentModelOption(value: defaultValue, displayName: "Antigravity Default",
-                                             description: "The model chosen in Antigravity's own settings",
-                                             effortLevels: standardEffortLevels)]
-        case .onDevice: [AgentModelOption(value: defaultValue, displayName: "On-Device",
-                                          description: "Apple's on-device model; answers only")]
-        case .fixture: [AgentModelOption(value: defaultValue, displayName: "Fixture",
-                                         description: "Replays a recorded transcript")]
-        }
+        provider.descriptor.builtInModels
     }
 
     /// Visible choices in the installed Codex CLI's models_cache.json, in catalog order.

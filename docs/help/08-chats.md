@@ -27,47 +27,57 @@ Manually added context starts pinned, including items chosen through **+**, **Ne
 
 ## Send, follow up and stop
 
-Press Return to send. While a reply is streaming, anything you send is queued and goes out when the reply finishes. Antigravity and Codex are the exceptions: they take the message into the running reply (see below), unless you switch profiles mid-reply, in which case the message queues with the profile selected when you pressed Return. Later profile changes apply to later messages. Press Stop (⌘.) to end a reply early. The partial reply stays, and any queued messages return to the message field.
+Press Return to send. While a reply is streaming, anything you send is queued and goes out when the reply finishes. Antigravity and Codex are the exceptions: they take the message into the running reply (see below), unless you switch modes mid-reply, in which case the message queues with the mode selected when you pressed Return. Later mode changes apply to later messages. Press Stop (⌘.) to end a reply early. The partial reply stays, and any queued messages return to the message field.
 
 Code in a reply has a **Copy** button.
 
-## Profiles and providers
+## Modes, skills and providers
 
 Two buttons next to the message field decide how the next message is answered:
 
 - The **model button** picks who answers: **On-Device** (Apple's on-device model), a **Claude Code**, **Codex** or **Antigravity** model, or **Fixture** under Prototype, which plays back a recorded reply so you can try chats without a model.
-- The **profile menu** picks how it works:
+- The **mode menu** picks how it works:
   - **Ask** — answers questions. Read only.
-  - **Plan** — replies with a goal, ordered steps and blockers that you can save as the project plan (see below). Read only.
+  - **Plan** — pins the bundled `plan` skill so replies include a goal, ordered steps and blockers that you can save as the project plan (see below). Read only.
   - **Code** — reads files, runs commands and edits, as the agent's permission settings allow. It starts the chat with Claude Code.
 
 In the model picker, choose **Configure Models…**. Scroll through **Model visibility** and use the switch beside each Claude Code or Codex model to show or hide it across chats. **Done** stays available below the list and returns you to the picker. Hiding a model preserves the choice in chats already using it. When a vendor catalog refreshes, new models appear automatically and Pre drops visibility preferences for retired models.
 
-Any profile works with any provider that can do what it needs. Ask and Plan work on device, on Claude Code, on Codex and on Antigravity. On Claude Code, a read-only profile runs in plan mode with the edit tools and shell turned off, so it can't change anything even if you click Allow. On Antigravity, a read-only profile sends your message only after Antigravity confirms Plan mode, and Pre declines every permission request except reading, searching and thinking. The on-device model can't edit, so Code is grayed out for an on-device chat.
+Any mode works with any provider that can do what it needs. Ask and Plan work on device, on Claude Code, on Codex and on Antigravity. On Claude Code, a read-only mode runs in plan mode with the edit tools and shell turned off, so it can't change anything even if you click Allow. On Antigravity, a read-only mode sends your message only after Antigravity confirms Plan mode, and Pre declines every permission request except reading, searching and thinking. The on-device model can't edit, so Code is grayed out for an on-device chat.
 
-You can change the profile on any message. You can change the provider only before the first message, because the chat keeps that provider's session. Picking the on-device model while Code is selected switches the profile to Ask. A new chat starts with **Settings → Agents → New Chat Profile** (Ask when empty) and with the profile's suggested provider, otherwise **Default Provider**. The on-device model is used only while it's available; otherwise the chat starts with Fixture.
+You can change the mode on any message. You can change the provider only before the first message, because the chat keeps that provider's session. Picking the on-device model while Code is selected switches the mode to Ask. A new chat starts with **Settings → Agents → New Chat Mode** (Ask when empty) and with the mode's suggested provider, otherwise **Default Provider**. The on-device model is used only while it's available; otherwise the chat starts with Fixture.
 
-To add your own, open **Settings → Agents → Chat Profiles** and click **Add Profile**, or **Customize** on a built-in one. Give it a name, an autonomy (**Read only** or **Edits**), optionally a suggested provider, and instructions; the instructions are added to messages sent with it. On Claude Code, they're sent again when you switch profiles in the middle of a chat. Click **Edit** on a profile to change it. Nothing is written until you click **Save** (or press Return in the name field); **Cancel** closes the form and keeps the saved version. **Customize** and **Add Profile** open the same form, and the profile is added on **Save**. Profiles are stored in `agent.chatProfiles`, globally or in the workspace's `.pre/settings.json`:
+### Customizing modes and skills
+
+Reusable instructions live as **skills** (`SKILL.md` files with `name` and `description` frontmatter) instead of growing the mode list. Pre loads skills from:
+
+- Bundled skills (such as `plan`) inside Pre.app
+- `~/Library/Application Support/Pre/skills/<name>/SKILL.md` for global skills
+- `.pre/skills/<name>/SKILL.md` and `.agents/skills/<name>/SKILL.md` in your workspace (workspace skills override global and bundled ones with the same name)
+
+Pre exposes its skills to each provider in the way that provider supports: Claude Code receives host skill folders with `--plugin-dir` alongside pinned mode instructions; Codex receives host skill roots on startup and file-backed pinned skills on each turn; Antigravity receives pinned skill text in the prompt; and the on-device model receives pinned skills plus matching skills picked to fit its context budget.
+
+To customize **Ask**, **Plan**, or **Code** — for example, to set a suggested provider, default model, effort, or comma-separated **Pinned skills** — open **Settings → Agents → Chat Modes** and click **Customize** or **Edit**. Nothing is written until you click **Save**; **Cancel** keeps the saved version. Customizations are stored in `agent.chatProfiles`, globally or in `.pre/settings.json`. Instruction-only custom entries in `agent.chatProfiles` are loaded as skills automatically:
 
 ```json
 "agent.chatProfiles": [
-  {"name": "Reviewer", "autonomy": "readOnly", "instructions": "Point out bugs first."}
+  {"name": "Plan", "autonomy": "readOnly", "skills": ["plan"], "provider": "claude", "model": "opus"}
 ]
 ```
 
 ## Claude Code
 
-Pick a Claude model from the model button, or the **Code** profile, to chat with Claude Code. It runs in the window's main folder with your own Claude settings, can read the reference folders, and with the Code profile reads files, runs commands and edits there. Before the first message, the chat says what it may do: plan mode for Ask and Plan, otherwise the permission mode set in **Settings → Agents → Claude Permission Mode**. When Claude wants to do something that needs your approval, such as running a command, the chat shows what it wants to do with **Allow**, **Deny**, and **Allow for Session** when Claude offers a session rule. The sidebar row shows a needs-you badge, and the reply waits for your answer. To decline everything that would ask instead, turn off **Settings → Agents → Claude Interactive Approvals**. Follow-ups continue the same Claude session, also after Pre restarts. Each Claude chat keeps its own Claude process while the window is open, so follow-ups start without relaunching. Pre stops these processes when you close the window or quit. Stop interrupts that chat's reply and keeps its process, so your next message goes out as soon as Claude has stopped. If Claude doesn't stop within a few seconds, Pre ends the process, and your next message starts a new one that picks up the conversation. Changing the chat's model or mode also starts a new process that picks up the conversation. **Allow for Session** appears for edit approvals when Claude proposes switching this session to Accept Edits; later edits in the session then go ahead without asking.
+Pick a Claude model from the model button, or the **Code** mode, to chat with Claude Code. It runs in the window's main folder with your own Claude settings, can read the reference folders, and with the Code mode reads files, runs commands and edits there. Before the first message, the chat says what it may do: plan mode for Ask and Plan, otherwise the permission mode set in **Settings → Agents → Claude Permission Mode**. When Claude wants to do something that needs your approval, such as running a command, the chat shows what it wants to do with **Allow**, **Deny**, and **Allow for Session** when Claude offers a session rule. The sidebar row shows a needs-you badge, and the reply waits for your answer. To decline everything that would ask instead, turn off **Settings → Agents → Claude Interactive Approvals**. Follow-ups continue the same Claude session, also after Pre restarts. Each Claude chat keeps its own Claude process while the window is open, so follow-ups start without relaunching. Pre stops these processes when you close the window or quit. Stop interrupts that chat's reply and keeps its process, so your next message goes out as soon as Claude has stopped. If Claude doesn't stop within a few seconds, Pre ends the process, and your next message starts a new one that picks up the conversation. Changing the chat's model or mode also starts a new process that picks up the conversation. **Allow for Session** appears for edit approvals when Claude proposes switching this session to Accept Edits; later edits in the session then go ahead without asking.
 
 ### Model and thinking effort
 
 The model button shows the model the next message uses, such as **Fable 5.2 · High**, or **Claude** for Claude Code's default. Click it to pick a model and drag the **Thinking effort** slider. The list comes from your Claude Code install and updates after each reply. Before the first reply it shows Claude's short names (Opus, Sonnet, Fable, Haiku). **Default** leaves the choice to Claude Code. A change applies from the next message, also in the middle of a chat, and is saved with the chat.
 
-A new chat starts with its profile's model and effort, if the profile sets them, otherwise with **Settings → Agents → Claude Model** and **Claude Reasoning Effort**. To give a profile defaults, fill in **Default model** and the effort menu in **Settings → Agents → Chat Profiles**, or add them in settings:
+A new chat starts with its mode's model and effort, if the mode sets them, otherwise with **Settings → Agents → Claude Model** and **Claude Reasoning Effort**. To give a mode defaults, fill in **Default model** and the effort menu in **Settings → Agents → Chat Modes**, or add them in settings:
 
 ```json
 "agent.chatProfiles": [
-  {"name": "Deep Work", "autonomy": "edits", "provider": "claude", "model": "fable", "effort": "high"}
+  {"name": "Code", "autonomy": "edits", "provider": "claude", "model": "fable", "effort": "high"}
 ]
 ```
 
@@ -77,12 +87,12 @@ When you ask how Pre works (for example "How do I configure a build task?"), the
 
 ## Plan your project
 
-Pick the **Plan** profile and describe what you want to build. The reply lists a goal, steps in priority order with how to tell each is done, and blockers. Ask for changes until it looks right, then click **Save as Project Plan** under the reply. Pre writes it to `.pre/plan.md`; if a different plan is already saved, it asks before replacing it, and steps with the same title keep their status.
+Pick the **Plan** mode and describe what you want to build. The reply lists a goal, steps in priority order with how to tell each is done, and blockers. Ask for changes until it looks right, then click **Save as Project Plan** under the reply. Pre writes it to `.pre/plan.md`; if a different plan is already saved, it asks before replacing it, and steps with the same title keep their status.
 
 A saved plan appears as **Plan** near the top of the sidebar, with the next step under it, so you can see where you left off after reopening the project. Open it to see the goal, every step and the blockers:
 
 - Click a step's circle to mark it done, or click again to undo.
-- Click **Start in Chat** to open a chat with that step, how to tell it's done, and the goal in the message field. Pick a profile and press Return to send. The step shows as **Started**.
+- Click **Start in Chat** to open a chat with that step, how to tell it's done, and the goal in the message field. Pick a mode and press Return to send. The step shows as **Started**.
 - Click **Revise in Chat** to open a Plan chat with the saved plan attached.
 - Click **Open plan.md** to edit the file directly; the Plan view follows your edits.
 - Click **Delete Plan…** to remove it. Chats about the plan stay.
@@ -117,7 +127,7 @@ Choose a terminal or build from the chat composer’s **+** menu, or right-click
 
 ## Chat with Codex
 
-Open a workspace folder, start a chat, and choose a model under **Codex** in the model picker. Pre reads the installed CLI’s local model catalog when you open the picker. Choose **Codex Default** to let the CLI select its model. If the catalog is missing, you can still use the default or set **Codex Model** and **Codex Reasoning Effort** in Settings. Use the thinking-effort slider to choose a level supported by the selected model. Model and effort changes apply to the next message. Ask and Plan use the read-only sandbox. Code uses **Settings › Agents › Codex Sandbox**. Codex streams its reply, commands and edits as they arrive. When it asks before a command or edit (see **Codex Approval Policy** in Settings), the chat shows **Allow**, **Deny**, and **Allow for Session** when Codex offers it, and the reply waits for your answer. When Codex offers no way to decline and carry on, Deny also stops the reply. In Ask and Plan, Pre declines without asking. A message you send while Codex is replying (the message field says **Add to the reply**) joins the running turn, unless you switched profiles mid-reply. Send a follow-up to continue the thread. Switching between Ask, Plan, and Code keeps the same Codex thread and applies the new sandbox on the next message. Click Stop to interrupt that chat's turn; other chats keep going.
+Open a workspace folder, start a chat, and choose a model under **Codex** in the model picker. Pre reads the installed CLI’s local model catalog when you open the picker. Choose **Codex Default** to let the CLI select its model. If the catalog is missing, you can still use the default or set **Codex Model** and **Codex Reasoning Effort** in Settings. Use the thinking-effort slider to choose a level supported by the selected model. Model and effort changes apply to the next message. Ask and Plan use the read-only sandbox. Code uses **Settings › Agents › Codex Sandbox**. Codex streams its reply, commands and edits as they arrive. When it asks before a command or edit (see **Codex Approval Policy** in Settings), the chat shows **Allow**, **Deny**, and **Allow for Session** when Codex offers it, and the reply waits for your answer. When Codex offers no way to decline and carry on, Deny also stops the reply. In Ask and Plan, Pre declines without asking. A message you send while Codex is replying (the message field says **Add to the reply**) joins the running turn, unless you switched modes mid-reply. Send a follow-up to continue the thread. Switching between Ask, Plan, and Code keeps the same Codex thread and applies the new sandbox on the next message. Click Stop to interrupt that chat's turn; other chats keep going.
 
 All Codex chats in a window share one `codex app-server` process. It starts with the first message, restarts with the next message if it stops unexpectedly, and ends when you close the window or quit Pre.
 
@@ -127,6 +137,6 @@ Set **Codex Model** and **Codex Reasoning Effort** to choose defaults in Setting
 
 Open a workspace folder, start a chat, and choose a model under **Antigravity** in the model picker. Pre runs the installed Antigravity CLI (`agy acp`) in the window’s main folder, with the permission settings you chose in Antigravity itself. **Antigravity Default** uses the model chosen in Antigravity, or **Settings › Agents › Antigravity Model** and **Antigravity Reasoning Effort** when set. After your first Antigravity chat, the picker lists your account’s models, such as Gemini 4 Neon. The thinking-effort slider offers the levels that model supports. Model and effort changes apply to the next message. Replies stream in as they’re written, and the chat lists each file Antigravity edits and each command it runs.
 
-When Antigravity asks before an edit or a command, the chat shows **Allow**, **Deny**, and **Allow for Session** when offered, and the reply waits for your answer. With Ask or Plan, Pre switches Antigravity to Plan mode and declines edits and commands without asking, listing them in the chat; switching back to Code restores Antigravity’s default mode. Send a follow-up to continue the same Antigravity conversation. While a reply is still running, the message field says **Add to the reply**. What you send there goes to Antigravity right away, and it reads it after its current step, so you can steer the reply without stopping it, unless you switched profiles mid-reply. All Antigravity chats in a window share one Antigravity process, so follow-ups start quickly. Pre starts it with your first message and stops it when you close the window or quit Pre. If it quits unexpectedly, your next message starts it again and picks up the conversation. Click Stop to interrupt the turn. Other chats keep going.
+When Antigravity asks before an edit or a command, the chat shows **Allow**, **Deny**, and **Allow for Session** when offered, and the reply waits for your answer. With Ask or Plan, Pre switches Antigravity to Plan mode and declines edits and commands without asking, listing them in the chat; switching back to Code restores Antigravity’s default mode. Send a follow-up to continue the same Antigravity conversation. While a reply is still running, the message field says **Add to the reply**. What you send there goes to Antigravity right away, and it reads it after its current step, so you can steer the reply without stopping it, unless you switched modes mid-reply. All Antigravity chats in a window share one Antigravity process, so follow-ups start quickly. Pre starts it with your first message and stops it when you close the window or quit Pre. If it quits unexpectedly, your next message starts it again and picks up the conversation. Click Stop to interrupt the turn. Other chats keep going.
 
 If the chat shows **Sign In…**, click it to run `agy acp --login` in a terminal, then send your message again. If the CLI isn’t on your PATH, set **Settings › Agents › Antigravity Binary**.

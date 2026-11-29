@@ -5,13 +5,18 @@ import FoundationModels
 #endif
 
 /// One turn sent to a chat adapter: the earlier transcript, the new message with its attached
-/// context, and the bundled Help passage chosen for it (if the question is about Pre).
+/// context, the bundled Help passage chosen for it (if the question is about Pre), and the mode's
+/// pinned / selected skills.
 public struct ChatTurnRequest: Sendable {
     public var history: [ChatMessage]
     public var message: ChatDraft
     public var help: HelpPassage?
-    /// The profile the message is sent with; its instructions join the provider's own.
+    /// The profile/mode the message is sent with; its pinned skills and instructions join the turn.
     public var profile: ChatProfile?
+    /// Skills explicitly pinned for this turn; nil resolves `profile.skills` from the catalog.
+    public var pinnedSkills: [AgentSkill]?
+    /// Additional skills picked by relevance (used on device within context budget).
+    public var relevantSkills: [AgentSkill]
     /// The CLI session to continue (`claude --resume`), from the chat's earlier turns.
     public var resumeSessionID: String?
     /// The chat's model and effort (`ChatSession.model`/`effort`); nil leaves them to the profile and settings.
@@ -19,6 +24,7 @@ public struct ChatTurnRequest: Sendable {
     public var effort: String?
 
     public init(history: [ChatMessage], message: ChatDraft, help: HelpPassage? = nil, profile: ChatProfile? = nil,
+                pinnedSkills: [AgentSkill]? = nil, relevantSkills: [AgentSkill] = [],
                 resumeSessionID: String? = nil, model: String? = nil, effort: String? = nil) {
         self.model = model
         self.effort = effort
@@ -26,7 +32,32 @@ public struct ChatTurnRequest: Sendable {
         self.message = message
         self.help = help
         self.profile = profile
+        self.pinnedSkills = pinnedSkills
+        self.relevantSkills = relevantSkills
         self.resumeSessionID = resumeSessionID
+    }
+
+    /// Pinned skills for this turn: explicit `pinnedSkills` when supplied, else `profile.skills`
+    /// resolved from `catalog`.
+    public func resolvedPinnedSkills(catalog: SkillCatalog = .bundled) -> [AgentSkill] {
+        if let pinnedSkills { return pinnedSkills }
+        return catalog.pinned(for: profile)
+    }
+
+    /// Combined instruction text for prompt injection: pinned skill bodies (when `includeFileBackedSkills`
+    /// is true, or always for inline-only skills without a file on disk) followed by any inline
+    /// `profile.instructions`.
+    public func effectiveInstructions(includeFileBackedSkills: Bool = true, catalog: SkillCatalog = .bundled) -> String {
+        var parts: [String] = []
+        for skill in resolvedPinnedSkills(catalog: catalog) {
+            if !includeFileBackedSkills, skill.fileURL != nil { continue }
+            let body = skill.body.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !body.isEmpty { parts.append(body) }
+        }
+        if let inline = profile?.instructions.trimmingCharacters(in: .whitespacesAndNewlines), !inline.isEmpty {
+            parts.append(inline)
+        }
+        return parts.joined(separator: "\n\n")
     }
 }
 
@@ -185,12 +216,49 @@ public enum ChatPromptBuilder {
         When a Pre User Guide passage is included, base answers about Pre on it and don't invent menus or settings.
         """
 
-    /// The session instructions for a request: Pre's own, then the profile's.
-    public static func instructions(for request: ChatTurnRequest) -> String {
-        guard let extra = request.profile?.instructions.trimmingCharacters(in: .whitespacesAndNewlines), !extra.isEmpty else {
-            return instructions
+    /// Tokens reserved for pinned and relevance-selected skills in the on-device system prompt,
+    /// leaving room for the user's message, attachments, and reply.
+    public static func skillBudget(contextTokens: Int) -> Int {
+        min(800, max(200, (contextTokens - responseTokens) / 4))
+    }
+
+    /// The session instructions for a request: Pre's own, then pinned skills (plus any inline
+    /// profile instructions), then relevance-selected skills within `skillBudget`.
+    public static func instructions(
+        for request: ChatTurnRequest,
+        contextTokens: Int = 4096,
+        skillCatalog: SkillCatalog = .bundled
+    ) -> String {
+        let budget = skillBudget(contextTokens: contextTokens)
+        let pinned = request.resolvedPinnedSkills(catalog: skillCatalog)
+        let selection: SkillCatalog.OnDeviceSelection
+        if !request.relevantSkills.isEmpty {
+            let preselected = skillCatalog.selectForOnDevice(message: "", pinned: pinned, tokenBudget: budget)
+            var remaining = max(0, budget - preselected.pinned.reduce(0) { $0 + estimatedTokens($1.body) })
+            var relevant: [AgentSkill] = []
+            for skill in request.relevantSkills where !preselected.pinned.contains(where: { $0.id == skill.id }) {
+                let cost = estimatedTokens(SkillCatalog.formattedRelevantSkill(skill))
+                guard cost <= remaining else { continue }
+                relevant.append(skill)
+                remaining -= cost
+            }
+            selection = SkillCatalog.OnDeviceSelection(pinned: preselected.pinned, relevant: relevant)
+        } else {
+            selection = skillCatalog.selectForOnDevice(message: request.message.text, pinned: pinned, tokenBudget: budget)
         }
-        return instructions + "\n\n" + extra
+
+        var parts = [instructions]
+        for skill in selection.pinned {
+            let body = skill.body.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !body.isEmpty { parts.append(body) }
+        }
+        if let extra = request.profile?.instructions.trimmingCharacters(in: .whitespacesAndNewlines), !extra.isEmpty {
+            parts.append(extra)
+        }
+        for skill in selection.relevant {
+            parts.append(SkillCatalog.formattedRelevantSkill(skill))
+        }
+        return parts.joined(separator: "\n\n")
     }
 
     /// Tokens kept free for the reply.
@@ -199,8 +267,8 @@ public enum ChatPromptBuilder {
     /// A conservative estimate (about 3 bytes per token for code and English).
     public static func estimatedTokens(_ text: String) -> Int { (text.utf8.count + 2) / 3 }
 
-    public static func prompt(for request: ChatTurnRequest, contextTokens: Int) -> String {
-        var budget = contextTokens - responseTokens - estimatedTokens(instructions(for: request)) - 64
+    public static func prompt(for request: ChatTurnRequest, contextTokens: Int, skillCatalog: SkillCatalog = .bundled) -> String {
+        var budget = contextTokens - responseTokens - estimatedTokens(instructions(for: request, contextTokens: contextTokens, skillCatalog: skillCatalog)) - 64
         var question = request.message.text
         let questionLimit = max(256, budget / 2) * 3
         if question.utf8.count > questionLimit { question = String(question.prefix(questionLimit)) + " …" }
@@ -257,8 +325,11 @@ public enum ChatPromptBuilder {
 /// and cancellation through the consuming task.
 public struct OnDeviceChatAdapter: ChatAdapter {
     public let provider = ChatProvider.onDevice
+    public var skillCatalog: SkillCatalog
 
-    public init() {}
+    public init(skillCatalog: SkillCatalog = .bundled) {
+        self.skillCatalog = skillCatalog
+    }
 
     public func availability() -> InterfaceModelAvailability {
         AFM3InterfaceIntelligence.shared.availability()
@@ -266,6 +337,7 @@ public struct OnDeviceChatAdapter: ChatAdapter {
 
     public func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent> {
         let status = availability()
+        let skillCatalog = skillCatalog
         return AsyncStream { continuation in
             guard case let .available(variant, contextSize) = status else {
                 continuation.yield(.failed(kind: .other, message: status.statusSummary))
@@ -275,9 +347,11 @@ public struct OnDeviceChatAdapter: ChatAdapter {
             #if canImport(FoundationModels)
             let task = Task {
                 continuation.yield(.sessionStarted(sessionID: UUID().uuidString, model: variant, permissionMode: nil))
-                let prompt = ChatPromptBuilder.prompt(for: request, contextTokens: contextSize)
-                let session = LanguageModelSession(model: SystemLanguageModel.default,
-                                                   instructions: ChatPromptBuilder.instructions(for: request))
+                let prompt = ChatPromptBuilder.prompt(for: request, contextTokens: contextSize, skillCatalog: skillCatalog)
+                let session = LanguageModelSession(
+                    model: SystemLanguageModel.default,
+                    instructions: ChatPromptBuilder.instructions(for: request, contextTokens: contextSize, skillCatalog: skillCatalog)
+                )
                 let options = GenerationOptions(maximumResponseTokens: ChatPromptBuilder.responseTokens)
                 var sent = ""
                 do {

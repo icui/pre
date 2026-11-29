@@ -111,6 +111,18 @@ public enum CodexAppServerCodec {
         ])
     }
 
+    /// Registers host skill directories (`skills/extraRoots/set`) after `initialize` (codex-cli 0.171.0).
+    public static func setExtraSkillRootsRequest(id: Int, roots: [String]) -> Data? {
+        AgentJSON.encodeLine([
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "skills/extraRoots/set",
+            "params": [
+                "extraRoots": roots
+            ]
+        ])
+    }
+
     public static func threadStartRequest(
         id: Int,
         cwd: String,

@@ -595,20 +595,24 @@ public struct AntigravityChatAdapter: ChatAdapter {
     public let connection: ACPAgentConnection
     public var model: String?
     public var effort: String?
+    public var skillCatalog: SkillCatalog
 
-    public init(connection: ACPAgentConnection, model: String? = nil, effort: String? = nil) {
+    public init(connection: ACPAgentConnection, model: String? = nil, effort: String? = nil,
+                skillCatalog: SkillCatalog = .bundled) {
         self.connection = connection
         self.model = model
         self.effort = effort
+        self.skillCatalog = skillCatalog
     }
 
     /// An adapter with its own connection, for tests and one-off use.
     public init(executable: String = "agy", workingDirectory: URL, model: String? = nil, effort: String? = nil,
+                skillCatalog: SkillCatalog = .bundled,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
                 runner: ProcessRunner = .shared) {
         self.init(connection: ACPAgentConnection(spec: .antigravity(executable: executable), workingDirectory: workingDirectory,
                                                  environment: environment, runner: runner),
-                  model: model, effort: effort)
+                  model: model, effort: effort, skillCatalog: skillCatalog)
     }
 
     public var executable: String { connection.spec.executable }
@@ -619,10 +623,14 @@ public struct AntigravityChatAdapter: ChatAdapter {
     }
 
     public func client(for request: ChatTurnRequest) -> AntigravityACPClient {
-        AntigravityACPClient(workingDirectory: workingDirectory.standardizedFileURL.path, resumeSessionID: request.resumeSessionID,
-                             prompt: AgentPromptBuilder.prompt(for: request), readOnly: request.profile?.autonomy == .readOnly,
-                             model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: model),
-                             effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: effort))
+        AntigravityACPClient(
+            workingDirectory: workingDirectory.standardizedFileURL.path,
+            resumeSessionID: request.resumeSessionID,
+            prompt: AgentPromptBuilder.prompt(for: request, delivery: .promptInjection, skillCatalog: skillCatalog),
+            readOnly: request.profile?.autonomy == .readOnly,
+            model: AgentModelChoice.resolve(chat: request.model, profile: request.profile?.model, setting: model),
+            effort: AgentModelChoice.resolve(chat: request.effort, profile: request.profile?.effort, setting: effort)
+        )
     }
 
     public func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent> {

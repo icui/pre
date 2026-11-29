@@ -653,8 +653,8 @@ public struct SettingsRegistry: Equatable, Sendable {
         // MARK: Agents (from Step 8)
         SettingDescriptor(
             key: SettingKey.agentChatProfile.rawValue,
-            title: "New Chat Profile",
-            description: "The profile a new chat starts with (Ask, Plan, Code or a custom one). Empty uses Ask.",
+            title: "New Chat Mode",
+            description: "The mode a new chat starts with (Ask, Plan or Code). Empty uses Ask.",
             section: .agents,
             valueType: .string,
             defaultValue: .string(""),
@@ -664,8 +664,8 @@ public struct SettingsRegistry: Equatable, Sendable {
         ),
         SettingDescriptor(
             key: "agent.chatProfiles",
-            title: "Chat Profiles",
-            description: "Extra chat profiles: a list of {\"name\": \"Reviewer\", \"autonomy\": \"readOnly\", \"instructions\": \"Point out bugs first.\", \"summary\": \"…\"}. autonomy is readOnly or edits. Optional provider (onDevice, claude, codex, antigravity, fixture), model and effort are what a new chat with the profile starts with. A profile named Ask, Plan or Code replaces the built-in one.",
+            title: "Chat Modes",
+            description: "Customizations for Ask, Plan, and Code modes: a list of {\"name\": \"Plan\", \"autonomy\": \"readOnly\", \"skills\": [\"plan\"], \"provider\": \"claude\", \"model\": \"opus\"}. Instruction-only entries are loaded as skills; reusable skills can also live in .pre/skills/<name>/SKILL.md or .agents/skills/<name>/SKILL.md.",
             section: .agents,
             valueType: .objectList,
             defaultValue: .array([]),
