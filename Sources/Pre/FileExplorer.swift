@@ -14,7 +14,19 @@ final class FileExplorerModel: ObservableObject {
 
     @Published var mode = Mode.columns
     @Published var outline: FileOutline
-    @Published var selection: URL?
+    @Published var selection: URL? {
+        didSet { showsSelectionInParent = false }
+    }
+    private(set) var showsSelectionInParent = false
+
+    /// A path-menu reveal highlights the direct child without browsing into it.
+    func reveal(_ node: FileNode) {
+        selection = node.url
+        if node.isDirectory {
+            if mode == .columns { outline.expand(node.url) }
+            showsSelectionInParent = mode == .list || mode == .icons
+        }
+    }
     /// Window-coordinate frame (top-left origin) of the explorer's list, used to tell whether
     /// it holds keyboard focus.
     var listFrame: CGRect = .zero
@@ -100,7 +112,12 @@ struct FileExplorer: View {
         return result
     }
 
-    private var currentFolder: URL { folders.last ?? model.root }
+    private var currentFolder: URL {
+        if model.showsSelectionInParent, model.mode == .list || model.mode == .icons {
+            return model.root
+        }
+        return folders.last ?? model.root
+    }
 
     private func select(_ node: FileNode) {
         if node.isDirectory { model.outline.expand(node.url) }
@@ -171,6 +188,9 @@ struct FileExplorer: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .background(model.selection == node.url ? Color.accentColor.opacity(0.2) : .clear,
+                                in: RoundedRectangle(cornerRadius: 6))
+                    .accessibilityAddTraits(model.selection == node.url ? .isSelected : [])
                     .fileEntryDrag(node, root: model.root, open: { activate(node) })
                     .contextMenu { actions(node, folder: currentFolder) }
                 }

@@ -9,6 +9,7 @@
 - All provider/account calls, including login-status probes, need the human’s confirm button per AGENTS.md. Use fixture executables via `scripts/open-fixture-app.sh` for automated checks. Run `scripts/test.sh` with a timeout and filter. Test the bundle in `build/Pre.app` and quit it afterwards. Commit only on request.
 - Order: **19e** suggested model per message → **19f** plan system (migrate `PLAN.md`/`DESIGN.md`/`HANDOFF.md`/`docs/archive/` losslessly) → **20** change review. Repo is `icui/pre` (origin, SSH).
 - The three findings from the review of 8e91582 were rechecked in the working tree. The Codex Accept Edits wording is fixed (text only, mapping still `on-request`); Revise in Chat now keeps Read-only across a provider switch (`ChatSession.readOnlyChosen`); Auto now describes provider-specific access, including Codex Full Access.
+- Both pane header findings from 44e3d07 are fixed and checked in the bundled app.
 - Review of 45306d6 found that Settings search skips Skills for the new folder keywords. See the review entry below.
 - Terminology (2026-11-29): a main-area tile is a **pane** (popups float, splits divide). Code, UI, help, DESIGN/PLAN and skills now say pane (`PaneID`, `focusedPane`, `PaneCloseAction`, Close Pane); `.pre/main-area.json` keeps its old `focusedView`/`nextViewID`/`view` keys via `CodingKeys`. Reserve "view" for SwiftUI/AppKit views, the View menu and file view modes.
 - Recheck of d1b84ad and 538505b fixes: Find in Files menus corrected. Open split rows now survive recent-file trimming. Workspaces help explains the new counting rule, Settings help still omits it.
@@ -23,6 +24,16 @@
 - Prior UI checks carry forward for chat context and split placement, model picker feel, AFM3 ranking and preview, worktrees, terminal scrolling, keyboard input methods and appearance.
 
 ## Log
+
+## Fix both pane header findings · 2026-11-29
+
+- Protected all main/reference roots in the shared mutation guard in `FileOperationsUI.swift`. Path-menu reveals now select the child in `FileExplorer.swift` while keeping List and Icons at the parent. Updated `docs/help/01-workspaces.md`.
+- Verified with `scripts/build-app.sh` and the signed bundle. Opened a scratch Project with its parent registered as a reference. Right-clicking the main pane header omitted Rename, Duplicate and Move to Trash. In List and again in Icons, opened `Sources/Sample.swift`, ⌘-clicked the title and chose Project. Accessibility reported the Sources row and icon selected in Project. Quit Pre and checked `! pgrep -x Pre`.
+
+## Review of 44e3d07 · 2026-11-29
+
+- Reviewed the pane header commands with `git show 44e3d07` and traced their handlers in FileOperationsUI.swift. With a parent of the main folder added as a reference, the main folder header offers Move to Trash. Choosing an ancestor in List or Icons clears selection for a child directory despite the documented selection behavior.
+- Source review only for these interactions. No destructive UI action exercised. The planned next implementation step remains 19e.
 
 ## Pane header context menu and ⌘-click path popup · 2026-11-29
 
@@ -177,7 +188,3 @@ Reviewed the permission and skill changes at the human’s request. Traced compo
 - **Request** — Fix review finding: creating `.pre/skills` or the global skills folder while a Codex reply runs, then sending in another Codex chat, cancelled the running reply.
 - **Changes** — `Sources/Pre/ChatsUI.swift` `agentConnection(_:in:)` reuses the existing connection when it has turns and the spec differs only in `skillFolders`; `Sources/EditorCore/AgentConnection.swift` adds `AgentLaunchSpec.ignoringSkillFolders` and `AgentConnection.hasTurns`.
 - **Verified** — `timeout 300 swift build` succeeded. Not exercised in the bundled app or by tests (the replacement logic is in the app target). Pre not running.
-
-## Review of fix for finding 1
-
-Traced the working-tree diff with `git diff -- Sources/EditorCore/AgentConnection.swift Sources/Pre/ChatsUI.swift`. A second send reuses the busy connection when only skill roots differ. The next send after all turns finish adopts the new roots. Source review only.

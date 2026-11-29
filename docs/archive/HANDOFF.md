@@ -240,3 +240,7 @@
   8. **Tests & docs**: updated `fake-agy-server.sh` (`session/set_config_option`, `stuck` cancel), fixed stale `"codex"` unknown-provider assertion in `ChatProfilesTests.swift` (which had caused an `Index out of range` trap), added targeted tests across 7 test files, and updated `docs/help/08-chats.md` and `.agents/skills/agent-sessions/SKILL.md`.
 - **Verified** — `swift build` succeeded cleanly (exit 0). `timeout 120 scripts/test.sh --filter "AgentEventModelTests|AgentConnectionTests|AntigravityChatAdapterTests|CodexChatAdapterTests|ClaudeChatAdapterTests|ClaudeSessionPoolTests|ChatSessionsTests|ChatProfilesTests|SettingsTests"` passed all **117 tests in 11 suites** (1.914 s). No real agent CLI was started; `pgrep -x Pre` confirmed Pre is not running.
 - **Note** — App UI changes (Allow for Session button, Settings › Agents Antigravity section & Codex effort picker, composer switching to Queue on mid-turn profile change) compiled cleanly but were not interactively exercised in `build/Pre.app` in this pass; live protocol checks for `mode = "plan"`, `sandboxPolicy` switching, and `updatedPermissions` remain for human confirmation.
+
+## Review of fix for finding 1
+
+Traced the working-tree diff with `git diff -- Sources/EditorCore/AgentConnection.swift Sources/Pre/ChatsUI.swift`. A second send reuses the busy connection when only skill roots differ. The next send after all turns finish adopts the new roots. Source review only.

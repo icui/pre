@@ -71,7 +71,8 @@ extension WorkspaceWindowModel {
     /// (workspace roots themselves cannot be renamed, duplicated, or trashed here).
     func canMutateFileItem(_ url: URL) -> Bool {
         let canonical = FileNode.canonical(url)
-        guard containingFolder(of: canonical) != nil else { return false }
+        guard canonical != folders.main, !folders.references.contains(canonical),
+              containingFolder(of: canonical) != nil else { return false }
         return FileManager.default.fileExists(atPath: canonical.path)
     }
 
@@ -406,17 +407,7 @@ extension WorkspaceWindowModel {
         guard let node = explorer.outline.children[resolved.folder]?.first(where: { $0.url == item }) else {
             return
         }
-        if node.isDirectory {
-            // In List/Icons, selecting a directory navigates into it; leave selection nil so the enclosing folder stays visible.
-            if explorer.mode == .list || explorer.mode == .icons {
-                explorer.selection = nil
-                return
-            }
-            if explorer.mode == .columns {
-                explorer.outline.expand(item)
-            }
-        }
-        explorer.selection = item
+        explorer.reveal(node)
     }
 
     func revealInFinder(_ url: URL? = nil) {
