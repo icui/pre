@@ -298,6 +298,9 @@ public extension SettingKey where Value == Int {
     /// How many recent commits Git loads; the sidebar shows up to `sidebarCommitLimit` of them.
     static let loadedCommitCount = 20
     static let editorTabSize = SettingKey<Int>("editor.tabSize")
+    static let agentClaudeIdleTimeoutMinutes = SettingKey<Int>("agent.claude.idleTimeoutMinutes")
+    static let agentCodexIdleTimeoutMinutes = SettingKey<Int>("agent.codex.idleTimeoutMinutes")
+    static let agentAntigravityIdleTimeoutMinutes = SettingKey<Int>("agent.antigravity.idleTimeoutMinutes")
 }
 
 public extension SettingKey where Value == Bool {
@@ -753,6 +756,16 @@ public struct SettingsRegistry: Equatable, Sendable {
             agentPolicy: .proposeChange
         ),
         SettingDescriptor(
+            key: SettingKey.agentClaudeIdleTimeoutMinutes.rawValue,
+            title: "Claude Idle Timeout",
+            description: "Stop an idle Claude chat process after this many minutes (0 = Off). Claude runs one process per open chat, so this defaults to 15 minutes; chats resume automatically on the next message.",
+            section: .agents,
+            valueType: .int(min: 0, max: 1440),
+            defaultValue: .int(15),
+            scope: .global,
+            agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
             key: SettingKey.agentCodexBinary.rawValue,
             title: "Codex Binary",
             description: "Optional path to the codex executable (empty resolves from PATH).",
@@ -830,6 +843,16 @@ public struct SettingsRegistry: Equatable, Sendable {
             agentPolicy: .readOnly
         ),
         SettingDescriptor(
+            key: SettingKey.agentCodexIdleTimeoutMinutes.rawValue,
+            title: "Codex Idle Timeout",
+            description: "Stop the window's idle Codex process after this many minutes (0 = Off). Off by default since all Codex chats in a window share one process; resumes automatically on the next message.",
+            section: .agents,
+            valueType: .int(min: 0, max: 1440),
+            defaultValue: .int(0),
+            scope: .global,
+            agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
             key: SettingKey.agentAntigravityBinary.rawValue,
             title: "Antigravity Binary",
             description: "Optional path to the agy executable (empty resolves from PATH). Chats run it as `agy acp`.",
@@ -865,6 +888,16 @@ public struct SettingsRegistry: Equatable, Sendable {
             ]),
             defaultValue: .string(""),
             scope: .workspace,
+            agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
+            key: SettingKey.agentAntigravityIdleTimeoutMinutes.rawValue,
+            title: "Antigravity Idle Timeout",
+            description: "Stop the window's idle Antigravity process after this many minutes (0 = Off). Off by default since all Antigravity chats in a window share one process; resumes automatically on the next message.",
+            section: .agents,
+            valueType: .int(min: 0, max: 1440),
+            defaultValue: .int(0),
+            scope: .global,
             agentPolicy: .proposeChange
         )
     ])

@@ -1058,7 +1058,8 @@ private struct SettingsContent: View {
         let showClaudePerm = !filtering || matches(key: .agentClaudePermissionMode)
         let showClaudeInteractive = !filtering || matches(key: .agentClaudeInteractiveApprovals)
         let showClaudeEffort = !filtering || matches(key: .agentClaudeEffort)
-        if showClaudeBinary || showClaudeModel || showClaudePerm || showClaudeInteractive || showClaudeEffort {
+        let showClaudeIdle = !filtering || matches(key: .agentClaudeIdleTimeoutMinutes)
+        if showClaudeBinary || showClaudeModel || showClaudePerm || showClaudeInteractive || showClaudeEffort || showClaudeIdle {
             Section("Claude Code") {
                 if showClaudeBinary {
                     SettingTextRow(key: .agentClaudeBinary, context: editContext, monospaced: true)
@@ -1075,6 +1076,10 @@ private struct SettingsContent: View {
                 if showClaudeEffort {
                     SettingEnumPickerRow(key: .agentClaudeEffort, context: editContext)
                 }
+                if showClaudeIdle {
+                    SettingIntStepperRow(key: .agentClaudeIdleTimeoutMinutes, unitSingular: "minute", unitPlural: "minutes",
+                                         range: 0...1440, step: 5, context: editContext, offValue: 0)
+                }
             }
         }
 
@@ -1084,7 +1089,8 @@ private struct SettingsContent: View {
         let showCodexSandbox = !filtering || matches(key: .agentCodexSandbox)
         let showCodexProfile = !filtering || matches(key: .agentCodexProfile)
         let showCodexApproval = !filtering || matches(key: .agentCodexApprovalPolicy)
-        if showCodexBinary || showCodexModel || showCodexEffort || showCodexSandbox || showCodexProfile || showCodexApproval {
+        let showCodexIdle = !filtering || matches(key: .agentCodexIdleTimeoutMinutes)
+        if showCodexBinary || showCodexModel || showCodexEffort || showCodexSandbox || showCodexProfile || showCodexApproval || showCodexIdle {
             Section("Codex") {
                 if showCodexBinary {
                     SettingTextRow(key: .agentCodexBinary, context: editContext, monospaced: true)
@@ -1104,13 +1110,18 @@ private struct SettingsContent: View {
                 if showCodexApproval {
                     SettingEnumPickerRow(key: .agentCodexApprovalPolicy, context: editContext)
                 }
+                if showCodexIdle {
+                    SettingIntStepperRow(key: .agentCodexIdleTimeoutMinutes, unitSingular: "minute", unitPlural: "minutes",
+                                         range: 0...1440, step: 5, context: editContext, offValue: 0)
+                }
             }
         }
 
         let showAntigravityBinary = !filtering || matches(key: .agentAntigravityBinary)
         let showAntigravityModel = !filtering || matches(key: .agentAntigravityModel)
         let showAntigravityEffort = !filtering || matches(key: .agentAntigravityEffort)
-        if showAntigravityBinary || showAntigravityModel || showAntigravityEffort {
+        let showAntigravityIdle = !filtering || matches(key: .agentAntigravityIdleTimeoutMinutes)
+        if showAntigravityBinary || showAntigravityModel || showAntigravityEffort || showAntigravityIdle {
             Section("Antigravity") {
                 if showAntigravityBinary {
                     SettingTextRow(key: .agentAntigravityBinary, context: editContext, monospaced: true)
@@ -1120,6 +1131,10 @@ private struct SettingsContent: View {
                 }
                 if showAntigravityEffort {
                     SettingEnumPickerRow(key: .agentAntigravityEffort, context: editContext)
+                }
+                if showAntigravityIdle {
+                    SettingIntStepperRow(key: .agentAntigravityIdleTimeoutMinutes, unitSingular: "minute", unitPlural: "minutes",
+                                         range: 0...1440, step: 5, context: editContext, offValue: 0)
                 }
             }
         }
@@ -1397,9 +1412,11 @@ private struct SettingIntStepperRow: View {
     let unitSingular: String
     let unitPlural: String
     let range: ClosedRange<Int>
+    var step: Int = 1
     let context: SettingsEditContext
     var accessibilityID: String? = nil
     var unlimitedValue: Int? = nil
+    var offValue: Int? = nil
 
     var body: some View {
         if let descriptor = context.settings.registry.descriptor(forKey: key.rawValue) {
@@ -1438,11 +1455,17 @@ private struct SettingIntStepperRow: View {
 
     @ViewBuilder
     private func stepperView(value: Int, binding: Binding<Int>) -> some View {
-        let label = value == unlimitedValue ? "Unlimited" : "\(value) \(value == 1 ? unitSingular : unitPlural)"
-        if let accessibilityID {
-            Stepper(label, value: binding, in: range).accessibilityIdentifier(accessibilityID)
+        let label: String = if value == unlimitedValue {
+            "Unlimited"
+        } else if value == offValue {
+            "Off"
         } else {
-            Stepper(label, value: binding, in: range)
+            "\(value) \(value == 1 ? unitSingular : unitPlural)"
+        }
+        if let accessibilityID {
+            Stepper(label, value: binding, in: range, step: step).accessibilityIdentifier(accessibilityID)
+        } else {
+            Stepper(label, value: binding, in: range, step: step)
         }
     }
 }

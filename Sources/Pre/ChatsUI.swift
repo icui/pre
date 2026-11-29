@@ -88,16 +88,26 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// Idle timeout in seconds for a CLI provider (nil when set to 0 / Off).
+    func agentIdleTimeout(for provider: AgentProvider) -> TimeInterval? {
+        guard let key = provider.descriptor.idleTimeoutSettingKey else { return nil }
+        let minutes = settings.int(for: key)
+        return minutes > 0 ? TimeInterval(minutes) * 60 : nil
+    }
+
     /// The window's process for `spec`, replaced when the binary or main folder changes. The old
     /// one stops; chats resume by session ID in the new one.
     func agentConnection<Client>(_ spec: AgentLaunchSpec, in folder: URL) -> AgentConnection<Client> {
+        let timeout = agentIdleTimeout(for: spec.provider)
         if let existing = agentConnections[spec.provider] as? AgentConnection<Client>, existing.spec == spec,
            existing.workingDirectory == folder {
+            existing.updateIdleTimeout(timeout)
             return existing
         }
         agentConnections[spec.provider]?.shutdown()
         let connection = AgentConnection<Client>(spec: spec, workingDirectory: folder,
-                                                 environment: { await AppEnvironmentStore.shared.environment() })
+                                                 environment: { await AppEnvironmentStore.shared.environment() },
+                                                 idleTimeout: timeout)
         agentConnections[spec.provider] = connection
         return connection
     }
@@ -105,11 +115,15 @@ extension WorkspaceWindowModel {
     /// The window's Claude processes (one per chat), replaced when the binary or main folder changes.
     func claudeSessions(executable: String, in folder: URL) -> ClaudeSessionPool {
         let spec = AgentLaunchSpec.claude(executable: executable)
+        let timeout = agentIdleTimeout(for: .claude)
         if let existing = agentConnections[.claude] as? ClaudeSessionPool, existing.spec == spec, existing.workingDirectory == folder {
+            existing.updateIdleTimeout(timeout)
             return existing
         }
         agentConnections[.claude]?.shutdown()
-        let pool = ClaudeSessionPool(spec: spec, workingDirectory: folder, environment: { await AppEnvironmentStore.shared.environment() })
+        let pool = ClaudeSessionPool(spec: spec, workingDirectory: folder,
+                                     environment: { await AppEnvironmentStore.shared.environment() },
+                                     idleTimeout: timeout)
         agentConnections[.claude] = pool
         return pool
     }

@@ -312,4 +312,52 @@ import Testing
         #expect(logs.launchLines.last?.contains("--model opus") == true && logs.launchLines.last?.contains("--resume \(session)") == true)
         #expect(chat.messages.last?.text.contains("in \(session):") == true)
     }
+
+    @Test func idleTimeoutStopsIdleProcessAndNextTurnResumes() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let pool = ClaudeSessionPool(
+            spec: .claude(executable: folder.appending(path: "fake-claude-server.sh").path),
+            workingDirectory: folder,
+            environment: { ["FAKE_CLAUDE_LAUNCH_LOG": logs.launches.path, "PATH": "/usr/bin:/bin"] },
+            idleTimeout: 0.25
+        )
+        defer { pool.shutdown() }
+        let adapter = adapter(logs, sessions: pool)
+        var chat = ChatSession(id: "chat:1", title: "One", provider: .claude)
+        await send("Hello", in: &chat, with: adapter)
+        let session = try #require(chat.agentSessionID)
+        #expect(pool.processIdentifier(session: session) != nil)
+        for _ in 0..<40 where pool.processIdentifier(session: session) != nil {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(pool.processIdentifier(session: session) == nil)
+        await send("Back after idle", in: &chat, with: adapter)
+        #expect(pool.launchCount == 2)
+        #expect(logs.launchLines.last?.contains("--resume \(session)") == true)
+        #expect(chat.messages.last?.text.hasSuffix("Back after idle") == true)
+    }
+
+    @Test func disablingIdleTimeoutKeepsIdleProcessAlive() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let pool = ClaudeSessionPool(
+            spec: .claude(executable: folder.appending(path: "fake-claude-server.sh").path),
+            workingDirectory: folder,
+            environment: { ["FAKE_CLAUDE_LAUNCH_LOG": logs.launches.path, "PATH": "/usr/bin:/bin"] },
+            idleTimeout: 0.25
+        )
+        defer { pool.shutdown() }
+        let adapter = adapter(logs, sessions: pool)
+        var chat = ChatSession(id: "chat:1", title: "One", provider: .claude)
+        await send("Hello", in: &chat, with: adapter)
+        let session = try #require(chat.agentSessionID)
+        let firstPID = try #require(pool.processIdentifier(session: session))
+        pool.updateIdleTimeout(nil)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(pool.processIdentifier(session: session) == firstPID)
+        await send("Still here", in: &chat, with: adapter)
+        #expect(pool.launchCount == 1)
+        #expect(chat.messages.last?.text.hasSuffix("Still here") == true)
+    }
 }

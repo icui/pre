@@ -130,16 +130,18 @@ public typealias ACPAgentConnection = AgentConnection<AntigravityACPClient>
 public typealias CodexAgentConnection = AgentConnection<CodexAppServerClient>
 
 /// What a window needs from any agent process it keeps: the spec and folder it was made for, and
-/// ways to close one session or stop the process.
+/// ways to close one session, update its idle timeout, or stop the process.
 public protocol AgentProcessConnection: AnyObject, Sendable {
     var spec: AgentLaunchSpec { get }
     var workingDirectory: URL { get }
     func close(session sessionID: String)
+    func updateIdleTimeout(_ seconds: TimeInterval?)
     func shutdown()
 }
 
 public extension AgentProcessConnection {
     func close(session sessionID: String) {}
+    func updateIdleTimeout(_ seconds: TimeInterval?) {}
 }
 
 /// One long-lived agent process shared by a window's chats (PLAN step 19d), with one session
@@ -152,8 +154,8 @@ public extension AgentProcessConnection {
 /// doesn't finish within `cancelGrace`, the connection drops it so follow-ups on that session
 /// aren't blocked forever. If the process exits, its running turns fail and the next turn starts a
 /// new process, which resumes each chat by its saved ID. The process stops on `shutdown()` (window
-/// close and quit). There's no idle timeout; whether to add one is to be discussed with the human
-/// at the end of step 19.
+/// close and quit), or after `idleTimeout` seconds with no running turns when configured (off by
+/// default for shared Codex/Antigravity processes).
 public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConnection, @unchecked Sendable {
     public let spec: AgentLaunchSpec
     public let workingDirectory: URL
@@ -178,6 +180,10 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
     /// Agent turn ids of turns that are over or stopped; their late lines are dropped.
     private var retiredTurns: Set<String> = []
     private var launches = 0
+    /// Optional idle timeout in seconds (nil or <= 0 keeps the process running until shutdown).
+    private var idleTimeout: TimeInterval?
+    private var idleToken = 0
+    private var idleWorkItem: DispatchWorkItem?
 
     final class Turn: @unchecked Sendable {
         let slot: Int
@@ -220,19 +226,38 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
     public init(spec: AgentLaunchSpec, workingDirectory: URL,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
                 runner: ProcessRunner = .shared,
-                cancelGrace: TimeInterval = 5) {
+                cancelGrace: TimeInterval = 5,
+                idleTimeout: TimeInterval? = nil) {
         self.spec = spec
         self.workingDirectory = workingDirectory
         self.environment = environment
         self.runner = runner
         self.cancelGrace = cancelGrace
+        self.idleTimeout = idleTimeout.flatMap { $0 > 0 ? $0 : nil }
     }
+
+    deinit { shutdown() }
 
     /// Whether the agent process is up.
     public var isRunning: Bool { lock.withLock { run != nil } }
     /// How many processes this connection has started.
     public var launchCount: Int { lock.withLock { launches } }
     public var processIdentifier: pid_t? { lock.withLock { run?.pid } }
+
+    /// Updates the idle timeout in seconds (nil or <= 0 disables it). Takes effect immediately
+    /// without disturbing running turns.
+    public func updateIdleTimeout(_ seconds: TimeInterval?) {
+        lock.withLock {
+            let normalized = seconds.flatMap { $0 > 0 ? $0 : nil }
+            guard idleTimeout != normalized else { return }
+            idleTimeout = normalized
+            if run != nil, turns.isEmpty {
+                scheduleIdleTimerIfNeeded()
+            } else {
+                cancelIdleTimer()
+            }
+        }
+    }
 
     // MARK: Turns
 
@@ -242,6 +267,7 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
                           finish: @escaping @Sendable () -> Void) -> TurnHandle {
         var effects = Effects()
         let handle: TurnHandle = lock.withLock {
+            cancelIdleTimer()
             let slot = nextSlot
             nextSlot += 1
             var client = client
@@ -301,6 +327,7 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
             if turn.waiting || turn.blocked {
                 // Nothing was sent for it yet; nothing to stop.
                 turns[handle.slot] = nil
+                if turns.isEmpty { scheduleIdleTimerIfNeeded() }
                 return
             }
             if let run { effects.writes += turn.client.cancel().map { (run, $0) } }
@@ -336,15 +363,57 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
 
     /// Ends the process (window close). Running turns end as cancelled.
     public func shutdown() {
-        let run: ProcessRun? = lock.withLock { self.run }
+        let run: ProcessRun? = lock.withLock {
+            cancelIdleTimer()
+            return self.run
+        }
         run?.closeStdin()
         run?.cancel()
     }
 
     // MARK: Process
 
+    /// Cancels any scheduled idle stop. Call with the lock held.
+    private func cancelIdleTimer() {
+        idleToken += 1
+        idleWorkItem?.cancel()
+        idleWorkItem = nil
+    }
+
+    /// Schedules an idle stop when the process is running with no active or winding-down turns.
+    /// Call with the lock held.
+    private func scheduleIdleTimerIfNeeded() {
+        cancelIdleTimer()
+        guard run != nil, turns.isEmpty, let timeout = idleTimeout, timeout > 0 else { return }
+        let gen = generation
+        let token = idleToken
+        let item = DispatchWorkItem { [weak self] in
+            self?.idleTimedOut(generation: gen, token: token)
+        }
+        idleWorkItem = item
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: item)
+    }
+
+    private func idleTimedOut(generation: Int, token: Int) {
+        let runToStop: ProcessRun? = lock.withLock {
+            guard self.generation == generation, idleToken == token,
+                  let run, turns.isEmpty else { return nil }
+            idleWorkItem = nil
+            self.run = nil
+            self.generation += 1
+            initialized = false
+            openSessions.removeAll()
+            sessionStates.removeAll()
+            retiredTurns.removeAll()
+            return run
+        }
+        runToStop?.closeStdin()
+        runToStop?.cancel()
+    }
+
     /// Starts the process with `initialize` as its first line. Call with the lock held.
     private func launch() -> ProcessRun {
+        cancelIdleTimer()
         generation += 1
         launches += 1
         initialized = false
@@ -429,6 +498,7 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
                     finish(turn, with: [failure], into: &effects)
                 }
                 turns.removeAll()
+                cancelIdleTimer()
                 self.run = nil
                 generation += 1
                 effects.actions.append { run.closeStdin(); run.cancel() }
@@ -475,23 +545,26 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
     private func remove(_ turn: Turn, into effects: inout Effects) {
         turns[turn.slot] = nil
         if let key = turn.client.turnKey { retiredTurns.insert(key) }
-        guard turn.detached, let session = turn.client.sessionID, let run,
-              !turns.values.contains(where: { $0.detached && $0.client.sessionID == session }) else { return }
-        for next in turns.values.sorted(by: { $0.slot < $1.slot }) where next.blocked && next.client.resumeSessionID == session {
-            next.blocked = false
-            let state = sessionStates[session]
-            if let state, next.client.shouldReopenSession(state: state) {
-                effects.writes.append((run, next.client.openRequest()))
-            } else {
-                apply(next.client.continueOpenSession(state: state), to: next, run: run, into: &effects)
+        if turn.detached, let session = turn.client.sessionID, let run,
+           !turns.values.contains(where: { $0.detached && $0.client.sessionID == session }) {
+            for next in turns.values.sorted(by: { $0.slot < $1.slot }) where next.blocked && next.client.resumeSessionID == session {
+                next.blocked = false
+                let state = sessionStates[session]
+                if let state, next.client.shouldReopenSession(state: state) {
+                    effects.writes.append((run, next.client.openRequest()))
+                } else {
+                    apply(next.client.continueOpenSession(state: state), to: next, run: run, into: &effects)
+                }
             }
         }
+        if turns.isEmpty { scheduleIdleTimerIfNeeded() }
     }
 
     private func exited(_ outcome: ProcessOutcome, generation: Int) {
         var effects = Effects()
         lock.withLock {
             guard generation == self.generation else { return }
+            cancelIdleTimer()
             run = nil
             initialized = false
             openSessions.removeAll()

@@ -240,6 +240,9 @@ final class WorkspaceWindowModel: ObservableObject {
         commandRegistry = CommandRegistry(overrides: resolved.resolve(key: "commands.keybindings")?.value)
         chatProfiles = ChatProfiles(setting: resolved.resolve(key: "agent.chatProfiles")?.value)
         reloadSkills()
+        for (provider, connection) in agentConnections {
+            connection.updateIdleTimeout(agentIdleTimeout(for: provider))
+        }
         settingsProblems = resolved.problemMessages + commandRegistry.problems + chatProfiles.problems
         let optionAsMeta = resolved.bool(for: .terminalOptionAsMeta)
         for controller in terminalControllers.values { controller.view.optionAsMetaKey = optionAsMeta }

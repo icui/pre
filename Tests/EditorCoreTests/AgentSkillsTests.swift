@@ -146,6 +146,13 @@ struct AgentSkillsTests {
         #expect(ChatProvider.antigravity.descriptor.skillDelivery == .promptInjection)
         #expect(ChatProvider.onDevice.descriptor.skillDelivery == .onDevicePrompt)
         #expect(ChatProvider.fixture.descriptor.skillDelivery == .none)
+        let resolved = ResolvedSettings(registry: .builtIn, global: SettingsLayer(kind: .global), workspace: nil)
+        #expect(AgentProviderDescriptor.claude.idleTimeoutSettingKey == .agentClaudeIdleTimeoutMinutes)
+        #expect(AgentProviderDescriptor.codex.idleTimeoutSettingKey == .agentCodexIdleTimeoutMinutes)
+        #expect(AgentProviderDescriptor.antigravity.idleTimeoutSettingKey == .agentAntigravityIdleTimeoutMinutes)
+        #expect(resolved.int(for: .agentClaudeIdleTimeoutMinutes) == 15)
+        #expect(resolved.int(for: .agentCodexIdleTimeoutMinutes) == 0)
+        #expect(resolved.int(for: .agentAntigravityIdleTimeoutMinutes) == 0)
     }
 
     @Test func claudePassesPluginDirAndPlanSkillPrompt() {

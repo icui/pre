@@ -43,6 +43,8 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
     public var installName: String?
     public var modelSettingKey: SettingKey<String>?
     public var effortSettingKey: SettingKey<String>?
+    public var idleTimeoutSettingKey: SettingKey<Int>?
+    public var defaultIdleTimeoutMinutes: Int
     public var signInCommand: [String]
     public var authStatusCommand: [String]
     public var defaultEffortLevels: [String]
@@ -65,6 +67,8 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         installName: String? = nil,
         modelSettingKey: SettingKey<String>? = nil,
         effortSettingKey: SettingKey<String>? = nil,
+        idleTimeoutSettingKey: SettingKey<Int>? = nil,
+        defaultIdleTimeoutMinutes: Int = 0,
         signInCommand: [String] = [],
         authStatusCommand: [String] = [],
         defaultEffortLevels: [String] = [],
@@ -86,6 +90,8 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         self.installName = installName
         self.modelSettingKey = modelSettingKey
         self.effortSettingKey = effortSettingKey
+        self.idleTimeoutSettingKey = idleTimeoutSettingKey
+        self.defaultIdleTimeoutMinutes = defaultIdleTimeoutMinutes
         self.signInCommand = signInCommand
         self.authStatusCommand = authStatusCommand
         self.defaultEffortLevels = defaultEffortLevels
@@ -192,6 +198,8 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         installName: "Claude Code",
         modelSettingKey: .agentClaudeModel,
         effortSettingKey: .agentClaudeEffort,
+        idleTimeoutSettingKey: .agentClaudeIdleTimeoutMinutes,
+        defaultIdleTimeoutMinutes: 15,
         signInCommand: ["claude", "auth", "login"],
         authStatusCommand: ["claude", "auth", "status"],
         defaultEffortLevels: AgentModelOption.claudeEffortLevels,
@@ -215,6 +223,8 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         installName: "Codex",
         modelSettingKey: .agentCodexModel,
         effortSettingKey: .agentCodexEffort,
+        idleTimeoutSettingKey: .agentCodexIdleTimeoutMinutes,
+        defaultIdleTimeoutMinutes: 0,
         signInCommand: ["codex", "login"],
         authStatusCommand: ["codex", "login", "status"],
         defaultEffortLevels: AgentModelOption.standardEffortLevels,
@@ -241,6 +251,8 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         installName: "the Antigravity CLI",
         modelSettingKey: .agentAntigravityModel,
         effortSettingKey: .agentAntigravityEffort,
+        idleTimeoutSettingKey: .agentAntigravityIdleTimeoutMinutes,
+        defaultIdleTimeoutMinutes: 0,
         signInCommand: ["agy", "acp", "--login"],
         authStatusCommand: [],
         defaultEffortLevels: AgentModelOption.standardEffortLevels,

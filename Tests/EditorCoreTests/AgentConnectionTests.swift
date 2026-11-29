@@ -15,13 +15,14 @@ import Testing
         func remove() { for url in [launches, stdin] { try? FileManager.default.removeItem(at: url) } }
     }
 
-    func adapter(_ logs: Logs, cancelGrace: TimeInterval = 5) -> AntigravityChatAdapter {
+    func adapter(_ logs: Logs, cancelGrace: TimeInterval = 5, idleTimeout: TimeInterval? = nil) -> AntigravityChatAdapter {
         let connection = ACPAgentConnection(
             spec: .antigravity(executable: folder.appending(path: "fake-agy-server.sh").path),
             workingDirectory: folder,
             environment: { ["FAKE_AGY_LAUNCH_LOG": logs.launches.path, "FAKE_AGY_STDIN_LOG": logs.stdin.path,
                             "PATH": "/usr/bin:/bin"] },
-            cancelGrace: cancelGrace
+            cancelGrace: cancelGrace,
+            idleTimeout: idleTimeout
         )
         return AntigravityChatAdapter(connection: connection)
     }
@@ -205,5 +206,36 @@ import Testing
         adapter.connection.shutdown()
         for _ in 0..<50 where adapter.connection.isRunning { try await Task.sleep(for: .milliseconds(50)) }
         #expect(!adapter.connection.isRunning)
+    }
+
+    @Test func idleTimeoutStopsIdleProcessAndNextTurnResumes() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs, idleTimeout: 0.25)
+        defer { adapter.connection.shutdown() }
+        var session = ChatSession(id: "chat:1", title: "One", provider: .antigravity)
+        await send("Hello", in: &session, with: adapter)
+        let saved = try #require(session.agentSessionID)
+        #expect(adapter.connection.isRunning)
+        for _ in 0..<40 where adapter.connection.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(!adapter.connection.isRunning)
+        await send("Back after idle", in: &session, with: adapter)
+        #expect(logs.launchCount == 2)
+        #expect(logs.written.contains { $0.contains("\"session/resume\"") && $0.contains(saved) })
+        #expect(session.messages.last?.text.hasSuffix("Back after idle") == true)
+    }
+
+    @Test func disablingIdleTimeoutKeepsSharedProcessAlive() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs, idleTimeout: 0.25)
+        defer { adapter.connection.shutdown() }
+        var session = ChatSession(id: "chat:1", title: "One", provider: .antigravity)
+        await send("Hello", in: &session, with: adapter)
+        adapter.connection.updateIdleTimeout(nil)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(adapter.connection.isRunning)
+        await send("Still alive", in: &session, with: adapter)
+        #expect(logs.launchCount == 1)
     }
 }

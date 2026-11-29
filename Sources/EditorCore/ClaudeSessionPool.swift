@@ -4,18 +4,18 @@ import Foundation
 /// (PLAN step 19d). Claude holds one session per process, so each chat gets its own process,
 /// found again by the session ID the chat saved. A follow-up goes to the same stdin as another
 /// `user` message, with no new launch. The process is relaunched with `--resume` when it isn't
-/// running (first message after a restart or a crash) or when the turn needs other launch
-/// options (model, effort, permission mode, reference folders, disallowed tools).
+/// running (first message after a restart, an idle stop, or a crash) or when the turn needs other
+/// launch options (model, effort, permission mode, reference folders, disallowed tools).
 ///
 /// Stop sends Claude's `interrupt` control request and keeps the process: output is ignored
 /// until the stopped turn's `result`, and a message sent meanwhile waits for it. If no `result`
 /// comes within `interruptGrace`, the process is ended instead.
 ///
-/// A process being replaced, closed or ended after a failed interrupt stays in the pool as
-/// **stopping** until it exits: its running turn ends as cancelled, and the session's next turn
-/// waits for the exit before launching, so two processes never hold one session at once. Idle processes live until the
-/// window closes (no idle timeout, by the human's choice on 2026-11-26), one per chat that has
-/// sent a message.
+/// A process being replaced, closed or ended after a failed interrupt or idle timeout stays in the
+/// pool as **stopping** until it exits: its running turn ends as cancelled, and the session's next
+/// turn waits for the exit before launching, so two processes never hold one session at once. When
+/// `idleTimeout` is set (default 15 minutes in Pre's settings), an idle chat process stops after
+/// that duration and resumes transparently on the next message.
 ///
 /// Claude's control protocol isn't JSON-RPC and has no session routing, so this doesn't use
 /// `AgentConnection`; it shares `AgentLaunchSpec` and `AgentProcessConnection` with it.
@@ -32,6 +32,8 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
     private var nextID = 0
     private var nextSerial = 0
     private var launches = 0
+    /// Optional idle timeout in seconds per chat process (nil or <= 0 disables reaping).
+    private var idleTimeout: TimeInterval?
 
     final class Process: @unchecked Sendable {
         let id: Int
@@ -48,6 +50,9 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
         var interrupting: Int?
         /// Bumped whenever the interrupt deadline restarts, so only the latest timer fires.
         var interruptDeadline = 0
+        /// Bumped whenever an idle timer is cancelled or rescheduled, so stale timers are ignored.
+        var idleToken = 0
+        var idleWorkItem: DispatchWorkItem?
         /// `can_use_tool` requests of the running turn that haven't been answered, mapped to
         /// serialized `permission_suggestions` JSON (when offered) for `approveForSession`.
         var openApprovals: [String: Data?] = [:]
@@ -87,8 +92,10 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
 
     public init(spec: AgentLaunchSpec, workingDirectory: URL,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
-                runner: ProcessRunner = .shared, interruptGrace: TimeInterval = 5) {
+                runner: ProcessRunner = .shared, interruptGrace: TimeInterval = 5,
+                idleTimeout: TimeInterval? = nil) {
         self.interruptGrace = interruptGrace
+        self.idleTimeout = idleTimeout.flatMap { $0 > 0 ? $0 : nil }
         self.spec = spec
         self.workingDirectory = workingDirectory
         self.environment = environment
@@ -102,6 +109,24 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
     /// The live (not stopping) process holding `sessionID`, if any.
     public func processIdentifier(session sessionID: String) -> pid_t? {
         lock.withLock { processes.values.first { !$0.stopping && $0.sessionID == sessionID }?.run?.pid }
+    }
+
+    /// Updates the per-chat idle timeout in seconds (nil or <= 0 disables it). Takes effect
+    /// immediately on currently idle processes without disturbing running turns.
+    public func updateIdleTimeout(_ seconds: TimeInterval?) {
+        lock.withLock {
+            let normalized = seconds.flatMap { $0 > 0 ? $0 : nil }
+            guard idleTimeout != normalized else { return }
+            idleTimeout = normalized
+            for process in processes.values {
+                if !process.stopping, process.run != nil,
+                   process.turn == nil, process.interrupting == nil, process.pending == nil {
+                    scheduleIdleTimerIfNeeded(process)
+                } else {
+                    cancelIdleTimer(process)
+                }
+            }
+        }
     }
 
     /// Work collected under the lock and done after it, so callbacks never run while it's held.
@@ -136,6 +161,7 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
                 launch(turn)
                 return handle
             }
+            cancelIdleTimer(existing)
             if !existing.stopping, existing.interrupting != nil, existing.turn == nil, existing.options == key {
                 // Goes out once the stopped turn's `result` arrives.
                 if let replaced = existing.pending { effects.actions += replaced.cancelled }
@@ -184,6 +210,9 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
             for process in processes.values {
                 if process.pending?.serial == handle.serial {
                     process.pending = nil
+                    if !process.stopping, process.turn == nil, process.interrupting == nil {
+                        scheduleIdleTimerIfNeeded(process)
+                    }
                 } else if process.turn?.serial == handle.serial {
                     process.turn = nil
                     // Without a session ID yet (Stop before `system init`), the next message
@@ -224,6 +253,40 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
         var effects = Effects()
         lock.withLock {
             guard let process = processes[id], process.interrupting != nil, process.interruptDeadline == deadline else { return }
+            retire(process, into: &effects)
+        }
+        effects.perform()
+    }
+
+    /// Cancels any scheduled idle stop for `process`. Call with the lock held.
+    private func cancelIdleTimer(_ process: Process) {
+        process.idleToken += 1
+        process.idleWorkItem?.cancel()
+        process.idleWorkItem = nil
+    }
+
+    /// Schedules an idle stop when `process` is alive with no running, interrupting, or pending turn.
+    /// Call with the lock held.
+    private func scheduleIdleTimerIfNeeded(_ process: Process) {
+        cancelIdleTimer(process)
+        guard !process.stopping, process.run != nil,
+              process.turn == nil, process.interrupting == nil, process.pending == nil,
+              let timeout = idleTimeout, timeout > 0 else { return }
+        let id = process.id
+        let token = process.idleToken
+        let item = DispatchWorkItem { [weak self] in
+            self?.idleTimedOut(process: id, token: token)
+        }
+        process.idleWorkItem = item
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: item)
+    }
+
+    private func idleTimedOut(process id: Int, token: Int) {
+        var effects = Effects()
+        lock.withLock {
+            guard let process = processes[id], !process.stopping, process.idleToken == token,
+                  process.turn == nil, process.interrupting == nil, process.pending == nil else { return }
+            process.idleWorkItem = nil
             retire(process, into: &effects)
         }
         effects.perform()
@@ -274,6 +337,7 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
     /// Marks a process stopping and ends its running turn as cancelled. It stays in the pool
     /// until it exits. Call with the lock held.
     private func retire(_ process: Process, into effects: inout Effects) {
+        cancelIdleTimer(process)
         if let turn = process.turn { effects.actions += turn.cancelled }
         process.turn = nil
         process.interrupting = nil
@@ -343,6 +407,8 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
                         next.reused = true
                         process.turn = next
                         run.writeStdin(next.message)
+                    } else {
+                        scheduleIdleTimerIfNeeded(process)
                     }
                     continue
                 }
@@ -364,10 +430,11 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
                     }
                 }
                 if ended {
-                    // The process stays for the chat's next message.
+                    // The process stays for the chat's next message until closed or idle timeout.
                     process.turn = nil
                     process.openApprovals.removeAll()
                     actions.append(turn.finish)
+                    scheduleIdleTimerIfNeeded(process)
                 } else {
                     process.turn = turn
                 }
@@ -380,6 +447,7 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
         var actions: [@Sendable () -> Void] = []
         lock.withLock {
             guard let process = processes.removeValue(forKey: id) else { return }
+            cancelIdleTimer(process)
             if var turn = process.turn {
                 if turn.reused, !turn.heardBack {
                     // The idle process had died before this message reached it: resume in a new one.
