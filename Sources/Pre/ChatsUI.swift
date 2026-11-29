@@ -96,11 +96,13 @@ extension WorkspaceWindowModel {
     }
 
     /// The window's process for `spec`, replaced when the binary or main folder changes. The old
-    /// one stops; chats resume by session ID in the new one.
+    /// one stops; chats resume by session ID in the new one. A change of skill folders alone waits
+    /// until no turn is running, so a new skills folder doesn't cancel another chat's reply.
     func agentConnection<Client>(_ spec: AgentLaunchSpec, in folder: URL) -> AgentConnection<Client> {
         let timeout = agentIdleTimeout(for: spec.provider)
-        if let existing = agentConnections[spec.provider] as? AgentConnection<Client>, existing.spec == spec,
-           existing.workingDirectory == folder {
+        if let existing = agentConnections[spec.provider] as? AgentConnection<Client>,
+           existing.workingDirectory == folder,
+           existing.spec == spec || (existing.hasTurns && existing.spec.ignoringSkillFolders == spec.ignoringSkillFolders) {
             existing.updateIdleTimeout(timeout)
             return existing
         }

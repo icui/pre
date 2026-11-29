@@ -6,6 +6,7 @@
 - Step **19c** (done 2026-11-29) moved built-in Plan instructions into bundled `docs/skills/plan/SKILL.md` (with `.claude-plugin/plugin.json` copied into `Pre.app/Contents/Resources/Skills`), added `AgentSkills.swift` (`SkillCatalog` loading bundled, `~/Library/Application Support/Pre/skills`, extracted instruction-only profiles, and workspace `.pre/skills` + `.agents/skills`, plus budgeted on-device relevance selection), wired per-provider skill delivery (Claude `--plugin-dir`, Codex `skills/extraRoots/set` + `SkillUserInput`, Antigravity prompt text, on-device AFM3 budgeted injection), and consolidated per-provider metadata/switches into `AgentProviderDescriptor` (`AgentProviderDescriptor.swift`).
 - All provider/account calls, including login-status probes, need the human’s confirm button per AGENTS.md. Use fixture executables via `scripts/open-fixture-app.sh` for automated checks. Run `scripts/test.sh` with a timeout and filter. Test the bundle in `build/Pre.app` and quit it afterwards. Commit only on request.
 - Configurable per-provider idle timeout (2026-11-29): `agent.{claude,codex,antigravity}.idleTimeoutMinutes` (defaults: Claude **15 min**, Codex **0 / Off**, Antigravity **0 / Off**), wired into `ClaudeSessionPool`, `AgentConnection`, `AgentProviderDescriptor`, and Settings › Agents; updates live without interrupting running turns and resumes transparently on the next message.
+- Codex/Antigravity connection is no longer replaced while a turn runs when only skill folders changed (`AgentLaunchSpec.ignoringSkillFolders`, `AgentConnection.hasTurns`); the new roots apply on the first send after it's idle. Still open from the other review: on-device selector adds Plan text to Ask questions mentioning “plan”; open windows keep stale global SKILL.md bodies.
 - Order: **19e** suggested model per message → **19f** plan system (migrate `PLAN.md`/`DESIGN.md`/`HANDOFF.md`/`docs/archive/` losslessly) → **20** change review. Repo is `icui/pre` (origin, SSH).
 - **Next** — Start PLAN step **19e (suggested model per message)**: read `PLAN.md` row 19e, add `classifyRequest` (guided generation, greedy decoding) to the interface-intelligence protocol and a deterministic model-tier + effort-clamping table in `EditorCore` with fixture tests, run a `PRE_LIVE_AFM3=1` benchmark on ~10 recorded messages, and add the composer suggestion chip that applies only on click and drops stale results.
 
@@ -18,6 +19,21 @@
 - Prior UI checks carry forward for chat context and split placement, model picker feel, AFM3 ranking and preview, worktrees, terminal scrolling, keyboard input methods and appearance.
 
 ## Log
+
+## Keep busy agent process on a skill-folder change · 2026-11-29
+
+- **Request** — Fix review finding: creating `.pre/skills` or the global skills folder while a Codex reply runs, then sending in another Codex chat, cancelled the running reply.
+- **Changes** — `Sources/Pre/ChatsUI.swift` `agentConnection(_:in:)` reuses the existing connection when it has turns and the spec differs only in `skillFolders`; `Sources/EditorCore/AgentConnection.swift` adds `AgentLaunchSpec.ignoringSkillFolders` and `AgentConnection.hasTurns`.
+- **Verified** — `timeout 300 swift build` succeeded. Not exercised in the bundled app or by tests (the replacement logic is in the app target). Pre not running.
+
+## Review of fix for finding 1
+
+Traced the working-tree diff with `git diff -- Sources/EditorCore/AgentConnection.swift Sources/Pre/ChatsUI.swift`. A second send reuses the busy connection when only skill roots differ. The next send after all turns finish adopts the new roots. Source review only.
+
+## Review of steps 19c and idle timeout
+
+- Reviewed commits `3359be3` and `4d6c05b` on request. The on-device selector adds Plan formatting to Ask questions mentioning “plan”. Adding the first workspace host skill folder can interrupt a running Codex chat when another chat sends. Open windows keep stale global skill bodies after editing a global SKILL.md.
+- Verified the first case with a Swift probe linked against EditorCore: `SkillCatalog.bundled.selectForOnDevice(message: "What does Save Plan do?", pinned: [], tokenBudget: 800)` returned `plan` in relevant skills. Traced connection replacement in ChatsUI.swift and global file observation in SettingsManager.swift. Review only, no implementation changes.
 
 ## Configurable agent idle timeout · 2026-11-29
 

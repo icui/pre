@@ -44,6 +44,13 @@ public struct AgentLaunchSpec: Sendable, Equatable {
                                                  skillFolders: skillFolders)!
     }
 
+    /// The spec without its skill folders, to tell a skills-only change from a binary or profile change.
+    public var ignoringSkillFolders: AgentLaunchSpec {
+        var spec = self
+        spec.skillFolders = []
+        return spec
+    }
+
     static func tomlString(_ value: String) -> String {
         "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
@@ -240,6 +247,8 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
 
     /// Whether the agent process is up.
     public var isRunning: Bool { lock.withLock { run != nil } }
+    /// Whether any turn is running, waiting, or winding down after Stop.
+    public var hasTurns: Bool { lock.withLock { !turns.isEmpty } }
     /// How many processes this connection has started.
     public var launchCount: Int { lock.withLock { launches } }
     public var processIdentifier: pid_t? { lock.withLock { run?.pid } }
