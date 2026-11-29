@@ -4,6 +4,7 @@ import SwiftUI
 /// Sidebar categories in the in-window Settings view.
 enum SettingsCategory: String, CaseIterable, Identifiable {
     case general
+    case sidebar
     case editor
     case keyboard
     case environment
@@ -13,6 +14,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .sidebar: "Sidebar"
         case .general: "General"
         case .editor: "Editor"
         case .keyboard: "Keyboard"
@@ -23,6 +25,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
     var symbolName: String {
         switch self {
+        case .sidebar: "sidebar.left"
         case .general: "gearshape"
         case .editor: "text.alignleft"
         case .keyboard: "keyboard"
@@ -33,6 +36,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
     static func category(for section: SettingSection) -> SettingsCategory {
         switch section {
+        case .sidebar: return .sidebar
         case .workspace, .intelligence: return .general
         case .editor: return .editor
         case .keyboard: return .keyboard
@@ -520,6 +524,8 @@ private struct SettingsContent: View {
     @ViewBuilder
     private func categorySections(for category: SettingsCategory, filtering: Bool = false) -> some View {
         switch category {
+        case .sidebar:
+            sidebarSections(filtering: filtering)
         case .general:
             generalSections(filtering: filtering)
         case .editor:
@@ -589,10 +595,18 @@ private struct SettingsContent: View {
         }
     }
 
-    // MARK: - General Category
+    // MARK: - Sidebar Category
 
     @ViewBuilder
-    private func generalSections(filtering: Bool) -> some View {
+    private func sidebarSections(filtering: Bool) -> some View {
+        let placementKeys = EntryPlacementGroup.allCases.map(\.settingKey)
+        if !filtering || placementKeys.contains(where: { matches(key: $0) }) {
+            Section("Opening Entries") {
+                ForEach(placementKeys, id: \.rawValue) { key in
+                    SettingEnumPickerRow(key: key, context: editContext)
+                }
+            }
+        }
         if !filtering || matches(key: .sidebarOrder) || matches(key: .sidebarGroupOrder)
             || matches(key: .sidebarFileLimit) || matches(key: .sidebarFolderLimit) || matches(key: .sidebarHistoryLimit)
             || matches(key: .sidebarCommitLimit) || matches(key: .sidebarChatLimit) {
@@ -613,6 +627,12 @@ private struct SettingsContent: View {
                     range: -1...100, context: editContext, unlimitedValue: -1)
             }
         }
+    }
+
+    // MARK: - General Category
+
+    @ViewBuilder
+    private func generalSections(filtering: Bool) -> some View {
         let showKeepPreOutOfGit = !filtering || matches(key: .workspaceKeepPreOutOfGit)
         let showFindOpenResultIn = !filtering || matches(key: .findOpenResultIn)
         if showKeepPreOutOfGit || showFindOpenResultIn {

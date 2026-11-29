@@ -58,6 +58,7 @@ public struct SettingSection: Equatable, Hashable, Sendable {
 
     public static let editor = SettingSection(id: "editor", title: "Editor", order: 10)
     public static let workspace = SettingSection(id: "workspace", title: "Workspace", order: 20)
+    public static let sidebar = SettingSection(id: "sidebar", title: "Sidebar", order: 22)
     public static let keyboard = SettingSection(id: "keyboard", title: "Keyboard", order: 25)
     public static let intelligence = SettingSection(id: "intelligence", title: "Intelligence", order: 30)
     public static let environment = SettingSection(id: "environment", title: "Environment", order: 40)
@@ -231,6 +232,63 @@ public struct SettingKey<Value: Sendable>: Hashable, Sendable {
 
     public init(_ rawValue: String) {
         self.rawValue = rawValue
+    }
+}
+
+/// Where an entry that isn't shown yet opens from the sidebar, the Go menu or the input box.
+public enum EntryPlacement: String, CaseIterable, Sendable {
+    case lastUsed, fullArea, splitLeft, splitRight, splitTop, splitBottom, popup
+
+    var label: String {
+        switch self {
+        case .lastUsed: "Last Used"
+        case .fullArea: "Full Area"
+        case .splitLeft: "Split Left"
+        case .splitRight: "Split Right"
+        case .splitTop: "Split Top"
+        case .splitBottom: "Split Bottom"
+        case .popup: "Popup"
+        }
+    }
+}
+
+/// Sidebar entry kinds that share one Open … In setting.
+public enum EntryPlacementGroup: String, CaseIterable, Sendable {
+    case files, folders, chats, terminals, sourceControl, other
+
+    public init(kind: SmartEntry.Kind) {
+        switch kind {
+        case .file: self = .files
+        case .folder, .mainFolder, .referenceFolder: self = .folders
+        case .chat, .plan: self = .chats
+        case .terminal: self = .terminals
+        case .changes, .worktrees, .diff, .commit: self = .sourceControl
+        case .home, .build, .tasksEditor, .problems, .settings, .help, .find, .recentlyClosed: self = .other
+        }
+    }
+
+    public var settingKey: SettingKey<String> { SettingKey<String>("sidebar.placement.\(rawValue)") }
+
+    var title: String {
+        switch self {
+        case .files: "Open Files In"
+        case .folders: "Open Folders In"
+        case .chats: "Open Chats In"
+        case .terminals: "Open Terminals In"
+        case .sourceControl: "Open Changes and Commits In"
+        case .other: "Open Other Entries In"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .files: "Files from the sidebar, Projects, the Go menu or the input box."
+        case .folders: "Folder explorers, including the main and reference folders."
+        case .chats: "New Chat, past chats and plans."
+        case .terminals: "New Terminal and past terminals."
+        case .sourceControl: "Changes, worktrees, diffs and commits."
+        case .other: "Home, builds, tasks, Problems, Find, Settings, Help and Recently Closed."
+        }
     }
 }
 
@@ -560,32 +618,39 @@ public struct SettingsRegistry: Equatable, Sendable {
 
         SettingDescriptor(key: SettingKey.sidebarFileLimit.rawValue, title: "Visible Recent Files",
             description: "How many closed unpinned files appear in the sidebar (open panes always appear). Other recent files remain searchable.",
-            section: .workspace, valueType: .int(min: -1, max: 20), defaultValue: .int(8),
+            section: .sidebar, valueType: .int(min: -1, max: 20), defaultValue: .int(8),
             scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarFolderLimit.rawValue, title: "Visible Recent Folders",
             description: "How many closed unpinned folders appear in the sidebar (open panes always appear). Other recent folders remain searchable.",
-            section: .workspace, valueType: .int(min: -1, max: 20), defaultValue: .int(3),
+            section: .sidebar, valueType: .int(min: -1, max: 20), defaultValue: .int(3),
             scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarHistoryLimit.rawValue, title: "Visible Past Terminals",
             description: "How many closed archived terminals appear in the sidebar (open panes always appear). Search all retained terminals in the unified input.",
-            section: .workspace, valueType: .int(min: -1, max: 100), defaultValue: .int(1),
+            section: .sidebar, valueType: .int(min: -1, max: 100), defaultValue: .int(1),
             scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarCommitLimit.rawValue, title: "Visible Recent Commits",
             description: "How many closed recent commits appear in the sidebar (open panes always appear). Search the latest \(SettingKey.loadedCommitCount) in the unified input.",
-            section: .workspace, valueType: .int(min: 0, max: SettingKey.loadedCommitCount), defaultValue: .int(3),
+            section: .sidebar, valueType: .int(min: 0, max: SettingKey.loadedCommitCount), defaultValue: .int(3),
             scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarChatLimit.rawValue, title: "Visible Past Chats",
             description: "How many closed finished chats appear in the sidebar (open panes always appear). Search all past chats in the unified input.",
-            section: .workspace, valueType: .int(min: -1, max: 100), defaultValue: .int(3),
+            section: .sidebar, valueType: .int(min: -1, max: 100), defaultValue: .int(3),
             scope: .workspace, agentPolicy: .proposeChange),
+    ] + EntryPlacementGroup.allCases.map { group in
+        SettingDescriptor(key: group.settingKey.rawValue, title: group.title,
+            description: "\(group.detail) Last Used follows the last pane or split you chose. Full Area puts the other panes away. Splits open beside the focused pane.",
+            section: .sidebar, valueType: .enumeration(EntryPlacement.allCases.map {
+                SettingEnumOption(value: $0.rawValue, label: $0.label)
+            }), defaultValue: .string(EntryPlacement.lastUsed.rawValue), scope: .workspace, agentPolicy: .proposeChange)
+    } + [
         SettingDescriptor(key: SettingKey.sidebarOrder.rawValue, title: "Dynamic Entry Order",
             description: "Order the sidebar entries below the divider.",
-            section: .workspace, valueType: .enumeration(DynamicSidebarMode.allCases.map {
+            section: .sidebar, valueType: .enumeration(DynamicSidebarMode.allCases.map {
                 SettingEnumOption(value: $0.rawValue, label: $0.title)
             }), defaultValue: .string(DynamicSidebarMode.groups.rawValue), scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarGroupOrder.rawValue, title: "Custom Group Order",
             description: "Move dynamic groups up or down in Custom Group Order mode.",
-            section: .workspace, valueType: .stringArray,
+            section: .sidebar, valueType: .stringArray,
             defaultValue: .array(DynamicSidebarGroup.allCases.map { .string($0.rawValue) }),
             scope: .workspace, agentPolicy: .proposeChange),
 

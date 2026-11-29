@@ -243,7 +243,7 @@ extension WorkspaceWindowModel {
                 }
             }
             for entry in list.persistent + list.recent where !historyIDs.contains(entry.id) {
-                add(UnifiedMatch(id: CommandInvocation("openEntry", ["entryID": entry.id]), title: entry.title, category: "Sidebar") { self.open(entry) }, bonus: 4)
+                add(UnifiedMatch(id: CommandInvocation("openEntry", ["entryID": entry.id]), title: entry.title, category: "Sidebar") { self.open(entry, asConfigured: true) }, bonus: 4)
             }
             if !query.isEmpty {
                 for file in files {

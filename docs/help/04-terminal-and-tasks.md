@@ -1,6 +1,6 @@
 # Terminal, tasks and problems
 
-Press ⌘J to show or hide the terminal. Use **New Terminal** for another shell. With the terminal focused, ⌘K clears the screen.
+Press ⌘J to show or hide the terminal. Use **New Terminal** for another shell. Choose where terminals open under **Settings › Sidebar › Open Terminals In**. With the terminal focused, ⌘K clears the screen.
 
 Closing a terminal's pane with ⌘W or its × button ends the shell, and the terminal moves to past terminals. If a command is still running, Pre asks before terminating it. To put the pane away and keep the shell, click − (Minimize to Sidebar) instead.
 

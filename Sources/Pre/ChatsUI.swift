@@ -202,10 +202,11 @@ extension WorkspaceWindowModel {
         sidebarClose.unhide(session.id)
         if let popup = area.popup, popup.entry != session.id { _ = dismissPopupForEscape() }
         // A pane showing the Chat entry becomes this chat.
-        if edge == nil, let pane = area.layout.pane(containing: SmartEntry.chatLauncherID) {
+        if edge == nil, configuredPlacement(for: session.entry) == .lastUsed,
+           let pane = area.layout.pane(containing: SmartEntry.chatLauncherID) {
             area.focus(pane)
         }
-        open(session.entry, splitting: edge)
+        open(session.entry, splitting: edge, asConfigured: true)
         if let previousSource, !area.chatContextEntries.contains(previousSource), let previousPopupContext {
             composer.attachments.append(previousPopupContext)
         }

@@ -16,7 +16,7 @@ extension WorkspaceWindowModel {
                                           fallbackShell: ShellEnvironment.defaultUserShell())
         let session = terminals.add(shell: launch.executable, workingDirectory: folder)
         start(session, launch: launch)
-        show(session.id, splitting: edge)
+        show(session.id, splitting: edge, asConfigured: true)
     }
 
     /// Runs a shell command line in a new terminal (`$ swift build` in the input box; tasks
@@ -112,14 +112,15 @@ extension WorkspaceWindowModel {
         showTerminalReturn = from.map { ($0, responder) }
     }
 
-    private func show(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil) {
+    private func show(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false) {
         guard let session = terminals.session(id) else { return }
         if let popup = area.popup, popup.entry != id { _ = dismissPopupForEscape() }
         // A pane showing the Terminal entry becomes this terminal.
-        if let pane = area.layout.pane(containing: SmartEntry.terminalLauncherID), edge == nil {
+        if let pane = area.layout.pane(containing: SmartEntry.terminalLauncherID), edge == nil,
+           !asConfigured || configuredPlacement(for: session.entry) == .lastUsed {
             area.focus(pane)
         }
-        open(session.entry, splitting: edge)
+        open(session.entry, splitting: edge, asConfigured: asConfigured)
         focusTerminal(id)
     }
 

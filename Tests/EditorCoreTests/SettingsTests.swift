@@ -15,7 +15,7 @@ struct SettingsTests {
     func builtInSchemaIsValid() {
         let registry = SettingsRegistry.builtIn
         #expect(!registry.descriptors.isEmpty)
-        #expect(registry.sections.map(\.id) == ["editor", "workspace", "keyboard", "intelligence", "environment", "agents"])
+        #expect(registry.sections.map(\.id) == ["editor", "workspace", "sidebar", "keyboard", "intelligence", "environment", "agents"])
 
         for descriptor in registry.descriptors {
             #expect(!descriptor.key.isEmpty)

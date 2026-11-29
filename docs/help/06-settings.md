@@ -6,7 +6,16 @@ Adjust editor font, tab width, line numbers, and wrapping under editor settings.
 
 ## Sidebar
 
-Under **General › Sidebar**, choose how many closed dynamic entries appear below the divider. The defaults are 8 recent files, 3 recent folders, 1 past terminal, 3 recent commits and 3 past chats. Entries currently open in a pane or popup always appear and don't count toward these limits. The newest commits, terminals and chats are shown, and the most recently used files and folders. The unified input box (⌘L) still finds the hidden ones, including the latest 20 commits.
+Under **Settings › Sidebar**, choose how many closed dynamic entries appear below the divider. The defaults are 8 recent files, 3 recent folders, 1 past terminal, 3 recent commits and 3 past chats. Entries currently open in a pane or popup always appear and don't count toward these limits. The newest commits, terminals and chats are shown, and the most recently used files and folders. The unified input box (⌘L) still finds the hidden ones, including the latest 20 commits.
+
+Under **Opening Entries**, choose where each kind of sidebar entry opens when it isn't already shown: files, folders, chats, terminals, changes and commits, and other entries (Home, builds, tasks, Problems, Find, Settings, Help). The choice applies to sidebar clicks, the Go menu, the unified input box, Projects, **New Chat** and **New Terminal**.
+
+- **Last Used** (the default) follows the last pane or split you chose for that kind, else its usual place.
+- **Full Area** puts the other panes away. Their sessions and edits stay available in the sidebar.
+- **Split Left**, **Split Right**, **Split Top** and **Split Bottom** open beside the focused pane.
+- **Popup** floats the entry above the panes.
+
+An entry that's already in a pane is just focused. Open to the Right and the other directional commands, and dragging to a pane edge, always win.
 
 ## Customize syntax highlighting
 

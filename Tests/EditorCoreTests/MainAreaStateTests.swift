@@ -47,6 +47,46 @@ import Testing
         }
     }
 
+    @Test func configuredPlacementPreservesLastUsed() {
+        let terminal = SmartEntry(id: "terminal:1", kind: .terminal, title: "Terminal")
+        let newTerminal = SmartEntry(id: "terminal:2", kind: .terminal, title: "Terminal")
+        var original = MainAreaState()
+        let editor = original.open(file("notes"))
+        let previous = original.open(terminal, at: .split(editor, .bottom))
+        original.focus(editor)
+        for placement in EntryPlacement.allCases {
+            var state = original
+            state.open(newTerminal, placement: placement)
+            #expect(state.memory == original.memory)
+            switch placement {
+            case .lastUsed:
+                #expect(state.layout.entry(in: previous) == newTerminal.id)
+            case .fullArea:
+                #expect(state.layout.leaves.map(\.entry) == [newTerminal.id])
+            case .popup:
+                #expect(state.layout == original.layout)
+                #expect(state.popup?.entry == newTerminal.id)
+            case .splitLeft, .splitRight, .splitTop, .splitBottom:
+                let edge: MainAreaLayout.Edge = switch placement {
+                case .splitLeft: .left
+                case .splitRight: .right
+                case .splitTop: .top
+                default: .bottom
+                }
+                var expected = original.layout
+                expected.open(newTerminal.id, at: .split(editor, edge))
+                #expect(state.layout == expected)
+            }
+            // An entry already in a pane is only focused, whatever the setting.
+            var shown = original
+            shown.open(terminal, placement: placement)
+            #expect(shown.layout.leaves.map(\.entry) == original.layout.leaves.map(\.entry))
+            #expect(shown.layout.focusedPane == previous)
+        }
+        #expect(EntryPlacementGroup(kind: .commit) == .sourceControl)
+        #expect(EntryPlacementGroup(kind: .plan) == .chats)
+    }
+
     // MARK: Drop zones
 
     @Test func centerReplacesAndEdgesSplit() {

@@ -213,6 +213,31 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         return openRemembered(entry.id, kind: entry.kind)
     }
 
+    /// Opens an entry at its group's Open … In setting without changing the remembered
+    /// placement. An entry already in a pane or the popup opens as a click on its row would.
+    public mutating func open(_ entry: SmartEntry, placement: EntryPlacement) {
+        let isShown = layout.pane(containing: entry.id) != nil || popup?.entry == entry.id
+        let edge: MainAreaLayout.Edge
+        switch isShown ? .lastUsed : placement {
+        case .lastUsed:
+            if popup?.entry == entry.id { expandPopup() } else { open(entry) }
+            return
+        case .fullArea:
+            let focused = layout.focusedPane
+            for leaf in layout.leaves where leaf.pane != focused { layout.close(leaf.pane) }
+            layout.open(entry.id)
+            return
+        case .popup:
+            openPopup(entry)
+            return
+        case .splitLeft: edge = .left
+        case .splitRight: edge = .right
+        case .splitTop: edge = .top
+        case .splitBottom: edge = .bottom
+        }
+        layout.open(entry.id, at: layout.focusedPane.map { .split($0, edge) })
+    }
+
     /// Opens an entry at an explicit location (a drop or a menu command). An entry already in
     /// another pane moves there; dropped on its own pane it is only focused.
     @discardableResult

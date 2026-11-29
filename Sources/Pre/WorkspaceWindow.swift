@@ -636,7 +636,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Opens a file from an explorer: lists it in the sidebar and opens it as a pane.
     func openFile(_ url: URL, relativeTo folder: URL?) {
         let entry = SmartEntry.file(url, relativeTo: folder)
-        open(entry)
+        open(entry, asConfigured: true)
         saveArea()
     }
 
@@ -644,7 +644,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// explorer. The main folder and reference folders open their own entries instead.
     func openFolder(_ url: URL) {
         let entry = folderEntry(url)
-        open(entry)
+        open(entry, asConfigured: true)
         saveArea()
     }
 
@@ -839,9 +839,24 @@ final class WorkspaceWindowModel: ObservableObject {
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
+    /// The Settings › Sidebar › Open … In choice for an entry's group.
+    func configuredPlacement(for entry: SmartEntry) -> EntryPlacement {
+        EntryPlacement(rawValue: settings.string(for: EntryPlacementGroup(kind: entry.kind).settingKey)) ?? .lastUsed
+    }
+
+    /// True when opening `entry` from the sidebar should show it as a popup: its group opens
+    /// in a popup and it isn't shown yet. The Chat and Terminal entries start a session instead.
+    func opensAsPopup(_ entry: SmartEntry) -> Bool {
+        ![SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID].contains(entry.id)
+            && configuredPlacement(for: entry) == .popup
+            && area.layout.pane(containing: entry.id) == nil && area.popup?.entry != entry.id
+    }
+
     /// Open, Open to the Right/Left/Above/Below: splits the focused pane on that side (a
     /// drop on its edge, by menu), or only focuses an entry that is already in a pane there.
-    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil) {
+    /// `asConfigured` (a sidebar row, the Go menu, the input box, Projects, a new session)
+    /// applies the entry group's Open … In setting when no edge is given.
+    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false) {
         // Go › Terminal restores a dismissed launcher so it can be used again.
         if sidebarClose.hidden.contains(entry.id) {
             sidebarClose.unhide(entry.id)
@@ -853,9 +868,17 @@ final class WorkspaceWindowModel: ObservableObject {
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
         intelligence.promoteOpened(entry.id)
+        let placement = asConfigured && edge == nil ? configuredPlacement(for: entry) : .lastUsed
+        if placement == .popup, opensAsPopup(entry) {
+            presentCommandPopup(entry)
+            syncSelection()
+            return
+        }
         if let popup = area.popup, popup.entry != entry.id { area.closePopup() }
         if let edge, let focused = area.layout.focusedPane {
             area.open(entry, at: .split(focused, edge))
+        } else if placement != .lastUsed {
+            area.open(entry, placement: placement)
         } else if area.popup?.entry == entry.id {
             area.expandPopup()
         } else {
@@ -1968,8 +1991,12 @@ struct WorkspaceWindow: View {
                     isFocusedPane: model.area.focusedEntry == entry.id, isSplitting: edge != nil)
                 model.fileModes[entry.id] = mode == .file ? nil : mode
             }
+            if edge == nil, model.opensAsPopup(entry) {
+                swipe?.presentPopup(entry)
+                return
+            }
             swipe?.preparePaneOpening(entry, in: model)
-            model.open(entry, splitting: edge)
+            model.open(entry, splitting: edge, asConfigured: true)
         }
         model.presentPopup = { [weak swipe] in swipe?.presentPopup($0) }
         model.presentCommandPopup = { [weak swipe] in swipe?.presentPopup($0, origin: .command) }
