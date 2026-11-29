@@ -1054,7 +1054,7 @@ private struct SettingsContent: View {
                 SettingEnumPickerRow(key: .agentDefaultProvider, context: editContext)
             }
         }
-        if !filtering || matchesKeywords(["skill", "skills", "instruction", "plan", ".agents", ".pre"]) {
+        if !filtering || matchesKeywords(Self.skillsSearchKeywords) {
             AgentSkillsSection(window: window)
         }
 
@@ -1228,6 +1228,8 @@ private struct SettingsContent: View {
         return descriptor.aliases.contains { $0.lowercased().contains(q) }
     }
 
+    private static let skillsSearchKeywords = ["skill", "skills", "instruction", "plan", ".agents", ".pre"]
+
     private func matchesKeywords(_ keywords: [String]) -> Bool {
         let q = trimmedQuery.lowercased()
         guard !q.isEmpty else { return true }
@@ -1250,7 +1252,7 @@ private struct SettingsContent: View {
                 count += 1
             }
         }
-        if category == .agents, matchesKeywords(["skill", "skills", "instruction", "plan"]) {
+        if category == .agents, matchesKeywords(Self.skillsSearchKeywords) {
             count += 1
         }
         return count
