@@ -652,11 +652,9 @@ final class WorkspaceWindowModel: ObservableObject {
     func openFolder(_ url: URL) {
         let entry = folderEntry(url)
         sidebarClose.unhide(entry.id)
-        sidebarActivity.record(entry.id)
-        intelligence.recordEntryOpened(entry.id)
         intelligence.promoteOpened(entry.id)
         if entry.kind == .folder { recentFiles.record(entry) }
-        selection = entry.id
+        open(entry)
         saveArea()
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }

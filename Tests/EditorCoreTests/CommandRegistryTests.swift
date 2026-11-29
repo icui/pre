@@ -100,6 +100,8 @@ struct CommandRegistryTests {
         #expect(registry.shortcuts[.newFolder] == "cmd+shift+n")
         #expect(EditorCommand.renameFile.arguments == ["path", "newName"])
         #expect(EditorCommand.moveToTrash.arguments == ["path"])
+        #expect(EditorCommand.openContainingFolder.descriptor.title == "Open Folder")
+        #expect(EditorCommand.openContainingFolder.arguments == ["path"])
         let custom = CommandRegistry(overrides: .object(["moveToTrash": .string("cmd+delete")]))
         #expect(custom.shortcuts[.moveToTrash] == "cmd+delete")
         #expect(custom.problems.isEmpty)

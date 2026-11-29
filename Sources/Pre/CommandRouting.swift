@@ -52,6 +52,7 @@ extension WorkspaceWindowModel {
         case .togglePin: return entry.map(canTogglePin) ?? false
         case .newFile, .newFolder: return canCreateNewItem
         case .renameFile, .duplicateFile, .moveToTrash: return canMutateTargetFileItem
+        case .openContainingFolder: return canOpenContainingFolderTarget
         case .revealInFinder: return canRevealTargetInFinder
         case .openFolder: return chooseMainFolder != nil
         case .addReference, .newTerminal, .showTerminal, .findInFiles, .editWorkspaceTasks, .createExampleTasks:
@@ -89,6 +90,7 @@ extension WorkspaceWindowModel {
         case .renameFile: promptRename()
         case .duplicateFile: _ = duplicateItem()
         case .moveToTrash: requestMoveToTrash()
+        case .openContainingFolder: openContainingFolder()
         case .revealInFinder: revealInFinder()
         case .stageAll: if let git { stage(git.changes(in: "Unstaged") + git.changes(in: "Untracked")) }
         case .unstageAll: if let git { unstage(git.changes(in: "Staged")) }

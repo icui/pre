@@ -359,6 +359,7 @@ final class PreTerminalView: LocalProcessTerminalView {
             controller?.refreshDirectory()
             let directory = controller?.directory ?? session.workingDirectory
             menu.addItem(ActionMenuItem("New Terminal Here") { model.newTerminal(in: directory) })
+            menu.addItem(ActionMenuItem(EditorCommand.openContainingFolder.descriptor.title) { model.openContainingFolder(directory) })
             menu.addItem(ActionMenuItem("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([directory]) })
         }
 

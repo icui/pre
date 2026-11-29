@@ -64,6 +64,7 @@ struct FolderCommands: Commands {
             windowCommandButton(.duplicateFile, window)
 
             windowCommandButton(.moveToTrash, window)
+            windowCommandButton(.openContainingFolder, window)
             windowCommandButton(.revealInFinder, window)
         }
     }

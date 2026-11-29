@@ -658,6 +658,8 @@ struct SidebarEntryRow: View {
                         Button(EditorCommand.duplicateFile.descriptor.title) { _ = window.duplicateItem(url) }
                         Button(EditorCommand.moveToTrash.descriptor.title, role: .destructive) { window.requestMoveToTrash(url) }
                     }
+                    Button(EditorCommand.openContainingFolder.descriptor.title) { window.openContainingFolder(url) }
+                        .disabled(!window.canOpenContainingFolder(url))
                     Button(EditorCommand.revealInFinder.descriptor.title) { window.revealInFinder(url) }
                         .disabled(!window.canRevealInFinder(url))
                 } else if entry.kind.showsExplorer, let url = entry.url {
@@ -668,7 +670,9 @@ struct SidebarEntryRow: View {
                         .disabled(!window.canRevealInFinder(url))
                     if entry.kind == .mainFolder {
                         let pre = PreFolder.url(main: url)
-                        // `.pre/` is hidden in the explorer; this is the way to it.
+                        // `.pre/` is hidden in the explorer; these are the ways to it.
+                        Button("Open .pre Folder") { window.openFolder(pre) }
+                            .disabled(!FileManager.default.fileExists(atPath: pre.path))
                         Button("Reveal .pre in Finder") { NSWorkspace.shared.activateFileViewerSelecting([pre]) }
                             .disabled(!FileManager.default.fileExists(atPath: pre.path))
                     }

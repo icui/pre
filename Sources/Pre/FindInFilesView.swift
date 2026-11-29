@@ -988,6 +988,9 @@ struct FindInFilesView: View {
                                         window.openSearchMatch(file, match: first, placement: placement)
                                     }
                                 },
+                                onOpenFolder: {
+                                    window.openContainingFolder(file.fileURL)
+                                },
                                 onRevealInFinder: {
                                     NSWorkspace.shared.activateFileViewerSelecting([file.fileURL])
                                 }
@@ -1007,6 +1010,9 @@ struct FindInFilesView: View {
                                             state.noteUserActedOnResults()
                                             state.selectedMatchID = rowID
                                             window.openSearchMatch(file, match: match, placement: placement)
+                                        },
+                                        onOpenFolder: {
+                                            window.openContainingFolder(file.fileURL)
                                         },
                                         onRevealInFinder: {
                                             NSWorkspace.shared.activateFileViewerSelecting([file.fileURL])
@@ -1131,6 +1137,7 @@ private struct FindFileGroupHeader: View {
     let modelReason: String?
     let onToggle: () -> Void
     let onOpenFile: (SearchOpenPlacement) -> Void
+    let onOpenFolder: () -> Void
     let onRevealInFinder: () -> Void
     @StateObject private var hover = ResultRowHoverState()
 
@@ -1196,7 +1203,9 @@ private struct FindFileGroupHeader: View {
                 Button("Open to the Right") { onOpenFile(.split(.right)) }
                 Button("Open Below") { onOpenFile(.split(.bottom)) }
                 Divider()
-                Button("Reveal in Finder") { onRevealInFinder() }
+                Button(EditorCommand.openContainingFolder.descriptor.title) { onOpenFolder() }
+                Button(EditorCommand.openContainingFolder.descriptor.title) { onOpenFolder() }
+            Button("Reveal in Finder") { onRevealInFinder() }
             }
 
             if let modelReason, !modelReason.isEmpty {
@@ -1220,6 +1229,7 @@ private struct FindMatchRow: View {
     let defaultOpenMode: FindResultOpenMode
     let onSelect: () -> Void
     let onOpen: (SearchOpenPlacement) -> Void
+    let onOpenFolder: () -> Void
     let onRevealInFinder: () -> Void
     @StateObject private var hover = ResultRowHoverState()
 

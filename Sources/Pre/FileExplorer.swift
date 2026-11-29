@@ -276,6 +276,11 @@ struct FileExplorer: View {
                 window.requestMoveToTrash(node.url)
             }
             Divider()
+            if !node.isDirectory, targetFolder != model.root {
+                Button(EditorCommand.openContainingFolder.descriptor.title) {
+                    window.openContainingFolder(node.url)
+                }
+            }
             Button(EditorCommand.revealInFinder.descriptor.title) {
                 window.revealInFinder(node.url)
             }

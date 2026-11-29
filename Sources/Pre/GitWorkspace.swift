@@ -812,6 +812,13 @@ struct GitContent: View {
                                             Button("Open as Popup") {
                                                 if change.map({ !model.openChanges(of: $0, group: group, asPopup: true) }) ?? true { model.presentViewPopup(diff, nil) }
                                             }
+                                            if let change {
+                                                let fileURL = repo.root.appending(path: change.path)
+                                                Button(EditorCommand.openContainingFolder.descriptor.title) {
+                                                    model.openContainingFolder(fileURL)
+                                                }
+                                                .disabled(!model.canOpenContainingFolder(fileURL))
+                                            }
                                         }
                                 }
                             } header: {

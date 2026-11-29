@@ -79,8 +79,57 @@ extension WorkspaceWindowModel {
         FileManager.default.fileExists(atPath: FileNode.canonical(url).path)
     }
 
+    /// Folder that Open Folder opens for `url`: `url` itself when it is an existing directory,
+    /// otherwise its parent folder (selecting the file when it exists).
+    func containingFolderTarget(for url: URL) -> (folder: URL, select: URL?)? {
+        let canonical = FileNode.canonical(url)
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: canonical.path, isDirectory: &isDir) {
+            if isDir.boolValue {
+                return (canonical, nil)
+            }
+            let parent = FileNode.canonical(canonical.deletingLastPathComponent())
+            var parentIsDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: parent.path, isDirectory: &parentIsDir),
+                  parentIsDir.boolValue else { return nil }
+            return (parent, canonical)
+        }
+        let parent = FileNode.canonical(canonical.deletingLastPathComponent())
+        var parentIsDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: parent.path, isDirectory: &parentIsDir),
+              parentIsDir.boolValue else { return nil }
+        return (parent, nil)
+    }
+
+    func canOpenContainingFolder(_ url: URL) -> Bool {
+        containingFolderTarget(for: url) != nil
+    }
+
+    /// Target for File › Open Folder and `⌘L`.
+    var openContainingFolderTarget: (folder: URL, select: URL?)? {
+        if let explorer = activeExplorer {
+            guard let selected = explorer.selection,
+                  let target = containingFolderTarget(for: selected),
+                  target.folder != explorer.root else { return nil }
+            return target
+        }
+        if let entry = area.activeEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url {
+            return containingFolderTarget(for: url)
+        }
+        if let entry = selectedEntry, entry.kind == .file, let url = entry.url {
+            return containingFolderTarget(for: url)
+        }
+        if let terminalID = focusedTerminalID ?? (area.activeEntry.flatMap { terminals.session($0)?.id }),
+           let session = terminals.session(terminalID) {
+            let directory = terminalControllers[terminalID]?.directory ?? session.workingDirectory
+            return containingFolderTarget(for: directory)
+        }
+        return nil
+    }
+
     var canCreateNewItem: Bool { newItemTargetFolder != nil }
     var canMutateTargetFileItem: Bool { fileOperationTargetURL.map(canMutateFileItem) ?? false }
+    var canOpenContainingFolderTarget: Bool { openContainingFolderTarget != nil }
     var canRevealTargetInFinder: Bool { fileOperationTargetURL.map(canRevealInFinder) ?? false }
 
     // MARK: - Prompts
@@ -276,6 +325,22 @@ extension WorkspaceWindowModel {
             refreshGit()
         } catch {
             presentFileOperationError(error, title: "Couldn’t move “\(target.lastPathComponent)” to Trash.")
+        }
+    }
+
+    func openContainingFolder(_ url: URL? = nil) {
+        let resolved: (folder: URL, select: URL?)? = if let url {
+            containingFolderTarget(for: url)
+        } else {
+            openContainingFolderTarget
+        }
+        guard let resolved else {
+            NSSound.beep()
+            return
+        }
+        openFolder(resolved.folder)
+        if let item = resolved.select {
+            explorer(for: resolved.folder).selection = item
         }
     }
 

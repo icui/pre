@@ -3,7 +3,7 @@ import Foundation
 /// Stable descriptors shared by the menu bar, contextual actions and quick open.
 public enum EditorCommand: String, CaseIterable, Sendable {
     case settings, userGuide, openItem, openFolder, addReference, save, saveAll, closeWindow, expandPopup
-    case newFile, newFolder, renameFile, duplicateFile, moveToTrash, revealInFinder
+    case newFile, newFolder, renameFile, duplicateFile, moveToTrash, openContainingFolder, revealInFinder
     case compare, previousCursorPosition, nextCursorPosition, home, unifiedInput, goToLine, restoreDefaultEntries, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
     case close, undo, redo, toggleComment, indent, outdent, toggleWordWrap
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
@@ -23,6 +23,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .renameFile: ("Rename…", "File", nil)
         case .duplicateFile: ("Duplicate", "File", nil)
         case .moveToTrash: ("Move to Trash", "File", nil)
+        case .openContainingFolder: ("Open Folder", "File", nil)
         case .revealInFinder: ("Reveal in Finder", "File", nil)
         case .save: ("Save", "File", "cmd+s")
         case .saveAll: ("Save All", "File", "cmd+opt+s")
@@ -99,7 +100,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow, .closeEntry, .togglePin: ["entryID"]
         case .newFile, .newFolder: ["folderPath", "name"]
         case .renameFile: ["path", "newName"]
-        case .duplicateFile, .moveToTrash, .revealInFinder: ["path"]
+        case .duplicateFile, .moveToTrash, .openContainingFolder, .revealInFinder: ["path"]
         case .find, .findInFiles: ["query"]
         default: []
         }

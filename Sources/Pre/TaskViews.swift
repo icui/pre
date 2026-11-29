@@ -365,7 +365,14 @@ struct ProblemsView: View {
                                     ProblemRow(problem: problem) {
                                         window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column)
                                     }
-                                    .contextMenu { AddToChatAction(window: window) { .problems([problem]) } }
+                                    .contextMenu {
+                                        AddToChatAction(window: window) { .problems([problem]) }
+                                        Divider()
+                                        Button(EditorCommand.openContainingFolder.descriptor.title) {
+                                            window.openContainingFolder(problem.fileURL)
+                                        }
+                                        .disabled(!window.canOpenContainingFolder(problem.fileURL))
+                                    }
                                 }
                             } header: {
                                 HStack(spacing: 6) {
@@ -379,6 +386,12 @@ struct ProblemsView: View {
                                     Text("\(group.problems.count)")
                                         .font(.caption.monospacedDigit())
                                         .foregroundStyle(.paneSecondary)
+                                }
+                                .contextMenu {
+                                    Button(EditorCommand.openContainingFolder.descriptor.title) {
+                                        window.openContainingFolder(group.fileURL)
+                                    }
+                                    .disabled(!window.canOpenContainingFolder(group.fileURL))
                                 }
                             }
                         }

@@ -12,6 +12,7 @@ To keep a subfolder at hand, open it as a folder entry. It shows its own **Proje
 
 - Drag the folder from **Projects** onto an edge of a view (or the middle to replace it).
 - Right-click the folder in **Projects** and choose **Open** or **Open as Popup**.
+- Right-click a file in the sidebar, Find in Files, Changes, Problems, or a nested folder in **Projects** (or choose **File → Open Folder** / search **Open Folder** in ⌘L) to open its containing folder in **Projects** with the file selected. Right-click the main folder in the sidebar to choose **Open .pre Folder**.
 - Press ⌘L and type the folder's path. Folder results end in `/`, like `Sources/Pre/`.
 
 Folder entries are dynamic, like files. The sidebar shows the 3 most recently used. Change this with **Visible Recent Folders** (`sidebar.visibleRecentFolders`) in Settings. Pin a folder to keep it. In **Outline** mode, click a folder's row to expand or collapse it.

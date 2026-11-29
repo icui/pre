@@ -32,6 +32,6 @@ Right-click (or Control-click) in a terminal or a task's output for its commands
 - **Open** a `path:line` link under the pointer.
 - **Copy**, **Paste** (while the process runs) and **Select All**.
 - **Clear Screen** and **Clear Scrollback**.
-- In a terminal: **Rerun** for a finished command, **New Terminal Here** in the shell's current folder, and **Reveal in Finder**.
+- In a terminal: **Rerun** for a finished command, **New Terminal Here** in the shell's current folder, **Open Folder** to browse that folder in Pre, and **Reveal in Finder**.
 - In a task: **Stop Task** or **Rerun Task**, **Show Problems** when it reported any, and **Edit Task…**.
 - **New Chat with Output** or **Add to Chat** attaches the output to a chat. With text selected, they attach only the selection.
