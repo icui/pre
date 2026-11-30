@@ -2,6 +2,8 @@
 
 ## Current state
 
+- Installer: `scripts/install.sh` moves `build/Pre.app` to `~/Applications/Pre.app`, leaving no release bundle in `build/` after installation.
+
 - Steps 1–19i, **20a (unread chats)** and **20b (run snapshots and review)** are complete. Step 20 is split into 20a–20e. Claude (one process per chat, `ClaudeSessionPool`), Codex (`codex app-server`) and Antigravity (`agy acp`) run as persistent processes with per-chat model/effort, approvals, expired-session recovery and steering (Claude queues).
 - Permissions: `AgentPermissionLevel` (`readOnly`, `ask`, `acceptEdits`, `auto`) via `AgentPermissionManager`; standard `SKILL.md` skills (Bundled, Global, `.agents`, `.pre`); per-provider idle timeouts.
 - Plan (19f–19i): JSON store (`PlanStore`) resolving workspace `plan.folder` → committed root `.pre-plan` pointer → standard committed folders (`docs/plan`, `plan`) → global `plan.folder` → `<mainCheckout>/.pre/plan/`. Committed plans follow each worktree's branch with worktree-scoped proposals (`<workspace>/.pre/plan-local/proposals/`); local `.pre/plan/` stays shared at `<mainCheckout>`. **Move Plan…** (`EditorCommand.movePlanFolder`) moves plan files both ways while keeping `.pre/plan-local/` and `.pre/chats/` local. Persistent Plan pane (`PlanView.swift`) and bundled `pre-mcp` (`Contents/Helpers/`, target `PreMCP`) share the same resolution. Design: `docs/plan-system.md`; MCP & discovery details: `agent-sessions` skill.
@@ -192,3 +194,7 @@ Note: settled proposal files stay in `.pre/plan-local/proposals/` (no pruning ye
   - Verified live in `build/Pre.app` (`scripts/open-fixture-app.sh`) on a scratch workspace with 1 step and an empty archive: `PlanSectionPicker` frame stayed at `255,167,315,28` (`0 pt` shift) switching between Steps and Archive, and inspected one cropped screenshot confirming the top-pinned header, capsule segment bar, and centered `Archive Is Empty` body. Quit Pre and confirmed `! pgrep -x Pre`.
 - **Needs human check** — Light-mode visual check of the Plan section capsule bar and narrow-pane horizontal scroll.
 - **Next** — Start step **19h (Agent plan access and proposals)** as written in Current state.
+
+## Installer moves the release bundle · 2026-11-30
+
+Human requested no duplicate release app after installation. Changed `scripts/install.sh` from `cp -R` to `mv`. Verification: `bash -n scripts/install.sh` passed. Installer was not run. Note: the next install removes the build copy by moving it; Pre Dev remains a separate app. Next remains step 20c as above.

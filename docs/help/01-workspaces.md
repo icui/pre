@@ -33,3 +33,7 @@ Drag a file or folder from Projects or by its pane title into the sidebar. In th
 For a quick look, swipe right on a sidebar entry or choose **Open as Popup**. From the **Projects** context menu, the popup opens right next to the row you right-clicked, on whichever side has more room. From Find or Changes, it opens beside the list so the results stay visible. Press Esc to dismiss the popup or ⌘Return to expand it. Swipe left to close or hide an entry. A pane's × button (or ⌘W) closes what it shows, not just the pane. A terminal ends, an active chat finishes, and a task stops and clears its output. A folder, Changes, Find, Settings or the User Guide starts fresh the next time you open it. Unsaved files and task edits ask first, as do a running command, reply or task. To put a pane away without changing anything, click − (Minimize to Sidebar). Closing a popup only dismisses it. Use ⌘Z to undo that action. Running work asks first: a busy terminal shows **Terminate** and a running chat shows **Stop**. Pinned entries, including **Terminal** and **Chat** before you start one, show **Hide**.
 
 To bring back the built-in pinned entries you hid or unpinned, choose **Go → Restore Default Entries**. They return in their default order. Entries you pinned yourself stay pinned and keep any hide.
+
+## Install a local build
+
+Run `scripts/install.sh` yourself to build and install Pre. It quits Pre, replaces `~/Applications/Pre.app`, and opens it. Installation moves the release app out of `build/`, leaving one release app bundle.

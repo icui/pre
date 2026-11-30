@@ -27,7 +27,7 @@ INSTALLED_APP="$INSTALL_DIR/Pre.app"
 
 mkdir -p "$INSTALL_DIR"
 rm -rf "$INSTALLED_APP"
-cp -R "$APP_DIR" "$INSTALLED_APP"
+mv "$APP_DIR" "$INSTALLED_APP"
 touch "$INSTALLED_APP"
 echo "Successfully installed $INSTALLED_APP"
 

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human requested no duplicate release app after installation. Changed scripts/install.sh from cp -R to mv. Verification: bash -n scripts/install.sh passed. Installer was not run. Note: the next install removes the build copy by moving it; Pre Dev remains a separate app. Next remains step 20c.",
+  "createdAt" : "2026-11-30T22:59:44.624Z",
+  "date" : "2026-11-30",
+  "id" : "2026-11-30-8",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Installer moves the release bundle",
+  "updatedAt" : "2026-11-30T22:59:44.624Z",
+  "updatedBy" : "agent:codex"
+}
