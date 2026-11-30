@@ -26,6 +26,8 @@ public struct ClaudeLaunchOptions: Equatable, Sendable {
     public var effort: String?
     /// Tools the run may not use (`--disallowedTools`), e.g. edit tools for a read-only profile.
     public var disallowedTools: [String]
+    /// `pre-mcp` for this chat (`--mcp-config`, with its tools allowed without prompts).
+    public var planServer: PlanMCPLaunch?
 
     public init(
         model: String? = nil,
@@ -36,8 +38,10 @@ public struct ClaudeLaunchOptions: Equatable, Sendable {
         pluginDirectories: [URL] = [],
         includePartialMessages: Bool = true,
         effort: String? = nil,
-        disallowedTools: [String] = []
+        disallowedTools: [String] = [],
+        planServer: PlanMCPLaunch? = nil
     ) {
+        self.planServer = planServer
         self.disallowedTools = disallowedTools
         self.model = model
         self.permissionMode = permissionMode
@@ -84,6 +88,10 @@ public struct ClaudeLaunchOptions: Equatable, Sendable {
         }
         for dir in pluginDirectories {
             args.append(contentsOf: ["--plugin-dir", dir.path])
+        }
+        if let planServer {
+            args.append(contentsOf: ["--mcp-config", planServer.claudeConfigJSON,
+                                     "--allowedTools", PlanMCPLaunch.claudeAllowedTool])
         }
         if !interactiveHostPrompts, let prompt {
             args.append("--")

@@ -22,11 +22,15 @@ public struct ChatTurnRequest: Sendable {
     /// The chat's model and effort (`ChatSession.model`/`effort`); nil leaves them to workspace settings.
     public var model: String?
     public var effort: String?
+    /// `pre-mcp` in propose mode for this chat, so the agent can read and propose plan changes.
+    public var planServer: PlanMCPLaunch?
 
     public init(history: [ChatMessage], message: ChatDraft, help: HelpPassage? = nil,
                 permission: AgentPermissionLevel? = nil,
                 pinnedSkills: [AgentSkill]? = nil, relevantSkills: [AgentSkill] = [],
-                resumeSessionID: String? = nil, model: String? = nil, effort: String? = nil) {
+                resumeSessionID: String? = nil, model: String? = nil, effort: String? = nil,
+                planServer: PlanMCPLaunch? = nil) {
+        self.planServer = planServer
         self.model = model
         self.effort = effort
         self.history = history

@@ -12,7 +12,10 @@ extension WorkspaceWindowModel {
         guard let mainFolder else {
             planWatcher?.stop()
             planWatcher = nil
+            planProposalWatcher?.stop()
+            planProposalWatcher = nil
             planStore = nil
+            planProposals = []
             clearPlanState(removePane: true)
             return
         }
@@ -26,6 +29,69 @@ extension WorkspaceWindowModel {
         planStore = store
         planWatcher = PlanFolderWatcher(planDirectory: store.planDirectory) { [weak self] in
             self?.reloadPlan()
+        }
+        planProposalWatcher?.stop()
+        planProposalWatcher = PlanFolderWatcher(planDirectory: PlanProposalStore(workspace: mainFolder).directory) { [weak self] in
+            self?.reloadPlanProposals()
+        }
+        reloadPlanProposals()
+    }
+
+    // MARK: - Agent Proposals (step 19h)
+
+    /// Re-reads `.pre/plan-local/proposals/` after `pre-mcp` writes one or the person answers one.
+    func reloadPlanProposals() {
+        guard let mainFolder else { return }
+        let loaded = PlanProposalStore(workspace: mainFolder).loadAll()
+        if loaded != planProposals {
+            withAnimation(Motion.layout) { planProposals = loaded }
+        }
+    }
+
+    /// Proposals still waiting for an answer, optionally from one chat.
+    func pendingPlanProposals(chatID: SmartEntry.ID? = nil) -> [PlanProposal] {
+        planProposals.filter { !$0.isSettled && (chatID == nil || $0.chatID == chatID) }
+    }
+
+    /// Accepts one proposed operation: applies it as the agent (one ⌘Z step) or shows why it can't.
+    func acceptPlanProposal(_ proposalID: String, item itemID: Int) {
+        syncPlanStoreLocation()
+        guard let mainFolder, let store = planStore,
+              let proposal = planProposals.first(where: { $0.id == proposalID }) else { return }
+        do {
+            let updated = try PlanProposalStore(workspace: mainFolder).accept(itemID, of: proposal, in: store)
+            if updated.items.first(where: { $0.id == itemID })?.state == .accepted {
+                resignPlanTextFocus()
+                notePlanUndoSequence()
+                withAnimation(Motion.layout) {
+                    projectPlan = store.document
+                    syncSelectedPlanStep()
+                }
+                sidebarClose.unhide(SmartEntry.planID)
+                planMutationRevision += 1
+            }
+        } catch {
+            presentPlanError(error, title: "Couldn’t Accept the Change")
+        }
+        reloadPlanProposals()
+    }
+
+    /// Rejects one proposed operation; the plan isn't touched.
+    func rejectPlanProposal(_ proposalID: String, item itemID: Int) {
+        guard let mainFolder, let proposal = planProposals.first(where: { $0.id == proposalID }) else { return }
+        do {
+            try PlanProposalStore(workspace: mainFolder).reject(itemID, of: proposal)
+        } catch {
+            presentPlanError(error, title: "Couldn’t Reject the Change")
+        }
+        reloadPlanProposals()
+    }
+
+    /// Accepts or rejects every pending operation of a proposal, in order.
+    func answerAllPlanProposal(_ proposalID: String, accept: Bool) {
+        guard let proposal = planProposals.first(where: { $0.id == proposalID }) else { return }
+        for item in proposal.pendingItems {
+            if accept { acceptPlanProposal(proposalID, item: item.id) } else { rejectPlanProposal(proposalID, item: item.id) }
         }
     }
 
@@ -150,7 +216,9 @@ extension WorkspaceWindowModel {
     /// draft a new plan (attaching any existing Markdown notes via `+`).
     func draftPlanWithAgent() {
         guard mainFolder != nil else { return }
-        let prompt = "Help me draft a project plan for this workspace. Ask clarifying questions if needed, then propose the goal, initial steps with completion checks, and any key decisions or open questions."
+        // The agent proposes into an existing plan, so start one from the goal field (or the folder name).
+        if projectPlan == nil, !createPlan(goal: planEmptyGoalDraft) { return }
+        let prompt = "Help me draft the project plan for this workspace. Ask clarifying questions if needed, then propose the goal, initial steps with completion checks, and any key decisions or open questions."
         newChat(prompt: prompt, attachments: [], permission: .readOnly, skills: ["plan"])
     }
 
@@ -236,7 +304,7 @@ extension WorkspaceWindowModel {
 
     /// Resigns keyboard focus when a Plan pane TextField/TextEditor was focused so subsequent ⌘Z
     /// undoes the just-committed Plan operation instead of an idle field editor.
-    private func resignPlanTextFocus() {
+    func resignPlanTextFocus() {
         guard let responder = window?.firstResponder as? NSTextView else { return }
         if activeEditorBuffer?.textView === responder { return }
         window?.makeFirstResponder(nil)

@@ -9,7 +9,7 @@ Track a workspace’s goal, prioritized steps, blockers, linked Markdown docs, d
 When a workspace has no plan yet, the Plan pane offers two ways to start:
 
 - **New Plan** — creates an empty plan immediately (optionally with the goal you typed) so you can edit everything directly without starting a chat.
-- **Draft with Agent** — opens a Read-only chat with the `plan` skill pinned. Use **+** in the composer to attach existing Markdown notes or files you want the agent to read while drafting.
+- **Draft with Agent** — creates the plan (with the goal you typed, or the folder name) and opens a Read-only chat with the `plan` skill pinned, so the agent can propose the goal, steps and decisions. Use **+** in the composer to attach existing Markdown notes or files you want the agent to read while drafting.
 
 Plans are stored as one JSON file per item in the main Git checkout’s `.pre/plan/` folder. Linked Git worktrees share the main checkout’s plan, and outside edits to `.pre/plan/` reload automatically.
 
@@ -37,6 +37,23 @@ Switch between sections using the bar at the top of the Plan pane:
 - **Decisions** — record **Decisions** (**Decided**, **Proposed**, or **Deferred**, with optional date and linked steps) and **Open Questions** in place.
 - **Log** — edit **Current State** (**Summary**, **Next**, and **Needs Human Check** items) and add dated **Handoff Log** entries linked to steps.
 - **Archive** — view archived steps, docs, decisions, questions, and log entries, and **Restore** or **Delete** them.
+
+## Changes proposed by agents
+
+Claude Code, Codex and Antigravity chats can read the plan and propose changes through Pre's plan tools, even in Read-only. A proposal shows in the chat, and at the top of the Plan pane while it waits, as a list of operations such as `Mark Step Done: 3` or `Add Log Entry: …`. Click **Accept** or **Reject** on each one, or **Accept All** / **Reject All**. Accepting applies that one change (⌘Z undoes it), and rejecting leaves the plan unchanged.
+
+An operation whose item changed after the agent proposed it is marked **Out of date** and can only be rejected. Ask the agent again if you still want the change.
+
+After a turn in a chat started from a step, a quiet **Propose Marking Step … Done…** link under the reply asks the agent to propose marking the step done, with a log entry.
+
+## Agents outside Pre
+
+Agents you run yourself can use the same tools through the `pre-mcp` server inside `Pre.app`. Outside a Pre chat, their changes apply immediately, the plan items show the agent as their editor, and the Plan pane reloads. For example, in a project's `.mcp.json`:
+
+```json
+{"mcpServers": {"pre": {"command": "/Applications/Pre.app/Contents/Helpers/pre-mcp",
+                        "args": ["--workspace", ".", "--agent", "claude"]}}}
+```
 
 ## Undo and commands
 

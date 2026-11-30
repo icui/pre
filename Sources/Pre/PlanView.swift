@@ -278,12 +278,30 @@ struct PlanView: View {
         VStack(spacing: 0) {
             planHeader(plan)
             Divider()
+            pendingProposals
             sectionBar(plan)
             Divider()
             sectionBody(plan)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// Agent proposals waiting for an answer, from any chat in this workspace (step 19h).
+    @ViewBuilder
+    private var pendingProposals: some View {
+        let pending = window.pendingPlanProposals()
+        if !pending.isEmpty {
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(pending) { PlanProposalCard(window: window, proposal: $0, showsSource: true) }
+                }
+                .padding(12)
+            }
+            .frame(maxHeight: 260)
+            .fixedSize(horizontal: false, vertical: true)
+            Divider()
+        }
     }
 
     private func planHeader(_ plan: PlanDocument) -> some View {

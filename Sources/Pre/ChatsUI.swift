@@ -51,6 +51,13 @@ extension WorkspaceWindowModel {
         AgentPermissionManager.defaultPermission(from: settings.string(for: .agentPermissionLevel), for: provider)
     }
 
+    /// `pre-mcp` in propose mode for a CLI chat, so the agent can read the plan and propose changes.
+    func planServer(for session: ChatSession) -> PlanMCPLaunch? {
+        guard let agent = session.provider.agentProvider, let mainFolder,
+              let executable = PlanMCPExecutable.url?.path else { return nil }
+        return PlanMCPLaunch(executable: executable, workspace: mainFolder, chatID: session.id, agent: agent.rawValue)
+    }
+
     func chatAdapter(for provider: ChatProvider) -> any ChatAdapter {
         let descriptor = provider.descriptor
         switch provider {
@@ -318,6 +325,28 @@ extension WorkspaceWindowModel {
         chats.update(id) { $0.unpinSkill(name) }
     }
 
+    /// The step a finished turn of a step-linked CLI chat could mark done, while nothing from
+    /// that chat waits for an answer (step 19h's quiet post-turn action).
+    func stepToProposeDone(in session: ChatSession) -> PlanStep? {
+        guard let stepID = session.stepID, !session.isRunning, session.provider.agentProvider != nil,
+              PlanMCPExecutable.url != nil, session.messages.last(where: { $0.role != .notice })?.role == .assistant,
+              let step = projectPlan?.step(id: stepID), step.status != .done,
+              pendingPlanProposals(chatID: session.id).isEmpty else { return nil }
+        return step
+    }
+
+    /// Asks the chat's agent to propose, through `pre-mcp`, marking its step done with a log entry.
+    func proposeStepDone(_ id: SmartEntry.ID) {
+        guard let session = chats.session(id), let step = stepToProposeDone(in: session) else { return }
+        let text = """
+            If step \(step.id) is finished, use the plan_submit tool to propose marking it done \
+            (setStepStatus with status done) and a log entry (addLogEntry with stepIDs ["\(step.id)"]) \
+            saying what changed, how it was verified, and anything a person still needs to check. \
+            If it isn't finished, say what's left instead. Make no other changes.
+            """
+        startChatTurn(id, ChatDraft(text: text, permission: session.permission, skills: session.pinnedSkills))
+    }
+
     /// Sends the composer's text, or queues it while a turn runs.
     func sendChat(_ id: SmartEntry.ID) {
         let composer = chatComposer(for: id)
@@ -379,7 +408,8 @@ extension WorkspaceWindowModel {
         let request = ChatTurnRequest(history: history, message: draft, help: help,
                                       permission: draft.permission,
                                       pinnedSkills: pinnedSkills,
-                                      resumeSessionID: resumeID, model: session.model, effort: session.effort)
+                                      resumeSessionID: resumeID, model: session.model, effort: session.effort,
+                                      planServer: planServer(for: session))
         let provider = session.provider
         let control = ChatTurnControl(permission: draft.permission, skills: draft.skills)
         chatControls[id] = control
@@ -597,6 +627,9 @@ struct ChatView: View {
                         ForEach(session.run.pendingApprovals, id: \.id) { request in
                             approvalCard(request)
                         }
+                        ForEach(window.planProposals.filter { $0.chatID == chatID }) { proposal in
+                            PlanProposalCard(window: window, proposal: proposal)
+                        }
                         failureActions(session)
                         if !session.queue.isEmpty {
                             Label(session.queue.count == 1 ? "1 follow-up queued" : "\(session.queue.count) follow-ups queued",
@@ -616,6 +649,17 @@ struct ChatView: View {
                             .padding(10)
                             .paneCardSurface(cornerRadius: 8)
                         }
+                        if let step = window.stepToProposeDone(in: session) {
+                            Button {
+                                window.proposeStepDone(chatID)
+                            } label: {
+                                Label("Propose Marking Step \(step.id) Done…", systemImage: "checkmark.circle")
+                                    .font(.callout)
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.paneSecondary)
+                            .help("Ask the agent to propose marking step \(step.id) done with a log entry, for you to accept or reject")
+                        }
                         Color.clear.frame(height: 1).id("bottom")
                     }
                 }
@@ -624,6 +668,7 @@ struct ChatView: View {
             }
             .onChange(of: session?.messages.last?.text.count) { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: session?.messages.count) { proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: window.pendingPlanProposals(chatID: chatID).count) { proxy.scrollTo("bottom", anchor: .bottom) }
         }
     }
 
@@ -1410,4 +1455,14 @@ private struct ChatModelPopover: View {
         .accessibilityLabel(model.displayName)
         .padding(.vertical, 3)
     }
+}
+
+/// Where the bundled `pre-mcp` lives: `Pre.app/Contents/Helpers/`, or beside the executable in a
+/// `swift build` tree.
+enum PlanMCPExecutable {
+    static let url: URL? = {
+        let candidates = [Bundle.main.bundleURL.appending(path: "Contents/Helpers/pre-mcp"),
+                          Bundle.main.executableURL?.deletingLastPathComponent().appending(path: "pre-mcp")]
+        return candidates.compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+    }()
 }

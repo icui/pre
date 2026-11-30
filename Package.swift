@@ -8,6 +8,7 @@ let package = Package(
     ],
     products: [
         .executable(name: "Pre", targets: ["Pre"]),
+        .executable(name: "pre-mcp", targets: ["PreMCP"]),
         .library(name: "EditorCore", targets: ["EditorCore"])
     ],
     dependencies: [
@@ -21,6 +22,7 @@ let package = Package(
             dependencies: ["EditorCore", .product(name: "SwiftTerm", package: "SwiftTerm")],
             path: "Sources/Pre"
         ),
+        .executableTarget(name: "PreMCP", dependencies: ["EditorCore"], path: "Sources/PreMCP"),
         .testTarget(
             name: "EditorCoreTests",
             dependencies: ["EditorCore"],

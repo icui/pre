@@ -48,6 +48,8 @@ public struct AntigravityACPClient: AgentSessionClient {
     /// Model family and thinking level (`configOptions` `model` / `thought_level`); nil keeps/restores the CLI's default.
     public var model: String?
     public var effort: String?
+    /// `pre-mcp` for this chat, listed in the session's `mcpServers`.
+    public var planServer: PlanMCPLaunch?
     /// Added to this turn's request ids, so turns sharing one process (`ACPAgentConnection`)
     /// get distinct ids: the connection gives each turn its own block of 100.
     public var idBase = 0
@@ -77,7 +79,8 @@ public struct AntigravityACPClient: AgentSessionClient {
 
     public init(workingDirectory: String, resumeSessionID: String?, prompt: String,
                 permission: AgentPermissionLevel = .ask,
-                model: String? = nil, effort: String? = nil) {
+                model: String? = nil, effort: String? = nil, planServer: PlanMCPLaunch? = nil) {
+        self.planServer = planServer
         self.model = model
         self.effort = effort
         self.workingDirectory = workingDirectory
@@ -98,12 +101,14 @@ public struct AntigravityACPClient: AgentSessionClient {
         ])
     }
 
+    private var mcpServers: [[String: Any]] { planServer.map { [$0.acpServer] } ?? [] }
+
     /// `session/new`, or `session/resume` with the saved ID, once the process is initialized.
     public func openRequest() -> Data {
         if let resumeSessionID {
-            return request(Self.sessionID, "session/resume", ["sessionId": resumeSessionID, "cwd": workingDirectory, "mcpServers": []])
+            return request(Self.sessionID, "session/resume", ["sessionId": resumeSessionID, "cwd": workingDirectory, "mcpServers": mcpServers])
         }
-        return request(Self.sessionID, "session/new", ["cwd": workingDirectory, "mcpServers": []])
+        return request(Self.sessionID, "session/new", ["cwd": workingDirectory, "mcpServers": mcpServers])
     }
 
     /// The start of a turn on a session the process already holds: no open request, straight
@@ -637,7 +642,8 @@ public struct AntigravityChatAdapter: ChatAdapter {
             prompt: AgentPromptBuilder.prompt(for: request, delivery: .promptInjection, skillCatalog: skillCatalog),
             permission: request.permission,
             model: AgentModelChoice.resolve(chat: request.model, setting: model),
-            effort: AgentModelChoice.resolve(chat: request.effort, setting: effort)
+            effort: AgentModelChoice.resolve(chat: request.effort, setting: effort),
+            planServer: request.planServer
         )
     }
 

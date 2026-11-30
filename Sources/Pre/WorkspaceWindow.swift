@@ -68,6 +68,9 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var planMutationRevision = 0
     var planStore: PlanStore?
     var planWatcher: PlanFolderWatcher?
+    /// Plan changes agents proposed through `pre-mcp` from this workspace's chats (step 19h).
+    @Published var planProposals: [PlanProposal] = []
+    var planProposalWatcher: PlanFolderWatcher?
     var chatTasks: [SmartEntry.ID: Task<Void, Never>] = [:]
     /// Where a running chat turn takes approval answers.
     var chatControls: [SmartEntry.ID: ChatTurnControl] = [:]
@@ -1526,6 +1529,8 @@ final class WorkspaceWindowModel: ObservableObject {
         watcher = nil
         planWatcher?.stop()
         planWatcher = nil
+        planProposalWatcher?.stop()
+        planProposalWatcher = nil
     }
 
     /// Files and folders changed on disk (by this app, an agent, Git, a task or Terminal).

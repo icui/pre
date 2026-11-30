@@ -70,7 +70,8 @@ public struct ClaudeChatAdapter: ChatAdapter {
                             pluginDirectories: pluginDirectories,
                             includePartialMessages: true,
                             effort: AgentModelChoice.resolve(chat: request.effort, setting: effort),
-                            disallowedTools: AgentPermissionManager.claudeDisallowedTools(for: request.permission))
+                            disallowedTools: AgentPermissionManager.claudeDisallowedTools(for: request.permission),
+                            planServer: request.planServer)
     }
 
     public static let initializeRequestID = "pre-init"

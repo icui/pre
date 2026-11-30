@@ -57,7 +57,8 @@ public struct CodexChatAdapter: ChatAdapter {
             readOnly: request.permission.isReadOnly,
             model: AgentModelChoice.resolve(chat: request.model, setting: model),
             effort: AgentModelChoice.resolve(chat: request.effort, setting: effort),
-            pinnedSkills: pinned
+            pinnedSkills: pinned,
+            planServer: request.planServer
         )
     }
 

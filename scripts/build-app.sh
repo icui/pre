@@ -26,6 +26,9 @@ rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
 cp "$SCRATCH_DIR/release/Pre" "$MACOS_DIR/Pre"
+# The plan MCP server agents start (`pre-mcp`), signed before the app so the bundle seals it.
+mkdir -p "$CONTENTS_DIR/Helpers"
+cp "$SCRATCH_DIR/release/pre-mcp" "$CONTENTS_DIR/Helpers/pre-mcp"
 cp "$ROOT_DIR/Info.plist" "$CONTENTS_DIR/Info.plist"
 cp -R "$ROOT_DIR/docs/help" "$RESOURCES_DIR/Help"
 cp -R "$ROOT_DIR/docs/skills" "$RESOURCES_DIR/Skills"
@@ -36,11 +39,13 @@ chmod +x "$MACOS_DIR/Pre"
 SIGN_IDENTITY="${PRE_SIGN_IDENTITY:-Pre Local Signing}"
 if security find-certificate -c "$SIGN_IDENTITY" >/dev/null 2>&1; then
     echo "Signing with \"$SIGN_IDENTITY\"..."
+    codesign --force --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID.pre-mcp" "$CONTENTS_DIR/Helpers/pre-mcp"
     codesign --force --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID" "$APP_DIR"
 else
     echo "warning: signing identity \"$SIGN_IDENTITY\" not found; using ad-hoc signature." >&2
     echo "warning: folder-access permissions will be asked again after every rebuild." >&2
     echo "warning: run scripts/create-signing-cert.sh once to fix this." >&2
+    codesign --force --sign - --identifier "$BUNDLE_ID.pre-mcp" "$CONTENTS_DIR/Helpers/pre-mcp"
     codesign --force --sign - --identifier "$BUNDLE_ID" "$APP_DIR"
 fi
 

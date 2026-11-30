@@ -49,6 +49,8 @@ public struct CodexAppServerClient: AgentSessionClient {
     public var effort: String?
     /// File-backed pinned skills attached to `turn/start` `input` as `SkillUserInput`.
     public var pinnedSkills: [AgentSkill]
+    /// `pre-mcp` for this chat, added to the thread's `config` when it opens.
+    public var planServer: PlanMCPLaunch?
     public var idBase = 0
 
     public private(set) var sessionID: String?
@@ -82,7 +84,8 @@ public struct CodexAppServerClient: AgentSessionClient {
     public init(workingDirectory: String, resumeSessionID: String?, prompt: String,
                 sandbox: CodexSandboxMode = .workspaceWrite, approvalPolicy: CodexApprovalPolicy = .onRequest,
                 readOnly: Bool = false, model: String? = nil, effort: String? = nil,
-                pinnedSkills: [AgentSkill] = []) {
+                pinnedSkills: [AgentSkill] = [], planServer: PlanMCPLaunch? = nil) {
+        self.planServer = planServer
         self.workingDirectory = workingDirectory
         self.resumeSessionID = resumeSessionID?.isEmpty == false ? resumeSessionID : nil
         self.prompt = prompt
@@ -181,6 +184,7 @@ public struct CodexAppServerClient: AgentSessionClient {
     public func openRequest() -> Data {
         var params: [String: Any] = ["cwd": workingDirectory, "sandbox": sandbox.rawValue, "approvalPolicy": approvalPolicy.rawValue]
         if let model { params["model"] = model }
+        if let planServer { params["config"] = planServer.codexConfig }
         if let resumeSessionID {
             params["threadId"] = resumeSessionID
             return request(Self.threadID, "thread/resume", params)

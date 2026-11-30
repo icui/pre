@@ -16,6 +16,9 @@
 #     text with "ask"   → a can_use_tool control_request for Bash `echo hi`; the host's
 #                         control_response gets "Answered <behavior>." and a result
 #     text with "crash" → exits 1
+#     text with "plan_submit" and "step <id> is finished" → starts the `pre-mcp` from
+#                         --mcp-config and proposes marking <id> done plus a log entry (step 19h's
+#                         post-turn action), then replies with the server's answer
 #     text with "exit next" → replies, then exits 0 without output on the next message (a
 #                         process that died while idle, before the message reached it)
 # FAKE_CLAUDE_LAUNCH_LOG gets "launch <pid> <args>" per launch and "exit <pid>" when it ends,
@@ -30,11 +33,34 @@ trap 'echo "exit $$" >> "$launch_log"' EXIT
 trap 'exit 143' TERM
 log=${FAKE_CLAUDE_STDIN_LOG:-/dev/null}
 sid="fake-$$"
-prev=
+prev= mcp_config=
 for arg in "$@"; do
   [ "$prev" = "--resume" ] && sid=$arg
+  [ "$prev" = "--mcp-config" ] && mcp_config=$arg
   prev=$arg
 done
+# Proposes "<step> done" and a log entry through the `pre` server in $mcp_config; prints its reply text.
+propose_done() {
+  /usr/bin/python3 -I - "$mcp_config" "$1" <<'PY'
+import json, subprocess, sys
+server = json.loads(sys.argv[1])["mcpServers"]["pre"]
+step = sys.argv[2]
+lines = [
+    {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+    {"jsonrpc": "2.0", "method": "notifications/initialized"},
+    {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "plan_submit", "arguments": {
+        "summary": "Finish step " + step,
+        "operations": [
+            {"op": "setStepStatus", "id": step, "status": "done"},
+            {"op": "addLogEntry", "title": "Finished step " + step, "stepIDs": [step],
+             "body": "Fixture agent: changed nothing real; checked with the fake server."}]}}},
+]
+out = subprocess.run([server["command"]] + server["args"], input="".join(json.dumps(l) + "\n" for l in lines),
+                     capture_output=True, text=True).stdout
+reply = json.loads(out.splitlines()[-1])["result"]["content"][0]["text"]
+print(reply.replace("\\", " ").replace('"', "'").replace("\n", " "))
+PY
+}
 text_delta() { printf '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"%s"}},"session_id":"%s","api_message_id":"msg-%s"}\n' "$1" "$sid" "$n"; }
 result() { printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","session_id":"%s"}\n' "$1" "$sid"; }
 n=0 dying= waiting=
@@ -74,6 +100,11 @@ while IFS= read -r line; do
           text_delta "Reply ${n} from $$ in ${sid}: ${text}"
           result "Reply ${n} from $$ in ${sid}: ${text}" ;;
         *wait*|*slow*) waiting=1; text_delta "Waiting in ${sid}" ;;
+        *plan_submit*)
+          step=$(printf '%s' "$text" | sed -n 's/.*step \([^ ]*\) is finished.*/\1/p')
+          answer=$(propose_done "$step" 2>&1 || echo "pre-mcp failed")
+          text_delta "$answer"
+          result "$answer" ;;
         *ask*)
           waiting=1
           printf '{"type":"control_request","request_id":"perm-%s","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo hi"},"tool_use_id":"tu-%s"}}\n' "$n" "$n" ;;

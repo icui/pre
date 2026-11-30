@@ -1,0 +1,235 @@
+import Foundation
+
+/// Decodes the flat operation objects agents send to `pre-mcp`'s `plan_submit` tool
+/// (`{"op": "setStepStatus", "id": "19h", "status": "done"}`) into typed `PlanOperation` values.
+///
+/// Agents get the edit operations only: no deletes and no Archive Done Steps, so the worst an
+/// accepted or direct-mode call can do is archive an item, which the Plan pane can restore.
+public enum PlanMCPOperation {
+    public struct DecodeError: Error, LocalizedError, Equatable, Sendable {
+        public var message: String
+        public init(_ message: String) { self.message = message }
+        public var errorDescription: String? { message }
+    }
+
+    /// The `op` names `plan_submit` accepts, in the order its schema lists them.
+    public static let names = [
+        "setGoal", "setIntent", "setCurrentState",
+        "addStep", "updateStep", "setStepStatus", "moveStep", "linkStepBlocker", "unlinkStepBlocker", "setStepArchived",
+        "addDoc", "updateDoc", "linkDocToStep", "setDocArchived",
+        "addDecision", "updateDecision", "linkDecisionToStep", "setDecisionArchived",
+        "addOpenQuestion", "updateOpenQuestion", "setOpenQuestionArchived",
+        "addLogEntry", "updateLogEntry", "setLogEntryArchived"
+    ]
+
+    public static func decode(_ object: [String: Any]) throws -> PlanOperation {
+        let fields = Fields(object)
+        guard let op = object["op"] as? String else { throw DecodeError("Each operation needs an \"op\" name.") }
+        switch op {
+        case "setGoal": return .setGoal(try fields.required("goal"))
+        case "setIntent": return .setIntent(try fields.required("intent"))
+        case "setCurrentState":
+            let summary = try fields.string("summary"), next = try fields.string("next")
+            let checks = try fields.strings("needsHumanCheck")
+            guard summary != nil || next != nil || checks != nil else {
+                throw DecodeError("setCurrentState needs summary, next or needsHumanCheck.")
+            }
+            return .setCurrentState(summary: summary, next: next, needsHumanCheck: checks)
+        case "addStep":
+            return .addStep(id: try fields.string("id"), title: try fields.required("title"),
+                            instruction: try fields.string("instruction") ?? "",
+                            completionCheck: try fields.string("completionCheck") ?? "",
+                            notes: try fields.string("notes") ?? "",
+                            status: try fields.value("status", PlanStep.Status.self) ?? .todo,
+                            priority: try fields.value("priority", PlanStep.Priority.self) ?? .normal,
+                            blockerStepIDs: try fields.strings("blockerStepIDs") ?? [],
+                            blockerNote: try fields.string("blockerNote") ?? "",
+                            beforeStepID: try fields.string("beforeStepID"))
+        case "updateStep":
+            return .updateStep(id: try fields.required("id"), title: try fields.string("title"),
+                               instruction: try fields.string("instruction"),
+                               completionCheck: try fields.string("completionCheck"),
+                               notes: try fields.string("notes"),
+                               priority: try fields.value("priority", PlanStep.Priority.self),
+                               blockerNote: try fields.string("blockerNote"))
+        case "setStepStatus":
+            return .setStepStatus(id: try fields.required("id"),
+                                  status: try fields.value("status", PlanStep.Status.self) ?? { throw DecodeError("setStepStatus needs a status.") }())
+        case "moveStep":
+            let position: PlanStepPosition
+            if let before = try fields.string("beforeStepID") {
+                position = .before(before)
+            } else if let after = try fields.string("afterStepID") {
+                position = .after(after)
+            } else {
+                switch try fields.string("position") {
+                case "first": position = .first
+                case "last": position = .last
+                default: throw DecodeError("moveStep needs beforeStepID, afterStepID, or position \"first\" or \"last\".")
+                }
+            }
+            return .moveStep(id: try fields.required("id"), position: position)
+        case "linkStepBlocker":
+            return .linkStepBlocker(stepID: try fields.required("stepID"), blockerStepID: try fields.required("blockerStepID"))
+        case "unlinkStepBlocker":
+            return .unlinkStepBlocker(stepID: try fields.required("stepID"), blockerStepID: try fields.required("blockerStepID"))
+        case "setStepArchived":
+            return .setStepArchived(id: try fields.required("id"), archived: try fields.bool("archived") ?? true)
+        case "addDoc":
+            return .addDoc(id: try fields.string("id"), path: try fields.required("path"), title: try fields.string("title"),
+                           note: try fields.string("note") ?? "", stepIDs: try fields.strings("stepIDs") ?? [])
+        case "updateDoc":
+            return .updateDoc(id: try fields.required("id"), path: try fields.string("path"),
+                              title: try fields.string("title").map { $0.isEmpty ? .clear : .set($0) },
+                              note: try fields.string("note"), stepIDs: try fields.strings("stepIDs"))
+        case "linkDocToStep":
+            return .linkDocToStep(docID: try fields.required("docID"), stepID: try fields.required("stepID"))
+        case "setDocArchived":
+            return .setDocArchived(id: try fields.required("id"), archived: try fields.bool("archived") ?? true)
+        case "addDecision":
+            return .addDecision(id: try fields.string("id"), title: try fields.required("title"), body: try fields.string("body") ?? "",
+                                status: try fields.value("status", PlanDecision.Status.self) ?? .decided,
+                                date: try fields.string("date"), stepIDs: try fields.strings("stepIDs") ?? [])
+        case "updateDecision":
+            return .updateDecision(id: try fields.required("id"), title: try fields.string("title"), body: try fields.string("body"),
+                                   status: try fields.value("status", PlanDecision.Status.self),
+                                   date: try fields.string("date").map { $0.isEmpty ? .clear : .set($0) },
+                                   stepIDs: try fields.strings("stepIDs"))
+        case "linkDecisionToStep":
+            return .linkDecisionToStep(decisionID: try fields.required("decisionID"), stepID: try fields.required("stepID"))
+        case "setDecisionArchived":
+            return .setDecisionArchived(id: try fields.required("id"), archived: try fields.bool("archived") ?? true)
+        case "addOpenQuestion":
+            return .addOpenQuestion(id: try fields.string("id"), question: try fields.required("question"),
+                                    notes: try fields.string("notes") ?? "", stepIDs: try fields.strings("stepIDs") ?? [])
+        case "updateOpenQuestion":
+            return .updateOpenQuestion(id: try fields.required("id"), question: try fields.string("question"),
+                                       notes: try fields.string("notes"), stepIDs: try fields.strings("stepIDs"))
+        case "setOpenQuestionArchived":
+            return .setOpenQuestionArchived(id: try fields.required("id"), archived: try fields.bool("archived") ?? true)
+        case "addLogEntry":
+            return .addLogEntry(id: try fields.string("id"), title: try fields.required("title"), date: try fields.string("date"),
+                                stepIDs: try fields.strings("stepIDs") ?? [], body: try fields.string("body") ?? "")
+        case "updateLogEntry":
+            return .updateLogEntry(id: try fields.required("id"), title: try fields.string("title"),
+                                   date: try fields.string("date").map { $0.isEmpty ? .clear : .set($0) },
+                                   stepIDs: try fields.strings("stepIDs"), body: try fields.string("body"))
+        case "setLogEntryArchived":
+            return .setLogEntryArchived(id: try fields.required("id"), archived: try fields.bool("archived") ?? true)
+        default:
+            throw DecodeError("Unknown op \"\(op)\". Use one of: \(names.joined(separator: ", ")).")
+        }
+    }
+
+    /// The JSON Schema for one `plan_submit` operation, listed in `tools/list`.
+    public static var schema: [String: Any] {
+        let string: [String: Any] = ["type": "string"]
+        let strings: [String: Any] = ["type": "array", "items": string]
+        func choice(_ values: [String]) -> [String: Any] { ["type": "string", "enum": values] }
+        let properties: [String: Any] = [
+            "op": choice(names),
+            "id": ["type": "string", "description": "Item ID. Optional for add ops: Pre assigns one and the reply lists it."],
+            "goal": string, "intent": string, "summary": string, "next": string,
+            "needsHumanCheck": strings,
+            "title": string, "instruction": string, "completionCheck": string, "notes": string,
+            "status": ["type": "string", "description": "Steps: todo, started, blocked, done, deferred. Decisions: decided, proposed, deferred."],
+            "priority": choice(PlanStep.Priority.allCases.map(\.rawValue)),
+            "blockerStepIDs": strings, "blockerNote": string,
+            "beforeStepID": string, "afterStepID": string, "position": choice(["first", "last"]),
+            "stepID": string, "blockerStepID": string, "docID": string, "decisionID": string,
+            "path": ["type": "string", "description": "Workspace-relative path of a linked doc."],
+            "note": string, "body": string, "question": string,
+            "date": ["type": "string", "description": "YYYY-MM-DD"],
+            "stepIDs": strings,
+            "archived": ["type": "boolean"]
+        ]
+        return ["type": "object", "properties": properties, "required": ["op"]]
+    }
+
+    private struct Fields {
+        let object: [String: Any]
+        init(_ object: [String: Any]) { self.object = object }
+
+        func string(_ key: String) throws -> String? {
+            guard let raw = object[key], !(raw is NSNull) else { return nil }
+            guard let value = raw as? String else { throw DecodeError("\"\(key)\" must be a string.") }
+            return value
+        }
+
+        func required(_ key: String) throws -> String {
+            guard let value = try string(key), !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw DecodeError("\(object["op"] as? String ?? "This operation") needs \"\(key)\".")
+            }
+            return value
+        }
+
+        func strings(_ key: String) throws -> [String]? {
+            guard let raw = object[key], !(raw is NSNull) else { return nil }
+            guard let value = raw as? [String] else { throw DecodeError("\"\(key)\" must be an array of strings.") }
+            return value
+        }
+
+        func bool(_ key: String) throws -> Bool? {
+            guard let raw = object[key], !(raw is NSNull) else { return nil }
+            guard let value = raw as? Bool else { throw DecodeError("\"\(key)\" must be true or false.") }
+            return value
+        }
+
+        func value<T: RawRepresentable>(_ key: String, _ type: T.Type) throws -> T? where T.RawValue == String {
+            guard let raw = try string(key) else { return nil }
+            guard let value = T(rawValue: raw) else { throw DecodeError("\"\(raw)\" isn't a valid \(key).") }
+            return value
+        }
+    }
+}
+
+public extension PlanOperation {
+    /// The same add operation with the ID it was given on a dry run, so later operations in a
+    /// proposal can refer to it and accepting it later creates exactly that item.
+    func withCreatedID(_ id: String) -> PlanOperation {
+        switch self {
+        case let .addStep(_, title, instruction, completionCheck, notes, status, priority, blockers, blockerNote, before):
+            return .addStep(id: id, title: title, instruction: instruction, completionCheck: completionCheck, notes: notes,
+                            status: status, priority: priority, blockerStepIDs: blockers, blockerNote: blockerNote, beforeStepID: before)
+        case let .addDoc(_, path, title, note, stepIDs):
+            return .addDoc(id: id, path: path, title: title, note: note, stepIDs: stepIDs)
+        case let .addDecision(_, title, body, status, date, stepIDs):
+            return .addDecision(id: id, title: title, body: body, status: status, date: date, stepIDs: stepIDs)
+        case let .addOpenQuestion(_, question, notes, stepIDs):
+            return .addOpenQuestion(id: id, question: question, notes: notes, stepIDs: stepIDs)
+        case let .addLogEntry(_, title, date, stepIDs, body):
+            return .addLogEntry(id: id, title: title, date: date, stepIDs: stepIDs, body: body)
+        default:
+            return self
+        }
+    }
+
+    /// One line for a proposal row, for example "Mark Step Done: 19h" or "Add Log Entry: Plan access".
+    var proposalDescription: String {
+        let subject: String?
+        switch self {
+        case let .setGoal(goal): subject = goal
+        case .setIntent, .setCurrentState, .archiveDoneSteps: subject = nil
+        case let .addStep(id, title, _, _, _, _, _, _, _, _): subject = id.map { "\($0) \(title)" } ?? title
+        case let .updateStep(id, _, _, _, _, _, _), let .setStepStatus(id, _), let .moveStep(id, _),
+             let .setStepArchived(id, _), let .deleteStep(id):
+            subject = id
+        case let .linkStepBlocker(stepID, blocker), let .unlinkStepBlocker(stepID, blocker): subject = "\(stepID) ← \(blocker)"
+        case let .addDoc(_, path, _, _, _): subject = path
+        case let .addDecision(_, title, _, _, _, _), let .addLogEntry(_, title, _, _, _): subject = title
+        case let .addOpenQuestion(_, question, _, _): subject = question
+        case let .updateDoc(id, _, _, _, _), let .setDocArchived(id, _), let .deleteDoc(id),
+             let .updateDecision(id, _, _, _, _, _), let .setDecisionArchived(id, _), let .deleteDecision(id),
+             let .updateOpenQuestion(id, _, _, _), let .setOpenQuestionArchived(id, _), let .deleteOpenQuestion(id),
+             let .updateLogEntry(id, _, _, _, _), let .setLogEntryArchived(id, _), let .deleteLogEntry(id):
+            subject = id
+        case let .linkDocToStep(itemID, stepID), let .unlinkDocFromStep(itemID, stepID),
+             let .linkDecisionToStep(itemID, stepID), let .unlinkDecisionFromStep(itemID, stepID),
+             let .linkOpenQuestionToStep(itemID, stepID), let .unlinkOpenQuestionFromStep(itemID, stepID),
+             let .linkLogEntryToStep(itemID, stepID), let .unlinkLogEntryFromStep(itemID, stepID):
+            subject = "\(itemID) → \(stepID)"
+        }
+        guard let subject, !subject.isEmpty else { return actionTitle }
+        return "\(actionTitle): \(subject)"
+    }
+}
