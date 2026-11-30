@@ -12,4 +12,4 @@ The project plan is structured data that you reach only through the `pre` MCP to
    `{"op": "addDecision", "title": "…", "body": "…"}`,
    `{"op": "addLogEntry", "title": "…", "stepIDs": ["3"], "body": "What changed and how it was checked"}`.
    Touch only what the request needs. Keep steps small, ordered by priority, each with a completion check.
-3. Inside Pre, `plan_submit` only proposes: the person accepts or rejects each operation. In your reply, say briefly what you proposed and ask any open questions.
+3. Inside Pre, `plan_submit` only proposes: the person accepts or rejects each operation. A proposal changes no files, so use it in read-only and plan modes as well. In your reply, say briefly what you proposed and ask any open questions.

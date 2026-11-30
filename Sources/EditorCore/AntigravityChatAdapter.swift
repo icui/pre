@@ -427,6 +427,13 @@ public struct AntigravityACPClient: AgentSessionClient {
         let kind = AgentJSON.string(call, "kind") ?? ""
         let summary = summary(of: call)
         let name = AgentJSON.string(call, "name") ?? kind
+        // Pre's own plan server in propose mode only reads the plan and saves proposals the
+        // person reviews, so its tools run without asking, even in Read-only (live, agy 1.5.16:
+        // they arrive as kind "other" named `mcp_pre_<tool>`).
+        if planServer != nil, name.hasPrefix("mcp_\(PlanMCPServer.serverName)_") {
+            if let line = Self.permissionResponse(permission, .approveOnce) { step.writes.append(line) }
+            return
+        }
         if readOnly, !["read", "search", "think"].contains(kind) {
             if let line = Self.permissionResponse(permission, .deny) { step.writes.append(line) }
             step.events.append(.permissionDenied(AgentPermissionDenial(toolName: name, toolUseID: AgentJSON.string(call, "toolCallId"),

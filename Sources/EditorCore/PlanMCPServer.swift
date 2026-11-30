@@ -103,7 +103,7 @@ public final class PlanMCPServer {
     private var instructions: String {
         switch configuration.mode {
         case .propose:
-            return "Read the project plan with the plan_* tools. plan_submit proposes typed changes that the person accepts or rejects one at a time in Pre; never edit the plan's JSON files."
+            return "Read the project plan with the plan_* tools. plan_submit proposes typed changes that the person accepts or rejects one at a time in Pre. A proposal changes nothing by itself, so use plan_submit in read-only and plan modes too. Never edit the plan's JSON files."
         case .direct:
             return "Read the project plan with the plan_* tools. plan_submit applies typed changes to the plan immediately; never edit the plan's JSON files."
         }
@@ -112,7 +112,7 @@ public final class PlanMCPServer {
     public var tools: [[String: Any]] {
         let empty: [String: Any] = ["type": "object", "properties": [String: Any]()]
         let submitDescription = configuration.mode == .propose
-            ? "Propose changes to the project plan as typed operations. Nothing changes until the person accepts each operation in Pre, so say in your reply what you proposed."
+            ? "Propose changes to the project plan as typed operations. This changes no files and not the plan itself: it only records a proposal that the person accepts or rejects in Pre, so it is meant to be used in read-only and plan modes too. Say in your reply what you proposed."
             : "Apply changes to the project plan as typed operations, in order and all at once (if one fails, none apply)."
         return [
             ["name": "plan_summary", "description": "The plan's goal, intent, steps with status, linked docs and next action.",

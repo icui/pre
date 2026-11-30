@@ -210,4 +210,18 @@ import Testing
         let plain = AntigravityACPClient(workingDirectory: "/tmp/repo", resumeSessionID: nil, prompt: "hi")
         #expect((try object(plain.openRequest())["params"] as? [String: Any])?["mcpServers"] as? [Any] != nil)
     }
+
+    /// Recorded live (agy 1.5.16, 2026-11-30): Antigravity asks before an MCP tool, as kind "other".
+    @Test func antigravityRunsPreToolsWithoutAskingEvenInReadOnly() throws {
+        let url = try #require(Bundle.module.url(forResource: "antigravity-live-mcp-permission.jsonl", withExtension: nil,
+                                                 subdirectory: "Fixtures/AgentSpike"))
+        let line = try String(contentsOf: url, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        var withServer = AntigravityACPClient(workingDirectory: "/tmp/repo", resumeSessionID: "s", prompt: "hi",
+                                              permission: .readOnly, planServer: launch)
+        let allowed = withServer.receive(line)
+        #expect(allowed.events.isEmpty)
+        #expect(allowed.writes.map { String(decoding: $0, as: UTF8.self) }.joined().contains(#""optionId":"allow""#))
+        var without = AntigravityACPClient(workingDirectory: "/tmp/repo", resumeSessionID: "s", prompt: "hi", permission: .readOnly)
+        #expect(without.receive(line).writes.map { String(decoding: $0, as: UTF8.self) }.joined().contains(#""optionId":"deny""#))
+    }
 }

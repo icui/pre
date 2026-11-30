@@ -11,7 +11,7 @@
 - **Next** — Start PLAN step **19i (Plan folder setting)**: read the 19i row in `PLAN.md` and `docs/plan-system.md`, add `plan.folder` with Move Plan… (both directions, keeping `.pre/plan-local/` local), make fresh clones and `pre-mcp` discover a committed plan folder without `.pre/settings.json`, then convert this repo's `PLAN.md`/`HANDOFF.md` once outside the app (for example with `pre-mcp` direct mode) and switch `CLAUDE.md` to the plan tools. It works when `scripts/test.sh` covers local vs. committed resolution, worktrees, fresh-clone discovery and moving both ways, and a second clone of this repo shows the same plan in `build/Pre.app` and via `pre-mcp`.
 
 **Needs human check**
-- 19h live CLIs (each needs the confirm button): Claude using `--mcp-config` + `--allowedTools mcp__pre` without a prompt; Codex honoring per-thread `config` `mcp_servers.pre.*` (and whether it asks before MCP calls); Antigravity `mcpServers`. Proposal card in light mode and in the Plan pane banner. Should on-device (AFM3) chats get plan tools in-process? Not built yet.
+- 19h: all three CLIs are verified live in Read-only. Still to look at: the proposal card in light mode and the Plan pane banner, and whether on-device (AFM3) chats should get plan tools (not built). Proposal card in light mode and in the Plan pane banner. Should on-device (AFM3) chats get plan tools in-process? Not built yet.
 - Plan pane: trackpad drag-reorder within/across groups, narrow-pane drill-down (`< 660 pt`), light mode.
 - Composer permission menu, `+` Skills section, skill pills, Settings › Agents (Permissions, Skills, Idle Timeout, effort rows).
 - Live CLI checks: Claude `--plugin-dir` plan plugin; Codex `skills/extraRoots/set` + `SkillUserInput`, per-turn sandbox/approval switching, signed-out failure; Antigravity mode enforcement and restore; Allow for Session on all three; expired-session recovery; real sign-ins, Deny and permission switching.
@@ -19,6 +19,18 @@
 - Settings › Sidebar › Opening from the Sidebar layout and each placement; carried-forward UI checks (chat context, split placement, model picker, AFM3 ranking, worktrees, terminal scrolling, input methods, appearance).
 
 ## Log
+
+## Live plan-edit checks for 19h · 2026-11-30
+
+Human: "let claude, codex and antigravity perform real plan edit tests, but keep the edits uncommited and ask me for approval before sending any conversation".
+
+- Setup: scratch Git repo `/tmp/pre-live-plan` with a two-step plan in `.pre/plan/` (gitignored, so edits stay uncommitted). Logging wrappers `/tmp/pre-live-bin/<cli>-tee.sh`, settings `/tmp/pre-live-logs/settings-<provider>.json` (Read-only, wrapper binary). Pre launched with `-PreSettingsPath` (not fixture mode). Message: "Use the pre plan tools only. Read the plan summary, then propose marking step 1 as started and adding an open question 'Which language should the second greeting use?' linked to step 2. Don't edit any files."
+- Approvals: round 1 Antigravity; round 2 Codex; round 3 (after "proceed") Antigravity retry and Claude; round 4 Claude retry. Each run was approved with a confirm button first.
+- Antigravity (one turn): `pre` loaded and `mcp_pre_plan_summary` was called, but agy asked permission (`kind: "other"`) and Pre's Read-only auto-denied it, so nothing was proposed. Fix: `AntigravityChatAdapter.swift` allows `mcp_pre_*` permission requests when the chat launched `pre-mcp`. Fixture `antigravity-live-mcp-permission.jsonl` and test `PlanMCPTests.antigravityRunsPreToolsWithoutAskingEvenInReadOnly`. Retry: Pre allowed four `mcp_pre_*` requests, Antigravity proposed step 2 started plus question q-2 linked to step 1, and **Accept All** applied both as `agent:antigravity`.
+- Codex (one turn): per-thread `config` started `pre`. It called `plan_summary` and `plan_submit` with no approval prompt and proposed exactly the two operations. **Accept All** in the chat made `steps/1.json` `started` and added `questions/q-1.json` (linked to step 2), both `updatedBy: agent:codex`. `git status` in the scratch repo stayed clean. Recording: `codex-appserver-live-mcp.jsonl`.
+- Claude (two turns, plan mode): `pre` connected and the read tools ran with no prompt, but on the first turn the model declined `plan_submit` ("a proposal counts as a change"). `PlanMCPServer.swift` (`plan_submit` description and propose-mode instructions) and the `plan` skill now say a proposal changes nothing and is meant for read-only and plan modes. On the retry Claude called `plan_submit` with no prompt and proposed decision `dec-1` linked to step 2. Accept applied it as `agent:claude`. Recording: `claude-live-mcp-propose.jsonl` (redacted).
+- Result in `/tmp/pre-live-plan`: steps 1 and 2 started, questions q-1/q-2, decision dec-1, all agent-stamped; `git status` clean (plan in ignored `.pre/`). Logs in `/tmp/pre-live-logs/`.
+- Verification: `timeout 400 scripts/test.sh --filter "PlanMCPTests|AntigravityChatAdapterTests"` → 22 tests passed; `scripts/build-app.sh` rebuilt. Pre quit afterwards.
 
 ## Step 19h: agent plan access and proposals · 2026-11-30
 
@@ -205,8 +217,3 @@ Note: settled proposal files stay in `.pre/plan-local/proposals/` (no pruning ye
 
 - Added the Sidebar settings category, moved existing sidebar options there and added `sidebar.newTerminalPlacement`. New Terminal uses the chosen placement. An explicit directional open takes precedence. Full Area minimizes the other panes while their sessions and buffers stay available. Fixed choices preserve Last Used.
 - Updated the terminal, workspace and settings help, DESIGN and the native-editor skill. `timeout 150 scripts/test.sh --filter 'configuredNewTerminalPlacementPreservesLastUsed|builtInSchemaIsValid'` passed both tests, covering all seven options and the settings schema.
-
-## Remember intentional pane placement · 2026-11-29
-
-- The human clarified that a terminal expanding as other panes close must preserve the chosen split. MainAreaState now records placement on explicit drops and directional opens. Opening, navigating and expanding a popup can reuse a placement. A lone surviving pane can split again on the chosen edge. Updated the workspace help and DESIGN.
-- Verified with `timeout 150 scripts/test.sh --filter 'MainAreaStateTests|renamedEntryKeepsItsPaneMemoryAndRecentSlot'`. All 20 tests passed, including the full-window case for chats and terminals. Built with `scripts/build-app.sh` and launched via `scripts/open-fixture-app.sh`. In a scratch workspace restored with one full-window file and a saved bottom terminal split, File › New Terminal kept the file above the new terminal. Confirmed the vertical split and preserved bottom edge in .pre/main-area.json. Quit Pre and verified exit.
