@@ -192,13 +192,15 @@ extension WorkspaceWindowModel {
     /// File › New Chat (⌘K): opens a chat with context from the open panes. `prompt` fills the composer; `send` sends it straight away.
     func newChat(prompt: String = "", attachments: [ChatAttachment]? = nil, permission: AgentPermissionLevel? = nil,
                  skills: [String] = [], stepID: String? = nil, send: Bool = false,
-                 splitting edge: MainAreaLayout.Edge? = nil) {
-        let provider = defaultChatProvider
+                 splitting edge: MainAreaLayout.Edge? = nil,
+                 provider chosenProvider: ChatProvider? = nil, model: String? = nil, effort: String? = nil) {
+        let provider = chosenProvider ?? defaultChatProvider
         let chosenPermission = permission.map { $0.unavailableReason(on: provider) == nil ? $0 : .readOnly }
             ?? defaultPermission(for: provider)
         let session = chats.add(provider: provider, permission: chosenPermission, pinnedSkills: skills, stepID: stepID)
         // An explicit Read-only (Revise in Chat) survives a later switch to Claude or Codex.
         if permission == .readOnly { chats.update(session.id) { _ = $0.select(permission: .readOnly) } }
+        if model != nil || effort != nil { chats.update(session.id) { $0.model = model; $0.effort = effort } }
         let composer = chatComposer(for: session.id)
         composer.text = prompt
         // A popup may close as the new chat opens. Keep its explicitly focused context for the first turn.

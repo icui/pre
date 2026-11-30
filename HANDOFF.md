@@ -7,7 +7,6 @@
 - Plan (19f–19i): JSON store (`PlanStore`) resolving workspace `plan.folder` → committed root `.pre-plan` pointer → standard committed folders (`docs/plan`, `plan`) → global `plan.folder` → `<mainCheckout>/.pre/plan/`. Committed plans follow each worktree's branch with worktree-scoped proposals (`<workspace>/.pre/plan-local/proposals/`); local `.pre/plan/` stays shared at `<mainCheckout>`. **Move Plan…** (`EditorCommand.movePlanFolder`) moves plan files both ways while keeping `.pre/plan-local/` and `.pre/chats/` local. Persistent Plan pane (`PlanView.swift`) and bundled `pre-mcp` (`Contents/Helpers/`, target `PreMCP`) share the same resolution. Design: `docs/plan-system.md`; MCP & discovery details: `agent-sessions` skill.
 - Rules: provider/account calls need the human's confirm button; use `scripts/open-fixture-app.sh` for app checks; `scripts/test.sh --filter` with a timeout; test in `build/Pre.app` and quit it afterwards; commit only on request. A main-area tile is a **pane**. Repo `icui/pre`.
 - Order (2026-11-30): **19i** one-time repo cutover (deferred by human) → **20** change review → **21** tasks → **22** polish. (`19e` suggested model per message moved to post-MVP **27**.)
-- Review of 119b973 found three open Move Plan issues: unrelated-file deletion, branch discovery masked by a workspace override, and hidden pending proposals after a linked-worktree move.
 - Minor follow-ups: Settings search skips Skills for the new folder keywords; Settings help omits the open-split counting rule; settled proposal files are never pruned.
 - **Next** — When the human is ready for the deferred **19i** repo cutover, convert this repo's `PLAN.md`/`HANDOFF.md` once outside the app (for example via `pre-mcp` direct mode into `docs/plan/`), switch `CLAUDE.md` to the plan tools, remove the obsolete Markdown files, and confirm a second clone shows the plan in `build/Pre.app` and `pre-mcp`. Otherwise start PLAN step **20 (Change review)**: read the 20 row in `PLAN.md` and `DESIGN.md`, wire file-edit attribution from agent turns to the Changes/diff views and step completion checks, and test in `EditorCore` + `build/Pre.app`.
 
@@ -21,6 +20,21 @@
 - Settings › Sidebar › Opening from the Sidebar layout and each placement; carried-forward UI checks (chat context, split placement, model picker, AFM3 ranking, worktrees, terminal scrolling, input methods, appearance).
 
 ## Log
+
+## New Chat with agent/model commands · 2026-11-30
+
+- Human request: make "New Chat with …" available as commands for every enabled model (e.g. **New Chat with Claude Opus 5.5**), and **New Chat with Claude** without a model uses the last-used one.
+- Changes: `NewChatCommand` titles (`Sources/EditorCore/AgentModels.swift`), `ChatSessions.lastChoice(for:)` (newest chat on that provider's model and effort, nil → settings), `newChat(provider:model:effort:)` (`Sources/Pre/ChatsUI.swift`), and the matches in `Sources/Pre/UnifiedMatches.swift`. CLI providers appear only when there's a main folder. On-Device Model appears only while it's available. Model commands list the picker's visible (non-hidden), non-default models. Help: `docs/help/08-chats.md`.
+- Verified: `scripts/test.sh --filter NewChatCommandTests` passed (2 tests). In `build/Pre.app` (fixture mode), ⌘L with "new chat with" listed the provider and model commands. **New Chat with Claude Sonnet 5.5** opened a Claude Code chat showing Sonnet 5.5, and then **New Chat with Claude** also opened with Sonnet 5.5.
+
+## Review fixes for 19i · 2026-11-30
+
+Human asked whether three review comments on `119b973` were valid and asked to fix all three:
+1. **Delete Plan can erase unrelated workspace files** (`PlanStore.swift`): valid (data loss). `PlanStore.deletePlan()` now removes only plan-owned files (`plan.json`, `current-state.json`, and `*.json` inside `steps/`, `docs/`, `decisions/`, `questions/`, `log/`), removing subfolders and `planDirectory` only when empty.
+2. **Moving a plan pins its location across branch switches** (`PlanUI.swift`): valid. `WorkspaceWindowModel.movePlan(to:)` now clears workspace `plan.folder` when moving to a committed folder (since standard folders `docs/plan`/`plan` and `.pre-plan` already discover the plan ahead of any global default), so switching Git branches follows each branch's plan location.
+3. **Moving a plan in a linked worktree hides pending proposals** (`PlanStore.swift`): valid. `PlanStore.movePlan` now moves proposal `.json` files between `<mainCheckout>/.pre/plan-local/proposals/` and `<workspace>/.pre/plan-local/proposals/` whenever the move changes proposal ownership in a linked worktree.
+
+Verification: `timeout 240 scripts/test.sh --filter "PlanStoreTests|PlanMCPTests"` → **32/32 tests in 2 suites passed (0.462 s)** (new regression tests: `deletePlanPreservesUnrelatedFilesInSharedFolder`, `movePlanInLinkedWorktreeCarriesProposalsAcrossLocalAndCommitted`, `branchSwitchFollowsCommittedPlanLocationWithoutWorkspaceOverride`); `timeout 240 scripts/build-app.sh` rebuilt and signed `build/Pre.app`. Pre was not running.
 
 ## Check of 19i commit 119b973 · 2026-11-30
 
@@ -214,3 +228,7 @@ Note: settled proposal files stay in `.pre/plan-local/proposals/` (no pruning ye
 ## Review of 119b973 · 2026-11-30
 
 - Reviewed the last commit on request using `git show -1` and traced Move Plan, Delete Plan and proposal discovery in PlanStore.swift and PlanUI.swift. Found three issues listed in Current state. Static review only. Quit Pre and verified `pgrep -x Pre` returned no process.
+
+## Check of b666cc7 · 2026-11-30
+
+Reviewed the three reported Move Plan cases in PlanUI and PlanStore. Ran `timeout 120 scripts/test.sh --filter 'deletePlanPreservesUnrelatedFiles|movePlanInLinkedWorktreeCarriesProposals|branchSwitchFollowsCommittedPlanLocation'`. All three passed. Checked the UI setting reset by inspection. Pre was closed. Next remains as above.

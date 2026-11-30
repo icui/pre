@@ -444,6 +444,12 @@ public struct ChatSessions: Equatable, Sendable {
 
     public func session(_ id: SmartEntry.ID) -> ChatSession? { sessions.first { $0.id == id } }
 
+    /// The model and effort of the most recently started chat on `provider`, for "New Chat with Claude".
+    /// Nil without one, so the new chat follows settings.
+    public func lastChoice(for provider: ChatProvider) -> (model: String?, effort: String?)? {
+        sessions.last { $0.provider == provider }.map { ($0.model, $0.effort) }
+    }
+
     /// All local chats linked to `stepID` (active and past), in the order started.
     public func sessions(forStep stepID: String) -> [ChatSession] {
         sessions.filter { $0.stepID == stepID }

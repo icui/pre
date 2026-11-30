@@ -260,3 +260,28 @@ struct ChatAttachmentPreviewTests {
         #expect(ChatAttachment.preview(of: "ok\nnext line") == "“ok…”")
     }
 }
+
+struct NewChatCommandTests {
+    @Test func titlesNameProviderAndModel() {
+        #expect(NewChatCommand.title(provider: .claude) == "New Chat with Claude")
+        #expect(NewChatCommand.title(provider: .claude, model: AgentModelOption(value: "opus", displayName: "Opus 5.5"))
+                == "New Chat with Claude Opus 5.5")
+        #expect(NewChatCommand.title(provider: .codex, model: AgentModelOption(value: "default", displayName: "Codex Default"))
+                == "New Chat with Codex Default")
+    }
+
+    @Test func lastChoiceFollowsNewestChatOfProvider() {
+        var chats = ChatSessions()
+        #expect(chats.lastChoice(for: .claude) == nil)
+        let first = chats.add(provider: .claude)
+        chats.update(first.id) { $0.model = "opus"; $0.effort = "high" }
+        let codex = chats.add(provider: .codex)
+        chats.update(codex.id) { $0.model = "gpt" }
+        #expect(chats.lastChoice(for: .claude)?.model == "opus")
+        #expect(chats.lastChoice(for: .claude)?.effort == "high")
+        let second = chats.add(provider: .claude)
+        chats.update(second.id) { $0.model = "sonnet" }
+        #expect(chats.lastChoice(for: .claude)?.model == "sonnet")
+        #expect(chats.lastChoice(for: .claude)?.effort == nil)
+    }
+}
