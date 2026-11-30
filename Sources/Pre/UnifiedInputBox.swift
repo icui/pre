@@ -265,6 +265,7 @@ private struct InputTextField: NSViewRepresentable {
         private var files: [QuickOpenFile] = []
         private var scan: Task<[QuickOpenFile], Never>?
         private var request: Task<Void, Never>?
+        private var catalogRefresh: Task<Void, Never>?
         private var prewarmTask: Task<Void, Never>?
         private var intentDebounceTask: Task<Void, Never>?
         private var intentInferenceTask: Task<Void, Never>?
@@ -299,6 +300,13 @@ private struct InputTextField: NSViewRepresentable {
             }
 
             refresh()
+            if parent.model.mainFolder != nil {
+                catalogRefresh = Task {
+                    await AgentModelStore.shared.refreshCodexCatalog()
+                    guard !Task.isCancelled, !dismissed else { return }
+                    refresh(preserveSelection: true)
+                }
+            }
             request = Task {
                 let indexed = await scan.value
                 guard !Task.isCancelled else { return }
@@ -508,6 +516,7 @@ private struct InputTextField: NSViewRepresentable {
         func controlTextDidEndEditing(_ notification: Notification) {
             results.close()
             request?.cancel()
+            catalogRefresh?.cancel()
             prewarmTask?.cancel()
             prewarmTask = nil
             resetIntentState()

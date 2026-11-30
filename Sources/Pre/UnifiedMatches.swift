@@ -192,6 +192,28 @@ extension WorkspaceWindowModel {
             }
         }
 
+        // New Chat with each provider (its last-used model) and with each model shown in the picker.
+        var chatProviders: [ChatProvider] = mainFolder == nil ? [] : [.claude, .codex, .antigravity]
+        if settings.bool(for: .intelligenceEnabled) && OnDeviceChatAdapter().availability().isAvailable {
+            chatProviders.insert(.onDevice, at: 0)
+        }
+        for provider in chatProviders {
+            add(UnifiedMatch(id: CommandInvocation(EditorCommand.newChat.rawValue, ["provider": provider.rawValue]),
+                             title: NewChatCommand.title(provider: provider), category: "Chat") { [weak self] in
+                let last = self?.chats.lastChoice(for: provider)
+                self?.newChat(provider: provider, model: last?.model, effort: last?.effort)
+            })
+            guard provider.agentProvider != nil else { continue }
+            let store = AgentModelStore.shared
+            for model in store.models(for: provider) where store.shows(model, for: provider) {
+                add(UnifiedMatch(id: CommandInvocation(EditorCommand.newChat.rawValue,
+                                                       ["provider": provider.rawValue, "model": model.value]),
+                                 title: NewChatCommand.title(provider: provider, model: model), category: "Chat") { [weak self] in
+                    self?.newChat(provider: provider, model: model.value)
+                })
+            }
+        }
+
         if !query.isEmpty, let repo = git {
             for group in GitWorkspace.groups {
                 for change in repo.changes(in: group) {

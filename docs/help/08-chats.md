@@ -6,6 +6,7 @@ Ask a question about your code, or about how Pre works, without leaving the wind
 
 Click **Chat** in the sidebar, or choose **File → New Chat** (⌘K). If a file is open, the chat opens beside it. You can also:
 
+- Type **New Chat with** in the unified input box (⌘L) to start a chat with a specific agent or model, for example **New Chat with Claude Opus 5.5** or **New Chat with Codex GPT-6.2-Sol**. **New Chat with Codex Default** selects the CLI default when that option is visible in the picker. A provider command such as **New Chat with Claude** reuses your last model and effort for that agent. Starting a chat, sending a message, or changing its model or effort updates that choice.
 - Right-click a file in the sidebar and choose **New Chat with File**.
 - Right-click in the editor and choose **New Chat with Selection**.
 - Type a question in the unified input box (⌘L) and choose **Ask in New Chat**. With the on-device model on, press Tab to get a suggestion; it can send the question to an active chat you name (see On-device intelligence).

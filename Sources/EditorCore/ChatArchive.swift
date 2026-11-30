@@ -39,6 +39,7 @@ public enum ChatArchive {
         /// The chat's model and effort choice.
         var model: String?
         var effort: String?
+        var lastUsedAt: TimeInterval?
         /// A reply was streaming when this was written.
         var interrupted: Bool
     }
@@ -50,7 +51,7 @@ public enum ChatArchive {
                             permission: session.permission, pinnedSkills: session.pinnedSkills, stepID: session.stepID,
                             pinnedContext: session.pinnedContext, messages: session.messages, finished: session.finished,
                             codexSandbox: session.codexSandbox, agentSessionID: session.agentSessionID,
-                            model: session.model, effort: session.effort, interrupted: session.isRunning)
+                            model: session.model, effort: session.effort, lastUsedAt: session.lastUsedAt, interrupted: session.isRunning)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -73,6 +74,7 @@ public enum ChatArchive {
         session.codexSandbox = stored.codexSandbox
         session.model = stored.model
         session.effort = stored.effort
+        session.lastUsedAt = stored.lastUsedAt
         if stored.interrupted, session.messages.last?.text != interruptedNotice {
             session.messages.append(ChatMessage(role: .notice, text: interruptedNotice))
         }
@@ -119,7 +121,7 @@ public enum ChatArchive {
 
     static func sameStoredContent(_ a: ChatSession, _ b: ChatSession) -> Bool {
         a.title == b.title && a.provider == b.provider && a.permission == b.permission && a.pinnedSkills == b.pinnedSkills
-            && a.stepID == b.stepID
+            && a.stepID == b.stepID && a.lastUsedAt == b.lastUsedAt
             && a.messages == b.messages && a.pinnedContext == b.pinnedContext && a.finished == b.finished && a.isRunning == b.isRunning
             && a.codexSandbox == b.codexSandbox && a.agentSessionID == b.agentSessionID && a.model == b.model && a.effort == b.effort
     }

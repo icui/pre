@@ -230,8 +230,14 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public var codexSandbox: CodexSandboxMode?
     public var agentSessionID: String?
     /// The composer's model and effort for the next message; nil follows settings and CLI defaults.
-    public var model: String?
-    public var effort: String?
+    public var model: String? { didSet { if model != oldValue { recordUse() } } }
+    public var effort: String? { didSet { if effort != oldValue { recordUse() } } }
+    /// User activity only. Streaming replies and archive writes must not affect provider recall.
+    public internal(set) var lastUsedAt: TimeInterval?
+
+    mutating func recordUse() {
+        lastUsedAt = Date.now.timeIntervalSince1970
+    }
 
     public init(id: SmartEntry.ID, title: String, provider: ChatProvider,
                 permission: AgentPermissionLevel? = nil, pinnedSkills: [String] = [],
@@ -267,6 +273,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         guard provider != self.provider else { return true }
         let wasNonEditable = !self.provider.canEdit
         self.provider = provider
+        recordUse()
         model = nil
         effort = nil
         if permission.unavailableReason(on: provider) != nil {
@@ -293,7 +300,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public static func == (lhs: ChatSession, rhs: ChatSession) -> Bool {
         lhs.id == rhs.id && lhs.title == rhs.title && lhs.provider == rhs.provider
             && lhs.permission == rhs.permission && lhs.pinnedSkills == rhs.pinnedSkills
-            && lhs.stepID == rhs.stepID
+            && lhs.stepID == rhs.stepID && lhs.lastUsedAt == rhs.lastUsedAt
             && lhs.pinnedContext == rhs.pinnedContext && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
             && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
             && lhs.codexSandbox == rhs.codexSandbox
@@ -342,6 +349,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// returns false then.
     @discardableResult
     public mutating func send(_ draft: ChatDraft, helpTopic: String? = nil) -> Bool {
+        recordUse()
         if run.isRunning {
             queue.append(draft)
             return false
@@ -358,6 +366,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// Adds a message the running turn took mid-reply (steering). The reply continues in a new
     /// assistant message below it.
     public mutating func steer(_ draft: ChatDraft) {
+        recordUse()
         messages.append(ChatMessage(role: .user, text: draft.text, attachments: draft.attachments,
                                     permission: draft.permission, skills: draft.skills))
         streamingMessageID = nil
@@ -444,6 +453,14 @@ public struct ChatSessions: Equatable, Sendable {
 
     public func session(_ id: SmartEntry.ID) -> ChatSession? { sessions.first { $0.id == id } }
 
+    /// The model and effort of the most recently used chat on `provider`, for "New Chat with Claude".
+    /// Nil without one, so the new chat follows settings.
+    public func lastChoice(for provider: ChatProvider) -> (model: String?, effort: String?)? {
+        sessions.reversed().filter { $0.provider == provider }
+            .max { ($0.lastUsedAt ?? 0) < ($1.lastUsedAt ?? 0) }
+            .map { ($0.model, $0.effort) }
+    }
+
     /// All local chats linked to `stepID` (active and past), in the order started.
     public func sessions(forStep stepID: String) -> [ChatSession] {
         sessions.filter { $0.stepID == stepID }
@@ -453,8 +470,9 @@ public struct ChatSessions: Equatable, Sendable {
     public mutating func add(provider: ChatProvider, permission: AgentPermissionLevel? = nil,
                              pinnedSkills: [String] = [], stepID: String? = nil,
                              title: String = "New Chat") -> ChatSession {
-        let session = ChatSession(id: Self.idPrefix + String(nextNumber), title: title, provider: provider,
+        var session = ChatSession(id: Self.idPrefix + String(nextNumber), title: title, provider: provider,
                                   permission: permission, pinnedSkills: pinnedSkills, stepID: stepID)
+        session.recordUse()
         nextNumber += 1
         sessions.append(session)
         return session

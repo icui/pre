@@ -119,3 +119,21 @@ public enum AgentModelChoice {
             ?? AgentModelOption(value: value, displayName: value, effortLevels: catalog.first(where: \.isDefault)?.effortLevels ?? [])
     }
 }
+
+/// "New Chat with …" commands in the unified input box: one per provider (its last-used model)
+/// and one per visible model.
+public enum NewChatCommand {
+    /// `New Chat with Claude`, `New Chat with On-Device Model`.
+    public static func title(provider: ChatProvider) -> String {
+        "New Chat with " + (provider.agentProvider == nil ? provider.displayName : provider.shortName)
+    }
+
+    /// `New Chat with Claude Opus 5.5`; a model already named after the provider (`Codex Default`) isn't repeated.
+    /// The CLI default is always `New Chat with Claude Default`, whatever the CLI calls it ("Default (recommended)").
+    public static func title(provider: ChatProvider, model: AgentModelOption) -> String {
+        if model.isDefault { return "New Chat with \(provider.shortName) Default" }
+        let name = model.displayName.hasPrefix(provider.shortName)
+            ? model.displayName : provider.shortName + " " + model.displayName
+        return "New Chat with " + name
+    }
+}
