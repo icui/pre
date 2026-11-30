@@ -14,7 +14,7 @@ import Foundation
 let args = CommandLine.arguments
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
 guard args.count >= 4, let x = Double(args[1]), let y = Double(args[2]),
-      let w = list.first(where: { ($0[kCGWindowOwnerName as String] as? String) == "Pre" && ($0[kCGWindowLayer as String] as? Int) == 0 }),
+      let w = list.first(where: { ($0[kCGWindowOwnerName as String] as? String) == "Pre Dev" && ($0[kCGWindowLayer as String] as? Int) == 0 }),
       let pid = w[kCGWindowOwnerPID as String] as? pid_t,
       let wid = w[kCGWindowNumber as String] as? Int,
       let b = w[kCGWindowBounds as String] as? [String: CGFloat] else {

@@ -88,6 +88,6 @@ public enum DiskSync {
 
     /// `~/Library/Application Support/Pre/Recovered`.
     public static var recoveryFolder: URL {
-        URL.applicationSupportDirectory.appending(path: "Pre/Recovered", directoryHint: .isDirectory)
+        AppSupport.folder().appending(path: "Recovered", directoryHint: .isDirectory)
     }
 }

@@ -4,9 +4,18 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw Info.plist)"
+# Agents build and test `build/Pre Dev.app` (its own bundle ID, process name, defaults and
+# Application Support folder), so it runs beside the human's installed Pre without touching it.
+# `PRE_APP_VARIANT=release` (used by scripts/install.sh) builds `build/Pre.app` instead.
+if [ "${PRE_APP_VARIANT:-dev}" = release ]; then
+    APP_NAME="Pre"
+    BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw Info.plist)"
+else
+    APP_NAME="Pre Dev"
+    BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw Info.plist).dev"
+fi
 
-echo "Building Pre (release)..."
+echo "Building $APP_NAME (release configuration)..."
 # Record the active SDK in the executable so macOS can select linked-SDK behavior.
 MINIMUM_MACOS="$(plutil -extract LSMinimumSystemVersion raw Info.plist)"
 MACOS_SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
@@ -17,7 +26,7 @@ swift build -c release --scratch-path "$SCRATCH_DIR" --sdk "$(xcrun --sdk macosx
     -Xlinker -platform_version -Xlinker macos \
     -Xlinker "$MINIMUM_MACOS" -Xlinker "$MACOS_SDK_VERSION"
 
-APP_DIR="$ROOT_DIR/build/Pre.app"
+APP_DIR="$ROOT_DIR/build/$APP_NAME.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
@@ -25,14 +34,18 @@ RESOURCES_DIR="$CONTENTS_DIR/Resources"
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
-cp "$SCRATCH_DIR/release/Pre" "$MACOS_DIR/Pre"
+cp "$SCRATCH_DIR/release/Pre" "$MACOS_DIR/$APP_NAME"
 # The plan MCP server agents start (`pre-mcp`), signed before the app so the bundle seals it.
 mkdir -p "$CONTENTS_DIR/Helpers"
 cp "$SCRATCH_DIR/release/pre-mcp" "$CONTENTS_DIR/Helpers/pre-mcp"
 cp "$ROOT_DIR/Info.plist" "$CONTENTS_DIR/Info.plist"
+for key in CFBundleExecutable CFBundleName CFBundleDisplayName; do
+    plutil -replace "$key" -string "$APP_NAME" "$CONTENTS_DIR/Info.plist"
+done
+plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$CONTENTS_DIR/Info.plist"
 cp -R "$ROOT_DIR/docs/help" "$RESOURCES_DIR/Help"
 cp -R "$ROOT_DIR/docs/skills" "$RESOURCES_DIR/Skills"
-chmod +x "$MACOS_DIR/Pre"
+chmod +x "$MACOS_DIR/$APP_NAME"
 
 # Sign with a stable identity so TCC folder-access grants survive rebuilds.
 # Create it once with scripts/create-signing-cert.sh.

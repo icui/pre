@@ -6,7 +6,7 @@ import Synchronization
 @MainActor
 final class SyntaxPreferences: ObservableObject {
     static let shared = SyntaxPreferences()
-    static let support = URL.applicationSupportDirectory.appending(path: "Pre")
+    static let support = AppSupport.folder()
     static let languages = support.appending(path: "Languages")
     static let themes = support.appending(path: "Themes")
     static let skills = support.appending(path: "skills")

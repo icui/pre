@@ -387,8 +387,7 @@ public enum TasksFile {
     public static let fileName = "tasks.json"
 
     public static func globalURL(applicationSupport: URL = .applicationSupportDirectory) -> URL {
-        applicationSupport
-            .appending(path: "Pre", directoryHint: .isDirectory)
+        AppSupport.folder(applicationSupport: applicationSupport)
             .appending(path: fileName, directoryHint: .notDirectory)
     }
 
@@ -834,8 +833,7 @@ public struct TaskTrustStore: Equatable, Codable, Sendable {
     }
 
     public static func defaultURL(applicationSupport: URL = .applicationSupportDirectory) -> URL {
-        applicationSupport
-            .appending(path: "Pre", directoryHint: .isDirectory)
+        AppSupport.folder(applicationSupport: applicationSupport)
             .appending(path: fileName, directoryHint: .notDirectory)
     }
 

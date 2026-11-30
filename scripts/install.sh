@@ -4,7 +4,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-"$SCRIPT_DIR/build-app.sh"
+# Installs the human's working Pre. Run it yourself, never from an agent inside a Pre chat:
+# it quits every running Pre, which ends that chat. Pre Dev (the agents' test build) keeps running.
+PRE_APP_VARIANT=release "$SCRIPT_DIR/build-app.sh"
 
 echo "Stopping running Pre instances..."
 pkill -x "Pre" >/dev/null 2>&1 || true
