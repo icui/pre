@@ -15,6 +15,12 @@ final class ChatComposer: ObservableObject {
 }
 
 /// Chats in a window (PLAN step 17): starting, sending, streaming, stopping and finishing.
+/// A writable turn's pre-run snapshot and the paths its agent reported editing.
+struct RunStart {
+    let snapshot: RunSnapshot
+    var reported: Set<String> = []
+}
+
 extension WorkspaceWindowModel {
     /// The sidebar's chat rows: chats, led by the Chat entry while none is active (with a main folder, as Terminal).
     var chatSidebarEntries: [SmartEntry] {
@@ -415,8 +421,19 @@ extension WorkspaceWindowModel {
         let provider = session.provider
         let control = ChatTurnControl(permission: draft.permission, skills: draft.skills)
         chatControls[id] = control
-        let stream = adapter.stream(request, control: control)
+        // A turn that may write snapshots the folder before the prompt goes out (step 20b).
+        let snapshotRoot = provider.canEdit && draft.permission != .readOnly ? mainFolder : nil
         chatTasks[id] = Task { [weak self] in
+            if let root = snapshotRoot, let self, self.runStarts[id] == nil {
+                let previous = self.lastRunSnapshot
+                let start = await Task.detached(priority: .userInitiated) {
+                    RunSnapshot.capture(root: root, reusing: previous)
+                }.value
+                guard !Task.isCancelled else { return }
+                self.lastRunSnapshot = start
+                self.runStarts[id] = RunStart(snapshot: start)
+            }
+            let stream = adapter.stream(request, control: control)
             var retryFresh = false
             for await event in stream {
                 guard let self, !Task.isCancelled else { return }
@@ -425,6 +442,7 @@ extension WorkspaceWindowModel {
                     break
                 }
                 if case let .modelsReported(models) = event { AgentModelStore.shared.update(models, for: provider) }
+                if case let .fileEdited(edits) = event { self.runStarts[id]?.reported.formUnion(edits.map(\.path)) }
                 self.chats.update(id) {
                     if case .sessionStarted = event { $0.codexSandbox = sandbox }
                     $0.apply(event, isShown: self.area.shownEntries.contains(id))
@@ -448,11 +466,35 @@ extension WorkspaceWindowModel {
                 let shown = self.area.shownEntries.contains(id)
                 self.chats.update(id) { $0.apply(.turnCompleted(summary: nil, usage: nil), isShown: shown) }
             }
+            // Compare before the next queued message runs, so its edits aren't counted here.
+            await self.finishRun(id)
             if let next = self.chats.session(id).flatMap({ var copy = $0; return copy.dequeue() }) {
                 self.chats.update(id) { _ = $0.dequeue() }
                 self.startChatTurn(id, next)
             }
         }
+    }
+
+    /// Compares the folder with the turn's pre-run snapshot and adds the changed files to the
+    /// chat for review. Runs when a turn ends, fails or is stopped.
+    func finishRun(_ id: SmartEntry.ID) async {
+        guard let start = runStarts.removeValue(forKey: id) else { return }
+        let root = start.snapshot.root
+        let previous = lastRunSnapshot ?? start.snapshot
+        let end = await Task.detached(priority: .userInitiated) {
+            RunSnapshot.capture(root: root, reusing: previous)
+        }.value
+        lastRunSnapshot = end
+        let changes = await Task.detached(priority: .userInitiated) {
+            start.snapshot.changes(to: end, reported: start.reported)
+        }.value
+        chats.update(id) { $0.addReview(changes: changes, isTruncated: end.isTruncated) }
+    }
+
+    /// Opens a changed passage in its file, recording where you were so Back (⌃⌘←) returns there.
+    func openRunChange(_ path: String, line: Int) {
+        guard let mainFolder else { return }
+        openProblemLocation(mainFolder.appending(path: path, directoryHint: .notDirectory), line: line)
     }
 
     /// Answers a pending approval in a running chat; the reply continues (or explains the denial).
@@ -488,6 +530,7 @@ extension WorkspaceWindowModel {
             session.queue.removeAll()
             session.apply(.cancelled(message: nil))
         }
+        Task { await finishRun(id) }
         if !queued.isEmpty {
             let composer = chatComposer(for: id)
             let restored = queued.map(\.text) + (composer.text.isEmpty ? [] : [composer.text])
@@ -620,6 +663,9 @@ struct ChatView: View {
                         ForEach(session.messages) { message in
                             ChatMessageView(message: message) { window.addChatContext($0, to: chatID) }
                                 .id(message.id)
+                            ForEach(session.reviews.filter { $0.afterMessageID == message.id }) { review in
+                                RunReviewCard(review: review, chatID: chatID, window: window)
+                            }
                         }
                         if session.isRunning, session.streamingMessageID == nil {
                             HStack(spacing: 6) {
@@ -640,13 +686,13 @@ struct ChatView: View {
                                 .font(.callout)
                                 .foregroundStyle(.paneSecondary)
                         }
-                        if session.run.badge == .review {
+                        if session.run.badge == .review, session.reviews.allSatisfy(\.isReviewed) {
                             HStack {
                                 Label("Edited \(session.run.touchedFiles.joined(separator: ", "))", systemImage: "eye")
                                     .font(.callout)
                                 Spacer()
                                 Button("Mark as Reviewed") {
-                                    window.chats.update(chatID) { $0.run.markEditsReviewed() }
+                                    window.chats.update(chatID) { $0.markReviewed() }
                                 }
                             }
                             .padding(10)
@@ -961,6 +1007,103 @@ struct ChatView: View {
         .fixedSize()
         .help("Permission: \(session.map { "\($0.permission.displayName) — \($0.permission.summary(on: $0.provider, codexSandbox: window.configuredCodexSandbox))" } ?? "")")
         .accessibilityLabel("Permission")
+    }
+}
+
+/// One run's changed files below the message it ended after: each file expands to its diff,
+/// and each change opens in its file. Reviewing is separate from whether a run is going.
+private struct RunReviewCard: View {
+    let review: RunReview
+    let chatID: SmartEntry.ID
+    @ObservedObject var window: WorkspaceWindowModel
+    @StateObject private var state = ExpandedFiles()
+
+    private final class ExpandedFiles: ObservableObject {
+        @Published var paths: Set<String> = []
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                let count = review.changes.count
+                Label("Changed \(count) \(count == 1 ? "file" : "files")",
+                      systemImage: review.isReviewed ? "checkmark.circle" : "eye")
+                    .font(.callout.weight(.medium))
+                Spacer()
+                if review.isReviewed {
+                    Text("Reviewed").font(.callout).foregroundStyle(.paneSecondary)
+                } else {
+                    Button("Mark as Reviewed") { window.chats.update(chatID) { $0.markReviewed(review.id) } }
+                }
+            }
+            ForEach(review.changes) { change in
+                fileRow(change)
+            }
+            if review.isTruncated {
+                Text("The folder has more than 20,000 files; changes past those weren’t checked.")
+                    .font(.caption).foregroundStyle(.paneSecondary)
+            }
+        }
+        .padding(10)
+        .paneCardSurface(cornerRadius: 8)
+    }
+
+    @ViewBuilder
+    private func fileRow(_ change: RunFileChange) -> some View {
+        let isOpen = state.paths.contains(change.path)
+        Button {
+            if isOpen { state.paths.remove(change.path) } else { state.paths.insert(change.path) }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .foregroundStyle(.paneSecondary)
+                GitStatusLabel(code: "." + change.kind.code, compact: true)
+                Text(change.path).lineLimit(1).truncationMode(.middle)
+                if !change.isReported {
+                    Text("observed during this run")
+                        .font(.caption).foregroundStyle(.paneSecondary)
+                        .help("The agent didn’t report this edit. A command it ran, a build or you may have made it.")
+                }
+                Spacer(minLength: 8)
+                if change.hasDiff {
+                    Text("+\(change.added)").foregroundStyle(.green)
+                    Text("−\(change.removed)").foregroundStyle(.red)
+                }
+            }
+            .font(.callout)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(change.path), \(change.kind.rawValue)\(change.isReported ? "" : ", observed during this run")")
+        if isOpen {
+            VStack(alignment: .leading, spacing: 8) {
+                if !change.hasDiff {
+                    Text("Binary or over 1 MB, so the earlier version wasn’t kept.")
+                        .font(.caption).foregroundStyle(.paneSecondary)
+                    if change.kind != .deleted {
+                        Button("Open in Context") { window.openRunChange(change.path, line: 1) }
+                    }
+                }
+                ForEach(change.hunks.indices, id: \.self) { index in
+                    let hunk = change.hunks[index]
+                    VStack(alignment: .leading, spacing: 2) {
+                        if change.kind != .deleted {
+                            Button("Open in Context") { window.openRunChange(change.path, line: hunk.focusLine) }
+                                .buttonStyle(.link)
+                                .font(.caption)
+                                .help("Open \(change.path) at line \(hunk.focusLine); Back (⌃⌘←) returns to where you were")
+                        }
+                        Text(GitColors.patch(hunk.text, insideFile: true))
+                            .font(.callout.monospaced())
+                            .popupSafeTextSelection()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .padding(.leading, 18)
+        }
     }
 }
 

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Step 20b keeps run snapshots in memory per window: a gitignore-aware walk of the main folder before each writable turn, at most 20,000 files, 1 MB per file and 64 MB of text (binary or over-limit files are listed without a diff). Only changed files' before/after text stays with the chat's run reviews. Persisting reviews across relaunch belongs to 20e.",
+  "id" : "dec-1",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "20b",
+    "20e"
+  ],
+  "title" : "Run snapshots in memory with limits",
+  "updatedAt" : "2026-11-30T21:49:29.910Z",
+  "updatedBy" : "agent:claude"
+}

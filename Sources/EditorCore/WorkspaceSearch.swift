@@ -981,7 +981,7 @@ public enum WorkspaceSearchEngine {
         return paths
     }
 
-    private static func discoverWithWalk(root: URL, respectGitignore: Bool) -> [String] {
+    static func discoverWithWalk(root: URL, respectGitignore: Bool) -> [String] {
         let fileManager = FileManager.default
         let resolvedRoot = root.resolvingSymlinksInPath().standardizedFileURL
         var rootFilter = GitIgnoreFilter()

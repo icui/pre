@@ -75,6 +75,10 @@ final class WorkspaceWindowModel: ObservableObject {
     var chatTasks: [SmartEntry.ID: Task<Void, Never>] = [:]
     /// Where a running chat turn takes approval answers.
     var chatControls: [SmartEntry.ID: ChatTurnControl] = [:]
+    /// Each running writable turn's pre-run snapshot and the paths its agent reported editing (step 20b).
+    var runStarts: [SmartEntry.ID: RunStart] = [:]
+    /// The newest snapshot of the main folder, so the next one rereads only files that changed.
+    var lastRunSnapshot: RunSnapshot?
     /// Long-lived agent processes shared by this window's chats (PLAN step 19d), one per provider.
     var agentConnections: [AgentProvider: any AgentProcessConnection] = [:]
     var lastChatSelection: ChatAttachment?

@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Human asked to check the 20b review fixes. No issues that matter found: final-newline differences now produce hunks with the missing-newline marker, and capped captures retain previously watched paths so an earlier new path does not fabricate a deletion. Reviewed the two regression tests and capture/diff call path. Verification attempt: CLANG_MODULE_CACHE_PATH=/tmp/pre-review-clang-cache SWIFT_MODULECACHE_PATH=/tmp/pre-review-swift-cache timeout 120 scripts/test.sh --filter RunSnapshotTests failed during package-manifest evaluation (sandbox-exec: sandbox_apply: Operation not permitted); tests did not run. No product code, app or provider CLI changed/launched. Process inspection was denied, so Pre Dev exit could not be independently verified. Current state, human checks and Next stay unchanged: 20c.",
+  "createdAt" : "2026-11-30T22:24:09.503Z",
+  "id" : "2026-11-30-6",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "20b"
+  ],
+  "title" : "Check of 20b review fixes · 2026-11-30",
+  "updatedAt" : "2026-11-30T22:24:09.503Z",
+  "updatedBy" : "agent:codex"
+}

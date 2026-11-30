@@ -21,6 +21,10 @@
 #     text with "plan_submit" and "step <id> is finished" → starts the `pre-mcp` from
 #                         --mcp-config and proposes marking <id> done plus a log entry (step 19h's
 #                         post-turn action), then replies with the server's answer
+#     text with "edit files" → really edits the working folder like an agent would: an Edit
+#                         tool on notes.txt (line 3 replaced), a Write tool creating docs/summary.md,
+#                         and a Bash command appending to config.txt (no edit event, so Pre only
+#                         observes it), each with its tool_use and tool_result lines (step 20b)
 #     text with "exit next" → replies, then exits 0 without output on the next message (a
 #                         process that died while idle, before the message reached it)
 # FAKE_CLAUDE_LAUNCH_LOG gets "launch <pid> <args>" per launch and "exit <pid>" when it ends,
@@ -111,6 +115,20 @@ while IFS= read -r line; do
           answer=$(propose_done "$step" 2>&1 || echo "pre-mcp failed")
           text_delta "$answer"
           result "$answer" ;;
+        *'edit files'*)
+          tool() { printf '{"type":"assistant","message":{"id":"msg-%s-%s","type":"message","role":"assistant","content":[{"type":"tool_use","id":"tu-%s-%s","name":"%s","input":%s}]},"session_id":"%s"}\n' "$n" "$1" "$n" "$1" "$2" "$3" "$sid"; }
+          done_tool() { printf '{"type":"user","message":{"role":"user","content":[{"tool_use_id":"tu-%s-%s","type":"tool_result","content":"%s"}]},"session_id":"%s"}\n' "$n" "$1" "$2" "$sid"; }
+          tool 1 Edit "{\"file_path\":\"$PWD/notes.txt\",\"old_string\":\"x\",\"new_string\":\"y\"}"
+          [ -f notes.txt ] && sed -i '' '3s/.*/line 3 (edited by the agent)/' notes.txt
+          done_tool 1 "The file notes.txt has been updated successfully."
+          tool 2 Write "{\"file_path\":\"$PWD/docs/summary.md\",\"content\":\"x\"}"
+          mkdir -p docs && printf '# Summary\n\nWritten by the fixture agent.\n' > docs/summary.md
+          done_tool 2 "File created successfully at: docs/summary.md"
+          tool 3 Bash '{"command":"echo retries=3 >> config.txt","description":"Append a setting"}'
+          echo 'retries=3' >> config.txt
+          done_tool 3 ""
+          text_delta "Edited notes.txt, wrote docs/summary.md and appended to config.txt."
+          result "Edited three files." ;;
         *ask*)
           waiting=1
           printf '{"type":"control_request","request_id":"perm-%s","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo hi"},"tool_use_id":"tu-%s"}}\n' "$n" "$n" ;;

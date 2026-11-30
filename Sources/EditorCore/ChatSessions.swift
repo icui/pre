@@ -229,6 +229,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// A turn ended (done or failed) while the chat wasn't shown; cleared when it is shown.
     /// Separate from `run.hasUnreviewedEdits`: seeing the reply isn't reviewing its edits.
     public var isUnread = false
+    /// Each finished run's changed files, compared with its pre-run snapshot. Kept in memory only.
+    public var reviews: [RunReview] = []
     /// The CLI's own session (`system:init` `session_id`), resumed by follow-ups and saved with the chat.
     public var codexSandbox: CodexSandboxMode?
     public var agentSessionID: String?
@@ -306,7 +308,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             && lhs.stepID == rhs.stepID && lhs.lastUsedAt == rhs.lastUsedAt
             && lhs.pinnedContext == rhs.pinnedContext && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
             && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
-            && lhs.isUnread == rhs.isUnread
+            && lhs.isUnread == rhs.isUnread && lhs.reviews == rhs.reviews
             && lhs.codexSandbox == rhs.codexSandbox
             && lhs.agentSessionID == rhs.agentSessionID && lhs.model == rhs.model && lhs.effort == rhs.effort
     }
@@ -349,6 +351,25 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         let cut = line.prefix(limit)
         let word = cut.lastIndex(of: " ").map { cut[..<$0] } ?? cut
         return word.trimmingCharacters(in: .whitespaces) + "…"
+    }
+
+    // MARK: Review
+
+    /// Adds a finished run's changes below the transcript's current end; a run that changed
+    /// nothing adds nothing.
+    public mutating func addReview(changes: [RunFileChange], isTruncated: Bool = false) {
+        guard !changes.isEmpty else { return }
+        reviews.append(RunReview(afterMessageID: messages.last?.id, changes: changes, isTruncated: isTruncated))
+        run.hasUnreviewedEdits = true
+    }
+
+    /// Marks one run's changes reviewed, or every run's when `id` is nil. The review badge
+    /// clears once none is left.
+    public mutating func markReviewed(_ id: UUID? = nil) {
+        for index in reviews.indices where id == nil || reviews[index].id == id {
+            reviews[index].isReviewed = true
+        }
+        if id == nil || reviews.allSatisfy(\.isReviewed) { run.markEditsReviewed() }
     }
 
     // MARK: Turns

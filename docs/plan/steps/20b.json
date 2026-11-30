@@ -1,16 +1,18 @@
 {
-  "archived": false,
-  "blockerNote": "",
-  "blockerStepIDs": [],
-  "completionCheck": "`scripts/test.sh` covers snapshot capture, diffing against the pre-run version, a file edited before the prompt, and a non-repo folder. In the app (fixture agent that edits files): review a multi-file run's files and diffs, open a passage in context and go back.",
-  "id": "20b",
-  "instruction": "Step 20 split into 20a–20e on 2026-11-30. Snapshot the workspace's touched files at run start so review works in non-repo folders and distinguishes a run's edits from pre-existing uncommitted changes (use filesystem evidence, not only `fileEdited` events, since shell writes may report none). Show each run's changed files and diffs from the chat, keeping \"Is it running?\" separate from \"Have I reviewed its edits?\"; label changes \"observed during this run\" when the author is uncertain. Inspect a changed passage in context and return to the original editing position.",
-  "notes": "Record snapshot storage and size limits. Next 20c.",
-  "order": 33,
-  "priority": "normal",
-  "schemaVersion": 1,
-  "status": "todo",
-  "title": "Run snapshots and run review",
-  "updatedAt": "2026-11-30T18:32:46.154Z",
-  "updatedBy": "agent:codex"
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "`scripts/test.sh` covers snapshot capture, diffing against the pre-run version, a file edited before the prompt, and a non-repo folder. In the app (fixture agent that edits files): review a multi-file run's files and diffs, open a passage in context and go back.",
+  "id" : "20b",
+  "instruction" : "Step 20 split into 20a–20e on 2026-11-30. Snapshot the workspace's touched files at run start so review works in non-repo folders and distinguishes a run's edits from pre-existing uncommitted changes (use filesystem evidence, not only `fileEdited` events, since shell writes may report none). Show each run's changed files and diffs from the chat, keeping \"Is it running?\" separate from \"Have I reviewed its edits?\"; label changes \"observed during this run\" when the author is uncertain. Inspect a changed passage in context and return to the original editing position.",
+  "notes" : "Record snapshot storage and size limits. Next 20c.",
+  "order" : 33,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "done",
+  "title" : "Run snapshots and run review",
+  "updatedAt" : "2026-11-30T21:49:29.637Z",
+  "updatedBy" : "agent:claude"
 }

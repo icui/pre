@@ -1,0 +1,330 @@
+import Foundation
+
+/// How much a run snapshot may hold. A file past `maxFileBytes`, a binary file, or one read
+/// after `maxTotalBytes` is spent is still listed (size and modification date), so a change
+/// to it is reported, but without an earlier version to diff against.
+public struct RunSnapshotLimits: Equatable, Sendable {
+    public var maxFiles: Int
+    public var maxFileBytes: Int
+    public var maxTotalBytes: Int
+
+    public init(maxFiles: Int = 20_000, maxFileBytes: Int = 1 << 20, maxTotalBytes: Int = 64 << 20) {
+        self.maxFiles = maxFiles
+        self.maxFileBytes = maxFileBytes
+        self.maxTotalBytes = maxTotalBytes
+    }
+
+    public static let standard = RunSnapshotLimits()
+}
+
+/// One file as a snapshot saw it.
+public struct RunFileState: Equatable, Sendable {
+    public var size: Int
+    public var modified: Date
+    public var inode: UInt64?
+    /// The text, or nil for a binary file or one over the limits.
+    public var text: String?
+
+    public init(size: Int, modified: Date, inode: UInt64? = nil, text: String? = nil) {
+        self.size = size
+        self.modified = modified
+        self.inode = inode
+        self.text = text
+    }
+
+    /// Same size, date and inode: the file wasn't written since.
+    func isUnchanged(from other: RunFileState) -> Bool {
+        size == other.size && modified == other.modified && inode == other.inode
+    }
+}
+
+/// The workspace's files at one moment, kept in memory. Taken at a run's start and end so
+/// review compares the run with what was there before it, in any folder (Git or not), and
+/// edits made before the prompt aren't counted as the run's. Walks the folder like Find in
+/// Files without Git: `.git`, `.pre` and `.gitignore`d paths are left out.
+public struct RunSnapshot: Equatable, Sendable {
+    public let root: URL
+    public private(set) var files: [String: RunFileState] = [:]
+    /// The folder had more than `maxFiles` files; later ones aren't watched.
+    public private(set) var isTruncated = false
+
+    public init(root: URL, files: [String: RunFileState] = [:], isTruncated: Bool = false) {
+        self.root = root
+        self.files = files
+        self.isTruncated = isTruncated
+    }
+
+    /// Reads the folder. Files unchanged since `previous` (same size, date and inode) reuse
+    /// its text instead of being read again, so a snapshot after a run costs a directory walk
+    /// plus the files that changed.
+    public static func capture(root: URL, reusing previous: RunSnapshot? = nil,
+                               limits: RunSnapshotLimits = .standard) -> RunSnapshot {
+        let base = root.resolvingSymlinksInPath().standardizedFileURL
+        let reuse = previous?.root == root ? previous : nil
+        var paths = WorkspaceSearchEngine.discoverWithWalk(root: base, respectGitignore: true)
+        var snapshot = RunSnapshot(root: root)
+        if paths.count > limits.maxFiles {
+            // Keep every path the previous snapshot watched, so a new file sorting earlier can't
+            // push an existing one past the cap (it would look deleted); new files fill what's left.
+            let known = paths.filter { reuse?.files[$0] != nil }
+            let added = paths.filter { reuse?.files[$0] == nil }
+            paths = Array(known.prefix(limits.maxFiles)) + added.prefix(max(0, limits.maxFiles - known.count))
+            snapshot.isTruncated = true
+        }
+        var budget = limits.maxTotalBytes
+        for path in paths {
+            let url = base.appending(path: path, directoryHint: .notDirectory)
+            guard var state = Self.state(of: url) else { continue }
+            if let old = reuse?.files[path], old.isUnchanged(from: state) {
+                state.text = old.text
+            } else if state.size <= limits.maxFileBytes, state.size <= budget {
+                state.text = Self.text(at: url)
+            }
+            if let text = state.text { budget -= text.utf8.count }
+            snapshot.files[path] = state
+        }
+        return snapshot
+    }
+
+    static func state(of url: URL) -> RunFileState? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              attributes[.type] as? FileAttributeType == .typeRegular else { return nil }
+        return RunFileState(size: (attributes[.size] as? NSNumber)?.intValue ?? 0,
+                            modified: attributes[.modificationDate] as? Date ?? .distantPast,
+                            inode: (attributes[.systemFileNumber] as? NSNumber)?.uint64Value)
+    }
+
+    /// UTF-8 text without NUL bytes; nil for anything else (treated as binary).
+    static func text(at url: URL) -> String? {
+        guard let data = try? Data(contentsOf: url), !data.contains(0) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    /// What changed between this snapshot (before) and `after`, sorted by path. Paths in
+    /// `reported` (the agent's own edit events, relative to the root) count as the agent's;
+    /// every other change is `observed`, since a shell command, a build or the person could
+    /// have made it. A file rewritten with the same text isn't a change.
+    public func changes(to after: RunSnapshot, reported: Set<String> = []) -> [RunFileChange] {
+        var result: [RunFileChange] = []
+        for path in Set(files.keys).union(after.files.keys).sorted() {
+            let old = files[path]
+            let new = after.files[path]
+            let kind: RunFileChange.Kind
+            switch (old, new) {
+            case (nil, nil): continue
+            case (nil, _): kind = .created
+            case (_, nil): kind = .deleted
+            case let (old?, new?):
+                if let a = old.text, let b = new.text {
+                    guard a != b else { continue }
+                } else if old.isUnchanged(from: new) {
+                    continue
+                }
+                kind = .modified
+            }
+            result.append(RunFileChange(path: path, kind: kind,
+                                        before: old.map { $0.text.map(RunFileChange.Content.text) ?? .unavailable },
+                                        after: new.map { $0.text.map(RunFileChange.Content.text) ?? .unavailable },
+                                        isReported: reported.contains(path)))
+        }
+        return result
+    }
+}
+
+/// One file a run changed, with its text before and after when the snapshot kept it.
+public struct RunFileChange: Identifiable, Equatable, Sendable {
+    public enum Kind: String, Equatable, Sendable {
+        case created, modified, deleted
+
+        /// The status letter shown beside the path.
+        public var code: String {
+            switch self {
+            case .created: "A"
+            case .modified: "M"
+            case .deleted: "D"
+            }
+        }
+    }
+
+    public enum Content: Equatable, Sendable {
+        case text(String)
+        /// Binary, or over the snapshot limits.
+        case unavailable
+
+        public var text: String? {
+            if case let .text(text) = self { return text }
+            return nil
+        }
+    }
+
+    public var id: String { path }
+    /// Relative to the workspace's main folder.
+    public let path: String
+    public let kind: Kind
+    /// Nil when the file didn't exist before (`created`).
+    public let before: Content?
+    /// Nil when the file is gone (`deleted`).
+    public let after: Content?
+    /// The agent reported editing this file; otherwise the change was only observed on disk.
+    public let isReported: Bool
+    public let hunks: [DiffHunk]
+
+    public init(path: String, kind: Kind, before: Content?, after: Content?, isReported: Bool) {
+        self.path = path
+        self.kind = kind
+        self.before = before
+        self.after = after
+        self.isReported = isReported
+        if before != .unavailable, after != .unavailable {
+            hunks = LineDiff.hunks(old: before?.text ?? "", new: after?.text ?? "")
+        } else {
+            hunks = []
+        }
+    }
+
+    /// A diff can be shown: both sides were kept (a missing side counts as empty).
+    public var hasDiff: Bool { before != .unavailable && after != .unavailable }
+
+    public var added: Int { hunks.reduce(0) { $0 + $1.lines.filter { $0.kind == .added }.count } }
+    public var removed: Int { hunks.reduce(0) { $0 + $1.lines.filter { $0.kind == .removed }.count } }
+}
+
+/// The files one run (one turn, from Send until it ends) changed, kept with the chat. Its
+/// review state is separate from whether a run is going: a stopped or failed run keeps its
+/// changes until the person marks them reviewed.
+public struct RunReview: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    /// The transcript message the run ended after; the review card shows below it.
+    public let afterMessageID: UUID?
+    public let changes: [RunFileChange]
+    /// The folder had more files than a snapshot watches.
+    public let isTruncated: Bool
+    public var isReviewed = false
+
+    public init(id: UUID = UUID(), afterMessageID: UUID?, changes: [RunFileChange], isTruncated: Bool = false) {
+        self.id = id
+        self.afterMessageID = afterMessageID
+        self.changes = changes
+        self.isTruncated = isTruncated
+    }
+}
+
+// MARK: - Line diff
+
+public struct DiffLine: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable { case context, added, removed }
+    public let kind: Kind
+    public let text: String
+    /// 1-based line in the earlier version (context and removed lines).
+    public let oldLine: Int?
+    /// 1-based line in the later version (context and added lines).
+    public let newLine: Int?
+    /// The file's last line, without a final newline (`\ No newline at end of file`).
+    public var missingNewline = false
+}
+
+/// A run of changed lines with up to three unchanged lines around it, as in `git diff`.
+public struct DiffHunk: Equatable, Sendable {
+    public let lines: [DiffLine]
+
+    public var oldStart: Int { lines.first { $0.oldLine != nil }?.oldLine ?? 0 }
+    public var newStart: Int { lines.first { $0.newLine != nil }?.newLine ?? 0 }
+    public var oldCount: Int { lines.filter { $0.oldLine != nil }.count }
+    public var newCount: Int { lines.filter { $0.newLine != nil }.count }
+
+    /// The line to open the later version at: the first added line, or for a pure removal the
+    /// line that now sits where the removed text was.
+    public var focusLine: Int {
+        if let line = lines.first(where: { $0.kind == .added })?.newLine { return line }
+        guard let index = lines.firstIndex(where: { $0.kind == .removed }) else { return max(1, newStart) }
+        let next = lines[index...].first { $0.newLine != nil }?.newLine
+        let previous = lines[..<index].last { $0.newLine != nil }?.newLine
+        return max(1, next ?? previous.map { $0 + 1 } ?? 1)
+    }
+
+    /// The `@@ -a,b +c,d @@` header line.
+    public var header: String {
+        let old = oldCount == 0 ? "\(max(0, oldStart - 1)),0" : "\(oldStart),\(oldCount)"
+        let new = newCount == 0 ? "\(max(0, newStart - 1)),0" : "\(newStart),\(newCount)"
+        return "@@ -\(old) +\(new) @@"
+    }
+
+    /// The hunk as unified-diff text, header first.
+    public var text: String {
+        ([header] + lines.map { line in
+            let prefix = switch line.kind {
+            case .context: " "
+            case .added: "+"
+            case .removed: "-"
+            }
+            return prefix + line.text + (line.missingNewline ? "\n\\ No newline at end of file" : "")
+        }).joined(separator: "\n")
+    }
+}
+
+public enum LineDiff {
+    /// Splits after each `\n`, keeping it, so adding or removing a final newline is a change.
+    static func lines(_ text: String) -> [String] {
+        var lines: [String] = []
+        var start = text.startIndex
+        while let newline = text[start...].firstIndex(of: "\n") {
+            let end = text.index(after: newline)
+            lines.append(String(text[start..<end]))
+            start = end
+        }
+        if start < text.endIndex { lines.append(String(text[start...])) }
+        return lines
+    }
+
+    private static func line(_ kind: DiffLine.Kind, _ raw: String, old: Int?, new: Int?) -> DiffLine {
+        let ended = raw.hasSuffix("\n")
+        return DiffLine(kind: kind, text: ended ? String(raw.dropLast()) : raw, oldLine: old, newLine: new,
+                        missingNewline: !ended)
+    }
+
+    /// The changes from `old` to `new` grouped into hunks with `context` unchanged lines around each.
+    public static func hunks(old: String, new: String, context: Int = 3) -> [DiffHunk] {
+        let a = lines(old)
+        let b = lines(new)
+        let difference = b.difference(from: a)
+        var removed = Set<Int>()
+        var inserted = Set<Int>()
+        for change in difference {
+            switch change {
+            case let .remove(offset, _, _): removed.insert(offset)
+            case let .insert(offset, _, _): inserted.insert(offset)
+            }
+        }
+        var all: [DiffLine] = []
+        var i = 0, j = 0
+        while i < a.count || j < b.count {
+            if i < a.count, removed.contains(i) {
+                all.append(line(.removed, a[i], old: i + 1, new: nil))
+                i += 1
+            } else if j < b.count, inserted.contains(j) {
+                all.append(line(.added, b[j], old: nil, new: j + 1))
+                j += 1
+            } else {
+                all.append(line(.context, b[j], old: i + 1, new: j + 1))
+                i += 1
+                j += 1
+            }
+        }
+        let changed = all.indices.filter { all[$0].kind != .context }
+        guard !changed.isEmpty else { return [] }
+        var hunks: [DiffHunk] = []
+        var start = max(0, changed[0] - context)
+        var end = min(all.count - 1, changed[0] + context)
+        for index in changed.dropFirst() {
+            if index - context <= end + 1 {
+                end = min(all.count - 1, index + context)
+            } else {
+                hunks.append(DiffHunk(lines: Array(all[start...end])))
+                start = max(0, index - context)
+                end = min(all.count - 1, index + context)
+            }
+        }
+        hunks.append(DiffHunk(lines: Array(all[start...end])))
+        return hunks
+    }
+}

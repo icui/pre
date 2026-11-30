@@ -100,9 +100,20 @@ Claude Code, Codex and Antigravity chats can read the plan and propose changes, 
 - **Start in Chat** — from a step in the Plan pane (or **Plan → Start Step in Chat**), opens a chat linked to that step with its instruction, completion check, notes, current state, related decisions, and linked doc paths in the composer. Pick your permission level and press Return to send. Linked chats appear in the step’s detail view. When a reply finishes, **Propose Marking Step … Done…** under it asks the agent to propose the step as done, with a log entry.
 - **Revise in Chat** — from the Plan pane’s overflow menu (or **Plan → Revise Plan in Chat**), opens a Read-only chat with the `plan` skill and a summary of the plan attached. It stays Read-only if you switch to another model.
 
+## Review a run's changes
+
+When an agent that can edit files answers a message, Pre notes the workspace's files before the message goes out and compares them when the reply ends, stops or fails. A **Changed N files** card then appears below the reply. It lists each created (A), modified (M) or deleted (D) file with its added and removed line counts. This works in any folder, with or without Git. Edits you made before sending aren't counted as the agent's.
+
+- Click a file to show its diff against the version from before the message.
+- **Open in Context** opens the file at that change. Press **Go Back** (⌃⌘←) to return to where you were editing.
+- **observed during this run** marks a change the agent didn't report as an edit, such as a file written by a shell command or a build, or one you saved yourself while it ran.
+- **Mark as Reviewed** marks that run's changes as reviewed. The eye in the sidebar clears once every run has been reviewed.
+
+Pre leaves out `.git`, `.pre` and anything your `.gitignore` files ignore. Binary files and files over 1 MB are listed without a diff. Only the first 20,000 files are checked. The cards last until Pre quits.
+
 ## Status in the sidebar
 
-While no chat is active, the sidebar shows a pinned **Chat** entry, just like **Terminal**. Click it to start a chat, which then takes its place. An active chat stays pinned near the top of the sidebar. Its badge shows a spinner while it runs, an eye when it reported edits you haven't reviewed, and a warning when it failed. Click **Mark as Reviewed** in the chat to clear the eye.
+While no chat is active, the sidebar shows a pinned **Chat** entry, just like **Terminal**. Click it to start a chat, which then takes its place. An active chat stays pinned near the top of the sidebar. Its badge shows a spinner while it runs, an eye when it changed files you haven't reviewed, and a warning when it failed. Click **Mark as Reviewed** in the chat to clear the eye.
 
 A dot beside a chat's title means it has a reply you haven't seen: a reply finished or failed while the chat wasn't open in a pane or popup. Opening the chat clears the dot. The dot is separate from the eye, so seeing a reply doesn't mark its edits as reviewed.
 

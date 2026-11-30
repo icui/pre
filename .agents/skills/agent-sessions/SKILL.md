@@ -51,6 +51,8 @@ A chat is a smart entry, not a panel. Map the common events to its badge (`Agent
 
 Keep "Is it running?" separate from "Have I reviewed its edits?": a stopped or failed run keeps its transcript, changed files and last reported action reachable together. Start with one writing run per workspace and queue a second one with a visible reason. Review a run against its pre-run snapshot, not against Git, so edits made before the prompt aren't attributed to the agent; label changes "observed during this run" when their author is uncertain.
 
+Run review (step 20b): `RunSnapshot.capture` (`RunSnapshots.swift`) walks the main folder with Find in Files' gitignore-aware walk (skips `.git`, `.pre`, ignored paths) before a writable turn's stream starts, and again in `finishRun` at turn end (before a queued follow-up) or Stop. The second capture reuses unchanged files' text by size, date and inode. `changes(to:reported:)` marks paths absent from the turn's `fileEdited` events as observed. Snapshots are in memory only, limited to 20,000 files, 1 MB per file and 64 MB of text. `ChatSession.reviews` isn't archived yet (20e). Fixture: `fake-claude-server.sh` `edit files` really edits the working folder (Edit, Write and an unreported Bash append).
+
 Before Send, describe the effective permissions in ordinary language (whether edits apply immediately, which actions prompt), based only on what was verified for the installed version. Keep the agreed goal and intended outcome with the chat so review can judge the run against it, and so a saved plan's priorities and blockers can be read without the transcript.
 
 ## Chat implementation (Step 17)
