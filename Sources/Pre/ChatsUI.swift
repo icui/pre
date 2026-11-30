@@ -43,6 +43,11 @@ extension WorkspaceWindowModel {
                                                       onDeviceAvailable: onDevice)
     }
 
+    /// Who answers a plan chat (Start in Chat, Draft/Revise with Agent): always a CLI agent (or Fixture), never AFM.
+    var defaultPlanChatProvider: ChatProvider {
+        AgentPermissionManager.defaultPlanProvider(preferred: settings.string(for: .agentDefaultProvider))
+    }
+
     var configuredCodexSandbox: CodexSandboxMode {
         CodexSandboxMode(rawValue: settings.string(for: .agentCodexSandbox)) ?? .workspaceWrite
     }
@@ -1458,9 +1463,13 @@ private struct ChatModelPopover: View {
     private var activeSession: ChatSession { window.chats.session(chatID) ?? session }
 
     /// Every provider before the first message; afterwards only the chat's own (it keeps its session).
+    /// Step-linked chats exclude On-Device (AFM has no MCP plan tools).
     private func providers(for session: ChatSession) -> [ChatProvider] {
         if state.configuring { return [.claude, .codex, .antigravity] }
-        return session.canChangeProvider ? [.onDevice, .claude, .codex, .antigravity, .fixture] : [session.provider]
+        guard session.canChangeProvider else { return [session.provider] }
+        return session.stepID == nil
+            ? [.onDevice, .claude, .codex, .antigravity, .fixture]
+            : [.claude, .codex, .antigravity, .fixture]
     }
 
     private func models(for provider: ChatProvider, session: ChatSession, current: AgentModelOption) -> [AgentModelOption] {

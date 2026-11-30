@@ -589,12 +589,19 @@ public struct PlanDocument: Equatable, Sendable {
         activeSteps.filter { $0.blockerStepIDs.contains(stepID) }
     }
 
-    /// Scoped prompt for Start in Chat: delegates by step ID with its instruction, check, notes,
-    /// current state, linked decisions, and linked doc paths only.
+    /// Short prompt for Start in Chat: delegates by step ID so the agent reads fresh details via `pre-mcp`.
     public func delegationPrompt(forStepID stepID: String) -> String? {
         guard let step = step(id: stepID) else { return nil }
+        let title = step.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty ? "Work on step \(step.id)" : "Work on step \(step.id): \(title)"
+    }
+
+    /// Full step detail for `plan_get_step`: the step's instruction, check, notes, blockers,
+    /// current state, linked decisions, and linked doc paths.
+    public func stepDetailText(forStepID stepID: String) -> String? {
+        guard let step = step(id: stepID) else { return nil }
         var sections: [String] = []
-        sections.append("Work on step \(step.id): \(step.title)")
+        sections.append("Step \(step.id): \(step.title)")
         if !step.instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             sections.append("Instruction:\n\(step.instruction)")
         }

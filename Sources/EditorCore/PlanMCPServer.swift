@@ -189,10 +189,9 @@ public final class PlanMCPServer {
 
     private func stepDetail(_ id: String) throws -> String {
         let doc = try document()
-        guard let step = doc.step(id: id), let prompt = doc.delegationPrompt(forStepID: id) else {
+        guard let step = doc.step(id: id), var text = doc.stepDetailText(forStepID: id) else {
             throw PlanStoreError.itemNotFound(.step(id))
         }
-        var text = prompt.replacingOccurrences(of: "Work on step ", with: "Step ", options: .anchored)
         text += "\n\nStatus: \(step.status.rawValue), priority: \(step.priority.rawValue)\(step.archived ? ", archived" : "")"
         let log = doc.logEntries(forStep: id)
         if !log.isEmpty {

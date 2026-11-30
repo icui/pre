@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "",
+  "id" : "28",
+  "instruction" : "show agent 5-hour and weekly usage, think of the best time to run update, e.g. when a new chat open or a tesk finishes",
+  "notes" : "",
+  "order" : 33.5,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Agent usage",
+  "updatedAt" : "2026-11-30T22:29:41.475Z",
+  "updatedBy" : "human"
+}

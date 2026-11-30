@@ -97,7 +97,7 @@ Open **Plan** from the sidebar (or **Plan → Show Plan**) to manage your worksp
 Claude Code, Codex and Antigravity chats can read the plan and propose changes, which you accept or reject one at a time (see **Changes proposed by agents** under **Plan**). Chats connect to your plan in three ways:
 
 - **Draft with Agent** — from an empty Plan pane (or **Plan → Draft Plan with Agent**), opens a Read-only chat with the `plan` skill pinned so you can shape a plan together and attach existing Markdown notes with **+**.
-- **Start in Chat** — from a step in the Plan pane (or **Plan → Start Step in Chat**), opens a chat linked to that step with its instruction, completion check, notes, current state, related decisions, and linked doc paths in the composer. Pick your permission level and press Return to send. Linked chats appear in the step’s detail view. When a reply finishes, **Propose Marking Step … Done…** under it asks the agent to propose the step as done, with a log entry.
+- **Start in Chat** — from a step in the Plan pane (or **Plan → Start Step in Chat**), opens a CLI-agent chat linked to that step with a short prompt naming the step’s ID and title (the agent reads the full step and current state via `pre-mcp`). Pick your permission level and press Return to send. Linked chats appear in the step’s detail view. When a reply finishes, **Propose Marking Step … Done…** under it asks the agent to propose the step as done, with a log entry.
 - **Revise in Chat** — from the Plan pane’s overflow menu (or **Plan → Revise Plan in Chat**), opens a Read-only chat with the `plan` skill and a summary of the plan attached. It stays Read-only if you switch to another model.
 
 ## Review a run's changes

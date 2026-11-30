@@ -43,6 +43,11 @@ struct AgentPermissionsTests {
         #expect(AgentPermissionManager.defaultProvider(preferred: "onDevice", onDeviceAvailable: false) == .fixture)
         #expect(AgentPermissionManager.defaultProvider(preferred: "claude", onDeviceAvailable: true) == .claude)
 
+        #expect(AgentPermissionManager.defaultPlanProvider(preferred: "") == .claude)
+        #expect(AgentPermissionManager.defaultPlanProvider(preferred: "onDevice") == .claude)
+        #expect(AgentPermissionManager.defaultPlanProvider(preferred: "codex") == .codex)
+        #expect(AgentPermissionManager.defaultPlanProvider(preferred: "fixture") == .fixture)
+
         #expect(AgentPermissionManager.defaultPermission(from: "", for: .claude) == .ask)
         #expect(AgentPermissionManager.defaultPermission(from: "acceptEdits", for: .claude) == .acceptEdits)
         #expect(AgentPermissionManager.defaultPermission(from: "auto", for: .onDevice) == .readOnly)

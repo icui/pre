@@ -255,7 +255,7 @@ extension WorkspaceWindowModel {
         // The agent proposes into an existing plan, so start one from the goal field (or the folder name).
         if projectPlan == nil, !createPlan(goal: planEmptyGoalDraft) { return }
         let prompt = "Help me draft the project plan for this workspace. Ask clarifying questions if needed, then propose the goal, initial steps with completion checks, and any key decisions or open questions."
-        newChat(prompt: prompt, attachments: [], permission: .readOnly, skills: ["plan"])
+        newChat(prompt: prompt, attachments: [], permission: .readOnly, skills: ["plan"], provider: defaultPlanChatProvider)
     }
 
     @discardableResult
@@ -414,15 +414,15 @@ extension WorkspaceWindowModel {
         startPlanStep(stepID)
     }
 
-    /// Start in Chat: marks the step started if still todo and opens a chat linked to `stepID`
-    /// with the step's scoped delegation prompt in the composer, ready to send.
+    /// Start in Chat: marks the step started if still todo and opens a CLI-agent chat linked to
+    /// `stepID` with a short delegation prompt so the agent reads fresh step details via `pre-mcp`.
     func startPlanStep(_ stepID: String) {
         guard let plan = projectPlan, let step = plan.step(id: stepID) else { return }
         if step.status == .todo {
             setPlanStepStatus(stepID, status: .started)
         }
         guard let prompt = (projectPlan ?? plan).delegationPrompt(forStepID: stepID) else { return }
-        newChat(prompt: prompt, attachments: [], stepID: stepID)
+        newChat(prompt: prompt, attachments: [], stepID: stepID, provider: defaultPlanChatProvider)
     }
 
     // MARK: - Docs, Decisions, Open Questions, Log Actions
@@ -553,7 +553,7 @@ extension WorkspaceWindowModel {
     func revisePlanInChat() {
         guard let plan = projectPlan else { return }
         let attachment = ChatAttachment(kind: .pane, title: "Plan", text: plan.summaryText)
-        newChat(attachments: [attachment], permission: .readOnly, skills: ["plan"])
+        newChat(attachments: [attachment], permission: .readOnly, skills: ["plan"], provider: defaultPlanChatProvider)
     }
 
     /// Opens a linked workspace-relative Markdown doc in a regular editor pane.

@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "`scripts/test.sh` passes with `OnDeviceChatAdapter`, `ChatPromptBuilder`, on-device skill budgeting, and non-editable provider permission branches removed. In the app, new chats default to a CLI provider (or show clear CLI install/config guidance when none is configured), model and permission pickers have no On-Device entry or forced Read-only state, and AFM3 interface intelligence (⌘L intent preview, Find in Files, sidebar boost) continues working.",
+  "id" : "31",
+  "instruction" : "Keep AFM3 strictly for interface intelligence (⌘L intent preview, Find in Files proposals, sidebar boost) and remove `.onDevice` as a chat provider to simplify the agent/chat layer:\n\n1. Remove `OnDeviceChatAdapter` and `ChatPromptBuilder` (`Sources/EditorCore/ChatAdapters.swift` — manual 4K token budgeting, `estimatedTokens`, `historyReserve`, attachment truncation, and per-turn history replay).\n2. Remove on-device skill budgeting (`SkillCatalog.OnDeviceSelection`, `selectForOnDevice`, `formattedRelevantSkill` in `Sources/EditorCore/AgentSkills.swift`, and `SkillDelivery.onDevicePrompt` in `Sources/EditorCore/AgentProviderDescriptor.swift`); CLI agents load `SKILL.md` folders natively.\n3. Remove non-editable provider / forced-Read-only permission machinery (`canEdit: false`, `AgentPermissionLevel.unavailableReason(on:)`, forced-Read-only & restore-on-switch logic in `ChatSessions.swift`, the `defaultProvider` vs `defaultPlanProvider` split, and disabled permission menu items).\n4. Clean up chat UI and ⌘L branching: remove the `.onDevice` availability banner and step-linked provider filter in `ChatsUI.swift`, remove `.onDevice` insertion in `UnifiedMatches.swift`, default new chats to a CLI provider (with clear install/config guidance when none is set, plus Fixture under Prototype), and update help docs (`docs/help/08-chats.md`, etc.) and tests.",
+  "notes" : "",
+  "order" : 33.375,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Drop AFM3 from chat providers",
+  "updatedAt" : "2026-11-30T22:52:04.701Z",
+  "updatedBy" : "human"
+}

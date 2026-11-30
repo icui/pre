@@ -369,17 +369,20 @@ import Testing
         #expect(doc.steps(in: .done).map(\.id) == ["1"])
         #expect(doc.nextStep?.id == "3") // started wins over todo/blocked
 
-        // Delegation prompt includes only this step's details, current state, linked decisions, and linked doc paths
+        // Start in Chat delegates with just the step ID and title; full details are served via stepDetailText / plan_get_step
         let prompt = try #require(doc.delegationPrompt(forStepID: "3"))
-        #expect(prompt.contains("Work on step 3: Started step"))
-        #expect(prompt.contains("Build PlanStore."))
-        #expect(prompt.contains("All tests pass."))
-        #expect(prompt.contains("No compat."))
-        #expect(prompt.contains("19c done."))
-        #expect(prompt.contains("JSON store"))
-        #expect(prompt.contains("DESIGN.md"))
-        #expect(!prompt.contains("README.md"))
-        #expect(!prompt.contains("Other decision"))
+        #expect(prompt == "Work on step 3: Started step")
+
+        let detail = try #require(doc.stepDetailText(forStepID: "3"))
+        #expect(detail.contains("Step 3: Started step"))
+        #expect(detail.contains("Build PlanStore."))
+        #expect(detail.contains("All tests pass."))
+        #expect(detail.contains("No compat."))
+        #expect(detail.contains("19c done."))
+        #expect(detail.contains("JSON store"))
+        #expect(detail.contains("DESIGN.md"))
+        #expect(!detail.contains("README.md"))
+        #expect(!detail.contains("Other decision"))
     }
 
     @Test func worktreeResolvesToMainCheckoutPlan() async throws {

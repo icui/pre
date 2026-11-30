@@ -95,6 +95,15 @@ public enum AgentPermissionManager {
         return provider
     }
 
+    /// Resolves the provider for plan chats (Start in Chat, Draft with Agent, Revise in Chat).
+    /// Excludes `.onDevice` because AFM has no MCP plan tools or enough context for planning.
+    public static func defaultPlanProvider(preferred: String) -> ChatProvider {
+        if let provider = ChatProvider(rawValue: preferred), provider != .onDevice {
+            return provider
+        }
+        return .claude
+    }
+
     /// Claude Code `--permission-mode` for `level`.
     public static func claudeMode(for level: AgentPermissionLevel) -> ClaudePermissionMode {
         switch level {

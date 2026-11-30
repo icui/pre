@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Shortened Start in Chat (`PlanModels.delegationPrompt(forStepID:)`) to pass only `Work on step <id>: <title>` so CLI agents read fresh details via `pre-mcp` (`stepDetailText(forStepID:)`). Excluded `.onDevice` (AFM3) from plan chats (`AgentPermissionManager.defaultPlanProvider`, `PlanUI.swift`, `ChatModelPicker`), updated `docs/plan-system.md` and help topics, and verified `swift build` plus `PlanStoreTests`, `PlanMCPTests`, and `AgentPermissionsTests.defaultProviderAndPermissionResolution`.",
+  "createdAt" : "2026-11-30T22:49:59.000Z",
+  "date" : "2026-11-30",
+  "id" : "2026-11-30-7",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "30"
+  ],
+  "title" : "Shorten Start in Chat prompt and drop AFM from plan chats",
+  "updatedAt" : "2026-11-30T22:49:59.000Z",
+  "updatedBy" : "agent:antigravity"
+}

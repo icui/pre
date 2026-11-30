@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "",
+  "id" : "29",
+  "instruction" : "",
+  "notes" : "",
+  "order" : 33.75,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Model selector for start in chat",
+  "updatedAt" : "2026-11-30T22:30:15.106Z",
+  "updatedBy" : "human"
+}
