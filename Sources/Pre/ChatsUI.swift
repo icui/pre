@@ -427,7 +427,7 @@ extension WorkspaceWindowModel {
                 if case let .modelsReported(models) = event { AgentModelStore.shared.update(models, for: provider) }
                 self.chats.update(id) {
                     if case .sessionStarted = event { $0.codexSandbox = sandbox }
-                    $0.apply(event)
+                    $0.apply(event, isShown: self.area.shownEntries.contains(id))
                 }
             }
             guard let self, !Task.isCancelled else { return }
@@ -445,7 +445,8 @@ extension WorkspaceWindowModel {
             }
             if self.chats.session(id)?.isRunning == true {
                 // The stream ended without saying how; treat it as finished.
-                self.chats.update(id) { $0.apply(.turnCompleted(summary: nil, usage: nil)) }
+                let shown = self.area.shownEntries.contains(id)
+                self.chats.update(id) { $0.apply(.turnCompleted(summary: nil, usage: nil), isShown: shown) }
             }
             if let next = self.chats.session(id).flatMap({ var copy = $0; return copy.dequeue() }) {
                 self.chats.update(id) { _ = $0.dequeue() }

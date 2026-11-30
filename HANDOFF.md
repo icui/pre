@@ -2,17 +2,17 @@
 
 ## Current state
 
-- Steps 1–19d, 19c, 19f, 19g, 19h and **19i (app & MCP plan folder setting)** are complete (19i's one-time cutover of this repo's `PLAN.md`/`HANDOFF.md` is intentionally deferred). Claude (one process per chat, `ClaudeSessionPool`), Codex (`codex app-server`) and Antigravity (`agy acp`) run as persistent processes with per-chat model/effort, approvals, expired-session recovery and steering (Claude queues).
+- Steps 1–19i and **20a (unread chats)** are complete (19i's one-time cutover of this repo's `PLAN.md`/`HANDOFF.md` is intentionally deferred). Step 20 is split into 20a–20e. Claude (one process per chat, `ClaudeSessionPool`), Codex (`codex app-server`) and Antigravity (`agy acp`) run as persistent processes with per-chat model/effort, approvals, expired-session recovery and steering (Claude queues).
 - Permissions: `AgentPermissionLevel` (`readOnly`, `ask`, `acceptEdits`, `auto`) via `AgentPermissionManager`; standard `SKILL.md` skills (Bundled, Global, `.agents`, `.pre`); per-provider idle timeouts.
 - Plan (19f–19i): JSON store (`PlanStore`) resolving workspace `plan.folder` → committed root `.pre-plan` pointer → standard committed folders (`docs/plan`, `plan`) → global `plan.folder` → `<mainCheckout>/.pre/plan/`. Committed plans follow each worktree's branch with worktree-scoped proposals (`<workspace>/.pre/plan-local/proposals/`); local `.pre/plan/` stays shared at `<mainCheckout>`. **Move Plan…** (`EditorCommand.movePlanFolder`) moves plan files both ways while keeping `.pre/plan-local/` and `.pre/chats/` local. Persistent Plan pane (`PlanView.swift`) and bundled `pre-mcp` (`Contents/Helpers/`, target `PreMCP`) share the same resolution. Design: `docs/plan-system.md`; MCP & discovery details: `agent-sessions` skill.
 - Rules: provider/account calls need the human's confirm button; use `scripts/open-fixture-app.sh` for app checks; `scripts/test.sh --filter` with a timeout; agents build, test and quit only **`build/Pre Dev.app`** (`dev.ccui.pre.dev`) (including AX button and menu helpers) and never touch the human's installed Pre or run `install.sh`; commit only on request. A main-area tile is a **pane**. Repo `icui/pre`.
-- Order (2026-11-30): **19i** one-time repo cutover (deferred by human) → **20** change review → **21** tasks → **22** polish. (`19e` suggested model per message moved to post-MVP **27**.)
-- Chat commands now recall the last user activity per provider, load Codex models on first search, and include visible Default choices.
+- Order (2026-11-30): **19i** one-time repo cutover (deferred by human) → **20b–20e** change review → **21** GitHub → **22** polish. (`19e` suggested model per message moved to post-MVP **27**.)
 - Minor follow-ups: Settings search skips Skills for the new folder keywords; Settings help omits the open-split counting rule; settled proposal files are never pruned.
 - Order note: the human plans to write Pre inside Pre after the 19i cutover; the cutover's `CLAUDE.md` rewrite should keep the two-app rules (Pre Dev for testing).
-- **Next** — When the human is ready for the deferred **19i** repo cutover, convert this repo's `PLAN.md`/`HANDOFF.md` once outside the app (for example via `pre-mcp` direct mode into `docs/plan/`), switch `CLAUDE.md` to the plan tools, remove the obsolete Markdown files, and confirm a second clone shows the plan in `build/Pre Dev.app` and `pre-mcp`. Otherwise start PLAN step **20 (Change review)**: read the 20 row in `PLAN.md` and `DESIGN.md`, wire file-edit attribution from agent turns to the Changes/diff views and step completion checks, and test in `EditorCore` + `build/Pre Dev.app`.
+- **Next** — Resume the one-time repository cutover in PLAN step 19i using the current Markdown files and archives, including completed step 20a and pending steps 20b–20e. Follow the 19i completion checks, including plan discovery in a fresh clone. Resume 20b after the cutover.
 
 **Needs human check**
+- 20a: the unread dot's look beside a chat title (selected and unselected, light mode), and whether it should also show for a chat that finished while the window was in the background.
 - 19i: **Choose Folder…** (`NSOpenPanel`) inside the **Move Plan…** sheet, and Settings › General › Workspace (`Plan Folder` / `Active Plan Location`) + Plan header folder badge in light mode.
 - 19h: proposal card and Plan pane banner in light mode, replacement text in a narrow split, and whether on-device (AFM3) chats should get plan tools in-process (not built).
 - Plan pane: trackpad drag-reorder within/across groups, narrow-pane drill-down (`< 660 pt`), light mode.
@@ -22,6 +22,17 @@
 - Settings › Sidebar › Opening from the Sidebar layout and each placement; carried-forward UI checks (chat context, split placement, model picker, AFM3 ranking, worktrees, terminal scrolling, input methods, appearance).
 
 ## Log
+
+## 20a pre-cutover review · 2026-11-30
+
+The human requested a review before committing 20a. Unread state lives in memory and has no dependency on the plan format. The updated Markdown records the completed step and the remaining review work for conversion. Restored the 19i cutover as Next.
+
+## 20a Unread chats · 2026-11-30
+
+- Human request: "proceed with plan". 19i's repo cutover is still deferred, so started step 20, split in `PLAN.md` into 20a (unread) → 20b snapshots/run review → 20c revert → 20d disk sync → 20e transcripts and parallel runs.
+- Changes: `ChatSession.isUnread` (not archived) and `apply(_:isShown:)` set unread on `turnCompleted`/`failed` (not `cancelled`) when the chat isn't shown; `ChatSessions.markRead(_:)`; `MainAreaState.shownEntries` (pane entries + popup); `SmartEntry.isUnread`. `startChatTurn` (`ChatsUI.swift`) passes `area.shownEntries`; `area` didSet (`WorkspaceWindow.swift`) clears shown chats, mutating `chats` only when one is unread. Sidebar row (`SmartEntrySidebar.swift`) draws a 7 pt accent dot after the title (white when selected), plus "Unread" in the accessibility label and tooltip. `fake-claude-server.sh` gained `later` (replies after 3 s). Help: `docs/help/08-chats.md` › Status in the sidebar.
+- Verified: `timeout 300 scripts/test.sh --filter "turnEndingWhileHiddenMarksUnreadUntilShown|shownEntriesIncludePanesAndPopup"` → 2 passed. In `build/Pre Dev.app` (`scripts/open-fixture-app.sh`, scratch `build/unread-check/ws`): ⌘K, sent "later one", then ⌘L notes.txt replaced the chat pane; when the reply landed, the chat row showed the dot. Clicking the row opened the chat in a split, and the dot cleared. A reply that finishes while the chat is shown was checked only by the unit test.
+- Note: the fixture settings' `"agent.defaultProvider": "claude"` didn't apply to ⌘K (the chat used On-Device), so the check ran with AFM3. Unread doesn't survive relaunch. In an earlier attempt, typed text reached the input box as a command and the window moved off-screen; click sidebar rows with `scripts/pointer.swift` after bringing Pre Dev forward.
 
 ## Pre Dev accessibility helper review fix · 2026-11-30
 
@@ -227,36 +238,3 @@ Note: settled proposal files stay in `.pre/plan-local/proposals/` (no pruning ye
 - `timeout 300 swift build` succeeded; `timeout 240 scripts/test.sh --filter MainAreaStateTests` passed 20 tests. Not checked in the bundle.
 
 **Note** — `MainAreaLayout.histories`/`fractions` are still Optional with comments about decoding older files. They weren't part of this change; make them non-optional when that code is next touched.
-
-## Refine plan redesign: step 19i, MCP-only, and linked Docs · 2026-11-29
-
-- Reviewed the plan redesign against the human's four issues. Moved **Plan folder setting** from step 27 into step **19i** (right after 19h, before 19e) so this repo's plan can live in a committed folder (e.g. `docs/plan/`) before removing `PLAN.md`, `DESIGN.md`, `HANDOFF.md` and `docs/archive/`.
-- Dropped the `pre plan` CLI in favor of **MCP-only** (`pre-mcp` bundled stdio MCP server in `Pre.app`): propose mode wired automatically into Claude (`--mcp-config`), Codex (`-c mcp_servers`), and Antigravity (`mcpServers`) so Read-only / Plan chats can read and propose without shell access; direct mode for external agents; in-process `EditorCore` for on-device AFM3.
-- Chose Option 1 for supplementary design docs: keep long-form specs (`DESIGN.md`, `docs/archive/DESIGN-history.md`) as ordinary repo Markdown files linked from a **Docs** list in the plan store (linkable to steps, opened in a regular editor pane, exposed via `pre-mcp`), rather than shredding `DESIGN.md` into JSON or deleting it in 19i; also made all Plan pane sections editable in place in 19g.
-- Added a standing **Zero backward compatibility** rule to `AGENTS.md` (symlinked by `CLAUDE.md`) forbidding any legacy format parsers, schema migrations, deprecated aliases, or repo-specific importers in `EditorCore`/`Pre`. Removed the Markdown/legacy `.pre/plan.md` importer completely from `19f` and `docs/plan-system.md`; this repo's one-time conversion happens outside the app in `19i`.
-- Simplified undo/links/completion UX: in-memory session undo only (no persisted ops log; external `pre-mcp` writes stamp `updatedAt`/`updatedBy` and reload via the folder watcher), `stepID` stored on local `ChatArchive` metadata rather than inside plan JSON (with optional `stepIDs` on Docs/Decisions/Log), and a quiet secondary action for proposing step completion after a delegated turn.
-- Updated `AGENTS.md`, `PLAN.md` (19f–19i, removed 27), `docs/plan-system.md`, and `HANDOFF.md`. No code changed.
-
-
-## Review of 119b973 · 2026-11-30
-
-- Reviewed the last commit on request using `git show -1` and traced Move Plan, Delete Plan and proposal discovery in PlanStore.swift and PlanUI.swift. Found three issues listed in Current state. Static review only. Quit Pre and verified `pgrep -x Pre` returned no process.
-
-## Check of b666cc7 · 2026-11-30
-
-Reviewed the three reported Move Plan cases in PlanUI and PlanStore. Ran `timeout 120 scripts/test.sh --filter 'deletePlanPreservesUnrelatedFiles|movePlanInLinkedWorktreeCarriesProposals|branchSwitchFollowsCommittedPlanLocation'`. All three passed. Checked the UI setting reset by inspection. Pre was closed. Next remains as above.
-
-## Check of 43a1397 · 2026-11-30
-
-Reviewed model commands on request. Traced command generation, catalog refresh and provider recall in UnifiedMatches.swift, ChatsUI.swift and ChatSessions.swift. Reusing an older chat leaves the newer chat’s model as the provider choice. Visible Default options have no command. A fresh Pre profile has no named Codex commands until the composer loads the local catalog. Findings are from code inspection. Pre exited.
-Verification: `timeout 120 scripts/test.sh --filter NewChatCommandTests` passed both tests. `pgrep -x Pre` returned no process.
-
-## Chat command review fixes · 2026-11-30
-
-Addressed all three findings on 43a1397. ChatSessions and ChatArchive track model use across sends, model and effort changes, and restoration. UnifiedInputBox refreshes the local Codex catalog on search focus. UnifiedMatches includes visible Default models. Updated docs/help/08-chats.md.
-
-Verification: `timeout 180 scripts/test.sh --filter "NewChatCommandTests|ChatArchiveTests"` passed 7 tests. `timeout 240 scripts/build-app.sh` built and signed the app. Opened a scratch workspace through the fixture launcher with an empty Pre Codex catalog override. Before opening a picker, ⌘L → New Chat with Codex GPT-6.2-Sol and then New Chat with Codex Default each opened a chat whose model button matched the requested choice. Provider recall and archive restoration were checked in EditorCore. Next remains in Current state.
-
-Follow-up (human request): the Default model command is always titled `New Chat with <Agent> Default` (`NewChatCommand.title`), not the CLI's wording such as "Default (recommended)". `timeout 240 scripts/test.sh --filter NewChatCommandTests` passed (2 tests). Not rechecked in the app.
-
-Follow-up: Default commands still list only when Default is visible in the picker (Configure Models…). Showing them regardless was tried and reverted at the human's request, for consistency with other models.

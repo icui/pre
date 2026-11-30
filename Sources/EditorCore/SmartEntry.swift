@@ -37,6 +37,8 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
     public var isPersistent: Bool
     /// The file or folder behind the entry, if any.
     public var url: URL?
+    /// A chat whose last reply hasn't been seen: the row shows a dot beside its title.
+    public var isUnread = false
 
     public init(
         id: String,

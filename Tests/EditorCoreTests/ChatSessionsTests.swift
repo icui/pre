@@ -292,4 +292,50 @@ struct NewChatCommandTests {
         restored.restore(try chats.sessions.compactMap { ChatArchive.decode(try ChatArchive.encode($0)) })
         #expect(restored.lastChoice(for: .claude)?.effort == "high")
     }
+
+    @Test func turnEndingWhileHiddenMarksUnreadUntilShown() {
+        var chats = ChatSessions()
+        let id = chats.add(provider: .fixture).id
+        chats.update(id) {
+            $0.send(ChatDraft(text: "Edit"))
+            $0.apply(.fileEdited([AgentFileEdit(path: "a.swift", kind: .update)]), isShown: false)
+            $0.apply(.turnCompleted(summary: nil, usage: nil), isShown: false)
+        }
+        var entry = chats.session(id)!.entry
+        #expect(entry.isUnread)
+        #expect(entry.badge == .review)
+        chats.markRead(["other"])
+        #expect(chats.session(id)!.isUnread)
+        chats.markRead([id])
+        entry = chats.session(id)!.entry
+        #expect(!entry.isUnread)
+        #expect(entry.badge == .review)
+
+        chats.update(id) {
+            $0.send(ChatDraft(text: "Again"))
+            $0.apply(.failed(kind: .protocolError, message: "Boom"), isShown: false)
+        }
+        #expect(chats.session(id)!.isUnread)
+        chats.markRead([id])
+
+        chats.update(id) {
+            $0.send(ChatDraft(text: "Visible"))
+            $0.apply(.turnCompleted(summary: nil, usage: nil), isShown: true)
+        }
+        #expect(!chats.session(id)!.isUnread)
+
+        chats.update(id) {
+            $0.send(ChatDraft(text: "Stop"))
+            $0.apply(.cancelled(message: nil), isShown: false)
+        }
+        #expect(!chats.session(id)!.isUnread)
+    }
+
+    @Test func shownEntriesIncludePanesAndPopup() {
+        var area = MainAreaState()
+        area.openPopup(SmartEntry(id: "chat:1", kind: .chat, title: "Chat"))
+        #expect(area.shownEntries == ["chat:1"])
+        area.closePopup()
+        #expect(area.shownEntries.isEmpty)
+    }
 }

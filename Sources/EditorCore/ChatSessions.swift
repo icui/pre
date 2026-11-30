@@ -226,6 +226,9 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public var finished: Date?
     /// The assistant message receiving streamed text in the current turn.
     public var streamingMessageID: UUID?
+    /// A turn ended (done or failed) while the chat wasn't shown; cleared when it is shown.
+    /// Separate from `run.hasUnreviewedEdits`: seeing the reply isn't reviewing its edits.
+    public var isUnread = false
     /// The CLI's own session (`system:init` `session_id`), resumed by follow-ups and saved with the chat.
     public var codexSandbox: CodexSandboxMode?
     public var agentSessionID: String?
@@ -303,6 +306,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             && lhs.stepID == rhs.stepID && lhs.lastUsedAt == rhs.lastUsedAt
             && lhs.pinnedContext == rhs.pinnedContext && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
             && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
+            && lhs.isUnread == rhs.isUnread
             && lhs.codexSandbox == rhs.codexSandbox
             && lhs.agentSessionID == rhs.agentSessionID && lhs.model == rhs.model && lhs.effort == rhs.effort
     }
@@ -312,8 +316,10 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
 
     public var entry: SmartEntry {
         if let finished {
-            return SmartEntry(id: id, kind: .chat, title: title,
-                              detail: "Finished " + finished.formatted(.relative(presentation: .named)))
+            var entry = SmartEntry(id: id, kind: .chat, title: title,
+                                   detail: "Finished " + finished.formatted(.relative(presentation: .named)))
+            entry.isUnread = isUnread
+            return entry
         }
         let badge: SmartEntry.Badge? = switch run.badge {
         case .running: .running
@@ -322,8 +328,10 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         case .failed: .failed
         case .idle, .done: nil
         }
-        return SmartEntry(id: id, kind: .chat, title: title, detail: detail,
-                          badge: badge, isPersistent: true)
+        var entry = SmartEntry(id: id, kind: .chat, title: title, detail: detail,
+                               badge: badge, isPersistent: true)
+        entry.isUnread = isUnread
+        return entry
     }
 
     /// The row detail: the provider, with the permission level when it differs from Ask on an editable provider.
@@ -376,6 +384,16 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public mutating func dequeue() -> ChatDraft? {
         guard !run.isRunning, !queue.isEmpty else { return nil }
         return queue.removeFirst()
+    }
+
+    /// Applies an adapter event, marking the chat unread when a turn ends (done or failed)
+    /// while it isn't shown in a pane or popup.
+    public mutating func apply(_ event: AgentEvent, isShown: Bool) {
+        apply(event)
+        switch event {
+        case .turnCompleted, .failed: if !isShown { isUnread = true }
+        default: break
+        }
     }
 
     /// Applies an adapter event to the transcript and the run state (badge).
@@ -481,6 +499,13 @@ public struct ChatSessions: Equatable, Sendable {
     public mutating func update(_ id: SmartEntry.ID, _ change: (inout ChatSession) -> Void) {
         guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
         change(&sessions[index])
+    }
+
+    /// Clears the unread state of every chat in `shown` (the main area's panes and popup).
+    public mutating func markRead(_ shown: Set<SmartEntry.ID>) {
+        for index in sessions.indices where sessions[index].isUnread && shown.contains(sessions[index].id) {
+            sessions[index].isUnread = false
+        }
     }
 
     /// Finishing an active chat makes it a past chat; its transcript stays readable.

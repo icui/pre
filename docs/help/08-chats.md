@@ -104,6 +104,8 @@ Claude Code, Codex and Antigravity chats can read the plan and propose changes, 
 
 While no chat is active, the sidebar shows a pinned **Chat** entry, just like **Terminal**. Click it to start a chat, which then takes its place. An active chat stays pinned near the top of the sidebar. Its badge shows a spinner while it runs, an eye when it reported edits you haven't reviewed, and a warning when it failed. Click **Mark as Reviewed** in the chat to clear the eye.
 
+A dot beside a chat's title means it has a reply you haven't seen: a reply finished or failed while the chat wasn't open in a pane or popup. Opening the chat clears the dot. The dot is separate from the eye, so seeing a reply doesn't mark its edits as reviewed.
+
 Choose **Finish Chat** from the row's context menu, swipe left on it, or close its pane with ⌘W or ×, to move it to past chats below the separator. Click − (Minimize to Sidebar) to put the pane away and keep the chat active. Its transcript stays readable. If a reply is still running, swiping shows **Stop** and closing the pane asks first; confirm to stop the reply and finish the chat. Swiping left on a past chat removes it.
 
 Swiping left on the **Chat** entry shows **Hide**. Choose **File → New Chat** to get a chat again.

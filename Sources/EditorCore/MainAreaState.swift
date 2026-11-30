@@ -133,6 +133,11 @@ public struct MainAreaState: Equatable, Sendable, Codable {
 
     public var focusedEntry: String? { layout.focusedEntry }
 
+    /// Entries visible in the main area: every pane's entry and the popup's.
+    public var shownEntries: Set<String> {
+        Set(layout.leaves.map(\.entry) + [popup?.entry].compactMap { $0 })
+    }
+
     /// What keyboard commands such as Save act on: the popup, else the focused pane's entry.
     public var activeEntry: String? { popup?.entry ?? layout.focusedEntry }
 

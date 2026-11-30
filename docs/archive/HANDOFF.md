@@ -483,3 +483,36 @@ Verified with `timeout 120 scripts/test.sh --filter codexAutoDescribesFullAccess
 - The human agreed that Open Find Results In is not a duplicate: it places a match relative to Find, and inheriting Open Files In made Full Area or a split put away or split the Find pane. Restored `find.openResultIn`, `FindResultOpenMode`, its test, `FindInFilesView.swift` and PLAN.md to 768b2e1. Projects file/folder opens no longer use the setting. Renamed the section Opening from the Sidebar with a footer naming its routes. Updated help 01/06, DESIGN and the native-editor skill.
 - `swift build` succeeded; `timeout 240 scripts/test.sh --filter 'configuredPlacementPreservesLastUsed|builtInSchemaIsValid|findOpenResultInSetting'` passed 3 tests. Bundle not checked visually.
 - Then moved the Opening from the Sidebar section below the Sidebar section (`sidebarSections` in `SettingsView.swift`); `swift build` succeeded.
+
+## Refine plan redesign: step 19i, MCP-only, and linked Docs · 2026-11-29
+
+- Reviewed the plan redesign against the human's four issues. Moved **Plan folder setting** from step 27 into step **19i** (right after 19h, before 19e) so this repo's plan can live in a committed folder (e.g. `docs/plan/`) before removing `PLAN.md`, `DESIGN.md`, `HANDOFF.md` and `docs/archive/`.
+- Dropped the `pre plan` CLI in favor of **MCP-only** (`pre-mcp` bundled stdio MCP server in `Pre.app`): propose mode wired automatically into Claude (`--mcp-config`), Codex (`-c mcp_servers`), and Antigravity (`mcpServers`) so Read-only / Plan chats can read and propose without shell access; direct mode for external agents; in-process `EditorCore` for on-device AFM3.
+- Chose Option 1 for supplementary design docs: keep long-form specs (`DESIGN.md`, `docs/archive/DESIGN-history.md`) as ordinary repo Markdown files linked from a **Docs** list in the plan store (linkable to steps, opened in a regular editor pane, exposed via `pre-mcp`), rather than shredding `DESIGN.md` into JSON or deleting it in 19i; also made all Plan pane sections editable in place in 19g.
+- Added a standing **Zero backward compatibility** rule to `AGENTS.md` (symlinked by `CLAUDE.md`) forbidding any legacy format parsers, schema migrations, deprecated aliases, or repo-specific importers in `EditorCore`/`Pre`. Removed the Markdown/legacy `.pre/plan.md` importer completely from `19f` and `docs/plan-system.md`; this repo's one-time conversion happens outside the app in `19i`.
+- Simplified undo/links/completion UX: in-memory session undo only (no persisted ops log; external `pre-mcp` writes stamp `updatedAt`/`updatedBy` and reload via the folder watcher), `stepID` stored on local `ChatArchive` metadata rather than inside plan JSON (with optional `stepIDs` on Docs/Decisions/Log), and a quiet secondary action for proposing step completion after a delegated turn.
+- Updated `AGENTS.md`, `PLAN.md` (19f–19i, removed 27), `docs/plan-system.md`, and `HANDOFF.md`. No code changed.
+
+
+## Review of 119b973 · 2026-11-30
+
+- Reviewed the last commit on request using `git show -1` and traced Move Plan, Delete Plan and proposal discovery in PlanStore.swift and PlanUI.swift. Found three issues listed in Current state. Static review only. Quit Pre and verified `pgrep -x Pre` returned no process.
+
+## Check of b666cc7 · 2026-11-30
+
+Reviewed the three reported Move Plan cases in PlanUI and PlanStore. Ran `timeout 120 scripts/test.sh --filter 'deletePlanPreservesUnrelatedFiles|movePlanInLinkedWorktreeCarriesProposals|branchSwitchFollowsCommittedPlanLocation'`. All three passed. Checked the UI setting reset by inspection. Pre was closed. Next remains as above.
+
+## Check of 43a1397 · 2026-11-30
+
+Reviewed model commands on request. Traced command generation, catalog refresh and provider recall in UnifiedMatches.swift, ChatsUI.swift and ChatSessions.swift. Reusing an older chat leaves the newer chat’s model as the provider choice. Visible Default options have no command. A fresh Pre profile has no named Codex commands until the composer loads the local catalog. Findings are from code inspection. Pre exited.
+Verification: `timeout 120 scripts/test.sh --filter NewChatCommandTests` passed both tests. `pgrep -x Pre` returned no process.
+
+## Chat command review fixes · 2026-11-30
+
+Addressed all three findings on 43a1397. ChatSessions and ChatArchive track model use across sends, model and effort changes, and restoration. UnifiedInputBox refreshes the local Codex catalog on search focus. UnifiedMatches includes visible Default models. Updated docs/help/08-chats.md.
+
+Verification: `timeout 180 scripts/test.sh --filter "NewChatCommandTests|ChatArchiveTests"` passed 7 tests. `timeout 240 scripts/build-app.sh` built and signed the app. Opened a scratch workspace through the fixture launcher with an empty Pre Codex catalog override. Before opening a picker, ⌘L → New Chat with Codex GPT-6.2-Sol and then New Chat with Codex Default each opened a chat whose model button matched the requested choice. Provider recall and archive restoration were checked in EditorCore. Next remains in Current state.
+
+Follow-up (human request): the Default model command is always titled `New Chat with <Agent> Default` (`NewChatCommand.title`), not the CLI's wording such as "Default (recommended)". `timeout 240 scripts/test.sh --filter NewChatCommandTests` passed (2 tests). Not rechecked in the app.
+
+Follow-up: Default commands still list only when Default is visible in the picker (Configure Models…). Showing them regardless was tried and reverted at the human's request, for consistency with other models.

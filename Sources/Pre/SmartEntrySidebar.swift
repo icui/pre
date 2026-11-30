@@ -1223,6 +1223,12 @@ struct SmartEntryRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .layoutPriority(nonDefaultFileMode == nil ? 1 : 0)
+                if entry.isUnread {
+                    Circle()
+                        .fill(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.accentColor))
+                        .frame(width: 7, height: 7)
+                        .fixedSize()
+                }
                 if let mode = nonDefaultFileMode {
                     Image(systemName: mode.symbol)
                         .font(.system(size: 11, weight: .regular))
@@ -1285,6 +1291,7 @@ struct SmartEntryRow: View {
         if let modeLabel = nonDefaultFileMode?.sidebarLabel {
             base += " (\(modeLabel))"
         }
+        if entry.isUnread { base += " · Unread reply" }
         if let reason = rankingReason {
             base += " · \(reason)"
         }
@@ -1296,6 +1303,7 @@ struct SmartEntryRow: View {
         if let mode = nonDefaultFileMode?.sidebarLabel { parts.append(mode) }
         if let detail = entry.detail { parts.append(detail) }
         if let location = outsideLocation { parts.append(location) }
+        if entry.isUnread { parts.append("Unread") }
         if let badge = entry.badge { parts.append(badge.accessibilityText(for: entry.kind)) }
         if let reason = rankingReason { parts.append(reason) }
         return parts.joined(separator: ", ")

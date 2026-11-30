@@ -16,6 +16,8 @@
 #     text with "ask"   → a can_use_tool control_request for Bash `echo hi`; the host's
 #                         control_response gets "Answered <behavior>." and a result
 #     text with "crash" → exits 1
+#     text with "later" → waits three seconds, then replies as usual (a turn that ends while
+#                         the chat is hidden, for the unread badge)
 #     text with "plan_submit" and "step <id> is finished" → starts the `pre-mcp` from
 #                         --mcp-config and proposes marking <id> done plus a log entry (step 19h's
 #                         post-turn action), then replies with the server's answer
@@ -97,6 +99,10 @@ while IFS= read -r line; do
         *crash*) exit 1 ;;
         *'exit next'*)
           dying=1
+          text_delta "Reply ${n} from $$ in ${sid}: ${text}"
+          result "Reply ${n} from $$ in ${sid}: ${text}" ;;
+        *later*)
+          sleep 3
           text_delta "Reply ${n} from $$ in ${sid}: ${text}"
           result "Reply ${n} from $$ in ${sid}: ${text}" ;;
         *wait*|*slow*) waiting=1; text_delta "Waiting in ${sid}" ;;
