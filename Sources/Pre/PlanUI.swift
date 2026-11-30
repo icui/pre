@@ -672,9 +672,18 @@ extension WorkspaceWindowModel {
         }
 
         let globalFolder = globalPlanFolderSetting.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !result.to.isCommitted && result.to.relativePath == PlanLocation.defaultRelativePath {
-            if globalFolder.isEmpty {
+        if result.to.isCommitted {
+            // Committed plans are discovered automatically via standard folders (`docs/plan`, `plan`)
+            // or the committed `.pre-plan` pointer (both take precedence over any global `plan.folder`).
+            // Clearing workspace `plan.folder` avoids pinning a location across Git branch switches.
+            if workspacePlanFolderSetting != nil {
                 SettingsManager.shared.resetWorkspace(key: SettingKey.planFolder.rawValue, in: self)
+            }
+        } else if result.to.relativePath == PlanLocation.defaultRelativePath {
+            if globalFolder.isEmpty {
+                if workspacePlanFolderSetting != nil {
+                    SettingsManager.shared.resetWorkspace(key: SettingKey.planFolder.rawValue, in: self)
+                }
             } else {
                 SettingsManager.shared.setWorkspace(.string(PlanLocation.defaultRelativePath), forKey: SettingKey.planFolder.rawValue, in: self)
             }

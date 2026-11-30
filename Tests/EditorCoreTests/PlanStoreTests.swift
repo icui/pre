@@ -749,6 +749,121 @@ import Testing
         #expect(clone2Store.document?.overview.goal == "Main Goal")
     }
 
+    @Test func deletePlanPreservesUnrelatedFilesInSharedFolder() throws {
+        let workspace = try scratch("pre-plan-delete-shared")
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        // Pre-existing docs/ folder with an unrelated user file
+        let docsDir = workspace.appending(path: "docs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: docsDir, withIntermediateDirectories: true)
+        let guide = docsDir.appending(path: "guide.md")
+        try Data("# User Guide\n".utf8).write(to: guide)
+
+        // Create local plan, add a step, move it into existing docs/
+        let store = try PlanStore.open(workspace: workspace)
+        try store.createPlan(goal: "Shared folder plan")
+        try store.apply(.addStep(id: "1", title: "Step one"))
+        let moved = try PlanStore.movePlan(
+            workspace: workspace,
+            from: try #require(store.location),
+            toRelativePath: "docs"
+        )
+        #expect(moved.wrotePointerFile)
+        #expect(FileManager.default.fileExists(atPath: docsDir.appending(path: "plan.json").path))
+        #expect(FileManager.default.fileExists(atPath: guide.path))
+
+        // Delete plan: plan files & .pre-plan are removed, but docs/ and guide.md stay intact
+        let movedStore = try PlanStore.open(workspace: workspace)
+        try movedStore.reload()
+        try movedStore.deletePlan()
+        #expect(!FileManager.default.fileExists(atPath: docsDir.appending(path: "plan.json").path))
+        #expect(!FileManager.default.fileExists(atPath: docsDir.appending(path: "current-state.json").path))
+        #expect(!FileManager.default.fileExists(atPath: docsDir.appending(path: "steps").path))
+        #expect(!FileManager.default.fileExists(atPath: PlanLocation.pointerFileURL(for: workspace).path))
+        #expect(FileManager.default.fileExists(atPath: guide.path))
+        #expect(try String(contentsOf: guide, encoding: .utf8) == "# User Guide\n")
+    }
+
+    @Test func movePlanInLinkedWorktreeCarriesProposalsAcrossLocalAndCommitted() async throws {
+        let root = try scratch("pre-plan-wt-proposals")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let repo = root.appending(path: "repo", directoryHint: .isDirectory)
+        let worktree = root.appending(path: "wt", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        #expect(await git(["init", "-b", "main"], in: repo).outcome.isSuccess)
+        try Data("# Repo\n".utf8).write(to: repo.appending(path: "README.md"))
+        #expect(await git(["add", "README.md"], in: repo).outcome.isSuccess)
+        #expect(await git(["commit", "-m", "Init"], in: repo).outcome.isSuccess)
+        #expect(await git(["worktree", "add", "-b", "feature", worktree.path], in: repo).outcome.isSuccess)
+
+        // Open shared local plan in the linked worktree and leave a pending proposal
+        let wtStore = try PlanStore.open(workspace: worktree)
+        try wtStore.createPlan(goal: "Worktree Plan")
+        try wtStore.apply(.addStep(id: "1", title: "Step one"))
+        let localLoc = try #require(wtStore.location)
+        #expect(!localLoc.isCommitted)
+        let doc = try #require(wtStore.document)
+        let proposal = try PlanProposal.make(
+            operations: [.setStepStatus(id: "1", status: .done)],
+            summary: "Mark done",
+            chatID: "chat:1",
+            agent: "claude",
+            document: doc
+        )
+        let localProposalStore = PlanProposalStore(workspace: worktree, planLocation: localLoc)
+        try localProposalStore.save(proposal)
+        #expect(localProposalStore.loadAll().map(\.id) == [proposal.id])
+
+        // Move plan to committed docs/plan from the linked worktree: proposal moves to worktree proposals dir
+        let toCommitted = try PlanStore.movePlan(workspace: worktree, from: localLoc, toRelativePath: "docs/plan")
+        let committedProposalStore = PlanProposalStore(workspace: worktree, planLocation: toCommitted.to)
+        #expect(committedProposalStore.directory != localProposalStore.directory)
+        #expect(committedProposalStore.loadAll().map(\.id) == [proposal.id])
+        #expect(localProposalStore.loadAll().isEmpty)
+
+        // Move plan back to local .pre/plan: proposal moves back to main checkout proposals dir
+        let backLocal = try PlanStore.movePlan(workspace: worktree, from: toCommitted.to, toRelativePath: ".pre/plan")
+        let restoredLocalStore = PlanProposalStore(workspace: worktree, planLocation: backLocal.to)
+        #expect(restoredLocalStore.loadAll().map(\.id) == [proposal.id])
+        #expect(committedProposalStore.loadAll().isEmpty)
+    }
+
+    @Test func branchSwitchFollowsCommittedPlanLocationWithoutWorkspaceOverride() async throws {
+        let root = try scratch("pre-plan-branch-switch")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let repo = root.appending(path: "repo", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        #expect(await git(["init", "-b", "main"], in: repo).outcome.isSuccess)
+        try Data("# Repo\n".utf8).write(to: repo.appending(path: "README.md"))
+
+        // Branch main has committed plan in docs/plan
+        let store = try PlanStore.open(workspace: repo)
+        try store.createPlan(goal: "Main Docs Plan")
+        let toDocs = try PlanStore.movePlan(workspace: repo, from: try #require(store.location), toRelativePath: "docs/plan")
+        #expect(await git(["add", "-A"], in: repo).outcome.isSuccess)
+        #expect(await git(["commit", "-m", "Add docs/plan"], in: repo).outcome.isSuccess)
+
+        // Branch feature moves plan to planning/ (writes .pre-plan) and commits
+        #expect(await git(["checkout", "-b", "feature"], in: repo).outcome.isSuccess)
+        _ = try PlanStore.movePlan(workspace: repo, from: toDocs.to, toRelativePath: "planning")
+        #expect(await git(["add", "-A"], in: repo).outcome.isSuccess)
+        #expect(await git(["commit", "-m", "Move plan to planning"], in: repo).outcome.isSuccess)
+        let featLoc = try PlanLocation.resolve(for: repo)
+        #expect(featLoc.relativePath == "planning")
+        #expect(featLoc.source == .pointerFile)
+
+        // Switching back to main resolves back to docs/plan automatically
+        #expect(await git(["checkout", "main"], in: repo).outcome.isSuccess)
+        let mainLoc = try PlanLocation.resolve(for: repo)
+        #expect(mainLoc.relativePath == "docs/plan")
+        #expect(mainLoc.source == .standardFolder)
+        let reloaded = try PlanStore.open(workspace: repo)
+        try reloaded.reload()
+        #expect(reloaded.document?.overview.goal == "Main Docs Plan")
+    }
+
     @MainActor final class ChangeCounter { var count = 0 }
 
     private func waitFor(_ condition: () async -> Bool) async throws {

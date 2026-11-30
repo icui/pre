@@ -7,6 +7,7 @@
 - Plan (19f–19i): JSON store (`PlanStore`) resolving workspace `plan.folder` → committed root `.pre-plan` pointer → standard committed folders (`docs/plan`, `plan`) → global `plan.folder` → `<mainCheckout>/.pre/plan/`. Committed plans follow each worktree's branch with worktree-scoped proposals (`<workspace>/.pre/plan-local/proposals/`); local `.pre/plan/` stays shared at `<mainCheckout>`. **Move Plan…** (`EditorCommand.movePlanFolder`) moves plan files both ways while keeping `.pre/plan-local/` and `.pre/chats/` local. Persistent Plan pane (`PlanView.swift`) and bundled `pre-mcp` (`Contents/Helpers/`, target `PreMCP`) share the same resolution. Design: `docs/plan-system.md`; MCP & discovery details: `agent-sessions` skill.
 - Rules: provider/account calls need the human's confirm button; use `scripts/open-fixture-app.sh` for app checks; `scripts/test.sh --filter` with a timeout; test in `build/Pre.app` and quit it afterwards; commit only on request. A main-area tile is a **pane**. Repo `icui/pre`.
 - Order (2026-11-30): **19i** one-time repo cutover (deferred by human) → **20** change review → **21** tasks → **22** polish. (`19e` suggested model per message moved to post-MVP **27**.)
+- Review of 119b973 found three open Move Plan issues: unrelated-file deletion, branch discovery masked by a workspace override, and hidden pending proposals after a linked-worktree move.
 - Minor follow-ups: Settings search skips Skills for the new folder keywords; Settings help omits the open-split counting rule; settled proposal files are never pruned.
 - **Next** — When the human is ready for the deferred **19i** repo cutover, convert this repo's `PLAN.md`/`HANDOFF.md` once outside the app (for example via `pre-mcp` direct mode into `docs/plan/`), switch `CLAUDE.md` to the plan tools, remove the obsolete Markdown files, and confirm a second clone shows the plan in `build/Pre.app` and `pre-mcp`. Otherwise start PLAN step **20 (Change review)**: read the 20 row in `PLAN.md` and `DESIGN.md`, wire file-edit attribution from agent turns to the Changes/diff views and step completion checks, and test in `EditorCore` + `build/Pre.app`.
 
@@ -20,6 +21,10 @@
 - Settings › Sidebar › Opening from the Sidebar layout and each placement; carried-forward UI checks (chat context, split placement, model picker, AFM3 ranking, worktrees, terminal scrolling, input methods, appearance).
 
 ## Log
+
+## Check of 19i commit 119b973 · 2026-11-30
+
+Human asked to check the last commit. `timeout 300 scripts/test.sh --filter "PlanStoreTests|PlanMCPTests"` passed 29/29. One issue found by reading the code, not fixed: `PlanStore.deletePlan` removes the whole `planDirectory`, and **Move Plan…** (or `plan.folder`) accepts any existing folder that has no plan entry names in it. If you move the plan into `docs/`, then Plan › Delete Plan… deletes all of `docs/`. Minor: editing **Plan Folder** in Settings while a plan exists makes the plan pane show the empty state (the plan is still on disk). Pre was not running.
 
 ## Step 19i (part 1): plan folder setting & discovery · 2026-11-30
 
@@ -205,3 +210,7 @@ Note: settled proposal files stay in `.pre/plan-local/proposals/` (no pruning ye
 - Simplified undo/links/completion UX: in-memory session undo only (no persisted ops log; external `pre-mcp` writes stamp `updatedAt`/`updatedBy` and reload via the folder watcher), `stepID` stored on local `ChatArchive` metadata rather than inside plan JSON (with optional `stepIDs` on Docs/Decisions/Log), and a quiet secondary action for proposing step completion after a delegated turn.
 - Updated `AGENTS.md`, `PLAN.md` (19f–19i, removed 27), `docs/plan-system.md`, and `HANDOFF.md`. No code changed.
 
+
+## Review of 119b973 · 2026-11-30
+
+- Reviewed the last commit on request using `git show -1` and traced Move Plan, Delete Plan and proposal discovery in PlanStore.swift and PlanUI.swift. Found three issues listed in Current state. Static review only. Quit Pre and verified `pgrep -x Pre` returned no process.

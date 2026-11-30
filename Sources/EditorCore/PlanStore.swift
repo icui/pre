@@ -99,8 +99,10 @@ public enum PlanLocation {
     public static let standardCommittedFolders = ["docs/plan", "plan"]
     /// Committed root pointer file used when a committed plan lives outside `standardCommittedFolders`.
     public static let pointerFileName = ".pre-plan"
+    /// Collection subfolders owned by a plan store (containing `<id>.json` item files).
+    public static let planCollectionSubfolders = ["steps", "docs", "decisions", "questions", "log"]
     /// Top-level files and directories that belong to a plan store.
-    public static let planEntryNames = ["plan.json", "current-state.json", "steps", "docs", "decisions", "questions", "log"]
+    public static let planEntryNames = ["plan.json", "current-state.json"] + planCollectionSubfolders
 
     private static let reservedPreSubfolders: Set<String> = [
         "plan-local", "chats", "skills", "themes", "languages",
@@ -671,6 +673,13 @@ public final class PlanStore {
         }
 
         let (wrote, removed) = try syncPointerFile(for: target, in: canonicalWorkspace, fileManager: fileManager)
+        try moveProposalsIfNeeded(
+            workspace: canonicalWorkspace,
+            from: source,
+            to: target,
+            keepOutOfGit: keepOutOfGit,
+            fileManager: fileManager
+        )
         return PlanMoveResult(
             from: source,
             to: target,
@@ -678,6 +687,34 @@ public final class PlanStore {
             wrotePointerFile: wrote,
             removedPointerFile: removed
         )
+    }
+
+    private static func moveProposalsIfNeeded(
+        workspace: URL,
+        from source: ResolvedPlanLocation,
+        to target: ResolvedPlanLocation,
+        keepOutOfGit: Bool,
+        fileManager: FileManager
+    ) throws {
+        let sourceDir = PlanLocation.proposalsDirectory(for: workspace, planLocation: source, fileManager: fileManager)
+        let targetDir = PlanLocation.proposalsDirectory(for: workspace, planLocation: target, fileManager: fileManager)
+        guard sourceDir != targetDir else { return }
+        var isDir: ObjCBool = false
+        guard fileManager.fileExists(atPath: sourceDir.path, isDirectory: &isDir), isDir.boolValue else { return }
+        let files = (try fileManager.contentsOfDirectory(at: sourceDir, includingPropertiesForKeys: nil))
+            .filter { $0.pathExtension == "json" }
+        guard !files.isEmpty else { return }
+        let targetOwner = target.isCommitted
+            ? workspace
+            : PlanLocation.mainCheckout(for: workspace, fileManager: fileManager)
+        _ = try PreFolder.prepare(main: targetOwner, keepOutOfGit: keepOutOfGit, fileManager: fileManager)
+        try fileManager.createDirectory(at: targetDir, withIntermediateDirectories: true)
+        for file in files {
+            let dest = targetDir.appending(path: file.lastPathComponent, directoryHint: .notDirectory)
+            if !fileManager.fileExists(atPath: dest.path) {
+                try fileManager.moveItem(at: file, to: dest)
+            }
+        }
     }
 
     private static func syncPointerFile(
@@ -879,7 +916,27 @@ public final class PlanStore {
 
     public func deletePlan() throws {
         if fileManager.fileExists(atPath: planDirectory.path) {
-            try fileManager.removeItem(at: planDirectory)
+            for file in [PlanItemKey.overview.relativePath, PlanItemKey.currentState.relativePath] {
+                let url = planDirectory.appending(path: file, directoryHint: .notDirectory)
+                if fileManager.fileExists(atPath: url.path) {
+                    try fileManager.removeItem(at: url)
+                }
+            }
+            for subfolder in PlanLocation.planCollectionSubfolders {
+                let dir = planDirectory.appending(path: subfolder, directoryHint: .isDirectory)
+                var isDir: ObjCBool = false
+                guard fileManager.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else { continue }
+                let children = try fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+                for child in children where child.pathExtension == "json" {
+                    try fileManager.removeItem(at: child)
+                }
+                if let remaining = try? fileManager.contentsOfDirectory(atPath: dir.path), remaining.isEmpty {
+                    try fileManager.removeItem(at: dir)
+                }
+            }
+            if let remaining = try? fileManager.contentsOfDirectory(atPath: planDirectory.path), remaining.isEmpty {
+                try? fileManager.removeItem(at: planDirectory)
+            }
         }
         if let workspace, let location, location.isCommitted,
            let pointed = try? PlanLocation.readPointerFile(in: workspace, fileManager: fileManager),
