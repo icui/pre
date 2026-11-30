@@ -18,6 +18,8 @@ Do not install Xcode or add an Xcode project. The app is a Swift package built w
 
 ## Working style
 
+**Zero backward compatibility.** Pre is in pre-release development with no outside users. Write **no** backward-compatibility code: no legacy file or format parsers, no deprecated key/field aliases or fallback decoders, no schema-migration code, no shims for earlier development builds, and no importers for old formats or this repo's own ad-hoc files. Replace old formats cleanly and delete the obsolete code. If this repo's own working files ever need a one-time conversion, do it outside the app (manually or with a throwaway script deleted immediately after) — never inside `EditorCore` or `Pre`.
+
 Work in small increments that someone can try through the app. Before editing, identify the user action and the observable result. Put logic that does not need UI in `EditorCore` with tests and fixture executables. Do not run tests on every code change; run them only when you believe the change needs testing. Exercise the path when warranted, and distinguish tested behavior from anything left untested or still needing a human at the Mac, an account, or human judgment.
 
 **Prefer contemporary native macOS controls.** Use a labeled switch for an immediately applied on/off preference. Reserve old-style checkbox lists for interactions that specifically require them. Give scrollable pickers the full panel width and inset their contents so the scrollbar tracks the trailing edge.
@@ -28,7 +30,7 @@ Commit only when the human asks. When asked, make one commit per verified step w
 
 Document each new or changed user-facing feature in the matching Markdown topic under `docs/help/` in the same step. Keep it short: say how to use the feature and what happens. Add a small example only when it helps. Each topic starts with a level-one title; use short paragraphs, section headings, and fenced examples.
 
-List anything temporary you add (a prototype menu item, sample data, a debug or test switch, migration code) in `docs/TEMPORARY.md` in the same step, with its purpose and when to remove or hide it; remove the entry when the item goes.
+List anything temporary you add (a prototype menu item, sample data, a debug or test switch) in `docs/TEMPORARY.md` in the same step, with its purpose and when to remove or hide it; remove the entry when the item goes.
 
 ## Reviews and bug fixes
 

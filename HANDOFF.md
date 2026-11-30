@@ -7,14 +7,14 @@
 - Configurable per-provider idle timeout (2026-11-29): `agent.{claude,codex,antigravity}.idleTimeoutMinutes` (defaults: Claude **15 min**, Codex **0 / Off**, Antigravity **0 / Off**), wired into `ClaudeSessionPool`, `AgentConnection`, `AgentProviderDescriptor`, and Settings › Agents; updates live without interrupting running turns and resumes transparently on the next message.
 - Codex/Antigravity connection is no longer replaced while a turn runs when only skill folders changed (`AgentLaunchSpec.ignoringSkillFolders`, `AgentConnection.hasTurns`); the new roots apply on the first send after it's idle. The other two 19c review items are also fixed: on-device skill selection skips unpinned skills when a Pre Help passage matches (name weight stays 4, so “Plan the release” still attaches `plan`), and `SyntaxPreferences` watches global `skills/` to trigger `reloadSkills()` in open windows.
 - All provider/account calls, including login-status probes, need the human’s confirm button per AGENTS.md. Use fixture executables via `scripts/open-fixture-app.sh` for automated checks. Run `scripts/test.sh` with a timeout and filter. Test the bundle in `build/Pre.app` and quit it afterwards. Commit only on request.
-- Order: **19e** suggested model per message → **19f** plan system (migrate `PLAN.md`/`DESIGN.md`/`HANDOFF.md`/`docs/archive/` losslessly) → **20** change review. Repo is `icui/pre` (origin, SSH).
+- Order (2026-11-29, the human's request): **19f** plan store → **19g** Plan pane → **19h** agent plan access and proposals → **19i** Plan folder setting → **19e** suggested model per message → **20** change review. The plan redesign is in `docs/plan-system.md` (JSON store in `.pre/plan/` by default, movable to a committed folder in 19i, no generated Markdown, MCP-only `pre-mcp` for agents). Decided: **zero backward-compatibility or migration code** in `EditorCore`/`Pre` (standing rule now in `AGENTS.md` — drop `.pre/plan.md` and repo-specific importers completely; convert this repo's files once outside the app in 19i); MCP-only (`pre-mcp` propose mode inside Pre, direct mode outside Pre, no `pre plan` CLI); keep `DESIGN.md` as a linked repo Markdown doc under Docs; move this repo's plan to a committed folder before removing `PLAN.md`/`HANDOFF.md` and their archives in 19i. Repo is `icui/pre` (origin, SSH).
 - The three findings from the review of 8e91582 were rechecked in the working tree. The Codex Accept Edits wording is fixed (text only, mapping still `on-request`); Revise in Chat now keeps Read-only across a provider switch (`ChatSession.readOnlyChosen`); Auto now describes provider-specific access, including Codex Full Access.
 - Both pane header findings from 44e3d07 are fixed and checked in the bundled app.
 - Review of 45306d6 found that Settings search skips Skills for the new folder keywords. See the review entry below.
 - Terminology (2026-11-29): a main-area tile is a **pane** (popups float, splits divide). Code, UI, help, DESIGN/PLAN and skills now say pane (`PaneID`, `focusedPane`, `PaneCloseAction`, Close Pane); `.pre/main-area.json` keeps its old `focusedView`/`nextViewID`/`view` keys via `CodingKeys`. Reserve "view" for SwiftUI/AppKit views, the View menu and file view modes.
 - Recheck of d1b84ad and 538505b fixes: Find in Files menus corrected. Open split rows now survive recent-file trimming. Workspaces help explains the new counting rule, Settings help still omits it.
 - Settings › Sidebar › Opening from the Sidebar has one Open … In picker per `SmartEntry.Kind` (19, `sidebar.placement.<kind>`, order in `SmartEntry.Kind.placementOrder`): Last Used (default), Full Area, four splits, Popup. Only sidebar row clicks (arrow-key selection stays Last Used), the Go menu (including Home), ⌘L Sidebar/terminal-history matches, New Chat/New Terminal, and running builds pass `asConfigured: true`; Projects, Find matches (own `find.openResultIn`), Problems, Changes and history keep their own placement. Fixed choices never touch the remembered placement.
-- **Next** — Start PLAN step **19e (suggested model per message)**: read `PLAN.md` row 19e, add `classifyRequest` (guided generation, greedy decoding) to the interface-intelligence protocol and a deterministic model-tier + effort-clamping table in `EditorCore` with fixture tests, run a `PRE_LIVE_AFM3=1` benchmark on ~10 recorded messages, and add the composer suggestion chip that applies only on click and drops stale results.
+- **Next** — Start PLAN step **19f (plan store)**: read the 19f row and `docs/plan-system.md`, replace `ProjectPlan` / `.pre/plan.md` cleanly with the typed-operation JSON store in `EditorCore` (steps, linked Docs, decisions, open questions, handoff log, in-memory undo, `updatedAt`/`updatedBy` metadata, worktree resolution, folder watcher — zero backward-compatibility or Markdown importer code). It works when `scripts/test.sh` passes for all operations, undo, worktree resolution, folder watching, linked docs, and schema round trip.
 
 **Needs human check**
 - Visual layout & interaction of the new composer permission menu, `+` picker Skills section, `ChatSkillPill` pills (composer + transcript), and **Settings › Agents** (**Permissions** + **Skills** sections, Idle Timeout steppers, and Antigravity / Codex reasoning effort rows) in `build/Pre.app`.
@@ -26,6 +26,38 @@
 - Prior UI checks carry forward for chat context and split placement, model picker feel, AFM3 ranking and preview, worktrees, terminal scrolling, keyboard input methods and appearance.
 
 ## Log
+
+## Refine plan redesign: step 19i, MCP-only, and linked Docs · 2026-11-29
+
+- Reviewed the plan redesign against the human's four issues. Moved **Plan folder setting** from step 27 into step **19i** (right after 19h, before 19e) so this repo's plan can live in a committed folder (e.g. `docs/plan/`) before removing `PLAN.md`, `DESIGN.md`, `HANDOFF.md` and `docs/archive/`.
+- Dropped the `pre plan` CLI in favor of **MCP-only** (`pre-mcp` bundled stdio MCP server in `Pre.app`): propose mode wired automatically into Claude (`--mcp-config`), Codex (`-c mcp_servers`), and Antigravity (`mcpServers`) so Read-only / Plan chats can read and propose without shell access; direct mode for external agents; in-process `EditorCore` for on-device AFM3.
+- Chose Option 1 for supplementary design docs: keep long-form specs (`DESIGN.md`, `docs/archive/DESIGN-history.md`) as ordinary repo Markdown files linked from a **Docs** list in the plan store (linkable to steps, opened in a regular editor pane, exposed via `pre-mcp`), rather than shredding `DESIGN.md` into JSON or deleting it in 19i; also made all Plan pane sections editable in place in 19g.
+- Added a standing **Zero backward compatibility** rule to `AGENTS.md` (symlinked by `CLAUDE.md`) forbidding any legacy format parsers, schema migrations, deprecated aliases, or repo-specific importers in `EditorCore`/`Pre`. Removed the Markdown/legacy `.pre/plan.md` importer completely from `19f` and `docs/plan-system.md`; this repo's one-time conversion happens outside the app in `19i`.
+- Simplified undo/links/completion UX: in-memory session undo only (no persisted ops log; external `pre-mcp` writes stamp `updatedAt`/`updatedBy` and reload via the folder watcher), `stepID` stored on local `ChatArchive` metadata rather than inside plan JSON (with optional `stepIDs` on Docs/Decisions/Log), and a quiet secondary action for proposing step completion after a delegated turn.
+- Updated `AGENTS.md`, `PLAN.md` (19f–19i, removed 27), `docs/plan-system.md`, and `HANDOFF.md`. No code changed.
+
+## Settle the open plan-system questions · 2026-11-29
+
+- The human decided: the import marks completed steps done; changes from agents outside Pre apply directly; the old Markdown files are removed after 19h. Recorded in `docs/plan-system.md` (Decided after review) and in the 19f and 19h rows of `PLAN.md`.
+- No code changed.
+
+## Redesign the plan system as steps 19f–19h · 2026-11-29
+
+- The human's issues with the plan system: plans start only from a chat, agent updates aren't controllable, manual control means editing Markdown, and progress, history and design aren't organized. After discussion the human chose a local JSON store with a Plan pane and agent proposals. `.pre/` stays local, and a Plan Folder setting for a committed plan comes later.
+- `PLAN.md`: replaced the 19f row with **19f** plan store and import, **19g** Plan pane and **19h** agent plan access and proposals (`pre plan`), then 19e. Added **27. Plan folder setting (future)**. `docs/plan-system.md` now records the reasons, decisions, open questions and import notes, replacing the earlier gap list.
+- No code changed, nothing built or tested.
+
+**Note** — `PLAN.md`/`HANDOFF.md` stay this repo's working documents until 19h switches `CLAUDE.md` to `pre plan`. Open: which imported steps to mark done (8–19c are complete but unmarked), whether proposals from agents outside Pre queue or apply, and whether the old Markdown files are removed after 19h.
+
+**Next** — Start 19f as written in Current state.
+
+## Put 19f before 19e; draft the 19f gap list · 2026-11-29
+
+- Human asked whether 19e or 19f should come first and agreed with 19f first: saving a plan rewrites `.pre/plan.md` and drops content, step 20 needs stable step IDs and checks, and nothing depends on 19e. Swapped the rows in `PLAN.md` and updated their order and Next notes.
+- Read `ProjectPlan.swift`, `PlanUI.swift`, the `plan` skill, Save as Project Plan in `ChatsUI.swift` and the structure of this repo's planning documents. Wrote the gap list in `docs/plan-system.md`. Key findings: `PLAN.md` doesn't parse at all (no `Goal:` line, steps are table rows); rows 8–19c are complete but unmarked, and only HANDOFF prose says so; row order isn't ID order (19d before 19c); HANDOFF entries are free bullets, not labelled fields, and the archive isn't in date order.
+- No code changed, nothing built or tested.
+
+**Next** — Agree decisions A–D in `docs/plan-system.md` with the human, then start building 19f.
 
 ## Arrow keys in the sidebar stay Last Used · 2026-11-29
 
@@ -151,60 +183,3 @@
   5. `Tests/EditorCoreTests/DynamicSidebarOrderTests.swift` & `Tests/EditorCoreTests/MainAreaLayoutTests.swift`: added `newlyOpenedFolderAppearsImmediatelyWhileSidebarIsHeld()`, `openEntriesAreExcludedFromLimits(mode:)`, and `recentFilesPreservesOpenAndPinnedEntriesPastLimit()`.
   6. `docs/help/01-workspaces.md`, `docs/help/06-settings.md`, `Sources/EditorCore/SettingsSchema.swift`: documented that entries open in a view or popup always appear and don't count toward sidebar visible-entry limits.
 - **Verified** — `timeout 180 scripts/test.sh --filter "dynamicSidebarActivityAndCustomOrder|...|InterfaceIntelligenceTests|FolderEntryTests"` passed all 25 tests in 2 suites (0.010 s). Built `build/Pre.app` with `timeout 240 scripts/build-app.sh` and verified live on `/Users/ccui/Documents/pre` (3 folders already at limit): opening `DynamicSidebarOrder.swift` via `⌘L` then `File › Open Folder` (`EditorCore`) appeared immediately (0.1 s, before AFM3 debounce) at the top of the dynamic list with `sel=true`, filled folder icon, bold title, and native highlight pill (confirmed via cropped screenshot); with keyboard focus held in the sidebar (`heldSidebarOrder` active), selecting `build-app.sh` and running `File › Open Folder` immediately inserted `scripts [sel=true]` at the top of Folders while preserving held file order. Pre quit cleanly and verified exited (`! pgrep -x Pre`). Left uncommitted per AGENTS.md.
-
-## Add Open Folder action across file and folder locations · 2026-11-29
-
-- **Request** — Add **Open Folder** to relevant locations (e.g., file entries in the sidebar).
-- **Changes** —
-  1. `Sources/EditorCore/CommandRegistry.swift`, `Sources/Pre/CommandRouting.swift`, `Sources/Pre/WorkspaceCommands.swift`: added `EditorCommand.openContainingFolder` (`"Open Folder"`, File menu & `⌘L` / Keyboard Shortcuts) right above `Reveal in Finder`.
-  2. `Sources/Pre/FileOperationsUI.swift` & `Sources/Pre/WorkspaceWindow.swift`: added `containingFolderTarget(for:)`, `canOpenContainingFolder(_:)`, `openContainingFolderTarget`, and `openContainingFolder(_:)` (opens the file's parent folder in Pre's folder view and selects the file, or opens a directory directly); updated `openFolder(_:)` to go through `open(entry)` so active popups (Find, Problems, Changes, Settings) dismiss and already-selected folders focus cleanly. Reverted the temporary `SmartEntry.folder` out-of-workspace `detail` change because `SmartEntrySidebar`'s `outsideLocation` already displays the full `~`-abbreviated path.
-  3. Context menus: added **Open Folder** to sidebar file entries and **Open .pre Folder** to the sidebar main folder entry (`Sources/Pre/SmartEntrySidebar.swift`), nested file rows in `FileExplorer.swift`, file headers and match rows in `FindInFilesView.swift`, changed file rows in `GitWorkspace.swift`, problem rows and file headers in `TaskViews.swift`, and terminals in `TerminalController.swift`.
-  4. Updated `Tests/EditorCoreTests/CommandRegistryTests.swift`, `docs/help/01-workspaces.md`, and `docs/help/04-terminal-and-tasks.md`.
-- **Verified** — `timeout 180 scripts/test.sh --filter "CommandRegistryTests|FolderEntryTests"` built `EditorCore`, `EditorCoreTests`, and `Pre` cleanly and passed all 17 tests in 3 suites (0.006 s). Interactive context-menu and popup-dismissal behavior in `build/Pre.app` not exercised yet. Pre not running; left uncommitted per AGENTS.md.
-
-## Review of 45306d6 · 2026-11-29
-
-- Reviewed the last commit. In Settings, searching for `.agents` or `.pre` omits Skills because `matchCount(in:)` in `SettingsView.swift` still uses the old keywords. Traced in source, without a UI run.
-- `timeout 180 scripts/test.sh --filter AgentSkillsTests` passed all 10 tests.
-
-## Distinguish .agents and .pre skills in Settings · 2026-11-29
-
-- **Request** — Distinguish skills from `.agents/skills` and `.pre/skills` in Settings › Agents › Skills, with `.pre/skills` taking higher priority.
-- **Changes** —
-  1. `Sources/EditorCore/AgentSkills.swift`: split `AgentSkill.Source.workspace` into `.agents` (`".agents"`) and `.pre` (`".pre"`), and updated `SkillCatalog.load` so `.pre/skills/` loads after `.agents/skills/` (precedence: bundled → global → `.agents/skills` → `.pre/skills`, keeping `.agents/skills` out of `hostRootFolders`).
-  2. `Sources/Pre/SettingsView.swift`: updated `AgentSkillsSection` with source-badge tooltips, an `Open Folder` row offering separate `Global`, `.agents/skills`, and `.pre/skills` buttons that open each folder in Pre's folder view (dismissing the Settings popup and calling `PreFolder.prepare` for `.pre/skills`), updated footer copy, and shared `SettingsView.skillsSearchKeywords` across `agentsSections(filtering:)` and `matchCount(in:)` so searching `.agents` or `.pre` surfaces Skills.
-  3. `Tests/EditorCoreTests/AgentSkillsTests.swift`, `docs/help/08-chats.md`, `.agents/skills/agent-sessions/SKILL.md`: updated precedence/display-name tests and docs.
-- **Verified** — `timeout 180 scripts/test.sh --filter "AgentSkillsTests|FolderEntryTests"` built `EditorCore`, `EditorCoreTests`, and `Pre` cleanly and passed all 13 tests in 2 suites (0.041 s). UI layout in `build/Pre.app` not visually checked (covered under Needs human check). Pre not running; left uncommitted per AGENTS.md.
-
-## Fix remaining 19c skill-selection and global-watch review items · 2026-11-29
-
-- **Request** — Apply fixes for the two open 19c review items: on-device selector attaching `plan` on Ask questions mentioning `"plan"`, and open windows keeping stale global `SKILL.md` bodies until Reload.
-- **Changes** —
-  1. `Sources/EditorCore/AgentSkills.swift`: a name-weight drop from 4 to 3 was tried and reverted after review, because it stopped plain requests like “Plan the release” from attaching `plan`.
-  2. `Sources/EditorCore/ChatAdapters.swift`: in `ChatPromptBuilder.instructions`, skip auto-selecting unpinned skills when `request.help != nil` (keeping any explicitly pinned skills intact).
-  3. `Sources/Pre/SyntaxPreferences.swift` & `Sources/Pre/WorkspaceWindow.swift`: added `SyntaxPreferences.skills` (`~/Library/Application Support/Pre/skills`) and `globalSkillsChanged` on the existing `~/Library/Application Support/Pre` `FolderWatcher`, and subscribed `WorkspaceWindowModel` to call `reloadSkills()`.
-  4. `Tests/EditorCoreTests/AgentSkillsTests.swift`: added `onDeviceSkillSelectionSkipsUnpinnedSkillsForHelpQuestions()`.
-  5. `docs/help/08-chats.md`: global skills now reload automatically; Reload is for workspace skills.
-- **Verified** — `timeout 180 scripts/test.sh --filter "AgentSkillsTests|AgentPermissionsTests"` built `EditorCore`, `EditorCoreTests`, and `Pre` cleanly and passed all 15 tests in 2 suites. Live FSEvents reload of global `SKILL.md` in an open window was verified by code inspection only (not exercised interactively in `build/Pre.app`). Left uncommitted per AGENTS.md.
-
-## Recheck all three permission findings · 2026-11-29
-
-Traced Codex Accept Edits and provider-specific Auto descriptions through the composer and empty chat, and followed Revise in Chat through explicit Read-only selection and provider switching. All three original scenarios are addressed in the working tree. `timeout 120 scripts/test.sh --filter AgentPermissionsTests` passed all five tests. Verification used source inspection and local tests.
-
-## Describe Auto permissions per provider · 2026-11-29
-
-Fixed review finding 2 in the composer, empty chat, Settings description, and chat Help. Codex uses the adapter’s configured sandbox for its description. Full Access explicitly includes edits outside the workspace. Claude and Antigravity describe their own approval rules.
-
-Verified with `timeout 120 scripts/test.sh --filter codexAutoDescribesFullAccessInMenuAndChat` (one test passed) and `scripts/build-app.sh` (signed bundle built). No live provider or UI exercise.
-
-## Keep a chosen Read-only across provider switches · 2026-11-29
-
-- **Request** — Fix review finding 1: remember whether Read-only was chosen deliberately and keep it.
-- **Changes** — `ChatSession.readOnlyChosen` (`Sources/EditorCore/ChatSessions.swift`, not archived; only matters before the first message) is set by `select(permission:)`; `select(provider:defaultPermission:)` no longer upgrades a chosen Read-only to the default level. `newChat` (`Sources/Pre/ChatsUI.swift`) marks an explicit Read-only, so Revise in Chat on On-Device → Claude stays Read-only. A Read-only forced by On-Device still adopts the default level.
-- **Verified** — `timeout 300 scripts/test.sh --filter AgentPermissionsTests` passed (4 tests, new case added); `swift build` succeeded. Not checked in the app.
-
-## Correct Codex Accept Edits wording · 2026-11-29
-
-- **Request** — Fix review finding 2 by correcting the text, not the mapping.
-- **Changes** — `AgentPermissionLevel.summary(on:)` (`Sources/EditorCore/AgentPermissions.swift`) says Codex Accept Edits runs sandboxed commands without asking; the composer permission menu and its tooltip (`Sources/Pre/ChatsUI.swift`) use it. Codex empty-state text (`AgentProviderDescriptor.swift`) and `docs/help/08-chats.md` updated to match.
-- **Verified** — `timeout 300 swift build` succeeded. No tests run (text only); app not launched.

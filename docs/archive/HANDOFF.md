@@ -278,3 +278,60 @@ Reviewed the permission and skill changes at the human’s request. Traced compo
 - **Request** — Fix review finding: creating `.pre/skills` or the global skills folder while a Codex reply runs, then sending in another Codex chat, cancelled the running reply.
 - **Changes** — `Sources/Pre/ChatsUI.swift` `agentConnection(_:in:)` reuses the existing connection when it has turns and the spec differs only in `skillFolders`; `Sources/EditorCore/AgentConnection.swift` adds `AgentLaunchSpec.ignoringSkillFolders` and `AgentConnection.hasTurns`.
 - **Verified** — `timeout 300 swift build` succeeded. Not exercised in the bundled app or by tests (the replacement logic is in the app target). Pre not running.
+
+## Add Open Folder action across file and folder locations · 2026-11-29
+
+- **Request** — Add **Open Folder** to relevant locations (e.g., file entries in the sidebar).
+- **Changes** —
+  1. `Sources/EditorCore/CommandRegistry.swift`, `Sources/Pre/CommandRouting.swift`, `Sources/Pre/WorkspaceCommands.swift`: added `EditorCommand.openContainingFolder` (`"Open Folder"`, File menu & `⌘L` / Keyboard Shortcuts) right above `Reveal in Finder`.
+  2. `Sources/Pre/FileOperationsUI.swift` & `Sources/Pre/WorkspaceWindow.swift`: added `containingFolderTarget(for:)`, `canOpenContainingFolder(_:)`, `openContainingFolderTarget`, and `openContainingFolder(_:)` (opens the file's parent folder in Pre's folder view and selects the file, or opens a directory directly); updated `openFolder(_:)` to go through `open(entry)` so active popups (Find, Problems, Changes, Settings) dismiss and already-selected folders focus cleanly. Reverted the temporary `SmartEntry.folder` out-of-workspace `detail` change because `SmartEntrySidebar`'s `outsideLocation` already displays the full `~`-abbreviated path.
+  3. Context menus: added **Open Folder** to sidebar file entries and **Open .pre Folder** to the sidebar main folder entry (`Sources/Pre/SmartEntrySidebar.swift`), nested file rows in `FileExplorer.swift`, file headers and match rows in `FindInFilesView.swift`, changed file rows in `GitWorkspace.swift`, problem rows and file headers in `TaskViews.swift`, and terminals in `TerminalController.swift`.
+  4. Updated `Tests/EditorCoreTests/CommandRegistryTests.swift`, `docs/help/01-workspaces.md`, and `docs/help/04-terminal-and-tasks.md`.
+- **Verified** — `timeout 180 scripts/test.sh --filter "CommandRegistryTests|FolderEntryTests"` built `EditorCore`, `EditorCoreTests`, and `Pre` cleanly and passed all 17 tests in 3 suites (0.006 s). Interactive context-menu and popup-dismissal behavior in `build/Pre.app` not exercised yet. Pre not running; left uncommitted per AGENTS.md.
+
+## Review of 45306d6 · 2026-11-29
+
+- Reviewed the last commit. In Settings, searching for `.agents` or `.pre` omits Skills because `matchCount(in:)` in `SettingsView.swift` still uses the old keywords. Traced in source, without a UI run.
+- `timeout 180 scripts/test.sh --filter AgentSkillsTests` passed all 10 tests.
+
+## Distinguish .agents and .pre skills in Settings · 2026-11-29
+
+- **Request** — Distinguish skills from `.agents/skills` and `.pre/skills` in Settings › Agents › Skills, with `.pre/skills` taking higher priority.
+- **Changes** —
+  1. `Sources/EditorCore/AgentSkills.swift`: split `AgentSkill.Source.workspace` into `.agents` (`".agents"`) and `.pre` (`".pre"`), and updated `SkillCatalog.load` so `.pre/skills/` loads after `.agents/skills/` (precedence: bundled → global → `.agents/skills` → `.pre/skills`, keeping `.agents/skills` out of `hostRootFolders`).
+  2. `Sources/Pre/SettingsView.swift`: updated `AgentSkillsSection` with source-badge tooltips, an `Open Folder` row offering separate `Global`, `.agents/skills`, and `.pre/skills` buttons that open each folder in Pre's folder view (dismissing the Settings popup and calling `PreFolder.prepare` for `.pre/skills`), updated footer copy, and shared `SettingsView.skillsSearchKeywords` across `agentsSections(filtering:)` and `matchCount(in:)` so searching `.agents` or `.pre` surfaces Skills.
+  3. `Tests/EditorCoreTests/AgentSkillsTests.swift`, `docs/help/08-chats.md`, `.agents/skills/agent-sessions/SKILL.md`: updated precedence/display-name tests and docs.
+- **Verified** — `timeout 180 scripts/test.sh --filter "AgentSkillsTests|FolderEntryTests"` built `EditorCore`, `EditorCoreTests`, and `Pre` cleanly and passed all 13 tests in 2 suites (0.041 s). UI layout in `build/Pre.app` not visually checked (covered under Needs human check). Pre not running; left uncommitted per AGENTS.md.
+
+## Fix remaining 19c skill-selection and global-watch review items · 2026-11-29
+
+- **Request** — Apply fixes for the two open 19c review items: on-device selector attaching `plan` on Ask questions mentioning `"plan"`, and open windows keeping stale global `SKILL.md` bodies until Reload.
+- **Changes** —
+  1. `Sources/EditorCore/AgentSkills.swift`: a name-weight drop from 4 to 3 was tried and reverted after review, because it stopped plain requests like “Plan the release” from attaching `plan`.
+  2. `Sources/EditorCore/ChatAdapters.swift`: in `ChatPromptBuilder.instructions`, skip auto-selecting unpinned skills when `request.help != nil` (keeping any explicitly pinned skills intact).
+  3. `Sources/Pre/SyntaxPreferences.swift` & `Sources/Pre/WorkspaceWindow.swift`: added `SyntaxPreferences.skills` (`~/Library/Application Support/Pre/skills`) and `globalSkillsChanged` on the existing `~/Library/Application Support/Pre` `FolderWatcher`, and subscribed `WorkspaceWindowModel` to call `reloadSkills()`.
+  4. `Tests/EditorCoreTests/AgentSkillsTests.swift`: added `onDeviceSkillSelectionSkipsUnpinnedSkillsForHelpQuestions()`.
+  5. `docs/help/08-chats.md`: global skills now reload automatically; Reload is for workspace skills.
+- **Verified** — `timeout 180 scripts/test.sh --filter "AgentSkillsTests|AgentPermissionsTests"` built `EditorCore`, `EditorCoreTests`, and `Pre` cleanly and passed all 15 tests in 2 suites. Live FSEvents reload of global `SKILL.md` in an open window was verified by code inspection only (not exercised interactively in `build/Pre.app`). Left uncommitted per AGENTS.md.
+
+## Recheck all three permission findings · 2026-11-29
+
+Traced Codex Accept Edits and provider-specific Auto descriptions through the composer and empty chat, and followed Revise in Chat through explicit Read-only selection and provider switching. All three original scenarios are addressed in the working tree. `timeout 120 scripts/test.sh --filter AgentPermissionsTests` passed all five tests. Verification used source inspection and local tests.
+
+## Describe Auto permissions per provider · 2026-11-29
+
+Fixed review finding 2 in the composer, empty chat, Settings description, and chat Help. Codex uses the adapter’s configured sandbox for its description. Full Access explicitly includes edits outside the workspace. Claude and Antigravity describe their own approval rules.
+
+Verified with `timeout 120 scripts/test.sh --filter codexAutoDescribesFullAccessInMenuAndChat` (one test passed) and `scripts/build-app.sh` (signed bundle built). No live provider or UI exercise.
+
+## Keep a chosen Read-only across provider switches · 2026-11-29
+
+- **Request** — Fix review finding 1: remember whether Read-only was chosen deliberately and keep it.
+- **Changes** — `ChatSession.readOnlyChosen` (`Sources/EditorCore/ChatSessions.swift`, not archived; only matters before the first message) is set by `select(permission:)`; `select(provider:defaultPermission:)` no longer upgrades a chosen Read-only to the default level. `newChat` (`Sources/Pre/ChatsUI.swift`) marks an explicit Read-only, so Revise in Chat on On-Device → Claude stays Read-only. A Read-only forced by On-Device still adopts the default level.
+- **Verified** — `timeout 300 scripts/test.sh --filter AgentPermissionsTests` passed (4 tests, new case added); `swift build` succeeded. Not checked in the app.
+
+## Correct Codex Accept Edits wording · 2026-11-29
+
+- **Request** — Fix review finding 2 by correcting the text, not the mapping.
+- **Changes** — `AgentPermissionLevel.summary(on:)` (`Sources/EditorCore/AgentPermissions.swift`) says Codex Accept Edits runs sandboxed commands without asking; the composer permission menu and its tooltip (`Sources/Pre/ChatsUI.swift`) use it. Codex empty-state text (`AgentProviderDescriptor.swift`) and `docs/help/08-chats.md` updated to match.
+- **Verified** — `timeout 300 swift build` succeeded. No tests run (text only); app not launched.
