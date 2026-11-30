@@ -211,6 +211,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public var permission: AgentPermissionLevel
     /// Skill names (`SKILL.md`) pinned for this chat, carried onto each message until removed.
     public var pinnedSkills: [String] = []
+    /// Local link to a plan step ID (stored only in `.pre/chats/`, never inside plan JSON).
+    public var stepID: String?
     /// Read-only was picked on purpose (menu or Revise in Chat), not forced by a provider that
     /// can't edit, so switching to an editable provider keeps it. Not saved: it only matters
     /// before the first message.
@@ -232,12 +234,14 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public var effort: String?
 
     public init(id: SmartEntry.ID, title: String, provider: ChatProvider,
-                permission: AgentPermissionLevel? = nil, pinnedSkills: [String] = []) {
+                permission: AgentPermissionLevel? = nil, pinnedSkills: [String] = [],
+                stepID: String? = nil) {
         self.id = id
         self.title = title
         self.provider = provider
         let chosen = permission ?? (provider.canEdit ? .ask : .readOnly)
         self.permission = chosen.unavailableReason(on: provider) == nil ? chosen : .readOnly
+        self.stepID = stepID
         for skill in pinnedSkills { pinSkill(skill) }
     }
 
@@ -289,6 +293,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public static func == (lhs: ChatSession, rhs: ChatSession) -> Bool {
         lhs.id == rhs.id && lhs.title == rhs.title && lhs.provider == rhs.provider
             && lhs.permission == rhs.permission && lhs.pinnedSkills == rhs.pinnedSkills
+            && lhs.stepID == rhs.stepID
             && lhs.pinnedContext == rhs.pinnedContext && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
             && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
             && lhs.codexSandbox == rhs.codexSandbox
@@ -439,11 +444,17 @@ public struct ChatSessions: Equatable, Sendable {
 
     public func session(_ id: SmartEntry.ID) -> ChatSession? { sessions.first { $0.id == id } }
 
+    /// All local chats linked to `stepID` (active and past), in the order started.
+    public func sessions(forStep stepID: String) -> [ChatSession] {
+        sessions.filter { $0.stepID == stepID }
+    }
+
     @discardableResult
     public mutating func add(provider: ChatProvider, permission: AgentPermissionLevel? = nil,
-                             pinnedSkills: [String] = [], title: String = "New Chat") -> ChatSession {
+                             pinnedSkills: [String] = [], stepID: String? = nil,
+                             title: String = "New Chat") -> ChatSession {
         let session = ChatSession(id: Self.idPrefix + String(nextNumber), title: title, provider: provider,
-                                  permission: permission, pinnedSkills: pinnedSkills)
+                                  permission: permission, pinnedSkills: pinnedSkills, stepID: stepID)
         nextNumber += 1
         sessions.append(session)
         return session

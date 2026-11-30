@@ -185,12 +185,12 @@ extension WorkspaceWindowModel {
 
     /// File › New Chat (⌘K): opens a chat with context from the open panes. `prompt` fills the composer; `send` sends it straight away.
     func newChat(prompt: String = "", attachments: [ChatAttachment]? = nil, permission: AgentPermissionLevel? = nil,
-                 skills: [String] = [], send: Bool = false,
+                 skills: [String] = [], stepID: String? = nil, send: Bool = false,
                  splitting edge: MainAreaLayout.Edge? = nil) {
         let provider = defaultChatProvider
         let chosenPermission = permission.map { $0.unavailableReason(on: provider) == nil ? $0 : .readOnly }
             ?? defaultPermission(for: provider)
-        let session = chats.add(provider: provider, permission: chosenPermission, pinnedSkills: skills)
+        let session = chats.add(provider: provider, permission: chosenPermission, pinnedSkills: skills, stepID: stepID)
         // An explicit Read-only (Revise in Chat) survives a later switch to Claude or Codex.
         if permission == .readOnly { chats.update(session.id) { _ = $0.select(permission: .readOnly) } }
         let composer = chatComposer(for: session.id)
@@ -588,9 +588,6 @@ struct ChatView: View {
                         ForEach(session.messages) { message in
                             ChatMessageView(message: message) { window.addChatContext($0, to: chatID) }
                                 .id(message.id)
-                            if let plan = savablePlan(message, in: session) {
-                                planSaveBar(plan)
-                            }
                         }
                         if session.isRunning, session.streamingMessageID == nil {
                             HStack(spacing: 6) {
@@ -629,33 +626,6 @@ struct ChatView: View {
             .onChange(of: session?.messages.last?.text.count) { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: session?.messages.count) { proxy.scrollTo("bottom", anchor: .bottom) }
         }
-    }
-
-    /// A finished reply shaped like a plan, in a window with a main folder.
-    private func savablePlan(_ message: ChatMessage, in session: ChatSession) -> ProjectPlan? {
-        guard message.role == .assistant, !(session.isRunning && session.streamingMessageID == message.id),
-              window.mainFolder != nil else { return nil }
-        return ProjectPlan.parse(message.text)
-    }
-
-    /// Under a reply shaped like a plan: save it to `.pre/plan.md`, or open the saved one.
-    private func planSaveBar(_ plan: ProjectPlan) -> some View {
-        HStack(spacing: 8) {
-            if window.isSavedPlan(plan) {
-                Label("Saved as the project plan", systemImage: "checkmark.circle")
-                    .foregroundStyle(.paneSecondary)
-                Button("Show Plan") { window.showPlan() }
-            } else {
-                Button {
-                    window.savePlanFromChat(plan)
-                } label: {
-                    Label("Save as Project Plan", systemImage: SmartEntry.Kind.plan.symbolName)
-                }
-                Text("\(plan.steps.count) steps · \(plan.blockers.isEmpty ? "no blockers" : "\(plan.blockers.count) blockers")")
-                    .foregroundStyle(.paneSecondary)
-            }
-        }
-        .font(.callout)
     }
 
     private func emptyState(_ session: ChatSession) -> some View {

@@ -282,21 +282,4 @@ struct AgentSkillsTests {
         #expect(client.prompt.contains("Goal: <one sentence>"))
         #expect(client.readOnly)
     }
-
-    @Test func planSkillFormatMatchesProjectPlanParser() {
-        let sampleReply = """
-        Goal: Ship step 19c cleanly with verified skill delivery.
-
-        Steps:
-        1. Move Plan instructions into bundled SKILL.md — Done when: Plan chats pin the plan skill
-        2. Wire skill delivery per provider — Done when: tests pass
-
-        Blockers:
-        - None
-        """
-        let plan = ProjectPlan.parse(sampleReply)
-        #expect(plan != nil)
-        #expect(plan?.goal == "Ship step 19c cleanly with verified skill delivery.")
-        #expect(plan?.steps.count == 2)
-    }
 }

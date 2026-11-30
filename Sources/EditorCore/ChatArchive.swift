@@ -29,6 +29,7 @@ public enum ChatArchive {
         var provider: ChatProvider
         var permission: AgentPermissionLevel
         var pinnedSkills: [String]
+        var stepID: String?
         var pinnedContext: [PinnedChatContext]
         var messages: [ChatMessage]
         var finished: Date?
@@ -46,7 +47,7 @@ public enum ChatArchive {
 
     public static func encode(_ session: ChatSession) throws -> Data {
         let stored = Stored(version: version, id: session.id, title: session.title, provider: session.provider,
-                            permission: session.permission, pinnedSkills: session.pinnedSkills,
+                            permission: session.permission, pinnedSkills: session.pinnedSkills, stepID: session.stepID,
                             pinnedContext: session.pinnedContext, messages: session.messages, finished: session.finished,
                             codexSandbox: session.codexSandbox, agentSessionID: session.agentSessionID,
                             model: session.model, effort: session.effort, interrupted: session.isRunning)
@@ -63,7 +64,8 @@ public enum ChatArchive {
         guard let stored = try? decoder.decode(Stored.self, from: data), stored.version == version,
               number(of: stored.id) != nil else { return nil }
         var session = ChatSession(id: stored.id, title: stored.title, provider: stored.provider,
-                                  permission: stored.permission, pinnedSkills: stored.pinnedSkills)
+                                  permission: stored.permission, pinnedSkills: stored.pinnedSkills,
+                                  stepID: stored.stepID)
         session.pinnedContext = stored.pinnedContext
         session.messages = stored.messages
         session.finished = stored.finished
@@ -104,7 +106,8 @@ public enum ChatArchive {
                             keepOutOfGit: Bool = true) -> [SmartEntry.ID: ChatSession] {
         var now = saved
         for session in chats.sessions where saved[session.id].map({ !sameStoredContent($0, session) }) ?? true {
-            guard !session.messages.isEmpty || !session.pinnedContext.isEmpty || !session.pinnedSkills.isEmpty || saved[session.id] != nil else { continue }
+            guard !session.messages.isEmpty || !session.pinnedContext.isEmpty || !session.pinnedSkills.isEmpty
+                    || session.stepID != nil || saved[session.id] != nil else { continue }
             if (try? save(session, main: main, keepOutOfGit: keepOutOfGit)) != nil { now[session.id] = session }
         }
         for id in saved.keys where chats.session(id) == nil {
@@ -116,6 +119,7 @@ public enum ChatArchive {
 
     static func sameStoredContent(_ a: ChatSession, _ b: ChatSession) -> Bool {
         a.title == b.title && a.provider == b.provider && a.permission == b.permission && a.pinnedSkills == b.pinnedSkills
+            && a.stepID == b.stepID
             && a.messages == b.messages && a.pinnedContext == b.pinnedContext && a.finished == b.finished && a.isRunning == b.isRunning
             && a.codexSandbox == b.codexSandbox && a.agentSessionID == b.agentSessionID && a.model == b.model && a.effort == b.effort
     }

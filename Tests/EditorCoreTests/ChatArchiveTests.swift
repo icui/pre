@@ -81,6 +81,28 @@ struct ChatArchiveTests {
         #expect(ChatArchive.load(main: main).first?.pinnedContext == [])
     }
 
+    @Test func stepIDPersistsInLocalChatArchiveAndFiltersByStep() throws {
+        let main = try scratch()
+        defer { try? FileManager.default.removeItem(at: main) }
+        var chats = ChatSessions()
+        let linked = chats.add(provider: .fixture, stepID: "19f")
+        let other = chats.add(provider: .fixture, stepID: "19g")
+        _ = chats.add(provider: .fixture) // unlinked & empty: not written
+
+        let saved = ChatArchive.sync(chats, saved: [:], main: main)
+        #expect(Set(saved.keys) == [linked.id, other.id])
+
+        let loaded = ChatArchive.load(main: main)
+        #expect(loaded.first { $0.id == linked.id }?.stepID == "19f")
+        #expect(loaded.first { $0.id == other.id }?.stepID == "19g")
+
+        var restored = ChatSessions()
+        restored.restore(loaded)
+        #expect(restored.sessions(forStep: "19f").map(\.id) == [linked.id])
+        #expect(restored.sessions(forStep: "19g").map(\.id) == [other.id])
+        #expect(restored.sessions(forStep: "none").isEmpty)
+    }
+
     @Test func unreadableFilesAreSkipped() throws {
         let main = try scratch()
         defer { try? FileManager.default.removeItem(at: main) }

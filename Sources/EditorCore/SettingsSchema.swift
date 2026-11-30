@@ -289,7 +289,7 @@ public extension SmartEntry.Kind {
         case .mainFolder: "The workspace's main folder explorer."
         case .referenceFolder: "Reference folder explorers."
         case .chat: "New Chat and past chats."
-        case .plan: "Plans written by chats."
+        case .plan: "The workspace project plan."
         case .terminal: "New Terminal and past terminals."
         case .build: "Running and finished task output."
         case .changes: "The Changes list."

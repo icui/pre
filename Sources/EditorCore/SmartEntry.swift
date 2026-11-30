@@ -126,8 +126,7 @@ public extension SmartEntry {
         SmartEntry(id: findID, kind: .find, title: "Find", badge: badge, isPersistent: pinned)
     }
 
-    /// Dynamic by default, opened as a popup via `⇧⌘M` (or from a build run) and expandable into a pane or pinnable.
-    /// The project plan saved in `.pre/plan.md`, pinned while it has one; the detail names the next step.
+    /// The project plan stored in `.pre/plan/` (or a configured plan folder); the detail names the next step.
     static func plan(nextStep: String?) -> SmartEntry {
         SmartEntry(id: planID, kind: .plan, title: "Plan", detail: nextStep.map { "Next: " + $0 } ?? "All steps done",
                    isPersistent: true)

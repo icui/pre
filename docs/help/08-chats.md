@@ -91,29 +91,15 @@ When you ask how Pre works (for example "How do I configure a build task?"), the
 
 ## Plan your project
 
-Attach the `plan` skill from **+** (and set permissions to **Read-only** if you don't want edits yet), then describe what you want to build. The reply lists a goal, steps in priority order with how to tell each is done, and blockers. Ask for changes until it looks right, then click **Save as Project Plan** under the reply. Pre writes it to `.pre/plan.md`; if a different plan is already saved, it asks before replacing it, and steps with the same title keep their status.
+A workspace's structured plan lives in the main checkout's `.pre/plan/` folder (one JSON file per item: overview, current state, steps, linked docs, decisions, open questions, and handoff log). Linked Git worktrees share the main checkout's plan, and Pre reloads automatically when the folder changes on disk.
 
-A saved plan appears as **Plan** near the top of the sidebar, with the next step under it, so you can see where you left off after reopening the project. Open it to see the goal, every step and the blockers:
+When a workspace has a plan, it appears as **Plan** near the top of the sidebar, with the next step under it, so you can see where you left off after reopening the project:
 
-- Click a step's circle to mark it done, or click again to undo.
-- Click **Start in Chat** to open a chat with that step, how to tell it's done, and the goal in the message field. Pick your permission level and press Return to send. The step shows as **Started**.
-- Click **Revise in Chat** to open a Read-only chat with the `plan` skill and the saved plan attached. It stays Read-only if you switch to another model.
-- Click **Open plan.md** to edit the file directly; the Plan entry follows your edits.
-- Click **Delete Plan…** to remove it. Chats about the plan stay.
-
-```text
-Goal: Ship a small notes app
-
-Steps:
-1. [x] List notes — Done when: the list shows saved notes
-2. [~] Edit a note — Done when: changes survive a relaunch
-3. [ ] Search notes — Done when: typing filters the list
-
-Blockers:
-- None
-```
-
-In `plan.md`, `[x]` marks a done step and `[~]` a started one.
+- Click a step's circle to mark it done or back to to-do.
+- Click a linked doc to open that Markdown file in an editor pane.
+- Click **Start in Chat** to open a chat linked to that step with its instruction, completion check, current state, related decisions, and linked doc paths in the message field. Pick your permission level and press Return to send. The step shows as **Started**.
+- Click **Revise in Chat** to open a Read-only chat with the `plan` skill and a summary of the plan attached. It stays Read-only if you switch to another model.
+- Click **Delete Plan…** to remove the plan folder. Chats about the plan stay.
 
 ## Status in the sidebar
 

@@ -78,9 +78,9 @@ extension WorkspaceWindowModel {
             }
             return ChatSuggestion(id: entry.id, label: fallback) { self.outputChatContext(entry) ?? fallback }
         case .plan:
-            let label = ChatAttachment.file("", path: ".pre/plan.md")
+            let label = ChatAttachment(kind: .pane, title: "Plan", text: "")
             return ChatSuggestion(id: entry.id, label: label) {
-                self.projectPlan.map { .file($0.markdown, path: ".pre/plan.md") } ?? fallback
+                self.projectPlan.map { ChatAttachment(kind: .pane, title: "Plan", text: $0.summaryText) } ?? fallback
             }
         default:
             break
