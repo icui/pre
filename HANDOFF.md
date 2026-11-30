@@ -5,7 +5,7 @@
 - Steps 1–19d, 19c, 19f, 19g, 19h and **19i (app & MCP plan folder setting)** are complete (19i's one-time cutover of this repo's `PLAN.md`/`HANDOFF.md` is intentionally deferred). Claude (one process per chat, `ClaudeSessionPool`), Codex (`codex app-server`) and Antigravity (`agy acp`) run as persistent processes with per-chat model/effort, approvals, expired-session recovery and steering (Claude queues).
 - Permissions: `AgentPermissionLevel` (`readOnly`, `ask`, `acceptEdits`, `auto`) via `AgentPermissionManager`; standard `SKILL.md` skills (Bundled, Global, `.agents`, `.pre`); per-provider idle timeouts.
 - Plan (19f–19i): JSON store (`PlanStore`) resolving workspace `plan.folder` → committed root `.pre-plan` pointer → standard committed folders (`docs/plan`, `plan`) → global `plan.folder` → `<mainCheckout>/.pre/plan/`. Committed plans follow each worktree's branch with worktree-scoped proposals (`<workspace>/.pre/plan-local/proposals/`); local `.pre/plan/` stays shared at `<mainCheckout>`. **Move Plan…** (`EditorCommand.movePlanFolder`) moves plan files both ways while keeping `.pre/plan-local/` and `.pre/chats/` local. Persistent Plan pane (`PlanView.swift`) and bundled `pre-mcp` (`Contents/Helpers/`, target `PreMCP`) share the same resolution. Design: `docs/plan-system.md`; MCP & discovery details: `agent-sessions` skill.
-- Rules: provider/account calls need the human's confirm button; use `scripts/open-fixture-app.sh` for app checks; `scripts/test.sh --filter` with a timeout; agents build, test and quit only **`build/Pre Dev.app`** (`dev.ccui.pre.dev`) and never touch the human's installed Pre or run `install.sh`; commit only on request. A main-area tile is a **pane**. Repo `icui/pre`.
+- Rules: provider/account calls need the human's confirm button; use `scripts/open-fixture-app.sh` for app checks; `scripts/test.sh --filter` with a timeout; agents build, test and quit only **`build/Pre Dev.app`** (`dev.ccui.pre.dev`) (including AX button and menu helpers) and never touch the human's installed Pre or run `install.sh`; commit only on request. A main-area tile is a **pane**. Repo `icui/pre`.
 - Order (2026-11-30): **19i** one-time repo cutover (deferred by human) → **20** change review → **21** tasks → **22** polish. (`19e` suggested model per message moved to post-MVP **27**.)
 - Chat commands now recall the last user activity per provider, load Codex models on first search, and include visible Default choices.
 - Minor follow-ups: Settings search skips Skills for the new folder keywords; Settings help omits the open-split counting rule; settled proposal files are never pruned.
@@ -22,6 +22,10 @@
 - Settings › Sidebar › Opening from the Sidebar layout and each placement; carried-forward UI checks (chat context, split placement, model picker, AFM3 ranking, worktrees, terminal scrolling, input methods, appearance).
 
 ## Log
+
+## Pre Dev accessibility helper review fix · 2026-11-30
+
+The human requested the review fix for the two AX helpers. Both now select Pre Dev by bundle ID, and the menu helper sends Escape to that process. With Pre Dev closed, `swift scripts/ax-menu.swift -` and `swift scripts/ax-press.swift` each printed “Pre Dev is not running.” and exited 1. Live button and menu interactions were not exercised.
 
 ## Pre Dev test build beside the installed Pre · 2026-11-30
 

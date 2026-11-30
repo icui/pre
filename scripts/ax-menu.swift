@@ -1,7 +1,10 @@
 import AppKit
 // usage: axmenu <item title or "-"> [menu button label]  — opens the first menu button (or the one
 // whose title or description is the label), lists items, presses one.
-let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "dev.ccui.pre").first!.processIdentifier
+guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "dev.ccui.pre.dev").first?.processIdentifier else {
+    print("Pre Dev is not running.")
+    exit(1)
+}
 let app = AXUIElementCreateApplication(pid)
 func attr(_ e: AXUIElement, _ a: String) -> AnyObject? { var v: AnyObject?; AXUIElementCopyAttributeValue(e, a as CFString, &v); return v }
 func find(_ e: AXUIElement, _ pred: (AXUIElement) -> Bool) -> AXUIElement? {
@@ -27,6 +30,6 @@ let want = CommandLine.arguments[1]
 if let i = items.first(where: { (attr($0, kAXTitleAttribute) as? String) == want }) {
     AXUIElementPerformAction(i, kAXPressAction as CFString); print("pressed", want)
 } else {
-    CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: true)!.post(tap: .cghidEventTap)
-    CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: false)!.post(tap: .cghidEventTap)
+    CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: true)!.postToPid(pid)
+    CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: false)!.postToPid(pid)
 }

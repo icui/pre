@@ -1,8 +1,11 @@
 import AppKit
 // usage: ax-press [<button title or accessibility label>]
-// Presses the first button in Pre's front window whose title or description matches;
+// Presses the first button in Pre Dev's front window whose title or description matches;
 // with no argument, lists the buttons it can see.
-let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "dev.ccui.pre").first!.processIdentifier
+guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "dev.ccui.pre.dev").first?.processIdentifier else {
+    print("Pre Dev is not running.")
+    exit(1)
+}
 let app = AXUIElementCreateApplication(pid)
 func attr(_ e: AXUIElement, _ a: String) -> AnyObject? { var v: AnyObject?; AXUIElementCopyAttributeValue(e, a as CFString, &v); return v }
 var buttons: [AXUIElement] = []
