@@ -59,6 +59,9 @@ public enum PlanStoreError: Error, LocalizedError, Equatable, Sendable {
     case circularBlocker(stepID: String, blockerStepID: String)
     case unsupportedSchemaVersion(found: Int, expected: Int, file: String)
     case corruptFile(path: String, detail: String)
+    case invalidPlanFolder(String)
+    case destinationAlreadyHasPlan(String)
+    case moveConflict(String)
 
     public var errorDescription: String? {
         switch self {
@@ -82,6 +85,12 @@ public enum PlanStoreError: Error, LocalizedError, Equatable, Sendable {
             return "Unsupported plan schema version \(found) in \(file) (expected \(expected))."
         case let .corruptFile(path, detail):
             return "Could not read plan file \(path): \(detail)."
+        case let .invalidPlanFolder(folder):
+            return "Invalid plan folder “\(folder)”. Use a workspace-relative folder path that does not point to .pre, .pre/plan-local, or .git."
+        case let .destinationAlreadyHasPlan(path):
+            return "“\(path)” already contains plan files. Choose an empty or different folder."
+        case let .moveConflict(reason):
+            return "Could not move plan: \(reason)"
         }
     }
 }

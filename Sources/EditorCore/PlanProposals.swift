@@ -147,10 +147,11 @@ public struct PlanProposalStore: Sendable {
         self.directory = FileNode.canonical(directory)
     }
 
-    /// The proposals folder for `workspace` (linked worktrees share the main checkout's).
-    public init(workspace: URL) {
-        let main = PlanLocation.mainCheckout(for: workspace)
-        self.init(directory: PlanLocation.localStateDirectory(for: main).appending(path: "proposals", directoryHint: .isDirectory))
+    /// The proposals folder for `workspace`: stays in gitignored `.pre/plan-local/proposals/`.
+    /// Local plans share the main checkout's proposals across worktrees; committed plans follow
+    /// each worktree's branch.
+    public init(workspace: URL, planLocation: ResolvedPlanLocation? = nil) {
+        self.init(directory: PlanLocation.proposalsDirectory(for: workspace, planLocation: planLocation))
     }
 
     public func save(_ proposal: PlanProposal) throws {

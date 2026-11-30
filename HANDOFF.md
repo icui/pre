@@ -2,16 +2,17 @@
 
 ## Current state
 
-- Steps 1–19d, 19c, 19f, 19g and 19h are complete. Claude (one process per chat, `ClaudeSessionPool`), Codex (`codex app-server`) and Antigravity (`agy acp`) run as persistent processes with per-chat model/effort, approvals, expired-session recovery and steering (Claude queues).
+- Steps 1–19d, 19c, 19f, 19g, 19h and **19i (app & MCP plan folder setting)** are complete (19i's one-time cutover of this repo's `PLAN.md`/`HANDOFF.md` is intentionally deferred). Claude (one process per chat, `ClaudeSessionPool`), Codex (`codex app-server`) and Antigravity (`agy acp`) run as persistent processes with per-chat model/effort, approvals, expired-session recovery and steering (Claude queues).
 - Permissions: `AgentPermissionLevel` (`readOnly`, `ask`, `acceptEdits`, `auto`) via `AgentPermissionManager`; standard `SKILL.md` skills (Bundled, Global, `.agents`, `.pre`); per-provider idle timeouts.
-- Plan (19f–19h): JSON store in `<mainCheckout>/.pre/plan/` (`PlanStore`), persistent Plan pane (`PlanView.swift`), and the bundled MCP server `pre-mcp` (`Contents/Helpers/`, target `PreMCP`). CLI chats get it in propose mode, and their proposals (`.pre/plan-local/proposals/`) are accepted or rejected per operation in the chat and the Plan pane. Direct mode applies immediately for agents outside Pre. Design: `docs/plan-system.md`; MCP details: agent-sessions skill.
+- Plan (19f–19i): JSON store (`PlanStore`) resolving workspace `plan.folder` → committed root `.pre-plan` pointer → standard committed folders (`docs/plan`, `plan`) → global `plan.folder` → `<mainCheckout>/.pre/plan/`. Committed plans follow each worktree's branch with worktree-scoped proposals (`<workspace>/.pre/plan-local/proposals/`); local `.pre/plan/` stays shared at `<mainCheckout>`. **Move Plan…** (`EditorCommand.movePlanFolder`) moves plan files both ways while keeping `.pre/plan-local/` and `.pre/chats/` local. Persistent Plan pane (`PlanView.swift`) and bundled `pre-mcp` (`Contents/Helpers/`, target `PreMCP`) share the same resolution. Design: `docs/plan-system.md`; MCP & discovery details: `agent-sessions` skill.
 - Rules: provider/account calls need the human's confirm button; use `scripts/open-fixture-app.sh` for app checks; `scripts/test.sh --filter` with a timeout; test in `build/Pre.app` and quit it afterwards; commit only on request. A main-area tile is a **pane**. Repo `icui/pre`.
-- Order (2026-11-30): **19i** Plan folder setting (plus this repo's one-time conversion outside the app) → **19e** suggested model per message → **20** change review.
+- Order (2026-11-30): **19i** one-time repo cutover (deferred by human) → **20** change review → **21** tasks → **22** polish. (`19e` suggested model per message moved to post-MVP **27**.)
 - Minor follow-ups: Settings search skips Skills for the new folder keywords; Settings help omits the open-split counting rule; settled proposal files are never pruned.
-- **Next** — Start PLAN step **19i (Plan folder setting)**: read the 19i row in `PLAN.md` and `docs/plan-system.md`, add `plan.folder` with Move Plan… (both directions, keeping `.pre/plan-local/` local), make fresh clones and `pre-mcp` discover a committed plan folder without `.pre/settings.json`, then convert this repo's `PLAN.md`/`HANDOFF.md` once outside the app (for example with `pre-mcp` direct mode) and switch `CLAUDE.md` to the plan tools. It works when `scripts/test.sh` covers local vs. committed resolution, worktrees, fresh-clone discovery and moving both ways, and a second clone of this repo shows the same plan in `build/Pre.app` and via `pre-mcp`.
+- **Next** — When the human is ready for the deferred **19i** repo cutover, convert this repo's `PLAN.md`/`HANDOFF.md` once outside the app (for example via `pre-mcp` direct mode into `docs/plan/`), switch `CLAUDE.md` to the plan tools, remove the obsolete Markdown files, and confirm a second clone shows the plan in `build/Pre.app` and `pre-mcp`. Otherwise start PLAN step **20 (Change review)**: read the 20 row in `PLAN.md` and `DESIGN.md`, wire file-edit attribution from agent turns to the Changes/diff views and step completion checks, and test in `EditorCore` + `build/Pre.app`.
 
 **Needs human check**
-- 19h: all three CLIs are verified live in Read-only. Still to look at: the proposal card in light mode and the Plan pane banner, and whether on-device (AFM3) chats should get plan tools (not built). Proposal card in light mode and in the Plan pane banner. Should on-device (AFM3) chats get plan tools in-process? Not built yet.
+- 19i: **Choose Folder…** (`NSOpenPanel`) inside the **Move Plan…** sheet, and Settings › General › Workspace (`Plan Folder` / `Active Plan Location`) + Plan header folder badge in light mode.
+- 19h: proposal card and Plan pane banner in light mode, replacement text in a narrow split, and whether on-device (AFM3) chats should get plan tools in-process (not built).
 - Plan pane: trackpad drag-reorder within/across groups, narrow-pane drill-down (`< 660 pt`), light mode.
 - Composer permission menu, `+` Skills section, skill pills, Settings › Agents (Permissions, Skills, Idle Timeout, effort rows).
 - Live CLI checks: Claude `--plugin-dir` plan plugin; Codex `skills/extraRoots/set` + `SkillUserInput`, per-turn sandbox/approval switching, signed-out failure; Antigravity mode enforcement and restore; Allow for Session on all three; expired-session recovery; real sign-ins, Deny and permission switching.
@@ -19,6 +20,32 @@
 - Settings › Sidebar › Opening from the Sidebar layout and each placement; carried-forward UI checks (chat context, split placement, model picker, AFM3 ranking, worktrees, terminal scrolling, input methods, appearance).
 
 ## Log
+
+## Step 19i (part 1): plan folder setting & discovery · 2026-11-30
+
+- **Milestone / Request** — Moved `19e` (Suggested model per message) to post-MVP step **27** in `PLAN.md`, then implemented PLAN step **19i (Plan folder setting)** while leaving the one-time cutover of this repo's `PLAN.md`/`HANDOFF.md` for later (`proceed, then start 19i but leave the one-time cutover for now`).
+- **Discovery, Git & worktree behavior** —
+  - `PlanLocation.resolve` precedence (shared by `Pre` and `pre-mcp`): explicit workspace `plan.folder` in `.pre/settings.json` → committed root `.pre-plan` pointer file (`{"schemaVersion": 1, "folder": "..."}`, created only for custom committed folders and removed when moving to a standard folder or back to `.pre/plan`) → standard committed folders (`docs/plan`, `plan`) when `<workspace>/<folder>/plan.json` exists → optional global `plan.folder` default → `<mainCheckout>/.pre/plan/`.
+  - `pre-mcp` reads the same discovery chain (and also accepts `--plan-folder <path>` as an explicit override), so fresh clones discover committed plans without gitignored `.pre/settings.json`.
+  - Local `.pre/...` plans stay shared at `<mainCheckout>/.pre/plan/` with proposals in `<mainCheckout>/.pre/plan-local/proposals/`. Committed plans resolve per worktree (`<workspace>/<folder>/`) so they follow each branch and store proposals in `<workspace>/.pre/plan-local/proposals/` so branch proposals don't leak across worktrees.
+  - Git merges: one-file-per-item JSON (sorted keys, pretty-printed with trailing newlines) lets independent steps, decisions, questions, docs and log entries merge cleanly across branches without single-file conflicts.
+- **Changes** —
+  - `PLAN.md`: moved `19e` to `27. Suggested model per message (future)`, added `19h` to Done, updated `19i` Next step to `20`.
+  - `EditorCore`: `PlanOperations.swift` (new `PlanStoreError` cases), `PlanStore.swift` (`PlanPointer`, `ResolvedPlanLocation`, `PlanMoveResult`, `PlanLocation.resolve`/`resolveTarget`/`proposalsDirectory`/`affectsDiscovery`, `PlanStore.open`, `PlanStore.movePlan` with atomic rollback & `.pre-plan` sync), `PlanProposals.swift` (worktree-scoped `proposalsDirectory`), `PlanMCPServer.swift` (`--plan-folder` / `planFolder` config + `PlanStore.open`), `SettingsSchema.swift` (`SettingKey.planFolder` under Workspace), `CommandRegistry.swift` & `PlanPaneState.swift` (`EditorCommand.movePlanFolder`).
+  - `Pre`: `WorkspaceWindow.swift` (`planLocation`, settings reload & FSEvents discovery refresh), `PlanUI.swift` (`syncPlanStoreLocation`, `promptMovePlanFolder`, `chooseMovePlanDestinationFolder`, `movePlan(to:)`, `PlanCommands`), `CommandRouting.swift` (`.movePlanFolder`), `PlanView.swift` (clickable folder badge, overflow `Move Plan…`, committed-folder empty-state note), `SettingsView.swift` (`Plan Folder`, `Active Plan Location`, `Move Plan…` in Settings › General › Workspace).
+  - Tests & docs: `Tests/EditorCoreTests/PlanStoreTests.swift`, `Tests/EditorCoreTests/PlanMCPTests.swift`, `docs/help/09-plan.md`, `docs/help/06-settings.md`, `.agents/skills/agent-sessions/SKILL.md`.
+- **Verified** —
+  - `timeout 240 scripts/test.sh --filter "PlanStoreTests|PlanMCPTests|PlanPaneTests|SettingsTests|CommandRegistryTests"` → **61/61 tests in 6 suites passed (0.475 s)** (folder validation, resolution precedence, `.pre-plan` pointer sync, moving both ways while keeping `.pre/plan-local/` local, worktree branch-following + worktree-scoped proposals, fresh-clone discovery in both `PlanLocation.resolve` and `PlanMCPServer`).
+  - `timeout 240 scripts/build-app.sh` built and signed `build/Pre.app` + `Contents/Helpers/pre-mcp`.
+  - Bundled-app + `pre-mcp` check in `build/Pre.app` (`scripts/open-fixture-app.sh`) on scratch Git repo `/tmp/pre-19i-test/repo`: created plan + step 1 in `.pre/plan/`, ran `Plan › Move Plan…` → `docs/plan` (moved `plan.json`, `current-state.json`, `steps/1.json`, removed `.pre/plan/`, wrote `.pre/settings.json`, no `.pre-plan`), committed `docs/plan/`, cloned to `/tmp/pre-19i-test/clone` (no `.pre/`), confirmed bundled `Contents/Helpers/pre-mcp --workspace /tmp/pre-19i-test/clone` returned `Goal: Ship committed plan` + step 1, opened the clone in `build/Pre.app` and visually confirmed the Plan header (`docs/plan/`) and Settings › General › Workspace (`docs/plan/ (committed · discovered)` + `Move Plan…`), then pressed `Move Plan…` → `.pre/plan` to move the plan back to local storage. Quit Pre (`! pgrep -x Pre`) and removed scratch files.
+- **Note** — This repo's one-time cutover (`PLAN.md`/`HANDOFF.md` → committed `docs/plan/`, updating `CLAUDE.md`, removing old Markdown files) was intentionally deferred per human instruction.
+- **Needs human check** — `Choose Folder…` (`NSOpenPanel`) inside the `Move Plan…` sheet; Settings › General › Workspace and Plan header folder badge in light mode.
+- **Next** — Either run the deferred 19i one-time repo cutover when requested, or start step **20 (Change review)** as written in Current state.
+
+## Check of 19h review fixes · 2026-11-30
+
+Human asked to check commit 3d27be3. `timeout 120 scripts/test.sh --filter PlanMCPTests` passed all 17 tests, including the original wrong-step case. A temporary EditorCore reproduction confirmed that rejecting a colliding add also blocks an independent status change to an existing step. In PlanProposalsView the three-line limit applies even when Show More is hidden. An AppKit measurement of a 203-character paragraph at 250 pt gave five lines. The narrow-pane case was checked by measurement and code inspection. Pre exited. Next remains 19i.
+
 
 ## Proposal rows show the text being written · 2026-11-30
 
@@ -178,51 +205,3 @@ Note: settled proposal files stay in `.pre/plan-local/proposals/` (no pruning ye
 - Simplified undo/links/completion UX: in-memory session undo only (no persisted ops log; external `pre-mcp` writes stamp `updatedAt`/`updatedBy` and reload via the folder watcher), `stepID` stored on local `ChatArchive` metadata rather than inside plan JSON (with optional `stepIDs` on Docs/Decisions/Log), and a quiet secondary action for proposing step completion after a delegated turn.
 - Updated `AGENTS.md`, `PLAN.md` (19f–19i, removed 27), `docs/plan-system.md`, and `HANDOFF.md`. No code changed.
 
-## Settle the open plan-system questions · 2026-11-29
-
-- The human decided: the import marks completed steps done; changes from agents outside Pre apply directly; the old Markdown files are removed after 19h. Recorded in `docs/plan-system.md` (Decided after review) and in the 19f and 19h rows of `PLAN.md`.
-- No code changed.
-
-## Redesign the plan system as steps 19f–19h · 2026-11-29
-
-- The human's issues with the plan system: plans start only from a chat, agent updates aren't controllable, manual control means editing Markdown, and progress, history and design aren't organized. After discussion the human chose a local JSON store with a Plan pane and agent proposals. `.pre/` stays local, and a Plan Folder setting for a committed plan comes later.
-- `PLAN.md`: replaced the 19f row with **19f** plan store and import, **19g** Plan pane and **19h** agent plan access and proposals (`pre plan`), then 19e. Added **27. Plan folder setting (future)**. `docs/plan-system.md` now records the reasons, decisions, open questions and import notes, replacing the earlier gap list.
-- No code changed, nothing built or tested.
-
-**Note** — `PLAN.md`/`HANDOFF.md` stay this repo's working documents until 19h switches `CLAUDE.md` to `pre plan`. Open: which imported steps to mark done (8–19c are complete but unmarked), whether proposals from agents outside Pre queue or apply, and whether the old Markdown files are removed after 19h.
-
-**Next** — Start 19f as written in Current state.
-
-## Put 19f before 19e; draft the 19f gap list · 2026-11-29
-
-- Human asked whether 19e or 19f should come first and agreed with 19f first: saving a plan rewrites `.pre/plan.md` and drops content, step 20 needs stable step IDs and checks, and nothing depends on 19e. Swapped the rows in `PLAN.md` and updated their order and Next notes.
-- Read `ProjectPlan.swift`, `PlanUI.swift`, the `plan` skill, Save as Project Plan in `ChatsUI.swift` and the structure of this repo's planning documents. Wrote the gap list in `docs/plan-system.md`. Key findings: `PLAN.md` doesn't parse at all (no `Goal:` line, steps are table rows); rows 8–19c are complete but unmarked, and only HANDOFF prose says so; row order isn't ID order (19d before 19c); HANDOFF entries are free bullets, not labelled fields, and the archive isn't in date order.
-- No code changed, nothing built or tested.
-
-**Next** — Agree decisions A–D in `docs/plan-system.md` with the human, then start building 19f.
-
-## Arrow keys in the sidebar stay Last Used · 2026-11-29
-
-- Review of the uncommitted Open … In fixes found that routing List selection through `openSidebarCommand` made each ↓ press with a split setting split the just-created pane again (five presses, five panes), and Popup stopped arrow browsing after one press. The human chose to restore the previous `displayedSelection` setter in `WorkspaceWindow.swift`, so arrow keys open as Last Used; the builds, Home and ⌘L terminal-history fixes stay. Footer, help 06, native-editor skill and Current state now say sidebar clicks.
-- `swift build` succeeded. Not checked in the bundle.
-
-## Review fixes for Open … In placement · 2026-11-29
-
-- Reviewed `768b2e1` and `5c7e808` and fixed all four findings:
-  1. `Sources/Pre/WorkspaceWindow.swift`: routed sidebar `List` selection changes (`displayedSelection.set`) through `model.openSidebarCommand(entry, nil)` so sidebar Up/Down arrow navigation respects `Open … In` (including Popup growing from the row), without changing initial window/folder opening via `selectionChanged(to:)`.
-  2. `Sources/Pre/TasksUI.swift`: passed `asConfigured: true` in `showTaskRun(_:splitting:)` so running a build respects **Open Builds In**.
-  3. `Sources/Pre/WorkspaceWindow.swift`: passed `asConfigured: true` in `showHome()` so **Go › Home** (`⇧⌘H`) respects **Open Home In**.
-  4. `Sources/Pre/UnifiedMatches.swift`: passed `asConfigured: true` for `terminalHistory` matches in `⌘L` so past terminals respect **Open Terminals In**.
-  5. Updated the **Opening from the Sidebar** footer (`Sources/Pre/SettingsView.swift`), `docs/help/06-settings.md`, and `.agents/skills/native-editor/SKILL.md` to match.
-- Verified with `timeout 180 swift build` (succeeded cleanly in 55.60 s). Not exercised interactively in `build/Pre.app` yet. Left uncommitted per AGENTS.md.
-
-## Remove the configuration problems banner · 2026-11-29
-
-- The human found the cut-off paths at the bottom of the window useless. They were unknown-key diagnostics for four keys left in the global `settings.json` by earlier builds of this session. Rewrote that file to the per-kind keys (backup `/tmp/pre-settings-backup.json`). Removed the `PreConfigurationProblemsBanner` inset from `configuredSplit` (`WorkspaceWindow.swift`); the messages remain in Problems and Settings › General › Settings Diagnostics. The `gitProblem` line in the same inset stays. Settings help now says where settings mistakes appear.
-- `swift build` succeeded. Not checked in the bundle.
-
-## Sidebar-only scope; restore Open Find Results In · 2026-11-29
-
-- The human agreed that Open Find Results In is not a duplicate: it places a match relative to Find, and inheriting Open Files In made Full Area or a split put away or split the Find pane. Restored `find.openResultIn`, `FindResultOpenMode`, its test, `FindInFilesView.swift` and PLAN.md to 768b2e1. Projects file/folder opens no longer use the setting. Renamed the section Opening from the Sidebar with a footer naming its routes. Updated help 01/06, DESIGN and the native-editor skill.
-- `swift build` succeeded; `timeout 240 scripts/test.sh --filter 'configuredPlacementPreservesLastUsed|builtInSchemaIsValid|findOpenResultInSetting'` passed 3 tests. Bundle not checked visually.
-- Then moved the Opening from the Sidebar section below the Sidebar section (`sidebarSections` in `SettingsView.swift`); `swift build` succeeded.

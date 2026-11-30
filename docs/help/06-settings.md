@@ -4,6 +4,8 @@ Press ⌘, and search for a setting. Pick **Global** for your defaults or **Work
 
 If a settings file has a mistake, such as an unknown key or a wrong value, Pre ignores that entry and lists it in **Problems** and under **Settings › General › Settings Diagnostics**.
 
+Under **Settings › General › Workspace**, configure whether `.pre/` stays out of Git, where Find in Files results open, and the **Plan Folder** (`plan.folder`) if you store the project plan in a committed repository folder such as `docs/plan` instead of local `.pre/plan/`. Use **Move Plan…** there (or in the **Plan** menu) to move an existing plan either way.
+
 Adjust editor font, tab width, line numbers, and wrapping under editor settings. Use **Keyboard Shortcuts** to customize commands. Shortcuts can depend on which pane has focus.
 
 ## Sidebar

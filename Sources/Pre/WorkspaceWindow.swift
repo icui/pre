@@ -57,8 +57,9 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var terminals = TerminalSessions()
     /// Chats: active ones are persistent entries, finished ones past chats (PLAN step 17).
     @Published var chats = ChatSessions()
-    /// The structured project plan from `.pre/plan/` (PLAN steps 19f–19g), shown as the persistent Plan entry.
+    /// The structured project plan (PLAN steps 19f–19i), shown as the persistent Plan entry.
     @Published var projectPlan: PlanDocument?
+    @Published var planLocation: ResolvedPlanLocation?
     @Published var planLoadError: String?
     @Published var selectedPlanSection: PlanPaneSection = .steps
     @Published var selectedPlanStepID: String?
@@ -237,6 +238,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func reloadSettings() {
         let previousKeepOut = settings.bool(for: .workspaceKeepPreOutOfGit)
+        let previousPlanFolder = settings.string(for: .planFolder)
         let workspaceLayer: SettingsLayer?
         if let url = workspaceSettingsURL {
             workspaceLayer = SettingsFile.load(url: url, kind: .workspace, registry: SettingsManager.shared.registry)
@@ -268,10 +270,14 @@ final class WorkspaceWindowModel: ObservableObject {
         }
 
         let nextKeepOut = resolved.bool(for: .workspaceKeepPreOutOfGit)
+        let nextPlanFolder = resolved.string(for: .planFolder)
         if let main = folders.main {
             try? PreFolder.applyGitSetting(main: main, keepOutOfGit: nextKeepOut)
             if nextKeepOut != previousKeepOut {
                 refreshGit()
+            }
+            if nextPlanFolder != previousPlanFolder || planStore == nil {
+                reloadPlan()
             }
         }
     }
@@ -1539,6 +1545,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let workspaceLanguages, SyntaxPreferences.affects(workspaceLanguages, events) { reloadLanguages() }
         if let workspaceSettingsURL, SettingsManager.affects(workspaceSettingsURL, events) { reloadSettings() }
         if let workspaceTasksURL, SettingsManager.affects(workspaceTasksURL, events) { reloadTasks() }
+        if let mainFolder, PlanLocation.affectsDiscovery(workspace: mainFolder, events: events) { reloadPlan() }
         if let mainFolder,
            events.contains(where: {
                DiskChanges.url($0.url, isAtOrUnder: mainFolder.appending(path: ".pre/skills"))

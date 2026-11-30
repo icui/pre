@@ -265,6 +265,12 @@ struct PlanView: View {
                         .foregroundStyle(.paneSecondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 380)
+
+                    if let location = window.planLocation, location.isCommitted {
+                        Text("New plans will be created in \(location.relativePath)/.")
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(.paneTertiary)
+                    }
                 }
             }
             Spacer(minLength: 24)
@@ -362,6 +368,10 @@ struct PlanView: View {
                         _ = window.perform(.revisePlanInChat)
                     }
 
+                    Button(EditorCommand.movePlanFolder.descriptor.title) {
+                        _ = window.perform(.movePlanFolder)
+                    }
+
                     Divider()
 
                     Button(EditorCommand.deletePlan.descriptor.title, role: .destructive) {
@@ -395,6 +405,22 @@ struct PlanView: View {
                 }
                 .buttonStyle(.plain)
                 Spacer()
+                if let location = window.planLocation {
+                    Button {
+                        _ = window.perform(.movePlanFolder)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: location.isCommitted ? "folder.badge.gearshape" : "folder")
+                                .font(.caption2)
+                            Text("\(location.relativePath)/")
+                                .font(.system(.caption, design: .monospaced))
+                        }
+                        .foregroundStyle(.paneSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Plan folder: \(location.relativePath)/ (\(location.kindLabel)). Click to move.")
+                    .accessibilityIdentifier("PlanLocationButton")
+                }
             }
 
             if ui.showIntentEditor {

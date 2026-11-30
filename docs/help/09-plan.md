@@ -11,7 +11,20 @@ When a workspace has no plan yet, the Plan pane offers two ways to start:
 - **New Plan** — creates an empty plan immediately (optionally with the goal you typed) so you can edit everything directly without starting a chat.
 - **Draft with Agent** — creates the plan (with the goal you typed, or the folder name) and opens a Read-only chat with the `plan` skill pinned, so the agent can propose the goal, steps and decisions. Use **+** in the composer to attach existing Markdown notes or files you want the agent to read while drafting.
 
-Plans are stored as one JSON file per item in the main Git checkout’s `.pre/plan/` folder. Linked Git worktrees share the main checkout’s plan, and outside edits to `.pre/plan/` reload automatically.
+Plans are stored as one JSON file per item in the main Git checkout’s `.pre/plan/` folder by default, or in a committed folder you choose. Outside edits reload automatically.
+
+## Local vs. committed plan folders
+
+By default, a plan stays local in `<main-checkout>/.pre/plan/` (untracked by Git) and linked Git worktrees share it.
+
+To version-control a plan with the repository:
+
+- Choose **Plan → Move Plan…** (or click the folder label in the Plan pane header, or **Move Plan…** under **Settings → General → Workspace**) and enter a workspace-relative folder such as `docs/plan` (or pick one with **Choose Folder…**).
+- You can also set **Plan Folder** (`plan.folder`) directly under **Settings → General → Workspace** before creating a plan.
+- Pending agent proposals and chat-to-step links always stay local in `.pre/plan-local/` and `.pre/chats/`.
+- A committed plan follows its Git branch, so each linked worktree sees its own branch’s plan.
+- Fresh clones and `pre-mcp` discover committed plans in `docs/plan/` or `plan/` automatically without needing `.pre/settings.json`. If you choose another folder (for example `specs/roadmap/`), Pre writes a small committed `.pre-plan` pointer file at the repository root so fresh clones and `pre-mcp` find it too.
+- To move a committed plan back to local storage, choose **Move Plan…** and enter `.pre/plan`.
 
 ## Steps, grouping and reordering
 
@@ -57,6 +70,6 @@ Agents you run yourself can use the same tools through the `pre-mcp` server insi
 
 ## Undo and commands
 
-Every Plan action — adding, deleting, reordering, status changes, linking docs, adding decisions, questions, or log entries, and archiving done steps — is available in the **Plan** menu and the unified input box (⌘L).
+Every Plan action — adding, deleting, reordering, status changes, linking docs, adding decisions, questions, or log entries, moving the plan folder, and archiving done steps — is available in the **Plan** menu and the unified input box (⌘L).
 
 Press **⌘Z** (and **⇧⌘Z** to redo) to undo Plan pane changes within the current session. While typing in a text field, ⌘Z undoes keystrokes in that field; once focus leaves the field, ⌘Z undoes the committed plan change.

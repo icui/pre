@@ -80,7 +80,7 @@ extension WorkspaceWindowModel {
              .markPlanStepDone, .markPlanStepDeferred,
              .startPlanStepInChat, .archiveDonePlanSteps,
              .addPlanDoc, .addPlanDecision, .addPlanQuestion, .addPlanLogEntry,
-             .revisePlanInChat, .deletePlan:
+             .revisePlanInChat, .movePlanFolder, .deletePlan:
             return planCommandContext.allows(command)
         }
     }
@@ -179,6 +179,7 @@ extension WorkspaceWindowModel {
         case .addPlanQuestion: addPlanQuestionFromCommand()
         case .addPlanLogEntry: addPlanLogEntryFromCommand()
         case .revisePlanInChat: revisePlanInChat()
+        case .movePlanFolder: promptMovePlanFolder()
         case .deletePlan: confirmDeletePlan()
         case .save: saveActive()
         case .saveAll: saveAll()

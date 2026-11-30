@@ -6,8 +6,17 @@ import SwiftUI
 /// checkout's `.pre/plan/`, updated through typed `PlanOperation`s with in-memory undo, watched
 /// for outside edits, and edited in place in the persistent Plan pane.
 extension WorkspaceWindowModel {
-    /// Ensures `planStore` and `planWatcher` point at the resolved plan directory for `mainFolder`
-    /// (the main Git checkout's `.pre/plan/` for both main checkouts and linked worktrees).
+    var workspacePlanFolderSetting: String? {
+        workspaceSettingsLayer?.values[SettingKey.planFolder.rawValue]?.stringValue
+    }
+
+    var globalPlanFolderSetting: String {
+        SettingsManager.shared.globalResolved().string(for: .planFolder)
+    }
+
+    /// Ensures `planStore`, `planLocation`, and watchers point at the resolved plan directory for
+    /// `mainFolder` (workspace `plan.folder` → `.pre-plan` → standard committed folder → global
+    /// `plan.folder` → main checkout's `.pre/plan/`).
     func syncPlanStoreLocation() {
         guard let mainFolder else {
             planWatcher?.stop()
@@ -15,23 +24,49 @@ extension WorkspaceWindowModel {
             planProposalWatcher?.stop()
             planProposalWatcher = nil
             planStore = nil
+            planLocation = nil
             planProposals = []
             clearPlanState(removePane: true)
             return
         }
-        let targetDir = PlanLocation.defaultPlanDirectory(for: mainFolder)
-        if let store = planStore, store.planDirectory.path == targetDir.path {
+        let resolved: ResolvedPlanLocation
+        do {
+            resolved = try PlanLocation.resolve(
+                for: mainFolder,
+                configuredFolder: workspacePlanFolderSetting,
+                defaultFolder: globalPlanFolderSetting,
+                readWorkspaceSettings: false
+            )
+        } catch {
+            planWatcher?.stop()
+            planWatcher = nil
+            planStore = nil
+            planLocation = nil
+            planLoadError = error.localizedDescription
+            clearPlanState(removePane: false)
+            return
+        }
+        planLocation = resolved
+        if let store = planStore, store.planDirectory.path == resolved.directory.path, store.location == resolved {
             store.keepOutOfGit = keepsDotPreOutOfGit
             return
         }
         planWatcher?.stop()
-        let store = PlanStore(workspace: mainFolder, keepOutOfGit: keepsDotPreOutOfGit)
+        let store = PlanStore(
+            planDirectory: resolved.directory,
+            preFolderMain: resolved.preFolderMain,
+            workspace: mainFolder,
+            location: resolved,
+            keepOutOfGit: keepsDotPreOutOfGit
+        )
         planStore = store
         planWatcher = PlanFolderWatcher(planDirectory: store.planDirectory) { [weak self] in
             self?.reloadPlan()
         }
         planProposalWatcher?.stop()
-        planProposalWatcher = PlanFolderWatcher(planDirectory: PlanProposalStore(workspace: mainFolder).directory) { [weak self] in
+        planProposalWatcher = PlanFolderWatcher(
+            planDirectory: PlanProposalStore(workspace: mainFolder, planLocation: resolved).directory
+        ) { [weak self] in
             self?.reloadPlanProposals()
         }
         reloadPlanProposals()
@@ -42,7 +77,7 @@ extension WorkspaceWindowModel {
     /// Re-reads `.pre/plan-local/proposals/` after `pre-mcp` writes one or the person answers one.
     func reloadPlanProposals() {
         guard let mainFolder else { return }
-        let loaded = PlanProposalStore(workspace: mainFolder).loadAll()
+        let loaded = PlanProposalStore(workspace: mainFolder, planLocation: planLocation).loadAll()
         if loaded != planProposals {
             withAnimation(Motion.layout) { planProposals = loaded }
         }
@@ -59,7 +94,7 @@ extension WorkspaceWindowModel {
         guard let mainFolder, let store = planStore,
               let proposal = planProposals.first(where: { $0.id == proposalID }) else { return }
         do {
-            let updated = try PlanProposalStore(workspace: mainFolder).accept(itemID, of: proposal, in: store)
+            let updated = try PlanProposalStore(workspace: mainFolder, planLocation: planLocation).accept(itemID, of: proposal, in: store)
             if updated.items.first(where: { $0.id == itemID })?.state == .accepted {
                 resignPlanTextFocus()
                 notePlanUndoSequence()
@@ -80,7 +115,7 @@ extension WorkspaceWindowModel {
     func rejectPlanProposal(_ proposalID: String, item itemID: Int) {
         guard let mainFolder, let proposal = planProposals.first(where: { $0.id == proposalID }) else { return }
         do {
-            try PlanProposalStore(workspace: mainFolder).reject(itemID, of: proposal)
+            try PlanProposalStore(workspace: mainFolder, planLocation: planLocation).reject(itemID, of: proposal)
         } catch {
             presentPlanError(error, title: "Couldn’t Reject the Change")
         }
@@ -194,6 +229,7 @@ extension WorkspaceWindowModel {
             }
             sidebarClose.unhide(SmartEntry.planID)
             planMutationRevision += 1
+            if planLocation?.isCommitted == true { refreshGit() }
             return true
         } catch {
             presentPlanError(error, title: "Couldn’t Create the Plan")
@@ -541,13 +577,124 @@ extension WorkspaceWindowModel {
         return FileManager.default.fileExists(atPath: url.path)
     }
 
+    // MARK: - Move Plan Folder (step 19i)
+
+    /// Prompts for a workspace-relative destination folder and moves plan files between local
+    /// `.pre/plan/` and a committed repo folder while keeping `.pre/plan-local/` local.
+    func promptMovePlanFolder() {
+        syncPlanStoreLocation()
+        guard let current = planLocation, projectPlan != nil else { return }
+        if workspaceSettingsLayer?.isMalformed == true {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Fix Workspace Settings First"
+            alert.informativeText = "This workspace’s .pre/settings.json has a syntax error. Fix it before moving the plan folder."
+            alert.runModal()
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Move Project Plan"
+        if current.isCommitted {
+            alert.informativeText = "Currently in \(current.relativePath)/ (committed). Enter .pre/plan to move it back to local storage, or another workspace-relative folder. Proposals and chat links stay local in .pre/."
+        } else {
+            alert.informativeText = "Currently in \(current.relativePath)/ (local). Enter a workspace-relative folder such as docs/plan to commit the plan with Git. Proposals and chat links stay local in .pre/."
+        }
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.placeholderString = current.isCommitted ? PlanLocation.defaultRelativePath : "docs/plan"
+        field.stringValue = current.isCommitted ? PlanLocation.defaultRelativePath : "docs/plan"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Move")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: "Choose Folder…")
+        alert.window.initialFirstResponder = field
+
+        let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard let self else { return }
+            MainActor.assumeIsolated {
+                if response == .alertFirstButtonReturn {
+                    _ = self.movePlan(to: field.stringValue)
+                } else if response == .alertThirdButtonReturn {
+                    self.chooseMovePlanDestinationFolder()
+                }
+            }
+        }
+        if let window {
+            alert.beginSheetModal(for: window, completionHandler: handle)
+        } else {
+            handle(alert.runModal())
+        }
+    }
+
+    private func chooseMovePlanDestinationFolder() {
+        guard let mainFolder, projectPlan != nil else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Choose Destination Folder for Plan"
+        panel.prompt = "Move Here"
+        panel.directoryURL = mainFolder
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard let self, response == .OK, let url = panel.url else { return }
+            guard let relative = FileOperations.relativePath(of: url, from: mainFolder) else {
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = "Choose a Folder Inside This Workspace"
+                alert.informativeText = "The plan folder must live inside “\(mainFolder.lastPathComponent)”."
+                alert.runModal()
+                return
+            }
+            _ = self.movePlan(to: relative)
+        }
+        if let window {
+            panel.beginSheetModal(for: window, completionHandler: finish)
+        } else {
+            finish(panel.runModal())
+        }
+    }
+
+    @discardableResult
+    func movePlan(to rawPath: String) -> Bool {
+        syncPlanStoreLocation()
+        guard let mainFolder, let current = planLocation, projectPlan != nil else { return false }
+        let result: PlanMoveResult
+        do {
+            result = try PlanStore.movePlan(
+                workspace: mainFolder,
+                from: current,
+                toRelativePath: rawPath,
+                keepOutOfGit: keepsDotPreOutOfGit
+            )
+        } catch {
+            presentPlanError(error, title: "Couldn’t Move the Plan")
+            return false
+        }
+
+        let globalFolder = globalPlanFolderSetting.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !result.to.isCommitted && result.to.relativePath == PlanLocation.defaultRelativePath {
+            if globalFolder.isEmpty {
+                SettingsManager.shared.resetWorkspace(key: SettingKey.planFolder.rawValue, in: self)
+            } else {
+                SettingsManager.shared.setWorkspace(.string(PlanLocation.defaultRelativePath), forKey: SettingKey.planFolder.rawValue, in: self)
+            }
+        } else {
+            SettingsManager.shared.setWorkspace(.string(result.to.relativePath), forKey: SettingKey.planFolder.rawValue, in: self)
+        }
+        reloadPlan()
+        refreshGit()
+        return true
+    }
+
     /// Delete Plan: removes the plan folder after asking; the Plan entry stays persistent on its empty state.
     func confirmDeletePlan() {
         guard let store = planStore, let plan = projectPlan else { return }
+        let folderLabel = planLocation?.relativePath ?? store.planDirectory.lastPathComponent
+        let wasCommitted = planLocation?.isCommitted == true
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Delete the project plan?"
-        alert.informativeText = "“\(plan.overview.goal)” and its \(plan.steps.count) steps will be removed from \(store.planDirectory.lastPathComponent)/. Chats about it stay."
+        alert.informativeText = "“\(plan.overview.goal)” and its \(plan.steps.count) steps will be removed from \(folderLabel)/. Chats about it stay."
         alert.addButton(withTitle: "Delete").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         let delete = { [weak self] in
@@ -559,6 +706,7 @@ extension WorkspaceWindowModel {
                 return
             }
             self.clearPlanState(removePane: false)
+            if wasCommitted { self.refreshGit() }
         }
         if let window {
             alert.beginSheetModal(for: window) { if $0 == .alertFirstButtonReturn { delete() } }
@@ -606,6 +754,7 @@ struct PlanCommands: Commands {
             windowCommandButton(.addPlanLogEntry, window)
             Divider()
             windowCommandButton(.revisePlanInChat, window)
+            windowCommandButton(.movePlanFolder, window)
             windowCommandButton(.deletePlan, window)
         }
     }

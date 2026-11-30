@@ -554,6 +554,201 @@ import Testing
         #expect(try PlanStore.load(from: store.planDirectory) == store.document)
     }
 
+    // MARK: - Step 19i: Plan Folder Setting, Discovery, Worktrees, and Move
+
+    @Test func planFolderValidationAndResolutionPrecedence() throws {
+        let workspace = try scratch("pre-plan-resolve")
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        // Default local resolution
+        let local = try PlanLocation.resolve(for: workspace)
+        #expect(!local.isCommitted)
+        #expect(local.source == .defaultLocal)
+        #expect(local.relativePath == ".pre/plan")
+        #expect(local.directory == PlanLocation.defaultPlanDirectory(for: workspace))
+
+        // Invalid / reserved plan folders are rejected
+        for bad in ["../escape", "/abs/path", ".", "./", ".git", ".git/plan", ".pre", ".pre/plan-local", ".pre/plan-local/x", ".pre/chats"] {
+            #expect(throws: PlanStoreError.invalidPlanFolder(bad)) {
+                _ = try PlanLocation.normalizePlanFolder(bad)
+            }
+        }
+        #expect(try PlanLocation.normalizePlanFolder("  ") == nil)
+        #expect(try PlanLocation.normalizePlanFolder("./docs//plan/") == "docs/plan")
+        #expect(try PlanLocation.normalizePlanFolder(".pre/plan/") == ".pre/plan")
+
+        // Global default applies when no workspace setting or discovered committed folder exists
+        let globalDefault = try PlanLocation.resolve(for: workspace, defaultFolder: "docs/plan")
+        #expect(globalDefault.isCommitted)
+        #expect(globalDefault.source == .setting)
+        #expect(globalDefault.relativePath == "docs/plan")
+
+        // Standard committed folder discovery (docs/plan/plan.json) beats global default
+        let docsPlan = PlanStore(planDirectory: workspace.appending(path: "docs/plan", directoryHint: .isDirectory))
+        try docsPlan.createPlan(goal: "Committed in docs/plan")
+        let discovered = try PlanLocation.resolve(for: workspace, defaultFolder: "other/plan")
+        #expect(discovered.isCommitted)
+        #expect(discovered.source == .standardFolder)
+        #expect(discovered.relativePath == "docs/plan")
+
+        // Committed .pre-plan pointer file beats standard folders
+        try PlanLocation.writePointerFile(folder: "specs/roadmap", in: workspace)
+        let viaPointer = try PlanLocation.resolve(for: workspace)
+        #expect(viaPointer.isCommitted)
+        #expect(viaPointer.source == .pointerFile)
+        #expect(viaPointer.relativePath == "specs/roadmap")
+
+        // Explicit workspace .pre/settings.json plan.folder beats .pre-plan and standard folders
+        try SettingsFile.update(
+            key: SettingKey.planFolder.rawValue,
+            value: .string(".pre/plan"),
+            in: SettingsFile.workspaceURL(mainFolder: workspace),
+            kind: .workspace,
+            createPreFolder: workspace
+        )
+        let explicitWorkspace = try PlanLocation.resolve(for: workspace)
+        #expect(!explicitWorkspace.isCommitted)
+        #expect(explicitWorkspace.source == .setting)
+        #expect(explicitWorkspace.relativePath == ".pre/plan")
+    }
+
+    @Test func movePlanBothWaysPreservesLocalStateAndSyncsPointer() throws {
+        let workspace = try scratch("pre-plan-move")
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        // Create local plan + local-only state (proposal + chat archive)
+        let store = try PlanStore.open(workspace: workspace)
+        try store.createPlan(goal: "Movable plan", intent: "Keep local state in .pre/")
+        try store.apply(.addStep(id: "1", title: "Step one"))
+        try store.apply(.addDoc(path: "README.md", title: "Readme"))
+        let originalDoc = try #require(store.document)
+
+        let proposal = try PlanProposal.make(
+            operations: [.setStepStatus(id: "1", status: .done)],
+            summary: "Finish 1",
+            chatID: "chat:1",
+            agent: "claude",
+            document: originalDoc
+        )
+        try PlanProposalStore(workspace: workspace).save(proposal)
+        let chatDir = PreFolder.url(main: workspace).appending(path: "chats", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: chatDir, withIntermediateDirectories: true)
+        let chatMarker = chatDir.appending(path: "1.json")
+        try Data("{}".utf8).write(to: chatMarker)
+
+        // 1. Move local .pre/plan -> standard committed docs/plan
+        let localLoc = try PlanLocation.resolve(for: workspace)
+        let toStandard = try PlanStore.movePlan(workspace: workspace, from: localLoc, toRelativePath: "docs/plan")
+        #expect(toStandard.movedFiles)
+        #expect(toStandard.to.isCommitted)
+        #expect(toStandard.to.relativePath == "docs/plan")
+        #expect(!toStandard.wrotePointerFile)
+        #expect(!FileManager.default.fileExists(atPath: PlanLocation.pointerFileURL(for: workspace).path))
+        #expect(!FileManager.default.fileExists(atPath: localLoc.directory.path))
+        #expect(try PlanStore.load(from: toStandard.to.directory) == originalDoc)
+        // Local-only state stays untouched in .pre/
+        #expect(PlanProposalStore(workspace: workspace, planLocation: toStandard.to).loadAll().count == 1)
+        #expect(FileManager.default.fileExists(atPath: chatMarker.path))
+
+        // Overlapping destination or non-empty destination is refused
+        #expect(throws: PlanStoreError.moveConflict("The destination folder cannot be inside or contain the current plan folder.")) {
+            _ = try PlanStore.movePlan(workspace: workspace, from: toStandard.to, toRelativePath: "docs/plan/nested")
+        }
+        let existingConflict = workspace.appending(path: "other/plan", directoryHint: .isDirectory)
+        try PlanStore(planDirectory: existingConflict).createPlan(goal: "Other")
+        #expect(throws: PlanStoreError.destinationAlreadyHasPlan("other/plan")) {
+            _ = try PlanStore.movePlan(workspace: workspace, from: toStandard.to, toRelativePath: "other/plan")
+        }
+
+        // 2. Move standard committed docs/plan -> custom committed specs/roadmap (writes .pre-plan)
+        let toCustom = try PlanStore.movePlan(workspace: workspace, from: toStandard.to, toRelativePath: "specs/roadmap")
+        #expect(toCustom.movedFiles)
+        #expect(toCustom.wrotePointerFile)
+        #expect(try PlanLocation.readPointerFile(in: workspace) == "specs/roadmap")
+        #expect(!FileManager.default.fileExists(atPath: toStandard.to.directory.path))
+        #expect(try PlanStore.load(from: toCustom.to.directory) == originalDoc)
+
+        // 3. Move custom committed specs/roadmap -> back to local .pre/plan (removes .pre-plan)
+        let backLocal = try PlanStore.movePlan(workspace: workspace, from: toCustom.to, toRelativePath: ".pre/plan")
+        #expect(backLocal.movedFiles)
+        #expect(!backLocal.to.isCommitted)
+        #expect(backLocal.removedPointerFile)
+        #expect(!FileManager.default.fileExists(atPath: PlanLocation.pointerFileURL(for: workspace).path))
+        #expect(!FileManager.default.fileExists(atPath: toCustom.to.directory.path))
+        #expect(try PlanStore.load(from: backLocal.to.directory) == originalDoc)
+        #expect(PlanProposalStore(workspace: workspace, planLocation: backLocal.to).loadAll().count == 1)
+    }
+
+    @Test func committedPlanFollowsWorktreeBranchAndFreshCloneDiscoversWithoutSettings() async throws {
+        let root = try scratch("pre-plan-git-19i")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let repo = root.appending(path: "repo", directoryHint: .isDirectory)
+        let worktree = root.appending(path: "wt-feature", directoryHint: .isDirectory)
+        let clone = root.appending(path: "clone", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+
+        #expect(await git(["init", "-b", "main"], in: repo).outcome.isSuccess)
+        try Data("# Repo\n".utf8).write(to: repo.appending(path: "README.md"))
+
+        // Create local plan, move to committed docs/plan, commit on main
+        let initialStore = try PlanStore.open(workspace: repo)
+        try initialStore.createPlan(goal: "Main Goal")
+        try initialStore.apply(.addStep(id: "1", title: "Main step"))
+        let move = try PlanStore.movePlan(
+            workspace: repo,
+            from: try #require(initialStore.location),
+            toRelativePath: "docs/plan"
+        )
+        #expect(move.to.relativePath == "docs/plan")
+        #expect(await git(["add", "README.md", "docs/plan"], in: repo).outcome.isSuccess)
+        #expect(await git(["commit", "-m", "Add committed plan"], in: repo).outcome.isSuccess)
+
+        // Fresh clone has no .pre/settings.json, yet discovers docs/plan automatically
+        #expect(await git(["clone", repo.path, clone.path], in: root).outcome.isSuccess)
+        #expect(!FileManager.default.fileExists(atPath: PreFolder.url(main: clone).path))
+        let cloneLoc = try PlanLocation.resolve(for: clone)
+        #expect(cloneLoc.isCommitted)
+        #expect(cloneLoc.source == .standardFolder)
+        #expect(cloneLoc.relativePath == "docs/plan")
+        let cloneStore = try PlanStore.open(workspace: clone)
+        try cloneStore.reload()
+        #expect(cloneStore.document?.overview.goal == "Main Goal")
+        #expect(cloneStore.document?.step(id: "1")?.title == "Main step")
+
+        // Linked worktree on a separate branch gets its OWN branch's committed plan and proposals
+        #expect(await git(["worktree", "add", "-b", "feature", worktree.path], in: repo).outcome.isSuccess)
+        let wtLoc = try PlanLocation.resolve(for: worktree)
+        #expect(wtLoc.isCommitted)
+        #expect(wtLoc.directory == FileNode.canonical(worktree.appending(path: "docs/plan", directoryHint: .isDirectory)))
+        #expect(wtLoc.directory != move.to.directory)
+        #expect(PlanLocation.proposalsDirectory(for: worktree, planLocation: wtLoc)
+                != PlanLocation.proposalsDirectory(for: repo, planLocation: move.to))
+
+        let wtStore = try PlanStore.open(workspace: worktree)
+        try wtStore.reload()
+        try wtStore.apply(.addStep(id: "2", title: "Feature-only step"))
+        // Main checkout's committed plan is unchanged
+        let mainStore = try PlanStore.open(workspace: repo)
+        try mainStore.reload()
+        #expect(mainStore.document?.step(id: "2") == nil)
+        #expect(wtStore.document?.step(id: "2")?.title == "Feature-only step")
+
+        // Custom committed folder (.pre-plan pointer) also works in a fresh clone
+        let clone2 = root.appending(path: "clone-custom", directoryHint: .isDirectory)
+        _ = try PlanStore.movePlan(workspace: repo, from: move.to, toRelativePath: "specs/roadmap")
+        #expect(await git(["add", "-A"], in: repo).outcome.isSuccess)
+        #expect(await git(["commit", "-m", "Move plan to custom folder"], in: repo).outcome.isSuccess)
+        #expect(await git(["clone", repo.path, clone2.path], in: root).outcome.isSuccess)
+        let clone2Loc = try PlanLocation.resolve(for: clone2)
+        #expect(clone2Loc.isCommitted)
+        #expect(clone2Loc.source == .pointerFile)
+        #expect(clone2Loc.relativePath == "specs/roadmap")
+        let clone2Store = try PlanStore.open(workspace: clone2)
+        try clone2Store.reload()
+        #expect(clone2Store.document?.overview.goal == "Main Goal")
+    }
+
     @MainActor final class ChangeCounter { var count = 0 }
 
     private func waitFor(_ condition: () async -> Bool) async throws {

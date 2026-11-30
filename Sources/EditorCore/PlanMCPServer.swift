@@ -20,16 +20,21 @@ public final class PlanMCPServer {
         public var mode: Mode
         public var chatID: String?
         public var agent: String
+        /// Optional workspace-relative plan folder override (`--plan-folder <path>`). When `nil`,
+        /// `PlanLocation.resolve` reads `.pre/settings.json`, `.pre-plan`, or standard committed
+        /// folders (`docs/plan`, `plan`) before falling back to `<mainCheckout>/.pre/plan/`.
+        public var planFolder: String?
 
-        public init(workspace: URL, mode: Mode = .direct, chatID: String? = nil, agent: String = "mcp") {
+        public init(workspace: URL, mode: Mode = .direct, chatID: String? = nil, agent: String = "mcp", planFolder: String? = nil) {
             self.workspace = workspace
             self.mode = mode
             self.chatID = chatID
             self.agent = agent
+            self.planFolder = planFolder
         }
 
         /// Parses `pre-mcp` arguments: `--workspace <path>`, `--mode propose|direct`,
-        /// `--chat <id>`, `--agent <name>`. The workspace defaults to `currentDirectory`.
+        /// `--chat <id>`, `--agent <name>`, `--plan-folder <path>`. The workspace defaults to `currentDirectory`.
         public init(arguments: [String], currentDirectory: URL) throws {
             self.init(workspace: currentDirectory)
             var iterator = arguments.makeIterator()
@@ -46,6 +51,7 @@ public final class PlanMCPServer {
                     mode = parsed
                 case "--chat": chatID = try value()
                 case "--agent": agent = try value()
+                case "--plan-folder": planFolder = try value()
                 default: throw PlanMCPOperation.DecodeError("Unknown argument \(argument).")
                 }
             }
@@ -156,7 +162,10 @@ public final class PlanMCPServer {
     }
 
     private func loadStore() throws -> PlanStore {
-        let store = PlanStore(workspace: configuration.workspace)
+        let store = try PlanStore.open(
+            workspace: configuration.workspace,
+            configuredFolder: configuration.planFolder
+        )
         try store.reload()
         return store
     }
@@ -242,7 +251,7 @@ public final class PlanMCPServer {
         let lines = proposal.items.map { "- \($0.operation.proposalDescription)" }.joined(separator: "\n")
         switch configuration.mode {
         case .propose:
-            try PlanProposalStore(workspace: configuration.workspace).save(proposal)
+            try PlanProposalStore(workspace: configuration.workspace, planLocation: store.location).save(proposal)
             return "Proposed \(proposal.items.count) operation(s) as \(proposal.id); the person will accept or reject each in Pre:\n\(lines)"
         case .direct:
             try store.apply(proposal.items.map(\.operation), label: summary.isEmpty ? nil : summary,

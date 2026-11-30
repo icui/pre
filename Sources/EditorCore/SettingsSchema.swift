@@ -338,6 +338,7 @@ public extension SettingKey where Value == String {
     static let sidebarOrder = SettingKey<String>("sidebar.order")
     static let editorTheme = SettingKey<String>("editor.theme")
     static let findOpenResultIn = SettingKey<String>("find.openResultIn")
+    static let planFolder = SettingKey<String>("plan.folder")
     static let editorFontFamily = SettingKey<String>("editor.fontFamily")
     static let environmentPathOverride = SettingKey<String>("environment.pathOverride")
     static let agentDefaultProvider = SettingKey<String>("agent.defaultProvider")
@@ -675,6 +676,17 @@ public struct SettingsRegistry: Equatable, Sendable {
             defaultValue: .string(FindResultOpenMode.automatic.rawValue),
             scope: .workspace,
             agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
+            key: SettingKey.planFolder.rawValue,
+            title: "Plan Folder",
+            description: "Workspace-relative folder for the project plan (for example docs/plan). Leave empty to use a discovered committed plan or the main checkout’s .pre/plan/.",
+            section: .workspace,
+            valueType: .string,
+            defaultValue: .string(""),
+            scope: .workspace,
+            agentPolicy: .proposeChange,
+            placeholder: ".pre/plan (or discovered)"
         ),
 
         // MARK: Intelligence

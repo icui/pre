@@ -292,6 +292,50 @@ import Testing
         #expect(plan.document?.step(id: "1")?.status == .todo)
     }
 
+    @Test func mcpDiscoversCommittedPlanInFreshCloneAndCustomPointerAndSupportsOverride() throws {
+        let dir = FileNode.canonical(FileManager.default.temporaryDirectory
+            .appending(path: "pre-mcp-19i-\(UUID().uuidString)", directoryHint: .isDirectory))
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // Standard committed folder (docs/plan) without .pre/settings.json
+        let committed = PlanStore(planDirectory: dir.appending(path: "docs/plan", directoryHint: .isDirectory))
+        try committed.createPlan(goal: "Committed Ship", at: t0)
+        try committed.apply(.addStep(title: "Ship docs plan"), at: t0)
+        #expect(!FileManager.default.fileExists(atPath: PreFolder.url(main: dir).path))
+
+        let mcp = server(dir, .propose, at: t1)
+        let summary = try call(mcp, "plan_summary", [:])
+        #expect(!summary.1)
+        #expect(summary.0.contains("Committed Ship"))
+        #expect(summary.0.contains("Ship docs plan"))
+
+        // Propose writes to .pre/plan-local/proposals/, never inside docs/plan/
+        let proposed = try call(mcp, "plan_submit", ["operations": [["op": "setStepStatus", "id": "1", "status": "done"]]])
+        #expect(!proposed.1)
+        #expect(PlanProposalStore(workspace: dir).loadAll().count == 1)
+        #expect(!FileManager.default.fileExists(atPath: dir.appending(path: "docs/plan/proposals").path))
+
+        // Move to custom committed folder (writes .pre-plan) and verify pre-mcp still finds it
+        let currentLoc = try PlanLocation.resolve(for: dir)
+        _ = try PlanStore.movePlan(workspace: dir, from: currentLoc, toRelativePath: "meta/plan")
+        let direct = server(dir, .direct, at: t2)
+        let updated = try call(direct, "plan_submit", ["operations": [["op": "setStepStatus", "id": "1", "status": "done"]]])
+        #expect(!updated.1, "\(updated.0)")
+        #expect(try PlanStore.load(from: dir.appending(path: "meta/plan"))?.step(id: "1")?.status == .done)
+
+        // --plan-folder CLI argument parses cleanly and overrides discovery
+        let config = try PlanMCPServer.Configuration(
+            arguments: ["--workspace", dir.path, "--plan-folder", "override/plan"],
+            currentDirectory: dir
+        )
+        #expect(config.planFolder == "override/plan")
+        let overrideStore = PlanStore(planDirectory: dir.appending(path: "override/plan", directoryHint: .isDirectory))
+        try overrideStore.createPlan(goal: "Override Goal", at: t0)
+        let overrideServer = PlanMCPServer(configuration: config, now: { t1 })
+        #expect(try call(overrideServer, "plan_summary", [:]).0.contains("Override Goal"))
+    }
+
     @Test func proposalRowsShowTheTextBeingWritten() throws {
         #expect(PlanOperation.updateStep(id: "1", completionCheck: "README says hello", notes: "").proposalDetail
                 == "Completion check: README says hello\nNotes: (empty)")

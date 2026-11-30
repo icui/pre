@@ -639,7 +639,8 @@ private struct SettingsContent: View {
     private func generalSections(filtering: Bool) -> some View {
         let showKeepPreOutOfGit = !filtering || matches(key: .workspaceKeepPreOutOfGit)
         let showFindOpenResultIn = !filtering || matches(key: .findOpenResultIn)
-        if showKeepPreOutOfGit || showFindOpenResultIn {
+        let showPlanFolder = !filtering || matches(key: .planFolder)
+        if showKeepPreOutOfGit || showFindOpenResultIn || showPlanFolder {
             Section("Workspace") {
                 if showKeepPreOutOfGit {
                     SettingToggleRow(
@@ -652,6 +653,37 @@ private struct SettingsContent: View {
                         key: .findOpenResultIn,
                         context: editContext
                     )
+                }
+                if showPlanFolder {
+                    SettingTextRow(
+                        key: .planFolder,
+                        context: editContext,
+                        monospaced: true,
+                        accessibilityID: "PrePlanFolderField"
+                    )
+                    if window.mainFolder != nil {
+                        LabeledContent("Active Plan Location") {
+                            HStack(spacing: 8) {
+                                if let location = window.planLocation {
+                                    Text("\(location.relativePath)/ (\(location.kindLabel))")
+                                        .font(.system(.caption, design: .monospaced))
+                                        .foregroundStyle(.paneSecondary)
+                                        .accessibilityIdentifier("PreActivePlanLocationLabel")
+                                } else if let error = window.planLoadError {
+                                    Text(error)
+                                        .font(.caption)
+                                        .foregroundStyle(.red)
+                                        .accessibilityIdentifier("PreActivePlanLocationLabel")
+                                }
+                                Button("Move Plan…") {
+                                    window.promptMovePlanFolder()
+                                }
+                                .controlSize(.small)
+                                .disabled(window.projectPlan == nil)
+                                .accessibilityIdentifier("PreMovePlanButton")
+                            }
+                        }
+                    }
                 }
             }
         }
