@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — Check five review findings on `ClaudeSessionPool`. 1 (a replaced turn's stream never finished, because the old process left the table before `exited`), 2 (`close` skipped a process with a running turn), 3 (a message written to an idle process that had died but not yet reported its exit ended the turn silently) and 5 (a send right after Stop could launch `--resume` while the old process still held the session) were valid. 4 (idle processes never reaped) is intended: the idle timer was dropped at the human's request; now documented.\n- **Changes** — `ClaudeSessionPool.swift`: replaced, stopped or closed processes stay in the pool as `stopping` until they exit; their running turn ends as cancelled at once; the session's next turn waits as `pending` and launches with `--resume` after the exit. `close` and `shutdown` end running and waiting turns too. A turn sent to a reused process that exits with no output relaunches with `--resume` and the same message. Handles are by turn serial. `fake-claude-server.sh` logs `exit <pid>` (EXIT trap) and gained `exit next`. Four new tests in `ClaudeSessionPoolTests`; skill updated.\n- **Verified** — `timeout 400 scripts/test.sh --filter \"ClaudeSessionPoolTests|ClaudeChatAdapterTests\"`: 25 passed; the pool suite (9 tests, timing-based with 300 ms sleeps) passed again on a second run. `swift build` succeeded. The new tests weren't run against the previous code; by reading it, 1 and 2 would hang waiting for the stream to end and 5 would log the relaunch before the exit.\n- **Note** — After Stop, the next message waits for the old process to exit (SIGTERM, up to the 2 s grace period) before relaunching.",
+  "createdAt": "2026-11-27T00:00:00Z",
+  "date": "2026-11-27",
+  "id": "history-022",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19d"
+  ],
+  "title": "Review fixes for the Claude process pool (step 19d) · 2026-11-27",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

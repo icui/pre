@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "Finish a hidden chat turn, see its unread dot, then open it and see the dot clear.",
+  "id": "20a",
+  "instruction": "Unread chats: a dot beside a chat's sidebar title when a turn ends (done or failed) while the chat isn't in a pane or popup, cleared when it's shown; separate from the review eye.",
+  "notes": "Keep unread independent of edit review.",
+  "order": 32,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Unread chats",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

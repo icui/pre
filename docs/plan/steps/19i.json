@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "Discover the committed plan in a fresh clone through pre-mcp and the Plan pane. Verify that moving a scratch plan back to local storage works.",
+  "id": "19i",
+  "instruction": "Implement committed plan discovery and Move Plan. Convert the repository plan and archives into docs/plan/ and keep the Markdown alongside them until step 22b.",
+  "notes": "Plan folder setting and repository migration: discover committed plans, move between local and committed storage, and maintain this repository’s structured plan alongside its Markdown through step 22b.\n\nUpdate both representations through AGENTS.md. Resume 20b.",
+  "order": 31,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Plan folder setting and repository migration",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

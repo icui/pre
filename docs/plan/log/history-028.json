@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "- **Request** — Chat review fixes had become a loop. Reset to 038b8d6 and re-apply only the fixes from the discarded commits (96c7d72, 8cc50bc, f3d0cef/05ce102) that address real issues. Also add a rule that reviews raise only issues that matter.\n- **Changes** — `git reset --hard 038b8d6`. The old head is on `backup/before-reset-05ce102`. Re-applied:\n  1. Antigravity Ask/Plan withholds the prompt unless the mode reply's `configOptions` confirm `plan`, and declines every permission request except `read`/`search`/`think` (`AntigravityChatAdapter.swift`). The fake ACP server now echoes `configOptions` like real agy.\n  2. A resumed ACP session doesn't record its current mode or model as defaults, so Ask → relaunch → Code leaves Plan.\n  3. `ChatDraft.profile`: a queued or steered message keeps the profile selected when it was sent. `ChatTurnControl` holds the profile (`ChatSessions.swift`, `ChatAdapters.swift`, `ChatsUI.swift`).\n  4. Claude Allow for Session only for session-scoped Accept Edits suggestions (`ClaudeControlCodec.sessionPermissions`).\n  5. `cancelGrace` only on ACP, so a Codex turn stopped before its turnId arrives can't overlap the next turn (`AgentConnection.swift`).\n  6. Codex sandbox fallback for an unrecognized setting is read-only.\n  - Dropped: interrupted-session tracking, guessed ACP error codes and auth wording, the retry guard and its reworks, persisted Antigravity defaults and the legacy probe, Codex defaults only from `thread/start`, the Codex catalog cache reset, the queue-before-steer check, the `resolvedChatProfile` refactor and the unnamed-tool fallback.\n  - Added AGENTS.md › Reviews and bug fixes. Updated chat help and the agent-sessions skill.\n- **Verified** — `timeout 300 swift build` succeeded. `timeout 300 scripts/test.sh --filter 'ChatSessionsTests|AgentConnectionTests|AntigravityChatAdapterTests|ClaudeChatAdapterTests|ClaudeSessionPoolTests|CodexChatAdapterTests'` passed 84 tests in 8 suites. New tests: `unconfirmedPlanWithholdsPrompt`, `resumedSessionDoesNotRecordPlanAsDefault`, `queuedProfileSurvivesComposerChange`, `mixedPermissionDestinationsDisableSessionGrant`. The bundled app wasn't rebuilt or exercised. No provider calls.",
+  "createdAt": "2026-11-29T00:00:00Z",
+  "date": "2026-11-29",
+  "id": "history-028",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Reset to 038b8d6 and re-apply the fixes that matter · 2026-11-29",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

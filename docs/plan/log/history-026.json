@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — Before step 20, add a step to examine the plan system and make it more feature-complete, consistent and compatible, so `DESIGN.md`, `PLAN.md` and the archived history migrate seamlessly into it.\n- **Changes** — `PLAN.md`: new row 19f after 19e (19e now says Next step 19f). It lists the gaps found in `Sources/EditorCore/ProjectPlan.swift` (title-as-ID, label-only parsing, three statuses, whole-file rewrite, `.pre/plan.md` only) and asks for an agreed gap list before building. HANDOFF Current state order updated.\n- **Verified** — Docs only; no build or tests needed.",
+  "createdAt": "2026-11-29T00:00:00Z",
+  "date": "2026-11-29",
+  "id": "history-026",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19f"
+  ],
+  "title": "Add PLAN step 19f (plan system) · 2026-11-29",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

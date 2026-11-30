@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "- **Request** — Review the last two commits and fix the findings.\n- **Changes** — `Sources/Pre/FindInFilesView.swift`: removed the duplicated **Open Folder** item from the file-header context menu and added **Open Folder** to match-row context menus (the `onOpenFolder` handler was passed but unused). `docs/help/01-workspaces.md`: Open Folder is offered on files in a subfolder of **Projects**, not on nested folders themselves.\n- **Verification** — `swift build` succeeded. Menus not checked in the app.\n- **Needs human check** — Right-click a Find in Files header and a match row: one **Open Folder** each, opening the file's folder with the file selected.",
+  "createdAt": "2026-11-29T00:00:00Z",
+  "date": "2026-11-29",
+  "id": "history-045",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Review fixes for Open Folder · 2026-11-29",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

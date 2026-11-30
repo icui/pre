@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "- Added the Sidebar settings category, moved existing sidebar options there and added `sidebar.newTerminalPlacement`. New Terminal uses the chosen placement. An explicit directional open takes precedence. Full Area minimizes the other panes while their sessions and buffers stay available. Fixed choices preserve Last Used.\n- Updated the terminal, workspace and settings help, DESIGN and the native-editor skill. `timeout 150 scripts/test.sh --filter 'configuredNewTerminalPlacementPreservesLastUsed|builtInSchemaIsValid'` passed both tests, covering all seven options and the settings schema.",
+  "createdAt": "2026-11-29T00:00:00Z",
+  "date": "2026-11-29",
+  "id": "history-056",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Configure New Terminal in Sidebar settings · 2026-11-29",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

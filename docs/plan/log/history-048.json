@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "- Protected all main/reference roots in the shared mutation guard in `FileOperationsUI.swift`. Path-menu reveals now select the child in `FileExplorer.swift` while keeping List and Icons at the parent. Updated `docs/help/01-workspaces.md`.\n- Verified with `scripts/build-app.sh` and the signed bundle. Opened a scratch Project with its parent registered as a reference. Right-clicking the main pane header omitted Rename, Duplicate and Move to Trash. In List and again in Icons, opened `Sources/Sample.swift`, ⌘-clicked the title and chose Project. Accessibility reported the Sources row and icon selected in Project. Quit Pre and checked `! pgrep -x Pre`.",
+  "createdAt": "2026-11-29T00:00:00Z",
+  "date": "2026-11-29",
+  "id": "history-048",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Fix both pane header findings · 2026-11-29",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

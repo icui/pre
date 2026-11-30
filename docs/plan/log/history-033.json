@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "- **Request** — Remove all three legacy chat-profile leftovers: instruction-only `extractedSkills` conversion, pre-18d migrations (`migratedName` and provider-based autonomy inference), and rename `agent.chatProfile` / `agent.chatProfiles` to `agent.chatMode` / `agent.chatModes`.\n- **Changes** —\n  1. `Sources/EditorCore/ChatProfiles.swift` & `AgentSkills.swift`: removed `isInstructionOnlySkill`, `asSkill()`, `migratedName`, `extractedSkills`, `AgentSkill.Source.profile`, and `SkillCatalog.load(..., extraSkills:)`. Built-in mode overrides without explicit `\"autonomy\"` now inherit `base.autonomy`; custom entries default to `.readOnly`. Error messages reference `agent.chatModes[...]`.\n  2. `Sources/EditorCore/SettingsSchema.swift`, `ClaudeChatAdapter.swift`, `ChatSessions.swift`, `Sources/Pre/WorkspaceWindow.swift`, `ChatsUI.swift`, `SettingsView.swift`: renamed `SettingKey.agentChatProfile` → `.agentChatMode` (`\"agent.chatMode\"`) and `\"agent.chatProfiles\"` → `\"agent.chatModes\"`, removed `ChatProfile.migratedName` calls and the extracted-skills UI/preservation plumbing in Settings › Agents.\n  3. Updated tests (`AgentSkillsTests.swift`, `ChatProfilesTests.swift`, `ClaudeChatAdapterTests.swift`), removed the migration row from `docs/TEMPORARY.md`, and updated `docs/help/08-chats.md` and `.agents/skills/agent-sessions/SKILL.md`.\n- **Verified** — `timeout 180 swift build` succeeded cleanly. `timeout 180 scripts/test.sh --filter \"ChatProfilesTests|AgentSkillsTests|ChatSessionsTests|ClaudeChatAdapterTests|SettingsTests\"` passed all **64 tests in 7 suites** (0.347 s). Grep confirmed zero stale `extractedSkills` / `isInstructionOnlySkill` / `migratedName` / `agentChatProfile` / `agent.chatProfile` references in `Sources/`, `Tests/`, `docs/help/`, `docs/TEMPORARY.md`, and `.agents/`. No real agent CLI was started; `Pre` was not running. Left uncommitted per AGENTS.md.",
+  "createdAt": "2026-11-29T00:00:00Z",
+  "date": "2026-11-29",
+  "id": "history-033",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Remove legacy chat-profile migrations and rename to agent.chatMode(s) · 2026-11-29",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

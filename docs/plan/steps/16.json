@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`scripts/test.sh` covers the curated ranking, fixture-model reordering, intent classification, search proposals and the model-unavailable fallback. In the app with the model on and off: type a free-form intent and confirm it; ask a question in Find and run the proposed search; see results reordered with reasons only when the model is on; after editing several files, return to the previous position with ordinary clicks.",
+  "id": "16",
+  "instruction": "Put the interface-intelligence protocol in `EditorCore` with the curated algorithm, an AFM3 implementation (`FoundationModels`) and a fixture model for tests. Curated sidebar ranking: deterministic ordering of non-persistent entries (recently closed panes, recently edited or changed files, commits, build errors) with one-line reasons, deferring reordering while the pointer or focus is in the sidebar; AFM3 may reorder, never invent. Intent preview in the input box popover with mandatory confirmation, targeting commands, terminal commands, tasks, commit messages and searches (chat messages join in step 17). Find in files: a natural-language query (\"where do we parse tasks.json\") shows a proposed structured search (terms, regex, globs) that the user can edit and run, and AFM3 may reorder result files with a one-line reason from matched lines only (bounded context); also revisit whether Find result open placement (currently `find.openResultIn` defaulting to `automatic` — main area from a Find popup, popup from a docked Find pane) could be refined further via AFM3. Everything works without waiting on the model, and model features are omitted cleanly when it is unavailable or off in settings.",
+  "notes": "Interface intelligence (AFM3): curated sidebar ranking, intent preview, fixture model.\n\nRecord ranking signals, AFM3 prompt and schema structures, latency per feature, and the scenario list results (in the interface-intelligence skill). Next add chats and the AFM adapter.",
+  "order": 19,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Interface intelligence (AFM3)",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

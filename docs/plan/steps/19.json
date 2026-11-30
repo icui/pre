@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "Same as step 18 for Codex.",
+  "id": "19",
+  "instruction": "Implement the Codex adapter with the same event model and checks as step 18.",
+  "notes": "Codex adapter (`codex app-server`).\n\nSame as step 18. Next add the Antigravity adapter.",
+  "order": 24,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Codex adapter",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

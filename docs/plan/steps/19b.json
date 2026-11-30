@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`scripts/test.sh` replays Antigravity fixtures through `AgentEvent`; live checks match steps 18–19 (instruction, follow-up, streamed output, badges/edits, stop, missing binary and signed-out states).",
+  "id": "19b",
+  "instruction": "Implement the Antigravity adapter on the same `AgentEvent` model and checks as steps 18–19: spike its CLI/protocol event stream, session resume, tool/edit reporting, permission requests and sign-in flow into `EditorCore` fixtures first, then wire the live adapter and provider settings.",
+  "notes": "Antigravity adapter (`agy acp`).\n\nRecord supported version, protocol/flags, auth and approval behavior. Next add change review.",
+  "order": 25,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Antigravity adapter",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

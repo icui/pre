@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`swift build` and `swift test` pass. `scripts/build-app.sh` produces a signed app (`codesign -dv` shows the stable identity). Launch it, open two folders in separate windows, click `Projects` to browse files, and check sidebar selection, menu bar items and keyboard focus in each window.",
+  "id": "1",
+  "instruction": "Confirm AFM3 (3B vs. 20B) API and deployment target (macOS 26 or 27). Create the package (bundle ID `dev.ccui.pre`), `Info.plist`, `.gitignore` and the three scripts modeled on Popover. Build the two-part window layout from `DESIGN.md`: a left sidebar of rounded-rectangle smart entries (starting with persistent `Projects` and `Workspaces` entries and recent file entries) with the unified input box at its bottom, and a main area where clicking `Projects` opens the workspace file explorer. Add File › Open Folder and Open Recent, and list persistent entries in the menu bar.",
+  "notes": "Native shell and smart-entry sidebar: package, signed bundle, one window per main folder, Projects explorer, menus.\n\nRecord deployment target, AFM3 findings, signing identity, exact build/test/install commands and window ownership. Add the commands to AGENTS.md. Next add editing, main-area placement and gestures.",
+  "order": 1,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Native shell and smart-entry sidebar",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

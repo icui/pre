@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — \"Proceed with plan\": show whether Antigravity's process is running, and send messages typed mid-reply as steering prompts.\n- **Spike** — With the human's confirmation, ran `/tmp/agy-steer/driver.py` once. It started real `agy acp` (now 1.5.18) in `/tmp/agy-steer/work` and sent prompt 1 (\"…numbers 1 to 40 in words…\"), then prompt 2 (\"Change of plan…DONE\") about 1 s after the first chunk. The result was inconclusive: agy streamed the whole reply in one burst just before `end_turn`, so prompt 2 arrived after the turn had ended. Both prompts ended `end_turn`. Saved as `Fixtures/AgentSpike/antigravity-live-second-prompt.acp`. The offline `agy changelog` documents steering: a second prompt mid-turn joins the running turn.\n- **Changes** — `ACPAgentConnection.observeRunning` and `steer(_:_:)` (`AgentConnection.swift`). `AntigravityACPClient.steer` uses ids 10–99 and ends the turn once every prompt is answered, and a refused steer becomes a warning (`AntigravityChatAdapter.swift`). `ChatTurnControl.onSteer`/`steer`/`canSteer` (`ChatAdapters.swift`). `ChatSession.steer` (`ChatSessions.swift`). In `ChatsUI.swift`, `runningAgents`/`refreshRunningAgents` and the composer caption show running or stopped, `sendChat` steers before it queues, and the Antigravity placeholder reads \"Add to the reply\". `fake-agy-server.sh` steers a waiting session, and `$sid…` was fixed to `${sid}…`. Updated docs/help/08-chats.md and the skill.\n- **Verified** — `timeout 300 scripts/test.sh --filter 'AgentConnectionTests|AntigravityChatAdapterTests'` passed 9 tests, including the new `messageDuringReplySteersTheTurn` and the start/exit sequence `[true, false, true, false]`. App checks used `scripts/build-app.sh` and `scripts/open-fixture-app.sh /tmp/pre-agy-check/server.json`. In ws4, \"Hello status\" showed a green dot and \"Antigravity is running for this window.\" \"crash now\" turned it gray: \"isn't running. It starts with your next message and resumes this chat.\" \"Back?\" was answered by a new pid in the same session. ⇧⌘W left no fake-agy. In ws5, \"wait for more\" and then \"Also say hi\" during the reply gave the transcript wait → \"Working in fake-3423-1…\" → \"Also say hi\" → \"Steered in fake-3423-1: Also say hi\", with nothing queued. Quit Pre and verified exit.\n- **Not done** — Live steering with the real `agy` (see Needs human check). Codex and Claude still queue.\n- **Next** — See Current state.",
+  "createdAt": "2026-11-26T00:00:00Z",
+  "date": "2026-11-26",
+  "id": "history-012",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19d"
+  ],
+  "title": "Agent status and steering (step 19d, part 3) · 2026-11-26",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

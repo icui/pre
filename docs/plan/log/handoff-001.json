@@ -1,0 +1,14 @@
+{
+  "archived": false,
+  "body": "The human requested the repository migration with parallel Markdown maintenance through MVP preparation. Converted the overview, steps, current state and handoff history into `docs/plan/`, linked both design files with their text, and updated `AGENTS.md` for dual maintenance. Step 22b reconciles and retires the six Markdown files before MVP sign-off. Next is 20b.\n\nVerified in a fresh scratch clone with no workspace settings. The bundled `pre-mcp --workspace <clone>` returned the overview, next action, cleanup step, design links and archived log. In Pre Dev, Plan → Show Plan displayed `docs/plan/`, 44 steps, 2 Docs, 20 current logs, 71 archived logs and Next 20b. Quit Pre Dev and verified it exited.",
+  "createdAt": "2026-11-30T00:00:00Z",
+  "date": "2026-11-30",
+  "id": "handoff-001",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19i"
+  ],
+  "title": "19i repository plan migration · 2026-11-30",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

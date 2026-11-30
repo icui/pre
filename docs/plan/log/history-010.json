@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — \"Proceed with plan\": move Codex onto `codex app-server`, one process per window like Antigravity.\n- **Changes** — `AgentConnection.swift`: `ACPAgentConnection` became generic `AgentConnection<Client: AgentSessionClient>` (typealiases `ACPAgentConnection`, `CodexAgentConnection`), with `AgentClientStep`, `AgentProcessConnection` for the window's map, `AgentLaunchSpec.codex(executable:configProfile:)` and `.codexAppServer`. Stopped turns stay **detached** until their client is done, so Codex can send `turn/interrupt` once it learns the turn id. New `CodexAppServerClient.swift` (thread/start or resume, turn/start with model and effort, approvals as server requests, read-only declines, `turn/steer`, `turn/interrupt`, `error` retries, unauthorized → sign-in). `CodexChatAdapter` now takes the shared connection; the window passes Codex Approval Policy. The provider description says Codex shows Allow and Deny. Removed `fake-codex.sh` (exec), added `fake-codex-server.sh`. Updated settings descriptions, docs/help/08-chats.md, docs/TEMPORARY.md, the fixture README, the agent-sessions skill and PLAN row 19d. The offline schema came from `codex app-server generate-json-schema --out /tmp/codex-schema` (no account call).\n- **Verified** — `timeout 400 scripts/test.sh --filter \"CodexChatAdapterTests|AgentConnectionTests|AntigravityChatAdapterTests\"` passed 18 tests: two Codex chats in one launch (`turn/start` ids 3, 103, 203; one `initialize`/`initialized`; `-c profile=\"work\"`), a command approval declined (`{\"id\":0,…\"decline\"}`), read-only auto-decline with the read-only sandbox, Stop sending `turn/interrupt` for turn t2 only while the other chat continues, steering with `expectedTurnId`, crash → relaunch → `thread/resume`, missing binary, and the live recording replayed through the client. App: `scripts/build-app.sh`, `scripts/open-fixture-app.sh /tmp/pre-codex-check/server.json`, workspace `/tmp/pre-codex-check/ws`. ⌘K \"Hello from chat one\" and \"Hello from chat two\" were answered by pid 7589 (`fake-7589-1`/`-2`). \"Please run it\" showed the \"Run this command?\" card with Deny/Allow and the needs-you badge; a CGEvent click on Allow gave \"Answered accept.\". \"wait for me\" then Stop ended \"Stopped.\" with the process still up. ⇧⌘W left no fake-codex process. Quit Pre and verified exit.\n- **Not done** — No live Codex call (needs the human's confirmation). Sandbox changes still start a fresh thread, although `thread/resume` accepts a sandbox.\n- **Next** — See Current state.",
+  "createdAt": "2026-11-27T00:00:00Z",
+  "date": "2026-11-27",
+  "id": "history-010",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19d"
+  ],
+  "title": "Codex on app-server (step 19d, part 4) · 2026-11-27",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "Unit tests in a folder with spaces run a fixture that writes to both streams and spawns a child; cancel it and confirm both exit. Launched from Finder, the app resolves `git`, `gh`, `claude` and `codex` and shows their versions.",
+  "id": "5",
+  "instruction": "Capture the user's login-shell environment once (with a user-editable `PATH` override in Settings) so a Finder-launched app finds `~/.local/bin` and `/opt/homebrew/bin`. Add a shared runner for argument arrays, workspace directory, environment, incremental stdout/stderr, exit status and cancellation that terminates the whole process group.",
+  "notes": "Process runner: login-shell environment with a `PATH` override, shared runner with streaming, exit status and process-group cancellation.\n\nRecord lookup order, resolved versions, cancellation behavior and any filesystem permission prompts. Next add custom languages and themes (step 5b) or read-only Git (step 6).",
+  "order": 5,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Process runner",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

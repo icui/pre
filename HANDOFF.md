@@ -2,14 +2,14 @@
 
 ## Current state
 
-- Steps 1–19i and **20a (unread chats)** are complete (19i's one-time cutover of this repo's `PLAN.md`/`HANDOFF.md` is intentionally deferred). Step 20 is split into 20a–20e. Claude (one process per chat, `ClaudeSessionPool`), Codex (`codex app-server`) and Antigravity (`agy acp`) run as persistent processes with per-chat model/effort, approvals, expired-session recovery and steering (Claude queues).
+- Steps 1–19i and **20a (unread chats)** are complete. Step 20 is split into 20a–20e. Claude (one process per chat, `ClaudeSessionPool`), Codex (`codex app-server`) and Antigravity (`agy acp`) run as persistent processes with per-chat model/effort, approvals, expired-session recovery and steering (Claude queues).
 - Permissions: `AgentPermissionLevel` (`readOnly`, `ask`, `acceptEdits`, `auto`) via `AgentPermissionManager`; standard `SKILL.md` skills (Bundled, Global, `.agents`, `.pre`); per-provider idle timeouts.
 - Plan (19f–19i): JSON store (`PlanStore`) resolving workspace `plan.folder` → committed root `.pre-plan` pointer → standard committed folders (`docs/plan`, `plan`) → global `plan.folder` → `<mainCheckout>/.pre/plan/`. Committed plans follow each worktree's branch with worktree-scoped proposals (`<workspace>/.pre/plan-local/proposals/`); local `.pre/plan/` stays shared at `<mainCheckout>`. **Move Plan…** (`EditorCommand.movePlanFolder`) moves plan files both ways while keeping `.pre/plan-local/` and `.pre/chats/` local. Persistent Plan pane (`PlanView.swift`) and bundled `pre-mcp` (`Contents/Helpers/`, target `PreMCP`) share the same resolution. Design: `docs/plan-system.md`; MCP & discovery details: `agent-sessions` skill.
 - Rules: provider/account calls need the human's confirm button; use `scripts/open-fixture-app.sh` for app checks; `scripts/test.sh --filter` with a timeout; agents build, test and quit only **`build/Pre Dev.app`** (`dev.ccui.pre.dev`) (including AX button and menu helpers) and never touch the human's installed Pre or run `install.sh`; commit only on request. A main-area tile is a **pane**. Repo `icui/pre`.
-- Order (2026-11-30): **19i** one-time repo cutover (deferred by human) → **20b–20e** change review → **21** GitHub → **22** polish. (`19e` suggested model per message moved to post-MVP **27**.)
+- Order: **20b–20e** change review → **21** GitHub → **22** polish → **22b** retire parallel Markdown before MVP. Suggested model per message moved to post-MVP **27**.
 - Minor follow-ups: Settings search skips Skills for the new folder keywords; Settings help omits the open-split counting rule; settled proposal files are never pruned.
-- Order note: the human plans to write Pre inside Pre after the 19i cutover; the cutover's `CLAUDE.md` rewrite should keep the two-app rules (Pre Dev for testing).
-- **Next** — Resume the one-time repository cutover in PLAN step 19i using the current Markdown files and archives, including completed step 20a and pending steps 20b–20e. Follow the 19i completion checks, including plan discovery in a fresh clone. Resume 20b after the cutover.
+- The repo plan lives in `docs/plan/`. Maintain it alongside the planning Markdown through 22b, following AGENTS.md.
+- **Next** — Implement step 20b using its instruction and checks in both plans. Verify a fixture run’s file changes against the pre-run snapshot, including pre-existing edits and a non-repository workspace.
 
 **Needs human check**
 - 20a: the unread dot's look beside a chat title (selected and unselected, light mode), and whether it should also show for a chat that finished while the window was in the background.
@@ -22,6 +22,12 @@
 - Settings › Sidebar › Opening from the Sidebar layout and each placement; carried-forward UI checks (chat context, split placement, model picker, AFM3 ranking, worktrees, terminal scrolling, input methods, appearance).
 
 ## Log
+
+## 19i repository plan migration · 2026-11-30
+
+The human requested the repository migration with parallel Markdown maintenance through MVP preparation. Converted the overview, steps, current state and handoff history into `docs/plan/`, linked both design files with their text, and updated `AGENTS.md` for dual maintenance. Step 22b reconciles and retires the six Markdown files before MVP sign-off. Next is 20b.
+
+Verified in a fresh scratch clone with no workspace settings. The bundled `pre-mcp --workspace <clone>` returned the overview, next action, cleanup step, design links and archived log. In Pre Dev, Plan → Show Plan displayed `docs/plan/`, 44 steps, 2 Docs, 20 current logs, 71 archived logs and Next 20b. Quit Pre Dev and verified it exited.
 
 ## 20a pre-cutover review · 2026-11-30
 
@@ -217,24 +223,3 @@ Note: settled proposal files stay in `.pre/plan-local/proposals/` (no pruning ye
 
 - Reviewed commits 91da850 and 90aa0af. The 19f completion check requires editing decisions, docs and log entries in the app, while 19g introduces those controls. Move that UI check to 19g. Removed the obsolete promise in DESIGN.md that Settings reads shortcut maps.
 - `timeout 180 scripts/test.sh --filter 'MainAreaStateTests|ChatArchiveTests|SettingsTests|CommandRegistryTests'` passed 50 tests. Reviewed the UI paths in source.
-
-## Remove backward-compatibility code and historic plan rows · 2026-11-29
-
-- The human asked to clean up all code and plan text kept for backward compatibility or past states. Removed:
-  - the pre–step-9 `UserDefaults` migration (`migrateLegacyUserDefaultsIfNeeded`, `PreFolder.keepOutOfGitKey`) and its `docs/TEMPORARY.md` entry;
-  - the older `{command: key}` object form of `commands.keybindings` (`KeybindingEntry.replaces`, the `.object` case in `entries(from:)`, `objectList` accepting an object);
-  - deprecated settings aliases (`SettingDescriptor.aliases`, `resolveDescriptor`, alias diagnostics and Settings search);
-  - `ChatMessage`'s lenient decoder, `ChatArchive` accepting older versions and optional `pinnedSkills`/`pinnedContext`;
-  - Optional `MainAreaLayout.histories`/`fractions` and `MainAreaStore.File.recentFolders`/`hidden`/`pinned`/`unpinned` that were Optional only for older files.
-- Tests updated: keybinding tests now use the list form (`rebinding(_:)` helper in `CommandRegistryTests.swift`); dropped the alias assertions and `archiveWithoutOptionalPinsLoadsCleanly`.
-- Skills: `.pre/` Git setting is `workspace.keepPreOutOfGit` (source-control skill, native-editor windows reference).
-- `PLAN.md`: moved completed rows 8–19c to `docs/archive/PLAN-completed-steps.md` with one-line Done entries, and dropped the historic 2026-11-23 order note.
-- `timeout 400 swift build` succeeded; `timeout 400 scripts/test.sh --filter 'SettingsTests|CommandRegistryTests|KeybindingEditingTests|EditorEditingTests|ChatArchiveTests|MainAreaStateTests|MainAreaLayoutTests|ChatSession'` passed 97 tests. Not checked in the bundle. Dev chats, layouts or keybindings saved in old shapes now fail to load (chat skipped, fresh layout, keybindings problem shown).
-
-## Zero-compatibility rule covers planning; drop main-area.json key aliases · 2026-11-29
-
-- The human asked whether the new AGENTS.md rule would have prevented planning an importer for the old format. It only covered code. Added two sentences to the **Zero backward compatibility** paragraph in `AGENTS.md`: don't propose compatibility work in plan steps, checks or designs, and the rule overrides any PLAN step, HANDOFF note or skill that asks for it (flag it to the human and correct the plan).
-- Removed the last shim it named: the `CodingKeys` aliases in `MainAreaLayout` (`focusedView`/`nextViewID`) and `LocationMemory.Record` (`view`), and the test assertion that required the old keys. A dev `.pre/main-area.json` with old keys fails to decode and the window starts with a fresh layout.
-- `timeout 300 swift build` succeeded; `timeout 240 scripts/test.sh --filter MainAreaStateTests` passed 20 tests. Not checked in the bundle.
-
-**Note** — `MainAreaLayout.histories`/`fractions` are still Optional with comments about decoding older files. They weren't part of this change; make them non-optional when that code is next touched.

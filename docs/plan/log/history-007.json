@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — \"Proceed with plan\": the confirmed live Codex check in Pre (human confirmed the approval, sharing, steer, Stop and resume prompts with the confirm button).\n- **Changes** — `CodexAppServerClient` honors `availableDecisions`: Deny sends `cancel` when `decline` isn't offered, and allow-for-session sends `accept` when `acceptForSession` isn't. The composer says **Add to the reply** for Codex while a reply runs (it steers, like Antigravity) (`ChatsUI.swift`). New fixtures `codex-appserver-live-session.jsonl/.stdin` and `codex-appserver-live-resume.jsonl/.stdin` (scrubbed; `account/*` lines removed), test `denyFallsBackToAnOfferedDecision`. Updated the agent-sessions skill, fixture README and `docs/help/08-chats.md`.\n- **Verified live** (`codex-cli 0.171.0` via a logging wrapper, `build/Pre.app -PreSettingsPath /tmp/pre-codex-live/settings.json`, `approvalPolicy: untrusted`, folder `/tmp/pre-codex-live/ws`): \"Run the shell command: touch probe.txt\" showed the Run this command? card with Deny/Allow and a needs-you badge; a CGEvent click on Allow sent `accept`, `probe.txt` appeared and the reply finished. A second chat (\"Say hi\") used the same process (`pgrep` showed one `codex app-server`, two `thread/start`s). A story prompt plus \"Change of plan: make the keeper a cat.\" 3 s later sent `turn/steer` (accepted) and the story starred a cat. Stop 3 s into another story sent `turn/interrupt`; Codex ended with `interrupted` and the chat showed \"Stopped.\". After quitting and relaunching Pre, \"What file did you create earlier?\" in chat 1 started a new process with `thread/resume` and answered `probe.txt`. The live approval offered no `decline`, so Deny wasn't clicked live. `timeout 400 scripts/test.sh --filter CodexChatAdapterTests`: 14 passed. Fixture app (`scripts/open-fixture-app.sh`, `fake-codex-server.sh`, prompt \"wait please\"): the composer read \"Add to the reply\". Pre quit and exited.\n- **Note** — Transcript notices read \"commandExecution: /bin/zsh -lc …\" and \"Allowed commandExecution: …\", raw item type names; worth polishing with change review (step 20). `allowsSessionGrant` counts an execpolicy amendment as a session grant, but no UI shows a session button for Codex yet.",
+  "createdAt": "2026-11-27T00:00:00Z",
+  "date": "2026-11-27",
+  "id": "history-007",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19d"
+  ],
+  "title": "Codex app-server live check (step 19d) · 2026-11-27",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

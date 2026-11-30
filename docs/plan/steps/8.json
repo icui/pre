@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`scripts/test.sh` replays each fixture through the event model, covering fragmented lines, stderr, failure and cancellation.",
+  "id": "8",
+  "instruction": "Run both installed CLIs headless and record their event streams as fixtures: start, follow-up/resume, tool use, edits, permission requests, missing login, cancellation. Define the common event model from those fixtures in `EditorCore`. No UI in this step (the chat view is step 17). List the settings each provider needs (binary, model, permission mode, extra folders) for step 9, and how each signs in for step 13.",
+  "notes": "Agent spike: recorded CLI event streams as fixtures and the common `AgentEvent` model.\n\nRecord CLI versions, chosen flags, session identifiers, how each CLI asks for approval and signs in, and the provider settings list. Next add settings.",
+  "order": 9,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Agent spike",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

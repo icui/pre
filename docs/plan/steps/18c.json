@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`scripts/test.sh` parses the live model list and checks the precedence and `--model`/`--effort` args; in the app, picking a model sends it on the next turn.",
+  "id": "18c",
+  "instruction": "Added 2026-11-26 at the human's request. A model button in the chat composer opens the models the CLI reports (Claude's `initialize` response, cached per provider) and a thinking-effort slider with that model's levels. The choice applies from the next message and saves with the chat. Profiles may set a default `model`/`effort` in `agent.chatProfiles`; the order is chat choice, then profile, then `agent.claude.model`/`effort`, then the CLI default.",
+  "notes": "Model and effort picker in the composer.\n\nSame pattern for Codex in step 19.",
+  "order": 22,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Model and effort picker",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

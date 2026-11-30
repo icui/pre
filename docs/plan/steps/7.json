@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "In a scratch repo with a local bare remote: partially stage a file, commit, discard a change, switch branches, delete a merged and an unmerged branch, push, and pull a commit made from another clone. Confirm a failed push shows Git's message and leaves the UI usable.",
+  "id": "7",
+  "instruction": "In the `Changes` view (wired into the unified input box / intent preview in step 17), support staging and unstaging files and hunks, discarding changes with confirmation, committing (scope: staged, all tracked or including new files; amend, sign-off, skip hooks, undo), creating, switching and deleting branches (unmerged deletes ask again before forcing), and explicit fetch/pull/push.",
+  "notes": "Git actions: stage/unstage files and hunks, discard, commit modes, branches, fetch/pull/push with rejection and conflict handling.\n\nRecord failed-authentication behavior (no terminal prompts) and conflict handling. Next spike agent integration.",
+  "order": 8,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Git actions",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

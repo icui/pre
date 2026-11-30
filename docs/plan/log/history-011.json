@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — \"I don't think the status message is useful.\"\n- **Changes** — Removed the running/stopped caption under the composer, `runningAgents`/`refreshRunningAgents` (`ChatsUI.swift`, `WorkspaceWindow.swift`), `ACPAgentConnection.observeRunning` and its test check. Recorded the drop in PLAN row 19d and the skill, and removed it from docs/help/08-chats.md. Steering is unchanged.\n- **Verified** — `swift build`; `timeout 300 scripts/test.sh --filter AgentConnectionTests` passed. No app check, because the caption simply no longer appears.\n- **Next** — See Current state.",
+  "createdAt": "2026-11-26T00:00:00Z",
+  "date": "2026-11-26",
+  "id": "history-011",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19d"
+  ],
+  "title": "Drop the agent status caption (step 19d) · 2026-11-26",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

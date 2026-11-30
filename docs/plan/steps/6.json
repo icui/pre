@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "In a scratch repo, compare the `Changes` view, sidebar badges and diff views against `git status` and `git diff [--cached]`, including a rename, an untracked file and a file changed in both index and worktree. Open a non-repo folder and confirm Git entries/badges are absent without errors.",
+  "id": "6",
+  "instruction": "Wire the persistent `Changes` smart entry (with change-count badge) and non-persistent recent commit entries into the sidebar, plus file state badges on file entries. Clicking or swiping `Changes` opens the workspace's Git view (branch, ahead/behind, staged, unstaged and untracked changes, and staged/unstaged diffs); individual diffs and commits also open as views or popups. Refresh after commands, on disk changes and on window activation.",
+  "notes": "Git status and diffs: `Changes` entry with badges, staged/unstaged/untracked, diff views, refresh triggers.\n\nRecord parsing format, refresh triggers, default first-open location for `Changes` and diffs, and handling of detached HEAD, conflicts and large repos. Next add Git actions.",
+  "order": 7,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Git status and diffs",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

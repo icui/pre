@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — Proceed to the next step (19b, Antigravity adapter).\n- **Spike** — The offline `agy --help`, `agy help acp` and `agy changelog` show an ACP server (`agy acp`) with modes, `session/resume` and `--login`. With the human's confirmation, ran one recording driver: two `agy acp` processes in `/tmp/agy-spike-work` with the prompts named in the question. Turn 1 asked permission for `write_file` and `run_command` (options allow/deny, string ids) and ended `end_turn`. Turn 2 used `session/resume` and remembered the file. Saved as `Tests/EditorCoreTests/Fixtures/AgentSpike/antigravity-live-{start,resume}.acp` with `fake-agy.sh`. Protocol details are in the agent-sessions skill.\n- **Changes** — `Sources/EditorCore/AntigravityChatAdapter.swift` (`AntigravityACPClient` state machine and `AntigravityChatAdapter`). Added `ChatProvider.antigravity` and `AgentProvider.antigravity` (sign-in `agy acp --login`). Added the `agent.antigravity.binary` setting, the Default Provider option, Settings › Tools `agy`, the picker entry \"Antigravity Default\", and the chat description, sign-in and missing-binary buttons (`ChatsUI.swift`). Updated docs/help/08-chats.md and the skill.\n- **Verified** — `scripts/test.sh --filter AntigravityChatAdapterTests` passed 3 tests: replayed approvals, edit and resume, read-only auto-deny, signed-out and missing binary. In `build/Pre.app` with `-PreSettingsPath /tmp/pre-agy-check/settings.json` (fake-agy, and a custom \"Agy Code\" profile with provider antigravity), ⌘K → \"Create hello.txt\" showed the Edit this file? card and the needs-you badge. Allow → Run this command? → Allow → the reply streamed with the Edited row and the review badge. The follow-up \"What file did you create?\" resumed (fixture reply). Quit Pre and verified exit.\n- **Note** — A first app check used the built-in Code profile. It suggests Claude, so it started a real `claude -p` with \"Create hello.txt\" without confirmation. Quitting Pre stopped it at the edit approval, and no file was written. For fixture app checks, set `agent.claude.binary`/`agent.codex.binary` to a missing path and use a profile whose provider is the one under test. The related-suite run (`--filter ChatProfilesTests`) hung and was stopped after 450 s. It was not rerun.\n- **Next** — See Current state.",
+  "createdAt": "2026-11-26T00:00:00Z",
+  "date": "2026-11-26",
+  "id": "history-017",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19b"
+  ],
+  "title": "Antigravity chat over ACP (step 19b, part 1) · 2026-11-26",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

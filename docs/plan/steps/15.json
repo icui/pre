@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "In a scratch repo: create a worktree on a new branch, see it open in its own window with its own Changes, commit there, merge the branch from the main window, and remove clean and dirty worktrees. A non-repo folder shows no Worktrees entry.",
+  "id": "15",
+  "instruction": "A persistent `Worktrees` entry lists the main folder's Git worktrees (`git worktree list --porcelain`) and creates, opens and removes them. Opening a worktree opens a new window with the worktree as its main folder (one window per main folder; nothing leaks), with a link back to the main checkout. Creating one starts from an existing or new branch and offers to copy personal `.pre/` files (tasks, settings). A worktree's work comes back through the existing branch tools (merge or cherry-pick in Changes). Removing a worktree with uncommitted changes asks first. Leave a hook so step 20 can run an isolated agent in a worktree.",
+  "notes": "Worktrees: list, create, open and remove Git worktrees, one window each.\n\nRecord the decisions, what is copied into a new worktree and how results come back. Next add interface intelligence.",
+  "order": 18,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Worktrees",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

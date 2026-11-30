@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`scripts/test.sh` covers comment toggling per language (line and block), indentation detection and indent/outdent on multi-line selections with undo. In the app: each command from its menu and shortcut; a tab-indented and a 2-space file each keep their style; typing stays responsive in a 50k-line file with line numbers and wrap on; jump between files and come back with Back.",
+  "id": "11",
+  "instruction": "Add go to line (⌘L), toggle comment (⌘/, from the language definition's comment tokens), indent and outdent (⌘] ⌘[), auto-indent on Return, indentation detection that falls back to settings, a line-number gutter, a soft-wrap toggle, matching-bracket highlight, and Back/Forward through past positions across files (⌃⌘← ⌃⌘→). All commands go through the registry and respect the step 9 editor settings.",
+  "notes": "Editor essentials: go to line, toggle comment, indent, auto-indent, gutter, soft wrap, bracket match, Back/Forward.\n\nRecord shortcuts chosen, gutter approach on the TextKit version in use and performance numbers. Next add layout persistence and file operations.",
+  "order": 12,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Editor essentials",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

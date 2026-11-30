@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`scripts/test.sh` covers MCP tool requests and responses (propose and direct modes), provider MCP launch wiring, accepting and rejecting operations (rejecting leaves the store unchanged), out-of-date proposals and the delegation prompt, with a fixture agent that calls `pre-mcp`. In the app, Start in Chat on a step, let a fixture run propose done plus a log entry via MCP, accept one and reject the other; an external `pre-mcp` direct-mode call applies at once, stamps `updatedBy`, and reloads in the Plan pane.",
+  "id": "19h",
+  "instruction": "Added 2026-11-29 at the human's request (MCP-only, no `pre plan` CLI). Bundle a stdio MCP server (`pre-mcp`) in `Pre.app` exposing typed tools to read the plan summary, a step or the current state, and to submit typed plan operations. Agents never edit the store's files. Wire `pre-mcp` automatically into every CLI provider session (`--mcp-config` for Claude, `-c mcp_servers` for Codex, `mcpServers` for Antigravity ACP) in propose mode so Read-only and Plan chats can read and propose without shell access or approval prompts; on-device AFM3 calls `EditorCore` directly in-process. Proposals from a Pre chat appear in the chat and the Plan pane as a list of operations to accept or reject one at a time; a proposal for an item changed since is shown as out of date. Update the `plan` skill to use the MCP plan tools instead of rewriting whole plans. Start in Chat delegates by step ID with the instruction, check, notes, current state, linked decisions and linked doc paths only, and when the chat's turn ends shows a quiet secondary action to propose marking the step done with a log entry (without interrupting diff/build review). When an agent outside a Pre chat connects to `pre-mcp` (direct mode, e.g. via `.mcp.json` or external MCP config), its operations apply directly (stamping `updatedAt`/`updatedBy` and reloading in the Plan pane via the folder watcher).",
+  "notes": "Agent plan access and proposals: bundled stdio MCP server `pre-mcp` (`PlanMCPServer`, `PlanMCPOperation`, `PlanProposalStore`) in propose mode for Pre CLI chats and direct mode outside Pre, proposal cards in chats and the Plan pane, quiet step-completion link, and live checks across Claude, Codex and Antigravity.\n\nRecord the `pre-mcp` tool schema and per-provider MCP wiring in the agent-sessions skill. Next step 19i.",
+  "order": 30,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Agent plan access and proposals",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — Check four review findings on the Codex app-server change. All four were valid.\n- **Changes** — (1) `CodexAppServerClient`: Stop before the thread reply now sends no `turn/start`; the connection also drops a stopped turn that was still waiting for `initialize`. (2) `AgentSessionClient` gained `turnKey`; `AgentConnection` routes turn-scoped notifications to the turn they name, else the oldest turn without an id, and keeps `retiredTurns` so a stopped turn's late `turn/completed` is dropped; it no longer purges detached turns when a follow-up starts. The client also ignores lines naming another turn. (3) `item/permissions/requestApproval` answers with `{\"permissions\": requested, \"scope\": \"turn\"|\"session\"}` or `{\"permissions\": {}}` per the generated schema, including read-only and unrouted declines. (4) A failed `initialize` fails the turns and stops that process (generation bumped), so the next message relaunches; `initialized` is set only on success. `fake-codex-server.sh` gained `late` (interrupted completion delivered when the next `turn/start` arrives, before its reply) and `FAKE_CODEX_INIT_ERROR_ONCE`.\n- **Verified** — `timeout 400 scripts/test.sh --filter \"CodexChatAdapterTests|AgentConnectionTests|AntigravityChatAdapterTests\"` passed 22 tests, including the new `stopBeforeTheThreadOpensStartsNoTurn`, `permissionsApprovalGrantsTheRequestedProfile`, `lateCompletionOfAStoppedTurnLeavesTheNextReplyAlone` and `failedInitializeRelaunches`. With the retired-turn check temporarily disabled, the late-completion test failed (reply ended as \"Stopped.\"), then passed once restored. No app rerun; the UI path is unchanged.\n- **Next** — See Current state.",
+  "createdAt": "2026-11-27T00:00:00Z",
+  "date": "2026-11-27",
+  "id": "history-009",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19d"
+  ],
+  "title": "Review fixes for Codex app-server (step 19d) · 2026-11-27",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

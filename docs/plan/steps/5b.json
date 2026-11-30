@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`scripts/test.sh` covers theme decoding, fallback resolution, light/dark pairs and malformed files. In the app: drop a JSON definition for a new extension and one extending a built-in into the Languages folder, open and edit samples (including a Markdown fence) without rebuilding Pre, confirm a malformed file reports a readable error without blocking other languages, and switch themes in light and dark mode to see open buffers recolor immediately.",
+  "id": "5b",
+  "instruction": "Add `SyntaxTheme` in `EditorCore` mapping `SyntaxKind` names to hex or system colors (optional light/dark pairs) with `SyntaxKind.fallback` lookup (built-in theme uses today's system colors; omit or ignore bold/italic in v1). Turn each kind into one dynamic `NSColor` that resolves the active theme on draw so switching themes or light/dark only needs a redraw with no rescanning. Load user languages from `~/Library/Application Support/Pre/Languages/*.json` and the main folder's `.pre/languages/*.json` (rebuilding `SyntaxRegistry` and highlighters on folder-watcher changes), load themes from `~/Library/Application Support/Pre/Themes/*.json`, add a theme picker in Settings, surface malformed-file errors where task-file errors will show (step 14), and document both JSON formats.",
+  "notes": "Custom languages and themes: `SyntaxTheme`, user and workspace language files, theme picker.\n\nRecord theme and language file schemas, reload behavior, Settings picker state and error surface. Next add read-only Git.",
+  "order": 6,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Custom languages and themes",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

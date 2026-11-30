@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- Checked the updated implementation. Remaining issues: ACP proceeds if plan mode is refused and offers Allow for unknown permission kinds; queue/retry resolves the current profile at dispatch; after the cancel grace period ACP can route late updates to the next turn; Claude session grants forward every suggested permission update without checking its destination.\n- Verified: `timeout 120 scripts/test.sh --filter 'AgentConnectionTests|AntigravityChatAdapterTests|CodexChatAdapterTests|ClaudeChatAdapterTests|ChatSessionsTests'` passed 67 tests. Offline `codex app-server generate-json-schema --out <temporary directory>` confirmed the per-turn sandbox policy shapes. No live provider or UI exercise. Pre was closed.\n- Next: Exercise a refused Antigravity Plan setter and ensure the prompt is withheld, then cover mode capture at Send, late ACP events after timeout and scoped Claude grants before 19c.",
+  "createdAt": "2026-11-28T00:00:00Z",
+  "date": "2026-11-28",
+  "id": "history-005",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19c"
+  ],
+  "title": "Follow-up review of pre-19c fixes · 2026-11-28",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

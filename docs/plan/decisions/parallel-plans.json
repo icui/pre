@@ -1,0 +1,15 @@
+{
+  "archived": false,
+  "body": "Update both representations on each task. Retire the parallel planning Markdown and its maintenance instructions before MVP sign-off after checking content parity.",
+  "date": "2026-11-30",
+  "id": "parallel-plans",
+  "schemaVersion": 1,
+  "status": "decided",
+  "stepIDs": [
+    "19i",
+    "22b"
+  ],
+  "title": "Maintain Markdown and structured planning records through step 22b",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

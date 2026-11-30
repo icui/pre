@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "Exercise authenticated, missing and signed-out paths with fixtures, and one live read-only check. Confirm local Git stays usable in all three and a failed submission keeps the typed title and body.",
+  "id": "21",
+  "instruction": "Detect `gh` and its authentication state for the remote's host. For a GitHub remote, list PRs, inspect details and checks, open a PR in the browser, and submit a reviewed PR draft from the current branch.",
+  "notes": "Record remote selection and live checks performed. Next verify the integrated workflow.",
+  "order": 37,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "todo",
+  "title": "GitHub",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

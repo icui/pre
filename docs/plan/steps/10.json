@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`scripts/test.sh` covers fuzzy ranking, availability, keybinding overrides and conflicts. In the app: ⌘K, type \"stage\" and run a Git command; open a file by a partial path; hide a persistent entry with a left swipe and restore it from the box; rebind a shortcut in settings and see the menu item update; click a blank Home pane, type a word and see it appear in the box, type in the editor and see the box untouched, press Esc to return focus.",
+  "id": "10",
+  "instruction": "Cover every user-facing command where practical, including contextual actions with explicit targets. Keep stable command IDs, argument descriptions and availability separate from execution so a future AFM intent preview can propose a command for confirmation. AFM implementation belongs to step 16. Add a `CommandRegistry` in `EditorCore`: each command has an id, title, category, arguments, default shortcut and availability check. Menus, context menus and the unified input box read from it, and user keybindings in settings override shortcuts (conflicts reported, not silently dropped). Build the input box's popover sheet with instant deterministic matches only: commands, files in the main and reference folders by fuzzy path (quick open), smart entries including hidden persistent ones, and creating a file; `/` forces commands. Add **Just type** as the last responder (not a key monitor), so the editor and panes with their own keys keep them, dead keys and input-method composition arrive intact, and read-only text views pass typed characters on instead of beeping.",
+  "notes": "Command system: `CommandRegistry` with stable command IDs and the deterministic unified input.\n\nRecord the registry API, match ranking, keybinding format, popover layout and which views count as having no text input. Next add editor essentials.",
+  "order": 11,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Command system and deterministic unified input",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

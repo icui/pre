@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "- **Request** — Correct the low button position in the compact footer.\n- **Changes** — In ChatsUI.swift, moved the bottom scroll margin into the list contents and gave the footer six points of padding on each vertical edge.\n- **Verified** — Built with `scripts/build-app.sh`. In New Chat → model picker, checked a cropped screenshot and the accessibility frames. The list ended at y=831 and Configure Models began at y=837. The 24-point button had six points of visible clearance above and below. Opened Configure Models and pressed Done. Quit Pre and verified exit.\n- **Next** — Resume step 19b from Current state.",
+  "createdAt": "2026-11-26T00:00:00Z",
+  "date": "2026-11-26",
+  "id": "history-003",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Center the model picker footer button · 2026-11-26",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

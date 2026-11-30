@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "In the app, start a chat from a menu, the sidebar, a selection and ⌘K; watch the badge; stream a fixture transcript and a live on-device AFM3 reply in a split or popup; send a follow-up; stop a run; see a finished chat move to past chats. Reopen the project, identify the next step without reading the transcript, and delegate it with its intended outcome.",
+  "id": "17",
+  "instruction": "Build on the step 8 event model. Represent active chats as persistent smart entries (running / needs-you / review badges) and finished chats as non-persistent past chats. Build the chat view (pane or popup) against a fixture adapter and an on-device **AFM3 adapter** (`FoundationModels`, with bounded context, streaming text deltas, cancellation, and clean unavailable/off state): provider and profile picker (profiles stored in settings), prompt, auto-attached and removable file or selection context (including Find results and Problems), streamed transcript, follow-up queueing and stop. When a request depends on how Pre works, prompt CLI agents to consult the relevant bundled Help Markdown topic and pass the relevant passage to AFM chat. Verify a task-configuration question uses the bundled tasks example and an unrelated coding question receives no manual text. Add chat messages as an intent preview target. Support drafting and revising a project plan with the agent, saving the agreed priorities and blockers, and starting work from a chosen step.",
+  "notes": "Chat smart entries and AFM adapter: chat view, badges, on-device chat.\n\nRecord the default first-open location for chats, the profile format, and AFM3 chat context limits/streaming behavior. Next add the Claude adapter.",
+  "order": 20,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Chat smart entries and AFM adapter",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

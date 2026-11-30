@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`swift test` covers default first-open locations, drag split/replace layout transitions, per-entry location memory in `.pre/`, and swipe-left close/hide/undo state. In the app: click a file to open at its default location; drag a second file to split right, close and click it again to verify it reopens in that split; swipe right on `.gitignore` to open as a popup; swipe left to close a clean entry and undo with ⌘Z; swipe left on a dirty file and verify the confirmation prompt",
+  "id": "2",
+  "instruction": "Open files as smart entries backed by per-file buffers in the main area. Put the main-area layout and location-memory model in `EditorCore`: default first-open location per entry kind, drag-and-drop onto a view's drop zones (**center** to replace, **top/left/right/bottom** to split) that remembers the location per entry in `.pre/`, **click** to open at the remembered location, **swipe right on a sidebar-only entry** (and menu/context-menu equivalent) to open as a floating popup over the main area, **swipe left** to close/hide (confirming on unsaved/live work, skipping recently closed, and supporting ⌘Z undo). Add undo, the system find bar, save, the edited indicator, and save/discard/cancel on closing a view, window or the app.",
+  "notes": "Editing, placements and entry gestures: buffers, split/replace drops with location memory, popups, swipe-left close with ⌘Z, save and close prompts.\n\nRecord the split tree/layout model, gesture handling, `.pre/` location-memory format and the TextKit choice. Next sync with disk.",
+  "order": 2,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Editing, placements and entry gestures",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

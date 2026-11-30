@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "Addressed all three findings on 43a1397. ChatSessions and ChatArchive track model use across sends, model and effort changes, and restoration. UnifiedInputBox refreshes the local Codex catalog on search focus. UnifiedMatches includes visible Default models. Updated docs/help/08-chats.md.\n\nVerification: `timeout 180 scripts/test.sh --filter \"NewChatCommandTests|ChatArchiveTests\"` passed 7 tests. `timeout 240 scripts/build-app.sh` built and signed the app. Opened a scratch workspace through the fixture launcher with an empty Pre Codex catalog override. Before opening a picker, ⌘L → New Chat with Codex GPT-6.2-Sol and then New Chat with Codex Default each opened a chat whose model button matched the requested choice. Provider recall and archive restoration were checked in EditorCore. Next remains in Current state.\n\nFollow-up (human request): the Default model command is always titled `New Chat with <Agent> Default` (`NewChatCommand.title`), not the CLI's wording such as \"Default (recommended)\". `timeout 240 scripts/test.sh --filter NewChatCommandTests` passed (2 tests). Not rechecked in the app.\n\nFollow-up: Default commands still list only when Default is visible in the picker (Configure Models…). Showing them regardless was tried and reverted at the human's request, for consistency with other models.",
+  "createdAt": "2026-11-30T00:00:00Z",
+  "date": "2026-11-30",
+  "id": "history-069",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Chat command review fixes · 2026-11-30",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

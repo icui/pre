@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`scripts/test.sh` covers the tier mapping, effort clamping, unknown models, provider lock and stale-result dropping with a fixture classifier. A `PRE_LIVE_AFM3=1` benchmark classifies about 10 recorded messages and reports latency. In the app, typing a multi-file refactor request suggests the strongest tier, a one-line question suggests the fast tier, and clicking the chip changes the model button.",
+  "id": "27",
+  "instruction": "Added 2026-11-27 at the human's request (formerly 19e; moved to post-MVP on 2026-11-30 at the human's request). AFM 3 doesn't know what the provider models can do, so it judges only the request and a deterministic table picks the model. Add `classifyRequest` to the interface-intelligence protocol: guided generation with greedy decoding returns a **kind** (quick question, explanation, small edit, multi-file change, planning, debugging), an **effort** (low, medium or high) and a short reason. Its input is the draft message, the mode, the number of attachments and the turn count. In `EditorCore`, a tier table gives each known `AgentModelOption` a tier (fast, balanced, strongest; On-Device counts as fast for Ask), and maps kind to a tier and effort to the closest level the model offers. It picks only among the user's visible models for the chat's provider (or any provider before the first message, since the provider locks after it). A model with no known tier is never suggested. In the composer, classify once typing pauses. Show a chip beside the model button (\"Opus · High — multi-file change\") that applies the choice when clicked and never switches on its own. Drop results that arrive after the text changes or the message is sent, never delay Send, and hide the chip once the user picks a model in that chat or when Apple Intelligence is unavailable. If changing the model would restart the provider session, say so on the chip.",
+  "notes": "Record the benchmark accuracy and latency in the interface-intelligence skill and the tier table's source in the agent-sessions skill. Ask the human whether the suggestions match their judgment.",
+  "order": 44,
+  "priority": "future",
+  "schemaVersion": 1,
+  "status": "todo",
+  "title": "Suggested model per message (future)",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

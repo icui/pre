@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — The human asked whether Claude can stop without ending its process, then asked to build it before the live Claude check.\n- **Changes** — An offline search of the 2.1.329 binary's strings found `interrupt` control-request handling (it aborts the running turn). `ClaudeSessionPool.cancel` now sends `ClaudeControlCodec.interruptRequest` and keeps the process. Output is ignored until the stopped turn's `result`, and a message sent meanwhile waits and then goes to the same stdin. With no `result` within `interruptGrace` (5 s, restarted by the response), the process is ended and the waiting message resumes in a new one (the previous path). `fake-claude-server.sh` answers `interrupt` (success, a late \"Late from\" delta, an error `result`; `FAKE_CLAUDE_IGNORE_INTERRUPT` to ignore it). Tests `stopInterruptsAndKeepsTheProcess` and `unansweredInterruptEndsTheProcess` replace the two kill-on-Stop tests. Help and skill updated.\n- **Verified** — `timeout 400 scripts/test.sh --filter \"ClaudeSessionPoolTests|ClaudeChatAdapterTests\"`: 25 passed. With the wait for `result` temporarily removed, `stopInterruptsAndKeepsTheProcess` failed (\"Late from\" landed in the next reply); restored, the suite passed again. Not checked in the app: the Stop button path in the window is unchanged (it cancels the chat task).\n- **Note** — The fake's reply to `interrupt` is a guess. The live Claude check must capture the real one: whether a `result` follows (and its subtype), and whether output arrives after the control_response.",
+  "createdAt": "2026-11-27T00:00:00Z",
+  "date": "2026-11-27",
+  "id": "history-021",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19d"
+  ],
+  "title": "Claude Stop by interrupt (step 19d) · 2026-11-27",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

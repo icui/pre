@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`scripts/test.sh` covers scope resolution and priority, multiple bindings, removal, scoped conflicts, reserved keys and migration of existing `commands.keybindings`. In the app: rebind ⌘K to a command outside terminals without a conflict while ⌘K still clears a focused terminal; bind a key to a command in the editor scope only and see it do nothing in a terminal; record a shortcut in Settings and see the menu update; create a conflict and see it reported in place.",
+  "id": "13b",
+  "instruction": "Requested 2026-11-24, done before the rest of step 13. Today `commands.keybindings` maps each command to one global shortcut, and terminal-only commands (Clear Screen on ⌘K) are treated as global, so a user binding on ⌘K conflicts with them. Replace that with scoped keybindings in `EditorCore`. Each binding has a key, a command, optional arguments and a scope: global, window, or a focus context (text editor, terminal, input box, sidebar, a pane kind such as Find or Changes). The more specific scope wins (focused context over window over global), and user bindings beat defaults. A command may have several bindings, and a binding can be removed (`-command`). Conflicts are reported only within overlapping scopes. Menus show the shortcut in effect for the focused context. Keep the standard macOS menu shortcuts reserved. Decide whether to support chords (VS Code's ⌘K ⌘S) and record why. Add the format to the settings schema (JSON Schema export, global file, with a workspace file only if a use case appears) and a Keyboard Shortcuts pane in Settings: search by command or key, record a shortcut, show where it is in effect and what it shadows, reset to default, Open JSON. Terminal keys: which shortcuts the terminal passes to the shell, and Option as Meta as a setting.",
+  "notes": "Keyboard shortcut scopes: scoped `commands.keybindings` list with conflicts and removals.\n\nRecord the binding format, scope list, resolution order, chord decision and how agents may propose bindings. Next finish step 13 (terminal archive).",
+  "order": 16,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Keyboard shortcut scopes and configuration",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

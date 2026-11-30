@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`scripts/test.sh` covers signal decay, co-edit graph scoring, persistence/reset, and privacy bounds (no file contents stored). In the app: repeatedly edit a file pair or confirm a recurring intent and observe improved ranking and proposals; clear learned data in Settings and verify immediate reset.",
+  "id": "26",
+  "instruction": "Record lightweight, strictly on-device usage signals (co-edited/co-opened file pairs, accepted vs. dismissed Intent Previews and Search Proposals, frequently run commands/tasks per workspace, and recurring view pairings) in a small, inspectable, resettable local store (never leaves the Mac; opt-out and Clear History in Settings). Feed deterministic recency/frequency priors into curated sidebar ranking and unified input ordering, and supply compact learned preferences as bounded context to AFM3 prompts while keeping \"Same action, same result\" and mandatory confirmation intact.",
+  "notes": "Record the signal schema, decay weights, storage location, and Settings reset controls in the interface-intelligence skill.",
+  "order": 43,
+  "priority": "future",
+  "schemaVersion": 1,
+  "status": "todo",
+  "title": "Local usage learning (future)",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

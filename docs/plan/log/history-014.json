@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — \"Proceed to next step\": the shared agent framework, starting with one `agy acp` process per window holding one session per chat.\n- **Changes** — New `Sources/EditorCore/AgentConnection.swift`. `AgentLaunchSpec` describes a provider as data (binary, arguments, protocol, idle timeout). `ACPAgentConnection` keeps one process and sends `initialize` once. It routes replies by per-turn id blocks (`slot*100`) and updates and permission requests by `sessionId`. It opens each chat's session once, sends Stop as `session/cancel` with cancelled outcomes for pending approvals, fails running turns when the process exits and resumes by saved ID in the next one, and shuts down on idle. `AntigravityACPClient` gained `idBase`, `openRequest()`, `continueOpenSession()` and `cancel()`. `AntigravityChatAdapter` now runs turns on a connection. The window keeps `agentConnections` (`WorkspaceWindow.swift`, `ChatsUI.swift`), which `closeAllChats` shuts down on window close and on quit (`UnsavedChangesUI.swift`). New synthetic `Tests/EditorCoreTests/Fixtures/AgentSpike/fake-agy-server.sh` and `AgentConnectionTests.swift`. Updated the agent-sessions skill and docs/help/08-chats.md.\n- **Verified** — `timeout 300 scripts/test.sh --filter 'AgentConnectionTests|AntigravityChatAdapterTests'` passed 8 tests. They covered: two chats sharing one launch, with the follow-up going straight to `session/prompt` (ids 3, 103, 203); an approval reaching its chat; Stop sending `session/cancel` while another chat continues in the same process; a crash relaunching and resuming the saved session; shutdown ending the process; and the recorded replay, signed-out and missing-binary tests. Then `scripts/build-app.sh` and `scripts/open-fixture-app.sh /tmp/pre-agy-check/server.json` (Antigravity binary `fake-agy-server.sh`) with workspace `/tmp/pre-agy-check/ws3`. ⌘K \"Hello from chat one\" and ⌘K \"Hello from chat two\" were answered by the same pid (`fake-98436-1`/`-2` in `.pre/chats/`), and `pgrep -fl fake-agy` showed one process. The follow-up \"Follow up\" was answered as reply 3 from 98436. Closing the window with ⇧⌘W left no fake-agy process. Quit Pre and verified exit. The human then checked the shared process with the real `agy`.\n- **Not done** — The process status in the chat, and steering prompts (typed mid-reply messages still queue). A cancelled turn's trailing updates could reach the same chat's next turn, because routing is by session. The idle stop and the Stop button weren't exercised in the app.\n- **Next** — See Current state.",
+  "createdAt": "2026-11-26T00:00:00Z",
+  "date": "2026-11-26",
+  "id": "history-014",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19d"
+  ],
+  "title": "Shared Antigravity process (step 19d, part 2) · 2026-11-26",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

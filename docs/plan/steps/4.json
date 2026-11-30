@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "Coloring updates while typing without moving the selection, breaking marked text or adding undo entries. Typing stays responsive in a 50k-line file. Switch light/dark.",
+  "id": "4",
+  "instruction": "Add incremental syntax coloring for Swift plus one or two common languages, using system-appearance colors.",
+  "notes": "Highlighting: incremental coloring for 49 built-in languages (code, markup, Markdown with fenced languages, diffs), state carried across lines; 24 dotted `SyntaxKind`s with parent fallback, JSON `LanguageDefinition` format with `extends`, and `SyntaxRegistry` for detection and embedded languages.\n\nRecord the highlighting approach, supported languages and limits. Next add the unified input box, curated ranking and interface intelligence.",
+  "order": 4,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Highlighting",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

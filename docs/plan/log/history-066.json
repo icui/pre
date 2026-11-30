@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "- Reviewed the last commit on request using `git show -1` and traced Move Plan, Delete Plan and proposal discovery in PlanStore.swift and PlanUI.swift. Found three issues listed in Current state. Static review only. Quit Pre and verified `pgrep -x Pre` returned no process.",
+  "createdAt": "2026-11-30T00:00:00Z",
+  "date": "2026-11-30",
+  "id": "history-066",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Review of 119b973 · 2026-11-30",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

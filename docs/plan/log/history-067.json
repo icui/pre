@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "Reviewed the three reported Move Plan cases in PlanUI and PlanStore. Ran `timeout 120 scripts/test.sh --filter 'deletePlanPreservesUnrelatedFiles|movePlanInLinkedWorktreeCarriesProposals|branchSwitchFollowsCommittedPlanLocation'`. All three passed. Checked the UI setting reset by inspection. Pre was closed. Next remains as above.",
+  "createdAt": "2026-11-30T00:00:00Z",
+  "date": "2026-11-30",
+  "id": "history-067",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Check of b666cc7 · 2026-11-30",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

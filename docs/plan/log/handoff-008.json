@@ -1,0 +1,14 @@
+{
+  "archived": false,
+  "body": "Human asked to check the last commit. `timeout 300 scripts/test.sh --filter \"PlanStoreTests|PlanMCPTests\"` passed 29/29. One issue found by reading the code, not fixed: `PlanStore.deletePlan` removes the whole `planDirectory`, and **Move Plan…** (or `plan.folder`) accepts any existing folder that has no plan entry names in it. If you move the plan into `docs/`, then Plan › Delete Plan… deletes all of `docs/`. Minor: editing **Plan Folder** in Settings while a plan exists makes the plan pane show the empty state (the plan is still on disk). Pre was not running.",
+  "createdAt": "2026-11-30T00:00:00Z",
+  "date": "2026-11-30",
+  "id": "handoff-008",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19i"
+  ],
+  "title": "Check of 19i commit 119b973 · 2026-11-30",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

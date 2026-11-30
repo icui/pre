@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "Reviewed the permission and skill changes at the human’s request. Traced composer actions to provider requests and checked the installed policy description with `codex --help`. Accept Edits delegates command approval to Codex; Auto inherits Full Access when configured; switching from On-Device to a cloud provider can discard an explicit Read-only choice in Revise in Chat. Provider behavior was reviewed offline. No implementation changes.",
+  "createdAt": "2026-11-29T00:00:00Z",
+  "date": "2026-11-29",
+  "id": "history-031",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Review of 8e91582 · 2026-11-29",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

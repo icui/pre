@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "Reviewed model commands on request. Traced command generation, catalog refresh and provider recall in UnifiedMatches.swift, ChatsUI.swift and ChatSessions.swift. Reusing an older chat leaves the newer chat’s model as the provider choice. Visible Default options have no command. A fresh Pre profile has no named Codex commands until the composer loads the local catalog. Findings are from code inspection. Pre exited.\nVerification: `timeout 120 scripts/test.sh --filter NewChatCommandTests` passed both tests. `pgrep -x Pre` returned no process.",
+  "createdAt": "2026-11-30T00:00:00Z",
+  "date": "2026-11-30",
+  "id": "history-068",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Check of 43a1397 · 2026-11-30",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

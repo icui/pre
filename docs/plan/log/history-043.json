@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "- Reviewed file opening, protected recent IDs and sidebar resolution. Open splits survive recent-file trimming and the Find in Files menu correction is intact. Settings help still describes visible limits as total counts.\n- `timeout 120 scripts/test.sh --filter 'recentFilesPreservesOpenAndPinnedEntriesPastLimit|openEntriesAreExcludedFromLimits'` passed both tests. Checked wiring in source, without a UI run.",
+  "createdAt": "2026-11-29T00:00:00Z",
+  "date": "2026-11-29",
+  "id": "history-043",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Recheck of open split retention · 2026-11-29",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

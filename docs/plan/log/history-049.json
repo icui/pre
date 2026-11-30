@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "- Reviewed the pane header commands with `git show 44e3d07` and traced their handlers in FileOperationsUI.swift. With a parent of the main folder added as a reference, the main folder header offers Move to Trash. Choosing an ancestor in List or Icons clears selection for a child directory despite the documented selection behavior.\n- Source review only for these interactions. No destructive UI action exercised. The planned next implementation step remains 19e.",
+  "createdAt": "2026-11-29T00:00:00Z",
+  "date": "2026-11-29",
+  "id": "history-049",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Review of 44e3d07 · 2026-11-29",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

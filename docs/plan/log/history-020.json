@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — Check four review findings on the interrupt-based Stop. Valid: 1 (Stop before `system init` left a process with no session ID that nothing could reach), 3 (approval requests during a stop, and cards open at Stop, went unanswered until the 5 s fallback), 4 (the deadline never restarted after Claude acknowledged). 2 was half valid: the interrupt was written after the lock, so the next message could reach stdin first and be interrupted. But the suggested fix (count a `result` only after the acknowledgement) would make every Stop of an already-finishing reply wait 5 s and kill, because the result comes before the acknowledgement and none follows. Fixed the ordering only.\n- **Changes** — `ClaudeSessionPool.swift`: Stop without a session ID ends the process; denials for open approvals, then the interrupt, are written under the lock; during a stop, `system init` still sets the session ID, the interrupt's `control_response` restarts the deadline, and `can_use_tool` requests are denied. `fake-claude-server.sh`: `slow`, `ask` counts as waiting, `FAKE_CLAUDE_INTERRUPT_DELAY`. Tests `stopBeforeTheSessionIsKnownEndsTheProcess`, `stopDeniesTheOpenApprovalFirst`, `interruptResponseRestartsTheDeadline`. Skill updated.\n- **Verified** — `timeout 400 scripts/test.sh --filter \"ClaudeSessionPoolTests|ClaudeChatAdapterTests\"`: 28 passed. Each new test failed with its fix removed (no session-ID guard; no denials; no deadline restart), and the file was restored after each. The ordering fix for 2 has no test (the race needs the result and Stop to cross).\n- **Note** — Whether real Claude answers a stray interrupt sent while idle, and whether it resolves a pending `can_use_tool` itself on interrupt, are for the live check.",
+  "createdAt": "2026-11-27T00:00:00Z",
+  "date": "2026-11-27",
+  "id": "history-020",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19d"
+  ],
+  "title": "Review fixes for Claude Stop by interrupt (step 19d) · 2026-11-27",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

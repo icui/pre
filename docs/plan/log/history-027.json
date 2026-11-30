@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "- **Request** — After resetting to 038b8d6 and re-applying real fixes (`4528c86`), check whether any dropped change from `backup/before-reset-05ce102` is worth adding back, then apply it.\n- **Changes** —\n  1. `Sources/Pre/ChatsUI.swift`: require `queue.isEmpty` in `sendChat` and `willSteerChat` so a message sent mid-reply doesn't steer ahead of already-queued follow-ups.\n  2. `Sources/EditorCore/ClaudeSessionPool.swift`: reject `answer(_:_:_:)` when the approval ID isn't pending (or `.approveForSession` has no session grant) and use `openApprovals.updateValue(..., forKey:)` explicitly.\n- **Verified** — `timeout 180 swift build` succeeded; `timeout 180 scripts/test.sh --filter 'ClaudeSessionPoolTests'` passed all 13 tests in 1 suite. No provider calls; `pgrep -x Pre` confirmed Pre is not running.",
+  "createdAt": "2026-11-29T00:00:00Z",
+  "date": "2026-11-29",
+  "id": "history-027",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Restore FIFO steering guard and Claude approval check · 2026-11-29",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

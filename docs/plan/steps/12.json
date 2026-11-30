@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`scripts/test.sh` covers matching options, globs, ignore rules, binary skipping, encodings and cancellation. In the app: search this repo and a large one (record time to first result and total), refine the query while results stream, open matches in a split and a popup, and use Back to return.",
+  "id": "12",
+  "instruction": "Add Find in Files as a smart entry (⇧⌘F), searching the main and reference folders: literal or regex, case and whole-word options, include and exclude globs, honoring `.gitignore` (tracked plus untracked-not-ignored files in a repo, a filtered walk otherwise), skipping binary and very large files, using the step 3 encoding detection. Searching lives in `EditorCore`, streams results grouped by file with a line of context, and cancels when the query changes. Clicking a result opens it at the match according to the configurable `find.openResultIn` setting (defaulting to `automatic` — main area from a Find popup, popup from a docked Find pane — with explicit `popup`, `mainArea`, and `split` overrides; already-open panes focus in place), or explicitly in a split, main area, or popup. Replace across files stays out of scope. Leave a hook for the step 16 model features.",
+  "notes": "Find in files: streaming literal/regex search honoring `.gitignore`, as a smart entry.\n\nRecord the search approach, performance numbers and the result format the model will see. Next add the terminal.",
+  "order": 14,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Find in files",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

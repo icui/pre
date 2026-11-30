@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "- **Request and change** — Give Configure Models more breathing room and balance its margins. Increased the shared vertical inset in ChatsUI.swift from six to nine points.\n- **Verified** — Ran `scripts/build-app.sh`, opened File → New Chat → model picker, and checked the footer crop. The scroll frame ended at y=825 and the button began at y=834. The visible gaps at the divider and lower rim were about nine points each.\n- **Needs human check** — Confirm the revised spacing looks balanced at your display scale.\n- **Next** — Resume step 19b from Current state.",
+  "createdAt": "2026-11-26T00:00:00Z",
+  "date": "2026-11-26",
+  "id": "history-002",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Increase model picker button clearance · 2026-11-26",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

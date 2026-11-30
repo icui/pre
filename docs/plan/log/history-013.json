@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — \"Drop the timer only, but add to the plan to discuss about this again at the end of step 19.\"\n- **Changes** — Removed `AgentLaunchSpec.idleTimeout` and the idle stop from `ACPAgentConnection`. The process now stops only on window close or quit. Recorded a discussion point in PLAN rows 19d and 19c, to be raised before step 20 with Zed and VS Code as comparisons. Updated the skill, docs/help/08-chats.md and Current state.\n- **Verified** — `swift build`; `timeout 300 scripts/test.sh --filter 'AgentConnectionTests|AntigravityChatAdapterTests'` passed 8 tests. No app check, because nothing visible changed.\n- **Next** — See Current state.",
+  "createdAt": "2026-11-26T00:00:00Z",
+  "date": "2026-11-26",
+  "id": "history-013",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19d"
+  ],
+  "title": "Drop the agent idle timer (step 19d) · 2026-11-26",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

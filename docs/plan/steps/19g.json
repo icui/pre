@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`scripts/test.sh` covers grouping, ordering and command availability. In the app, create a plan without a chat, add three steps, reorder them, block one on another, link a repo Markdown doc and open it, edit a decision and log entry, mark one step done, undo, relaunch and see the result.",
+  "id": "19g",
+  "instruction": "Added 2026-11-29 at the human's request. Make the Plan entry persistent. Its empty state offers New Plan and Draft with Agent, so a plan doesn't need a chat (users with existing Markdown notes can attach them in Draft with Agent). Show steps grouped as Now (started, blocked), Next, Later (low priority, future, deferred) and Done, plus Docs (linked repo Markdown files that open in a regular editor pane), Decisions, Log and Archive. Edit all sections in place (Goal/intent, Decisions, Open Questions, Current State / Needs Human Check, Log entries, and linked Docs); in a step's detail, edit the title, instruction, check and notes in place, set the status from a menu, link blockers and Docs, and see the related log entries, decisions, docs and chats. Add, delete and drag to reorder steps, undo with ⌘Z, and Archive Done Steps. Every action goes through the command registry, so Add Step and the status changes are also in the menus and ⌘L. Update the Chats and Plan help topics.",
+  "notes": "Plan pane: persistent `Plan` entry with empty state (`New Plan` / `Draft with Agent`), grouped steps (`Now`, `Next`, `Later`, `Done`), `Docs`, `Decisions`, `Log`, and `Archive`, full in-place editing, drag-reorder and `⌘Z` undo, 20 `CommandRegistry` Plan commands (`Plan` menu and `⌘L`), and updated `docs/help/08-chats.md` + `docs/help/09-plan.md`.\n\nRecord the pane layout decisions. Next step 19h.",
+  "order": 29,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Plan pane",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

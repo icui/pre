@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`scripts/test.sh` checks the on-device skill selection and budget, that each CLI launch exposes the bundled skills, and that the existing agent tests pass unchanged after the descriptor move; in the app, Plan still produces a plan `ProjectPlan.parse` reads on each provider.",
+  "id": "19c",
+  "instruction": "Added 2026-11-26 at the human's request. Move built-in mode instructions into bundled skills (`SKILL.md`, bundled like `docs/help/`). A mode keeps autonomy and its suggested model and gains a list of skills to pin. Claude, Codex and Antigravity receive bundled skills through their own skill loading (check offline how each discovers skills from a host folder; where a CLI can't, Pre adds the pinned skill text to the prompt); on device, Pre injects the pinned skill text and picks others by relevance like `HelpContextSelector`, within the context budget. User profiles that only add instructions become skills; modes stay a short fixed list mapped to provider permission levels. Added 2026-11-27 at the human's request: introduce one provider descriptor in `EditorCore` (name, settings keys, default binary, launch spec, how it receives skills) and move the existing per-provider `switch` lists (about 38 branches in `ChatsUI`, `ChatSessions`, `AgentEvents`, `AgentModels`) onto it, so skill exposure doesn't add another switch. Keep the protocol clients as they are; a generic ACP client waits until a second ACP agent is planned, and one model-discovery interface comes with 19e.",
+  "notes": "Skills and provider descriptor: standard `SKILL.md` skills, permission levels, `AgentProviderDescriptor`.\n\nRecord how each CLI discovers host-provided skills in the agent-sessions skill. At the end of step 19, before step 20, discuss again with the human whether idle agent processes should stop (timer dropped in 19d; compare Zed, which has none, and VS Code, which releases idle chats one at a time).",
+  "order": 27,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Skills behind modes",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "Live: send an instruction and a follow-up, observe streamed output, badges and edits, and stop a run. Test missing binary and signed-out states with fixtures, and sign in from the terminal live.",
+  "id": "18",
+  "instruction": "Implement the Claude Code adapter using the mechanism chosen in step 8. Represent permission requests in the chat view and sidebar badge if the CLI supports a host-answered prompt; otherwise state the active permission mode in ordinary language before launch. A signed-out state offers Sign In, which runs the CLI's login in a step 13 terminal.",
+  "notes": "Claude adapter, with approvals and sign-in.\n\nRecord supported versions, live versus fixture coverage and approval behavior. Next add the Codex adapter.",
+  "order": 21,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Claude adapter",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

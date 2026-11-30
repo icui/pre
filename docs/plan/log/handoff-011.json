@@ -1,0 +1,12 @@
+{
+  "archived": false,
+  "body": "Human: \"commit, then check these 2 comments\" (review fixes committed as 8acb3e8), then \"yes\" to showing replacement text.\n\n- Comment 1 (rejecting the agent's add, then accepting its status change marks the person's own step done): already fixed by 8acb3e8; the reviewer read the code before it. New test `rejectingAnAddWhoseIDWasTakenKeepsLaterOperationsOffThePersonsStep` runs their exact sequence: Accept refuses, and the step stays To Do.\n- Comment 2 (cards hide replacement text): `PlanOperation.proposalDetail` (`PlanMCPOperations.swift`) lists \"Field: value\" for every field an operation sets. Edits that empty a field show `(empty)`; add defaults are omitted. `ProposalDetailText` in `PlanProposalsView.swift` shows it under each row, three lines with Show More/Show Less, selectable. Help: `docs/help/09-plan.md`.\n- `@State` doesn't build with the Command Line Tools (no SwiftUI macro plugin). Recorded in the native-editor skill; use an `ObservableObject` + `@StateObject`.\n\nVerification: `timeout 400 scripts/test.sh --filter PlanMCPTests` → 17 passed (`proposalRowsShowTheTextBeingWritten`, plus the comment-1 test). In `build/Pre.app` (fixture mode, `/tmp/pre-19h-ws`), a proposal written with `pre-mcp --mode propose` showed in the Plan pane banner with the instruction cut to three lines. Show More revealed the completion check and \"Notes: (empty)\". Pre quit afterwards.",
+  "createdAt": "2026-11-30T00:00:00Z",
+  "date": "2026-11-30",
+  "id": "handoff-011",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Proposal rows show the text being written · 2026-11-30",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

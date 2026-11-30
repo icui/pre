@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "- **Request** — Commit step 19c first (`3359be3`), then add a configurable idle timeout defaulting to 15 minutes for Claude and Off for Codex and Antigravity.\n- **Changes** —\n  1. `Sources/EditorCore/SettingsSchema.swift` & `AgentProviderDescriptor.swift`: added global integer settings `agent.claude.idleTimeoutMinutes` (default `15`), `agent.codex.idleTimeoutMinutes` (default `0`), and `agent.antigravity.idleTimeoutMinutes` (default `0`), plus `idleTimeoutSettingKey` and `defaultIdleTimeoutMinutes` on `AgentProviderDescriptor`.\n  2. `Sources/EditorCore/AgentConnection.swift` & `ClaudeSessionPool.swift`: added `idleTimeout: TimeInterval?` and `AgentProcessConnection.updateIdleTimeout(_:)` backed by cancellable `DispatchWorkItem`s (`idleToken`-guarded). Idle processes stop cleanly and resume transparently by saved session ID on the next message; updating the setting reschedules or cancels idle timers immediately without interrupting active turns.\n  3. `Sources/Pre/ChatsUI.swift`, `WorkspaceWindow.swift`, `SettingsView.swift`: wired `agentIdleTimeout(for:)` into connection creation and `reloadSettings()`, and added Idle Timeout steppers (`0...1440`, step 5, `\"Off\"` at 0) to Claude Code, Codex, and Antigravity sections in Settings › Agents.\n  4. Updated `docs/help/08-chats.md` and `.agents/skills/agent-sessions/SKILL.md`.\n- **Verified** — `timeout 180 swift build` succeeded cleanly. `timeout 180 scripts/test.sh --filter \"ClaudeSessionPoolTests|AgentConnectionTests|AgentSkillsTests|CodexChatAdapterTests|SettingsTests\"` passed all **62 tests in 5 suites** (1.896 s), including new tests `idleTimeoutStopsIdleProcessAndNextTurnResumes` and `disablingIdleTimeoutKeepsIdleProcessAlive`/`disablingIdleTimeoutKeepsSharedProcessAlive` in `ClaudeSessionPoolTests` and `AgentConnectionTests`, plus default/descriptor checks in `AgentSkillsTests`. No real agent CLI was started; `Pre` was not running.\n- **Note** — Settings › Agents stepper row layout wasn't visually inspected in `build/Pre.app` yet; listed under Needs human check. Left uncommitted per AGENTS.md (commit only when asked).",
+  "createdAt": "2026-11-29T00:00:00Z",
+  "date": "2026-11-29",
+  "id": "history-024",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Configurable agent idle timeout · 2026-11-29",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

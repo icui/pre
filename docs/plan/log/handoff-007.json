@@ -1,0 +1,14 @@
+{
+  "archived": false,
+  "body": "Human asked whether three review comments on `119b973` were valid and asked to fix all three:\n1. **Delete Plan can erase unrelated workspace files** (`PlanStore.swift`): valid (data loss). `PlanStore.deletePlan()` now removes only plan-owned files (`plan.json`, `current-state.json`, and `*.json` inside `steps/`, `docs/`, `decisions/`, `questions/`, `log/`), removing subfolders and `planDirectory` only when empty.\n2. **Moving a plan pins its location across branch switches** (`PlanUI.swift`): valid. `WorkspaceWindowModel.movePlan(to:)` now clears workspace `plan.folder` when moving to a committed folder (since standard folders `docs/plan`/`plan` and `.pre-plan` already discover the plan ahead of any global default), so switching Git branches follows each branch's plan location.\n3. **Moving a plan in a linked worktree hides pending proposals** (`PlanStore.swift`): valid. `PlanStore.movePlan` now moves proposal `.json` files between `<mainCheckout>/.pre/plan-local/proposals/` and `<workspace>/.pre/plan-local/proposals/` whenever the move changes proposal ownership in a linked worktree.\n\nVerification: `timeout 240 scripts/test.sh --filter \"PlanStoreTests|PlanMCPTests\"` → **32/32 tests in 2 suites passed (0.462 s)** (new regression tests: `deletePlanPreservesUnrelatedFilesInSharedFolder`, `movePlanInLinkedWorktreeCarriesProposalsAcrossLocalAndCommitted`, `branchSwitchFollowsCommittedPlanLocationWithoutWorkspaceOverride`); `timeout 240 scripts/build-app.sh` rebuilt and signed `build/Pre.app`. Pre was not running.",
+  "createdAt": "2026-11-30T00:00:00Z",
+  "date": "2026-11-30",
+  "id": "handoff-007",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19i"
+  ],
+  "title": "Review fixes for 19i · 2026-11-30",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

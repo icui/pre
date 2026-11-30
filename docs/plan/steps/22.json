@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "Repeat with optional CLIs absent and with each provider configured. Start from an agent-assisted plan, reprioritize around a blocker, and use the diff and build result to update the step. Reopen the project and identify what remains.",
+  "id": "22",
+  "instruction": "Walk through the layout test in `DESIGN.md` in a wide and a half-width window, with the on-device model on and off: open a workspace, find code, select it, ask an agent for an edit, keep typing elsewhere, answer an approval, review changed files, run a build task, jump to its first error, stage and commit. Verify the native behavior checklist.",
+  "notes": "Turn any remaining usability issue into a reproducible instruction with an acceptance check, or record that the core workflow is verified.",
+  "order": 38,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "todo",
+  "title": "End-to-end polish",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

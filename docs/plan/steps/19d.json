@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "Fixture servers that hold several sessions: two chats share one process, a follow-up writes to the same stdin without a new launch, a crash restarts and resumes, Stop cancels without killing other chats, and closing the window ends the process. One confirmed live check per provider.",
+  "id": "19d",
+  "instruction": "Added 2026-11-26 at the human's request, done before 19c. Build this as the shared agent framework described under Foundation › Agent framework, not separately for each provider. Today every message starts a new CLI process and resumes by session ID. Zed and VS Code keep one long-lived process instead. First make fixture checks safe: Pre must not find a provider binary on PATH while a fixture flag is set (the 2026-11-26 incident). Then keep one process per provider per window with one session per chat. Start it on the first message, restart it after a crash and resume each chat by its saved ID, and stop it when the window closes or Pre quits. An idle timeout was built and then dropped at the human's request on 2026-11-26; it is discussed again at the end of step 19. Order: Antigravity (`agy acp` already holds many sessions; send messages typed mid-reply as steering prompts and Stop as `session/cancel`), then Codex on `codex app-server` (threads, real approvals instead of declined commands, `turn/steer`, `turn/interrupt`; built 2026-11-27 on the generic `AgentConnection`), then Claude (one stream-json process per chat, since it holds one session per process; built and checked live 2026-11-27 as `ClaudeSessionPool`, with Stop by `interrupt`). Codex was checked live on 2026-11-27. A running/stopped caption in the chat was built and then dropped at the human's request on 2026-11-26.",
+  "notes": "Persistent agent processes on one shared framework, with steering and idle timeouts.\n\nRecord per-provider lifetime and restart behavior in the agent-sessions skill. Next 19c.",
+  "order": 26,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Persistent agent processes",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

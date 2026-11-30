@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "`scripts/test.sh` covers test-output parsing (pass/fail/skip/duration/file:line across Swift Testing and generic/TAP formats), state aggregation, rerun-failed filtering, and malformed output resilience. In the app: configure `scripts/test.sh --no-parallel` for this repo, run it, watch pass/fail counts update live, intentionally break a test in a scratch project to verify failure badges, jump-to-failure, and Rerun Failed, and stop a long-running test suite cleanly.",
+  "id": "24",
+  "instruction": "Deferred 2026-11-24: tests run as ordinary tasks in `.pre/tasks.json` with terminal output, clickable `path:line:column` links and Problems; revisit structured test parsing and UI after MVP if needed. Extend `.pre/tasks.json` (and the GUI tasks editor) so users can configure test targets/commands (including an optional single-test filter template and output format such as Swift Testing / XCTest, TAP, JUnit XML, or generic line-based output), list suites and individual test cases with pass/fail/skipped status, duration, and per-test output/failure messages, support Run All / Rerun Failed / Run Single Test / Stop and one-click jump to failing `file:line`, and expose a structured test-results snapshot for coding agents.",
+  "notes": "Record the test-task schema extension, supported output parsers, single-test filter template, and the structured test-results snapshot for agents.",
+  "order": 41,
+  "priority": "low",
+  "schemaVersion": 1,
+  "status": "todo",
+  "title": "Dedicated test runner (low priority)",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — \"Proceed with plan\": after the Codex live check, move Claude onto a long-lived stream-json process.\n- **Changes** — New `ClaudeSessionPool` (`Sources/EditorCore/ClaudeSessionPool.swift`) and `AgentLaunchSpec.claude` (`.claudeStreamJSON`): one process per chat, found by saved session ID; a follow-up with the same launch options is another `user` line on its stdin; other options, a crash or Stop relaunch with `--resume`. `ClaudeChatAdapter` uses it for interactive turns (the default) and keeps one-shot runs when approvals are off. The window keeps the pool in `agentConnections[.claude]` (`claudeSessions(executable:in:)`, `ChatsUI.swift`), shuts it down with the window, and closes a removed chat's process. Not built on `AgentConnection`/`AgentSessionClient` as Next suggested: Claude's control protocol isn't JSON-RPC and holds one session per process, so there's nothing to route. New fixture `fake-claude-server.sh`, tests `ClaudeSessionPoolTests`; renamed `hostPromptsAreAnsweredOverStdin` (stdin no longer closes after the result). Updated the agent-sessions skill, PLAN 19d and `docs/help/08-chats.md`.\n- **Verified** — `timeout 400 scripts/test.sh --filter \"ClaudeSessionPoolTests|ClaudeChatAdapterTests\"`: 21 passed, including a follow-up on the same stdin with one launch and one `initialize`, a crash failing the turn and the next message relaunching with `--resume`, Stop ending one chat's process while the other chat's process (same pid) keeps answering, an approval answered on the chat's stdin, and a model change moving the session to a new process with `--model` and `--resume`. Fixture app (`scripts/open-fixture-app.sh /tmp/pre-claude-fixture/settings.json`, binary `fake-claude-server.sh`): \"Hello\" then \"Again\" in one chat answered \"Reply 1 from 25140 …\" and \"Reply 2 from 25140 …\" with one `fake-claude-server` process; after quitting Pre, none was left.\n- **Note** — Stop kills the chat's process rather than sending the SDK `interrupt` control request, which is untested with 2.1.329. Claude doesn't steer; a message during a reply queues.",
+  "createdAt": "2026-11-27T00:00:00Z",
+  "date": "2026-11-27",
+  "id": "history-006",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19d"
+  ],
+  "title": "Claude on a persistent process per chat (step 19d) · 2026-11-27",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

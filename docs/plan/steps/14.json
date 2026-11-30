@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "Define one workspace task and one global task. In a folder without `.pre/tasks.json`, click `Configure Task`, add a task in the GUI editor (and test opening raw JSON), and see it become a persistent sidebar entry. In a folder with spaces, launch a task that uses the current-file variable, click an error location, use the Problems list, swipe left on a running task to see the confirmation, stop a long task with child processes, rerun it, and edit `tasks.json` to see the list update. A malformed file reports its error without blocking other tasks. Define a task that builds this editor with `scripts/build-app.sh`.",
+  "id": "14",
+  "instruction": "Load user-defined tasks from the main folder's `.pre/tasks.json` (personal and out of Git by default) and a global tasks file, with a GUI `tasks.json` editor (`Configure Task` / `Tasks › Configure Tasks…`) that also offers direct raw JSON editing, plus a command that creates a commented example. Configured workspace tasks appear as persistent build entries in the sidebar by default (clicking opens a ready-to-run view; a trailing quick button runs/stops in place), and when `.pre/tasks.json` is absent or empty a persistent `Configure Task` entry takes their place. Each task has a label, command, arguments, environment and working directory, with variables for workspace root, current file, line, column and selection. Tasks are registry commands, so they appear in the menu bar and the input box. Runs use the step 13 terminal, reuse their configured build entry (or create an ad-hoc build entry) with exit status, Rerun/Stop and left-swipe confirmation while running, and turn `path:line:column` output into links. Collect those locations into a Problems list for the window (later readable by agents), and record build-error signals for the step 16 ranking. Do not bundle toolchains or detect project types.",
+  "notes": "Tasks and running-build entries: `.pre/tasks.json`, GUI editor, task output, Problems.\n\nRecord schema, file locations, variable names, duplicate-label precedence, link format and the Problems model. Next add worktrees.",
+  "order": 17,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Tasks and running-build entries",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

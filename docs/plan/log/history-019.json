@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — The human sent a Claude message and pressed Stop in their Pre, asked whether the behavior looked right, then asked to run the live check (confirmed with the confirm button: four named prompts).\n- **Their run** — Claude's own transcript (`~/.claude/projects/-Users-ccui-Documents-pre/ac199b29-….jsonl`) showed the process ended on Stop and a new one started with `--resume` when they sent again. `build/Pre.app` was from 11:15, before the interrupt code, so that was the old kill-on-Stop behavior, working as designed. Rebuilt the bundle.\n- **Verified live** (`claude 2.1.329` via `/tmp/pre-claude-live/claude-logged.sh`, `build/Pre.app -PreSettingsPath /tmp/pre-claude-live/settings2.json`, folder `/tmp/pre-claude-live/ws`): \"Say hi\" and \"What did I just ask you?\" ran on one process (pid 39125, one launch); the follow-up answered \"You asked me to 'Say hi.'\". A 400-word story stopped by a CGEvent click on Stop after 3 s sent `interrupt`. Claude answered with a success response, then late output and `[Request interrupted by user]`, then `result` `error_during_execution`. The chat showed the partial story and \"Stopped.\". \"Reply with one word: done\" went to the same pid and answered \"Done\" with no leftover text. After quitting Pre, no `claude -p` was left. Saved as `claude-live-persistent-stop.jsonl/.stdin` (scrubbed); new test `liveInterruptShapeMatchesWhatThePoolWaitsFor`; `fake-claude-server.sh` now mirrors the real interrupt reply. `timeout 400 scripts/test.sh --filter \"ClaudeSessionPoolTests|ClaudeChatAdapterTests\"`: 29 passed.\n- **Note** — `system init` repeats before every message on the same process. Not seen live: Stop with an approval card open, an interrupt that reaches Claude while idle.",
+  "createdAt": "2026-11-27T00:00:00Z",
+  "date": "2026-11-27",
+  "id": "history-019",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19d"
+  ],
+  "title": "Live Claude check on a persistent process (step 19d) · 2026-11-27",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

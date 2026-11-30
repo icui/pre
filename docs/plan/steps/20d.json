@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "Let an agent edit a file that has unsaved changes; both versions stay recoverable. Run a verification task from a review and reopen its result.",
+  "id": "20d",
+  "instruction": "Route agent edits through disk sync so open buffers update or conflict visibly, and feed agent activity into the step 16 ranking. From a run review, launch a verification task and revisit its result after it exits.",
+  "notes": "Next 20e.",
+  "order": 35,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "todo",
+  "title": "Agent edits through disk sync",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

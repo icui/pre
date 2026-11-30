@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "Relaunch restores splits and panes, falling back cleanly when a file is gone. Rename an open, unsaved file and keep editing; move a file to Trash and undo it.",
+  "id": "11b",
+  "instruction": "Save split proportions and open panes in `.pre/main-area.json` and restore them with the window. Add New File, New Folder, Rename, Duplicate, Move to Trash and Reveal in Finder from the explorer, context menus and the command registry, with undo where Finder offers it, and keep open buffers and smart entries attached to renamed files.",
+  "notes": "Layout persistence and file operations: `.pre/main-area.json` restore; New, Rename, Duplicate, Trash, Reveal.\n\nRecord the layout file format and what a missing file falls back to. Next add find in files.",
+  "order": 13,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Layout persistence and file operations",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

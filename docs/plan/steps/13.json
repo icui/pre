@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "In the app: open a terminal from a menu and from the input box (⌘L); run `vim`, `top` and a colored build; resize; select and copy; follow VoiceOver labels; close idle and running terminals; let a `$ swift build` exit and Rerun it; find it later in the archive from the input box.",
+  "id": "13",
+  "instruction": "Embed SwiftTerm (MIT, a Swift package; the first bundled dependency, agreed 2026-11-23; confirm it builds with the Command Line Tools first) on a PTY started with the login-shell environment and the main folder as working directory. Following `DESIGN.md` Terminal lifetime: running terminals are persistent terminal-session smart entries (left swipe closes an idle terminal, confirms on a running command), and while none runs a persistent Terminal entry starts one (added 2026-11-24); a shell the user ends leaves the sidebar, a command that ends on its own stays Exited with exit code, output and Rerun until closed. Past terminals go to a per-workspace archive in `.pre/` (scrollback capped, retention in settings) searchable from the unified input box. `$` in the input box runs a command in a new terminal. Add an API that runs a command in a terminal, for tasks (step 14) and agent sign-in (steps 18–19).",
+  "notes": "Terminal smart entries and archive: SwiftTerm on a login-shell PTY, terminal history.\n\nRecord the emulator integration, archive format and retention, and the run-in-terminal API. Next add tasks.",
+  "order": 15,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Terminal smart entries and archive",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

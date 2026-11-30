@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — The human asked whether the Claude live checks had also been done for Codex and Antigravity, then asked to run the missing ones (confirmed with the confirm button: eleven named prompts).\n- **Verified live** (rebuilt `build/Pre.app`, logging wrappers `/tmp/pre-codex-live/codex-logged.sh` and `/tmp/pre-agy-live/agy-logged.sh` with `-PreSettingsPath`). Codex: a story stopped after 3 s (`turn/interrupt` → `interrupted`, before any text) and \"Reply with one word: done\" sent at once answered \"done\" on the same process; \"Run the shell command: touch deny-probe.txt\" offered no `decline`, and a CGEvent click on Deny sent `cancel`. The file wasn't created and the chat showed \"Stopped.\". Antigravity (agy 1.5.18): \"Say hi\" and \"What did I just ask you?\" on one process; a second chat (\"Say hello\") shared it with its own `session/new`; a story stopped after 3 s (`session/cancel` → `cancelled`) then \"Reply with one word: done\" on the same process answered \"done\" with no leftovers; in chat 2, `sleep 8 && echo finished` (Allow), with \"Also say the word banana.\" sent 2 s into the command, gave one reply with \"finished\" and \"banana\". Agy answered the first prompt at once and the steered one after the reply. After quitting and relaunching Pre, \"What was the first thing I asked you?\" started a new process with `session/resume` and answered \"Say hi\". No agent CLI was left after quitting. New fixtures `antigravity-live-shared*`, `codex-appserver-live-stop-deny*` (scrubbed) and tests `liveSteeringAnswersTheFirstPromptFirst`, `liveStopThenDenyRecording` (both pass).\n- **Note** — Antigravity streamed nothing within 3 s for the story, so its Stop landed in the thinking phase; the stopped reply had no partial text to leak. Same for Codex.",
+  "createdAt": "2026-11-27T00:00:00Z",
+  "date": "2026-11-27",
+  "id": "history-018",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19d"
+  ],
+  "title": "Live checks of Codex and Antigravity gaps (step 19d) · 2026-11-27",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

@@ -1,0 +1,12 @@
+{
+  "archived": true,
+  "body": "- **Request** — Reduce the height of the background around Configure Models.\n- **Changes** — Reduced vertical padding on the bottom safe-area bar in ChatsUI.swift from 10 to 3 points.\n- **Verified** — Ran `scripts/build-app.sh`, then opened New Chat → model picker → Configure Models → Done. Accessibility frames in both modes showed a 368-point popover, down from 382, with a 260-point scroll area and a 24-point action button. Quit Pre and verified exit.\n- **Next** — Resume step 19b from Current state.",
+  "createdAt": "2026-11-26T00:00:00Z",
+  "date": "2026-11-26",
+  "id": "history-004",
+  "schemaVersion": 1,
+  "stepIDs": [],
+  "title": "Compact model picker footer · 2026-11-26",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

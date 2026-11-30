@@ -1,0 +1,16 @@
+{
+  "archived": false,
+  "blockerNote": "",
+  "blockerStepIDs": [],
+  "completionCheck": "Save and reopen CRLF and UTF-16 files byte-for-byte. Create and delete files from Terminal and see the file explorer and sidebar entries update. Change a dirty file on disk and verify both versions remain recoverable.",
+  "id": "3",
+  "instruction": "Preserve encoding and line endings. Watch the workspace so the file explorer and sidebar smart entries update on create, delete and rename, and so open buffers reload when clean or offer a choice when dirty.",
+  "notes": "Disk sync: byte-exact encodings and line endings, folder watcher, reload or banner for open buffers.\n\nRecord supported encodings, the watcher mechanism, and the API integrations call to report a disk change. Next add highlighting.",
+  "order": 3,
+  "priority": "normal",
+  "schemaVersion": 1,
+  "status": "done",
+  "title": "Disk sync",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}

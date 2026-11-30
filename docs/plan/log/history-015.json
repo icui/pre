@@ -1,0 +1,14 @@
+{
+  "archived": true,
+  "body": "- **Request** — \"Proceed with agy fix\": find out why a fixture check ran the real `agy`, and stop it from happening again.\n- **Cause** — Not proven, because the unified log has nothing for Pre. The likely cause is that `tell application \"Pre\" to activate` ran 3 s after `open … --args`, while the freshly signed app was still starting. It launched Pre without `-PreSettingsPath`, so the Antigravity binary fell back to `agy` on PATH. The restored chat still showed \"Agy Code\" from its archive, which hid the missing settings.\n- **Changes** — `WorkspaceWindowModel.fixtureGuarded` (`ChatsUI.swift`): with `-PreAgentFixturesOnly YES`, the Claude, Codex and Antigravity executables, and sign-in, resolve only to `fake-*` scripts at absolute paths; anything else becomes `/fixture-mode-blocked/<name>`. The new `scripts/open-fixture-app.sh` quits Pre, launches it with both arguments and checks them with `ps`, and quits Pre if they're missing. Updated AGENTS.md (CLAUDE.md links to it), docs/TEMPORARY.md and the agent-sessions skill.\n- **Verified** — `scripts/build-app.sh`. With `scripts/open-fixture-app.sh /tmp/pre-agy-check/guard.json`, the Antigravity binary was a logging spy script not named `fake-`. Sending \"Hello\" in a new chat in `/tmp/pre-agy-check/ws2` showed \"Antigravity not found\". The spy log had only the Settings › Tools `--version` probe, so the chat never ran it. Relaunched with `fake-agy.sh` and sent \"Create hello.txt\": both Allow cards appeared (the command card no longer repeats its text), the reply came back with the review badge, and `PreAgentModels.antigravity` was stored. The model picker listed the Antigravity group, filtered by the human's hidden-model choices. Quit Pre and verified exit.\n- **Next** — See Current state.",
+  "createdAt": "2026-11-26T00:00:00Z",
+  "date": "2026-11-26",
+  "id": "history-015",
+  "schemaVersion": 1,
+  "stepIDs": [
+    "19d"
+  ],
+  "title": "Fixture-only launch guard (step 19d, part 1) · 2026-11-26",
+  "updatedAt": "2026-11-30T18:32:46.154Z",
+  "updatedBy": "agent:codex"
+}
