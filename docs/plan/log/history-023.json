@@ -1,8 +1,8 @@
 {
   "archived": true,
   "body": "- Reviewed commits `3359be3` and `4d6c05b` on request. The on-device selector adds Plan formatting to Ask questions mentioning “plan”. Adding the first workspace host skill folder can interrupt a running Codex chat when another chat sends. Open windows keep stale global skill bodies after editing a global SKILL.md.\n- Verified the first case with a Swift probe linked against EditorCore: `SkillCatalog.bundled.selectForOnDevice(message: \"What does Save Plan do?\", pinned: [], tokenBudget: 800)` returned `plan` in relevant skills. Traced connection replacement in ChatsUI.swift and global file observation in SettingsManager.swift. Review only, no implementation changes.",
-  "createdAt": "2026-11-30T18:32:46.154Z",
-  "date": null,
+  "createdAt": "2026-11-29T00:00:00.000Z",
+  "date": "2026-11-29",
   "id": "history-023",
   "schemaVersion": 1,
   "stepIDs": [

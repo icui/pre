@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "- **Request** — Fix the remaining log-ordering issue from the 19i migration check (`fix it`).\n- **Changes** — Assigned monotonic `createdAt` timestamps to `docs/plan/log/handoff-001.json`–`handoff-020.json` so same-day entries sort newest-first in `PlanDocument.sortLogEntries` (matching `HANDOFF.md`), and set `date: \"2026-11-29\"` and `createdAt: \"2026-11-29T00:00:00.000Z\"` on `docs/plan/log/history-023.json` and `docs/plan/log/history-030.json` (which lacked dates in `docs/archive/HANDOFF.md` and were sorting to the top of Archive). Archived `handoff-019` (`Step 19f`) in both `HANDOFF.md`/`docs/archive/HANDOFF.md` and `docs/plan/log/` to keep 20 active entries.\n- **Verified** — Queried `build/Pre Dev.app/Contents/Helpers/pre-mcp --workspace /Users/ccui/Documents/pre` (`plan_list` for active and archived logs): active entries now match `HANDOFF.md` top-to-bottom, and `history-023`/`history-030` sort with `2026-11-29` entries instead of above `2026-11-30`. Confirmed `Pre Dev` is not running.\n- **Next** — Resume step 20b from Current state.",
+  "createdAt" : "2026-11-30T21:02:17.950Z",
+  "date" : "2026-11-30",
+  "id" : "2026-11-30-2",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "19i"
+  ],
+  "title" : "Fix migrated plan log order · 2026-11-30",
+  "updatedAt" : "2026-11-30T21:02:17.950Z",
+  "updatedBy" : "agent:antigravity"
+}

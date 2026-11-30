@@ -1,16 +1,18 @@
 {
-  "archived": false,
-  "blockerNote": "",
-  "blockerStepIDs": [],
-  "completionCheck": "Discover the committed plan in a fresh clone through pre-mcp and the Plan pane. Verify that moving a scratch plan back to local storage works.",
-  "id": "19i",
-  "instruction": "Implement committed plan discovery and Move Plan. Convert the repository plan and archives into docs/plan/ and keep the Markdown alongside them until step 22b.",
-  "notes": "Plan folder setting and repository migration: discover committed plans, move between local and committed storage, and maintain this repository’s structured plan alongside its Markdown through step 22b.\n\nUpdate both representations through AGENTS.md. Resume 20b.",
-  "order": 31,
-  "priority": "normal",
-  "schemaVersion": 1,
-  "status": "done",
-  "title": "Plan folder setting and repository migration",
-  "updatedAt": "2026-11-30T18:32:46.154Z",
-  "updatedBy": "agent:codex"
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "`scripts/test.sh` covers resolving local vs. committed folders, worktree resolution, fresh-clone discovery, and moving the folder both ways. In the app, move this repo's plan to `docs/plan/`, commit it, open a second clone and see the same plan without editing `.pre/settings.json`; confirm `pre-mcp` finds it in the fresh clone; move a scratch repo's plan back to `.pre/plan/`.",
+  "id" : "19i",
+  "instruction" : "Added 2026-11-29 at the human's request (moved from step 27 into step 19). Add a workspace Plan Folder setting (`plan.folder`) that points the plan at a committed folder (for example `docs/plan/`) instead of the main checkout's `.pre/plan/`, with Move Plan… to move the plan files either way while keeping local-only state (proposals, chat links) in `.pre/`. A committed plan follows the branch, so each worktree sees its own branch's plan. Make fresh clones and `pre-mcp` able to find a committed plan folder without relying on gitignored `.pre/settings.json` (for example via a committed pointer or standard discovery). Then do a one-time conversion of this repo's `PLAN.md`, `HANDOFF.md` and their archives into a committed plan folder (via `pre-mcp` or a throwaway script deleted immediately after — zero migration code in `EditorCore` or `Pre`), link `DESIGN.md` and `docs/archive/DESIGN-history.md` under Docs, switch `CLAUDE.md` from `PLAN.md`/`HANDOFF.md` to the `pre-mcp` plan tools, and remove `PLAN.md`, `HANDOFF.md`, `docs/archive/PLAN-completed-steps.md` and `docs/archive/HANDOFF.md` (keeping `DESIGN.md` and `docs/archive/DESIGN-history.md` as linked Docs; Git history keeps the removed files).",
+  "notes" : "Plan folder setting and repository migration: discover committed plans, move between local and committed storage, and maintain this repository’s structured plan alongside its Markdown through step 22b.\n\nRecord the discovery mechanism, how one-file-per-item merges behave in Git, and whether worktrees share or follow the branch's plan. Next step 20. Scope changed 2026-11-30 at the human's request: the planning Markdown stays alongside `docs/plan/` until step 22b, which removes it and switches `CLAUDE.md` to the plan tools.",
+  "order" : 31,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "done",
+  "title" : "Plan folder setting and repository migration",
+  "updatedAt" : "2026-11-30T18:49:32.608Z",
+  "updatedBy" : "agent:claude"
 }

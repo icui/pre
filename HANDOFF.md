@@ -6,7 +6,7 @@
 - Permissions: `AgentPermissionLevel` (`readOnly`, `ask`, `acceptEdits`, `auto`) via `AgentPermissionManager`; standard `SKILL.md` skills (Bundled, Global, `.agents`, `.pre`); per-provider idle timeouts.
 - Plan (19f–19i): JSON store (`PlanStore`) resolving workspace `plan.folder` → committed root `.pre-plan` pointer → standard committed folders (`docs/plan`, `plan`) → global `plan.folder` → `<mainCheckout>/.pre/plan/`. Committed plans follow each worktree's branch with worktree-scoped proposals (`<workspace>/.pre/plan-local/proposals/`); local `.pre/plan/` stays shared at `<mainCheckout>`. **Move Plan…** (`EditorCommand.movePlanFolder`) moves plan files both ways while keeping `.pre/plan-local/` and `.pre/chats/` local. Persistent Plan pane (`PlanView.swift`) and bundled `pre-mcp` (`Contents/Helpers/`, target `PreMCP`) share the same resolution. Design: `docs/plan-system.md`; MCP & discovery details: `agent-sessions` skill.
 - Rules: provider/account calls need the human's confirm button; use `scripts/open-fixture-app.sh` for app checks; `scripts/test.sh --filter` with a timeout; agents build, test and quit only **`build/Pre Dev.app`** (`dev.ccui.pre.dev`) (including AX button and menu helpers) and never touch the human's installed Pre or run `install.sh`; commit only on request. A main-area tile is a **pane**. Repo `icui/pre`.
-- Order: **20b–20e** change review → **21** GitHub → **22** polish → **22b** retire parallel Markdown before MVP. Suggested model per message moved to post-MVP **27**.
+- Order: **20b–20e** change review → **21** GitHub → **22** polish → **22b** retire the four parallel planning Markdown files before MVP (DESIGN.md and its history stay as linked Docs). Suggested model per message moved to post-MVP **27**.
 - Minor follow-ups: Settings search skips Skills for the new folder keywords; Settings help omits the open-split counting rule; settled proposal files are never pruned.
 - The repo plan lives in `docs/plan/`. Maintain it alongside the planning Markdown through 22b, following AGENTS.md.
 - **Next** — Implement step 20b using its instruction and checks in both plans. Verify a fixture run’s file changes against the pre-run snapshot, including pre-existing edits and a non-repository workspace.
@@ -23,9 +23,24 @@
 
 ## Log
 
+## Fix migrated plan log order · 2026-11-30
+
+- **Request** — Fix the remaining log-ordering issue from the 19i migration check (`fix it`).
+- **Changes** — Assigned monotonic `createdAt` timestamps to `docs/plan/log/handoff-001.json`–`handoff-020.json` so same-day entries sort newest-first in `PlanDocument.sortLogEntries` (matching `HANDOFF.md`), and set `date: "2026-11-29"` and `createdAt: "2026-11-29T00:00:00.000Z"` on `docs/plan/log/history-023.json` and `docs/plan/log/history-030.json` (which lacked dates in `docs/archive/HANDOFF.md` and were sorting to the top of Archive). Archived `handoff-019` (`Step 19f`) in both `HANDOFF.md`/`docs/archive/HANDOFF.md` and `docs/plan/log/` to keep 20 active entries.
+- **Verified** — Queried `build/Pre Dev.app/Contents/Helpers/pre-mcp --workspace /Users/ccui/Documents/pre` (`plan_list` for active and archived logs): active entries now match `HANDOFF.md` top-to-bottom, and `history-023`/`history-030` sort with `2026-11-29` entries instead of above `2026-11-30`. Confirmed `Pre Dev` is not running.
+- **Next** — Resume step 20b from Current state.
+
+## Keep DESIGN.md as a linked Doc · 2026-11-30
+
+- **Request** — Check the 19i migration commit, then resolve its conflict with the 2026-11-29 decision to keep `DESIGN.md` as a linked repository doc (Option 1).
+- **Changes** — Replaced the full-text copies in the `design` and `design-history` Doc notes with short pointers. Step 22b now retires only `PLAN.md`, `HANDOFF.md` and their two archives, keeping `DESIGN.md` and `docs/archive/DESIGN-history.md` as linked Docs (PLAN.md and `docs/plan/steps/22b.json`). Updated `AGENTS.md`, `docs/plan-system.md` and the `parallel-plans` decision to match. Plan changes went through the bundled `pre-mcp` in direct mode.
+- **Verified** — Read back the step, Docs and decision through `pre-mcp` (`plan_get_step 22b`, `plan_list docs`, `plan_list decisions`) and compared them with the Markdown.
+- **Note** — a0fc211 had summarized the original 19i PLAN row instead of archiving it. Restored the original row (from `git show a0fc211~1:PLAN.md`) in `docs/archive/PLAN-completed-steps.md` and step 19i, with a line on the scope change.
+- **Next** — Resume step 20b from Current state.
+
 ## 19i repository plan migration · 2026-11-30
 
-The human requested the repository migration with parallel Markdown maintenance through MVP preparation. Converted the overview, steps, current state and handoff history into `docs/plan/`, linked both design files with their text, and updated `AGENTS.md` for dual maintenance. Step 22b reconciles and retires the six Markdown files before MVP sign-off. Next is 20b.
+The human requested the repository migration with parallel Markdown maintenance through MVP preparation. Converted the overview, steps, current state and handoff history into `docs/plan/`, linked both design files, and updated `AGENTS.md` for dual maintenance. Step 22b reconciles and retires the four planning Markdown files before MVP sign-off. Next is 20b.
 
 Verified in a fresh scratch clone with no workspace settings. The bundled `pre-mcp --workspace <clone>` returned the overview, next action, cleanup step, design links and archived log. In Pre Dev, Plan → Show Plan displayed `docs/plan/`, 44 steps, 2 Docs, 20 current logs, 71 archived logs and Next 20b. Quit Pre Dev and verified it exited.
 
@@ -196,30 +211,3 @@ Note: settled proposal files stay in `.pre/plan-local/proposals/` (no pruning ye
 - **Needs human check** — Trackpad drag-to-reorder feel within and across groups, narrow-pane/popup drill-down (`< 660 pt`), and light-mode appearance.
 - **Note** — Under CLT + macOS 27.2 SDK, SwiftUI `@State` fails (`SwiftUIMacros` missing); `PlanView.swift` uses `@StateObject` (`PlanViewUIState`, `PlanDraftBox`) throughout. Step 19g changes are left uncommitted per `AGENTS.md`.
 - **Next** — Start step **19h (Agent plan access and proposals)** as written in Current state.
-
-## Step 19f: structured JSON plan store · 2026-11-29
-
-- **Milestone / Request** — PLAN step 19f (`proceed with plan`): replace `ProjectPlan` and `.pre/plan.md` cleanly with a structured one-JSON-file-per-item plan store in `EditorCore` with zero backward-compatibility or Markdown importer code.
-- **Schema & file layout** —
-  - Default plan directory: `<mainCheckout>/.pre/plan/`, where `PlanLocation.mainCheckout(for:)` resolves linked Git worktrees (`.git` `gitdir:` → `commondir`) to the main checkout so a repository shares one local plan; `.pre/` stays out of Git via `PreFolder.prepare`. Local-only state stays outside the plan folder (`ChatSession.stepID` in `.pre/chats/<n>.json`; `PlanLocation.localStateDirectory(for:)` in `.pre/plan-local/`).
-  - Files (all `schemaVersion: 1`, pretty-printed sorted-keys JSON, integer-millisecond RFC 3339 `updatedAt`, `updatedBy` encoded as `"human"` or `"agent:<name>"`): `plan.json` (`PlanOverview`), `current-state.json` (`PlanCurrentState`), `steps/<id>.json` (`PlanStep`, with `order: Double` spaced by 10, midpoint insertion and gap-collapse rebalancing, `status`: `todo|started|blocked|done|deferred`, `priority`: `normal|low|future`, `blockerStepIDs`, `blockerNote`, `archived`), `docs/<id>.json` (`PlanDoc`, workspace-relative path + `stepIDs`), `decisions/<id>.json` (`PlanDecision`, `decided|proposed|deferred` + `stepIDs`), `questions/<id>.json` (`PlanOpenQuestion` + `stepIDs`), `log/<id>.json` (`PlanLogEntry` + `stepIDs`). No Markdown or ops-log files are generated.
-- **Changes** —
-  - Added `Sources/EditorCore/PlanModels.swift`, `Sources/EditorCore/PlanOperations.swift` (`PlanOperation`, `PlanOperationEngine`, cycle detection, case-insensitive ID uniqueness, dangling-reference cleanup), and `Sources/EditorCore/PlanStore.swift` (`PlanLocation`, `PlanStore` with in-memory undo/redo touching only affected files, `PlanFolderWatcher` watching the nearest existing parent for live reload).
-  - Updated `Sources/EditorCore/ChatSessions.swift` and `Sources/EditorCore/ChatArchive.swift` to store optional local `stepID` and query `sessions(forStep:)`.
-  - Deleted `Sources/EditorCore/ProjectPlan.swift` and `Tests/EditorCoreTests/ProjectPlanTests.swift`.
-  - Updated `Sources/Pre/PlanUI.swift`, `Sources/Pre/WorkspaceWindow.swift`, `Sources/Pre/ChatsUI.swift`, `Sources/Pre/ChatSuggestions.swift`, `Sources/EditorCore/SmartEntry.swift`, and `Sources/EditorCore/SettingsSchema.swift` onto `PlanStore` / `PlanDocument` / `PlanFolderWatcher` (removed `.pre/plan.md`, `Open plan.md`, and `Save as Project Plan`).
-  - Added `Tests/EditorCoreTests/PlanStoreTests.swift` (8 tests), added `stepIDPersistsInLocalChatArchiveAndFiltersByStep` in `Tests/EditorCoreTests/ChatArchiveTests.swift`, and removed the obsolete parser test in `Tests/EditorCoreTests/AgentSkillsTests.swift`.
-  - Updated `docs/help/08-chats.md`, `.agents/skills/agent-sessions/SKILL.md`, `PLAN.md`, and `docs/archive/PLAN-completed-steps.md`.
-- **Verified** —
-  - `timeout 180 swift build` succeeded (53.18 s).
-  - `timeout 240 scripts/test.sh --filter 'PlanStoreTests|ChatArchiveTests|AgentSkillsTests'` passed 22/22 tests in 3 suites (0.435 s), covering every operation + in-memory undo/redo + dangling-ref restoration, `updatedAt`/`updatedBy` stamping, gap-collapse rebalancing, grouping/`nextStep`/`delegationPrompt`, real `git worktree add` resolution to main checkout, strict schema/ID/cycle/path validation, `PlanOperation` JSON round-trip, `PlanFolderWatcher` external create/edit/delete + own-write undo preservation, and local `ChatArchive.stepID`.
-  - `timeout 180 scripts/test.sh --filter SettingsTests` passed 12/12 tests (0.010 s).
-  - `grep -rn "ProjectPlan\|plan\.md" Sources Tests` returned no matches.
-  - Verified Pre is not running (`! pgrep -x Pre`).
-- **Note** — Per the 91da850 review, the bundled-app UI persistence/relaunch check for creating a plan and editing steps/decisions/docs/log moves to step **19g** once those in-place editing controls exist. The bundled `plan` skill text is intentionally unchanged until step **19h** switches it to `pre-mcp` tools.
-- **Next** — Start step **19g (Plan pane)** as written in Current state.
-
-## Review of the plan redesign and code cleanup · 2026-11-29
-
-- Reviewed commits 91da850 and 90aa0af. The 19f completion check requires editing decisions, docs and log entries in the app, while 19g introduces those controls. Move that UI check to 19g. Removed the obsolete promise in DESIGN.md that Settings reads shortcut maps.
-- `timeout 180 scripts/test.sh --filter 'MainAreaStateTests|ChatArchiveTests|SettingsTests|CommandRegistryTests'` passed 50 tests. Reviewed the UI paths in source.

@@ -1,7 +1,7 @@
 {
   "archived": false,
   "body": "The human requested a review before committing 20a. Unread state lives in memory and has no dependency on the plan format. The updated Markdown records the completed step and the remaining review work for conversion. Restored the 19i cutover as Next.",
-  "createdAt": "2026-11-30T00:00:00Z",
+  "createdAt": "2026-11-30T00:16:00.000Z",
   "date": "2026-11-30",
   "id": "handoff-002",
   "schemaVersion": 1,

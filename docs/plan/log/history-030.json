@@ -1,8 +1,8 @@
 {
   "archived": true,
   "body": "Traced the working-tree diff with `git diff -- Sources/EditorCore/AgentConnection.swift Sources/Pre/ChatsUI.swift`. A second send reuses the busy connection when only skill roots differ. The next send after all turns finish adopts the new roots. Source review only.",
-  "createdAt": "2026-11-30T18:32:46.154Z",
-  "date": null,
+  "createdAt": "2026-11-29T00:00:00.000Z",
+  "date": "2026-11-29",
   "id": "history-030",
   "schemaVersion": 1,
   "stepIDs": [],
