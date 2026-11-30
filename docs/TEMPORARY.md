@@ -28,12 +28,6 @@ Set with `open build/Pre.app --args -Key value` or `defaults write dev.ccui.pre 
 | `PreSettingsDebug` | `Sources/Pre/FileBuffer.swift` | Logs the editor settings applied to each buffer. | Keep. |
 | `PreIntelligenceDebug` | `IntelligenceCoordinator.swift` | Logs on-device model decisions and timing. | Keep. |
 
-## Migration code
-
-| Item | Where | Plan |
-|---|---|---|
-| One-time import of `PreSyntaxTheme`, `PrePathOverride` and the keep-out-of-Git default into `settings.json` | `migrateLegacyUserDefaultsIfNeeded` in `Sources/Pre/SettingsManager.swift` | Remove once no Mac has a pre–step-9 install (only the developer's ever did). |
-
 ## Test-only switches
 
 | Item | Where | Plan |

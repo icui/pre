@@ -27,7 +27,7 @@ The human's issues with the current plan system (`ProjectPlan`, `.pre/plan.md`, 
 
 ## Decided after review (2026-11-29)
 
-- **Zero backward compatibility or migration code.** Drop `.pre/plan.md` and repo-specific Markdown importers completely from `EditorCore` and `Pre`. For this repo's own cutover in 19i, convert `PLAN.md`/`HANDOFF.md` once outside the app (marking completed steps 8–19c and Done list items as done).
+- **Zero backward compatibility or migration code.** Drop `.pre/plan.md` and repo-specific Markdown importers completely from `EditorCore` and `Pre`. For this repo's own cutover in 19i, convert `PLAN.md`/`HANDOFF.md` once outside the app (steps in the Done list and `docs/archive/PLAN-completed-steps.md` become done).
 - **MCP-only for agents (no `pre plan` CLI).** Both in-Pre chats and external agents use the bundled `pre-mcp` stdio MCP server. Changes from external agents outside a Pre chat apply directly (stamping `updatedAt`/`updatedBy` and reloading via the folder watcher); proposals inside a Pre chat wait to be accepted (propose mode).
 - **In-memory undo only (no persisted ops log).** `⌘Z` undoes Plan pane edits and accepted chat proposals in memory; external edits don't need Plan-pane undo (Git handles revert for committed plans).
 - **Keep `DESIGN.md` as a linked repo doc (Option 1).** Long-form specs stay Markdown files in the repo, linked from the plan's Docs list (and linkable to steps) rather than flattened into intent prose or duplicated as JSON decisions.

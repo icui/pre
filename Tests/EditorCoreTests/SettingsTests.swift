@@ -28,8 +28,8 @@ struct SettingsTests {
         }
     }
 
-    @Test("Registry is extensible with custom sections, complex types and aliases")
-    func registryExtensibilityAndAliases() throws {
+    @Test("Registry is extensible with custom sections and complex types")
+    func registryExtensibility() throws {
         var registry = SettingsRegistry.builtIn
         let tasksSection = SettingSection(id: "tasks", title: "Tasks", order: 60)
         registry.register([
@@ -40,8 +40,7 @@ struct SettingsTests {
                 section: .workspace,
                 valueType: .stringArray,
                 defaultValue: .array([.string(".git")]),
-                scope: .workspace,
-                aliases: ["search.excludeGlobs"]
+                scope: .workspace
             ),
             SettingDescriptor(
                 key: "tasks.env",
@@ -56,7 +55,7 @@ struct SettingsTests {
 
         let json = """
         {
-            "search.excludeGlobs": ["node_modules", ".build"],
+            "files.exclude": ["node_modules", ".build"],
             "tasks.env": { "CI": "1", "JOBS": 4 }
         }
         """
@@ -67,10 +66,7 @@ struct SettingsTests {
         #expect(resolved.stringArray(for: SettingKey<[String]>("files.exclude")) == ["node_modules", ".build"])
         let envValue = resolved.resolve(key: "tasks.env")?.value
         #expect(envValue == .object(["CI": .string("1"), "JOBS": .int(4)]))
-        // Alias emitted a deprecation warning without dropping the value.
-        let aliasWarning = layer.diagnostics.first { $0.key == "search.excludeGlobs" }
-        #expect(aliasWarning?.severity == .warning)
-        #expect(aliasWarning?.message.contains("files.exclude") == true)
+        #expect(layer.diagnostics.isEmpty)
     }
 
     @Test("Layering precedence and provenance: default < global < workspace < global [lang] < workspace [lang]")

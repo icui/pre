@@ -88,7 +88,7 @@ public struct SettingsLayer: Equatable, Sendable {
     }
 
     /// Parses a raw top-level JSON object against `registry`, isolating invalid keys,
-    /// scope violations, deprecated aliases, and unknown keys into diagnostics.
+    /// scope violations and unknown keys into diagnostics.
     public static func parse(
         raw: [String: SettingValue],
         kind: SettingsLayerKind,
@@ -96,7 +96,6 @@ public struct SettingsLayer: Equatable, Sendable {
         registry: SettingsRegistry = .builtIn
     ) -> SettingsLayer {
         var values: [String: SettingValue] = [:]
-        var canonicalSet = Set<String>()
         var languageOverrides: [String: [String: SettingValue]] = [:]
         var unknownKeys: [String: SettingValue] = [:]
         var diagnostics: [SettingsDiagnostic] = []
@@ -154,7 +153,7 @@ public struct SettingsLayer: Equatable, Sendable {
                 continue
             }
 
-            guard let resolved = registry.resolveDescriptor(forKey: key) else {
+            guard let descriptor = registry.descriptor(forKey: key) else {
                 unknownKeys[key] = rawValue
                 diagnostics.append(SettingsDiagnostic(
                     sourceURL: sourceURL,
@@ -166,16 +165,6 @@ public struct SettingsLayer: Equatable, Sendable {
                 continue
             }
 
-            let descriptor = resolved.descriptor
-            if let alias = resolved.matchedAlias {
-                diagnostics.append(SettingsDiagnostic(
-                    sourceURL: sourceURL,
-                    layer: kind,
-                    key: alias,
-                    severity: .warning,
-                    message: "deprecated setting; use \"\(descriptor.key)\" instead"
-                ))
-            }
 
             if kind == .workspace && !descriptor.scope.allowsWorkspace {
                 diagnostics.append(SettingsDiagnostic(
@@ -190,12 +179,7 @@ public struct SettingsLayer: Equatable, Sendable {
 
             switch descriptor.valueType.validate(rawValue) {
             case .success(let normalized):
-                if resolved.matchedAlias == nil {
-                    values[descriptor.key] = normalized
-                    canonicalSet.insert(descriptor.key)
-                } else if !canonicalSet.contains(descriptor.key) {
-                    values[descriptor.key] = normalized
-                }
+                values[descriptor.key] = normalized
             case .failure(let error):
                 diagnostics.append(SettingsDiagnostic(
                     sourceURL: sourceURL,
@@ -249,13 +233,12 @@ public struct SettingsLayer: Equatable, Sendable {
         diagnostics: inout [SettingsDiagnostic]
     ) {
         var blockValues: [String: SettingValue] = [:]
-        var canonicalSet = Set<String>()
 
         for key in nested.keys.sorted() {
             guard let rawValue = nested[key] else { continue }
             let fullKey = "\(blockKey).\(key)"
 
-            guard let resolved = registry.resolveDescriptor(forKey: key) else {
+            guard let descriptor = registry.descriptor(forKey: key) else {
                 diagnostics.append(SettingsDiagnostic(
                     sourceURL: sourceURL,
                     layer: kind,
@@ -266,16 +249,6 @@ public struct SettingsLayer: Equatable, Sendable {
                 continue
             }
 
-            let descriptor = resolved.descriptor
-            if let alias = resolved.matchedAlias {
-                diagnostics.append(SettingsDiagnostic(
-                    sourceURL: sourceURL,
-                    layer: kind,
-                    key: "\(blockKey).\(alias)",
-                    severity: .warning,
-                    message: "deprecated setting; use \"\(descriptor.key)\" instead"
-                ))
-            }
 
             guard descriptor.scope.allowsLanguage else {
                 diagnostics.append(SettingsDiagnostic(
@@ -290,12 +263,7 @@ public struct SettingsLayer: Equatable, Sendable {
 
             switch descriptor.valueType.validate(rawValue) {
             case .success(let normalized):
-                if resolved.matchedAlias == nil {
-                    blockValues[descriptor.key] = normalized
-                    canonicalSet.insert(descriptor.key)
-                } else if !canonicalSet.contains(descriptor.key) {
-                    blockValues[descriptor.key] = normalized
-                }
+                blockValues[descriptor.key] = normalized
             case .failure(let error):
                 diagnostics.append(SettingsDiagnostic(
                     sourceURL: sourceURL,
@@ -671,11 +639,6 @@ public enum SettingsFile {
             } catch {
                 throw SettingsWriteError.malformedFile(url, detail: error.localizedDescription)
             }
-        }
-
-        // Remove any deprecated aliases for this key when writing its canonical value.
-        for alias in descriptor.aliases {
-            object.removeValue(forKey: alias)
         }
 
         if let normalizedValue {

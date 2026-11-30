@@ -55,25 +55,17 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         var back: [String] = []
         var forward: [String] = []
     }
-    // Optional so layouts saved before navigation history still decode.
-    private var histories: [PaneID: History]?
+    private var histories: [PaneID: History] = [:]
     // Persisted split proportions keyed by `Divider.ID.key` ("first:second").
-    // Optional so older v1 `.pre/main-area.json` files decode without migration.
-    private var fractions: [String: Double]?
-
-    // JSON keys keep their pre-"pane" names so existing `.pre/main-area.json` files load.
-    private enum CodingKeys: String, CodingKey {
-        case root, histories, fractions
-        case focusedPane = "focusedView", nextPaneID = "nextViewID"
-    }
+    private var fractions: [String: Double] = [:]
 
     public func destinations(in pane: PaneID, forward: Bool) -> [String] {
-        guard let history = histories?[pane] else { return [] }
+        guard let history = histories[pane] else { return [] }
         return (forward ? history.forward : history.back).reversed()
     }
 
     mutating func navigate(in pane: PaneID, offset: Int) -> String? {
-        guard offset != 0, var history = histories?[pane], var current = entry(in: pane),
+        guard offset != 0, var history = histories[pane], var current = entry(in: pane),
               let root else { return nil }
         let forward = offset > 0
         let stack = forward ? \History.forward : \History.back
@@ -85,7 +77,7 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
             history[keyPath: opposite].append(current)
             current = history[keyPath: stack].removeLast()
         }
-        histories?[pane] = history
+        histories[pane] = history
         self.root = Self.replacing(root, pane: pane, entry: current)
         focusedPane = pane
         return current
@@ -98,7 +90,7 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
 
     /// Saved custom split proportions for live dividers in `root`.
     public var splitFractions: [SplitGeometry.Divider.ID: Double] {
-        guard let fractions, let live = root?.dividerIDs else { return [:] }
+        guard let live = root?.dividerIDs else { return [:] }
         var result: [SplitGeometry.Divider.ID: Double] = [:]
         for (key, value) in fractions {
             guard let id = SplitGeometry.Divider.ID(key: key), live.contains(id), value.isFinite else { continue }
@@ -119,20 +111,19 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     public mutating func setSplitFraction(_ fraction: Double, for divider: SplitGeometry.Divider.ID) {
         guard let root, root.dividerIDs.contains(divider), fraction.isFinite else { return }
         let clamped = min(max(fraction, 0), 1)
-        var map = fractions ?? [:]
+        var map = fractions
         map[divider.key] = clamped
         fractions = map
     }
 
     /// Resets a divider back to the default 50/50 split.
     public mutating func resetSplitFraction(for divider: SplitGeometry.Divider.ID) {
-        fractions?[divider.key] = nil
-        if fractions?.isEmpty == true { fractions = nil }
+        fractions[divider.key] = nil
     }
 
     /// Drops any history references to entries that fail `isValid`.
     public mutating func pruneHistories(keeping isValid: (String) -> Bool) {
-        guard var current = histories else { return }
+        var current = histories
         for (pane, var history) in current {
             history.back.removeAll { !isValid($0) }
             history.forward.removeAll { !isValid($0) }
@@ -142,7 +133,7 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
                 current[pane] = history
             }
         }
-        histories = current.isEmpty ? nil : current
+        histories = current
     }
 
     /// The first pane, depth first: the one next to the sidebar.
@@ -167,7 +158,7 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
             }
         }
         root = root.map(renamed)
-        histories = histories?.mapValues { history in
+        histories = histories.mapValues { history in
             History(back: history.back.map { $0 == old ? new : $0 },
                     forward: history.forward.map { $0 == old ? new : $0 })
         }
@@ -203,11 +194,10 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
             return id
         }
         if let previous = self.entry(in: target) {
-            var history = histories?[target] ?? History()
+            var history = histories[target] ?? History()
             history.back.append(previous)
             history.forward.removeAll()
-            if histories == nil { histories = [:] }
-            histories?[target] = history
+            histories[target] = history
         }
         self.root = Self.replacing(root, pane: target, entry: entry)
         focusedPane = target
@@ -218,15 +208,14 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     /// keep their saved proportions. Focus moves to the sibling's leading pane if the closed pane had it.
     public mutating func close(_ pane: PaneID) {
         guard let root, entry(in: pane) != nil else { return }
-        histories?[pane] = nil
-        if histories?.isEmpty == true { histories = nil }
+        histories[pane] = nil
         let wasFocused = focusedPane == pane
         var neighbor: PaneID?
         var survivingFractions: [String: Double] = [:]
         self.root = Self.removing(root, pane: pane, neighbor: &neighbor,
-                                  existingFractions: fractions ?? [:],
+                                  existingFractions: fractions,
                                   survivingFractions: &survivingFractions)
-        fractions = survivingFractions.isEmpty ? nil : survivingFractions
+        fractions = survivingFractions
         if wasFocused || focusedPane == nil {
             focusedPane = neighbor
         }

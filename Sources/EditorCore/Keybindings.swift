@@ -120,30 +120,17 @@ public struct KeybindingEntry: Equatable, Sendable {
     public var when: String?
     /// `{"command": "-find"}` removes `find`'s bindings (only `key`'s, when given).
     public var removes: Bool
-    /// From the older `{command: key}` object: the key replaces the command's bindings.
-    public var replaces: Bool
 
-    public init(key: String?, command: String, when: String? = nil, removes: Bool = false, replaces: Bool = false) {
+    public init(key: String?, command: String, when: String? = nil, removes: Bool = false) {
         self.key = key
         self.command = command
         self.when = when
         self.removes = removes
-        self.replaces = replaces
     }
 
-    /// Reads the setting: a list of `{key, command, when}` objects, or the older object form
-    /// (`{"home": "cmd+shift+j"}`, an empty string removing the shortcut).
+    /// Reads the setting: a list of `{key, command, when}` objects.
     public static func entries(from value: SettingValue?, problems: inout [String]) -> [KeybindingEntry] {
         switch value {
-        case .object(let legacy):
-            return legacy.keys.sorted().compactMap { command in
-                guard case .string(let key) = legacy[command] else {
-                    problems.append("Expected a shortcut string for ‘\(command)’.")
-                    return nil
-                }
-                return key.isEmpty ? KeybindingEntry(key: nil, command: command, removes: true)
-                    : KeybindingEntry(key: key, command: command, replaces: true)
-            }
         case .array(let items):
             return items.enumerated().compactMap { index, item in
                 guard case .object(let fields) = item, case .string(var command)? = fields["command"] else {
@@ -210,17 +197,15 @@ public struct KeybindingEntry: Equatable, Sendable {
         normalizedList(value).contains { $0.command == command.rawValue }
     }
 
-    /// The list form, with the older object's "replaces" spelled out as a removal and a binding.
+    /// The entries with their keys normalized.
     static func normalizedList(_ value: SettingValue?) -> [KeybindingEntry] {
         var ignored: [String] = []
-        return entries(from: value, problems: &ignored).flatMap { entry -> [KeybindingEntry] in
+        return entries(from: value, problems: &ignored).map { entry in
             var entry = entry
             if let raw = entry.key, case .success(let normalized) = KeyChord.normalize(raw) {
                 entry.key = normalized
             }
-            guard entry.replaces else { return [entry] }
-            return [KeybindingEntry(key: nil, command: entry.command, removes: true),
-                    KeybindingEntry(key: entry.key, command: entry.command)]
+            return entry
         }
     }
 
@@ -233,7 +218,7 @@ public struct KeybindingEntry: Equatable, Sendable {
 
     /// The setting with `command`'s entries replaced: `key` binds it (in `when`, or its default
     /// scope), nil removes its built-in shortcut, and `reset` drops the person's entries for it
-    /// so the default returns. An older object value is converted to the list form.
+    /// so the default returns.
     public static func setting(_ value: SettingValue?, command: EditorCommand, key: String?,
                                when: KeyScope? = nil, reset: Bool = false) -> SettingValue? {
         var entries = normalizedList(value)

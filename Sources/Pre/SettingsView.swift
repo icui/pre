@@ -1243,13 +1243,10 @@ private struct SettingsContent: View {
     private func matchesDescriptor(_ descriptor: SettingDescriptor) -> Bool {
         let q = trimmedQuery.lowercased()
         guard !q.isEmpty else { return true }
-        if descriptor.title.lowercased().contains(q)
+        return descriptor.title.lowercased().contains(q)
             || descriptor.key.lowercased().contains(q)
             || descriptor.description.lowercased().contains(q)
-            || descriptor.section.title.lowercased().contains(q) {
-            return true
-        }
-        return descriptor.aliases.contains { $0.lowercased().contains(q) }
+            || descriptor.section.title.lowercased().contains(q)
     }
 
     private static let skillsSearchKeywords = ["skill", "skills", "instruction", "plan", ".agents", ".pre"]

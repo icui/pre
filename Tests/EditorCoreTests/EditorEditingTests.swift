@@ -347,9 +347,9 @@ import Testing
         #expect(EditorCommand.previousCursorPosition.descriptor.title == "Previous Cursor Position")
         #expect(EditorCommand.nextCursorPosition.descriptor.title == "Next Cursor Position")
 
-        let custom = CommandRegistry(overrides: .object([
-            "previousCursorPosition": .string("ctrl+cmd+up"),
-            "nextCursorPosition": .string("ctrl+cmd+down"),
+        let custom = CommandRegistry(overrides: rebinding([
+            "previousCursorPosition": "ctrl+cmd+up",
+            "nextCursorPosition": "ctrl+cmd+down",
         ]))
         #expect(custom.problems.isEmpty)
         #expect(custom.shortcuts[.previousCursorPosition] == "cmd+ctrl+up")

@@ -81,14 +81,6 @@ struct ChatArchiveTests {
         #expect(ChatArchive.load(main: main).first?.pinnedContext == [])
     }
 
-    @Test func archiveWithoutOptionalPinsLoadsCleanly() {
-        let json = #"{"version":4,"id":"chat:1","title":"Old","provider":"fixture","permission":"ask","messages":[],"interrupted":false}"#
-        let decoded = ChatArchive.decode(Data(json.utf8))
-        #expect(decoded?.pinnedContext == [])
-        #expect(decoded?.pinnedSkills == [])
-        #expect(decoded?.permission == .ask)
-    }
-
     @Test func unreadableFilesAreSkipped() throws {
         let main = try scratch()
         defer { try? FileManager.default.removeItem(at: main) }

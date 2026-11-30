@@ -86,7 +86,7 @@ public enum SettingValueType: Equatable, Hashable, Sendable {
     case enumeration([SettingEnumOption])
     case stringArray
     case object
-    /// A list of objects; an object is also accepted (an older format the reader converts).
+    /// A list of objects.
     case objectList
 
     /// Validates and normalizes a raw JSON `SettingValue` against this type.
@@ -153,7 +153,6 @@ public enum SettingValueType: Equatable, Hashable, Sendable {
 
         case .objectList:
             switch value {
-            case .object: return .success(value)
             case .array(let items) where items.allSatisfy({ if case .object = $0 { true } else { false } }):
                 return .success(value)
             default:
@@ -189,8 +188,6 @@ public struct SettingDescriptor: Equatable, Hashable, Sendable, Identifiable {
     public let defaultValue: SettingValue
     public let scope: SettingScope
     public let agentPolicy: SettingAgentPolicy
-    /// Deprecated or renamed keys that still resolve to `key` (emitting a warning diagnostic).
-    public let aliases: [String]
     public let placeholder: String?
 
     public init(
@@ -202,7 +199,6 @@ public struct SettingDescriptor: Equatable, Hashable, Sendable, Identifiable {
         defaultValue: SettingValue,
         scope: SettingScope,
         agentPolicy: SettingAgentPolicy = .proposeChange,
-        aliases: [String] = [],
         placeholder: String? = nil
     ) {
         self.key = key
@@ -213,7 +209,6 @@ public struct SettingDescriptor: Equatable, Hashable, Sendable, Identifiable {
         self.defaultValue = defaultValue
         self.scope = scope
         self.agentPolicy = agentPolicy
-        self.aliases = aliases
         self.placeholder = placeholder
     }
 
@@ -397,29 +392,20 @@ public extension SettingKey where Value == Bool {
 public struct SettingsRegistry: Equatable, Sendable {
     public private(set) var descriptors: [SettingDescriptor]
     private var byKey: [String: SettingDescriptor]
-    private var aliasMap: [String: String]
 
     public init(descriptors: [SettingDescriptor] = []) {
         self.descriptors = []
         self.byKey = [:]
-        self.aliasMap = [:]
         register(descriptors)
     }
 
     public mutating func register(_ descriptor: SettingDescriptor) {
         if let existingIndex = descriptors.firstIndex(where: { $0.key == descriptor.key }) {
-            let old = descriptors[existingIndex]
-            for alias in old.aliases {
-                aliasMap.removeValue(forKey: alias)
-            }
             descriptors[existingIndex] = descriptor
         } else {
             descriptors.append(descriptor)
         }
         byKey[descriptor.key] = descriptor
-        for alias in descriptor.aliases {
-            aliasMap[alias] = descriptor.key
-        }
     }
 
     public mutating func register(_ newDescriptors: [SettingDescriptor]) {
@@ -430,16 +416,6 @@ public struct SettingsRegistry: Equatable, Sendable {
 
     public func descriptor(forKey key: String) -> SettingDescriptor? {
         byKey[key]
-    }
-
-    public func resolveDescriptor(forKey key: String) -> (descriptor: SettingDescriptor, matchedAlias: String?)? {
-        if let direct = byKey[key] {
-            return (direct, nil)
-        }
-        if let canonical = aliasMap[key], let descriptor = byKey[canonical] {
-            return (descriptor, key)
-        }
-        return nil
     }
 
     public var sections: [SettingSection] {
@@ -522,7 +498,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         case .object:
             obj["type"] = .string("object")
         case .objectList:
-            obj["type"] = .array([.string("array"), .string("object")])
+            obj["type"] = .string("array")
             obj["items"] = .object(["type": .string("object")])
         }
 

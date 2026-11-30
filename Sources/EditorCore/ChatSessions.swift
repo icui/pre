@@ -169,21 +169,6 @@ public struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
         self.permission = permission
         self.skills = skills
     }
-
-    private enum CodingKeys: String, CodingKey {
-        case id, role, text, attachments, helpTopic, permission, skills
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(UUID.self, forKey: .id)
-        role = try container.decode(Role.self, forKey: .role)
-        text = try container.decode(String.self, forKey: .text)
-        attachments = try container.decodeIfPresent([ChatAttachment].self, forKey: .attachments) ?? []
-        helpTopic = try container.decodeIfPresent(String.self, forKey: .helpTopic)
-        permission = try container.decodeIfPresent(AgentPermissionLevel.self, forKey: .permission)
-        skills = try container.decodeIfPresent([String].self, forKey: .skills) ?? []
-    }
 }
 
 /// A queued follow-up, sent when the running turn ends.

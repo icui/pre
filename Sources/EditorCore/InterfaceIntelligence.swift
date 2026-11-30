@@ -841,7 +841,7 @@ public enum IntentPreviewValidator {
             guard let rawKey = raw.targetID?.trimmingCharacters(in: .whitespacesAndNewlines),
                   let rawValue = raw.payload?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !rawKey.isEmpty, !rawValue.isEmpty,
-                  let resolvedDescriptor = registry.resolveDescriptor(forKey: rawKey)?.descriptor,
+                  let resolvedDescriptor = registry.descriptor(forKey: rawKey),
                   resolvedDescriptor.agentPolicy == .proposeChange else {
                 return nil
             }

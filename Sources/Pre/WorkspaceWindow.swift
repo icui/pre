@@ -1190,10 +1190,10 @@ final class WorkspaceWindowModel: ObservableObject {
         // finishes probing; non-repo folders prune them once `refreshGit()` resolves.
         state.prune { id in
             id.hasPrefix("file:") || Self.isGitEntryID(id) || entry(id: id) != nil
-                || (id.hasPrefix("folder:") && file.recentFolders?.contains(String(id.dropFirst(7))) == true)
+                || (id.hasPrefix("folder:") && file.recentFolders.contains(String(id.dropFirst(7))))
         }
         var recents = RecentFiles()
-        let restoredPins = SidebarPins(pinned: file.pinned ?? [], unpinned: Set(file.unpinned ?? []), order: file.persistentOrder ?? [])
+        let restoredPins = SidebarPins(pinned: file.pinned, unpinned: Set(file.unpinned), order: file.persistentOrder ?? [])
         let restoredProtected = Set(state.layout.leaves.map(\.entry)).union(restoredPins.pinned)
         let folderURLs = [folders.main].compactMap { $0 } + folders.references
         func fileEntry(_ url: URL) -> SmartEntry {
@@ -1201,7 +1201,7 @@ final class WorkspaceWindowModel: ObservableObject {
             return SmartEntry.file(url, relativeTo: folder)
         }
         for path in file.recentFiles.reversed() { recents.record(fileEntry(URL(filePath: path)), preserving: restoredProtected) }
-        for path in (file.recentFolders ?? []).reversed() {
+        for path in file.recentFolders.reversed() {
             let url = FileNode.canonical(URL(filePath: path))
             guard !folders.entries.contains(where: { $0.id == SmartEntry.folderID(url) }) else { continue }
             let folder = folderURLs.first { url.path.hasPrefix(FileNode.canonical($0).path + "/") }
@@ -1242,7 +1242,7 @@ final class WorkspaceWindowModel: ObservableObject {
             folders.isTasksEditorShown = true
         }
         sidebarPins = restoredPins
-        sidebarClose = SidebarClose(hidden: Set(file.hidden ?? []))
+        sidebarClose = SidebarClose(hidden: Set(file.hidden))
         area = state
     }
 

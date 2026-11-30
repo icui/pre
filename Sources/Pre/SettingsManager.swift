@@ -23,17 +23,12 @@ final class SettingsManager: ObservableObject {
     private init() {
         let overridePath = UserDefaults.standard.string(forKey: Self.settingsPathOverrideKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let isCustomPath = overridePath != nil && !(overridePath?.isEmpty ?? true)
 
         if let overridePath, !overridePath.isEmpty {
             let expanded = (overridePath as NSString).expandingTildeInPath
             self.globalURL = URL(fileURLWithPath: expanded).standardizedFileURL
         } else {
             self.globalURL = SettingsFile.globalURL()
-        }
-
-        if !isCustomPath {
-            Self.migrateLegacyUserDefaultsIfNeeded(to: self.globalURL, registry: .builtIn)
         }
 
         self.globalLayer = SettingsFile.load(url: self.globalURL, kind: .global, registry: .builtIn)
@@ -178,29 +173,6 @@ final class SettingsManager: ObservableObject {
             return eventURL == canonicalFile
                 || DiskChanges.url(canonicalFile, isAtOrUnder: eventURL)
                 || (eventURL == canonicalParent && event.mustRescan)
-        }
-    }
-
-    /// One-time migration from pre–step-9 `UserDefaults` keys when `settings.json` doesn't exist yet.
-    private static func migrateLegacyUserDefaultsIfNeeded(to url: URL, registry: SettingsRegistry) {
-        guard !FileManager.default.fileExists(atPath: url.path) else { return }
-        let defaults = UserDefaults.standard
-        var migrated: [String: SettingValue] = [:]
-
-        if let theme = defaults.string(forKey: "PreSyntaxTheme"), !theme.isEmpty {
-            migrated[SettingKey.editorTheme.rawValue] = .string(theme)
-        }
-        if let pathOverride = defaults.string(forKey: "PrePathOverride"), !pathOverride.isEmpty {
-            migrated[SettingKey.environmentPathOverride.rawValue] = .string(pathOverride)
-        }
-        if defaults.object(forKey: PreFolder.keepOutOfGitKey) != nil,
-           defaults.bool(forKey: PreFolder.keepOutOfGitKey) == false {
-            migrated[SettingKey.workspaceKeepPreOutOfGit.rawValue] = .bool(false)
-        }
-
-        guard !migrated.isEmpty else { return }
-        for (key, value) in migrated {
-            try? SettingsFile.update(key: key, value: value, in: url, kind: .global, registry: registry)
         }
     }
 }

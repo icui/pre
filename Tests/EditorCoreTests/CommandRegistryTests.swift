@@ -55,7 +55,7 @@ struct CommandRegistryTests {
     }
 
     @Test func rebindAndDisable() {
-        let registry = CommandRegistry(overrides: .object(["home": .string("shift+cmd+j"), "save": .string("")]))
+        let registry = CommandRegistry(overrides: rebinding(["home": "shift+cmd+j", "save": ""]))
         #expect(registry.shortcuts[.home] == "cmd+shift+j")
         #expect(registry.shortcuts[.save] == nil)
         #expect(registry.problems.isEmpty)
@@ -64,7 +64,12 @@ struct CommandRegistryTests {
     @Test func conflictAndInvalidBindings() {
         // The person's binding beats the built-in one on the same key and scope (reported as
         // shadowed, not as a problem); malformed entries are problems.
-        let registry = CommandRegistry(overrides: .object(["home": .string("cmd+l"), "save": .string("f"), "typo": .null]))
+        let registry = CommandRegistry(overrides: .array([
+            .object(["command": .string("-home")]),
+            .object(["key": .string("cmd+l"), "command": .string("home")]),
+            .object(["key": .string("f"), "command": .string("save")]),
+            .object(["command": .string("typo")]),
+        ]))
         #expect(registry.shortcuts[.home] == "cmd+l")
         #expect(registry.shortcuts[.unifiedInput] == nil)
         #expect(registry.shadowed.map(\.loser.command) == [.unifiedInput])
@@ -102,7 +107,7 @@ struct CommandRegistryTests {
         #expect(EditorCommand.moveToTrash.arguments == ["path"])
         #expect(EditorCommand.openContainingFolder.descriptor.title == "Open Folder")
         #expect(EditorCommand.openContainingFolder.arguments == ["path"])
-        let custom = CommandRegistry(overrides: .object(["moveToTrash": .string("cmd+delete")]))
+        let custom = CommandRegistry(overrides: rebinding(["moveToTrash": "cmd+delete"]))
         #expect(custom.shortcuts[.moveToTrash] == "cmd+delete")
         #expect(custom.problems.isEmpty)
     }
@@ -252,9 +257,9 @@ struct CommandRegistryTests {
         #expect(registry.shortcuts[.home] == "cmd+shift+h")
     }
 
-    @Test func writingASettingConvertsTheOlderFormAndRoundTrips() {
-        let legacy = SettingValue.object(["home": .string("cmd+shift+j")])
-        let written = KeybindingEntry.setting(legacy, command: .clearTerminal, key: "cmd+opt+c")
+    @Test func writingASettingRoundTrips() {
+        let rebound = KeybindingEntry.setting(nil, command: .home, key: "cmd+shift+j")
+        let written = KeybindingEntry.setting(rebound, command: .clearTerminal, key: "cmd+opt+c")
         let registry = CommandRegistry(overrides: written)
         #expect(registry.problems.isEmpty)
         #expect(registry.shortcuts[.home] == "cmd+shift+j")
@@ -295,9 +300,15 @@ struct CommandRegistryTests {
         value = KeybindingEntry.removing(j, from: value)
         #expect(value == nil)
         #expect(!KeybindingEntry.customizes(.toggleComment, in: value))
-        // The older object form converts on write.
-        let legacy = SettingValue.object(["home": .string("cmd+shift+j")])
-        let converted = KeybindingEntry.adding("cmd+opt+j", command: .home, to: legacy)
-        #expect(CommandRegistry(overrides: converted).bindings.filter { $0.command == .home }.map(\.key) == ["cmd+shift+j", "cmd+opt+j"])
     }
+}
+
+/// The `commands.keybindings` list that replaces each command's shortcuts with the given key
+/// (an empty key only removes them).
+func rebinding(_ keys: [String: String]) -> SettingValue {
+    .array(keys.keys.sorted().flatMap { command -> [SettingValue] in
+        let removal = SettingValue.object(["command": .string("-" + command)])
+        guard let key = keys[command], !key.isEmpty else { return [removal] }
+        return [removal, .object(["key": .string(key), "command": .string(command)])]
+    })
 }

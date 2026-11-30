@@ -254,9 +254,6 @@ import Testing
         state.setSplitFraction(0.72, for: divider)
         let saved = MainAreaStore.File(state: state, recentFiles: [b.path, a.path])
         try MainAreaStore.save(saved, main: main)
-        // Files written before the "pane" rename use these keys; they must still load.
-        let json = try String(contentsOf: MainAreaStore.fileURL(main: main), encoding: .utf8)
-        #expect(json.contains("\"focusedView\"") && json.contains("\"nextViewID\"") && json.contains("\"view\""))
         #expect(FileManager.default.fileExists(atPath: PreFolder.url(main: main).appending(path: ".gitignore").path))
         let loaded = try #require(MainAreaStore.load(main: main))
         #expect(loaded == saved)

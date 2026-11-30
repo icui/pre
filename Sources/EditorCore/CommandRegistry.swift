@@ -160,7 +160,7 @@ public struct CommandRegistry: Sendable {
     }
 
     /// `overrides` is the `commands.keybindings` setting: a list of `{key, command, when}`
-    /// entries (`"-command"` removes), or the older `{command: key}` object.
+    /// entries (`"-command"` removes).
     public init(overrides: SettingValue? = nil) {
         var builtIn = EditorCommand.allCases.flatMap { command in
             ([command.descriptor.shortcut].compactMap { $0 } + command.additionalShortcuts).map {
@@ -201,7 +201,6 @@ public struct CommandRegistry: Sendable {
                 remove(command, key: key)
                 continue
             }
-            if entry.replaces { remove(command, key: nil) }
             guard let key else { continue }
             user.removeAll { $0.command == command && $0.key == key && $0.scope == scope }
             user.append(KeyBinding(key: key, command: command, scope: scope, source: .user))

@@ -28,8 +28,8 @@ public enum ChatArchive {
         var title: String
         var provider: ChatProvider
         var permission: AgentPermissionLevel
-        var pinnedSkills: [String]?
-        var pinnedContext: [PinnedChatContext]?
+        var pinnedSkills: [String]
+        var pinnedContext: [PinnedChatContext]
         var messages: [ChatMessage]
         var finished: Date?
         /// The CLI session to resume.
@@ -60,11 +60,11 @@ public enum ChatArchive {
     public static func decode(_ data: Data) -> ChatSession? {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let stored = try? decoder.decode(Stored.self, from: data), stored.version <= version,
+        guard let stored = try? decoder.decode(Stored.self, from: data), stored.version == version,
               number(of: stored.id) != nil else { return nil }
         var session = ChatSession(id: stored.id, title: stored.title, provider: stored.provider,
-                                  permission: stored.permission, pinnedSkills: stored.pinnedSkills ?? [])
-        session.pinnedContext = stored.pinnedContext ?? []
+                                  permission: stored.permission, pinnedSkills: stored.pinnedSkills)
+        session.pinnedContext = stored.pinnedContext
         session.messages = stored.messages
         session.finished = stored.finished
         session.agentSessionID = stored.agentSessionID
