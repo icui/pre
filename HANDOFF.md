@@ -23,6 +23,17 @@
 
 ## Log
 
+## Plan pane Archive layout & capsule section bar · 2026-11-30
+
+- **Milestone / Request** — Fix the large top gap when the Plan Archive section is empty and match the Plan section switcher to the app's capsule segment UI (`the archive section has a huge gap. also make the segmanets look more like other segment ui in the app`).
+- **Changes** —
+  - `Sources/Pre/PlanView.swift`: pinned `activePlanView` top-aligned with `.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)` and expanded `sectionBody(plan)` plus the empty `ContentUnavailableView`s in `PlanArchiveSection` and `PlanStepsWorkspace.stepDetailContainer` to `.frame(maxWidth: .infinity, maxHeight: .infinity)` so an empty Archive no longer vertically centers the whole Plan header + bar down the pane; replaced the `.pickerStyle(.segmented)` section bar in `PlanView.sectionBar` with the shared `CardHeaderCapsule` + `ToolbarTextSegment` inside a horizontal `ScrollView` (matching Settings, Problems, Tasks, and Worktrees).
+- **Verified** —
+  - `timeout 240 scripts/build-app.sh` built and signed `build/Pre.app`.
+  - Verified live in `build/Pre.app` (`scripts/open-fixture-app.sh`) on a scratch workspace with 1 step and an empty archive: `PlanSectionPicker` frame stayed at `255,167,315,28` (`0 pt` shift) switching between Steps and Archive, and inspected one cropped screenshot confirming the top-pinned header, capsule segment bar, and centered `Archive Is Empty` body. Quit Pre and confirmed `! pgrep -x Pre`.
+- **Needs human check** — Light-mode visual check of the Plan section capsule bar and narrow-pane horizontal scroll.
+- **Next** — Start step **19h (Agent plan access and proposals)** as written in Current state.
+
 ## Native in-place drag sorting for Plan step list · 2026-11-30
 
 - **Milestone / Request** — Fix shaky drag-reorder in the Plan pane and replace the translucent OS drag preview with native in-place list sorting (`in the plan UI, fix the issue that list is shaky when dragging an entry a certain locations` + `do not include translucent list preview during dragging, make it look more like the way native list sort`).

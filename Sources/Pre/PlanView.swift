@@ -281,7 +281,9 @@ struct PlanView: View {
             sectionBar(plan)
             Divider()
             sectionBody(plan)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private func planHeader(_ plan: PlanDocument) -> some View {
@@ -394,18 +396,23 @@ struct PlanView: View {
     }
 
     private func sectionBar(_ plan: PlanDocument) -> some View {
-        HStack(spacing: 12) {
-            Picker("Plan Section", selection: $window.selectedPlanSection) {
+        ScrollView(.horizontal, showsIndicators: false) {
+            CardHeaderCapsule(accessibilityLabel: "Plan Section") {
                 ForEach(PlanPaneSection.allCases) { section in
-                    Text(sectionTitle(section, in: plan)).tag(section)
+                    ToolbarTextSegment(
+                        title: sectionTitle(section, in: plan),
+                        isSelected: window.selectedPlanSection == section,
+                        helpText: "Show \(section.title)"
+                    ) {
+                        window.selectedPlanSection = section
+                    }
+                    .accessibilityIdentifier("PlanSection_\(section.rawValue)")
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
             .accessibilityIdentifier("PlanSectionPicker")
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
     }
 
     private func sectionTitle(_ section: PlanPaneSection, in plan: PlanDocument) -> String {
@@ -523,6 +530,7 @@ private struct PlanStepsWorkspace: View {
                         .buttonStyle(.borderedProminent)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
@@ -1878,6 +1886,7 @@ private struct PlanArchiveSection: View {
             } description: {
                 Text("Archived steps, docs, decisions, questions, and log entries appear here and can be restored anytime.")
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
