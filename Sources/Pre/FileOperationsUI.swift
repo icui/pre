@@ -419,21 +419,42 @@ extension WorkspaceWindowModel {
         NSWorkspace.shared.activateFileViewerSelecting([target])
     }
 
-    // MARK: - Window Undo / Redo (coordinates File Operations with Sidebar Close)
+    // MARK: - Window Undo / Redo (coordinates Plan, File Operations, and Sidebar Close)
 
     /// Menu title for Edit › Undo when a non-text window action would be undone, else nil.
     var windowUndoTitle: String? {
         guard !(window?.firstResponder is NSTextView) else { return nil }
+        if shouldUndoPlan {
+            return planUndoTitle
+        }
         if shouldUndoFileOperation {
             return fileOperationUndo.undoTitle
         }
         return sidebarUndoTitle
     }
 
-    /// Menu title for Edit › Redo when a file operation would be redone, else nil.
+    /// Menu title for Edit › Redo when a plan or file operation would be redone, else nil.
     var windowRedoTitle: String? {
         guard !(window?.firstResponder is NSTextView) else { return nil }
+        if shouldRedoPlan {
+            return planRedoTitle
+        }
         return fileOperationUndo.redoTitle
+    }
+
+    private var shouldUndoPlan: Bool {
+        guard planStore?.canUndo == true else { return false }
+        if area.activeEntry == SmartEntry.planID { return true }
+        let fileSeq = fileOperationUndo.canUndo ? fileOperationUndoSequence : -1
+        let sideSeq = sidebarClose.last != nil ? sidebarCloseUndoSequence : -1
+        return planUndoSequence >= max(fileSeq, sideSeq)
+    }
+
+    private var shouldRedoPlan: Bool {
+        guard planStore?.canRedo == true else { return false }
+        if area.activeEntry == SmartEntry.planID { return true }
+        guard fileOperationUndo.canRedo else { return true }
+        return planUndoSequence >= fileOperationUndoSequence
     }
 
     private var shouldUndoFileOperation: Bool {
@@ -442,11 +463,15 @@ extension WorkspaceWindowModel {
         return fileOperationUndoSequence >= sidebarCloseUndoSequence
     }
 
-    /// Attempts to undo a non-text window action (file operation or sidebar close).
+    /// Attempts to undo a non-text window action (plan edit, file operation, or sidebar close).
     /// Returns `false` when focus is in text or there is no window-level action to undo.
     @discardableResult
     func performWindowUndo() -> Bool {
         guard !(window?.firstResponder is NSTextView) else { return false }
+        if shouldUndoPlan {
+            undoPlan()
+            return true
+        }
         if shouldUndoFileOperation, let record = fileOperationUndo.popUndo() {
             do {
                 let (redo, sync) = try FileOperations.applyUndo(record)
@@ -466,10 +491,14 @@ extension WorkspaceWindowModel {
         return false
     }
 
-    /// Attempts to redo a non-text file operation. Returns `false` when focus is in text or stack is empty.
+    /// Attempts to redo a non-text plan edit or file operation. Returns `false` when focus is in text or stack is empty.
     @discardableResult
     func performWindowRedo() -> Bool {
         guard !(window?.firstResponder is NSTextView) else { return false }
+        if shouldRedoPlan {
+            redoPlan()
+            return true
+        }
         guard let record = fileOperationUndo.popRedo() else { return false }
         do {
             let (undo, sync) = try FileOperations.applyRedo(record)

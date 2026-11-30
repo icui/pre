@@ -10,6 +10,10 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch, newWorktree, openMainCheckout
     case newTerminal, showTerminal, clearTerminal, clearTerminalScrollback, newChat
     case showProblems, configureTasks, editWorkspaceTasks, editGlobalTasks, createExampleTasks
+    case showPlan, newPlan, draftPlanWithAgent, addPlanStep, deletePlanStep, movePlanStepUp, movePlanStepDown
+    case markPlanStepTodo, markPlanStepStarted, markPlanStepBlocked, markPlanStepDone, markPlanStepDeferred
+    case startPlanStepInChat, archiveDonePlanSteps, addPlanDoc, addPlanDecision, addPlanQuestion, addPlanLogEntry
+    case revisePlanInChat, deletePlan
 
     public var descriptor: (title: String, category: String, shortcut: String?) {
         switch self {
@@ -75,6 +79,26 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .editWorkspaceTasks: ("Edit Workspace Tasks…", "Tasks", nil)
         case .editGlobalTasks: ("Edit Global Tasks…", "Tasks", nil)
         case .createExampleTasks: ("Create Example Tasks File…", "Tasks", nil)
+        case .showPlan: ("Show Plan", "Plan", nil)
+        case .newPlan: ("New Plan", "Plan", nil)
+        case .draftPlanWithAgent: ("Draft Plan with Agent", "Plan", nil)
+        case .addPlanStep: ("Add Step", "Plan", nil)
+        case .deletePlanStep: ("Delete Selected Step", "Plan", nil)
+        case .movePlanStepUp: ("Move Step Up", "Plan", nil)
+        case .movePlanStepDown: ("Move Step Down", "Plan", nil)
+        case .markPlanStepTodo: ("Mark Step To Do", "Plan", nil)
+        case .markPlanStepStarted: ("Mark Step Started", "Plan", nil)
+        case .markPlanStepBlocked: ("Mark Step Blocked", "Plan", nil)
+        case .markPlanStepDone: ("Mark Step Done", "Plan", nil)
+        case .markPlanStepDeferred: ("Mark Step Deferred", "Plan", nil)
+        case .startPlanStepInChat: ("Start Step in Chat", "Plan", nil)
+        case .archiveDonePlanSteps: ("Archive Done Steps", "Plan", nil)
+        case .addPlanDoc: ("Link Doc…", "Plan", nil)
+        case .addPlanDecision: ("Add Decision", "Plan", nil)
+        case .addPlanQuestion: ("Add Open Question", "Plan", nil)
+        case .addPlanLogEntry: ("Add Log Entry", "Plan", nil)
+        case .revisePlanInChat: ("Revise Plan in Chat", "Plan", nil)
+        case .deletePlan: ("Delete Plan…", "Plan", nil)
         }
     }
 

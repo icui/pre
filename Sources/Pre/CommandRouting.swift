@@ -74,6 +74,14 @@ extension WorkspaceWindowModel {
             return GitCommandContext(status: git.status, hasRemotes: !git.remotes.isEmpty,
                                      canPush: git.pushArguments != nil, remoteBusy: remoteAction != nil,
                                      isLinkedWorktree: git.mainCheckout != nil).allows(command)
+        case .showPlan, .newPlan, .draftPlanWithAgent, .addPlanStep, .deletePlanStep,
+             .movePlanStepUp, .movePlanStepDown,
+             .markPlanStepTodo, .markPlanStepStarted, .markPlanStepBlocked,
+             .markPlanStepDone, .markPlanStepDeferred,
+             .startPlanStepInChat, .archiveDonePlanSteps,
+             .addPlanDoc, .addPlanDecision, .addPlanQuestion, .addPlanLogEntry,
+             .revisePlanInChat, .deletePlan:
+            return planCommandContext.allows(command)
         }
     }
 
@@ -152,6 +160,26 @@ extension WorkspaceWindowModel {
         case .editWorkspaceTasks: guard mainFolder != nil else { return false }; editWorkspaceTasks()
         case .editGlobalTasks: editGlobalTasks()
         case .createExampleTasks: guard mainFolder != nil else { return false }; createExampleTasks()
+        case .showPlan: showPlan()
+        case .newPlan: createPlanFromCommand()
+        case .draftPlanWithAgent: draftPlanWithAgent()
+        case .addPlanStep: addPlanStepFromCommand()
+        case .deletePlanStep: deleteSelectedPlanStep()
+        case .movePlanStepUp: moveSelectedPlanStep(up: true)
+        case .movePlanStepDown: moveSelectedPlanStep(up: false)
+        case .markPlanStepTodo: setSelectedPlanStepStatus(.todo)
+        case .markPlanStepStarted: setSelectedPlanStepStatus(.started)
+        case .markPlanStepBlocked: setSelectedPlanStepStatus(.blocked)
+        case .markPlanStepDone: setSelectedPlanStepStatus(.done)
+        case .markPlanStepDeferred: setSelectedPlanStepStatus(.deferred)
+        case .startPlanStepInChat: startSelectedPlanStep()
+        case .archiveDonePlanSteps: archiveDonePlanSteps()
+        case .addPlanDoc: choosePlanDocFromWorkspace()
+        case .addPlanDecision: addPlanDecisionFromCommand()
+        case .addPlanQuestion: addPlanQuestionFromCommand()
+        case .addPlanLogEntry: addPlanLogEntryFromCommand()
+        case .revisePlanInChat: revisePlanInChat()
+        case .deletePlan: confirmDeletePlan()
         case .save: saveActive()
         case .saveAll: saveAll()
         case .close: if !dismissPopupForEscape() { requestClosePane() }

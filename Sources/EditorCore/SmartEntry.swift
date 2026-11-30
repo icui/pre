@@ -126,10 +126,22 @@ public extension SmartEntry {
         SmartEntry(id: findID, kind: .find, title: "Find", badge: badge, isPersistent: pinned)
     }
 
-    /// The project plan stored in `.pre/plan/` (or a configured plan folder); the detail names the next step.
-    static func plan(nextStep: String?) -> SmartEntry {
-        SmartEntry(id: planID, kind: .plan, title: "Plan", detail: nextStep.map { "Next: " + $0 } ?? "All steps done",
-                   isPersistent: true)
+    /// Persistent project plan entry (`.pre/plan/` by default). Shows the next step when a plan
+    /// exists, or stays clean before a plan is created.
+    static func plan(for plan: PlanDocument?) -> SmartEntry {
+        let detail: String?
+        if let plan {
+            if let next = plan.nextStep {
+                detail = "Next: " + next.title
+            } else if !plan.activeSteps.isEmpty {
+                detail = "All steps done"
+            } else {
+                detail = "No steps yet"
+            }
+        } else {
+            detail = nil
+        }
+        return SmartEntry(id: planID, kind: .plan, title: "Plan", detail: detail, isPersistent: true)
     }
 
     static func problems(pinned: Bool = false, count: Int = 0) -> SmartEntry {

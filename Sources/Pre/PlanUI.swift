@@ -2,9 +2,9 @@ import AppKit
 import EditorCore
 import SwiftUI
 
-/// The structured project plan (PLAN step 19f): stored as one JSON file per item in the main
-/// checkout's `.pre/plan/`, updated through typed `PlanOperation`s with in-memory undo, and
-/// watched for outside edits. Full in-place Plan pane editing arrives in step 19g.
+/// The structured project plan (PLAN steps 19f–19g): stored as one JSON file per item in the main
+/// checkout's `.pre/plan/`, updated through typed `PlanOperation`s with in-memory undo, watched
+/// for outside edits, and edited in place in the persistent Plan pane.
 extension WorkspaceWindowModel {
     /// Ensures `planStore` and `planWatcher` point at the resolved plan directory for `mainFolder`
     /// (the main Git checkout's `.pre/plan/` for both main checkouts and linked worktrees).
@@ -13,11 +13,11 @@ extension WorkspaceWindowModel {
             planWatcher?.stop()
             planWatcher = nil
             planStore = nil
-            clearPlanState()
+            clearPlanState(removePane: true)
             return
         }
         let targetDir = PlanLocation.defaultPlanDirectory(for: mainFolder)
-        if let store = planStore, store.planDirectory == targetDir {
+        if let store = planStore, store.planDirectory.path == targetDir.path {
             store.keepOutOfGit = keepsDotPreOutOfGit
             return
         }
@@ -29,7 +29,8 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Reads the plan folder from disk. When it's gone, removes the Plan entry and pane.
+    /// Reads the plan folder from disk. When it's gone, clears `projectPlan` while keeping the
+    /// persistent Plan entry/pane available on its empty state.
     func reloadPlan() {
         syncPlanStoreLocation()
         guard let store = planStore else { return }
@@ -44,35 +45,89 @@ extension WorkspaceWindowModel {
         guard loaded != projectPlan else { return }
         if let loaded {
             projectPlan = loaded
+            syncSelectedPlanStep()
+            planMutationRevision += 1
         } else {
-            clearPlanState()
+            clearPlanState(removePane: false)
         }
     }
 
-    private func clearPlanState() {
-        guard projectPlan != nil else { return }
-        var area = self.area
-        area.remove(SmartEntry.planID)
-        withAnimation(Motion.layout) {
-            self.area = area
-            projectPlan = nil
+    private func clearPlanState(removePane: Bool) {
+        if removePane {
+            var area = self.area
+            area.remove(SmartEntry.planID)
+            withAnimation(Motion.layout) {
+                self.area = area
+                projectPlan = nil
+                selectedPlanStepID = nil
+            }
+            syncSelection()
+        } else if projectPlan != nil || selectedPlanStepID != nil {
+            withAnimation(Motion.layout) {
+                projectPlan = nil
+                selectedPlanStepID = nil
+            }
         }
-        syncSelection()
+        planMutationRevision += 1
     }
 
-    func planEntry(_ plan: PlanDocument) -> SmartEntry {
-        .plan(nextStep: plan.nextStep?.title)
+    var planEntry: SmartEntry {
+        .plan(for: projectPlan)
+    }
+
+    var planCommandContext: PlanCommandContext {
+        PlanCommandContext(
+            hasMainFolder: mainFolder != nil,
+            document: projectPlan,
+            selectedStepID: selectedPlanStepID
+        )
+    }
+
+    var planUndoTitle: String? {
+        guard let title = planStore?.undoActionTitle else { return nil }
+        return "Undo " + title
+    }
+
+    var planRedoTitle: String? {
+        guard let title = planStore?.redoActionTitle else { return nil }
+        return "Redo " + title
+    }
+
+    func syncSelectedPlanStep() {
+        guard let plan = projectPlan else {
+            selectedPlanStepID = nil
+            return
+        }
+        if let current = selectedPlanStepID, let step = plan.step(id: current), !step.archived {
+            return
+        }
+        selectedPlanStepID = plan.nextStep?.id ?? plan.activeSteps.first?.id
+    }
+
+    /// Ensures the Plan pane is visible when a Plan command is triggered from menus or ⌘L.
+    func showPlan(asConfigured: Bool = true) {
+        guard mainFolder != nil else { return }
+        sidebarClose.unhide(SmartEntry.planID)
+        open(planEntry, asConfigured: asConfigured)
     }
 
     @discardableResult
     func createPlan(goal: String, intent: String = "") -> Bool {
         syncPlanStoreLocation()
         guard let store = planStore else { return false }
+        let trimmedGoal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedGoal = trimmedGoal.isEmpty ? (mainFolder?.lastPathComponent ?? "Project Plan") : trimmedGoal
         do {
-            let created = try store.createPlan(goal: goal, intent: intent, actor: .human)
+            let created = try store.createPlan(goal: resolvedGoal, intent: intent, actor: .human)
             planLoadError = nil
-            withAnimation(Motion.layout) { projectPlan = created }
+            planEmptyGoalDraft = ""
+            withAnimation(Motion.layout) {
+                projectPlan = created
+                selectedPlanSection = .steps
+                selectedPlanStepID = nil
+            }
             sidebarClose.unhide(SmartEntry.planID)
+            planMutationRevision += 1
             return true
         } catch {
             presentPlanError(error, title: "Couldn’t Create the Plan")
@@ -80,16 +135,56 @@ extension WorkspaceWindowModel {
         }
     }
 
+    func createPlanFromCommand() {
+        guard mainFolder != nil else { return }
+        showPlan(asConfigured: false)
+        if projectPlan == nil {
+            let draft = planEmptyGoalDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if createPlan(goal: draft), draft.isEmpty {
+                planGoalFocusRequest += 1
+            }
+        }
+    }
+
+    /// Draft with Agent: opens a Read-only chat with the `plan` skill pinned so the person can
+    /// draft a new plan (attaching any existing Markdown notes via `+`).
+    func draftPlanWithAgent() {
+        guard mainFolder != nil else { return }
+        let prompt = "Help me draft a project plan for this workspace. Ask clarifying questions if needed, then propose the goal, initial steps with completion checks, and any key decisions or open questions."
+        newChat(prompt: prompt, attachments: [], permission: .readOnly, skills: ["plan"])
+    }
+
     @discardableResult
-    func applyPlanOperation(_ operation: PlanOperation, actor: PlanActor = .human) -> PlanMutation? {
+    func applyPlanOperation(
+        _ operation: PlanOperation,
+        actor: PlanActor = .human,
+        resignTextFocus: Bool = false
+    ) -> PlanMutation? {
+        applyPlanOperations([operation], label: operation.actionTitle, actor: actor, resignTextFocus: resignTextFocus)
+    }
+
+    @discardableResult
+    func applyPlanOperations(
+        _ operations: [PlanOperation],
+        label: String? = nil,
+        actor: PlanActor = .human,
+        resignTextFocus: Bool = false
+    ) -> PlanMutation? {
+        guard !operations.isEmpty else { return nil }
         syncPlanStoreLocation()
         guard let store = planStore else { return nil }
         do {
-            let mutation = try store.apply(operation, actor: actor)
+            let mutation = try store.apply(operations, label: label, actor: actor)
             planLoadError = nil
             if mutation.didChange {
-                withAnimation(Motion.layout) { projectPlan = store.document }
+                if resignTextFocus { resignPlanTextFocus() }
+                notePlanUndoSequence()
+                withAnimation(Motion.layout) {
+                    projectPlan = store.document
+                    syncSelectedPlanStep()
+                }
                 sidebarClose.unhide(SmartEntry.planID)
+                planMutationRevision += 1
             }
             return mutation
         } catch {
@@ -102,7 +197,12 @@ extension WorkspaceWindowModel {
         guard let store = planStore, store.canUndo else { return }
         do {
             if try store.undo() != nil {
-                withAnimation(Motion.layout) { projectPlan = store.document }
+                resignPlanTextFocus()
+                withAnimation(Motion.layout) {
+                    projectPlan = store.document
+                    syncSelectedPlanStep()
+                }
+                planMutationRevision += 1
             }
         } catch {
             presentPlanError(error, title: "Couldn’t Undo Plan Change")
@@ -113,15 +213,88 @@ extension WorkspaceWindowModel {
         guard let store = planStore, store.canRedo else { return }
         do {
             if try store.redo() != nil {
-                withAnimation(Motion.layout) { projectPlan = store.document }
+                resignPlanTextFocus()
+                notePlanUndoSequence()
+                withAnimation(Motion.layout) {
+                    projectPlan = store.document
+                    syncSelectedPlanStep()
+                }
+                planMutationRevision += 1
             }
         } catch {
             presentPlanError(error, title: "Couldn’t Redo Plan Change")
         }
     }
 
+    /// Resigns keyboard focus when a Plan pane TextField/TextEditor was focused so subsequent ⌘Z
+    /// undoes the just-committed Plan operation instead of an idle field editor.
+    private func resignPlanTextFocus() {
+        guard let responder = window?.firstResponder as? NSTextView else { return }
+        if activeEditorBuffer?.textView === responder { return }
+        window?.makeFirstResponder(nil)
+    }
+
+    // MARK: - Step Actions (routed through CommandRegistry)
+
+    func addPlanStepFromCommand() {
+        guard let plan = projectPlan else { return }
+        showPlan(asConfigured: false)
+        let id = PlanStepOrdering.nextSuggestedStepID(in: plan)
+        if applyPlanOperation(.addStep(id: id, title: "New Step"), resignTextFocus: false) != nil {
+            selectedPlanSection = .steps
+            selectedPlanStepID = id
+            planStepIDToFocus = id
+        }
+    }
+
+    func deleteSelectedPlanStep() {
+        guard let stepID = selectedPlanStepID else { return }
+        deletePlanStep(stepID)
+    }
+
+    func deletePlanStep(_ stepID: String) {
+        _ = applyPlanOperation(.deleteStep(id: stepID), resignTextFocus: true)
+    }
+
+    func moveSelectedPlanStep(up: Bool) {
+        guard let stepID = selectedPlanStepID else { return }
+        movePlanStep(stepID, up: up)
+    }
+
+    func movePlanStep(_ stepID: String, up: Bool) {
+        guard let plan = projectPlan else { return }
+        let op = up
+            ? PlanStepOrdering.moveUpOperation(stepID: stepID, in: plan)
+            : PlanStepOrdering.moveDownOperation(stepID: stepID, in: plan)
+        guard let op else { return }
+        _ = applyPlanOperation(op, resignTextFocus: true)
+    }
+
+    @discardableResult
+    func dropPlanStep(_ stepID: String, toGroup group: PlanDocument.StepGroup, before targetStepID: String?) -> Bool {
+        guard let plan = projectPlan else { return false }
+        let ops = PlanStepOrdering.moveOperations(moving: stepID, toGroup: group, before: targetStepID, in: plan)
+        guard !ops.isEmpty else { return false }
+        return applyPlanOperations(ops, label: "Move Step", resignTextFocus: true) != nil
+    }
+
+    func setSelectedPlanStepStatus(_ status: PlanStep.Status) {
+        guard let stepID = selectedPlanStepID else { return }
+        setPlanStepStatus(stepID, status: status)
+    }
+
     func setPlanStepStatus(_ stepID: String, status: PlanStep.Status) {
-        _ = applyPlanOperation(.setStepStatus(id: stepID, status: status))
+        _ = applyPlanOperation(.setStepStatus(id: stepID, status: status), resignTextFocus: true)
+    }
+
+    func archiveDonePlanSteps() {
+        guard projectPlan?.steps(in: .done).isEmpty == false else { return }
+        _ = applyPlanOperation(.archiveDoneSteps, resignTextFocus: true)
+    }
+
+    func startSelectedPlanStep() {
+        guard let stepID = selectedPlanStepID else { return }
+        startPlanStep(stepID)
     }
 
     /// Start in Chat: marks the step started if still todo and opens a chat linked to `stepID`
@@ -135,6 +308,130 @@ extension WorkspaceWindowModel {
         newChat(prompt: prompt, attachments: [], stepID: stepID)
     }
 
+    // MARK: - Docs, Decisions, Open Questions, Log Actions
+
+    func choosePlanDocFromWorkspace(linkedStepID: String? = nil) {
+        guard let mainFolder, projectPlan != nil else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Link Document to Plan"
+        panel.prompt = "Link"
+        panel.directoryURL = mainFolder
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard let self, response == .OK, let url = panel.url else { return }
+            guard let relative = FileOperations.relativePath(of: url, from: mainFolder) else {
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = "Choose a File Inside This Workspace"
+                alert.informativeText = "Linked plan docs must use a path relative to “\(mainFolder.lastPathComponent)”."
+                alert.runModal()
+                return
+            }
+            _ = self.addPlanDoc(path: relative, linkedStepID: linkedStepID)
+        }
+        if let window {
+            panel.beginSheetModal(for: window, completionHandler: finish)
+        } else {
+            finish(panel.runModal())
+        }
+    }
+
+    @discardableResult
+    func addPlanDoc(path: String, title: String = "", note: String = "", linkedStepID: String? = nil) -> Bool {
+        guard let plan = projectPlan else { return false }
+        let normalized: String
+        do {
+            normalized = try PlanLocation.normalizedDocPath(path)
+        } catch {
+            presentPlanError(error, title: "Couldn’t Link Document")
+            return false
+        }
+        // If a doc for this path already exists and we're linking it to a step, attach the stepID.
+        if let existing = plan.docs.first(where: { $0.path.caseInsensitiveCompare(normalized) == .orderedSame }) {
+            var updatedSteps = existing.stepIDs
+            if let linkedStepID, !updatedSteps.contains(linkedStepID) {
+                updatedSteps.append(linkedStepID)
+            }
+            var ops: [PlanOperation] = []
+            if existing.archived {
+                ops.append(.setDocArchived(id: existing.id, archived: false))
+            }
+            if updatedSteps != existing.stepIDs {
+                ops.append(.updateDoc(id: existing.id, stepIDs: updatedSteps))
+            }
+            if !ops.isEmpty {
+                return applyPlanOperations(ops, label: "Link Doc", resignTextFocus: true) != nil
+            }
+            if linkedStepID == nil {
+                selectedPlanSection = .docs
+            }
+            return true
+        }
+        let id = PlanStepOrdering.slugID(from: normalized, prefix: "doc", existing: plan.docs.map(\.id))
+        let stepIDs = linkedStepID.map { [$0] } ?? []
+        let optionalTitle: String? = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : title
+        let ok = applyPlanOperation(
+            .addDoc(id: id, path: normalized, title: optionalTitle, note: note, stepIDs: stepIDs),
+            resignTextFocus: true
+        ) != nil
+        if ok && linkedStepID == nil {
+            showPlan(asConfigured: false)
+            selectedPlanSection = .docs
+        }
+        return ok
+    }
+
+    func toggleDoc(_ docID: String, linkedToStep stepID: String) {
+        guard let doc = projectPlan?.doc(id: docID) else { return }
+        var stepIDs = doc.stepIDs
+        if let index = stepIDs.firstIndex(of: stepID) {
+            stepIDs.remove(at: index)
+        } else {
+            stepIDs.append(stepID)
+        }
+        _ = applyPlanOperation(.updateDoc(id: docID, stepIDs: stepIDs), resignTextFocus: true)
+    }
+
+    func addPlanDecisionFromCommand() {
+        guard let plan = projectPlan else { return }
+        showPlan(asConfigured: false)
+        let id = PlanStepOrdering.slugID(from: "", prefix: "dec", existing: plan.decisions.map(\.id))
+        let today = PlanJSON.isoCalendarDate(Date())
+        if applyPlanOperation(
+            .addDecision(id: id, title: "New Decision", body: "", status: .proposed, date: today, stepIDs: []),
+            resignTextFocus: false
+        ) != nil {
+            selectedPlanSection = .decisions
+        }
+    }
+
+    func addPlanQuestionFromCommand() {
+        guard let plan = projectPlan else { return }
+        showPlan(asConfigured: false)
+        let id = PlanStepOrdering.slugID(from: "", prefix: "q", existing: plan.openQuestions.map(\.id))
+        if applyPlanOperation(
+            .addOpenQuestion(id: id, question: "New Open Question", notes: "", stepIDs: []),
+            resignTextFocus: false
+        ) != nil {
+            selectedPlanSection = .decisions
+        }
+    }
+
+    func addPlanLogEntryFromCommand() {
+        guard let plan = projectPlan else { return }
+        showPlan(asConfigured: false)
+        let today = PlanJSON.isoCalendarDate(Date())
+        let id = PlanStepOrdering.slugID(from: today, prefix: "log", existing: plan.logEntries.map(\.id))
+        if applyPlanOperation(
+            .addLogEntry(id: id, title: "Progress Note", date: today, stepIDs: [], body: ""),
+            resignTextFocus: false
+        ) != nil {
+            selectedPlanSection = .log
+        }
+    }
+
     /// Revise in Chat: a read-only chat with the `plan` skill and the current plan summary attached.
     func revisePlanInChat() {
         guard let plan = projectPlan else { return }
@@ -146,10 +443,24 @@ extension WorkspaceWindowModel {
     func openPlanDoc(_ doc: PlanDoc) {
         guard let mainFolder else { return }
         let url = mainFolder.appending(path: doc.path, directoryHint: .notDirectory)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Document Not Found"
+            alert.informativeText = "“\(doc.path)” does not exist inside \(mainFolder.lastPathComponent)."
+            alert.runModal()
+            return
+        }
         openFile(url, relativeTo: mainFolder)
     }
 
-    /// Delete Plan: removes the plan folder after asking; the Plan entry and its pane go.
+    func planDocExists(_ doc: PlanDoc) -> Bool {
+        guard let mainFolder else { return false }
+        let url = mainFolder.appending(path: doc.path, directoryHint: .notDirectory)
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    /// Delete Plan: removes the plan folder after asking; the Plan entry stays persistent on its empty state.
     func confirmDeletePlan() {
         guard let store = planStore, let plan = projectPlan else { return }
         let alert = NSAlert()
@@ -166,7 +477,7 @@ extension WorkspaceWindowModel {
                 self.presentPlanError(error, title: "Couldn’t Delete the Plan")
                 return
             }
-            self.clearPlanState()
+            self.clearPlanState(removePane: false)
         }
         if let window {
             alert.beginSheetModal(for: window) { if $0 == .alertFirstButtonReturn { delete() } }
@@ -175,164 +486,46 @@ extension WorkspaceWindowModel {
         }
     }
 
-    func showPlan() {
-        guard let projectPlan else { return }
-        open(planEntry(projectPlan))
-    }
-
     private func presentPlanError(_ error: Error, title: String) {
-        let alert = NSAlert(error: error)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
         alert.messageText = title
+        alert.informativeText = error.localizedDescription
         alert.runModal()
     }
 }
 
-/// The Plan entry's view (step 19f store view; step 19g adds full in-place editing, drag reorder,
-/// persistent empty state, and command routing).
-struct PlanView: View {
-    @ObservedObject var window: WorkspaceWindowModel
+/// Plan menu: exposes Plan actions from `CommandRegistry` in the menu bar alongside ⌘L.
+struct PlanCommands: Commands {
+    @FocusedObject private var window: WorkspaceWindowModel?
 
-    var body: some View {
-        if let plan = window.projectPlan {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Goal").font(.caption).foregroundStyle(.paneSecondary)
-                        Text(plan.overview.goal).font(.title3.weight(.semibold)).textSelection(.enabled)
-                        if !plan.overview.intent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text(plan.overview.intent)
-                                .font(.callout)
-                                .foregroundStyle(.paneSecondary)
-                                .textSelection(.enabled)
-                        }
-                    }
-
-                    if !plan.currentState.next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        || !plan.currentState.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Current State").font(.caption).foregroundStyle(.paneSecondary)
-                            if !plan.currentState.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                Text(plan.currentState.summary).font(.callout).textSelection(.enabled)
-                            }
-                            if !plan.currentState.next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                Text("Next: \(plan.currentState.next)")
-                                    .font(.callout.weight(.medium))
-                                    .textSelection(.enabled)
-                            }
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Steps").font(.caption).foregroundStyle(.paneSecondary)
-                        if plan.activeSteps.isEmpty {
-                            Text("No active steps.").foregroundStyle(.paneSecondary)
-                        }
-                        ForEach(plan.activeSteps) { step in
-                            stepRow(step, isNext: step.id == plan.nextStep?.id)
-                        }
-                    }
-
-                    if !plan.activeDocs.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Docs").font(.caption).foregroundStyle(.paneSecondary)
-                            ForEach(plan.activeDocs) { doc in
-                                HStack {
-                                    Button(doc.displayTitle) { window.openPlanDoc(doc) }
-                                    Text(doc.path).font(.caption).foregroundStyle(.paneSecondary)
-                                    Spacer()
-                                }
-                            }
-                        }
-                    }
-
-                    if !plan.activeDecisions.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Decisions").font(.caption).foregroundStyle(.paneSecondary)
-                            ForEach(plan.activeDecisions) { decision in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
-                                        Text(decision.title).fontWeight(.medium)
-                                        Text(decision.status.displayName).font(.caption).foregroundStyle(.paneSecondary)
-                                    }
-                                    if !decision.body.isEmpty {
-                                        Text(decision.body).font(.callout).foregroundStyle(.paneSecondary)
-                                    }
-                                }
-                                .textSelection(.enabled)
-                            }
-                        }
-                    }
-
-                    HStack {
-                        Button("Revise in Chat") { window.revisePlanInChat() }
-                        if window.planStore?.canUndo == true {
-                            Button("Undo") { window.undoPlan() }
-                        }
-                        Spacer()
-                        Button("Delete Plan…", role: .destructive) { window.confirmDeletePlan() }
-                    }
-                }
-                .padding(20)
-                .frame(maxWidth: 720, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+    var body: some Commands {
+        CommandMenu("Plan") {
+            windowCommandButton(.showPlan, window)
+            windowCommandButton(.newPlan, window)
+            windowCommandButton(.draftPlanWithAgent, window)
+            Divider()
+            windowCommandButton(.addPlanStep, window)
+            windowCommandButton(.movePlanStepUp, window)
+            windowCommandButton(.movePlanStepDown, window)
+            Menu("Step Status") {
+                windowCommandButton(.markPlanStepTodo, window)
+                windowCommandButton(.markPlanStepStarted, window)
+                windowCommandButton(.markPlanStepBlocked, window)
+                windowCommandButton(.markPlanStepDone, window)
+                windowCommandButton(.markPlanStepDeferred, window)
             }
-            .accessibilityIdentifier("PrePlanView")
-        } else {
-            ContentUnavailableView {
-                Label("No Plan", systemImage: SmartEntry.Kind.plan.symbolName)
-            } description: {
-                Text(window.planLoadError ?? "No structured plan exists in this workspace yet.")
-            }
-        }
-    }
-
-    private func stepRow(_ step: PlanStep, isNext: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Button {
-                window.setPlanStepStatus(step.id, status: step.status == .done ? .todo : .done)
-            } label: {
-                Image(systemName: stepSymbol(step.status))
-                    .foregroundStyle(step.status == .done ? AnyShapeStyle(.tint) : AnyShapeStyle(.paneSecondary))
-            }
-            .buttonStyle(.plain)
-            .help(step.status == .done ? "Mark as To Do" : "Mark as Done")
-            .accessibilityLabel(step.status == .done ? "Mark step \(step.id) as to do" : "Mark step \(step.id) as done")
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text("\(step.id). \(step.title)")
-                        .fontWeight(isNext ? .semibold : .regular)
-                        .strikethrough(step.status == .done)
-                    if isNext { Text("Next").font(.caption).foregroundStyle(.tint) }
-                    if step.status != .todo && step.status != .done {
-                        Text(step.status.displayName).font(.caption).foregroundStyle(.paneSecondary)
-                    }
-                }
-                if !step.completionCheck.isEmpty {
-                    Text("Done when: " + step.completionCheck)
-                        .font(.callout)
-                        .foregroundStyle(.paneSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .textSelection(.enabled)
-            Spacer(minLength: 8)
-            if step.status != .done {
-                Button("Start in Chat") { window.startPlanStep(step.id) }
-                    .help("Open a chat with this step and its completion check")
-            }
-        }
-        .padding(10)
-        .paneCardSurface(cornerRadius: 8)
-    }
-
-    private func stepSymbol(_ status: PlanStep.Status) -> String {
-        switch status {
-        case .done: return "checkmark.circle.fill"
-        case .started: return "circle.lefthalf.filled"
-        case .blocked: return "exclamationmark.octagon"
-        case .deferred: return "clock"
-        case .todo: return "circle"
+            windowCommandButton(.startPlanStepInChat, window)
+            windowCommandButton(.deletePlanStep, window)
+            windowCommandButton(.archiveDonePlanSteps, window)
+            Divider()
+            windowCommandButton(.addPlanDoc, window)
+            windowCommandButton(.addPlanDecision, window)
+            windowCommandButton(.addPlanQuestion, window)
+            windowCommandButton(.addPlanLogEntry, window)
+            Divider()
+            windowCommandButton(.revisePlanInChat, window)
+            windowCommandButton(.deletePlan, window)
         }
     }
 }

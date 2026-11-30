@@ -57,9 +57,15 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var terminals = TerminalSessions()
     /// Chats: active ones are persistent entries, finished ones past chats (PLAN step 17).
     @Published var chats = ChatSessions()
-    /// The structured project plan from `.pre/plan/` (PLAN step 19f), shown as the Plan entry.
+    /// The structured project plan from `.pre/plan/` (PLAN steps 19f–19g), shown as the persistent Plan entry.
     @Published var projectPlan: PlanDocument?
     @Published var planLoadError: String?
+    @Published var selectedPlanSection: PlanPaneSection = .steps
+    @Published var selectedPlanStepID: String?
+    @Published var planStepIDToFocus: String?
+    @Published var planGoalFocusRequest = 0
+    @Published var planEmptyGoalDraft = ""
+    @Published var planMutationRevision = 0
     var planStore: PlanStore?
     var planWatcher: PlanFolderWatcher?
     var chatTasks: [SmartEntry.ID: Task<Void, Never>] = [:]
@@ -334,6 +340,7 @@ final class WorkspaceWindowModel: ObservableObject {
     private var undoSequenceCounter = 0
     private(set) var fileOperationUndoSequence = 0
     private(set) var sidebarCloseUndoSequence = 0
+    private(set) var planUndoSequence = 0
     /// User pin/unpin overrides promoting dynamic entries to persistent or demoting persistent entries to dynamic.
     @Published var sidebarPins = SidebarPins() { didSet { if sidebarPins != oldValue { saveArea() } } }
     /// A reference folder removed by a sidebar close, so undo can put it back in its place.
@@ -431,6 +438,11 @@ final class WorkspaceWindowModel: ObservableObject {
     func noteSidebarCloseUndoSequence() {
         undoSequenceCounter += 1
         sidebarCloseUndoSequence = undoSequenceCounter
+    }
+
+    func notePlanUndoSequence() {
+        undoSequenceCounter += 1
+        planUndoSequence = undoSequenceCounter
     }
 
     func setSplitFraction(_ fraction: CGFloat, for divider: SplitGeometry.Divider.ID, persist: Bool) {
@@ -723,7 +735,7 @@ final class WorkspaceWindowModel: ObservableObject {
         }
         if id == SmartEntry.terminalLauncherID, folders.main != nil { return .terminalLauncher }
         if id == SmartEntry.chatLauncherID, folders.main != nil { return .chatLauncher }
-        if id == SmartEntry.planID, let projectPlan { return planEntry(projectPlan) }
+        if id == SmartEntry.planID, folders.main != nil { return planEntry }
         if id == SmartEntry.homeID { return .home(pinned: folders.main == nil) }
         if id == SmartEntry.userGuide.id { return .userGuide }
         if id == SmartEntry.settingsID { return .settings(pinned: false) }

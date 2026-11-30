@@ -19,8 +19,7 @@ extension WorkspaceWindowModel {
     /// The sidebar's chat rows: chats, led by the Chat entry while none is active (with a main folder, as Terminal).
     var chatSidebarEntries: [SmartEntry] {
         guard fixture == nil else { return [] }
-        let plan = projectPlan.map { [planEntry($0)] } ?? []
-        return mainFolder == nil ? chats.entries : plan + chats.sidebarEntries
+        return mainFolder == nil ? chats.entries : [planEntry] + chats.sidebarEntries
     }
 
     func chatComposer(for id: SmartEntry.ID) -> ChatComposer {

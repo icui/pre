@@ -23,7 +23,7 @@ struct UnifiedMatch: Identifiable {
                     let descriptor = command.descriptor
                     let sameMenu = descriptor.category == category ||
                         (category == "Workspace" && ["Sidebar", "Git"].contains(descriptor.category))
-                    let commandMenu = path.count == 1 || path == ["Edit", "Find"]
+                    let commandMenu = path.count == 1 || path == ["Edit", "Find"] || path == ["Plan", "Step Status"]
                     return commandMenu && sameMenu && descriptor.title == item.title
                 }
                 let id = registered.map { CommandInvocation($0.rawValue) }

@@ -91,15 +91,13 @@ When you ask how Pre works (for example "How do I configure a build task?"), the
 
 ## Plan your project
 
-A workspace's structured plan lives in the main checkout's `.pre/plan/` folder (one JSON file per item: overview, current state, steps, linked docs, decisions, open questions, and handoff log). Linked Git worktrees share the main checkout's plan, and Pre reloads automatically when the folder changes on disk.
+Open **Plan** from the sidebar (or **Plan → Show Plan**) to manage your workspace’s goal, steps, blockers, linked Markdown docs, decisions, open questions, and handoff log (see **Plan** in this guide).
 
-When a workspace has a plan, it appears as **Plan** near the top of the sidebar, with the next step under it, so you can see where you left off after reopening the project:
+Chats connect to your plan in three ways:
 
-- Click a step's circle to mark it done or back to to-do.
-- Click a linked doc to open that Markdown file in an editor pane.
-- Click **Start in Chat** to open a chat linked to that step with its instruction, completion check, current state, related decisions, and linked doc paths in the message field. Pick your permission level and press Return to send. The step shows as **Started**.
-- Click **Revise in Chat** to open a Read-only chat with the `plan` skill and a summary of the plan attached. It stays Read-only if you switch to another model.
-- Click **Delete Plan…** to remove the plan folder. Chats about the plan stay.
+- **Draft with Agent** — from an empty Plan pane (or **Plan → Draft Plan with Agent**), opens a Read-only chat with the `plan` skill pinned so you can shape a plan together and attach existing Markdown notes with **+**.
+- **Start in Chat** — from a step in the Plan pane (or **Plan → Start Step in Chat**), opens a chat linked to that step with its instruction, completion check, notes, current state, related decisions, and linked doc paths in the composer. Pick your permission level and press Return to send. Linked chats appear in the step’s detail view.
+- **Revise in Chat** — from the Plan pane’s overflow menu (or **Plan → Revise Plan in Chat**), opens a Read-only chat with the `plan` skill and a summary of the plan attached. It stays Read-only if you switch to another model.
 
 ## Status in the sidebar
 

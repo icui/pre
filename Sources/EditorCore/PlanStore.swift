@@ -64,7 +64,9 @@ public enum PlanLocation {
     /// Default local plan directory: `<mainCheckout>/.pre/plan/`.
     public static func defaultPlanDirectory(for workspace: URL, fileManager: FileManager = .default) -> URL {
         let main = mainCheckout(for: workspace, fileManager: fileManager)
-        return PreFolder.url(main: main).appending(path: defaultFolderName, directoryHint: .isDirectory)
+        return FileNode.canonical(
+            PreFolder.url(main: main).appending(path: defaultFolderName, directoryHint: .isDirectory)
+        )
     }
 
     /// Local-only plan state directory (kept outside the plan folder so step 19i can move and
@@ -122,6 +124,7 @@ public final class PlanStore {
 
     private struct UndoRecord: Equatable {
         let operation: PlanOperation
+        let actionTitle: String
         let before: PlanDocument
         let after: PlanDocument
         let touchedItems: Set<PlanItemKey>
@@ -142,6 +145,8 @@ public final class PlanStore {
     public var canRedo: Bool { !redoStack.isEmpty }
     public var undoCount: Int { undoStack.count }
     public var redoCount: Int { redoStack.count }
+    public var undoActionTitle: String? { undoStack.last?.actionTitle }
+    public var redoActionTitle: String? { redoStack.last?.actionTitle }
 
     /// Opens the default local plan store for `workspace` (resolving linked Git worktrees to
     /// their main checkout's `.pre/plan/`).
@@ -277,16 +282,43 @@ public final class PlanStore {
         actor: PlanActor = .human,
         at now: Date = Date()
     ) throws -> PlanMutation {
-        guard let current = document else { throw PlanStoreError.noPlan }
-        let mutation = try PlanOperationEngine.apply(operation, to: current, actor: actor, at: now)
+        try apply([operation], label: operation.actionTitle, actor: actor, at: now)
+    }
+
+    /// Applies one or more operations atomically as a single in-memory undo step and a single
+    /// minimal set of file writes.
+    @discardableResult
+    public func apply(
+        _ operations: [PlanOperation],
+        label: String? = nil,
+        actor: PlanActor = .human,
+        at now: Date = Date()
+    ) throws -> PlanMutation {
+        guard let initial = document else { throw PlanStoreError.noPlan }
+        guard let first = operations.first else {
+            return PlanMutation(document: initial, touchedItems: [])
+        }
+        var working = initial
+        var touched: Set<PlanItemKey> = []
+        var lastCreatedID: String?
+        for operation in operations {
+            let stepMutation = try PlanOperationEngine.apply(operation, to: working, actor: actor, at: now)
+            working = stepMutation.document
+            touched.formUnion(stepMutation.touchedItems)
+            if let createdID = stepMutation.createdID {
+                lastCreatedID = createdID
+            }
+        }
+        let mutation = PlanMutation(document: working, touchedItems: touched, createdID: lastCreatedID)
         guard mutation.didChange else { return mutation }
 
         try prepareRootFolder()
         try sync(items: mutation.touchedItems, from: mutation.document)
 
         undoStack.append(UndoRecord(
-            operation: operation,
-            before: current,
+            operation: first,
+            actionTitle: label ?? first.actionTitle,
+            before: initial,
             after: mutation.document,
             touchedItems: mutation.touchedItems
         ))
