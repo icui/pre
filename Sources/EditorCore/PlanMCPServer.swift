@@ -53,6 +53,8 @@ public final class PlanMCPServer {
     }
 
     public static let serverName = "pre"
+    /// Every tool this server serves, in `tools/list` order.
+    public static let toolNames = ["plan_summary", "plan_get_step", "plan_get_current_state", "plan_list", "plan_submit"]
     public static let latestProtocolVersion = "2025-06-18"
 
     public let configuration: Configuration

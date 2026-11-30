@@ -224,4 +224,80 @@ import Testing
         var without = AntigravityACPClient(workingDirectory: "/tmp/repo", resumeSessionID: "s", prompt: "hi", permission: .readOnly)
         #expect(without.receive(line).writes.map { String(decoding: $0, as: UTF8.self) }.joined().contains(#""optionId":"deny""#))
     }
+
+    @Test func fieldsForAnotherOpAndNoOpsAreRefused() throws {
+        let dir = try workspace()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let mcp = server(dir, .propose, at: t1)
+        let status = try call(mcp, "plan_submit", ["operations": [["op": "updateStep", "id": "1", "notes": "n", "status": "done"]]])
+        #expect(status.1)
+        #expect(status.0.contains("\"status\""))
+        let nothing = try call(mcp, "plan_submit", ["operations": [["op": "updateStep", "id": "1"]]])
+        #expect(nothing.1)
+        #expect(nothing.0.contains("changes nothing"))
+        #expect(PlanProposalStore(workspace: dir).loadAll().isEmpty)
+    }
+
+    @Test func aProposedIDTakenMeanwhileMakesItAndLaterOperationsOutOfDate() throws {
+        let dir = try workspace()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        _ = try call(server(dir, .propose, at: t1), "plan_submit", ["operations": [
+            ["op": "addStep", "title": "Agent step"],
+            ["op": "addDecision", "title": "Use it", "stepIDs": ["2"]]
+        ]])
+        let proposals = PlanProposalStore(workspace: dir)
+        let plan = PlanStore(workspace: dir)
+        try plan.reload()
+        var proposal = try #require(proposals.loadAll().first)
+        #expect(!proposal.isOutOfDate(proposal.items[1], in: try #require(plan.document)))
+
+        try plan.apply(.addStep(title: "Person step"), at: t2) // takes ID 2
+        let document = try #require(plan.document)
+        #expect(proposal.isOutOfDate(proposal.items[0], in: document))
+        #expect(proposal.isOutOfDate(proposal.items[1], in: document))
+        proposal = try proposals.accept(1, of: proposal, in: plan, at: t2)
+        #expect(proposal.items[1].state == .pending)
+        #expect(plan.document?.decisions.isEmpty == true)
+    }
+
+    @Test func antigravityAllowsOnlyPreToolsByExactName() throws {
+        func request(_ name: String) -> String {
+            #"{"jsonrpc":"2.0","id":"p1","method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c1","name":"\#(name)","kind":"other","title":"Run"},"options":[{"optionId":"allow","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]}}"#
+        }
+        var client = AntigravityACPClient(workingDirectory: "/tmp/repo", resumeSessionID: "s", prompt: "hi",
+                                          permission: .readOnly, planServer: launch)
+        let own = client.receive(request("mcp_pre_plan_submit")).writes.map { String(decoding: $0, as: UTF8.self) }.joined()
+        #expect(own.contains(#""optionId":"allow""#))
+        let other = client.receive(request("mcp_pre_deploy_run")).writes.map { String(decoding: $0, as: UTF8.self) }.joined()
+        #expect(other.contains(#""optionId":"deny""#))
+    }
+
+    @Test func rejectingAnAddWhoseIDWasTakenKeepsLaterOperationsOffThePersonsStep() throws {
+        let dir = FileNode.canonical(FileManager.default.temporaryDirectory
+            .appending(path: "pre-mcp-\(UUID().uuidString)", directoryHint: .isDirectory))
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let plan = PlanStore(workspace: dir)
+        try plan.createPlan(goal: "Ship", at: t0)
+        _ = try call(server(dir, .propose, at: t1), "plan_submit", ["operations": [
+            ["op": "addStep", "title": "Agent step"],
+            ["op": "setStepStatus", "id": "1", "status": "done"]
+        ]])
+        let proposals = PlanProposalStore(workspace: dir)
+        var proposal = try #require(proposals.loadAll().first)
+        try plan.apply(.addStep(title: "Person step"), at: t2) // takes ID 1
+        proposal = try proposals.reject(0, of: proposal)
+        proposal = try proposals.accept(1, of: proposal, in: plan, at: t2)
+        #expect(proposal.items[1].state == .pending)
+        #expect(plan.document?.step(id: "1")?.status == .todo)
+    }
+
+    @Test func proposalRowsShowTheTextBeingWritten() throws {
+        #expect(PlanOperation.updateStep(id: "1", completionCheck: "README says hello", notes: "").proposalDetail
+                == "Completion check: README says hello\nNotes: (empty)")
+        #expect(PlanOperation.setCurrentState(next: "Ship 19i").proposalDetail == "Next: Ship 19i")
+        #expect(PlanOperation.addStep(title: "A", instruction: "Do it").proposalDetail == "Instruction: Do it")
+        #expect(PlanOperation.addStep(title: "A").proposalDetail == nil)
+        #expect(PlanOperation.setStepStatus(id: "1", status: .done).proposalDetail == nil)
+    }
 }

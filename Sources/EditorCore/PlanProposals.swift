@@ -68,7 +68,14 @@ public struct PlanProposal: Equatable, Identifiable, Codable, Sendable {
     /// Whether an item the operation touches changed since the agent proposed it (by the person,
     /// another agent, or an undo), not counting this proposal's own accepted operations.
     public func isOutOfDate(_ item: Item, in document: PlanDocument) -> Bool {
-        item.base.contains { stamp in
+        // An ID this proposal would create is already taken by something else (the person added
+        // an item meanwhile), so this and later operations could land on the wrong item.
+        let idTaken = items.contains { earlier in
+            earlier.id <= item.id && earlier.state != .accepted
+                && earlier.operation.createdKey.map { document.updatedAt(for: $0) != nil } == true
+        }
+        if idTaken { return true }
+        return item.base.contains { stamp in
             guard let current = document.updatedAt(for: stamp.item) else { return true }
             if current == stamp.updatedAt { return false }
             return !acceptedStamps.contains { $0.item == stamp.item && $0.updatedAt == current }
@@ -96,6 +103,9 @@ public struct PlanProposal: Equatable, Identifiable, Codable, Sendable {
                 mutation = try PlanOperationEngine.apply(raw, to: working, actor: .agent(agent), at: now)
             } catch {
                 throw PlanMCPOperation.DecodeError("Operation \(index + 1) (\(raw.actionTitle)): \(error.localizedDescription)")
+            }
+            guard mutation.didChange else {
+                throw PlanMCPOperation.DecodeError("Operation \(index + 1) (\(raw.actionTitle)) changes nothing in the plan.")
             }
             let operation = mutation.createdID.map(raw.withCreatedID) ?? raw
             let base = mutation.touchedItems

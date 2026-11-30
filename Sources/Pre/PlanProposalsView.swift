@@ -73,6 +73,9 @@ struct PlanProposalCard: View {
                         .disabled(outOfDate || window.projectPlan == nil)
                 }
             }
+            if let detail = item.operation.proposalDetail {
+                ProposalDetailText(text: detail, dimmed: item.state == .rejected)
+            }
             if let error = item.error, item.state == .pending, !outOfDate {
                 Text(error).font(.caption).foregroundStyle(.red)
             } else if outOfDate {
@@ -80,6 +83,41 @@ struct PlanProposalCard: View {
                     .font(.caption)
                     .foregroundStyle(.paneSecondary)
             }
+        }
+    }
+}
+
+/// The text an operation writes, so the person reads it before accepting. Long text starts at
+/// three lines with Show More.
+private struct ProposalDetailText: View {
+    let text: String
+    var dimmed = false
+    /// `@State` needs the SwiftUI macro plugin, which the Command Line Tools lack.
+    @MainActor private final class Expansion: ObservableObject { @Published var expanded = false }
+    @StateObject private var expansion = Expansion()
+    private var expanded: Bool { expansion.expanded }
+
+    private var isLong: Bool { text.count > 240 || text.filter { $0 == "\n" }.count > 2 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.paneSecondary)
+                .opacity(dimmed ? 0.6 : 1)
+                .lineLimit(expanded ? nil : 3)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if isLong {
+                Button(expanded ? "Show Less" : "Show More") { expansion.expanded.toggle() }
+                    .buttonStyle(.link)
+                    .font(.caption)
+            }
+        }
+        .padding(.leading, 8)
+        .overlay(alignment: .leading) {
+            Rectangle().fill(.quaternary).frame(width: 2)
         }
     }
 }

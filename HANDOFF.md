@@ -20,6 +20,30 @@
 
 ## Log
 
+## Proposal rows show the text being written · 2026-11-30
+
+Human: "commit, then check these 2 comments" (review fixes committed as 8acb3e8), then "yes" to showing replacement text.
+
+- Comment 1 (rejecting the agent's add, then accepting its status change marks the person's own step done): already fixed by 8acb3e8; the reviewer read the code before it. New test `rejectingAnAddWhoseIDWasTakenKeepsLaterOperationsOffThePersonsStep` runs their exact sequence: Accept refuses, and the step stays To Do.
+- Comment 2 (cards hide replacement text): `PlanOperation.proposalDetail` (`PlanMCPOperations.swift`) lists "Field: value" for every field an operation sets. Edits that empty a field show `(empty)`; add defaults are omitted. `ProposalDetailText` in `PlanProposalsView.swift` shows it under each row, three lines with Show More/Show Less, selectable. Help: `docs/help/09-plan.md`.
+- `@State` doesn't build with the Command Line Tools (no SwiftUI macro plugin). Recorded in the native-editor skill; use an `ObservableObject` + `@StateObject`.
+
+Verification: `timeout 400 scripts/test.sh --filter PlanMCPTests` → 17 passed (`proposalRowsShowTheTextBeingWritten`, plus the comment-1 test). In `build/Pre.app` (fixture mode, `/tmp/pre-19h-ws`), a proposal written with `pre-mcp --mode propose` showed in the Plan pane banner with the instruction cut to three lines. Show More revealed the completion check and "Notes: (empty)". Pre quit afterwards.
+
+## Review fixes for 19h · 2026-11-30
+
+Human asked whether four review comments were valid. Results:
+1. Antigravity auto-allow matched any `mcp_pre_*` name, so a user's server named `pre_…` could run in Read-only. Valid (safety). Fixed: `PlanMCPServer.toolNames` exact match in `AntigravityChatAdapter.swift`.
+2. `updateStep` with `status` (or any field meant for another op) was dropped silently, and no-ops were "Accepted". Valid (reproduced with `pre-mcp`). Fixed: `PlanMCPOperation.decode` rejects keys the op didn't read; `PlanProposal.make` rejects operations that change nothing.
+3. An ID that a proposal would create, taken meanwhile by a manual add, let later operations link to the person's item. Valid (reproduced). Fixed without new state: `isOutOfDate` treats an unaccepted add whose ID now exists as out of date, for it and every later operation (`PlanOperation.createdKey`).
+4. Rows don't show the replacement text. True, but below the bug bar (the result is what was proposed, and ⌘Z undoes it). Left open in Current state.
+
+Verification: `timeout 400 scripts/test.sh --filter "PlanMCPTests|AntigravityChatAdapterTests"` → 25 tests passed (new: fields for another op and no-ops refused, taken ID → out of date, exact-name auto-allow). `scripts/build-app.sh` rebuilt.
+
+## Review of MCP commits f76a8ad and 85fb9e1 · 2026-11-30
+
+Human requested a review of the last two commits. In a temporary EditorCore workspace, proposed adding step 1 and marking it done, manually added a different step, rejected the proposed add and accepted the status update. The manual step became done. Also traced the review card: updateStep omits its replacement fields from the only per-operation preview. `timeout 120 scripts/test.sh --filter PlanMCPTests` passed all 12 tests. No app or provider was launched. Product code was untouched.
+
 ## Live plan-edit checks for 19h · 2026-11-30
 
 Human: "let claude, codex and antigravity perform real plan edit tests, but keep the edits uncommited and ask me for approval before sending any conversation".
@@ -202,18 +226,3 @@ Note: settled proposal files stay in `.pre/plan-local/proposals/` (no pruning ye
 - The human agreed that Open Find Results In is not a duplicate: it places a match relative to Find, and inheriting Open Files In made Full Area or a split put away or split the Find pane. Restored `find.openResultIn`, `FindResultOpenMode`, its test, `FindInFilesView.swift` and PLAN.md to 768b2e1. Projects file/folder opens no longer use the setting. Renamed the section Opening from the Sidebar with a footer naming its routes. Updated help 01/06, DESIGN and the native-editor skill.
 - `swift build` succeeded; `timeout 240 scripts/test.sh --filter 'configuredPlacementPreservesLastUsed|builtInSchemaIsValid|findOpenResultInSetting'` passed 3 tests. Bundle not checked visually.
 - Then moved the Opening from the Sidebar section below the Sidebar section (`sidebarSections` in `SettingsView.swift`); `swift build` succeeded.
-
-## One Open … In setting per entry kind; remove Open Find Results In · 2026-11-29
-
-- Human asked for every entry kind to be configurable on its own and for duplicate options elsewhere to be removed. Replaced `EntryPlacementGroup` with `SmartEntry.Kind.placementOrder`/`placementKey`/`placementTitle`/`placementDetail` (`SettingsSchema.swift`). Removed `find.openResultIn`, `FindResultOpenMode` and its test; `WorkspaceWindowModel.findResultPlacement` derives Find's default from Open Files In and `open(_:splitting:asConfigured:placement:)` takes an explicit placement. Find's hint, ⌥/⌘-click and hover buttons use `EntryPlacement`. No other setting duplicated placement (retention, visible counts and ordering do different jobs). Updated help 04/06, DESIGN, PLAN rows 12 and 16 and the native-editor skill.
-- `swift build` succeeded; `timeout 240 scripts/test.sh --filter 'configuredPlacementPreservesLastUsed|builtInSchemaIsValid'` passed 2 tests (every kind has a descriptor). Not checked in the bundle: three earlier rounds couldn't reach the Settings view by coordinates.
-
-## Open … In settings for every sidebar entry group · 2026-11-29
-
-- Human asked to review the uncommitted New Terminal placement change and apply similar settings to all sidebar entries. Review found no issues that matter. Generalized `NewTerminalPlacement` to `EntryPlacement` plus `EntryPlacementGroup(kind:)` (`SettingsSchema.swift`), `MainAreaState.open(_:placement:)` (an already-shown entry is only focused), and `WorkspaceWindowModel.open(_:splitting:asConfigured:)` with `configuredPlacement(for:)`/`opensAsPopup(_:)`. Applied at sidebar row clicks (`openSidebarCommand`, Popup grows from the row), Go menu, unified input Sidebar matches, Projects file/folder opens, New Chat and New Terminal. Settings › Sidebar gets an Opening Entries section. Updated help 01/04/06, DESIGN and the native-editor skill.
-- `swift build` succeeded; `timeout 240 scripts/test.sh --filter 'configuredPlacementPreservesLastUsed|builtInSchemaIsValid'` passed 2 tests. `scripts/build-app.sh` built the bundle; the Settings page itself wasn't seen (see Needs human check). Pre quit and confirmed exited.
-
-## Configure New Terminal in Sidebar settings · 2026-11-29
-
-- Added the Sidebar settings category, moved existing sidebar options there and added `sidebar.newTerminalPlacement`. New Terminal uses the chosen placement. An explicit directional open takes precedence. Full Area minimizes the other panes while their sessions and buffers stay available. Fixed choices preserve Last Used.
-- Updated the terminal, workspace and settings help, DESIGN and the native-editor skill. `timeout 150 scripts/test.sh --filter 'configuredNewTerminalPlacementPreservesLastUsed|builtInSchemaIsValid'` passed both tests, covering all seven options and the settings schema.

@@ -25,6 +25,17 @@ public enum PlanMCPOperation {
     public static func decode(_ object: [String: Any]) throws -> PlanOperation {
         let fields = Fields(object)
         guard let op = object["op"] as? String else { throw DecodeError("Each operation needs an \"op\" name.") }
+        let operation = try decode(op, fields)
+        // Ops share one flat schema, so a field meant for another op (updateStep with "status")
+        // would otherwise be dropped silently.
+        let unused = Set(object.keys).subtracting(fields.read).subtracting(["op"]).sorted()
+        if !unused.isEmpty {
+            throw DecodeError("\(op) doesn't take \(unused.map { "\"\($0)\"" }.joined(separator: ", ")). Use a separate operation (for example setStepStatus for a step's status).")
+        }
+        return operation
+    }
+
+    private static func decode(_ op: String, _ fields: Fields) throws -> PlanOperation {
         switch op {
         case "setGoal": return .setGoal(try fields.required("goal"))
         case "setIntent": return .setIntent(try fields.required("intent"))
@@ -57,6 +68,7 @@ public enum PlanMCPOperation {
                                   status: try fields.value("status", PlanStep.Status.self) ?? { throw DecodeError("setStepStatus needs a status.") }())
         case "moveStep":
             let position: PlanStepPosition
+            _ = try fields.string("afterStepID"); _ = try fields.string("position")
             if let before = try fields.string("beforeStepID") {
                 position = .before(before)
             } else if let after = try fields.string("afterStepID") {
@@ -146,11 +158,14 @@ public enum PlanMCPOperation {
         return ["type": "object", "properties": properties, "required": ["op"]]
     }
 
-    private struct Fields {
+    private final class Fields {
         let object: [String: Any]
+        /// Keys the operation looked at; anything else in `object` isn't for this op.
+        private(set) var read: Set<String> = []
         init(_ object: [String: Any]) { self.object = object }
 
         func string(_ key: String) throws -> String? {
+            read.insert(key)
             guard let raw = object[key], !(raw is NSNull) else { return nil }
             guard let value = raw as? String else { throw DecodeError("\"\(key)\" must be a string.") }
             return value
@@ -164,12 +179,14 @@ public enum PlanMCPOperation {
         }
 
         func strings(_ key: String) throws -> [String]? {
+            read.insert(key)
             guard let raw = object[key], !(raw is NSNull) else { return nil }
             guard let value = raw as? [String] else { throw DecodeError("\"\(key)\" must be an array of strings.") }
             return value
         }
 
         func bool(_ key: String) throws -> Bool? {
+            read.insert(key)
             guard let raw = object[key], !(raw is NSNull) else { return nil }
             guard let value = raw as? Bool else { throw DecodeError("\"\(key)\" must be true or false.") }
             return value
@@ -202,6 +219,69 @@ public extension PlanOperation {
         default:
             return self
         }
+    }
+
+    /// The item an add operation creates (with its ID frozen), or `nil`.
+    var createdKey: PlanItemKey? {
+        switch self {
+        case let .addStep(id, _, _, _, _, _, _, _, _, _): return id.map(PlanItemKey.step)
+        case let .addDoc(id, _, _, _, _): return id.map(PlanItemKey.doc)
+        case let .addDecision(id, _, _, _, _, _): return id.map(PlanItemKey.decision)
+        case let .addOpenQuestion(id, _, _, _): return id.map(PlanItemKey.openQuestion)
+        case let .addLogEntry(id, _, _, _, _): return id.map(PlanItemKey.logEntry)
+        default: return nil
+        }
+    }
+
+    /// The text a proposal row shows under its title so the person sees what accepting writes:
+    /// one "Field: value" paragraph per field the operation sets. `nil` when there's no text.
+    var proposalDetail: String? {
+        var fields: [(String, String?)] = []
+        switch self {
+        case let .setIntent(intent): fields = [("Intent", intent)]
+        case let .setCurrentState(summary, next, checks):
+            fields = [("Summary", summary), ("Next", next), ("Needs human check", checks?.map { "- \($0)" }.joined(separator: "\n"))]
+        case let .addStep(_, _, instruction, check, notes, status, priority, blockers, blockerNote, _):
+            fields = [("Instruction", instruction), ("Completion check", check), ("Notes", notes),
+                      ("Status", status == .todo ? nil : status.displayName),
+                      ("Priority", priority == .normal ? nil : priority.displayName),
+                      ("Blocked by", blockers.joined(separator: ", ")), ("Blocker note", blockerNote)]
+        case let .updateStep(_, title, instruction, check, notes, priority, blockerNote):
+            fields = [("Title", title), ("Instruction", instruction), ("Completion check", check), ("Notes", notes),
+                      ("Priority", priority?.displayName), ("Blocker note", blockerNote)]
+        case let .addDoc(_, _, title, note, stepIDs):
+            fields = [("Title", title), ("Note", note), ("Steps", stepIDs.joined(separator: ", "))]
+        case let .updateDoc(_, path, title, note, stepIDs):
+            let titleText: String? = switch title { case let .set(value): value; case .clear: "(none)"; case nil: nil }
+            fields = [("Path", path), ("Title", titleText), ("Note", note), ("Steps", stepIDs?.joined(separator: ", "))]
+        case let .addDecision(_, _, body, status, date, stepIDs):
+            fields = [("Status", status.displayName), ("Date", date), ("Steps", stepIDs.joined(separator: ", ")), ("Body", body)]
+        case let .updateDecision(_, title, body, status, date, stepIDs):
+            let dateText: String? = switch date { case let .set(value): value; case .clear: "(none)"; case nil: nil }
+            fields = [("Title", title), ("Status", status?.displayName), ("Date", dateText),
+                      ("Steps", stepIDs?.joined(separator: ", ")), ("Body", body)]
+        case let .addOpenQuestion(_, _, notes, stepIDs):
+            fields = [("Steps", stepIDs.joined(separator: ", ")), ("Notes", notes)]
+        case let .updateOpenQuestion(_, question, notes, stepIDs):
+            fields = [("Question", question), ("Steps", stepIDs?.joined(separator: ", ")), ("Notes", notes)]
+        case let .addLogEntry(_, _, date, stepIDs, body):
+            fields = [("Date", date), ("Steps", stepIDs.joined(separator: ", ")), ("Body", body)]
+        case let .updateLogEntry(_, title, date, stepIDs, body):
+            let dateText: String? = switch date { case let .set(value): value; case .clear: "(none)"; case nil: nil }
+            fields = [("Title", title), ("Date", dateText), ("Steps", stepIDs?.joined(separator: ", ")), ("Body", body)]
+        default: break
+        }
+        // An edit that empties a field must still say so; an add's empty defaults are just noise.
+        let isEdit: Bool = switch self {
+        case .setIntent, .setCurrentState, .updateStep, .updateDoc, .updateDecision, .updateOpenQuestion, .updateLogEntry: true
+        default: false
+        }
+        let lines = fields.compactMap { label, value -> String? in
+            guard let value else { return nil }
+            if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return isEdit ? "\(label): (empty)" : nil }
+            return "\(label): \(value)"
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     /// One line for a proposal row, for example "Mark Step Done: 19h" or "Add Log Entry: Plan access".

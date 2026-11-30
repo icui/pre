@@ -430,7 +430,8 @@ public struct AntigravityACPClient: AgentSessionClient {
         // Pre's own plan server in propose mode only reads the plan and saves proposals the
         // person reviews, so its tools run without asking, even in Read-only (live, agy 1.5.16:
         // they arrive as kind "other" named `mcp_pre_<tool>`).
-        if planServer != nil, name.hasPrefix("mcp_\(PlanMCPServer.serverName)_") {
+        // Exact names only: a user's own server named `pre_…` gets the same `mcp_pre_` prefix.
+        if planServer != nil, PlanMCPServer.toolNames.contains(where: { name == "mcp_\(PlanMCPServer.serverName)_\($0)" }) {
             if let line = Self.permissionResponse(permission, .approveOnce) { step.writes.append(line) }
             return
         }

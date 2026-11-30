@@ -25,6 +25,8 @@ Before writing, compare the buffer's last known disk revision with the file. Wat
 
 UI is checked in the app bundle from `scripts/build-app.sh`, not `swift run`, because bundle identity affects menus, restoration and permissions. Scripts can drive clicks, keys and synthetic swipes (`references/driving-and-capture.md`), but not physical trackpad feel or window dragging; state which interactions need a human to confirm.
 
+- Don't use `@State` (or `@Observable`) in `Pre`: the Command Line Tools have no SwiftUI macro plugin, so the build fails with "plugin for module 'SwiftUIMacros' not found". Keep view-local state in a small `ObservableObject` held with `@StateObject` (for example `ProposalDetailText.Expansion`, `HoverState`).
+
 ## Verifying UI on a budget
 
 Screenshots are the slowest and most expensive way to check the app: every image stays in the agent's context. Past sessions spent 50–190 images and hundreds of commands on a single polish step with a handful of edits.
