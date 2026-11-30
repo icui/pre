@@ -14,7 +14,7 @@ Scaffolding, prototype choices and developer switches that are in the app now an
 
 ## Launch arguments and defaults (not visible)
 
-Set with `open build/Pre.app --args -Key value` or `defaults write dev.ccui.pre Key value`.
+Set with `open "build/Pre Dev.app" --args -Key value` or `defaults write dev.ccui.pre.dev Key value` (`dev.ccui.pre` for the installed Pre).
 
 | Key | Where | What it does | Plan |
 |---|---|---|---|

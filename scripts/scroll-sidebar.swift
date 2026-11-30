@@ -4,7 +4,7 @@ import CoreGraphics
 import Foundation
 let lines = Int32(CommandLine.arguments.dropFirst().first ?? "-200") ?? -200
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-guard let w = list.first(where: { ($0[kCGWindowOwnerName as String] as? String) == "Pre" && ($0[kCGWindowLayer as String] as? Int) == 0 }),
+guard let w = list.first(where: { ($0[kCGWindowOwnerName as String] as? String) == "Pre Dev" && ($0[kCGWindowLayer as String] as? Int) == 0 }),
       let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { print("no window"); exit(1) }
 let point = CGPoint(x: b["X"]! + 100, y: b["Y"]! + b["Height"]! / 2)
 CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)

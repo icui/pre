@@ -546,8 +546,7 @@ public enum SettingsFile {
     public static let fileName = "settings.json"
 
     public static func globalURL(applicationSupport: URL = .applicationSupportDirectory) -> URL {
-        applicationSupport
-            .appending(path: "Pre", directoryHint: .isDirectory)
+        AppSupport.folder(applicationSupport: applicationSupport)
             .appending(path: fileName, directoryHint: .notDirectory)
     }
 

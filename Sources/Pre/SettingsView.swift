@@ -1643,7 +1643,7 @@ private struct AgentSkillsSection: View {
     private func sourceHelp(_ source: AgentSkill.Source) -> String {
         switch source {
         case .bundled: "Bundled with Pre"
-        case .global: "Global skill in ~/Library/Application Support/Pre/skills/"
+        case .global: "Global skill in ~/Library/Application Support/\(AppSupport.folderName)/skills/"
         case .agents: "Shared project skill in .agents/skills/"
         case .pre: "Personal workspace skill in .pre/skills/ (overrides .agents/skills/)"
         }
@@ -1689,7 +1689,7 @@ private struct AgentSkillsSection: View {
                             openSkillFolder(globalFolder)
                         }
                         .controlSize(.small)
-                        .help("Open ~/Library/Application Support/Pre/skills/ in Pre")
+                        .help("Open ~/Library/Application Support/\(AppSupport.folderName)/skills/ in Pre")
                     }
                     if let mainFolder = window.mainFolder {
                         Button(".agents/skills") {
@@ -1714,7 +1714,7 @@ private struct AgentSkillsSection: View {
                     .controlSize(.small)
             }
         } footer: {
-            Text("Attach skills from the + button in any chat. Pre loads SKILL.md files from bundled skills, ~/Library/Application Support/Pre/skills/, .agents/skills/ (shared), and .pre/skills/ (personal, highest priority).")
+            Text("Attach skills from the + button in any chat. Pre loads SKILL.md files from bundled skills, ~/Library/Application Support/\(AppSupport.folderName)/skills/, .agents/skills/ (shared), and .pre/skills/ (personal, highest priority).")
                 .font(.caption)
                 .foregroundStyle(.paneSecondary)
         }

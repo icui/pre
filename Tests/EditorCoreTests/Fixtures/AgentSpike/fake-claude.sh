@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stands in for the `claude` CLI in tests and in build/Pre.app checks (never the real CLI).
+# Stands in for the `claude` CLI in tests and in Pre Dev app checks (never the real CLI).
 # `fake-claude.sh -p ...` replays a recorded stream-json fixture line by line:
 #   FAKE_CLAUDE_FIXTURE  fixture to replay (default: claude-missing-login.jsonl beside this script)
 #   FAKE_CLAUDE_ARGS_LOG file that receives each run's arguments, one per line, then "--end--"

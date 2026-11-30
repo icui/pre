@@ -116,10 +116,9 @@ public struct SkillCatalog: Equatable, Sendable {
         return isDirectory(repoFallback) ? repoFallback : nil
     }
 
-    /// Global user skills folder (`~/Library/Application Support/Pre/skills`).
+    /// Global user skills folder (`~/Library/Application Support/Pre/skills`; see `AppSupport`).
     public static func defaultGlobalFolder() -> URL? {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Pre/skills", isDirectory: true)
+        AppSupport.folder().appending(path: "skills", directoryHint: .isDirectory)
     }
 
     /// Skills bundled with Pre.
