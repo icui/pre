@@ -6,13 +6,13 @@
   ],
   "completionCheck" : "A fresh clone exposes the product intent, steps, history, checks and next action through the plan, and the design through its linked Docs. The four retired files are absent and active instructions and Plan Docs contain no dangling references.",
   "id" : "22b",
-  "instruction" : "After step 22 and before MVP sign-off, reconcile all content in PLAN.md, HANDOFF.md and their two Markdown archives (`docs/archive/PLAN-completed-steps.md`, `docs/archive/HANDOFF.md`) with the structured plan, replace links to retiring files, then delete those four files. Keep `DESIGN.md` and `docs/archive/DESIGN-history.md` in the repository as linked Docs. Update AGENTS.md to use the structured plan alone and remove the dual-maintenance and Markdown handoff instructions.",
+  "instruction" : "Moved ahead of step 22 on 2026-11-30 at the human's request, since Pre's agents work with the plan as expected in testing. Reconcile all content in PLAN.md, HANDOFF.md and their two Markdown archives (`docs/archive/PLAN-completed-steps.md`, `docs/archive/HANDOFF.md`) with the structured plan, replace links to retiring files, then delete those four files. Keep `DESIGN.md` and `docs/archive/DESIGN-history.md` in the repository as linked Docs. Update AGENTS.md to use the structured plan alone and remove the dual-maintenance and Markdown handoff instructions.",
   "notes" : "Preserve the shared CLAUDE.md symlink and unrelated project instructions.",
   "order" : 33.3125,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Retire parallel Markdown planning files before MVP",
-  "updatedAt" : "2026-11-30T22:52:07.818Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-11-30T23:44:57.258Z",
+  "updatedBy" : "agent:claude"
 }

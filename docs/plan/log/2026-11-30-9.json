@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "- **Request** — Work on step 22b now, ahead of step 22, because Pre's agents work with the plan as expected in testing.\n- **Parity check** — Script comparison of every step row in `PLAN.md` and `docs/archive/PLAN-completed-steps.md` with `docs/plan/steps/*.json`: each row's instruction, check and notes are contained in its step (9 differed only by a `|` inside a cell; 31 is more detailed in the plan). Steps 20a, 28, 29, 30, 32 exist only in the plan. Every `HANDOFF.md` and `docs/archive/HANDOFF.md` entry is in the log (the two with paraphrased bodies, `2026-11-30-6` and `2026-11-30-8`, say the same thing). Gaps fixed: Current state had no needs-human-check items (the nine from `HANDOFF.md` added) and log entries `2026-11-30-4`/`2026-11-30-6` had no date. Overview (goal, foundation, checklist, non-goals) already matched; PLAN.md's line on steps being human-sized proposals moved to AGENTS.md.\n- **Changes** — Deleted `PLAN.md`, `HANDOFF.md`, `docs/archive/PLAN-completed-steps.md`, `docs/archive/HANDOFF.md`. `AGENTS.md` (CLAUDE.md symlink kept): reads and updates the plan only through `pre-mcp`; Handoff section now describes plan log entries and Current state. References replaced in `DESIGN.md`, `docs/archive/DESIGN-history.md`, `docs/plan-system.md`, `native-editor` and `process-runner` skills. Remaining mentions are history (`docs/plan-system.md`, old log entries, a test fixture's file list).\n- **Verified** — `git grep -E 'HANDOFF|PLAN\\.md|PLAN-completed'` outside `docs/plan/` lists only the historical mentions above. Fresh-clone check below.\n- **Next** — 20c, as in Current state.",
+  "createdAt" : "2026-11-30T23:44:57.693Z",
+  "date" : "2026-11-30",
+  "id" : "2026-11-30-9",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "22b"
+  ],
+  "title" : "22b Retire parallel Markdown planning files",
+  "updatedAt" : "2026-11-30T23:44:57.693Z",
+  "updatedBy" : "agent:claude"
+}

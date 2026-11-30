@@ -1,6 +1,6 @@
 # Pre design
 
-This is a high-level design. It covers direction, structure and principles. Specific details (shortcuts, sizes, exact states, schemas) are decided when each feature is built in its PLAN.md step and recorded there.
+This is a high-level design. It covers direction, structure and principles. Specific details (shortcuts, sizes, exact states, schemas) are decided when each feature is built in its plan step and recorded there.
 
 **Status**: **Decided** items are agreed. **Proposed** items are open for discussion. **Deferred** items are set aside for a later discussion.
 
@@ -109,7 +109,7 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 | **Swipe left on a sidebar entry** | **Closes** the entry with a sliding animation. Its pane closes, and the entry leaves the sidebar. A persistent entry becomes hidden; a non-persistent entry is dismissed. An entry with live work asks for confirmation first (see below). |
 
 - **Gesture targets.** The starting point determines the action. While a popup is open, “blank area” means anywhere in the window outside the popup, including another pane, the popup’s own sidebar row, or another sidebar entry. The popup body keeps its content gestures.
-- **First open.** Each entry type has a default location for its first open (for example, files next to the sidebar). The defaults per type are set when each type is built, in its PLAN.md step.
+- **First open.** Each entry type has a default location for its first open (for example, files next to the sidebar). The defaults per type are set when each type is built, in its plan step.
 - **Location memory.** Dragging an entry to a pane or choosing a directional open command remembers that placement. A click reuses it. Automatic opening, navigation and split collapse preserve the choice. Memory is per workspace and stored in `.pre/`.
 - **Confirm before closing live work.** Closing from the sidebar asks first on anything running or unsaved (an unsaved file, a running terminal or build). An idle terminal closes without asking.
 - **Row appearance during a swipe.** The sidebar row and the popup share one layout, so the entry reads as one object moving.
@@ -288,7 +288,7 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 6. **Unified input popover, intent preview and Just type.** How the popover sheet lays out deterministic matches alongside the intent preview, how confirmation works, and how it picks a target chat. Whether typing in the sidebar goes to the box (replacing the list's type-select) or stays with the list.
 7. **Menu bar.** Which menu holds the persistent entries and how hidden ones are marked.
 8. **Narrow windows.** How splits give way in a half-width or tiled window, and whether remembered locations fall back when space runs out.
-9. Default autonomy and built-in profiles; parallel-agent isolation; terminal scope (PLAN.md step 13; SwiftTerm embedding agreed 2026-11-23).
+9. Default autonomy and built-in profiles; parallel-agent isolation; terminal scope (plan step 13; SwiftTerm embedding agreed 2026-11-23).
 
 ## Guidance from the version 1 review
 
