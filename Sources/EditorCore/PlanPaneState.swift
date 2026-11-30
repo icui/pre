@@ -31,8 +31,131 @@ public enum PlanPaneSection: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Flat display item in the Plan pane's grouped step list (group headers + steps),
+/// keeping every step under one stable identity for smooth cross-group drag sorting.
+public enum PlanStepListItem: Equatable, Identifiable, Sendable {
+    case groupHeader(PlanDocument.StepGroup)
+    case step(id: String, group: PlanDocument.StepGroup)
+
+    public var id: String {
+        switch self {
+        case .groupHeader(let group): return "group:\(group.rawValue)"
+        case .step(let id, _): return "step:\(id)"
+        }
+    }
+}
+
 /// Pure ordering, grouping, ID generation, and blocker helpers for the Plan pane.
 public enum PlanStepOrdering {
+    /// Flat list of all four group headers and their active steps in display order.
+    public static func flatListItems(in document: PlanDocument) -> [PlanStepListItem] {
+        var result: [PlanStepListItem] = []
+        for group in PlanDocument.StepGroup.allCases {
+            result.append(.groupHeader(group))
+            for step in document.steps(in: group) {
+                result.append(.step(id: step.id, group: group))
+            }
+        }
+        return result
+    }
+
+    /// Computes the live target index (`1 ..< itemMinYs.count`) for an item dragged from
+    /// `sourceIndex` whose visual center is `draggedCenterY`. Thresholds depend only on the
+    /// frozen drag-start geometry and are strictly monotonic, so holding at any Y never oscillates.
+    public static func dragTargetIndex(
+        draggedCenterY: Double,
+        sourceIndex: Int,
+        itemMinYs: [Double],
+        itemHeights: [Double]
+    ) -> Int {
+        let count = itemMinYs.count
+        guard count > 1, count == itemHeights.count,
+              sourceIndex >= 1, sourceIndex < count else {
+            return max(1, min(sourceIndex, max(1, count - 1)))
+        }
+        let draggedHeight = itemHeights[sourceIndex]
+        var target = 1
+        for index in 1..<count where index != sourceIndex {
+            let collapsedMinY = index < sourceIndex ? itemMinYs[index] : (itemMinYs[index] - draggedHeight)
+            let threshold = collapsedMinY + (itemHeights[index] + draggedHeight) / 2.0
+            if draggedCenterY >= threshold {
+                target += 1
+            }
+        }
+        return min(target, count - 1)
+    }
+
+    /// Vertical displacement applied to a non-dragged item at `index` while `sourceIndex`
+    /// is previewed at `targetIndex`.
+    public static func dragDisplacement(
+        forIndex index: Int,
+        sourceIndex: Int,
+        targetIndex: Int,
+        draggedHeight: Double
+    ) -> Double {
+        if targetIndex > sourceIndex, index > sourceIndex, index <= targetIndex {
+            return -draggedHeight
+        }
+        if targetIndex < sourceIndex, index >= targetIndex, index < sourceIndex {
+            return draggedHeight
+        }
+        return 0
+    }
+
+    /// Top Y of the open slot at `targetIndex` in the frozen drag-start coordinate space.
+    public static func settledTopY(
+        sourceIndex: Int,
+        targetIndex: Int,
+        itemMinYs: [Double],
+        itemHeights: [Double]
+    ) -> Double {
+        guard sourceIndex >= 0, sourceIndex < itemMinYs.count,
+              targetIndex >= 0, targetIndex < itemMinYs.count,
+              itemMinYs.count == itemHeights.count else {
+            return 0
+        }
+        let draggedHeight = itemHeights[sourceIndex]
+        if targetIndex == sourceIndex {
+            return itemMinYs[sourceIndex]
+        }
+        if targetIndex < sourceIndex {
+            return itemMinYs[targetIndex]
+        }
+        return itemMinYs[targetIndex] + itemHeights[targetIndex] - draggedHeight
+    }
+
+    /// Converts moving the step at `sourceIndex` to `targetIndex` in `items` into the
+    /// `(targetGroup, beforeStepID)` pair accepted by `moveOperations(moving:toGroup:before:in:)`.
+    public static func dropTarget(
+        movingIndex sourceIndex: Int,
+        toIndex targetIndex: Int,
+        in items: [PlanStepListItem]
+    ) -> (group: PlanDocument.StepGroup, beforeStepID: String?)? {
+        guard sourceIndex >= 1, sourceIndex < items.count,
+              targetIndex >= 1, targetIndex < items.count else { return nil }
+        guard case .step = items[sourceIndex] else { return nil }
+
+        var reordered = items
+        let moved = reordered.remove(at: sourceIndex)
+        reordered.insert(moved, at: targetIndex)
+
+        var targetGroup: PlanDocument.StepGroup?
+        for idx in stride(from: targetIndex - 1, through: 0, by: -1) {
+            if case .groupHeader(let group) = reordered[idx] {
+                targetGroup = group
+                break
+            }
+        }
+        guard let group = targetGroup else { return nil }
+
+        let beforeStepID: String?
+        if targetIndex + 1 < reordered.count, case .step(let nextID, _) = reordered[targetIndex + 1] {
+            beforeStepID = nextID
+        } else {
+            beforeStepID = nil
+        }
+        return (group, beforeStepID)
+    }
     /// Computes the typed operations required to drop `stepID` into `targetGroup` before
     /// `targetStepID` (or at the end of `targetGroup` when `targetStepID` is `nil`).
     /// Returns an empty array when the drop is a no-op.

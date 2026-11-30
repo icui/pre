@@ -7,10 +7,182 @@ import SwiftUI
 private final class PlanViewUIState: ObservableObject {
     @Published var showIntentEditor = false
     @Published var showingNarrowDetail = false
-    @Published var dropTargetRowID: String?
-    @Published var dropTargetGroup: PlanDocument.StepGroup?
     @Published var quickDocPath = ""
     @Published var newHumanCheck = ""
+}
+
+private struct PlanStepFramePreferenceKey: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+/// Direct-manipulation in-place drag sorting for `PlanStepListColumn` (no translucent OS drag preview).
+@MainActor
+private final class PlanStepDragState: ObservableObject {
+    struct ActiveDrag: Equatable {
+        let stepID: String
+        let items: [PlanStepListItem]
+        let sourceIndex: Int
+        let itemMinYs: [Double]
+        let itemHeights: [Double]
+        var targetIndex: Int
+    }
+
+    /// Un-offset layout frames in `"PlanStepList"` coordinate space (non-`@Published` so
+    /// preference updates never cause redraws).
+    var measuredFrames: [String: CGRect] = [:]
+
+    @Published var active: ActiveDrag?
+    @Published var dragTranslationY: CGFloat = 0
+    @Published var settlingStepID: String?
+    @Published var settlingOffsetY: CGFloat = 0
+
+    var isDragging: Bool { active != nil }
+
+    func isDraggingStep(_ stepID: String) -> Bool {
+        active?.stepID == stepID
+    }
+
+    var targetGroup: PlanDocument.StepGroup? {
+        guard let active,
+              let dest = PlanStepOrdering.dropTarget(
+                  movingIndex: active.sourceIndex,
+                  toIndex: active.targetIndex,
+                  in: active.items
+              ) else { return nil }
+        return dest.group
+    }
+
+    func update(stepID: String, items: [PlanStepListItem], translationY: CGFloat) {
+        if active == nil || active?.stepID != stepID {
+            guard let sourceIndex = items.firstIndex(where: { $0.id == "step:\(stepID)" }),
+                  sourceIndex >= 1 else { return }
+            var minYs: [Double] = []
+            var heights: [Double] = []
+            minYs.reserveCapacity(items.count)
+            heights.reserveCapacity(items.count)
+            for item in items {
+                guard let rect = measuredFrames[item.id] else { return }
+                minYs.append(Double(rect.minY))
+                heights.append(Double(rect.height))
+            }
+            settlingStepID = nil
+            settlingOffsetY = 0
+            dragTranslationY = 0
+            active = ActiveDrag(
+                stepID: stepID,
+                items: items,
+                sourceIndex: sourceIndex,
+                itemMinYs: minYs,
+                itemHeights: heights,
+                targetIndex: sourceIndex
+            )
+        }
+        guard let current = active else { return }
+        let clampedTranslation = clampedOffset(translationY, for: current)
+        // Update dragged row's Y 1:1 with zero animation lag.
+        dragTranslationY = clampedTranslation
+
+        let draggedCenterY = current.itemMinYs[current.sourceIndex]
+            + current.itemHeights[current.sourceIndex] / 2.0
+            + Double(clampedTranslation)
+        let nextTarget = PlanStepOrdering.dragTargetIndex(
+            draggedCenterY: draggedCenterY,
+            sourceIndex: current.sourceIndex,
+            itemMinYs: current.itemMinYs,
+            itemHeights: current.itemHeights
+        )
+        if nextTarget != current.targetIndex {
+            withAnimation(.snappy(duration: 0.18)) {
+                active?.targetIndex = nextTarget
+            }
+        }
+    }
+
+    func finish(commit: (PlanDocument.StepGroup, String?) -> Bool) {
+        guard let current = active else { return }
+        let sourceTopY = current.itemMinYs[current.sourceIndex]
+        let visualTopY = sourceTopY + Double(dragTranslationY)
+
+        if current.targetIndex != current.sourceIndex,
+           let dest = PlanStepOrdering.dropTarget(
+               movingIndex: current.sourceIndex,
+               toIndex: current.targetIndex,
+               in: current.items
+           ) {
+            let settledY = PlanStepOrdering.settledTopY(
+                sourceIndex: current.sourceIndex,
+                targetIndex: current.targetIndex,
+                itemMinYs: current.itemMinYs,
+                itemHeights: current.itemHeights
+            )
+            let residual = CGFloat(visualTopY - settledY)
+            var tx = Transaction()
+            tx.disablesAnimations = true
+            withTransaction(tx) {
+                active = nil
+                dragTranslationY = 0
+                if commit(dest.group, dest.beforeStepID), abs(residual) > 0.5 {
+                    settlingStepID = current.stepID
+                    settlingOffsetY = residual
+                }
+            }
+            if settlingStepID == current.stepID {
+                withAnimation(.snappy(duration: 0.16)) {
+                    settlingOffsetY = 0
+                }
+            }
+        } else {
+            withAnimation(.snappy(duration: 0.18)) {
+                active = nil
+                dragTranslationY = 0
+            }
+        }
+    }
+
+    func cancel() {
+        active = nil
+        dragTranslationY = 0
+        settlingStepID = nil
+        settlingOffsetY = 0
+    }
+
+    func offsetY(forItemID itemID: String) -> CGFloat {
+        if let active {
+            if itemID == "step:\(active.stepID)" {
+                return dragTranslationY
+            }
+            if let frozenIndex = active.items.firstIndex(where: { $0.id == itemID }) {
+                return CGFloat(PlanStepOrdering.dragDisplacement(
+                    forIndex: frozenIndex,
+                    sourceIndex: active.sourceIndex,
+                    targetIndex: active.targetIndex,
+                    draggedHeight: active.itemHeights[active.sourceIndex]
+                ))
+            }
+            return 0
+        }
+        if let settlingStepID, itemID == "step:\(settlingStepID)" {
+            return settlingOffsetY
+        }
+        return 0
+    }
+
+    private func clampedOffset(_ raw: CGFloat, for drag: ActiveDrag) -> CGFloat {
+        guard let firstHeight = drag.itemHeights.first,
+              let firstMinY = drag.itemMinYs.first,
+              let lastMinY = drag.itemMinYs.last,
+              let lastHeight = drag.itemHeights.last else { return raw }
+        let sourceMinY = drag.itemMinYs[drag.sourceIndex]
+        let draggedHeight = drag.itemHeights[drag.sourceIndex]
+        let minTopY = firstMinY + firstHeight - 6
+        let maxTopY = lastMinY + lastHeight - draggedHeight + 6
+        let desired = sourceMinY + Double(raw)
+        let clamped = min(max(desired, minTopY), max(minTopY, maxTopY))
+        return CGFloat(clamped - sourceMinY)
+    }
 }
 
 @MainActor
@@ -290,7 +462,6 @@ private struct PlanStepsWorkspace: View {
                     PlanStepListColumn(
                         window: window,
                         plan: plan,
-                        ui: ui,
                         onOpenDetail: { _ in }
                     )
                     .frame(width: min(max(proxy.size.width * 0.42, 270), 360))
@@ -323,7 +494,6 @@ private struct PlanStepsWorkspace: View {
                 PlanStepListColumn(
                     window: window,
                     plan: plan,
-                    ui: ui,
                     onOpenDetail: { stepID in
                         window.selectedPlanStepID = stepID
                         ui.showingNarrowDetail = true
@@ -360,12 +530,13 @@ private struct PlanStepsWorkspace: View {
 private struct PlanStepListColumn: View {
     @ObservedObject var window: WorkspaceWindowModel
     let plan: PlanDocument
-    @ObservedObject var ui: PlanViewUIState
     let onOpenDetail: (String) -> Void
+    @StateObject private var drag = PlanStepDragState()
 
     var body: some View {
+        let items = PlanStepOrdering.flatListItems(in: plan)
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 currentStateBanner
 
                 if plan.activeSteps.isEmpty {
@@ -384,12 +555,55 @@ private struct PlanStepListColumn: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .paneCardSurface(cornerRadius: 8)
                 } else {
-                    ForEach(PlanDocument.StepGroup.allCases, id: \.self) { group in
-                        stepGroupSection(group)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(items) { item in
+                            listItemView(item, items: items)
+                                .background(
+                                    GeometryReader { proxy in
+                                        Color.clear.preference(
+                                            key: PlanStepFramePreferenceKey.self,
+                                            value: [item.id: proxy.frame(in: .named("PlanStepList"))]
+                                        )
+                                    }
+                                )
+                                .offset(y: drag.offsetY(forItemID: item.id))
+                                .zIndex(isDraggedItem(item) ? 10 : 0)
+                        }
+                    }
+                    .coordinateSpace(name: "PlanStepList")
+                    .onPreferenceChange(PlanStepFramePreferenceKey.self) { frames in
+                        drag.measuredFrames = frames
                     }
                 }
             }
             .padding(14)
+        }
+        .onChange(of: window.planMutationRevision) { _, _ in
+            if drag.active != nil {
+                drag.cancel()
+            }
+        }
+        .onDisappear {
+            drag.cancel()
+        }
+    }
+
+    private func isDraggedItem(_ item: PlanStepListItem) -> Bool {
+        if case .step(let id, _) = item {
+            return drag.isDraggingStep(id)
+        }
+        return false
+    }
+
+    @ViewBuilder
+    private func listItemView(_ item: PlanStepListItem, items: [PlanStepListItem]) -> some View {
+        switch item {
+        case .groupHeader(let group):
+            stepGroupHeader(group)
+        case .step(let id, _):
+            if let step = plan.step(id: id) {
+                stepRow(step, items: items)
+            }
         }
     }
 
@@ -434,201 +648,185 @@ private struct PlanStepListColumn: View {
         }
     }
 
-    private func stepGroupSection(_ group: PlanDocument.StepGroup) -> some View {
+    private func stepGroupHeader(_ group: PlanDocument.StepGroup) -> some View {
         let steps = plan.steps(in: group)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text(group.displayName)
-                    .font(.caption.weight(.semibold))
+        let isTargetGroup = drag.isDragging && drag.targetGroup == group
+        return HStack(spacing: 6) {
+            Text(group.displayName)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(isTargetGroup ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.paneSecondary))
+            if !steps.isEmpty {
+                Text("\(steps.count)")
+                    .font(.caption2)
                     .foregroundStyle(.paneSecondary)
-                if !steps.isEmpty {
-                    Text("\(steps.count)")
-                        .font(.caption2)
-                        .foregroundStyle(.paneSecondary)
-                }
-                Spacer()
-                if group == .done && !steps.isEmpty {
-                    Button("Archive Done") {
-                        _ = window.perform(.archiveDonePlanSteps)
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                    .accessibilityIdentifier("PlanArchiveDoneButton")
-                }
             }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(ui.dropTargetGroup == group ? Color.accentColor.opacity(0.15) : Color.clear)
-            )
-            .dropDestination(for: String.self) { items, _ in
-                guard let draggedID = items.first else { return false }
-                return window.dropPlanStep(draggedID, toGroup: group, before: nil)
-            } isTargeted: { targeted in
-                ui.dropTargetGroup = targeted ? group : (ui.dropTargetGroup == group ? nil : ui.dropTargetGroup)
-            }
-
-            if steps.isEmpty {
-                if ui.dropTargetGroup == group {
-                    Text("Drop to move to \(group.displayName)")
-                        .font(.caption)
-                        .foregroundStyle(.tint)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 7)
-                                .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 1, dash: [4]))
-                        )
+            Spacer()
+            if group == .done && !steps.isEmpty {
+                Button("Archive Done") {
+                    _ = window.perform(.archiveDonePlanSteps)
                 }
-            } else {
-                ForEach(steps) { step in
-                    stepRow(step, group: group)
-                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .accessibilityIdentifier("PlanArchiveDoneButton")
             }
         }
+        .padding(.horizontal, 6)
+        .padding(.top, group == .now ? 2 : 14)
+        .padding(.bottom, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func stepRow(_ step: PlanStep, group: PlanDocument.StepGroup) -> some View {
+    private func stepRow(_ step: PlanStep, items: [PlanStepListItem]) -> some View {
         let isSelected = window.selectedPlanStepID == step.id
         let isNext = plan.nextStep?.id == step.id
         let blockerCount = step.blockerStepIDs.count
         let docCount = plan.docs(forStep: step.id).count
         let chatCount = window.chats.sessions(forStep: step.id).count
+        let isDraggingThis = drag.isDraggingStep(step.id)
 
-        return VStack(spacing: 0) {
-            if ui.dropTargetRowID == step.id {
-                Rectangle()
-                    .fill(Color.accentColor)
-                    .frame(height: 2)
-                    .padding(.bottom, 3)
-            }
-
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Menu {
-                    ForEach(PlanStep.Status.allCases, id: \.self) { status in
-                        Button {
-                            window.selectedPlanStepID = step.id
-                            _ = window.perform(status.editorCommand)
-                        } label: {
-                            Label(status.displayName, systemImage: status.symbolName)
-                        }
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Menu {
+                ForEach(PlanStep.Status.allCases, id: \.self) { status in
+                    Button {
+                        window.selectedPlanStepID = step.id
+                        _ = window.perform(status.editorCommand)
+                    } label: {
+                        Label(status.displayName, systemImage: status.symbolName)
                     }
-                } label: {
-                    Image(systemName: step.status.symbolName)
-                        .foregroundStyle(step.status.tintColor)
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Change status (\(step.status.displayName))")
-                .accessibilityLabel("Step \(step.id) status: \(step.status.displayName)")
+            } label: {
+                Image(systemName: step.status.symbolName)
+                    .foregroundStyle(step.status.tintColor)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Change status (\(step.status.displayName))")
+            .accessibilityLabel("Step \(step.id) status: \(step.status.displayName)")
 
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 5) {
-                        Text(step.id)
-                            .font(.caption.monospaced().weight(.medium))
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Text(step.id)
+                        .font(.caption.monospaced().weight(.medium))
+                        .foregroundStyle(.paneSecondary)
+                    Text(step.title)
+                        .font(.callout.weight(isNext ? .semibold : .regular))
+                        .strikethrough(step.status == .done)
+                        .lineLimit(2)
+                    Spacer(minLength: 4)
+                }
+
+                HStack(spacing: 6) {
+                    if isNext {
+                        planPill("Next", color: .accentColor)
+                    }
+                    if step.status == .blocked {
+                        planPill(blockerCount > 0 ? "Blocked (\(blockerCount))" : "Blocked", color: .orange)
+                    } else if blockerCount > 0 {
+                        planPill("Depends on \(blockerCount)", color: .secondary)
+                    }
+                    if step.priority != .normal {
+                        planPill(step.priority.displayName, color: .secondary)
+                    }
+                    if docCount > 0 {
+                        Label("\(docCount)", systemImage: "doc.text")
+                            .font(.caption2)
                             .foregroundStyle(.paneSecondary)
-                        Text(step.title)
-                            .font(.callout.weight(isNext ? .semibold : .regular))
-                            .strikethrough(step.status == .done)
-                            .lineLimit(2)
-                        Spacer(minLength: 4)
                     }
-
-                    HStack(spacing: 6) {
-                        if isNext {
-                            planPill("Next", color: .accentColor)
-                        }
-                        if step.status == .blocked {
-                            planPill(blockerCount > 0 ? "Blocked (\(blockerCount))" : "Blocked", color: .orange)
-                        } else if blockerCount > 0 {
-                            planPill("Depends on \(blockerCount)", color: .secondary)
-                        }
-                        if step.priority != .normal {
-                            planPill(step.priority.displayName, color: .secondary)
-                        }
-                        if docCount > 0 {
-                            Label("\(docCount)", systemImage: "doc.text")
-                                .font(.caption2)
-                                .foregroundStyle(.paneSecondary)
-                        }
-                        if chatCount > 0 {
-                            Label("\(chatCount)", systemImage: "bubble.left")
-                                .font(.caption2)
-                                .foregroundStyle(.paneSecondary)
-                        }
+                    if chatCount > 0 {
+                        Label("\(chatCount)", systemImage: "bubble.left")
+                            .font(.caption2)
+                            .foregroundStyle(.paneSecondary)
                     }
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
-            )
-            .paneCardSurface(cornerRadius: 8)
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(isSelected ? Color.accentColor.opacity(0.6) : Color.clear, lineWidth: 1)
-            )
-            .contentShape(Rectangle())
-            .onTapGesture {
-                window.selectedPlanStepID = step.id
-                onOpenDetail(step.id)
-            }
-            .draggable(step.id)
-            .dropDestination(for: String.self) { items, _ in
-                guard let draggedID = items.first else { return false }
-                return window.dropPlanStep(draggedID, toGroup: group, before: step.id)
-            } isTargeted: { targeted in
-                ui.dropTargetRowID = targeted ? step.id : (ui.dropTargetRowID == step.id ? nil : ui.dropTargetRowID)
-            }
-            .contextMenu {
-                Menu("Status") {
-                    ForEach(PlanStep.Status.allCases, id: \.self) { status in
-                        Button {
-                            window.selectedPlanStepID = step.id
-                            _ = window.perform(status.editorCommand)
-                        } label: {
-                            Label(status.displayName, systemImage: status.symbolName)
-                        }
-                        .disabled(step.status == status)
-                    }
-                }
-                Button(EditorCommand.startPlanStepInChat.descriptor.title) {
-                    window.selectedPlanStepID = step.id
-                    _ = window.perform(.startPlanStepInChat)
-                }
-                .disabled(step.status == .done)
-
-                Divider()
-
-                Button(EditorCommand.movePlanStepUp.descriptor.title) {
-                    window.selectedPlanStepID = step.id
-                    _ = window.perform(.movePlanStepUp)
-                }
-                .disabled(PlanStepOrdering.moveUpOperation(stepID: step.id, in: plan) == nil)
-
-                Button(EditorCommand.movePlanStepDown.descriptor.title) {
-                    window.selectedPlanStepID = step.id
-                    _ = window.perform(.movePlanStepDown)
-                }
-                .disabled(PlanStepOrdering.moveDownOperation(stepID: step.id, in: plan) == nil)
-
-                Divider()
-
-                Button("Archive Step") {
-                    _ = window.applyPlanOperation(.setStepArchived(id: step.id, archived: true), resignTextFocus: true)
-                }
-
-                Button(EditorCommand.deletePlanStep.descriptor.title, role: .destructive) {
-                    window.selectedPlanStepID = step.id
-                    _ = window.perform(.deletePlanStep)
-                }
-            }
-            .accessibilityIdentifier("PlanStepRow-\(step.id)")
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
+        )
+        .paneCardSurface(cornerRadius: 8)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isDraggingThis ? Color(nsColor: .entryCardBackground) : Color.clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(
+                    isDraggingThis
+                        ? Color.accentColor.opacity(0.65)
+                        : (isSelected ? Color.accentColor.opacity(0.6) : Color.clear),
+                    lineWidth: 1
+                )
+        )
+        .shadow(
+            color: isDraggingThis ? Color.black.opacity(0.24) : .clear,
+            radius: isDraggingThis ? 8 : 0,
+            y: isDraggingThis ? 4 : 0
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            window.selectedPlanStepID = step.id
+            onOpenDetail(step.id)
+        }
+        .gesture(
+            DragGesture(minimumDistance: 5, coordinateSpace: .named("PlanStepList"))
+                .onChanged { value in
+                    drag.update(stepID: step.id, items: items, translationY: value.translation.height)
+                }
+                .onEnded { _ in
+                    drag.finish { targetGroup, beforeStepID in
+                        window.dropPlanStep(step.id, toGroup: targetGroup, before: beforeStepID, animated: false)
+                    }
+                }
+        )
+        .contextMenu {
+            Menu("Status") {
+                ForEach(PlanStep.Status.allCases, id: \.self) { status in
+                    Button {
+                        window.selectedPlanStepID = step.id
+                        _ = window.perform(status.editorCommand)
+                    } label: {
+                        Label(status.displayName, systemImage: status.symbolName)
+                    }
+                    .disabled(step.status == status)
+                }
+            }
+            Button(EditorCommand.startPlanStepInChat.descriptor.title) {
+                window.selectedPlanStepID = step.id
+                _ = window.perform(.startPlanStepInChat)
+            }
+            .disabled(step.status == .done)
+
+            Divider()
+
+            Button(EditorCommand.movePlanStepUp.descriptor.title) {
+                window.selectedPlanStepID = step.id
+                _ = window.perform(.movePlanStepUp)
+            }
+            .disabled(PlanStepOrdering.moveUpOperation(stepID: step.id, in: plan) == nil)
+
+            Button(EditorCommand.movePlanStepDown.descriptor.title) {
+                window.selectedPlanStepID = step.id
+                _ = window.perform(.movePlanStepDown)
+            }
+            .disabled(PlanStepOrdering.moveDownOperation(stepID: step.id, in: plan) == nil)
+
+            Divider()
+
+            Button("Archive Step") {
+                _ = window.applyPlanOperation(.setStepArchived(id: step.id, archived: true), resignTextFocus: true)
+            }
+
+            Button(EditorCommand.deletePlanStep.descriptor.title, role: .destructive) {
+                window.selectedPlanStepID = step.id
+                _ = window.perform(.deletePlanStep)
+            }
+        }
+        .accessibilityIdentifier("PlanStepRow-\(step.id)")
+        .padding(.vertical, 3)
     }
 }
 

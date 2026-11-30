@@ -212,4 +212,68 @@ struct PlanPaneTests {
         #expect(SmartEntry.plan(for: nil).detail == nil)
         #expect(SmartEntry.plan(for: doc).detail == "Next: Step 1")
     }
+
+    @Test func inPlaceDragListGeometryIsMonotonicAndMapsCrossGroupDrops() throws {
+        let workspace = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let store = PlanStore(workspace: workspace)
+        try store.createPlan(goal: "In-place sort")
+        try store.apply(.addStep(id: "1", title: "First"))
+        try store.apply(.addStep(id: "2", title: "Second"))
+        let doc = try #require(store.document)
+
+        // [Now(0), Next(1), Step 1(2), Step 2(3), Later(4), Done(5)]
+        let items = PlanStepOrdering.flatListItems(in: doc)
+        #expect(items == [
+            .groupHeader(.now),
+            .groupHeader(.next),
+            .step(id: "1", group: .next),
+            .step(id: "2", group: .next),
+            .groupHeader(.later),
+            .groupHeader(.done),
+        ])
+
+        let minYs: [Double]   = [0,  25, 60, 100, 140, 175]
+        let heights: [Double] = [25, 35, 40,  40,  35,  35]
+        let source = 2 // Step 1 (center 80)
+
+        // Resting center maps back to source index with zero displacement.
+        #expect(PlanStepOrdering.dragTargetIndex(draggedCenterY: 80, sourceIndex: source, itemMinYs: minYs, itemHeights: heights) == 2)
+        for i in 0..<items.count {
+            #expect(PlanStepOrdering.dragDisplacement(forIndex: i, sourceIndex: source, targetIndex: 2, draggedHeight: 40) == 0)
+        }
+
+        // Target index is monotonically non-decreasing across the full vertical sweep.
+        var previous = 1
+        for y in stride(from: 0.0, through: 220.0, by: 2.0) {
+            let target = PlanStepOrdering.dragTargetIndex(draggedCenterY: y, sourceIndex: source, itemMinYs: minYs, itemHeights: heights)
+            #expect(target >= previous)
+            #expect(target >= 1 && target < items.count)
+            previous = target
+        }
+
+        // Up into empty Now (target 1): Next slides down +40, slot starts at 25.
+        #expect(PlanStepOrdering.dragTargetIndex(draggedCenterY: 50, sourceIndex: source, itemMinYs: minYs, itemHeights: heights) == 1)
+        #expect(PlanStepOrdering.dragDisplacement(forIndex: 1, sourceIndex: source, targetIndex: 1, draggedHeight: 40) == 40)
+        #expect(PlanStepOrdering.settledTopY(sourceIndex: source, targetIndex: 1, itemMinYs: minYs, itemHeights: heights) == 25)
+        let toNow = try #require(PlanStepOrdering.dropTarget(movingIndex: source, toIndex: 1, in: items))
+        #expect(toNow.group == .now && toNow.beforeStepID == nil)
+
+        // Down past Step 2 (target 3, end of Next): Step 2 slides up -40, slot starts at 100.
+        #expect(PlanStepOrdering.dragTargetIndex(draggedCenterY: 110, sourceIndex: source, itemMinYs: minYs, itemHeights: heights) == 3)
+        #expect(PlanStepOrdering.dragDisplacement(forIndex: 3, sourceIndex: source, targetIndex: 3, draggedHeight: 40) == -40)
+        #expect(PlanStepOrdering.settledTopY(sourceIndex: source, targetIndex: 3, itemMinYs: minYs, itemHeights: heights) == 100)
+        let toNextEnd = try #require(PlanStepOrdering.dropTarget(movingIndex: source, toIndex: 3, in: items))
+        #expect(toNextEnd.group == .next && toNextEnd.beforeStepID == nil)
+
+        // Down into empty Later (target 4) and Done (target 5).
+        #expect(PlanStepOrdering.dragTargetIndex(draggedCenterY: 145, sourceIndex: source, itemMinYs: minYs, itemHeights: heights) == 4)
+        let toLater = try #require(PlanStepOrdering.dropTarget(movingIndex: source, toIndex: 4, in: items))
+        #expect(toLater.group == .later && toLater.beforeStepID == nil)
+
+        #expect(PlanStepOrdering.dragTargetIndex(draggedCenterY: 185, sourceIndex: source, itemMinYs: minYs, itemHeights: heights) == 5)
+        let toDone = try #require(PlanStepOrdering.dropTarget(movingIndex: source, toIndex: 5, in: items))
+        #expect(toDone.group == .done && toDone.beforeStepID == nil)
+    }
 }

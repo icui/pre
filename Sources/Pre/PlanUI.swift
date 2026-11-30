@@ -168,7 +168,8 @@ extension WorkspaceWindowModel {
         _ operations: [PlanOperation],
         label: String? = nil,
         actor: PlanActor = .human,
-        resignTextFocus: Bool = false
+        resignTextFocus: Bool = false,
+        animated: Bool = true
     ) -> PlanMutation? {
         guard !operations.isEmpty else { return nil }
         syncPlanStoreLocation()
@@ -179,9 +180,16 @@ extension WorkspaceWindowModel {
             if mutation.didChange {
                 if resignTextFocus { resignPlanTextFocus() }
                 notePlanUndoSequence()
-                withAnimation(Motion.layout) {
-                    projectPlan = store.document
-                    syncSelectedPlanStep()
+                let updateState = {
+                    self.projectPlan = store.document
+                    self.syncSelectedPlanStep()
+                }
+                if animated {
+                    withAnimation(Motion.layout, updateState)
+                } else {
+                    var tx = Transaction()
+                    tx.disablesAnimations = true
+                    withTransaction(tx, updateState)
                 }
                 sidebarClose.unhide(SmartEntry.planID)
                 planMutationRevision += 1
@@ -271,11 +279,16 @@ extension WorkspaceWindowModel {
     }
 
     @discardableResult
-    func dropPlanStep(_ stepID: String, toGroup group: PlanDocument.StepGroup, before targetStepID: String?) -> Bool {
+    func dropPlanStep(
+        _ stepID: String,
+        toGroup group: PlanDocument.StepGroup,
+        before targetStepID: String?,
+        animated: Bool = true
+    ) -> Bool {
         guard let plan = projectPlan else { return false }
         let ops = PlanStepOrdering.moveOperations(moving: stepID, toGroup: group, before: targetStepID, in: plan)
         guard !ops.isEmpty else { return false }
-        return applyPlanOperations(ops, label: "Move Step", resignTextFocus: true) != nil
+        return applyPlanOperations(ops, label: "Move Step", resignTextFocus: true, animated: animated) != nil
     }
 
     func setSelectedPlanStepStatus(_ status: PlanStep.Status) {
