@@ -13,7 +13,7 @@
 - Review of 45306d6 found that Settings search skips Skills for the new folder keywords. See the review entry below.
 - Terminology (2026-11-29): a main-area tile is a **pane** (popups float, splits divide). Code, UI, help, DESIGN/PLAN and skills now say pane (`PaneID`, `focusedPane`, `PaneCloseAction`, Close Pane); `.pre/main-area.json` keeps its old `focusedView`/`nextViewID`/`view` keys via `CodingKeys`. Reserve "view" for SwiftUI/AppKit views, the View menu and file view modes.
 - Recheck of d1b84ad and 538505b fixes: Find in Files menus corrected. Open split rows now survive recent-file trimming. Workspaces help explains the new counting rule, Settings help still omits it.
-- Settings › Sidebar › Opening from the Sidebar has one Open … In picker per `SmartEntry.Kind` (19, `sidebar.placement.<kind>`, order in `SmartEntry.Kind.placementOrder`): Last Used (default), Full Area, four splits, Popup. Only sidebar rows, the Go menu, ⌘L Sidebar matches and New Chat/New Terminal pass `asConfigured: true`; Projects, Find matches (own `find.openResultIn`), Problems, Changes and history keep their own placement. Fixed choices never touch the remembered placement.
+- Settings › Sidebar › Opening from the Sidebar has one Open … In picker per `SmartEntry.Kind` (19, `sidebar.placement.<kind>`, order in `SmartEntry.Kind.placementOrder`): Last Used (default), Full Area, four splits, Popup. Only sidebar row clicks (arrow-key selection stays Last Used), the Go menu (including Home), ⌘L Sidebar/terminal-history matches, New Chat/New Terminal, and running builds pass `asConfigured: true`; Projects, Find matches (own `find.openResultIn`), Problems, Changes and history keep their own placement. Fixed choices never touch the remembered placement.
 - **Next** — Start PLAN step **19e (suggested model per message)**: read `PLAN.md` row 19e, add `classifyRequest` (guided generation, greedy decoding) to the interface-intelligence protocol and a deterministic model-tier + effort-clamping table in `EditorCore` with fixture tests, run a `PRE_LIVE_AFM3=1` benchmark on ~10 recorded messages, and add the composer suggestion chip that applies only on click and drops stale results.
 
 **Needs human check**
@@ -26,6 +26,21 @@
 - Prior UI checks carry forward for chat context and split placement, model picker feel, AFM3 ranking and preview, worktrees, terminal scrolling, keyboard input methods and appearance.
 
 ## Log
+
+## Arrow keys in the sidebar stay Last Used · 2026-11-29
+
+- Review of the uncommitted Open … In fixes found that routing List selection through `openSidebarCommand` made each ↓ press with a split setting split the just-created pane again (five presses, five panes), and Popup stopped arrow browsing after one press. The human chose to restore the previous `displayedSelection` setter in `WorkspaceWindow.swift`, so arrow keys open as Last Used; the builds, Home and ⌘L terminal-history fixes stay. Footer, help 06, native-editor skill and Current state now say sidebar clicks.
+- `swift build` succeeded. Not checked in the bundle.
+
+## Review fixes for Open … In placement · 2026-11-29
+
+- Reviewed `768b2e1` and `5c7e808` and fixed all four findings:
+  1. `Sources/Pre/WorkspaceWindow.swift`: routed sidebar `List` selection changes (`displayedSelection.set`) through `model.openSidebarCommand(entry, nil)` so sidebar Up/Down arrow navigation respects `Open … In` (including Popup growing from the row), without changing initial window/folder opening via `selectionChanged(to:)`.
+  2. `Sources/Pre/TasksUI.swift`: passed `asConfigured: true` in `showTaskRun(_:splitting:)` so running a build respects **Open Builds In**.
+  3. `Sources/Pre/WorkspaceWindow.swift`: passed `asConfigured: true` in `showHome()` so **Go › Home** (`⇧⌘H`) respects **Open Home In**.
+  4. `Sources/Pre/UnifiedMatches.swift`: passed `asConfigured: true` for `terminalHistory` matches in `⌘L` so past terminals respect **Open Terminals In**.
+  5. Updated the **Opening from the Sidebar** footer (`Sources/Pre/SettingsView.swift`), `docs/help/06-settings.md`, and `.agents/skills/native-editor/SKILL.md` to match.
+- Verified with `timeout 180 swift build` (succeeded cleanly in 55.60 s). Not exercised interactively in `build/Pre.app` yet. Left uncommitted per AGENTS.md.
 
 ## Remove the configuration problems banner · 2026-11-29
 

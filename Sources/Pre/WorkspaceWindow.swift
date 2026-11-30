@@ -1316,7 +1316,7 @@ final class WorkspaceWindowModel: ObservableObject {
     func showHome() {
         if folders.main != nil { folders.isHomeShown = true }
         sidebarClose.unhide(SmartEntry.homeID)
-        open(entry(id: SmartEntry.homeID) ?? .home(pinned: folders.main == nil))
+        open(entry(id: SmartEntry.homeID) ?? .home(pinned: folders.main == nil), asConfigured: true)
     }
 
     func showGuide(topic: GuideTopic? = nil) {

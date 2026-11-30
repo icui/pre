@@ -393,7 +393,7 @@ extension WorkspaceWindowModel {
     private func showTaskRun(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil) {
         guard let run = taskRuns.run(id) else { return }
         if let popup = area.popup, popup.entry != id { _ = dismissPopupForEscape() }
-        open(run.entry, splitting: edge)
+        open(run.entry, splitting: edge, asConfigured: true)
         focusTaskTerminal(id)
     }
 

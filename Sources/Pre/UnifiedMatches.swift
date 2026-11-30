@@ -233,7 +233,7 @@ extension WorkspaceWindowModel {
             for history in terminalHistory {
                 let match = UnifiedMatch(id: CommandInvocation("openEntry", ["entryID": history.id]),
                     title: history.command ?? history.title, category: "Terminal History · " + history.closed.formatted()) {
-                        self.open(history.entry)
+                        self.open(history.entry, asConfigured: true)
                     }
                 if let score = CommandRegistry.score(query, in: match.title) {
                     ranked.append((score, match))

@@ -628,7 +628,7 @@ private struct SettingsContent: View {
             } header: {
                 Text("Opening from the Sidebar")
             } footer: {
-                Text("Where an entry opens when you choose it from the sidebar, the Go menu or the unified input box, or start a new chat or terminal, and it isn't shown yet. Last Used follows the last pane or split you chose for that kind. Full Area puts the other panes away. Splits open beside the focused pane. Find in Files has its own setting under General.")
+                Text("Where an entry opens when you click it in the sidebar, the Go menu or the unified input box, or start a new chat, terminal or build, and it isn't shown yet. Last Used follows the last pane or split you chose for that kind. Full Area puts the other panes away. Splits open beside the focused pane. Find in Files has its own setting under General.")
             }
         }
     }
