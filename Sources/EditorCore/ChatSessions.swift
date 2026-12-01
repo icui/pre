@@ -222,6 +222,9 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public var isUnread = false
     /// Each finished run's changed files, compared with its pre-run snapshot. Kept in memory only.
     public var reviews: [RunReview] = []
+    /// Approvals the person allowed for the session (`AgentApprovalRequest.sessionGrantKey`);
+    /// matching requests are allowed without asking. Kept in memory only.
+    public var sessionGrants: Set<String> = []
     /// The CLI's own session (`system:init` `session_id`), resumed by follow-ups and saved with the chat.
     public var codexSandbox: CodexSandboxMode?
     public var agentSessionID: String?
@@ -281,7 +284,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             && lhs.stepID == rhs.stepID && lhs.lastUsedAt == rhs.lastUsedAt
             && lhs.pinnedContext == rhs.pinnedContext && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
             && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
-            && lhs.isUnread == rhs.isUnread && lhs.reviews == rhs.reviews
+            && lhs.isUnread == rhs.isUnread && lhs.reviews == rhs.reviews && lhs.sessionGrants == rhs.sessionGrants
             && lhs.codexSandbox == rhs.codexSandbox
             && lhs.agentSessionID == rhs.agentSessionID && lhs.model == rhs.model && lhs.effort == rhs.effort
     }

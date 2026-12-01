@@ -354,7 +354,7 @@ public struct AntigravityACPClient: AgentSessionClient {
             AgentPermissionManager.antigravityMode(for: .readOnly)
         case .ask:
             sessionState?.currentMode == nil ? nil : (sessionState?.defaultMode ?? AgentPermissionManager.antigravityMode(for: .ask))
-        case .acceptEdits, .auto:
+        case .acceptEdits, .auto, .fullAccess:
             AgentPermissionManager.antigravityMode(for: permission)
         }
         if (id == Self.sessionID || id == Self.modelID || id == Self.effortID),
@@ -432,6 +432,10 @@ public struct AntigravityACPClient: AgentSessionClient {
         // they arrive as kind "other" named `mcp_pre_<tool>`).
         // Exact names only: a user's own server named `pre_…` gets the same `mcp_pre_` prefix.
         if planServer != nil, PlanMCPServer.toolNames.contains(where: { name == "mcp_\(PlanMCPServer.serverName)_\($0)" }) {
+            if let line = Self.permissionResponse(permission, .approveOnce) { step.writes.append(line) }
+            return
+        }
+        if self.permission == .fullAccess {
             if let line = Self.permissionResponse(permission, .approveOnce) { step.writes.append(line) }
             return
         }

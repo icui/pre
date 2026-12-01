@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: add Full Access to the permission modes and an Allow for Session button whenever a chat asks for permission.\n\nChanges: `AgentPermissionLevel.fullAccess` (Sources/EditorCore/AgentPermissions.swift) maps Claude → `--permission-mode bypassPermissions` (new `ClaudePermissionMode.bypassPermissions`), Codex → `danger-full-access` sandbox + `never`, and Antigravity → `auto` mode with Pre allowing every `session/request_permission` (AntigravityChatAdapter.swift). agy 1.5.18 has no full-access ACP mode. Its `--dangerously-skip-permissions` would apply to the whole shared process, so it isn't used. The approval card (Sources/Pre/ChatsUI.swift) always shows Allow for Session. When the provider offers no native session grant, Pre sends Allow once, records `AgentApprovalRequest.sessionGrantKey` (the tool, plus the program name for commands) in `ChatSession.sessionGrants` (kept in memory only), and the window's stream loop allows matching requests itself with an \"Allowed for session\" notice. Updated docs/help/08-chats.md and the agent-sessions skill.\n\nVerification: `swift build` succeeded, and `timeout 400 scripts/test.sh --filter AgentPermissionsTests` passed 5 tests. Not checked in the app: no Pre Dev run.\n\n**Note**: Claude `bypassPermissions` hasn't been run live. `claude --help` lists it among the `--permission-mode` choices, but it may also require `--allow-dangerously-skip-permissions`.",
+  "createdAt" : "2026-12-01T04:23:35.355Z",
+  "date" : "2026-11-30",
+  "id" : "2026-11-30-11",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Full Access permission and Allow for Session on every approval",
+  "updatedAt" : "2026-12-01T04:23:35.355Z",
+  "updatedBy" : "agent:claude"
+}

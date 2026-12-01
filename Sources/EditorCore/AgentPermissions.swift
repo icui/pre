@@ -11,6 +11,8 @@ public enum AgentPermissionLevel: String, Codable, Hashable, Sendable, CaseItera
     case acceptEdits
     /// Lets the provider decide which actions can run automatically.
     case auto
+    /// Edits files and runs commands without asking, outside the workspace too.
+    case fullAccess
 
     public var id: String { rawValue }
 
@@ -20,6 +22,7 @@ public enum AgentPermissionLevel: String, Codable, Hashable, Sendable, CaseItera
         case .ask: "Ask"
         case .acceptEdits: "Accept Edits"
         case .auto: "Auto"
+        case .fullAccess: "Full Access"
         }
     }
 
@@ -31,6 +34,7 @@ public enum AgentPermissionLevel: String, Codable, Hashable, Sendable, CaseItera
         case .ask: "hand.raised"
         case .acceptEdits: "pencil"
         case .auto: "bolt"
+        case .fullAccess: "exclamationmark.shield"
         }
     }
 
@@ -40,6 +44,7 @@ public enum AgentPermissionLevel: String, Codable, Hashable, Sendable, CaseItera
         case .ask: "Reads freely; asks before editing files or running commands."
         case .acceptEdits: "Applies file edits automatically; asks before running commands."
         case .auto: "Lets the provider decide which actions can run automatically."
+        case .fullAccess: "Edits files and runs commands without asking, with no sandbox."
         }
     }
 
@@ -56,6 +61,14 @@ public enum AgentPermissionLevel: String, Codable, Hashable, Sendable, CaseItera
                 }
             case .claude: return "Claude decides which actions are safe to run without asking."
             case .antigravity: return "Approves edits and safe commands automatically. Asks before irreversible actions."
+            default: return summary
+            }
+        }
+        if self == .fullAccess {
+            switch provider {
+            case .codex: return "Runs commands and edits anywhere without approval, with no sandbox."
+            case .claude: return "Runs every action without asking, except what your Claude settings deny."
+            case .antigravity: return "Auto mode, and Pre allows every action Antigravity asks about."
             default: return summary
             }
         }
@@ -82,6 +95,7 @@ public enum AgentPermissionManager {
         case .ask: .manual
         case .acceptEdits: .acceptEdits
         case .auto: .auto
+        case .fullAccess: .bypassPermissions
         }
     }
 
@@ -92,7 +106,11 @@ public enum AgentPermissionManager {
 
     /// Codex sandbox mode for `level`, bounded by the configured `agent.codex.sandbox` ceiling.
     public static func codexSandbox(for level: AgentPermissionLevel, configured: CodexSandboxMode) -> CodexSandboxMode {
-        level.isReadOnly ? .readOnly : configured
+        switch level {
+        case .readOnly: .readOnly
+        case .fullAccess: .dangerFullAccess
+        default: configured
+        }
     }
 
     /// Codex `approvalPolicy` for `level`.
@@ -100,17 +118,18 @@ public enum AgentPermissionManager {
         switch level {
         case .readOnly, .ask: .untrusted
         case .acceptEdits: .onRequest
-        case .auto: .never
+        case .auto, .fullAccess: .never
         }
     }
 
-    /// Antigravity ACP `mode` config value for `level`.
+    /// Antigravity ACP `mode` config value for `level`. agy 1.5.18 has no full-access mode, so
+    /// Full Access runs in `auto` and Pre allows every permission request itself.
     public static func antigravityMode(for level: AgentPermissionLevel) -> String {
         switch level {
         case .readOnly: "plan"
         case .ask: "default"
         case .acceptEdits: "accept-edits"
-        case .auto: "auto"
+        case .auto, .fullAccess: "auto"
         }
     }
 }

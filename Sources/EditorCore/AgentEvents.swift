@@ -191,6 +191,56 @@ public struct AgentApprovalRequest: Equatable, Sendable {
         self.detail = detail
         self.allowsSessionGrant = allowsSessionGrant
     }
+
+    /// For a simple single-program command (after unwrapping a shell launcher such as Codex's
+    /// `/bin/zsh -lc '...'`), returns its program name. Returns `nil` for non-commands, compound
+    /// shell expressions (`&&`, `;`, `|`, redirection, subshells, newlines), or shell/launcher
+    /// wrappers (`sh`, `bash`, `zsh`, `cd`, `env`, etc.) so Pre never over-broadly auto-approves.
+    public var sessionGrantProgram: String? {
+        guard kind == .command else { return nil }
+        let command = Self.unwrapShellCommand(summary.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !command.isEmpty else { return nil }
+        let compoundTokens = ["&&", "||", ";", "|", "`", "$(", ">", "<", "\n", "\r"]
+        if compoundTokens.contains(where: { command.contains($0) }) { return nil }
+        guard let first = command.split(whereSeparator: \.isWhitespace).first.map(String.init), !first.isEmpty else {
+            return nil
+        }
+        let base = URL(fileURLWithPath: first).lastPathComponent
+        let unsafeWrappers: Set<String> = ["sh", "bash", "zsh", "fish", "dash", "ksh", "cd", "env", "eval", "exec", "xargs", "sudo"]
+        guard !unsafeWrappers.contains(base) else { return nil }
+        return first
+    }
+
+    /// What Allow for Session covers when Pre remembers the grant itself: the same tool, or
+    /// for simple commands the same program (`git status` → every simple `git` command). Compound
+    /// or wrapped commands fall back to an exact-command key.
+    public var sessionGrantKey: String {
+        guard kind == .command else { return "\(kind):\(toolName)" }
+        if let program = sessionGrantProgram {
+            return "command:\(toolName):\(program)"
+        }
+        let trimmed = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "command:\(toolName):exact:\(trimmed)"
+    }
+
+    private static func unwrapShellCommand(_ command: String) -> String {
+        let parts = command.split(maxSplits: 2, omittingEmptySubsequences: true, whereSeparator: \.isWhitespace)
+        guard parts.count == 3 else { return command }
+        let shell = URL(fileURLWithPath: String(parts[0])).lastPathComponent
+        guard ["sh", "bash", "zsh", "fish", "dash"].contains(shell) else { return command }
+        let flag = String(parts[1])
+        guard flag == "-c" || flag == "-lc" || flag == "-cl" else { return command }
+        let body = String(parts[2]).trimmingCharacters(in: .whitespacesAndNewlines)
+        if body.count >= 2, body.first == "'", body.last == "'" {
+            let inner = String(body.dropFirst().dropLast())
+            if !inner.contains("'") { return inner.trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
+        if body.count >= 2, body.first == "\"", body.last == "\"" {
+            let inner = String(body.dropFirst().dropLast())
+            if !inner.contains("\"") { return inner.trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
+        return command
+    }
 }
 
 /// User response to an interactive `AgentApprovalRequest`.

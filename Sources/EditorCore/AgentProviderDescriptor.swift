@@ -132,7 +132,7 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
                 "Permission Ask: it reads files; edits and commands ask for your approval in the chat."
             case .acceptEdits:
                 "Permission Accept Edits: edits and commands inside the sandbox run without asking; it asks only to go outside the sandbox."
-            case .auto:
+            case .auto, .fullAccess:
                 permission.summary(on: provider, codexSandbox: effectiveSandbox)
             }
             return "Codex runs in this window's main folder with the \(effectiveSandbox.rawValue) sandbox. \(behavior)"
@@ -146,6 +146,8 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
                 "Permission Accept Edits: file edits apply automatically; commands ask for your approval in the chat."
             case .auto:
                 permission.summary(on: provider)
+            case .fullAccess:
+                "Permission Full Access (auto mode): Pre allows every edit and command it asks for without showing you."
             }
             return "Antigravity runs in this window's main folder. \(behavior)"
         case .claude:
@@ -167,6 +169,7 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         case .plan: "Permission Read-only (Plan mode): it reads and plans without editing files or running commands."
         case .dontAsk: "Permission Don't Ask: only actions your Claude settings already allow run."
         case .auto: AgentPermissionLevel.auto.summary(on: .claude)
+        case .bypassPermissions: "Permission Full Access: edits and commands run without asking, except what your Claude settings deny."
         }
     }
 

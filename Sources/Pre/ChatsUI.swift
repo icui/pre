@@ -432,6 +432,19 @@ extension WorkspaceWindowModel {
                 }
                 if case let .modelsReported(models) = event { AgentModelStore.shared.update(models, for: provider) }
                 if case let .fileEdited(edits) = event { self.runStarts[id]?.reported.formUnion(edits.map(\.path)) }
+                if case let .approvalRequested(approval) = event,
+                   draft.permission != .readOnly,
+                   let session = self.chats.session(id),
+                   session.permission != .readOnly,
+                   session.sessionGrants.contains(approval.sessionGrantKey),
+                   control.answer(approval.id, .approveOnce) {
+                    self.chats.update(id) {
+                        $0.messages.append(ChatMessage(role: .notice,
+                            text: "Allowed for session \(approval.toolName): \(approval.summary)"))
+                        $0.streamingMessageID = nil
+                    }
+                    continue
+                }
                 self.chats.update(id) {
                     if case .sessionStarted = event { $0.codexSandbox = sandbox }
                     $0.apply(event, isShown: self.area.shownEntries.contains(id))
@@ -487,8 +500,11 @@ extension WorkspaceWindowModel {
     }
 
     /// Answers a pending approval in a running chat; the reply continues (or explains the denial).
+    /// Allow for Session uses the provider's own session grant when it offers one; otherwise Pre
+    /// allows this request once and answers matching requests in this chat itself.
     func answerChatApproval(_ id: SmartEntry.ID, request: AgentApprovalRequest, decision: AgentApprovalDecision) {
-        guard chatControls[id]?.answer(request.id, decision) == true else {
+        let sent = decision == .approveForSession && !request.allowsSessionGrant ? AgentApprovalDecision.approveOnce : decision
+        guard chatControls[id]?.answer(request.id, sent) == true else {
             NSSound.beep()
             return
         }
@@ -498,6 +514,9 @@ extension WorkspaceWindowModel {
         case .deny, .cancel: "Denied"
         }
         chats.update(id) { session in
+            if decision == .approveForSession, !request.allowsSessionGrant {
+                session.sessionGrants.insert(request.sessionGrantKey)
+            }
             session.apply(.approvalResolved(id: request.id))
             session.messages.append(ChatMessage(role: .notice, text: "\(verb) \(request.toolName): \(request.summary)"))
             session.streamingMessageID = nil
@@ -764,14 +783,24 @@ struct ChatView: View {
             HStack {
                 Spacer()
                 Button("Deny") { window.answerChatApproval(chatID, request: request, decision: .deny) }
-                if request.allowsSessionGrant {
-                    Button("Allow for Session") { window.answerChatApproval(chatID, request: request, decision: .approveForSession) }
-                }
+                Button("Allow for Session") { window.answerChatApproval(chatID, request: request, decision: .approveForSession) }
+                    .help(Self.sessionGrantHelp(request))
                 Button("Allow") { window.answerChatApproval(chatID, request: request, decision: .approveOnce) }
             }
         }
         .padding(10)
         .paneCardSurface(cornerRadius: 8)
+    }
+
+    static func sessionGrantHelp(_ request: AgentApprovalRequest) -> String {
+        if request.allowsSessionGrant { return "Allow this and let the agent's session skip asking again." }
+        if request.kind == .command {
+            if let program = request.sessionGrantProgram {
+                return "Allow this, and every simple “\(program)” command in this chat until Pre quits."
+            }
+            return "Allow this exact command in this chat until Pre quits."
+        }
+        return "Allow this, and every \(request.toolName) request in this chat until Pre quits."
     }
 
     static func approvalTitle(_ request: AgentApprovalRequest) -> String {
@@ -975,7 +1004,12 @@ struct ChatView: View {
             if let session {
                 ForEach(AgentPermissionLevel.allCases) { level in
                     Button {
-                        window.chats.update(chatID) { $0.permission = level }
+                        window.chats.update(chatID) {
+                            if $0.permission != level {
+                                $0.permission = level
+                                $0.sessionGrants.removeAll()
+                            }
+                        }
                     } label: {
                         if session.permission == level {
                             Label(level.displayName, systemImage: "checkmark")

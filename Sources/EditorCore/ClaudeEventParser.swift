@@ -1,13 +1,14 @@
 import Foundation
 
 /// Permission modes supported by `claude --permission-mode` (Claude Code 2.1.329).
-/// `bypassPermissions` is intentionally omitted from defaults per project safety rules.
+/// `bypassPermissions` is used only when the person picks Full Access.
 public enum ClaudePermissionMode: String, Codable, Hashable, Sendable, CaseIterable {
     case manual
     case acceptEdits
     case plan
     case dontAsk
     case auto
+    case bypassPermissions
 }
 
 /// Launch options for headless Claude Code runs (verified against Claude Code 2.1.329).
