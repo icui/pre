@@ -1,14 +1,14 @@
 {
-  "archived": false,
-  "body": "The human requested a review before committing 20a. Unread state lives in memory and has no dependency on the plan format. The updated Markdown records the completed step and the remaining review work for conversion. Restored the 19i cutover as Next.",
-  "createdAt": "2026-11-30T00:16:00.000Z",
-  "date": "2026-11-30",
-  "id": "handoff-002",
-  "schemaVersion": 1,
-  "stepIDs": [
+  "archived" : true,
+  "body" : "The human requested a review before committing 20a. Unread state lives in memory and has no dependency on the plan format. The updated Markdown records the completed step and the remaining review work for conversion. Restored the 19i cutover as Next.",
+  "createdAt" : "2026-11-30T00:16:00.000Z",
+  "date" : "2026-11-30",
+  "id" : "handoff-002",
+  "schemaVersion" : 1,
+  "stepIDs" : [
     "20a"
   ],
-  "title": "20a pre-cutover review · 2026-11-30",
-  "updatedAt": "2026-11-30T18:32:46.154Z",
-  "updatedBy": "agent:codex"
+  "title" : "20a pre-cutover review · 2026-11-30",
+  "updatedAt" : "2026-12-01T16:57:54.304Z",
+  "updatedBy" : "agent:antigravity"
 }

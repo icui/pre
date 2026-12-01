@@ -1,12 +1,14 @@
 {
-  "archived": false,
-  "body": "The human requested the review fix for the two AX helpers. Both now select Pre Dev by bundle ID, and the menu helper sends Escape to that process. With Pre Dev closed, `swift scripts/ax-menu.swift -` and `swift scripts/ax-press.swift` each printed “Pre Dev is not running.” and exited 1. Live button and menu interactions were not exercised.",
-  "createdAt": "2026-11-30T00:14:00.000Z",
-  "date": "2026-11-30",
-  "id": "handoff-004",
-  "schemaVersion": 1,
-  "stepIDs": [],
-  "title": "Pre Dev accessibility helper review fix · 2026-11-30",
-  "updatedAt": "2026-11-30T18:32:46.154Z",
-  "updatedBy": "agent:codex"
+  "archived" : true,
+  "body" : "The human requested the review fix for the two AX helpers. Both now select Pre Dev by bundle ID, and the menu helper sends Escape to that process. With Pre Dev closed, `swift scripts/ax-menu.swift -` and `swift scripts/ax-press.swift` each printed “Pre Dev is not running.” and exited 1. Live button and menu interactions were not exercised.",
+  "createdAt" : "2026-11-30T00:14:00.000Z",
+  "date" : "2026-11-30",
+  "id" : "handoff-004",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Pre Dev accessibility helper review fix · 2026-11-30",
+  "updatedAt" : "2026-12-01T16:57:54.567Z",
+  "updatedBy" : "agent:antigravity"
 }

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Added old/new 1-based line numbers in a muted gutter (`<old> <new> │ `) beside hunk lines across all diff views (Git diff hunks, file Changes mode, `git show` commits, and chat `RunReviewCard`).\n\n- **EditorCore (`Sources/EditorCore/GitColors.swift`)**: Added `GitPatchLine`, `GitPatchColors.parseLines(_:insideFile:)`, `parseHunkStarts(_:)`, `lineNumberWidth(for:)`, and `gutterText(for:width:)`. `tones(_:insideFile:)` now delegates to `parseLines`. Handles 2-way `@@ -a,b +c,d @@` hunks (including omitted counts, new/deleted files, and `\\ No newline at end of file`), skips combined diffs (`@@@`) and trailing blank split lines, and enforces a minimum 2-digit column width matching `LineNumberGutter`.\n- **Pre UI (`Sources/Pre/GitWorkspace.swift`, `Sources/Pre/ChatsUI.swift`)**: Updated `GitColors.patch(_:insideFile:minLineNumberWidth:)` to prepend right-aligned old/new line numbers in `.paneSecondaryLabel` and `│` in `.paneTertiaryLabel`. Computed shared `lineNumberWidth` across all hunks of a file in `GitContent` (`PatchContent.hunkLineNumberWidth`) and `RunReviewCard`, and wrapped `RunReviewCard` hunks in `ScrollView(.horizontal)` so long diff lines stay aligned with the gutter.\n- **Docs (`docs/help/05-git.md`)**: Noted old and new line numbers in Git diffs.\n- **Verification**:\n  - `scripts/test.sh --filter \"GitColorsTests|RunSnapshotTests\"` — 15/15 tests passed (covering hunk header parsing, combined/malformed headers, old/new line tracking, `\\ No newline`, wide 3-digit numbers, and parity with `LineDiff.hunks`).\n  - `scripts/build-app.sh` — built and signed `build/Pre Dev.app`.\n  - Opened a scratch Git repo (`/tmp/pre-diff-check-repo`) with a multi-hunk 114-line file in Pre Dev, opened Changes › `Sample.swift`, and verified via cropped capture (`build/screenshots/step32-diff.png`) that both hunks (lines 1–7 and 99–107) share 3-digit column alignment, removed lines show old numbers only, added lines show new numbers only, and context lines show both. Quit Pre Dev cleanly afterward.\n- **Note**: Line numbers are rendered inline in the same `AttributedString` as the diff text so multi-line text selection and baseline alignment (including CJK/emoji lines) stay intact across `PatchText`, `GitContent`, and `RunReviewCard`.",
+  "createdAt" : "2026-12-01T16:57:53.879Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-8",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "32"
+  ],
+  "title" : "Step 32: Add line number changes in diff UI",
+  "updatedAt" : "2026-12-01T16:57:53.879Z",
+  "updatedBy" : "agent:antigravity"
+}

@@ -54,6 +54,10 @@ struct GitWorkspace: Equatable {
     let worktrees: [GitWorktree]
     /// Uncommitted change counts keyed by `GitWorktree.path`.
     let worktreeChangeCounts: [String: Int]
+    /// Per-file added/removed line counts for Staged, Unstaged and Untracked changes.
+    let stagedLineStats: [String: GitLineStat]
+    let unstagedLineStats: [String: GitLineStat]
+    let untrackedLineStats: [String: GitLineStat]
 
     let badges: [String: String]
     /// Changed files by absolute path.
@@ -61,7 +65,10 @@ struct GitWorkspace: Equatable {
 
     init(root: URL, status: GitStatus, commits: [SmartEntry], branches: [String] = [],
          remotes: [String] = [], operation: GitOperation? = nil,
-         worktrees: [GitWorktree] = [], worktreeChangeCounts: [String: Int] = [:]) {
+         worktrees: [GitWorktree] = [], worktreeChangeCounts: [String: Int] = [:],
+         stagedLineStats: [String: GitLineStat] = [:],
+         unstagedLineStats: [String: GitLineStat] = [:],
+         untrackedLineStats: [String: GitLineStat] = [:]) {
         self.root = root
         self.status = status
         self.commits = commits
@@ -70,6 +77,9 @@ struct GitWorkspace: Equatable {
         self.operation = operation
         self.worktrees = worktrees
         self.worktreeChangeCounts = worktreeChangeCounts
+        self.stagedLineStats = stagedLineStats
+        self.unstagedLineStats = unstagedLineStats
+        self.untrackedLineStats = untrackedLineStats
         self.changesByPath = Dictionary(status.changes.map {
             (root.appending(path: $0.path).standardizedFileURL.path, $0)
         }, uniquingKeysWith: { first, _ in first })
@@ -148,6 +158,22 @@ struct GitWorkspace: Equatable {
         case "Staged": String([change.index, "."])
         default: String([".", change.worktree])
         }
+    }
+
+    /// Added and removed line counts for one row in the Changes pane.
+    func lineStat(for diff: SmartEntry) -> GitLineStat? {
+        switch diff.detail {
+        case "Staged": stagedLineStats[diff.title]
+        case "Unstaged": unstagedLineStats[diff.title]
+        case "Untracked": untrackedLineStats[diff.title]
+        default: nil
+        }
+    }
+
+    /// Total added and removed line counts across all files in a Changes section.
+    func totalLineStat(for group: String) -> GitLineStat? {
+        let total = GitLineStat.total(of: diffs(group).compactMap { lineStat(for: $0) })
+        return total.isNonZero ? total : nil
     }
 }
 
@@ -549,11 +575,36 @@ extension WorkspaceWindowModel {
                let text = try? String(contentsOf: file.deletingLastPathComponent().appending(path: "MERGE_MSG"), encoding: .utf8) {
                 mergeMessage = GitOperation.mergeMessage(text)
             }
+            let hasStaged = status.changes.contains { !$0.conflicted && $0.index != "." }
+            let hasUnstaged = status.changes.contains { !$0.conflicted && $0.worktree != "." && $0.worktree != "?" }
+            let stagedStatsOutput = hasStaged ? await gitCommand(["diff", "--cached", "--numstat", "-z"], at: root) : nil
+            let unstagedStatsOutput = hasUnstaged ? await gitCommand(["diff", "--numstat", "-z"], at: root) : nil
+            let stagedLineStats = stagedStatsOutput.flatMap { $0.outcome.isSuccess ? GitLineStat.parse(numstatZ: $0.stdout) : nil } ?? [:]
+            let unstagedLineStats = unstagedStatsOutput.flatMap { $0.outcome.isSuccess ? GitLineStat.parse(numstatZ: $0.stdout) : nil } ?? [:]
+            let untrackedPaths = status.changes.filter { $0.worktree == "?" }.prefix(500).map(\.path)
+            let untrackedLineStats: [String: GitLineStat] = untrackedPaths.isEmpty ? [:] : await Task.detached(priority: .utility) {
+                var stats: [String: GitLineStat] = [:]
+                let fm = FileManager.default
+                for path in untrackedPaths {
+                    let url = root.appending(path: path, directoryHint: .notDirectory)
+                    guard let attrs = try? fm.attributesOfItem(atPath: url.path),
+                          attrs[.type] as? FileAttributeType == .typeRegular,
+                          let size = (attrs[.size] as? NSNumber)?.intValue,
+                          size <= (1 << 20),
+                          let data = try? Data(contentsOf: url),
+                          let stat = GitLineStat.forUntracked(data) else { continue }
+                    stats[path] = stat
+                }
+                return stats
+            }.value
             guard !Task.isCancelled else { return }
             gitProblem = ""
             git = GitWorkspace(root: root, status: status, commits: commits, branches: branches,
                                remotes: remotes, operation: operation,
-                               worktrees: worktrees, worktreeChangeCounts: worktreeChangeCounts)
+                               worktrees: worktrees, worktreeChangeCounts: worktreeChangeCounts,
+                               stagedLineStats: stagedLineStats,
+                               unstagedLineStats: unstagedLineStats,
+                               untrackedLineStats: untrackedLineStats)
             // Fill in Git's merge message once, when a merge stops on a conflict.
             if let mergeMessage, GitCommit.isBlank(commitMessage) {
                 commitMessage = mergeMessage
@@ -652,6 +703,7 @@ struct PatchText: View {
 private final class PatchContent: ObservableObject {
     @Published var text = AttributedString()
     @Published var hunks: GitHunkPatch?
+    @Published var hunkLineNumberWidth = 0
 }
 
 struct GitContent: View {
@@ -783,6 +835,9 @@ struct GitContent: View {
                                             }
                                         }
                                         Spacer(minLength: 8)
+                                        if let stat = repo.lineStat(for: diff), stat.isNonZero {
+                                            GitLineStatLabel(stat: stat)
+                                        }
                                         if let change {
                                             Button { action.run(on: [change], model: model) } label: {
                                                 Image(systemName: action.symbol)
@@ -822,8 +877,14 @@ struct GitContent: View {
                                         }
                                 }
                             } header: {
-                                HStack {
+                                HStack(spacing: 6) {
                                     Text(group)
+                                    Text("\(entries.count)")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.paneSecondary)
+                                    if let total = repo.totalLineStat(for: group) {
+                                        GitLineStatLabel(stat: total)
+                                    }
                                     Spacer()
                                     if GitIndexAction.discardable(group) {
                                         Button("Discard All…") { model.discard(repo.changes(in: group)) }
@@ -858,7 +919,9 @@ struct GitContent: View {
                                             Button("Discard Hunk…") { model.discardHunk(hunks.patch(for: index), file: entry.title) }
                                         }
                                     }
-                                    Text(GitColors.patch(String(decoding: hunks.hunks[index], as: UTF8.self), insideFile: true))
+                                    Text(GitColors.patch(String(decoding: hunks.hunks[index], as: UTF8.self),
+                                                         insideFile: true,
+                                                         minLineNumberWidth: patch.hunkLineNumberWidth))
                                 }
                             }
                             .font(.body.monospaced()).popupSafeTextSelection().forwardReadOnlyTyping().padding()
@@ -874,6 +937,7 @@ struct GitContent: View {
                     let (text, hunks) = await model.patch(entry, in: repo)
                     guard !Task.isCancelled else { return }
                     patch.hunks = hunks
+                    patch.hunkLineNumberWidth = hunks.map { GitColors.lineNumberWidth(forHunks: $0.hunks) } ?? 0
                     patch.text = hunks == nil ? GitColors.patch(text) : AttributedString()
                 }
                 .id(entry.id)
@@ -1071,12 +1135,34 @@ enum GitColors {
         }
     }
 
-    /// `git diff`/`git show` output colored the way git colors it in a terminal.
-    static func patch(_ text: String, insideFile: Bool = false) -> AttributedString {
+    static let gutterNumber = Color(nsColor: .paneSecondaryLabel)
+    static let gutterSeparator = Color(nsColor: .paneTertiaryLabel)
+
+    /// Shared line-number column width across separate hunk chunks of one file diff.
+    static func lineNumberWidth(forHunks hunks: [Data]) -> Int {
+        hunks.reduce(0) { width, data in
+            let lines = String(decoding: data, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false)
+            return max(width, GitPatchColors.lineNumberWidth(for: GitPatchColors.parseLines(lines, insideFile: true)))
+        }
+    }
+
+    /// `git diff`/`git show` output colored the way git colors it in a terminal, with old/new
+    /// line numbers in a muted gutter beside hunk lines.
+    static func patch(_ text: String, insideFile: Bool = false, minLineNumberWidth: Int = 0) -> AttributedString {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-        let tones = GitPatchColors.tones(lines, insideFile: insideFile)
+        let parsed = GitPatchColors.parseLines(lines, insideFile: insideFile)
+        let width = max(minLineNumberWidth, GitPatchColors.lineNumberWidth(for: parsed))
         var result = AttributedString()
-        for (offset, (line, tone)) in zip(lines, tones).enumerated() {
+        for (offset, (line, info)) in zip(lines, parsed).enumerated() {
+            if let gutter = GitPatchColors.gutterText(for: info, width: width) {
+                var numbers = AttributedString(gutter)
+                numbers.foregroundColor = gutterNumber
+                var sep = AttributedString(" │ ")
+                sep.foregroundColor = gutterSeparator
+                result += numbers
+                result += sep
+            }
+            let tone = info.tone
             var head = AttributedString(tone == .fragment ? String(line.prefix(GitPatchColors.fragmentLength(line))) : String(line))
             if tone == .meta { head.inlinePresentationIntent = .stronglyEmphasized }
             if let color = color(tone) { head.foregroundColor = color }
@@ -1085,6 +1171,25 @@ enum GitColors {
             if offset < lines.count - 1 { result += AttributedString("\n") }
         }
         return result
+    }
+}
+
+/// Added and removed line counts (`+N −M`) for a file row or Changes section header.
+struct GitLineStatLabel: View {
+    let stat: GitLineStat
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if stat.added > 0 {
+                Text("+\(stat.added)").foregroundStyle(GitColors.added)
+            }
+            if stat.removed > 0 {
+                Text("−\(stat.removed)").foregroundStyle(GitColors.removed)
+            }
+        }
+        .font(.caption.monospacedDigit())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(stat.added) added, \(stat.removed) removed")
     }
 }
 

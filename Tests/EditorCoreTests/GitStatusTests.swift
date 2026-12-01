@@ -88,3 +88,30 @@ import Testing
     #expect(FileViewMode.modeAfterRowClick(current: .unstaged, isFocusedPane: true, isSplitting: true) == .unstaged)
     #expect(FileViewMode.modeAfterRowClick(current: .staged, isFocusedPane: false, isSplitting: true) == .staged)
 }
+
+@Test func gitLineStatParsesNumstatZIncludingRenamesAndBinaries() {
+    let payload = [
+        "12\t3\tSources/Foo.swift",
+        "1\t0\t", "old/name.swift", "new/name.swift",
+        "-\t-\tAssets/logo.png",
+        "-\t-\t", "old.bin", "new.bin",
+        "0\t5\tdeleted.txt",
+        "",
+    ].joined(separator: "\0")
+    let stats = GitLineStat.parse(numstatZ: Data(payload.utf8))
+    #expect(stats == [
+        "Sources/Foo.swift": GitLineStat(added: 12, removed: 3),
+        "new/name.swift": GitLineStat(added: 1, removed: 0),
+        "deleted.txt": GitLineStat(added: 0, removed: 5),
+    ])
+}
+
+@Test func gitLineStatCountsUntrackedTextAndSkipsBinary() {
+    #expect(GitLineStat.forUntracked(Data()) == GitLineStat(added: 0, removed: 0))
+    #expect(GitLineStat.forUntracked(Data("one\ntwo\n".utf8)) == GitLineStat(added: 2, removed: 0))
+    #expect(GitLineStat.forUntracked(Data("one\ntwo".utf8)) == GitLineStat(added: 2, removed: 0))
+    #expect(GitLineStat.forUntracked(Data("single".utf8)) == GitLineStat(added: 1, removed: 0))
+    #expect(GitLineStat.forUntracked(Data([0x41, 0x00, 0x42])) == nil)
+    #expect(GitLineStat.total(of: [GitLineStat(added: 2, removed: 1), GitLineStat(added: 0, removed: 3)]) == GitLineStat(added: 2, removed: 4))
+    #expect(!GitLineStat.total(of: []).isNonZero)
+}

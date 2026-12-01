@@ -64,3 +64,58 @@ extension GitStatus {
         tracking.split(separator: " ").first { $0.first == sign }.flatMap { Int($0.dropFirst()) } ?? 0
     }
 }
+
+/// Added and removed line counts for one changed file in the Changes pane.
+public struct GitLineStat: Equatable, Sendable {
+    public let added: Int
+    public let removed: Int
+
+    public init(added: Int, removed: Int) {
+        self.added = added
+        self.removed = removed
+    }
+
+    public var isNonZero: Bool { added > 0 || removed > 0 }
+
+    /// Sums added and removed counts across a sequence of file stats.
+    public static func total<S: Sequence>(of stats: S) -> GitLineStat where S.Element == GitLineStat {
+        stats.reduce(GitLineStat(added: 0, removed: 0)) {
+            GitLineStat(added: $0.added + $1.added, removed: $0.removed + $1.removed)
+        }
+    }
+
+    /// Parses `git diff --numstat -z` output into per-path line counts.
+    /// Binary files (`-\t-\t<path>`) are omitted. Renamed/copied records
+    /// (`<added>\t<removed>\t\0<old>\0<new>\0`) are keyed by the new path.
+    public static func parse(numstatZ data: Data) -> [String: GitLineStat] {
+        var result: [String: GitLineStat] = [:]
+        var records = data.split(separator: 0, omittingEmptySubsequences: false).makeIterator()
+        while let record = records.next() {
+            if record.isEmpty { continue }
+            let line = String(decoding: record, as: UTF8.self)
+            let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
+            guard parts.count == 3 else { continue }
+            let path: String
+            if parts[2].isEmpty {
+                // Rename/copy: `<added>\t<removed>\t\0<oldPath>\0<newPath>\0`
+                guard records.next() != nil, let newPath = records.next() else { break }
+                path = String(decoding: newPath, as: UTF8.self)
+            } else {
+                path = String(parts[2])
+            }
+            guard let added = Int(parts[0]), let removed = Int(parts[1]) else { continue }
+            result[path] = GitLineStat(added: added, removed: removed)
+        }
+        return result
+    }
+
+    /// Line count for a newly created / untracked text file, or `nil` for binary data (contains NUL).
+    public static func forUntracked(_ data: Data) -> GitLineStat? {
+        guard !data.contains(0) else { return nil }
+        guard !data.isEmpty else { return GitLineStat(added: 0, removed: 0) }
+        var lines = 0
+        for byte in data where byte == 0x0A { lines += 1 }
+        if data.last != 0x0A { lines += 1 }
+        return GitLineStat(added: lines, removed: 0)
+    }
+}

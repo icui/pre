@@ -1,12 +1,14 @@
 {
-  "archived": false,
-  "body": "- Human request: make \"New Chat with …\" available as commands for every enabled model (e.g. **New Chat with Claude Opus 5.5**), and **New Chat with Claude** without a model uses the last-used one.\n- Changes: `NewChatCommand` titles (`Sources/EditorCore/AgentModels.swift`), `ChatSessions.lastChoice(for:)` (newest chat on that provider's model and effort, nil → settings), `newChat(provider:model:effort:)` (`Sources/Pre/ChatsUI.swift`), and the matches in `Sources/Pre/UnifiedMatches.swift`. CLI providers appear only when there's a main folder. On-Device Model appears only while it's available. Model commands list the picker's visible (non-hidden), non-default models. Help: `docs/help/08-chats.md`.\n- Verified: `scripts/test.sh --filter NewChatCommandTests` passed (2 tests). In `build/Pre.app` (fixture mode), ⌘L with \"new chat with\" listed the provider and model commands. **New Chat with Claude Sonnet 5.5** opened a Claude Code chat showing Sonnet 5.5, and then **New Chat with Claude** also opened with Sonnet 5.5.",
-  "createdAt": "2026-11-30T00:12:00.000Z",
-  "date": "2026-11-30",
-  "id": "handoff-006",
-  "schemaVersion": 1,
-  "stepIDs": [],
-  "title": "New Chat with agent/model commands · 2026-11-30",
-  "updatedAt": "2026-11-30T18:32:46.154Z",
-  "updatedBy": "agent:codex"
+  "archived" : true,
+  "body" : "- Human request: make \"New Chat with …\" available as commands for every enabled model (e.g. **New Chat with Claude Opus 5.5**), and **New Chat with Claude** without a model uses the last-used one.\n- Changes: `NewChatCommand` titles (`Sources/EditorCore/AgentModels.swift`), `ChatSessions.lastChoice(for:)` (newest chat on that provider's model and effort, nil → settings), `newChat(provider:model:effort:)` (`Sources/Pre/ChatsUI.swift`), and the matches in `Sources/Pre/UnifiedMatches.swift`. CLI providers appear only when there's a main folder. On-Device Model appears only while it's available. Model commands list the picker's visible (non-hidden), non-default models. Help: `docs/help/08-chats.md`.\n- Verified: `scripts/test.sh --filter NewChatCommandTests` passed (2 tests). In `build/Pre.app` (fixture mode), ⌘L with \"new chat with\" listed the provider and model commands. **New Chat with Claude Sonnet 5.5** opened a Claude Code chat showing Sonnet 5.5, and then **New Chat with Claude** also opened with Sonnet 5.5.",
+  "createdAt" : "2026-11-30T00:12:00.000Z",
+  "date" : "2026-11-30",
+  "id" : "handoff-006",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "New Chat with agent/model commands · 2026-11-30",
+  "updatedAt" : "2026-12-01T16:57:54.829Z",
+  "updatedBy" : "agent:antigravity"
 }

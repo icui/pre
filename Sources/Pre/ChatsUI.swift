@@ -1141,6 +1141,10 @@ private struct RunReviewCard: View {
                         Button("Open in Context") { window.openRunChange(change.path, line: 1) }
                     }
                 }
+                let maxLine = change.hunks.reduce(0) { acc, hunk in
+                    max(acc, hunk.lines.reduce(0) { max($0, $1.oldLine ?? 0, $1.newLine ?? 0) })
+                }
+                let gutterWidth = maxLine > 0 ? max(2, String(maxLine).count) : 0
                 ForEach(change.hunks.indices, id: \.self) { index in
                     let hunk = change.hunks[index]
                     VStack(alignment: .leading, spacing: 2) {
@@ -1150,10 +1154,11 @@ private struct RunReviewCard: View {
                                 .font(.caption)
                                 .help("Open \(change.path) at line \(hunk.focusLine); Back (⌃⌘←) returns to where you were")
                         }
-                        Text(GitColors.patch(hunk.text, insideFile: true))
-                            .font(.callout.monospaced())
-                            .popupSafeTextSelection()
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ScrollView(.horizontal) {
+                            Text(GitColors.patch(hunk.text, insideFile: true, minLineNumberWidth: gutterWidth))
+                                .font(.callout.monospaced())
+                                .popupSafeTextSelection()
+                        }
                     }
                 }
             }
