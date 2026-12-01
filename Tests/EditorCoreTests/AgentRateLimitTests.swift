@@ -226,4 +226,37 @@ struct AgentRateLimitTests {
         #expect(policy.shouldRefresh(provider: .codex, trigger: .manual, snapshot: fresh, lastAttemptAt: now, isRefreshing: false, now: now))
         #expect(!policy.shouldRefresh(provider: .codex, trigger: .manual, snapshot: fresh, lastAttemptAt: nil, isRefreshing: true, now: now))
     }
+
+    @Test("Computes window elapsed time and pacing status relative to time progress")
+    func windowElapsedAndPace() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let d5 = AgentRateLimitWindow.fiveHourDuration
+
+        // High usage (90%) late in the window (92% elapsed = 24 min left) is on pace.
+        let lateWindow = AgentRateLimitWindow(usedFraction: 0.90, resetsAt: now.addingTimeInterval(0.08 * d5))
+        let lateElapsed = try #require(lateWindow.elapsedFraction(windowDuration: d5, at: now))
+        #expect(abs(lateElapsed - 0.92) < 0.001)
+        #expect(lateWindow.pace(windowDuration: d5, at: now) == .onPace)
+
+        // Moderate usage (55%) midway (40% elapsed) is ahead (+15pp -> orange).
+        let aheadWindow = AgentRateLimitWindow(usedFraction: 0.55, resetsAt: now.addingTimeInterval(0.60 * d5))
+        #expect(aheadWindow.pace(windowDuration: d5, at: now) == .ahead)
+
+        // Heavy burn (65%) early (30% elapsed) is well ahead (+35pp -> red).
+        let highWindow = AgentRateLimitWindow(usedFraction: 0.65, resetsAt: now.addingTimeInterval(0.70 * d5))
+        #expect(highWindow.pace(windowDuration: d5, at: now) == .high)
+
+        // 100% / rejected is always high regardless of elapsed time.
+        let cappedWindow = AgentRateLimitWindow(usedFraction: 1.0, resetsAt: now.addingTimeInterval(0.02 * d5))
+        #expect(cappedWindow.pace(windowDuration: d5, at: now) == .high)
+
+        // Expired window returns onPace (UI renders it as reset/dashed).
+        let expiredWindow = AgentRateLimitWindow(usedFraction: 0.95, resetsAt: now.addingTimeInterval(-60))
+        #expect(expiredWindow.pace(windowDuration: d5, at: now) == .onPace)
+
+        // Without resetsAt, elapsedFraction is nil and pace falls back to status.
+        let unknownReset = AgentRateLimitWindow(usedFraction: 0.90, resetsAt: nil)
+        #expect(unknownReset.elapsedFraction(windowDuration: d5, at: now) == nil)
+        #expect(unknownReset.pace(windowDuration: d5, at: now) == .ahead)
+    }
 }

@@ -95,7 +95,7 @@ final class AgentUsageStore: ObservableObject {
     }
 }
 
-/// Compact 5-hour & weekly circular usage rings in the chat pane's top toolbar; clicking opens `AgentUsagePopover`.
+/// Compact 5-hour & weekly dual-ring usage indicators in the chat pane's top toolbar; clicking opens `AgentUsagePopover`.
 struct ChatUsageBadge: View {
     @ObservedObject var window: WorkspaceWindowModel
     let session: ChatSession
@@ -111,13 +111,10 @@ struct ChatUsageBadge: View {
         let snapshot = store.snapshot(for: session.provider)
         let isRefreshing = store.isRefreshing(session.provider)
         let modelValue = window.chatModel(session).option.value
-        let resetDates = snapshot?.upcomingResetDates(forModel: modelValue) ?? []
 
         if session.provider.agentProvider != nil || snapshot != nil {
-            // Redraw at each reset, but read the clock: an explicit schedule's first `context.date`
-            // is its first (future) entry, which made a live window look already reset (`5h —`).
-            TimelineView(.explicit(resetDates)) { _ in
-                let now = Date()
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                let now = context.date
                 let group = snapshot?.primaryGroup(forModel: modelValue)
                 let summary = snapshot?.compactSummary(forModel: modelValue, at: now)
                 Button {
@@ -126,10 +123,20 @@ struct ChatUsageBadge: View {
                     if let group, group.fiveHour != nil || group.weekly != nil {
                         HStack(spacing: 8) {
                             if let fiveHour = group.fiveHour {
-                                UsageWindowBadge(label: "5h", window: fiveHour, now: now)
+                                UsageWindowBadge(
+                                    label: "5h",
+                                    window: fiveHour,
+                                    windowDuration: AgentRateLimitWindow.fiveHourDuration,
+                                    now: now
+                                )
                             }
                             if let weekly = group.weekly {
-                                UsageWindowBadge(label: "7d", window: weekly, now: now)
+                                UsageWindowBadge(
+                                    label: "7d",
+                                    window: weekly,
+                                    windowDuration: AgentRateLimitWindow.weeklyDuration,
+                                    now: now
+                                )
                             }
                         }
                     } else if isRefreshing {
@@ -140,7 +147,7 @@ struct ChatUsageBadge: View {
                 }
                 .buttonStyle(FlatToolbarButtonStyle(isSelected: popover.isPresented, flexibleWidth: true))
                 .fixedSize()
-                .help(Self.helpText(provider: session.provider, summary: summary, snapshot: snapshot))
+                .help(Self.helpText(provider: session.provider, group: group, now: now))
                 .accessibilityLabel(Self.accessibilityText(provider: session.provider, summary: summary))
             }
             .popover(isPresented: $popover.isPresented, arrowEdge: .bottom) {
@@ -155,22 +162,48 @@ struct ChatUsageBadge: View {
         }
     }
 
-    static func tintColor(for status: AgentRateLimitWindow.Status) -> Color {
-        switch status {
-        case .allowed: .secondary
-        case .warning: .orange
-        case .rejected: .red
+    static func tintColor(for pace: AgentRateLimitWindow.Pace) -> Color {
+        switch pace {
+        case .onPace: .primary.opacity(0.70)
+        case .ahead: .orange
+        case .high: .red
         }
     }
 
-    static func helpText(provider: ChatProvider, summary: String?, snapshot: AgentRateLimitSnapshot?) -> String {
-        if let summary {
-            return "\(provider.displayName) usage: \(summary). Click for reset times and refresh."
+    static func labelColor(for pace: AgentRateLimitWindow.Pace) -> Color {
+        switch pace {
+        case .onPace: .secondary
+        case .ahead: .orange
+        case .high: .red
+        }
+    }
+
+    static func helpText(provider: ChatProvider, group: AgentRateLimitGroup?, now: Date) -> String {
+        if let group {
+            var parts: [String] = []
+            if let fiveHour = group.fiveHour {
+                parts.append(windowHelp("5h", fiveHour, duration: AgentRateLimitWindow.fiveHourDuration, now: now))
+            }
+            if let weekly = group.weekly {
+                parts.append(windowHelp("7d", weekly, duration: AgentRateLimitWindow.weeklyDuration, now: now))
+            }
+            if !parts.isEmpty {
+                return "\(provider.displayName) usage — \(parts.joined(separator: ", ")). Outer ring: usage, inner ring: time elapsed. Click for details."
+            }
         }
         if AgentUsageRefreshPolicy.supportsActiveRefresh(provider) {
             return "\(provider.displayName) usage. Click to view or refresh."
         }
         return "\(provider.displayName) usage updates automatically during replies."
+    }
+
+    private static func windowHelp(_ label: String, _ window: AgentRateLimitWindow, duration: TimeInterval, now: Date) -> String {
+        if window.isExpired(at: now) { return "\(label): reset" }
+        if let elapsed = window.elapsedFraction(windowDuration: duration, at: now) {
+            let elapsedPercent = Int((elapsed * 100).rounded())
+            return "\(label): \(window.usedPercent)% used (\(elapsedPercent)% elapsed)"
+        }
+        return "\(label): \(window.usedPercent)% used"
     }
 
     static func accessibilityText(provider: ChatProvider, summary: String?) -> String {
@@ -181,58 +214,86 @@ struct ChatUsageBadge: View {
     }
 }
 
-/// One labeled circular progress ring (`5h` or `7d`) in the chat pane's top toolbar.
+/// One labeled dual-ring indicator (`5h` or `7d`) in the chat pane's top toolbar.
 private struct UsageWindowBadge: View {
     let label: String
     let window: AgentRateLimitWindow
+    let windowDuration: TimeInterval
     let now: Date
 
     var body: some View {
         let expired = window.isExpired(at: now)
-        let tint: Color = expired ? .secondary : ChatUsageBadge.tintColor(for: window.status)
+        let pace = window.pace(windowDuration: windowDuration, at: now)
+        let labelTint: Color = expired ? .secondary : ChatUsageBadge.labelColor(for: pace)
         HStack(spacing: 4) {
             Text(label)
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(tint)
-            UsageProgressRing(window: window, now: now)
+                .foregroundStyle(labelTint)
+            UsageProgressRing(window: window, windowDuration: windowDuration, now: now)
         }
     }
 }
 
-/// Compact circular progress ring for one rate-limit window (5-hour or weekly).
+/// Concentric circular gauge: outer ring shows token usage %, inner ring shows elapsed time % in the window.
+/// Outer ring tints orange when usage is ahead of elapsed time, and red when well ahead or limit reached.
 private struct UsageProgressRing: View {
     let window: AgentRateLimitWindow
+    let windowDuration: TimeInterval
     let now: Date
 
-    private static let size: CGFloat = 14
-    private static let lineWidth: CGFloat = 2.0
+    private static let size: CGFloat = 18
+    private static let outerLineWidth: CGFloat = 2.2
+    private static let innerLineWidth: CGFloat = 1.5
+    private static let innerInset: CGFloat = 4.25
 
     var body: some View {
         let expired = window.isExpired(at: now)
-        let tint = ChatUsageBadge.tintColor(for: window.status)
+        let pace = window.pace(windowDuration: windowDuration, at: now)
+        let usageTint = ChatUsageBadge.tintColor(for: pace)
+        let elapsed = expired ? nil : window.elapsedFraction(windowDuration: windowDuration, at: now)
 
         ZStack {
             if expired {
                 Circle()
                     .stroke(
                         Color.primary.opacity(0.28),
-                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2.25, 2.25])
+                        style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [2.5, 2.5])
                     )
+                    .padding(Self.outerLineWidth / 2)
             } else {
+                // Outer ring: token usage
                 Circle()
-                    .stroke(Color.primary.opacity(0.16), lineWidth: Self.lineWidth)
+                    .stroke(Color.primary.opacity(0.14), lineWidth: Self.outerLineWidth)
+                    .padding(Self.outerLineWidth / 2)
                 if window.usedFraction > 0 {
                     Circle()
                         .trim(from: 0, to: window.usedFraction)
                         .stroke(
-                            tint,
-                            style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round)
+                            usageTint,
+                            style: StrokeStyle(lineWidth: Self.outerLineWidth, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
+                        .padding(Self.outerLineWidth / 2)
+                }
+
+                // Inner ring: elapsed time within the window
+                if let elapsed {
+                    Circle()
+                        .stroke(Color.primary.opacity(0.09), lineWidth: Self.innerLineWidth)
+                        .padding(Self.innerInset)
+                    if elapsed > 0 {
+                        Circle()
+                            .trim(from: 0, to: elapsed)
+                            .stroke(
+                                Color.primary.opacity(0.38),
+                                style: StrokeStyle(lineWidth: Self.innerLineWidth, lineCap: .round)
+                            )
+                            .rotationEffect(.degrees(-90))
+                            .padding(Self.innerInset)
+                    }
                 }
             }
         }
-        .padding(Self.lineWidth / 2)
         .frame(width: Self.size, height: Self.size)
     }
 }
@@ -355,10 +416,20 @@ struct AgentUsageSnapshotView: View {
                         }
                     }
                     if let fiveHour = group.fiveHour {
-                        AgentUsageWindowRow(title: "5-hour", window: fiveHour, now: now)
+                        AgentUsageWindowRow(
+                            title: "5-hour",
+                            window: fiveHour,
+                            windowDuration: AgentRateLimitWindow.fiveHourDuration,
+                            now: now
+                        )
                     }
                     if let weekly = group.weekly {
-                        AgentUsageWindowRow(title: "Weekly", window: weekly, now: now)
+                        AgentUsageWindowRow(
+                            title: "Weekly",
+                            window: weekly,
+                            windowDuration: AgentRateLimitWindow.weeklyDuration,
+                            now: now
+                        )
                     }
                 }
             }
@@ -369,17 +440,20 @@ struct AgentUsageSnapshotView: View {
 private struct AgentUsageWindowRow: View {
     let title: String
     let window: AgentRateLimitWindow
+    let windowDuration: TimeInterval
     let now: Date
 
     var body: some View {
         let expired = window.isExpired(at: now)
+        let pace = window.pace(windowDuration: windowDuration, at: now)
+        let elapsed = expired ? nil : window.elapsedFraction(windowDuration: windowDuration, at: now)
         let tint: Color = if expired {
             .secondary
         } else {
-            switch window.status {
-            case .allowed: .accentColor
-            case .warning: .orange
-            case .rejected: .red
+            switch pace {
+            case .onPace: .accentColor
+            case .ahead: .orange
+            case .high: .red
             }
         }
 
@@ -395,15 +469,32 @@ private struct AgentUsageWindowRow: View {
                 } else {
                     Text("\(window.usedPercent)% used")
                         .font(.callout.monospacedDigit())
-                        .foregroundStyle(window.status == .allowed ? .primary : tint)
+                        .foregroundStyle(pace == .onPace ? .primary : tint)
                 }
             }
             ProgressView(value: expired ? 0 : window.usedFraction, total: 1.0)
                 .tint(tint)
+                .overlay {
+                    if let elapsed {
+                        GeometryReader { geo in
+                            Capsule()
+                                .fill(Color.primary.opacity(0.65))
+                                .frame(width: 2, height: 10)
+                                .position(x: max(1, min(geo.size.width - 1, geo.size.width * elapsed)),
+                                          y: geo.size.height / 2)
+                        }
+                        .allowsHitTesting(false)
+                    }
+                }
             if let resetsAt = window.resetsAt {
-                Text(expired
-                     ? "Window reset — refresh to update"
-                     : "Resets \(AgentRateLimitSnapshot.formatResetCountdown(until: resetsAt, from: now))")
+                let subtitle: String = if expired {
+                    "Window reset — refresh to update"
+                } else if let elapsed {
+                    "Resets \(AgentRateLimitSnapshot.formatResetCountdown(until: resetsAt, from: now)) · \(Int((elapsed * 100).rounded()))% elapsed"
+                } else {
+                    "Resets \(AgentRateLimitSnapshot.formatResetCountdown(until: resetsAt, from: now))"
+                }
+                Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -419,50 +510,52 @@ struct AgentUsageSettingsSection: View {
     private static let providers: [ChatProvider] = [.claude, .codex, .antigravity]
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { context in
-            let now = context.date
-            Section {
-                ForEach(Self.providers, id: \.self) { provider in
-                    let snapshot = store.snapshot(for: provider)
-                    let isRefreshing = store.isRefreshing(provider)
-                    let canRefresh = AgentUsageRefreshPolicy.supportsActiveRefresh(provider)
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text(provider.displayName)
-                                .font(.headline)
-                            Spacer()
-                            if let snapshot {
-                                Text("Updated \(AgentUsagePopover.relativeTime(snapshot.updatedAt, relativeTo: now))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            if canRefresh {
-                                if isRefreshing {
-                                    ProgressView().controlSize(.small)
-                                }
-                                Button("Refresh") {
-                                    window.refreshAgentUsage(for: provider, trigger: .manual)
-                                }
-                                .controlSize(.small)
-                                .disabled(isRefreshing)
-                            }
-                        }
-                        if let snapshot, !snapshot.displayGroups.isEmpty {
-                            AgentUsageSnapshotView(snapshot: snapshot, now: now)
-                        } else {
-                            Text(canRefresh
-                                 ? "No usage recorded yet."
-                                 : "Updates automatically during \(provider.displayName) replies.")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.vertical, 4)
+        Section("Usage") {
+            ForEach(Self.providers, id: \.self) { provider in
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    providerRow(for: provider, now: context.date)
                 }
-            } header: {
-                Text("Usage")
             }
         }
+    }
+
+    @ViewBuilder
+    private func providerRow(for provider: ChatProvider, now: Date) -> some View {
+        let snapshot = store.snapshot(for: provider)
+        let isRefreshing = store.isRefreshing(provider)
+        let canRefresh = AgentUsageRefreshPolicy.supportsActiveRefresh(provider)
+
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(provider.displayName)
+                    .font(.headline)
+                Spacer()
+                if let snapshot {
+                    Text("Updated \(AgentUsagePopover.relativeTime(snapshot.updatedAt, relativeTo: now))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if canRefresh {
+                    if isRefreshing {
+                        ProgressView().controlSize(.small)
+                    }
+                    Button("Refresh") {
+                        window.refreshAgentUsage(for: provider, trigger: .manual)
+                    }
+                    .controlSize(.small)
+                    .disabled(isRefreshing)
+                }
+            }
+            if let snapshot, !snapshot.displayGroups.isEmpty {
+                AgentUsageSnapshotView(snapshot: snapshot, now: now)
+            } else {
+                Text(canRefresh
+                     ? "No usage recorded yet."
+                     : "Updates automatically during \(provider.displayName) replies.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
     }
 }

@@ -149,7 +149,7 @@ If the chat shows **Sign In…**, click it to run `agy acp --login` in a termina
 
 ## Agent usage
 
-Each chat’s top toolbar shows compact circular progress rings labeled `5h` (5-hour) and `7d` (weekly), tinted orange near the limit and red when reached (dashed once a window resets). Hover for exact percentages (for example `5h 42% · 7d 61%`), click to see progress bars, reset countdowns, and a **Refresh** button, or open **Settings → Agents → Usage** to view all providers together.
+Each chat’s top toolbar shows compact dual-ring gauges labeled `5h` (5-hour) and `7d` (weekly): the outer ring shows token usage and the inner ring shows elapsed time within the window. The outer ring tints orange when usage runs ahead of elapsed time (10+ percentage points ahead) and red when well ahead (25+ points) or at the limit, switching to a dashed ring once the window resets. Hover for exact usage and elapsed percentages, click to see progress bars with elapsed-time markers, reset countdowns, and a **Refresh** button, or open **Settings → Agents → Usage** to view all providers together.
 
 Pre updates usage automatically without spending model tokens:
 

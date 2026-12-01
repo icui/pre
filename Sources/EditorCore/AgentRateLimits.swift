@@ -8,6 +8,19 @@ public struct AgentRateLimitWindow: Equatable, Hashable, Codable, Sendable {
         case rejected
     }
 
+    /// How token usage compares against elapsed time inside this window.
+    public enum Pace: Equatable, Hashable, Sendable {
+        /// Usage is on or below elapsed time (or within normal tolerance).
+        case onPace
+        /// Usage is above elapsed time (burning faster than the window refreshes).
+        case ahead
+        /// Usage is well above elapsed time, or the limit has been reached.
+        case high
+    }
+
+    public static let fiveHourDuration: TimeInterval = 5 * 3600
+    public static let weeklyDuration: TimeInterval = 7 * 86_400
+
     /// Fraction of the window consumed, clamped to 0.0...1.0 (0 = unused, 1 = limit reached).
     public var usedFraction: Double
     /// When this window resets, if reported and valid (Unix epoch > 0).
@@ -35,6 +48,36 @@ public struct AgentRateLimitWindow: Equatable, Hashable, Codable, Sendable {
     public func isExpired(at now: Date = Date()) -> Bool {
         guard let resetsAt else { return false }
         return resetsAt <= now
+    }
+
+    /// Fraction of `windowDuration` that has elapsed at `now` (0 = just started, 1 = resetting now).
+    /// Returns `nil` when `resetsAt` is unknown or `windowDuration <= 0`.
+    public func elapsedFraction(windowDuration: TimeInterval, at now: Date = Date()) -> Double? {
+        guard let resetsAt, windowDuration > 0 else { return nil }
+        let remaining = resetsAt.timeIntervalSince(now)
+        return min(max(1.0 - remaining / windowDuration, 0), 1)
+    }
+
+    /// Compares token usage against elapsed time in the window:
+    /// - `.high` (red) when limit is reached (`status == .rejected` or `usedFraction >= 1.0`)
+    ///   or usage exceeds elapsed time by at least 25 percentage points.
+    /// - `.ahead` (orange) when usage exceeds elapsed time by at least 10 percentage points.
+    /// - `.onPace` otherwise (or when expired).
+    /// Falls back to provider-reported `status` when `resetsAt` is unavailable.
+    public func pace(windowDuration: TimeInterval, at now: Date = Date()) -> Pace {
+        if isExpired(at: now) { return .onPace }
+        if status == .rejected || usedFraction >= 1.0 { return .high }
+        guard let elapsed = elapsedFraction(windowDuration: windowDuration, at: now) else {
+            switch status {
+            case .rejected: return .high
+            case .warning: return .ahead
+            case .allowed: return .onPace
+            }
+        }
+        let lead = usedFraction - elapsed
+        if lead >= 0.25 { return .high }
+        if lead >= 0.10 { return .ahead }
+        return .onPace
     }
 }
 
