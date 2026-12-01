@@ -11,8 +11,8 @@
   "order" : 33.5,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Agent usage",
-  "updatedAt" : "2026-11-30T22:29:41.475Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-01T06:38:41.806Z",
+  "updatedBy" : "agent:antigravity"
 }

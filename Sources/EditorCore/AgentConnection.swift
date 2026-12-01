@@ -94,6 +94,14 @@ public protocol AgentSessionClient: Sendable {
     static func turnKey(_ params: [String: Any]) -> String?
     /// The answer to an agent request for a session with no running turn (or a stopped one).
     static func unroutedReply(method: String, id: Any) -> Data?
+    /// Extracts a process-wide rate-limit snapshot from a server notification (for example Codex's
+    /// `account/rateLimits/updated`), if this protocol sends one.
+    static func processRateLimits(fromNotification method: String, params: [String: Any]) -> AgentRateLimitSnapshot?
+    /// Builds a process-wide rate-limit read request (for example Codex's `account/rateLimits/read`),
+    /// or nil when the protocol doesn't support on-demand reads.
+    static func rateLimitsRequest(id: Int) -> Data?
+    /// Parses the `result` object of a `rateLimitsRequest` reply.
+    static func parseRateLimitsResponse(_ result: [String: Any]) -> AgentRateLimitSnapshot?
 
     /// Added to this turn's request ids; the connection gives each turn its own block of 100.
     var idBase: Int { get set }
@@ -123,6 +131,9 @@ public protocol AgentSessionClient: Sendable {
 
 public extension AgentSessionClient {
     static func afterInitialize(spec: AgentLaunchSpec) -> [Data] { afterInitialize() }
+    static func processRateLimits(fromNotification method: String, params: [String: Any]) -> AgentRateLimitSnapshot? { nil }
+    static func rateLimitsRequest(id: Int) -> Data? { nil }
+    static func parseRateLimitsResponse(_ result: [String: Any]) -> AgentRateLimitSnapshot? { nil }
     func shouldReopenSession(state: SessionState) -> Bool { false }
     mutating func continueOpenSession(state: SessionState?) -> AgentClientStep {
         continueOpenSession()
@@ -143,12 +154,14 @@ public protocol AgentProcessConnection: AnyObject, Sendable {
     var workingDirectory: URL { get }
     func close(session sessionID: String)
     func updateIdleTimeout(_ seconds: TimeInterval?)
+    func fetchRateLimits(timeout: TimeInterval) async -> AgentRateLimitSnapshot?
     func shutdown()
 }
 
 public extension AgentProcessConnection {
     func close(session sessionID: String) {}
     func updateIdleTimeout(_ seconds: TimeInterval?) {}
+    func fetchRateLimits(timeout: TimeInterval = 10) async -> AgentRateLimitSnapshot? { nil }
 }
 
 /// One long-lived agent process shared by a window's chats (PLAN step 19d), with one session
@@ -191,6 +204,23 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
     private var idleTimeout: TimeInterval?
     private var idleToken = 0
     private var idleWorkItem: DispatchWorkItem?
+    /// Process-level request IDs live above turn slots (`slot * 100 + local`).
+    private var nextProcessRequestID = 1_000_000_000
+    private var pendingProcessRequests: [Int: PendingProcessRequest] = [:]
+    private var rateLimitsHandler: (@Sendable (AgentRateLimitSnapshot) -> Void)?
+
+    private struct PendingProcessRequest {
+        let id: Int
+        let payload: Data
+        var sent: Bool
+        let complete: @Sendable (AgentRateLimitSnapshot?) -> Void
+    }
+
+    /// Invoked whenever the server pushes a process-wide rate-limit update or answers a read.
+    public var onRateLimits: (@Sendable (AgentRateLimitSnapshot) -> Void)? {
+        get { lock.withLock { rateLimitsHandler } }
+        set { lock.withLock { rateLimitsHandler = newValue } }
+    }
 
     final class Turn: @unchecked Sendable {
         let slot: Int
@@ -370,14 +400,70 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
         }
     }
 
+    /// Sends a process-wide rate-limit read (for example Codex `account/rateLimits/read`),
+    /// launching the server if needed, and waits up to `timeout` seconds for its reply.
+    public func fetchRateLimits(timeout: TimeInterval = 10) async -> AgentRateLimitSnapshot? {
+        let box = RateLimitContinuationBox()
+        return await withCheckedContinuation { continuation in
+            box.install(continuation)
+            var effects = Effects()
+            var requestID: Int?
+            lock.withLock {
+                let id = nextProcessRequestID
+                nextProcessRequestID += 1
+                guard let payload = Client.rateLimitsRequest(id: id) else {
+                    effects.actions.append { box.resume(nil) }
+                    return
+                }
+                requestID = id
+                cancelIdleTimer()
+                let run = self.run ?? launch()
+                let sent = initialized
+                pendingProcessRequests[id] = PendingProcessRequest(id: id, payload: payload, sent: sent) { snapshot in
+                    box.resume(snapshot)
+                }
+                if sent {
+                    effects.writes.append((run, payload))
+                }
+            }
+            effects.perform()
+            if let id = requestID {
+                DispatchQueue.global().asyncAfter(deadline: .now() + max(1, timeout)) { [weak self] in
+                    self?.timeoutProcessRequest(id: id)
+                }
+            }
+        }
+    }
+
+    private func timeoutProcessRequest(id: Int) {
+        let completion: (@Sendable (AgentRateLimitSnapshot?) -> Void)? = lock.withLock {
+            let pending = pendingProcessRequests.removeValue(forKey: id)
+            if turns.isEmpty && pendingProcessRequests.isEmpty { scheduleIdleTimerIfNeeded() }
+            return pending?.complete
+        }
+        completion?(nil)
+    }
+
     /// Ends the process (window close). Running turns end as cancelled.
     public func shutdown() {
+        var effects = Effects()
         let run: ProcessRun? = lock.withLock {
             cancelIdleTimer()
+            failPendingProcessRequests(into: &effects)
             return self.run
         }
+        effects.perform()
         run?.closeStdin()
         run?.cancel()
+    }
+
+    private func failPendingProcessRequests(into effects: inout Effects) {
+        guard !pendingProcessRequests.isEmpty else { return }
+        let pending = pendingProcessRequests.values
+        pendingProcessRequests.removeAll()
+        for req in pending {
+            effects.actions.append { req.complete(nil) }
+        }
     }
 
     // MARK: Process
@@ -393,7 +479,8 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
     /// Call with the lock held.
     private func scheduleIdleTimerIfNeeded() {
         cancelIdleTimer()
-        guard run != nil, turns.isEmpty, let timeout = idleTimeout, timeout > 0 else { return }
+        guard run != nil, turns.isEmpty, pendingProcessRequests.isEmpty,
+              let timeout = idleTimeout, timeout > 0 else { return }
         let gen = generation
         let token = idleToken
         let item = DispatchWorkItem { [weak self] in
@@ -476,6 +563,10 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
         guard let message = AgentJSON.parseObject(line) else { return }
         if let method = message["method"] as? String {
             let params = AgentJSON.dict(message, "params") ?? [:]
+            if let snapshot = Client.processRateLimits(fromNotification: method, params: params),
+               let handler = rateLimitsHandler {
+                effects.actions.append { handler(snapshot) }
+            }
             let session = Client.sessionKey(params)
             let key = Client.turnKey(params)
             let candidates = turns.values.filter { $0.client.sessionID != nil && $0.client.sessionID == session }
@@ -507,6 +598,7 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
                     finish(turn, with: [failure], into: &effects)
                 }
                 turns.removeAll()
+                failPendingProcessRequests(into: &effects)
                 cancelIdleTimer()
                 self.run = nil
                 generation += 1
@@ -515,10 +607,26 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
             }
             initialized = true
             effects.writes += Client.afterInitialize(spec: spec).map { (run, $0) }
+            for id in pendingProcessRequests.keys.sorted() {
+                if var req = pendingProcessRequests[id], !req.sent {
+                    req.sent = true
+                    pendingProcessRequests[id] = req
+                    effects.writes.append((run, req.payload))
+                }
+            }
             for turn in turns.values.sorted(by: { $0.slot < $1.slot }) where turn.waiting {
                 turn.waiting = false
                 effects.writes.append((run, turn.client.openRequest()))
             }
+            return
+        }
+        if let pending = pendingProcessRequests.removeValue(forKey: id) {
+            let snapshot = AgentJSON.dict(message, "result").flatMap { Client.parseRateLimitsResponse($0) }
+            if let snapshot, let handler = rateLimitsHandler {
+                effects.actions.append { handler(snapshot) }
+            }
+            effects.actions.append { pending.complete(snapshot) }
+            if turns.isEmpty && pendingProcessRequests.isEmpty { scheduleIdleTimerIfNeeded() }
             return
         }
         guard id > 0, let turn = turns[id / 100] else { return }
@@ -578,11 +686,45 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
             initialized = false
             openSessions.removeAll()
             sessionStates.removeAll()
+            failPendingProcessRequests(into: &effects)
             turns = turns.filter { !$0.value.detached }
             for turn in turns.values.sorted(by: { $0.slot < $1.slot }) where !turn.detached {
                 finish(turn, with: turn.client.finish(outcome: outcome), into: &effects)
             }
         }
         effects.perform()
+    }
+}
+
+/// Ensures a `CheckedContinuation` for a process-level request resumes at most once.
+private final class RateLimitContinuationBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<AgentRateLimitSnapshot?, Never>?
+    private var resolved = false
+    private var buffered: AgentRateLimitSnapshot?
+
+    func install(_ continuation: CheckedContinuation<AgentRateLimitSnapshot?, Never>) {
+        let immediate: (CheckedContinuation<AgentRateLimitSnapshot?, Never>, AgentRateLimitSnapshot?)? = lock.withLock {
+            if resolved {
+                return (continuation, buffered)
+            }
+            self.continuation = continuation
+            return nil
+        }
+        if let (cont, value) = immediate {
+            cont.resume(returning: value)
+        }
+    }
+
+    func resume(_ value: AgentRateLimitSnapshot?) {
+        let cont: CheckedContinuation<AgentRateLimitSnapshot?, Never>? = lock.withLock {
+            guard !resolved else { return nil }
+            resolved = true
+            buffered = value
+            let c = continuation
+            continuation = nil
+            return c
+        }
+        cont?.resume(returning: value)
     }
 }

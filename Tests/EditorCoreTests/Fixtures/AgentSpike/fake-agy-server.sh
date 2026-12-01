@@ -17,6 +17,12 @@
 set -eu
 case "${1:-}" in
   --version) echo '1.5.16 fixture'; exit ;;
+  -p)
+    if [ "${2:-}" = "/usage" ]; then
+      cat "$(dirname "$0")/antigravity-live-usage.json"
+      exit 0
+    fi
+    exit 2 ;;
   acp) ;;
   *) exit 2 ;;
 esac

@@ -53,6 +53,11 @@ while IFS= read -r line; do
     *'"method":"initialized"'*) ;;
     *'"method":"skills/extraRoots/set"'*)
       reply "$id" '{}' ;;
+    *'"method":"account/rateLimits/read"'*)
+      now=$(date +%s)
+      r5=$((now + 7200))
+      r7=$((now + 172800))
+      reply "$id" "{\"rateLimits\":{\"primary\":{\"usedPercent\":35,\"windowDurationMins\":300,\"resetsAt\":${r5}},\"secondary\":{\"usedPercent\":58,\"windowDurationMins\":10080,\"resetsAt\":${r7}}}}" ;;
     *'"method":"thread/start"'*)
       threads=$((threads + 1))
       tid="fake-$$-${threads}"

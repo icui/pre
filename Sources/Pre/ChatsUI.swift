@@ -121,8 +121,32 @@ extension WorkspaceWindowModel {
         let connection = AgentConnection<Client>(spec: spec, workingDirectory: folder,
                                                  environment: { await AppEnvironmentStore.shared.environment() },
                                                  idleTimeout: timeout)
+        connection.onRateLimits = { snapshot in
+            Task { @MainActor in
+                AgentUsageStore.shared.record(snapshot)
+            }
+        }
         agentConnections[spec.provider] = connection
         return connection
+    }
+
+    /// Reads Codex 5-hour and weekly rate limits over the shared `codex app-server` process.
+    func fetchCodexRateLimits() async -> AgentRateLimitSnapshot? {
+        let folder = mainFolder ?? FileManager.default.homeDirectoryForCurrentUser
+        let executable = agentExecutable(.codex)
+        let profile = settings.string(for: .agentCodexProfile)
+        let spec = AgentLaunchSpec.codex(
+            executable: executable,
+            configProfile: profile.isEmpty ? nil : profile,
+            skillFolders: skillCatalog.hostRootFolders
+        )
+        let connection: CodexAgentConnection = agentConnection(spec, in: folder)
+        return await connection.fetchRateLimits(timeout: 10)
+    }
+
+    /// Runs an active usage refresh when `AgentUsageRefreshPolicy` permits it.
+    func refreshAgentUsage(for provider: ChatProvider, trigger: AgentUsageRefreshTrigger) {
+        AgentUsageStore.shared.refreshIfNeeded(for: provider, trigger: trigger, using: self)
     }
 
     /// The window's Claude processes (one per chat), replaced when the binary or main folder changes.
@@ -408,6 +432,7 @@ extension WorkspaceWindowModel {
                                       resumeSessionID: resumeID, model: session.model, effort: session.effort,
                                       planServer: planServer(for: session))
         let provider = session.provider
+        let turnStartedAt = Date()
         let control = ChatTurnControl(permission: draft.permission, skills: draft.skills)
         chatControls[id] = control
         // A turn that may write snapshots the folder before the prompt goes out (step 20b).
@@ -431,6 +456,7 @@ extension WorkspaceWindowModel {
                     break
                 }
                 if case let .modelsReported(models) = event { AgentModelStore.shared.update(models, for: provider) }
+                if case let .rateLimitsReported(snapshot) = event { AgentUsageStore.shared.record(snapshot) }
                 if case let .fileEdited(edits) = event { self.runStarts[id]?.reported.formUnion(edits.map(\.path)) }
                 if case let .approvalRequested(approval) = event,
                    draft.permission != .readOnly,
@@ -470,6 +496,8 @@ extension WorkspaceWindowModel {
             }
             // Compare before the next queued message runs, so its edits aren't counted here.
             await self.finishRun(id)
+            let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: provider, since: turnStartedAt)
+            self.refreshAgentUsage(for: provider, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))
             if let next = self.chats.session(id).flatMap({ var copy = $0; return copy.dequeue() }) {
                 self.chats.update(id) { _ = $0.dequeue() }
                 self.startChatTurn(id, next)
@@ -956,6 +984,9 @@ struct ChatView: View {
 
     private var composerActions: some View {
         HStack(alignment: .center, spacing: 8) {
+            if let session {
+                ChatUsageBadge(window: window, session: session)
+            }
             // The model label is right-aligned in a fixed width, so its spare room borders the
             // message field and the permission menu and Send never move while the effort changes.
             if let session {

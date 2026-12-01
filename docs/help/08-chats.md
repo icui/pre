@@ -146,3 +146,13 @@ Open a workspace folder, start a chat, and choose a model under **Antigravity** 
 When Antigravity asks before an edit or a command, the chat shows **Allow**, **Deny**, and **Allow for Session**, and the reply waits for your answer. With **Read-only**, Pre switches Antigravity to Plan mode and declines edits and commands without asking, listing them in the chat; switching to **Ask**, **Accept Edits**, or **Auto** sets Antigravity's `default`, `accept-edits`, or `auto` mode. Send a follow-up to continue the same Antigravity conversation. While a reply is still running, the message field says **Add to the reply**. What you send there goes to Antigravity right away, and it reads it after its current step, so you can steer the reply without stopping it, unless you changed permissions or skills mid-reply. All Antigravity chats in a window share one Antigravity process, so follow-ups start quickly. Pre starts it with your first message and stops it when you close the window or quit Pre (or after **Settings → Agents → Antigravity Idle Timeout** when enabled; Off by default). If it quits unexpectedly, your next message starts it again and picks up the conversation. Click Stop to interrupt the turn. Other chats keep going.
 
 If the chat shows **Sign In…**, click it to run `agy acp --login` in a terminal, then send your message again. If the CLI isn’t on your PATH, set **Settings → Agents → Antigravity Binary**.
+
+## Agent usage
+
+Each chat composer shows a compact 5-hour and weekly usage readout (for example `5h 42% · 7d 61%`) next to the model picker, tinted orange near the limit and red when reached. Click it to see progress bars, reset countdowns, and a **Refresh** button, or open **Settings → Agents → Usage** to view all providers together.
+
+Pre updates usage automatically without spending model tokens:
+
+- **Claude Code** reports 5-hour and weekly windows in every reply (`rate_limit_event`) and caches the last known values across restarts.
+- **Codex** pushes updates during turns and refreshes via `account/rateLimits/read` when a chat opens (if stale or reset) and after a turn finishes.
+- **Antigravity** refreshes via `agy -p "/usage" --output-format json` (zero turns, zero tokens) when a chat opens (if stale or reset) and after a turn finishes, showing both **Gemini Models** and **Claude and GPT models** pools.

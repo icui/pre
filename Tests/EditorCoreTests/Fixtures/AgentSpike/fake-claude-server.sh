@@ -133,6 +133,10 @@ while IFS= read -r line; do
           waiting=1
           printf '{"type":"control_request","request_id":"perm-%s","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo hi"},"tool_use_id":"tu-%s"}}\n' "$n" "$n" ;;
         *)
+          now=$(date +%s)
+          r5=$((now + 7200))
+          r7=$((now + 172800))
+          printf '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":%s,"rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.42,"resetsAt":%s,"status":"allowed"},"seven_day":{"utilization":0.61,"resetsAt":%s,"status":"allowed"}}},"session_id":"%s"}\n' "$r5" "$r5" "$r7" "$sid"
           text_delta "Reply ${n} from $$ in ${sid}: ${text}"
           result "Reply ${n} from $$ in ${sid}: ${text}" ;;
       esac ;;

@@ -123,6 +123,18 @@ public enum CodexAppServerCodec {
         ])
     }
 
+    /// Reads 5-hour and weekly account rate limits (`account/rateLimits/read`) without starting a turn.
+    public static func readRateLimitsRequest(id: Int) -> Data? {
+        AgentJSON.encodeLine([
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "account/rateLimits/read",
+            "params": [
+                "excludeResetCreditDetails": true
+            ]
+        ])
+    }
+
     public static func threadStartRequest(
         id: Int,
         cwd: String,

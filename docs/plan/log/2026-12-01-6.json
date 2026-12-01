@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Implemented 5-hour and weekly agent usage tracking across Claude Code, Codex, and Antigravity.\\n\\nChanges:\\n- `Sources/EditorCore/AgentRateLimits.swift`: added `AgentRateLimitWindow`, `AgentRateLimitGroup`, `AgentRateLimitSnapshot` (compact summary, multi-group model matching, expired-window handling, reset countdowns, sparse merging), `AgentRateLimitParser` (Claude `rate_limit_event`, Codex `account/rateLimits/read` & `account/rateLimits/updated`, Antigravity `agy -p \"/usage\" --output-format json`), `AgentUsageRefreshPolicy`, and `AntigravityUsageFetcher`.\\n- `Sources/EditorCore/AgentEvents.swift`, `ClaudeEventParser.swift`, `CodexEventParser.swift`, `CodexAppServerClient.swift`, `AgentConnection.swift`: added `.rateLimitsReported` event, Codex `account/rateLimits/read` codec + process-level request support (`AgentConnection.fetchRateLimits(timeout:)`), and passive `onRateLimits` notification hook.\\n- `Sources/Pre/AgentUsageUI.swift`, `ChatsUI.swift`, `SettingsView.swift`: added `AgentUsageStore` (`UserDefaults` `PreAgentUsage.<provider>` cache), compact `ChatUsageBadge` in the chat composer with `AgentUsagePopover` (5h & weekly progress bars, reset countdowns, manual Refresh, All Providers link), and `AgentUsageSettingsSection` under Settings › Agents.\\n- Fixtures, tests & docs: captured `Tests/EditorCoreTests/Fixtures/AgentSpike/antigravity-live-usage.json` (one confirmed `agy -p \"/usage\" --output-format json` call), updated `fake-claude-server.sh` / `fake-codex-server.sh` / `fake-agy-server.sh`, added `Tests/EditorCoreTests/AgentRateLimitTests.swift`, updated `docs/help/08-chats.md` and `.agents/skills/agent-sessions/SKILL.md`.\\n\\nVerification:\\n- `scripts/test.sh --filter AgentRateLimitTests`: 7/7 tests passed.\\n- `scripts/test.sh --filter \"ClaudeChatAdapterTests|CodexChatAdapterTests\"`: 34/34 tests passed.\\n- `scripts/build-app.sh` + `scripts/open-fixture-app.sh /tmp/pre-usage-check/settings.json`: opening a new Codex chat automatically triggered `account/rateLimits/read` against `fake-codex-server.sh`, cached `PreAgentUsage.codex` (35% 5h, 58% 7d), and rendered `5h 35% · 7d 58%` in the composer badge (`build/screenshots/step28-composer.png`). Quit Pre Dev and verified exit.\\n\\nNote: Claude updates passively from `rate_limit_event` on each reply (no zero-turn CLI usage endpoint); Codex and Antigravity refresh actively on chat open (if missing, >5m stale, or expired; 60s cooldown), on turn finish (if no passive update arrived; 10s cooldown), and on manual Refresh. Live Codex `account/rateLimits/read` and live Claude/Antigravity UI feel remain under needs-human-check.",
+  "createdAt" : "2026-12-01T06:38:41.899Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-6",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "28"
+  ],
+  "title" : "Step 28: Agent 5-hour and weekly usage",
+  "updatedAt" : "2026-12-01T06:38:41.899Z",
+  "updatedBy" : "agent:antigravity"
+}

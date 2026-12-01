@@ -298,6 +298,8 @@ public enum AgentEvent: Equatable, Sendable {
     case cancelled(message: String?)
     /// The models the CLI offers (Claude's `initialize` response), for the composer's model picker.
     case modelsReported([AgentModelOption])
+    /// Latest 5-hour and weekly rate-limit usage reported by the provider.
+    case rateLimitsReported(AgentRateLimitSnapshot)
 
     /// Returns a copy with paths inside `folders` (each with trailing `/`) shortened to relative paths.
     public func relativized(to folders: Set<String>) -> AgentEvent {
@@ -486,7 +488,7 @@ public struct AgentRunState: Equatable, Sendable {
             self.wasCancelled = true
             self.pendingApprovals.removeAll()
 
-        case .modelsReported:
+        case .modelsReported, .rateLimitsReported:
             break
         }
     }

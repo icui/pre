@@ -141,6 +141,19 @@ public struct CodexAppServerClient: AgentSessionClient {
             : unsupported(method, id: id)
     }
 
+    public static func processRateLimits(fromNotification method: String, params: [String: Any]) -> AgentRateLimitSnapshot? {
+        guard method == "account/rateLimits/updated" else { return nil }
+        return AgentRateLimitParser.parseCodexEnvelope(params)
+    }
+
+    public static func rateLimitsRequest(id: Int) -> Data? {
+        CodexAppServerCodec.readRateLimitsRequest(id: id)
+    }
+
+    public static func parseRateLimitsResponse(_ result: [String: Any]) -> AgentRateLimitSnapshot? {
+        AgentRateLimitParser.parseCodexEnvelope(result)
+    }
+
     static let permissionsMethod = "item/permissions/requestApproval"
     static let approvalMethods: Set<String> = [
         "item/commandExecution/requestApproval", "item/fileChange/requestApproval", permissionsMethod,

@@ -425,15 +425,21 @@ public struct ClaudeStreamEventParser: AgentStreamParser {
     }
 
     private func parseRateLimit(_ object: [String: Any]) -> [AgentEvent] {
+        var events: [AgentEvent] = []
+        if let snapshot = AgentRateLimitParser.parseClaudeRateLimitEvent(object) {
+            events.append(.rateLimitsReported(snapshot))
+        }
         guard let info = AgentJSON.dict(object, "rate_limit_info"),
               AgentJSON.string(info, "status") == "allowed_warning" else {
-            return []
+            return events
         }
         if let utilization = AgentJSON.double(info, "utilization") {
             let pct = Int((utilization * 100).rounded())
-            return [.warning("Claude rate limit warning (\(pct)% of window used).")]
+            events.append(.warning("Claude rate limit warning (\(pct)% of window used)."))
+        } else {
+            events.append(.warning("Claude rate limit warning."))
         }
-        return [.warning("Claude rate limit warning.")]
+        return events
     }
 
     private mutating func parseResult(_ object: [String: Any]) -> [AgentEvent] {
