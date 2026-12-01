@@ -28,6 +28,12 @@ Click **+** beside the message field to attach a skill, the last editor selectio
 
 Manually added context starts pinned, including items chosen through **+**, **New Chat with File**, **New Chat with Selection**, and **Use Again**. Unpin a manually added item to keep it for the next message only.
 
+## Paste images
+
+Copy a screenshot or an image (or image files in Finder) and press ⌘V in the message field. Each image becomes a pill with a thumbnail; click **×** to remove it, or click the pill to pin it for later messages. You can send an image with or without text. The sent message shows the images above your text; click one to open it.
+
+Pre saves pasted images in `.pre/chats/images/`, downscaled to at most 2000 pixels on the longest side, and deletes them when you remove the chat. Claude Code, Codex and Antigravity receive the image itself. When text is also on the clipboard, ⌘V pastes the text. The Edit › Paste menu item pastes text only.
+
 ## Send, follow up and stop
 
 Press Return to send. While a reply is streaming, anything you send is queued and goes out when the reply finishes. Antigravity and Codex are the exceptions: they take the message into the running reply (see below), unless you change permissions or skills mid-reply, in which case the message queues with the permission and skills selected when you pressed Return. Later changes apply to later messages. Press Stop (⌘.) to end a reply early. The partial reply stays, and any queued messages return to the message field.

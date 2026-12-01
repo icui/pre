@@ -86,6 +86,8 @@ final class WorkspaceWindowModel: ObservableObject {
     var agentConnections: [AgentProvider: any AgentProcessConnection] = [:]
     var lastChatSelection: ChatAttachment?
     var chatComposers: [SmartEntry.ID: ChatComposer] = [:]
+    /// The chat whose composer has keyboard focus, so pasting an image attaches it there.
+    var imagePasteChat: SmartEntry.ID?
     /// What `.pre/chats/` holds, per chat, so only changed chats are rewritten.
     var savedChats: [SmartEntry.ID: ChatSession] = [:]
     /// Bundled, global, and workspace skills (PLAN step 19c).

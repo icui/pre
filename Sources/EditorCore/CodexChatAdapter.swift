@@ -44,7 +44,7 @@ public struct CodexChatAdapter: ChatAdapter {
 
     public func client(for request: ChatTurnRequest) -> CodexAppServerClient {
         let pinned = request.resolvedPinnedSkills(catalog: skillCatalog).filter { $0.fileURL != nil }
-        return CodexAppServerClient(
+        var client = CodexAppServerClient(
             workingDirectory: workingDirectory.standardizedFileURL.path,
             resumeSessionID: request.resumeSessionID,
             prompt: AgentPromptBuilder.prompt(for: request, delivery: .codexExtraRoots, skillCatalog: skillCatalog),
@@ -56,6 +56,8 @@ public struct CodexChatAdapter: ChatAdapter {
             pinnedSkills: pinned,
             planServer: request.planServer
         )
+        client.imagePaths = ChatImages.payloads(in: request.message.attachments).map(\.path)
+        return client
     }
 
     public func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent> {
@@ -89,7 +91,8 @@ public struct CodexChatAdapter: ChatAdapter {
                 return true
             }
             control.onSteer { draft in
-                let text = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: [], message: draft, resumeSessionID: "steer"))
+                let text = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: [], message: draft, resumeSessionID: "steer"),
+                                                     imagePaths: true)
                 return connection.steer(turn, text)
             }
             continuation.onTermination = { _ in

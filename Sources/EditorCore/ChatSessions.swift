@@ -26,6 +26,8 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
 public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case file, selection, findResults, problems, changes, helpTopic, terminal, build
+        /// A pasted image saved under `.pre/chats/images/` (`ChatImages`); `path` is the absolute file path.
+        case image
         case pane = "view"
     }
 

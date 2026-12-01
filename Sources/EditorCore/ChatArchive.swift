@@ -100,6 +100,10 @@ public enum ChatArchive {
 
     public static func delete(_ id: SmartEntry.ID, main: URL, fileManager: FileManager = .default) {
         guard let url = url(main: main, id: id) else { return }
+        if let session = (try? Data(contentsOf: url)).flatMap(decode) {
+            ChatImages.delete(session.messages.flatMap(\.attachments) + session.pinnedContext.map(\.attachment),
+                              main: main, fileManager: fileManager)
+        }
         try? fileManager.removeItem(at: url)
     }
 

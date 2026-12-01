@@ -51,6 +51,8 @@ public struct CodexAppServerClient: AgentSessionClient {
     public var pinnedSkills: [AgentSkill]
     /// `pre-mcp` for this chat, added to the thread's `config` when it opens.
     public var planServer: PlanMCPLaunch?
+    /// Pasted images (`.pre/chats/images/…`), sent on `turn/start` as `localImage` inputs.
+    public var imagePaths: [String] = []
     public var idBase = 0
 
     public private(set) var sessionID: String?
@@ -256,6 +258,7 @@ public struct CodexAppServerClient: AgentSessionClient {
 
     private mutating func turnStartRequest() -> Data {
         var input: [[String: Any]] = [["type": "text", "text": prompt]]
+        input += imagePaths.map { ["type": "localImage", "path": $0] }
         for skill in pinnedSkills {
             if let fileURL = skill.fileURL {
                 input.append([

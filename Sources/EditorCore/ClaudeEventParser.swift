@@ -122,12 +122,21 @@ public enum ClaudeControlCodec {
         ])
     }
 
-    public static func userMessage(_ text: String) -> Data? {
-        AgentJSON.encodeLine([
+    /// A `user` line: plain text, or with images an array of base64 `image` blocks followed by the text.
+    public static func userMessage(_ text: String, images: [ChatImages.Payload] = []) -> Data? {
+        var content: Any = text
+        if !images.isEmpty {
+            var blocks: [[String: Any]] = images.map { image in
+                ["type": "image", "source": ["type": "base64", "media_type": image.mediaType, "data": image.base64]]
+            }
+            if !text.isEmpty { blocks.append(["type": "text", "text": text]) }
+            content = blocks
+        }
+        return AgentJSON.encodeLine([
             "type": "user",
             "message": [
                 "role": "user",
-                "content": text
+                "content": content
             ]
         ])
     }

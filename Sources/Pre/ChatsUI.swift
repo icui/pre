@@ -375,7 +375,9 @@ extension WorkspaceWindowModel {
     func sendChat(_ id: SmartEntry.ID) {
         let composer = chatComposer(for: id)
         let text = composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let session = chats.session(id) else { return }
+        guard let session = chats.session(id),
+              !text.isEmpty || (session.pinnedContext.map(\.attachment) + composer.attachments).contains(where: { $0.kind == .image })
+        else { return }
         let pinned = session.pinnedContext
         let suggestions = chatSuggestions(for: id, composer: composer, pinned: pinned)
         let explicit = pinned.map(\.attachment) + composer.attachments
@@ -728,6 +730,14 @@ struct ChatView: View {
         .onAppear { if session?.messages.isEmpty == true { focusComposer() } }
         .onExitCommand { window.escape() }
         .onChange(of: composer.focusRequest) { focusComposer() }
+        .onChange(of: composerFocused) { _, focused in
+            if focused {
+                window.imagePasteChat = chatID
+            } else if window.imagePasteChat == chatID {
+                window.imagePasteChat = nil
+            }
+        }
+        .onDisappear { if window.imagePasteChat == chatID { window.imagePasteChat = nil } }
     }
 
     private func focusComposer() {
@@ -1310,7 +1320,15 @@ private struct ChatAttachmentPill: View {
 
     private var label: some View {
         HStack(spacing: 4) {
-            Image(systemName: symbol)
+            if attachment.kind == .image, let path = attachment.path, let image = NSImage(contentsOfFile: path) {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 16, height: 16)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+            } else {
+                Image(systemName: symbol)
+            }
             Text(attachment.title).lineLimit(1)
         }
         .padding(.leading, 8)
@@ -1329,6 +1347,35 @@ private struct ChatAttachmentPill: View {
         case .build: "hammer"
         case .helpTopic: "book"
         case .pane: "macwindow"
+        case .image: "photo"
+        }
+    }
+}
+
+/// A sent message's pasted images, as thumbnails; click one to open it in the default viewer.
+private struct ChatMessageImages: View {
+    let attachments: [ChatAttachment]
+
+    var body: some View {
+        if !attachments.isEmpty {
+            HStack(spacing: 6) {
+                ForEach(attachments) { attachment in
+                    if let path = attachment.path, let image = NSImage(contentsOfFile: path) {
+                        Button {
+                            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                        } label: {
+                            Image(nsImage: image)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(maxWidth: 240, maxHeight: 160)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(attachment.title)
+                        .help(attachment.title)
+                    }
+                }
+            }
         }
     }
 }
@@ -1374,11 +1421,14 @@ private struct ChatMessageView: View {
         switch message.role {
         case .user:
             VStack(alignment: .trailing, spacing: 6) {
-                Text(message.text)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.15)))
+                ChatMessageImages(attachments: message.attachments.filter { $0.kind == .image })
+                if !message.text.isEmpty {
+                    Text(message.text)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.15)))
+                }
                 if !message.skills.isEmpty || !message.attachments.isEmpty || message.helpTopic != nil {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {

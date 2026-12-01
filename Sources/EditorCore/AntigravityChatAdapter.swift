@@ -50,6 +50,9 @@ public struct AntigravityACPClient: AgentSessionClient {
     public var effort: String?
     /// `pre-mcp` for this chat, listed in the session's `mcpServers`.
     public var planServer: PlanMCPLaunch?
+    /// Pasted images, sent as ACP `image` blocks after the prompt text (agy reports
+    /// `promptCapabilities.image: true` in every recorded `initialize`).
+    public var images: [ChatImages.Payload] = []
     /// Added to this turn's request ids, so turns sharing one process (`ACPAgentConnection`)
     /// get distinct ids: the connection gives each turn its own block of 100.
     public var idBase = 0
@@ -381,7 +384,9 @@ public struct AntigravityACPClient: AgentSessionClient {
         }
         pendingConfigValue = nil
         openPrompts.insert(Self.promptID)
-        return request(Self.promptID, "session/prompt", ["sessionId": session, "prompt": [["type": "text", "text": prompt]]])
+        let blocks: [[String: Any]] = [["type": "text", "text": prompt]]
+            + images.map { ["type": "image", "mimeType": $0.mediaType, "data": $0.base64] }
+        return request(Self.promptID, "session/prompt", ["sessionId": session, "prompt": blocks])
     }
 
     /// The model families in `configOptions`, each with the thinking levels its `availableModels`
@@ -816,7 +821,7 @@ public struct AntigravityChatAdapter: ChatAdapter {
     public var workingDirectory: URL { connection.workingDirectory }
 
     public func client(for request: ChatTurnRequest) -> AntigravityACPClient {
-        AntigravityACPClient(
+        var client = AntigravityACPClient(
             workingDirectory: workingDirectory.standardizedFileURL.path,
             resumeSessionID: request.resumeSessionID,
             prompt: AgentPromptBuilder.prompt(for: request, delivery: .promptInjection, skillCatalog: skillCatalog),
@@ -825,6 +830,8 @@ public struct AntigravityChatAdapter: ChatAdapter {
             effort: AgentModelChoice.resolve(chat: request.effort, setting: effort),
             planServer: request.planServer
         )
+        client.images = ChatImages.payloads(in: request.message.attachments)
+        return client
     }
 
     public func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent> {
@@ -860,7 +867,8 @@ public struct AntigravityChatAdapter: ChatAdapter {
             }
             control.onSteer { draft in
                 // The session already has the instructions and history; send the text and its context.
-                let text = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: [], message: draft, resumeSessionID: "steer"))
+                let text = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: [], message: draft, resumeSessionID: "steer"),
+                                                     imagePaths: true)
                 return connection.steer(turn, text)
             }
             continuation.onTermination = { _ in

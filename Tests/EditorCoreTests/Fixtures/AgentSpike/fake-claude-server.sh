@@ -6,7 +6,8 @@
 #   initialize control_request → control_response success
 #   get_usage control_request → claude-live-get-usage.jsonl with the request's id
 #   user message → system init (session fake-<pid>, or the --resume id), then
-#     "Reply <n> from <pid> in <session>: <text>" as a text delta and a success result, except:
+#     "Reply <n> from <pid> in <session>: <text>" as a text delta and a success result (content
+#     with images adds " (<count> images)" to the text), except:
 #     text with "wait"  → streams one delta and waits; an interrupt control_request gets a
 #                         success response, a late "Late from <session>" delta, the
 #                         "[Request interrupted by user]" line and an error_during_execution
@@ -111,6 +112,11 @@ while IFS= read -r line; do
       [ -n "$dying" ] && exit 0
       n=$((n + 1))
       text=$(printf '%s' "$line" | sed -n 's/.*"content":"\([^"]*\)".*/\1/p')
+      # Content with pasted images is an array: take its text block and say how many images came.
+      case "$line" in *'"content":['*)
+        images=$(printf '%s' "$line" | grep -o '"type":"image"' | wc -l | tr -d ' ')
+        text="$(printf '%s' "$line" | sed -n 's/.*"text":"\([^"]*\)","type":"text".*/\1/p') (${images} images)" ;;
+      esac
       case "$text" in *slow*) sleep 1 ;; esac
       printf '{"type":"system","subtype":"init","cwd":"%s","session_id":"%s","model":"claude-fake","permissionMode":"default"}\n' "$PWD" "$sid"
       case "$text" in

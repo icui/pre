@@ -72,12 +72,14 @@ public struct ClaudeChatAdapter: ChatAdapter {
     public static let initializeRequestID = "pre-init"
 
     public func processRequest(for request: ChatTurnRequest) -> ProcessRequest {
-        let prompt = AgentPromptBuilder.prompt(for: request, delivery: .claudePluginDir, skillCatalog: skillCatalog)
+        // A one-shot run takes its prompt as an argument, which can't carry images: list their files instead.
+        let prompt = AgentPromptBuilder.prompt(for: request, delivery: .claudePluginDir, skillCatalog: skillCatalog,
+                                               imagePaths: !interactiveApprovals)
         var process = ProcessRequest(executable: executable, arguments: options(for: request).arguments(prompt: prompt),
                                      workingDirectory: workingDirectory, terminationGracePeriod: 2)
         if interactiveApprovals {
             var input = ClaudeControlCodec.initializeRequest(requestID: Self.initializeRequestID) ?? Data()
-            input.append(ClaudeControlCodec.userMessage(prompt) ?? Data())
+            input.append(ClaudeControlCodec.userMessage(prompt, images: ChatImages.payloads(in: request.message.attachments)) ?? Data())
             process.stdin = input
             process.keepsStdinOpen = true
         }
@@ -126,7 +128,7 @@ public struct ClaudeChatAdapter: ChatAdapter {
         let sessions = sessions
         let options = options(for: request)
         let prompt = AgentPromptBuilder.prompt(for: request, delivery: .claudePluginDir, skillCatalog: skillCatalog)
-        let message = ClaudeControlCodec.userMessage(prompt) ?? Data()
+        let message = ClaudeControlCodec.userMessage(prompt, images: ChatImages.payloads(in: request.message.attachments)) ?? Data()
         let executable = executable
         return AsyncStream { continuation in
             let turn = sessions.startTurn(options, message: message, emit: { event in
@@ -184,9 +186,13 @@ public enum AgentPromptBuilder {
     /// Upper bound on attached context, so a huge file can't exceed the argument limit.
     public static let attachmentLimit = 200_000
 
+    /// Image attachments aren't part of the text: adapters send them natively
+    /// (`ChatImages.payloads`). With `imagePaths`, for a channel that can't carry images, the
+    /// text lists their files so the agent can open them.
     public static func prompt(for request: ChatTurnRequest,
                               delivery: AgentSkillDelivery = .promptInjection,
-                              skillCatalog: SkillCatalog = .bundled) -> String {
+                              skillCatalog: SkillCatalog = .bundled,
+                              imagePaths: Bool = false) -> String {
         var parts: [String] = []
         let resuming = request.resumeSessionID?.isEmpty == false
         let instructions = request.effectiveInstructions(
@@ -211,10 +217,10 @@ public enum AgentPromptBuilder {
             }
             if !earlier.isEmpty { parts.append("Earlier conversation:\n" + earlier.joined(separator: "\n")) }
         }
-        parts.append(request.message.text)
+        if !request.message.text.isEmpty { parts.append(request.message.text) }
         var room = attachmentLimit
         var attached: [String] = []
-        for attachment in request.message.attachments {
+        for attachment in request.message.attachments where attachment.kind != .image {
             var text = attachment.text
             guard room > 200 else { break }
             if text.utf8.count > room { text = String(text.prefix(room)) + "\n… (truncated)" }
@@ -222,6 +228,10 @@ public enum AgentPromptBuilder {
             attached.append("[\(attachment.kind.rawValue): \(attachment.title)]\n```\n\(text)\n```")
         }
         if !attached.isEmpty { parts.append("Attached context:\n" + attached.joined(separator: "\n")) }
+        let images = request.message.attachments.filter { $0.kind == .image }.compactMap(\.path)
+        if imagePaths, !images.isEmpty {
+            parts.append("Attached images (open these files to see them):\n" + images.joined(separator: "\n"))
+        }
         if let help = request.help {
             parts.append("For this question about the Pre editor, use its User Guide topic “\(help.topicTitle) › \(help.heading)”:\n"
                 + help.text)

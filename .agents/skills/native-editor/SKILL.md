@@ -47,3 +47,7 @@ Read only the file for the area you are changing.
 - `references/text-saving-disk.md`: the text view, Find, saving, undo, close prompts, encodings, the folder watcher and highlighting.
 
 Add new findings to the matching reference file, not to this one.
+
+## Text field paste
+
+SwiftUI `TextField` (including `axis: .vertical`) edits through its own private `_SystemTextFieldFieldEditor`, not the window's field editor, so `windowWillReturnFieldEditor` and an `NSTextView` subclass can't extend its Paste (tried and removed for chat image paste). Intercept ⌘V in `KeybindingDispatch`'s local key monitor instead; the Edit › Paste menu item stays text-only.

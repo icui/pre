@@ -38,6 +38,11 @@ enum KeybindingDispatch {
         guard !isRecording, let key = shortcut(for: event),
               let window = NSApp.keyWindow, window.attachedSheet == nil,
               let model = WorkspaceRegistry.shared.windows.first(where: { $0.window === window }) else { return false }
+        // ⌘V with an image on the pasteboard in a focused chat composer attaches the image.
+        if key == "cmd+v", model.imagePasteChat != nil, window.firstResponder is NSTextView,
+           !(window.firstResponder is CodeEditorTextView), model.pasteChatImages(.general) {
+            return true
+        }
         let registry = model.commands
         guard let binding = registry.binding(forKey: key, in: model.keyContext) else { return false }
         // A menu item answers to the shortcut it shows; anything else runs here.
