@@ -984,9 +984,6 @@ struct ChatView: View {
 
     private var composerActions: some View {
         HStack(alignment: .center, spacing: 8) {
-            if let session {
-                ChatUsageBadge(window: window, session: session)
-            }
             // The model label is right-aligned in a fixed width, so its spare room borders the
             // message field and the permission menu and Send never move while the effort changes.
             if let session {

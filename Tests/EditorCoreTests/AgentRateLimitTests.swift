@@ -122,6 +122,34 @@ struct AgentRateLimitTests {
         #expect(snapshot.weekly?.usedPercent == 58)
     }
 
+    @Test("Parses the recorded Claude get_usage response (utilization 0-100, ISO resets_at)")
+    func claudeRecordedGetUsage() throws {
+        let data = try Data(contentsOf: Self.fixturesDir.appending(path: "claude-live-get-usage.jsonl"))
+        let line = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let response = try #require((line["response"] as? [String: Any])?["response"] as? [String: Any])
+        let snapshot = try #require(AgentRateLimitParser.parseClaudeUsageResponse(response))
+        #expect(snapshot.provider == .claude)
+        #expect(snapshot.fiveHour?.usedPercent == 44)
+        #expect(snapshot.weekly?.usedPercent == 5)
+        let fiveHourReset = try #require(snapshot.fiveHour?.resetsAt?.timeIntervalSince1970)
+        #expect(abs(fiveHourReset - 1_796_113_799.94) < 0.01)
+        let weeklyReset = try #require(snapshot.weekly?.resetsAt?.timeIntervalSince1970)
+        #expect(abs(weeklyReset - 1_796_684_400.94) < 0.01)
+        #expect(AgentRateLimitParser.parseClaudeUsageResponse(["rate_limits_available": false, "rate_limits": NSNull()]) == nil)
+    }
+
+    @Test("Fetches Claude usage via ClaudeUsageFetcher using fake-claude-server")
+    func claudeFetcherUsesFixture() async throws {
+        let script = Self.fixturesDir.appending(path: "fake-claude-server.sh").path
+        let snapshot = try #require(await ClaudeUsageFetcher.fetch(
+            executable: script,
+            workingDirectory: Self.fixturesDir,
+            timeout: 5
+        ))
+        #expect(snapshot.fiveHour?.usedPercent == 44)
+        #expect(snapshot.weekly?.usedPercent == 5)
+    }
+
     @Test("Fetches Antigravity usage via AntigravityUsageFetcher using fake-agy-server")
     func antigravityFetcherUsesFixture() async throws {
         let script = Self.fixturesDir.appending(path: "fake-agy-server.sh").path
@@ -178,8 +206,9 @@ struct AgentRateLimitTests {
             updatedAt: now.addingTimeInterval(-30)
         )
 
-        // Claude is passive-only.
-        #expect(!policy.shouldRefresh(provider: .claude, trigger: .manual, snapshot: nil, lastAttemptAt: nil, isRefreshing: false, now: now))
+        // Claude reads usage with `get_usage`; Fixture has nothing to read.
+        #expect(policy.shouldRefresh(provider: .claude, trigger: .manual, snapshot: nil, lastAttemptAt: nil, isRefreshing: false, now: now))
+        #expect(!policy.shouldRefresh(provider: .fixture, trigger: .manual, snapshot: nil, lastAttemptAt: nil, isRefreshing: false, now: now))
 
         // Chat open: missing, stale, or expired triggers refresh; fresh does not.
         #expect(policy.shouldRefresh(provider: .codex, trigger: .chatOpened, snapshot: nil, lastAttemptAt: nil, isRefreshing: false, now: now))

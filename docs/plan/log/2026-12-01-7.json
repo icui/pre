@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Request: the human asked why Claude usage wasn't reported, then whether Claude has a zero-token usage query, then said build it now.\n\nFindings: Claude Code 2.1.329 has an undocumented, 'experimental' stream-json control request `get_usage` (found in the binary's strings). One confirmed live call (initialize + `{\"subtype\":\"get_usage\",\"skip_behaviors\":true}`, no prompt) returned `rate_limits.five_hour`/`seven_day` with `utilization` 0–100 and ISO `resets_at`, in under a second and at $0. Saved as `Tests/EditorCoreTests/Fixtures/AgentSpike/claude-live-get-usage.jsonl`. Only the usage response is kept; the initialize response held email and organization and was dropped.\n\nChanges:\n- `AgentRateLimitParser.parseClaudeUsageResponse` and `ClaudeUsageFetcher` (a one-off `claude -p --input-format stream-json --output-format stream-json --verbose`, cancelled once the answer arrives) in `Sources/EditorCore/AgentRateLimits.swift`.\n- `supportsActiveRefresh(.claude)` is now true, so chat open (stale/expired) and Refresh read Claude usage; `AgentUsageStore` has a Claude case.\n- `fake-claude-server.sh` answers `get_usage` from the fixture.\n- Help (`docs/help/08-chats.md`) and the agent-sessions skill are updated.\n- Bug fix in `ChatUsageBadge`: `TimelineView(.explicit(resetDates))` passes its first future entry as `context.date`, so the soonest-resetting window showed `5h —` even while live (it affected every provider). The badge now reads `Date()`.\n\nVerification:\n- `timeout 400 scripts/test.sh --filter AgentRateLimitTests`: 9/9 passed, including the new parser and fake-server fetcher tests.\n- Pre Dev via `scripts/open-fixture-app.sh /tmp/pre-usage-check/settings.json` (absolute path; a relative path is silently ignored because the app's cwd is /), workspace in /tmp, ⌘K new Claude chat with no message sent: `PreAgentUsage.claude` in dev.ccui.pre.dev was filled from the fixture, and the composer showed `5h — · 7d 5%` before the badge fix and `5h 44% · 7d 5%` after. The fake process exited afterwards.\n\nNote: `get_usage` is marked experimental, so its shape may change in later Claude Code versions. A chat open spawns a short extra `claude` process only when the cache is missing, stale over 5 minutes, or expired (60 s cooldown). Turns still update from `rate_limit_event`, so no post-turn fetch runs.",
+  "createdAt" : "2026-12-01T07:31:08.573Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-7",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "28"
+  ],
+  "title" : "Claude zero-token usage refresh (get_usage) and composer badge fix",
+  "updatedAt" : "2026-12-01T07:31:08.573Z",
+  "updatedBy" : "agent:claude"
+}

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Caches the latest 5-hour and weekly usage per agent provider and coordinates passive updates
 /// (Claude `rate_limit_event`, Codex `account/rateLimits/updated`) with event-driven active reads
-/// (Codex `account/rateLimits/read`, Antigravity `agy -p "/usage" --output-format json`).
+/// (Claude `get_usage` control request, Codex `account/rateLimits/read`, Antigravity `agy -p "/usage" --output-format json`).
 @MainActor
 final class AgentUsageStore: ObservableObject {
     static let shared = AgentUsageStore()
@@ -79,7 +79,13 @@ final class AgentUsageStore: ObservableObject {
                     workingDirectory: folder,
                     environment: { await AppEnvironmentStore.shared.environment() }
                 )
-            case .claude, .fixture:
+            case .claude:
+                fetched = await ClaudeUsageFetcher.fetch(
+                    executable: window.agentExecutable(.claude),
+                    workingDirectory: window.mainFolder ?? FileManager.default.homeDirectoryForCurrentUser,
+                    environment: { await AppEnvironmentStore.shared.environment() }
+                )
+            case .fixture:
                 fetched = nil
             }
             if let fetched {
@@ -89,7 +95,7 @@ final class AgentUsageStore: ObservableObject {
     }
 }
 
-/// Compact 5-hour & weekly usage button in the chat composer bar; clicking opens `AgentUsagePopover`.
+/// Compact 5-hour & weekly circular usage rings in the chat pane's top toolbar; clicking opens `AgentUsagePopover`.
 struct ChatUsageBadge: View {
     @ObservedObject var window: WorkspaceWindowModel
     let session: ChatSession
@@ -108,34 +114,36 @@ struct ChatUsageBadge: View {
         let resetDates = snapshot?.upcomingResetDates(forModel: modelValue) ?? []
 
         if session.provider.agentProvider != nil || snapshot != nil {
-            TimelineView(.explicit(resetDates)) { context in
-                let now = context.date
+            // Redraw at each reset, but read the clock: an explicit schedule's first `context.date`
+            // is its first (future) entry, which made a live window look already reset (`5h —`).
+            TimelineView(.explicit(resetDates)) { _ in
+                let now = Date()
+                let group = snapshot?.primaryGroup(forModel: modelValue)
                 let summary = snapshot?.compactSummary(forModel: modelValue, at: now)
-                let status = snapshot?.worstStatus(forModel: modelValue, at: now) ?? .allowed
                 Button {
                     popover.isPresented.toggle()
                 } label: {
-                    HStack(spacing: 4) {
-                        if isRefreshing && summary == nil {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Image(systemName: Self.symbolName(for: status))
-                                .font(.caption)
+                    if let group, group.fiveHour != nil || group.weekly != nil {
+                        HStack(spacing: 8) {
+                            if let fiveHour = group.fiveHour {
+                                UsageWindowBadge(label: "5h", window: fiveHour, now: now)
+                            }
+                            if let weekly = group.weekly {
+                                UsageWindowBadge(label: "7d", window: weekly, now: now)
+                            }
                         }
-                        if let summary {
-                            Text(summary)
-                                .font(.caption)
-                                .monospacedDigit()
-                        }
+                    } else if isRefreshing {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "gauge.with.dots.needle.bottom.50percent")
                     }
-                    .foregroundStyle(Self.tintColor(for: status))
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(FlatToolbarButtonStyle(isSelected: popover.isPresented, flexibleWidth: true))
                 .fixedSize()
                 .help(Self.helpText(provider: session.provider, summary: summary, snapshot: snapshot))
                 .accessibilityLabel(Self.accessibilityText(provider: session.provider, summary: summary))
             }
-            .popover(isPresented: $popover.isPresented, arrowEdge: .top) {
+            .popover(isPresented: $popover.isPresented, arrowEdge: .bottom) {
                 AgentUsagePopover(window: window, provider: session.provider, modelValue: modelValue, store: store)
             }
             .onAppear {
@@ -144,14 +152,6 @@ struct ChatUsageBadge: View {
             .onChange(of: session.provider) { _, newProvider in
                 window.refreshAgentUsage(for: newProvider, trigger: .chatOpened)
             }
-        }
-    }
-
-    static func symbolName(for status: AgentRateLimitWindow.Status) -> String {
-        switch status {
-        case .allowed: "gauge.with.dots.needle.bottom.50percent"
-        case .warning: "exclamationmark.triangle.fill"
-        case .rejected: "exclamationmark.octagon.fill"
         }
     }
 
@@ -178,6 +178,62 @@ struct ChatUsageBadge: View {
             return "\(provider.displayName) usage, \(summary)"
         }
         return "\(provider.displayName) usage"
+    }
+}
+
+/// One labeled circular progress ring (`5h` or `7d`) in the chat pane's top toolbar.
+private struct UsageWindowBadge: View {
+    let label: String
+    let window: AgentRateLimitWindow
+    let now: Date
+
+    var body: some View {
+        let expired = window.isExpired(at: now)
+        let tint: Color = expired ? .secondary : ChatUsageBadge.tintColor(for: window.status)
+        HStack(spacing: 4) {
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(tint)
+            UsageProgressRing(window: window, now: now)
+        }
+    }
+}
+
+/// Compact circular progress ring for one rate-limit window (5-hour or weekly).
+private struct UsageProgressRing: View {
+    let window: AgentRateLimitWindow
+    let now: Date
+
+    private static let size: CGFloat = 14
+    private static let lineWidth: CGFloat = 2.0
+
+    var body: some View {
+        let expired = window.isExpired(at: now)
+        let tint = ChatUsageBadge.tintColor(for: window.status)
+
+        ZStack {
+            if expired {
+                Circle()
+                    .stroke(
+                        Color.primary.opacity(0.28),
+                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2.25, 2.25])
+                    )
+            } else {
+                Circle()
+                    .stroke(Color.primary.opacity(0.16), lineWidth: Self.lineWidth)
+                if window.usedFraction > 0 {
+                    Circle()
+                        .trim(from: 0, to: window.usedFraction)
+                        .stroke(
+                            tint,
+                            style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                }
+            }
+        }
+        .padding(Self.lineWidth / 2)
+        .frame(width: Self.size, height: Self.size)
     }
 }
 

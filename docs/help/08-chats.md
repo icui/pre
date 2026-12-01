@@ -149,10 +149,10 @@ If the chat shows **Sign In…**, click it to run `agy acp --login` in a termina
 
 ## Agent usage
 
-Each chat composer shows a compact 5-hour and weekly usage readout (for example `5h 42% · 7d 61%`) next to the model picker, tinted orange near the limit and red when reached. Click it to see progress bars, reset countdowns, and a **Refresh** button, or open **Settings → Agents → Usage** to view all providers together.
+Each chat’s top toolbar shows compact circular progress rings labeled `5h` (5-hour) and `7d` (weekly), tinted orange near the limit and red when reached (dashed once a window resets). Hover for exact percentages (for example `5h 42% · 7d 61%`), click to see progress bars, reset countdowns, and a **Refresh** button, or open **Settings → Agents → Usage** to view all providers together.
 
 Pre updates usage automatically without spending model tokens:
 
-- **Claude Code** reports 5-hour and weekly windows in every reply (`rate_limit_event`) and caches the last known values across restarts.
+- **Claude Code** reports 5-hour and weekly windows in every reply (`rate_limit_event`), and between replies Pre asks it directly with its `get_usage` request (zero turns, zero tokens) when a chat opens (if stale or reset) and when you click **Refresh**.
 - **Codex** pushes updates during turns and refreshes via `account/rateLimits/read` when a chat opens (if stale or reset) and after a turn finishes.
 - **Antigravity** refreshes via `agy -p "/usage" --output-format json` (zero turns, zero tokens) when a chat opens (if stale or reset) and after a turn finishes, showing both **Gemini Models** and **Claude and GPT models** pools.

@@ -219,6 +219,43 @@ public enum AgentRateLimitParser {
         return AgentRateLimitSnapshot(provider: .claude, fiveHour: fiveHour, weekly: weekly, updatedAt: now)
     }
 
+    /// Parses the `response` of Claude's `get_usage` control request (`claude-live-get-usage.jsonl`):
+    /// `rate_limits.{five_hour, seven_day}` with `utilization` 0…100 and ISO 8601 `resets_at`.
+    /// Returns nil when `rate_limits_available` is false (API key, Bedrock, Vertex sign-ins).
+    public static func parseClaudeUsageResponse(_ response: [String: Any], now: Date = Date()) -> AgentRateLimitSnapshot? {
+        guard let limits = AgentJSON.dict(response, "rate_limits") else { return nil }
+        func window(_ key: String) -> AgentRateLimitWindow? {
+            guard let dict = AgentJSON.dict(limits, key) else { return nil }
+            let percent: Double? = AgentJSON.double(dict, "utilization") ?? AgentJSON.int(dict, "utilization").map(Double.init)
+            guard let percent else { return nil }
+            let fraction = percent / 100.0
+            let resetsAt = AgentJSON.string(dict, "resets_at").flatMap(parseISODate)
+            let status: AgentRateLimitWindow.Status = fraction >= 1.0 ? .rejected : AgentRateLimitWindow.derivedStatus(for: fraction)
+            return AgentRateLimitWindow(usedFraction: fraction, resetsAt: resetsAt, status: status)
+        }
+        let fiveHour = window("five_hour")
+        let weekly = window("seven_day")
+        guard fiveHour != nil || weekly != nil else { return nil }
+        return AgentRateLimitSnapshot(provider: .claude, fiveHour: fiveHour, weekly: weekly, updatedAt: now)
+    }
+
+    /// ISO 8601 with or without fractional seconds; Claude sends microseconds (`…08:29:59.941872+00:00`).
+    static func parseISODate(_ string: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: string) { return date }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        if let date = plain.date(from: string) { return date }
+        // Trim sub-millisecond digits, which ISO8601DateFormatter may reject.
+        if let dot = string.firstIndex(of: "."),
+           let end = string[dot...].firstIndex(where: { $0 == "+" || $0 == "-" || $0 == "Z" }) {
+            let digits = string[string.index(after: dot)..<end].prefix(3)
+            return fractional.date(from: String(string[..<dot]) + "." + digits + String(string[end...]))
+        }
+        return nil
+    }
+
     private static func parseClaudeWindow(_ dict: [String: Any]) -> AgentRateLimitWindow? {
         let utilization: Double? = AgentJSON.double(dict, "utilization")
             ?? AgentJSON.int(dict, "utilization").map(Double.init)
@@ -400,8 +437,8 @@ public struct AgentUsageRefreshPolicy: Equatable, Sendable {
     /// Whether `provider` supports an active zero-turn usage read without burning model tokens.
     public static func supportsActiveRefresh(_ provider: ChatProvider) -> Bool {
         switch provider {
-        case .codex, .antigravity: true
-        case .claude, .fixture: false
+        case .claude, .codex, .antigravity: true
+        case .fixture: false
         }
     }
 
@@ -450,5 +487,93 @@ public enum AntigravityUsageFetcher {
         let result = await runner.run(request, timeout: timeout)
         guard case .exited(0) = result.outcome else { return nil }
         return AgentRateLimitParser.parseAntigravityUsageJSON(result.stdout)
+    }
+}
+
+/// Reads Claude's plan usage with the `get_usage` control request (0 turns, 0 tokens): launches
+/// `claude -p --input-format stream-json --output-format stream-json --verbose`, sends `initialize`
+/// and `get_usage` with `skip_behaviors`, and stops the process once the answer arrives.
+public enum ClaudeUsageFetcher {
+    static let requestID = "pre-usage"
+
+    public static func fetch(
+        executable: String,
+        workingDirectory: URL,
+        environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
+        runner: ProcessRunner = .shared,
+        timeout: TimeInterval = 15
+    ) async -> AgentRateLimitSnapshot? {
+        var input = ClaudeControlCodec.initializeRequest(requestID: "pre-usage-init") ?? Data()
+        input.append(AgentJSON.encodeLine([
+            "type": "control_request",
+            "request_id": requestID,
+            "request": ["subtype": "get_usage", "skip_behaviors": true]
+        ]) ?? Data())
+        var request = ProcessRequest(
+            executable: executable,
+            arguments: ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+            workingDirectory: workingDirectory,
+            stdin: input,
+            terminationGracePeriod: 2
+        )
+        request.keepsStdinOpen = true
+
+        let state = FetchState()
+        return await withCheckedContinuation { continuation in
+            state.setContinuation(continuation)
+            let run = runner.startRaw(request, environmentProvider: environment, onData: { stream, chunk in
+                guard stream == .stdout else { return }
+                for line in state.append(chunk) {
+                    guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
+                          AgentJSON.string(object, "type") == "control_response",
+                          let response = AgentJSON.dict(object, "response"),
+                          AgentJSON.string(response, "request_id") == requestID else { continue }
+                    let snapshot = AgentJSON.dict(response, "response").flatMap { AgentRateLimitParser.parseClaudeUsageResponse($0) }
+                    state.finish(snapshot)
+                    return
+                }
+            }, onFinished: { _ in
+                state.finish(nil)
+            })
+            state.setRun(run)
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { state.finish(nil) }
+        }
+    }
+
+    private final class FetchState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var decoder = LineStreamDecoder()
+        private var continuation: CheckedContinuation<AgentRateLimitSnapshot?, Never>?
+        private var run: ProcessRun?
+        private var done = false
+
+        func setContinuation(_ continuation: CheckedContinuation<AgentRateLimitSnapshot?, Never>) {
+            lock.withLock { self.continuation = continuation }
+        }
+
+        func setRun(_ run: ProcessRun) {
+            let stopNow = lock.withLock { () -> Bool in
+                self.run = run
+                return done
+            }
+            if stopNow { run.cancel() }
+        }
+
+        func append(_ chunk: Data) -> [String] {
+            lock.withLock { decoder.append(chunk) }
+        }
+
+        func finish(_ snapshot: AgentRateLimitSnapshot?) {
+            let (continuation, run) = lock.withLock { () -> (CheckedContinuation<AgentRateLimitSnapshot?, Never>?, ProcessRun?) in
+                guard !done else { return (nil, nil) }
+                done = true
+                defer { self.continuation = nil }
+                return (self.continuation, self.run)
+            }
+            guard let continuation else { return }
+            run?.closeStdin()
+            run?.cancel()
+            continuation.resume(returning: snapshot)
+        }
     }
 }

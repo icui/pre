@@ -4,6 +4,7 @@
 # claude-live-approval-edit.jsonl and claude-live-resume.jsonl (Claude Code 2.1.329). It answers
 # each line Pre writes as it arrives and keeps running until stdin closes:
 #   initialize control_request → control_response success
+#   get_usage control_request → claude-live-get-usage.jsonl with the request's id
 #   user message → system init (session fake-<pid>, or the --resume id), then
 #     "Reply <n> from <pid> in <session>: <text>" as a text delta and a success result, except:
 #     text with "wait"  → streams one delta and waits; an interrupt control_request gets a
@@ -75,6 +76,9 @@ while IFS= read -r line; do
   case "$line" in
     *'"subtype":"initialize"'*)
       printf '{"type":"control_response","response":{"subtype":"success","request_id":"pre-init","response":{"commands":[]}}}\n' ;;
+    *'"subtype":"get_usage"'*)
+      rid=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+      sed "s/\"request_id\":\"usage-1\"/\"request_id\":\"$rid\"/" "$(dirname "$0")/claude-live-get-usage.jsonl" ;;
     *'"subtype":"interrupt"'*)
       rid=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
       [ -n "${FAKE_CLAUDE_IGNORE_INTERRUPT:-}" ] && continue

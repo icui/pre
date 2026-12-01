@@ -24,15 +24,18 @@ struct SidebarToggleButton: View {
 struct FlatToolbarButtonStyle: ButtonStyle {
     var isSelected = false
     var isSegment = false
+    var flexibleWidth = false
 
     func makeBody(configuration: Configuration) -> some View {
-        FlatToolbarButton(configuration: configuration, isSelected: isSelected, isSegment: isSegment)
+        FlatToolbarButton(configuration: configuration, isSelected: isSelected,
+                          isSegment: isSegment, flexibleWidth: flexibleWidth)
     }
 
     private struct FlatToolbarButton: View {
         let configuration: ButtonStyleConfiguration
         let isSelected: Bool
         let isSegment: Bool
+        let flexibleWidth: Bool
         @Environment(\.isEnabled) private var isEnabled
         @StateObject private var hover = HoverState()
 
@@ -41,7 +44,10 @@ struct FlatToolbarButtonStyle: ButtonStyle {
                 .symbolRenderingMode(.monochrome)
                 .foregroundStyle(Color(nsColor: !isEnabled ? .disabledControlTextColor
                                        : isSelected ? .labelColor : .secondaryLabelColor))
-                .frame(width: isSegment ? nil : 32, height: isSegment ? 24 : 28)
+                .padding(.horizontal, flexibleWidth ? 7 : 0)
+                .frame(minWidth: flexibleWidth ? 32 : nil)
+                .frame(width: (isSegment || flexibleWidth) ? nil : 32,
+                       height: isSegment ? 24 : 28)
                 .background {
                     RoundedRectangle(cornerRadius: isSegment ? 12 : 6)
                         .fill(isEnabled && configuration.isPressed ? AnyShapeStyle(.fill)
