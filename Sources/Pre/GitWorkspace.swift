@@ -1120,3 +1120,16 @@ struct GitStatusLabel: View {
         .foregroundStyle(color)
     }
 }
+
+extension CommitOptions {
+    private static let scopeKey = "PreCommitScope"
+
+    /// Fresh options with the Include scope last chosen in any window.
+    static var remembered: CommitOptions {
+        CommitOptions(scope: UserDefaults.standard.string(forKey: scopeKey).flatMap(CommitScope.init(rawValue:)) ?? .automatic)
+    }
+
+    func remember() {
+        UserDefaults.standard.set(scope.rawValue, forKey: Self.scopeKey)
+    }
+}

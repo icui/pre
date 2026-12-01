@@ -2,6 +2,8 @@
 
 Open **Changes** in a Git workspace. Select a file to inspect its diff. Stage the file or individual hunks, review the staged changes, then enter a commit message and commit. Use Unstage to move a staged change back to the working tree.
 
+The menu beside the commit message chooses what a commit includes: Automatic (staged changes if there are any, otherwise every tracked change), Staged Only, All Tracked Changes, or All Including New Files. Pre remembers your choice for every window and the next launch.
+
 Use the branch controls in Changes to create or switch branches. Fetch to update remote information, pull to integrate incoming commits, and push to publish local commits.
 
 ## Work on a separate checkout

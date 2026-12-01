@@ -124,7 +124,7 @@ extension WorkspaceWindowModel {
             if let url = entry.url { resetExplorer(for: url) }
         case .changes:
             commitMessage = ""
-            commitOptions = CommitOptions()
+            commitOptions = .remembered
             gitActionError = nil
         case .worktrees:
             if !worktreeCreationState.isCreating {
