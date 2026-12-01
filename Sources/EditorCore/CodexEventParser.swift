@@ -587,6 +587,42 @@ public struct CodexAppServerEventParser: AgentStreamParser {
                 allowsSessionGrant: true
             ))]
 
+        case "item/tool/requestUserInput":
+            guard let rawQuestions = AgentJSON.array(params, "questions") else { return [] }
+            let questions: [AgentUserInputQuestion] = rawQuestions.compactMap { item in
+                guard let dict = item as? [String: Any],
+                      let qid = AgentJSON.string(dict, "id"), !qid.isEmpty,
+                      let question = AgentJSON.string(dict, "question"), !question.isEmpty else {
+                    return nil
+                }
+                let header = AgentJSON.string(dict, "header")
+                let isOther = AgentJSON.bool(dict, "isOther") ?? false
+                let isSecret = AgentJSON.bool(dict, "isSecret") ?? false
+                let options = (AgentJSON.array(dict, "options") ?? []).compactMap { rawOpt -> AgentUserInputOption? in
+                    guard let opt = rawOpt as? [String: Any],
+                          let label = AgentJSON.string(opt, "label"), !label.isEmpty else {
+                        return nil
+                    }
+                    let description = AgentJSON.string(opt, "description")
+                    return AgentUserInputOption(
+                        label: label,
+                        description: description?.isEmpty == true ? nil : description
+                    )
+                }
+                return AgentUserInputQuestion(
+                    id: qid,
+                    header: header?.isEmpty == true ? nil : header,
+                    question: question,
+                    options: options,
+                    allowsMultiple: false,
+                    allowsOther: options.isEmpty || isOther,
+                    isSecret: isSecret,
+                    isRequired: false
+                )
+            }
+            guard !questions.isEmpty else { return [] }
+            return [.userInputRequested(AgentUserInputRequest(id: id, title: nil, questions: questions))]
+
         default:
             return []
         }

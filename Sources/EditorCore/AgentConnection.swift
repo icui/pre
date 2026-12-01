@@ -126,6 +126,7 @@ public protocol AgentSessionClient: Sendable {
     mutating func receive(_ line: String) -> AgentClientStep
     mutating func receiveStderr(_ line: String) -> [AgentEvent]
     mutating func answer(_ id: String, _ decision: AgentApprovalDecision) -> Data?
+    mutating func answerUserInput(_ id: String, _ response: AgentUserInputResponse) -> Data?
     mutating func finish(outcome: ProcessOutcome) -> [AgentEvent]
 }
 
@@ -138,6 +139,7 @@ public extension AgentSessionClient {
     mutating func continueOpenSession(state: SessionState?) -> AgentClientStep {
         continueOpenSession()
     }
+    mutating func answerUserInput(_ id: String, _ response: AgentUserInputResponse) -> Data? { nil }
 }
 
 public extension AgentSessionClient where SessionState == EmptyAgentSessionState {
@@ -341,6 +343,16 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
         lock.withLock {
             guard handle.generation == generation, let run, let turn = turns[handle.slot], !turn.detached,
                   let line = turn.client.answer(id, decision) else { return false }
+            run.writeStdin(line)
+            return true
+        }
+    }
+
+    /// Sends a user-input answer for a running turn; false when it isn't waiting for `id`.
+    public func answerUserInput(_ handle: TurnHandle, _ id: String, _ response: AgentUserInputResponse) -> Bool {
+        lock.withLock {
+            guard handle.generation == generation, let run, let turn = turns[handle.slot], !turn.detached,
+                  let line = turn.client.answerUserInput(id, response) else { return false }
             run.writeStdin(line)
             return true
         }

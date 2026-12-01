@@ -173,6 +173,49 @@ public enum ClaudeControlCodec {
             ]
         ])
     }
+
+    /// Encodes a `control_response` answering an `AskUserQuestion` `can_use_tool` request.
+    /// Claude expects `updatedInput` with the original `questions` preserved and `answers`
+    /// mapping each question's exact text to its answer string (comma-separated for multi-select).
+    public static func userInputResponse(
+        requestID: String,
+        originalInput: [String: Any],
+        response: AgentUserInputResponse
+    ) -> Data? {
+        let responseBody: [String: Any]
+        switch response {
+        case let .submitted(answers):
+            var updatedInput = originalInput
+            var flatAnswers: [String: String] = [:]
+            for (question, values) in answers {
+                let joined = values
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: ", ")
+                if !joined.isEmpty {
+                    flatAnswers[question] = joined
+                }
+            }
+            updatedInput["answers"] = flatAnswers
+            responseBody = [
+                "behavior": "allow",
+                "updatedInput": updatedInput
+            ]
+        case .cancelled:
+            responseBody = [
+                "behavior": "deny",
+                "message": "User cancelled the question."
+            ]
+        }
+        return AgentJSON.encodeLine([
+            "type": "control_response",
+            "response": [
+                "subtype": "success",
+                "request_id": requestID,
+                "response": responseBody
+            ]
+        ])
+    }
 }
 
 /// Parses Claude Code `stream-json` stdout lines (verified against Claude Code 2.1.329).
@@ -403,6 +446,9 @@ public struct ClaudeStreamEventParser: AgentStreamParser {
         }
         let toolName = AgentJSON.string(request, "tool_name") ?? "Tool"
         let input = AgentJSON.dict(request, "input") ?? [:]
+        if toolName == "AskUserQuestion", let prompt = Self.parseAskUserQuestion(id: requestID, input: input) {
+            return [.userInputRequested(prompt)]
+        }
         let summary = summarizeClaudeTool(name: toolName, input: input)
         let reason = AgentJSON.string(request, "decision_reason")
         let allowsSession = ClaudeControlCodec.sessionPermissions(in: request) != nil
@@ -422,6 +468,54 @@ public struct ClaudeStreamEventParser: AgentStreamParser {
             detail: reason,
             allowsSessionGrant: allowsSession
         ))]
+    }
+
+    static func parseAskUserQuestion(id: String, input: [String: Any]) -> AgentUserInputRequest? {
+        guard let rawQuestions = AgentJSON.array(input, "questions") else { return nil }
+        let questions: [AgentUserInputQuestion] = rawQuestions.compactMap { item in
+            guard let dict = item as? [String: Any],
+                  let question = AgentJSON.string(dict, "question"),
+                  !question.isEmpty else {
+                return nil
+            }
+            let header = AgentJSON.string(dict, "header")
+            let kind = AgentJSON.string(dict, "kind")
+            let multiSelect = AgentJSON.bool(dict, "multiSelect") ?? false
+            let options: [AgentUserInputOption]
+            if kind == "text" || kind == "number" {
+                options = []
+            } else {
+                options = (AgentJSON.array(dict, "options") ?? []).compactMap { rawOption in
+                    guard let opt = rawOption as? [String: Any],
+                          let label = AgentJSON.string(opt, "label"),
+                          !label.isEmpty else {
+                        return nil
+                    }
+                    let description = AgentJSON.string(opt, "description")
+                    return AgentUserInputOption(
+                        label: label,
+                        description: description?.isEmpty == true ? nil : description
+                    )
+                }
+            }
+            return AgentUserInputQuestion(
+                id: question,
+                header: header?.isEmpty == true ? nil : header,
+                question: question,
+                options: options,
+                allowsMultiple: multiSelect,
+                allowsOther: true,
+                isSecret: false,
+                isRequired: false
+            )
+        }
+        guard !questions.isEmpty else { return nil }
+        let title = AgentJSON.string(input, "title")
+        return AgentUserInputRequest(
+            id: id,
+            title: title?.isEmpty == true ? nil : title,
+            questions: questions
+        )
     }
 
     private func parseRateLimit(_ object: [String: Any]) -> [AgentEvent] {

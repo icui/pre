@@ -251,6 +251,72 @@ public enum AgentApprovalDecision: String, Equatable, Sendable {
     case cancel
 }
 
+/// A selectable choice for an `AgentUserInputQuestion`.
+public struct AgentUserInputOption: Equatable, Sendable {
+    public var value: String
+    public var label: String
+    public var description: String?
+
+    public init(value: String? = nil, label: String, description: String? = nil) {
+        self.value = value ?? label
+        self.label = label
+        self.description = description
+    }
+}
+
+/// One question in an interactive `AgentUserInputRequest`.
+public struct AgentUserInputQuestion: Equatable, Sendable, Identifiable {
+    public var id: String
+    public var header: String?
+    public var question: String
+    public var options: [AgentUserInputOption]
+    public var allowsMultiple: Bool
+    public var allowsOther: Bool
+    public var isSecret: Bool
+    public var isRequired: Bool
+
+    public init(
+        id: String,
+        header: String? = nil,
+        question: String,
+        options: [AgentUserInputOption] = [],
+        allowsMultiple: Bool = false,
+        allowsOther: Bool = true,
+        isSecret: Bool = false,
+        isRequired: Bool = false
+    ) {
+        self.id = id
+        self.header = header
+        self.question = question
+        self.options = options
+        self.allowsMultiple = allowsMultiple
+        self.allowsOther = allowsOther
+        self.isSecret = isSecret
+        self.isRequired = isRequired
+    }
+}
+
+/// An interactive question prompt from an agent (Claude `AskUserQuestion`, Codex
+/// `item/tool/requestUserInput`, Antigravity ACP `elicitation/create`).
+public struct AgentUserInputRequest: Equatable, Sendable, Identifiable {
+    public var id: String
+    public var title: String?
+    public var questions: [AgentUserInputQuestion]
+
+    public init(id: String, title: String? = nil, questions: [AgentUserInputQuestion]) {
+        self.id = id
+        self.title = title
+        self.questions = questions
+    }
+}
+
+/// User response to an `AgentUserInputRequest`: submitted answers keyed by question `id`,
+/// or cancelled.
+public enum AgentUserInputResponse: Equatable, Sendable {
+    case submitted([String: [String]])
+    case cancelled
+}
+
 /// A non-interactive permission denial reported by the provider.
 public struct AgentPermissionDenial: Equatable, Sendable {
     public var toolName: String
@@ -290,6 +356,8 @@ public enum AgentEvent: Equatable, Sendable {
     case fileEdited([AgentFileEdit])
     case approvalRequested(AgentApprovalRequest)
     case approvalResolved(id: String)
+    case userInputRequested(AgentUserInputRequest)
+    case userInputResolved(id: String)
     case permissionDenied(AgentPermissionDenial)
     case stderr(String)
     case warning(String)
@@ -370,6 +438,7 @@ public struct AgentRunState: Equatable, Sendable {
     public var wasCancelled: Bool
     public var lastFailure: (kind: AgentFailureKind, message: String)?
     public var pendingApprovals: [AgentApprovalRequest]
+    public var pendingUserInputs: [AgentUserInputRequest]
     public var permissionDenials: [AgentPermissionDenial]
     public var touchedFiles: [String]
     public var hasUnreviewedEdits: Bool
@@ -387,6 +456,7 @@ public struct AgentRunState: Equatable, Sendable {
             && lhs.lastFailure?.kind == rhs.lastFailure?.kind
             && lhs.lastFailure?.message == rhs.lastFailure?.message
             && lhs.pendingApprovals == rhs.pendingApprovals
+            && lhs.pendingUserInputs == rhs.pendingUserInputs
             && lhs.permissionDenials == rhs.permissionDenials
             && lhs.touchedFiles == rhs.touchedFiles
             && lhs.hasUnreviewedEdits == rhs.hasUnreviewedEdits
@@ -404,6 +474,7 @@ public struct AgentRunState: Equatable, Sendable {
         self.wasCancelled = false
         self.lastFailure = nil
         self.pendingApprovals = []
+        self.pendingUserInputs = []
         self.permissionDenials = []
         self.touchedFiles = []
         self.hasUnreviewedEdits = false
@@ -413,7 +484,7 @@ public struct AgentRunState: Equatable, Sendable {
     }
 
     public var badge: AgentBadgeState {
-        if !pendingApprovals.isEmpty {
+        if !pendingApprovals.isEmpty || !pendingUserInputs.isEmpty {
             return .needsYou
         }
         if isRunning {
@@ -463,6 +534,14 @@ public struct AgentRunState: Equatable, Sendable {
         case let .approvalResolved(id):
             pendingApprovals.removeAll { $0.id == id }
 
+        case let .userInputRequested(request):
+            if !pendingUserInputs.contains(where: { $0.id == request.id }) {
+                pendingUserInputs.append(request)
+            }
+
+        case let .userInputResolved(id):
+            pendingUserInputs.removeAll { $0.id == id }
+
         case let .permissionDenied(denial):
             permissionDenials.append(denial)
 
@@ -476,17 +555,20 @@ public struct AgentRunState: Equatable, Sendable {
             self.isRunning = false
             self.hasCompletedTurn = true
             self.pendingApprovals.removeAll()
+            self.pendingUserInputs.removeAll()
             if let usage { self.lastUsage = usage }
 
         case let .failed(kind, message):
             self.isRunning = false
             self.pendingApprovals.removeAll()
+            self.pendingUserInputs.removeAll()
             self.lastFailure = (kind, message)
 
         case .cancelled:
             self.isRunning = false
             self.wasCancelled = true
             self.pendingApprovals.removeAll()
+            self.pendingUserInputs.removeAll()
 
         case .modelsReported, .rateLimitsReported:
             break

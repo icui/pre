@@ -551,6 +551,34 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// Answers a pending user-input question prompt in a running chat.
+    func answerChatUserInput(_ id: SmartEntry.ID, request: AgentUserInputRequest, response: AgentUserInputResponse) {
+        guard chatControls[id]?.answerUserInput(request.id, response) == true else {
+            NSSound.beep()
+            return
+        }
+        let noticeText: String
+        switch response {
+        case .cancelled:
+            noticeText = "Cancelled question."
+        case let .submitted(answers):
+            let parts = request.questions.compactMap { question -> String? in
+                guard let values = answers[question.id], !values.isEmpty else { return nil }
+                let display = question.isSecret ? "••••" : values.map { value in
+                    question.options.first(where: { $0.value == value })?.label ?? value
+                }.joined(separator: ", ")
+                let label = question.header ?? question.question
+                return "\(label): \(display)"
+            }
+            noticeText = parts.isEmpty ? "Submitted answer." : "Answered — " + parts.joined(separator: "; ")
+        }
+        chats.update(id) { session in
+            session.apply(.userInputResolved(id: request.id))
+            session.messages.append(ChatMessage(role: .notice, text: noticeText))
+            session.streamingMessageID = nil
+        }
+    }
+
     private func closeAgentSession(for session: ChatSession) {
         guard let agent = session.provider.agentProvider, let saved = session.agentSessionID, !saved.isEmpty else { return }
         agentConnections[agent]?.close(session: saved)
@@ -689,64 +717,17 @@ struct ChatView: View {
         DispatchQueue.main.async { composerFocused = true }
     }
 
+    private var pendingPromptCount: Int {
+        guard let session else { return 0 }
+        return session.run.pendingApprovals.count + session.run.pendingUserInputs.count
+    }
+
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     if let session {
-                        if session.messages.isEmpty {
-                            emptyState(session)
-                        }
-                        ForEach(session.messages) { message in
-                            ChatMessageView(message: message) { window.addChatContext($0, to: chatID) }
-                                .id(message.id)
-                            ForEach(session.reviews.filter { $0.afterMessageID == message.id }) { review in
-                                RunReviewCard(review: review, chatID: chatID, window: window)
-                            }
-                        }
-                        if session.isRunning, session.streamingMessageID == nil {
-                            HStack(spacing: 6) {
-                                ProgressView().controlSize(.small)
-                                Text("Working…").foregroundStyle(.paneSecondary)
-                            }
-                        }
-                        ForEach(session.run.pendingApprovals, id: \.id) { request in
-                            approvalCard(request)
-                        }
-                        ForEach(window.planProposals.filter { $0.chatID == chatID }) { proposal in
-                            PlanProposalCard(window: window, proposal: proposal)
-                        }
-                        failureActions(session)
-                        if !session.queue.isEmpty {
-                            Label(session.queue.count == 1 ? "1 follow-up queued" : "\(session.queue.count) follow-ups queued",
-                                  systemImage: "text.badge.plus")
-                                .font(.callout)
-                                .foregroundStyle(.paneSecondary)
-                        }
-                        if session.run.badge == .review, session.reviews.allSatisfy(\.isReviewed) {
-                            HStack {
-                                Label("Edited \(session.run.touchedFiles.joined(separator: ", "))", systemImage: "eye")
-                                    .font(.callout)
-                                Spacer()
-                                Button("Mark as Reviewed") {
-                                    window.chats.update(chatID) { $0.markReviewed() }
-                                }
-                            }
-                            .padding(10)
-                            .paneCardSurface(cornerRadius: 8)
-                        }
-                        if let step = window.stepToProposeDone(in: session) {
-                            Button {
-                                window.proposeStepDone(chatID)
-                            } label: {
-                                Label("Propose Marking Step \(step.id) Done…", systemImage: "checkmark.circle")
-                                    .font(.callout)
-                            }
-                            .buttonStyle(.borderless)
-                            .foregroundStyle(.paneSecondary)
-                            .help("Ask the agent to propose marking step \(step.id) done with a log entry, for you to accept or reject")
-                        }
-                        Color.clear.frame(height: 1).id("bottom")
+                        transcriptBody(session)
                     }
                 }
                 .padding(16)
@@ -755,8 +736,61 @@ struct ChatView: View {
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .onChange(of: session?.messages.last?.text.count) { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: session?.messages.count) { proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: pendingPromptCount) { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: window.pendingPlanProposals(chatID: chatID).count) { proxy.scrollTo("bottom", anchor: .bottom) }
         }
+    }
+
+    @ViewBuilder
+    private func transcriptBody(_ session: ChatSession) -> some View {
+        if session.messages.isEmpty {
+            emptyState(session)
+        }
+        ForEach(session.messages) { message in
+            ChatMessageView(message: message) { window.addChatContext($0, to: chatID) }
+                .id(message.id)
+            ForEach(session.reviews.filter { $0.afterMessageID == message.id }) { review in
+                RunReviewCard(review: review, chatID: chatID, window: window)
+            }
+        }
+        if session.isRunning, session.streamingMessageID == nil {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Working…").foregroundStyle(.paneSecondary)
+            }
+        }
+        pendingCards(session)
+        failureActions(session)
+        if !session.queue.isEmpty {
+            Label(session.queue.count == 1 ? "1 follow-up queued" : "\(session.queue.count) follow-ups queued",
+                  systemImage: "text.badge.plus")
+                .font(.callout)
+                .foregroundStyle(.paneSecondary)
+        }
+        if session.run.badge == .review, session.reviews.allSatisfy(\.isReviewed) {
+            HStack {
+                Label("Edited \(session.run.touchedFiles.joined(separator: ", "))", systemImage: "eye")
+                    .font(.callout)
+                Spacer()
+                Button("Mark as Reviewed") {
+                    window.chats.update(chatID) { $0.markReviewed() }
+                }
+            }
+            .padding(10)
+            .paneCardSurface(cornerRadius: 8)
+        }
+        if let step = window.stepToProposeDone(in: session) {
+            Button {
+                window.proposeStepDone(chatID)
+            } label: {
+                Label("Propose Marking Step \(step.id) Done…", systemImage: "checkmark.circle")
+                    .font(.callout)
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.paneSecondary)
+            .help("Ask the agent to propose marking step \(step.id) done with a log entry, for you to accept or reject")
+        }
+        Color.clear.frame(height: 1).id("bottom")
     }
 
     private func emptyState(_ session: ChatSession) -> some View {
@@ -795,6 +829,21 @@ struct ChatView: View {
         provider.descriptor.permissionsSummary(permission: permission,
                                                claudeInteractiveApprovals: interactiveApprovals,
                                                codexSandbox: codexSandbox)
+    }
+
+    @ViewBuilder
+    private func pendingCards(_ session: ChatSession) -> some View {
+        ForEach(session.run.pendingApprovals, id: \.id) { request in
+            approvalCard(request)
+        }
+        ForEach(session.run.pendingUserInputs) { request in
+            UserInputCard(request: request) { response in
+                window.answerChatUserInput(chatID, request: request, response: response)
+            }
+        }
+        ForEach(window.planProposals.filter { $0.chatID == chatID }) { proposal in
+            PlanProposalCard(window: window, proposal: proposal)
+        }
     }
 
     /// A question from the agent: what it wants to do, and Allow / Deny.
@@ -1728,6 +1777,163 @@ private struct ChatModelPopover: View {
         .buttonStyle(.plain)
         .accessibilityLabel(model.displayName)
         .padding(.vertical, 3)
+    }
+}
+
+/// Interactive prompt card shown when an agent asks the user one or more questions
+/// (Claude `AskUserQuestion`, Codex `item/tool/requestUserInput`, Antigravity `elicitation/create`).
+private struct UserInputCard: View {
+    final class DraftState: ObservableObject {
+        @Published var selectedByQuestion: [String: Set<String>] = [:]
+        @Published var otherTextByQuestion: [String: String] = [:]
+    }
+
+    let request: AgentUserInputRequest
+    let onRespond: (AgentUserInputResponse) -> Void
+
+    @StateObject private var state = DraftState()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(request.title ?? "Agent has a question", systemImage: "questionmark.bubble")
+                .font(.callout.weight(.semibold))
+
+            ForEach(Array(request.questions.enumerated()), id: \.element.id) { index, question in
+                if index > 0 {
+                    Divider()
+                }
+                questionView(question)
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel") { onRespond(.cancelled) }
+                Button("Submit") { submit() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canSubmit)
+            }
+        }
+        .padding(12)
+        .paneCardSurface(cornerRadius: 8)
+    }
+
+    @ViewBuilder
+    private func questionView(_ question: AgentUserInputQuestion) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let header = question.header, !header.isEmpty {
+                Text(header)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.paneSecondary)
+            }
+            Text(question.question)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if !question.options.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(question.options, id: \.value) { option in
+                        optionRow(option, for: question)
+                    }
+                }
+            }
+
+            if question.allowsOther || question.options.isEmpty {
+                let binding = Binding<String>(
+                    get: { state.otherTextByQuestion[question.id] ?? "" },
+                    set: { newValue in
+                        state.otherTextByQuestion[question.id] = newValue
+                        if !question.allowsMultiple, !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            state.selectedByQuestion[question.id] = []
+                        }
+                    }
+                )
+                let placeholder = question.options.isEmpty ? "Type your answer…" : "Other (optional)…"
+                if question.isSecret {
+                    SecureField(placeholder, text: binding)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { if canSubmit { submit() } }
+                } else {
+                    TextField(placeholder, text: binding)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { if canSubmit { submit() } }
+                }
+            }
+        }
+    }
+
+    private func optionRow(_ option: AgentUserInputOption, for question: AgentUserInputQuestion) -> some View {
+        let isSelected = state.selectedByQuestion[question.id]?.contains(option.value) == true
+        let iconName = question.allowsMultiple
+            ? (isSelected ? "checkmark.square.fill" : "square")
+            : (isSelected ? "checkmark.circle.fill" : "circle")
+        return Button {
+            var current = state.selectedByQuestion[question.id] ?? []
+            if question.allowsMultiple {
+                if current.contains(option.value) {
+                    current.remove(option.value)
+                } else {
+                    current.insert(option.value)
+                }
+                state.selectedByQuestion[question.id] = current
+            } else {
+                state.selectedByQuestion[question.id] = [option.value]
+                state.otherTextByQuestion[question.id] = ""
+            }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: iconName)
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(option.label)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let description = option.description, !description.isEmpty {
+                        Text(description)
+                            .font(.caption)
+                            .foregroundStyle(.paneSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(isSelected ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func answers(for question: AgentUserInputQuestion) -> [String] {
+        let chosenSet = state.selectedByQuestion[question.id] ?? []
+        var values = question.options.map(\.value).filter { chosenSet.contains($0) }
+        let other = (state.otherTextByQuestion[question.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !other.isEmpty, !values.contains(other) {
+            values.append(other)
+        }
+        return values
+    }
+
+    private var canSubmit: Bool {
+        let requiredSatisfied = request.questions
+            .filter(\.isRequired)
+            .allSatisfy { !answers(for: $0).isEmpty }
+        guard requiredSatisfied else { return false }
+        return request.questions.contains { !answers(for: $0).isEmpty }
+    }
+
+    private func submit() {
+        var collected: [String: [String]] = [:]
+        for question in request.questions {
+            let values = answers(for: question)
+            if !values.isEmpty {
+                collected[question.id] = values
+            }
+        }
+        onRespond(.submitted(collected))
     }
 }
 

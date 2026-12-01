@@ -409,6 +409,9 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             notice("Edited \(paths)")
         case let .approvalRequested(request):
             notice("Waiting for approval: \(request.summary)")
+        case let .userInputRequested(request):
+            let summary = request.title ?? request.questions.first?.question ?? "User input requested"
+            notice("Waiting for your answer: \(summary)")
         case let .permissionDenied(denial):
             notice("Denied \(denial.toolName): \(denial.summary)")
         case let .failed(_, message):

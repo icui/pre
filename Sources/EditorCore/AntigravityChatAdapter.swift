@@ -61,6 +61,7 @@ public struct AntigravityACPClient: AgentSessionClient {
     /// Stop was sent; waiting for the agent to answer what's in flight.
     private var cancelling = false
     private var pendingPermissions: [String: Permission] = [:]
+    private var pendingElicitations: [String: PendingElicitation] = [:]
     private var stderrTail: [String] = []
     private var tools: [String: AgentToolActivity] = [:]
     /// Value sent in the currently in-flight `session/set_config_option` request.
@@ -75,6 +76,12 @@ public struct AntigravityACPClient: AgentSessionClient {
         /// The request's JSON-RPC id, echoed back as sent (Antigravity uses strings).
         var rawID: AgentJSON.JSONID
         var options: [(id: String, kind: String)]
+    }
+
+    struct PendingElicitation: Sendable {
+        var rawID: AgentJSON.JSONID
+        /// JSON Schema property name -> `"string"|"array"|"boolean"|"number"|"integer"`.
+        var fieldTypes: [String: String]
     }
 
     public init(workingDirectory: String, resumeSessionID: String?, prompt: String,
@@ -96,7 +103,11 @@ public struct AntigravityACPClient: AgentSessionClient {
     public static func initializeRequest() -> Data {
         request(initializeID, "initialize", [
             "protocolVersion": 1,
-            "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false], "terminal": false],
+            "clientCapabilities": [
+                "fs": ["readTextFile": false, "writeTextFile": false],
+                "terminal": false,
+                "elicitation": ["form": [String: Any]()]
+            ],
             "clientInfo": ["name": "Pre", "version": "1"],
         ])
     }
@@ -149,6 +160,8 @@ public struct AntigravityACPClient: AgentSessionClient {
         cancelling = true
         var lines = pendingPermissions.values.compactMap { Self.permissionResponse($0, .cancel) }
         pendingPermissions.removeAll()
+        lines += pendingElicitations.values.compactMap { Self.elicitationResponse($0, .cancelled) }
+        pendingElicitations.removeAll()
         if let sessionID, let line = AgentJSON.encodeLine(["jsonrpc": "2.0", "method": "session/cancel", "params": ["sessionId": sessionID]]) {
             lines.append(line)
         }
@@ -165,12 +178,16 @@ public struct AntigravityACPClient: AgentSessionClient {
     public static func turnKey(_ params: [String: Any]) -> String? { nil }
     public var turnKey: String? { nil }
 
-    /// A permission request for a session with no running turn is cancelled; other requests
-    /// aren't supported.
+    /// A permission or elicitation request for a session with no running turn is cancelled;
+    /// other requests aren't supported.
     public static func unroutedReply(method: String, id: Any) -> Data? {
-        AgentJSON.encodeLine(method == "session/request_permission"
-            ? ["jsonrpc": "2.0", "id": id, "result": ["outcome": ["outcome": "cancelled"]]]
-            : ["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Pre doesn't support \(method)."]])
+        if method == "session/request_permission" {
+            return AgentJSON.encodeLine(["jsonrpc": "2.0", "id": id, "result": ["outcome": ["outcome": "cancelled"]]])
+        }
+        if method == "elicitation/create" {
+            return AgentJSON.encodeLine(["jsonrpc": "2.0", "id": id, "result": ["action": "cancel"]])
+        }
+        return AgentJSON.encodeLine(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Pre doesn't support \(method)."]])
     }
 
     public mutating func receive(_ line: String) -> Step {
@@ -397,6 +414,12 @@ public struct AntigravityACPClient: AgentSessionClient {
         return Self.permissionResponse(permission, decision)
     }
 
+    /// The line answering an `elicitation/create` prompt `id`, or nil when it isn't pending.
+    public mutating func answerUserInput(_ id: String, _ response: AgentUserInputResponse) -> Data? {
+        guard let elicitation = pendingElicitations.removeValue(forKey: id) else { return nil }
+        return Self.elicitationResponse(elicitation, response)
+    }
+
     public mutating func finish(outcome: ProcessOutcome) -> [AgentEvent] {
         guard !finished else { return [] }
         finished = true
@@ -409,8 +432,12 @@ public struct AntigravityACPClient: AgentSessionClient {
     // MARK: Requests from the agent
 
     private mutating func handleRequest(_ method: String, id: AgentJSON.JSONID, params: [String: Any], into step: inout Step) {
+        if method == "elicitation/create" {
+            handleElicitation(id: id, params: params, into: &step)
+            return
+        }
         guard method == "session/request_permission" else {
-            // Pre offers no file system, terminal or question methods.
+            // Pre offers no file system or terminal methods.
             if let line = AgentJSON.encodeLine(["jsonrpc": "2.0", "id": id.value,
                                                 "error": ["code": -32601, "message": "Pre doesn't support \(method)."]]) {
                 step.writes.append(line)
@@ -468,6 +495,151 @@ public struct AntigravityACPClient: AgentSessionClient {
         }
         let outcome: [String: Any] = chosen.map { ["outcome": "selected", "optionId": $0] } ?? ["outcome": "cancelled"]
         return AgentJSON.encodeLine(["jsonrpc": "2.0", "id": permission.rawID.value, "result": ["outcome": outcome]])
+    }
+
+    private mutating func handleElicitation(id: AgentJSON.JSONID, params: [String: Any], into step: inout Step) {
+        let mode = AgentJSON.string(params, "mode") ?? "form"
+        guard mode == "form", let schema = AgentJSON.dict(params, "requestedSchema") else {
+            if let line = AgentJSON.encodeLine(["jsonrpc": "2.0", "id": id.value, "result": ["action": "decline"]]) {
+                step.writes.append(line)
+            }
+            return
+        }
+        let message = AgentJSON.string(params, "message")
+        let properties = AgentJSON.dict(schema, "properties") ?? [:]
+        let required = Set((AgentJSON.array(schema, "required") ?? []).compactMap { $0 as? String })
+        let sortedKeys = properties.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        var fieldTypes: [String: String] = [:]
+        var questions: [AgentUserInputQuestion] = []
+
+        for key in sortedKeys {
+            guard let prop = properties[key] as? [String: Any] else { continue }
+            let type = AgentJSON.string(prop, "type") ?? "string"
+            fieldTypes[key] = type
+            let title = AgentJSON.string(prop, "title")
+            let description = AgentJSON.string(prop, "description")
+            let header: String?
+            let promptText: String
+            if let title, !title.isEmpty, let description, !description.isEmpty, title != description {
+                header = title
+                promptText = description
+            } else {
+                header = nil
+                promptText = (title?.isEmpty == false ? title : nil)
+                    ?? (description?.isEmpty == false ? description : nil)
+                    ?? key
+            }
+
+            let options: [AgentUserInputOption]
+            let allowsMultiple: Bool
+            let allowsOther: Bool
+            if type == "boolean" {
+                options = [
+                    AgentUserInputOption(value: "true", label: "Yes"),
+                    AgentUserInputOption(value: "false", label: "No")
+                ]
+                allowsMultiple = false
+                allowsOther = false
+            } else if type == "array" {
+                let items = AgentJSON.dict(prop, "items") ?? [:]
+                options = Self.schemaOptions(in: items)
+                allowsMultiple = true
+                allowsOther = true
+            } else {
+                options = Self.schemaOptions(in: prop)
+                allowsMultiple = false
+                allowsOther = true
+            }
+
+            questions.append(AgentUserInputQuestion(
+                id: key,
+                header: header,
+                question: promptText,
+                options: options,
+                allowsMultiple: allowsMultiple,
+                allowsOther: allowsOther,
+                isSecret: false,
+                isRequired: required.contains(key)
+            ))
+        }
+
+        if questions.isEmpty {
+            if let line = AgentJSON.encodeLine(["jsonrpc": "2.0", "id": id.value, "result": ["action": "decline"]]) {
+                step.writes.append(line)
+            }
+            return
+        }
+        let key = id.key
+        pendingElicitations[key] = PendingElicitation(rawID: id, fieldTypes: fieldTypes)
+        step.events.append(.userInputRequested(AgentUserInputRequest(
+            id: key,
+            title: message?.isEmpty == true ? nil : message,
+            questions: questions
+        )))
+    }
+
+    private static func schemaOptions(in schema: [String: Any]) -> [AgentUserInputOption] {
+        if let choices = AgentJSON.array(schema, "oneOf") ?? AgentJSON.array(schema, "anyOf") {
+            let parsed = choices.compactMap { raw -> AgentUserInputOption? in
+                guard let dict = raw as? [String: Any],
+                      let value = AgentJSON.string(dict, "const") else { return nil }
+                let label = AgentJSON.string(dict, "title") ?? value
+                let description = AgentJSON.string(dict, "description")
+                return AgentUserInputOption(
+                    value: value,
+                    label: label,
+                    description: description?.isEmpty == true ? nil : description
+                )
+            }
+            if !parsed.isEmpty { return parsed }
+        }
+        if let values = AgentJSON.array(schema, "enum") {
+            let names = (AgentJSON.array(schema, "enumNames") ?? []).compactMap { $0 as? String }
+            return values.enumerated().compactMap { index, raw in
+                guard let value = raw as? String else { return nil }
+                let label = index < names.count && !names[index].isEmpty ? names[index] : value
+                return AgentUserInputOption(value: value, label: label)
+            }
+        }
+        return []
+    }
+
+    static func elicitationResponse(_ elicitation: PendingElicitation, _ response: AgentUserInputResponse) -> Data? {
+        switch response {
+        case let .submitted(answers):
+            var content: [String: Any] = [:]
+            for (field, values) in answers {
+                let cleaned = values
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                guard !cleaned.isEmpty else { continue }
+                let type = elicitation.fieldTypes[field] ?? "string"
+                switch type {
+                case "array":
+                    content[field] = cleaned
+                case "boolean":
+                    let first = cleaned[0].lowercased()
+                    content[field] = (first == "true" || first == "yes" || first == "1")
+                case "integer":
+                    content[field] = Int(cleaned[0]) ?? cleaned[0]
+                case "number":
+                    content[field] = Double(cleaned[0]) ?? cleaned[0]
+                default:
+                    content[field] = cleaned[0]
+                }
+            }
+            return AgentJSON.encodeLine([
+                "jsonrpc": "2.0",
+                "id": elicitation.rawID.value,
+                "result": ["action": "accept", "content": content]
+            ])
+        case .cancelled:
+            return AgentJSON.encodeLine([
+                "jsonrpc": "2.0",
+                "id": elicitation.rawID.value,
+                "result": ["action": "cancel"]
+            ])
+        }
     }
 
     // MARK: Session updates
@@ -672,12 +844,18 @@ public struct AntigravityChatAdapter: ChatAdapter {
                     .mappingMissingExecutable(provider: .antigravity, executable: executable))
             }, finish: {
                 control.onAnswer(nil)
+                control.onUserInput(nil)
                 control.onSteer(nil)
                 continuation.finish()
             })
             control.onAnswer { id, decision in
                 guard connection.answer(turn, id, decision) else { return false }
                 continuation.yield(.approvalResolved(id: id))
+                return true
+            }
+            control.onUserInput { id, response in
+                guard connection.answerUserInput(turn, id, response) else { return false }
+                continuation.yield(.userInputResolved(id: id))
                 return true
             }
             control.onSteer { draft in
@@ -687,6 +865,7 @@ public struct AntigravityChatAdapter: ChatAdapter {
             }
             continuation.onTermination = { _ in
                 control.onAnswer(nil)
+                control.onUserInput(nil)
                 control.onSteer(nil)
                 connection.cancel(turn)
             }

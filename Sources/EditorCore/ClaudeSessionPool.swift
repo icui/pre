@@ -56,6 +56,9 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
         /// `can_use_tool` requests of the running turn that haven't been answered, mapped to
         /// serialized `permission_suggestions` JSON (when offered) for `approveForSession`.
         var openApprovals: [String: Data?] = [:]
+        /// Open `AskUserQuestion` requests, mapped to the serialized original `input` JSON object
+        /// so `updatedInput` preserves `questions` alongside `answers`.
+        var openUserInputs: [String: Data] = [:]
         var stdout = LineStreamDecoder()
         var stderr = LineStreamDecoder()
 
@@ -202,6 +205,23 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
         }
     }
 
+    /// Answers an `AskUserQuestion` prompt in a running turn; false when it isn't pending.
+    public func answerUserInput(_ handle: TurnHandle, _ id: String, _ response: AgentUserInputResponse) -> Bool {
+        lock.withLock {
+            guard let process = processes.values.first(where: { !$0.stopping && $0.turn?.serial == handle.serial }),
+                  let run = process.run,
+                  let inputData = process.openUserInputs.removeValue(forKey: id) else { return false }
+            let originalInput = (try? JSONSerialization.jsonObject(with: inputData) as? [String: Any]) ?? [:]
+            guard let line = ClaudeControlCodec.userInputResponse(
+                requestID: id,
+                originalInput: originalInput,
+                response: response
+            ) else { return false }
+            run.writeStdin(line)
+            return true
+        }
+    }
+
     /// Stops one chat's turn with `interrupt`, keeping its process; other chats are untouched.
     /// The stream is already over, so nothing more is emitted for it.
     public func cancel(_ handle: TurnHandle) {
@@ -224,11 +244,13 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
                     }
                     process.interrupting = handle.serial
                     // Written under the lock, so they reach stdin before any later message:
-                    // denials for approvals Claude is waiting on, then the interrupt.
-                    for id in process.openApprovals.keys.sorted() {
+                    // denials for approvals and questions Claude is waiting on, then the interrupt.
+                    let openIDs = Set(process.openApprovals.keys).union(process.openUserInputs.keys).sorted()
+                    for id in openIDs {
                         if let deny = ClaudeControlCodec.approvalResponse(requestID: id, decision: .cancel) { run.writeStdin(deny) }
                     }
                     process.openApprovals.removeAll()
+                    process.openUserInputs.removeAll()
                     run.writeStdin(line)
                     restartInterruptDeadline(process)
                 }
@@ -334,6 +356,17 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
         return try? JSONSerialization.data(withJSONObject: suggestions)
     }
 
+    private static func toolInputData(in line: String) -> Data {
+        guard let object = AgentJSON.parseObject(line),
+              AgentJSON.string(object, "type") == "control_request",
+              let request = AgentJSON.dict(object, "request"),
+              let input = AgentJSON.dict(request, "input"),
+              let data = try? JSONSerialization.data(withJSONObject: input) else {
+            return Data("{}".utf8)
+        }
+        return data
+    }
+
     /// Marks a process stopping and ends its running turn as cancelled. It stays in the pool
     /// until it exits. Call with the lock held.
     private func retire(_ process: Process, into effects: inout Effects) {
@@ -342,6 +375,7 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
         process.turn = nil
         process.interrupting = nil
         process.openApprovals.removeAll()
+        process.openUserInputs.removeAll()
         guard !process.stopping else { return }
         process.stopping = true
         if let run = process.run { effects.kills.append(run) }
@@ -420,6 +454,9 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
                     if case let .approvalRequested(request) = event {
                         process.openApprovals.updateValue(Self.permissionSuggestionsData(in: line), forKey: request.id)
                     }
+                    if case let .userInputRequested(request) = event {
+                        process.openUserInputs[request.id] = Self.toolInputData(in: line)
+                    }
                 }
                 let emit = turn.emit
                 actions += events.map { event in { emit(event) } }
@@ -433,6 +470,7 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
                     // The process stays for the chat's next message until closed or idle timeout.
                     process.turn = nil
                     process.openApprovals.removeAll()
+                    process.openUserInputs.removeAll()
                     actions.append(turn.finish)
                     scheduleIdleTimerIfNeeded(process)
                 } else {

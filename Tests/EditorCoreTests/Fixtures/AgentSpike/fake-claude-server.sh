@@ -16,6 +16,9 @@
 #     text with "slow"  → waits a second before system init (then as "wait")
 #     text with "ask"   → a can_use_tool control_request for Bash `echo hi`; the host's
 #                         control_response gets "Answered <behavior>." and a result
+#     text with "question" → a can_use_tool control_request for AskUserQuestion with single-select
+#                         and multi-select questions; the host's control_response gets the answers
+#                         back as a reply and a result
 #     text with "crash" → exits 1
 #     text with "later" → waits three seconds, then replies as usual (a turn that ends while
 #                         the chat is hidden, for the unread badge)
@@ -95,8 +98,15 @@ while IFS= read -r line; do
     *'"type":"control_response"'*)
       behavior=$(printf '%s' "$line" | sed -n 's/.*"behavior":"\([a-z]*\)".*/\1/p')
       waiting=
-      text_delta "Answered ${behavior}."
-      result "Answered ${behavior}." ;;
+      case "$line" in
+        *'"answers":'*)
+          summary=$(/usr/bin/python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); a=d.get("response",{}).get("response",{}).get("updatedInput",{}).get("answers",{}); print("; ".join(f"{k}={v}" for k,v in sorted(a.items())))' "$line" 2>/dev/null || echo "")
+          text_delta "Got answers (${behavior}): ${summary}"
+          result "Got answers (${behavior}): ${summary}" ;;
+        *)
+          text_delta "Answered ${behavior}."
+          result "Answered ${behavior}." ;;
+      esac ;;
     *'"type":"user"'*)
       [ -n "$dying" ] && exit 0
       n=$((n + 1))
@@ -133,6 +143,9 @@ while IFS= read -r line; do
           done_tool 3 ""
           text_delta "Edited notes.txt, wrote docs/summary.md and appended to config.txt."
           result "Edited three files." ;;
+        *question*)
+          waiting=1
+          printf '{"type":"control_request","request_id":"ask-%s","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"title":"Clarify before editing","questions":[{"header":"Storage","question":"Which storage backend should we use?","multiSelect":false,"options":[{"label":"SQLite (Recommended)","description":"Embedded local database"},{"label":"JSON files","description":"Simple human-readable files"}]},{"header":"Extras","question":"Which features should be included?","multiSelect":true,"options":[{"label":"Search","description":"Full-text search"},{"label":"Export","description":"Export to Markdown"}]}]},"tool_use_id":"tu-ask-%s"}}\n' "$n" "$n" ;;
         *ask*)
           waiting=1
           printf '{"type":"control_request","request_id":"perm-%s","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo hi"},"tool_use_id":"tu-%s"}}\n' "$n" "$n" ;;

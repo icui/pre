@@ -74,6 +74,7 @@ public struct CodexChatAdapter: ChatAdapter {
                     .mappingMissingExecutable(provider: .codex, executable: executable))
             }, finish: {
                 control.onAnswer(nil)
+                control.onUserInput(nil)
                 control.onSteer(nil)
                 continuation.finish()
             })
@@ -82,12 +83,18 @@ public struct CodexChatAdapter: ChatAdapter {
                 continuation.yield(.approvalResolved(id: id))
                 return true
             }
+            control.onUserInput { id, response in
+                guard connection.answerUserInput(turn, id, response) else { return false }
+                continuation.yield(.userInputResolved(id: id))
+                return true
+            }
             control.onSteer { draft in
                 let text = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: [], message: draft, resumeSessionID: "steer"))
                 return connection.steer(turn, text)
             }
             continuation.onTermination = { _ in
                 control.onAnswer(nil)
+                control.onUserInput(nil)
                 control.onSteer(nil)
                 connection.cancel(turn)
             }

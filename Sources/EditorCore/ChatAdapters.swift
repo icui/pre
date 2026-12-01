@@ -77,6 +77,7 @@ public final class ChatTurnControl: @unchecked Sendable {
     public let skills: [String]
     private let lock = NSLock()
     private var handler: (@Sendable (String, AgentApprovalDecision) -> Bool)?
+    private var userInputHandler: (@Sendable (String, AgentUserInputResponse) -> Bool)?
     private var steerHandler: (@Sendable (ChatDraft) -> Bool)?
 
     public init(permission: AgentPermissionLevel = .ask, skills: [String] = []) {
@@ -97,6 +98,21 @@ public final class ChatTurnControl: @unchecked Sendable {
         let handler = handler
         lock.unlock()
         return handler?(requestID, decision) ?? false
+    }
+
+    /// Set by the adapter while its turn can take answers to interactive user-input prompts.
+    public func onUserInput(_ handler: (@Sendable (String, AgentUserInputResponse) -> Bool)?) {
+        lock.lock()
+        self.userInputHandler = handler
+        lock.unlock()
+    }
+
+    @discardableResult
+    public func answerUserInput(_ requestID: String, _ response: AgentUserInputResponse) -> Bool {
+        lock.lock()
+        let handler = userInputHandler
+        lock.unlock()
+        return handler?(requestID, response) ?? false
     }
 
     /// Set by adapters whose running turn can take another message (Antigravity / Codex steering).

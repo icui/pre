@@ -135,6 +135,7 @@ public struct ClaudeChatAdapter: ChatAdapter {
                     .mappingMissingExecutable(provider: .claude, executable: executable))
             }, finish: {
                 control.onAnswer(nil)
+                control.onUserInput(nil)
                 continuation.finish()
             })
             control.onAnswer { id, decision in
@@ -142,8 +143,14 @@ public struct ClaudeChatAdapter: ChatAdapter {
                 continuation.yield(.approvalResolved(id: id))
                 return true
             }
+            control.onUserInput { id, response in
+                guard sessions.answerUserInput(turn, id, response) else { return false }
+                continuation.yield(.userInputResolved(id: id))
+                return true
+            }
             continuation.onTermination = { _ in
                 control.onAnswer(nil)
+                control.onUserInput(nil)
                 sessions.cancel(turn)
             }
         }

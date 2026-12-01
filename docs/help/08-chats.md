@@ -48,6 +48,8 @@ Two controls beside the message field decide who answers and what it is allowed 
 
 When the agent asks for approval, the chat shows **Allow**, **Deny** and **Allow for Session**. Allow for Session uses the provider's own session grant when it offers one. Otherwise Pre allows the request and answers matching requests in that chat itself until Pre quits: the same command program (allowing `git status` also allows `git log`) or the same tool for edits and other tools.
 
+When an agent asks you a question (multiple choice, checkboxes, or free text), the chat shows a question card and the sidebar row shows a needs-you badge. Choose one or more options or type your own answer and click **Submit**, or click **Cancel** to dismiss it without answering. This works across Claude Code, Codex, and Antigravity, including in Read-only mode.
+
 In the model picker, choose **Configure Models…**. Scroll through **Model visibility** and use the switch beside each Claude Code or Codex model to show or hide it across chats. **Done** stays available below the list and returns you to the picker. Hiding a model preserves the choice in chats already using it. When a vendor catalog refreshes, new models appear automatically and Pre drops visibility preferences for retired models.
 
 Permissions are enforced per provider:

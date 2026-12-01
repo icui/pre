@@ -63,6 +63,8 @@ public struct CodexAppServerClient: AgentSessionClient {
     private var parser = CodexAppServerEventParser()
     /// Approval requests waiting for an answer, by key, with the id as Codex sent it.
     private var pendingApprovals: [String: PendingApproval] = [:]
+    /// `item/tool/requestUserInput` requests waiting for an answer, by key.
+    private var pendingUserInputs: [String: AgentJSON.JSONID] = [:]
 
     struct PendingApproval: Sendable {
         var id: AgentJSON.JSONID
@@ -135,10 +137,15 @@ public struct CodexAppServerClient: AgentSessionClient {
 
     public var turnKey: String? { codexTurnID }
 
-    /// Approvals for a thread with no running turn are refused; other requests aren't supported.
+    /// Approvals and questions for a thread with no running turn are cancelled; other requests aren't supported.
     public static func unroutedReply(method: String, id: Any) -> Data? {
-        approvalMethods.contains(method) ? approvalResponse(method: method, id: id, decision: .cancel, requested: nil)
-            : unsupported(method, id: id)
+        if approvalMethods.contains(method) {
+            return approvalResponse(method: method, id: id, decision: .cancel, requested: nil)
+        }
+        if method == userInputMethod {
+            return userInputResponse(id: id, response: .cancelled)
+        }
+        return unsupported(method, id: id)
     }
 
     public static func processRateLimits(fromNotification method: String, params: [String: Any]) -> AgentRateLimitSnapshot? {
@@ -155,9 +162,26 @@ public struct CodexAppServerClient: AgentSessionClient {
     }
 
     static let permissionsMethod = "item/permissions/requestApproval"
+    static let userInputMethod = "item/tool/requestUserInput"
     static let approvalMethods: Set<String> = [
         "item/commandExecution/requestApproval", "item/fileChange/requestApproval", permissionsMethod,
     ]
+
+    /// Encodes a `ToolRequestUserInputResponse` (`{"answers": {"<qid>": {"answers": [...]}}}`).
+    static func userInputResponse(id: Any, response: AgentUserInputResponse) -> Data? {
+        var encoded: [String: Any] = [:]
+        if case let .submitted(answers) = response {
+            for (qid, values) in answers {
+                let cleaned = values
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                if !cleaned.isEmpty {
+                    encoded[qid] = ["answers": cleaned]
+                }
+            }
+        }
+        return AgentJSON.encodeLine(["jsonrpc": "2.0", "id": id, "result": ["answers": encoded]])
+    }
 
     /// The answer to an approval request. Commands and file changes take a `decision`. A
     /// permissions request takes the granted profile (`PermissionsRequestApprovalResponse`):
@@ -272,11 +296,13 @@ public struct CodexAppServerClient: AgentSessionClient {
                                           "input": [["type": "text", "text": text]]])
     }
 
-    /// Cancels waiting approvals and interrupts the turn, or waits for its id to do so.
+    /// Cancels waiting approvals and questions, and interrupts the turn (or waits for its id).
     public mutating func cancel() -> [Data] {
         guard !finished else { return [] }
         var lines = pendingApprovals.values.compactMap { $0.response(.cancel) }
         pendingApprovals.removeAll()
+        lines += pendingUserInputs.values.compactMap { Self.userInputResponse(id: $0.value, response: .cancelled) }
+        pendingUserInputs.removeAll()
         if let interrupt = interruptRequest() {
             finished = true
             lines.append(interrupt)
@@ -408,6 +434,17 @@ public struct CodexAppServerClient: AgentSessionClient {
     }
 
     private mutating func handleRequest(_ method: String, id: Any, params: [String: Any], line: String, into step: inout AgentClientStep) {
+        if method == Self.userInputMethod, !finished {
+            guard let jsonID = AgentJSON.jsonID(id) else { return }
+            let key = jsonID.key
+            pendingUserInputs[key] = jsonID
+            step.events += parser.parseStdoutLine(line).map { event in
+                guard case var .userInputRequested(request) = event else { return event }
+                request.id = key
+                return .userInputRequested(request)
+            }
+            return
+        }
         guard Self.approvalMethods.contains(method), !finished else {
             if let reply = finished ? Self.unroutedReply(method: method, id: id) : Self.unsupported(method, id: id) {
                 step.writes.append(reply)
@@ -442,6 +479,11 @@ public struct CodexAppServerClient: AgentSessionClient {
         pendingApprovals.removeValue(forKey: id)?.response(decision)
     }
 
+    public mutating func answerUserInput(_ id: String, _ response: AgentUserInputResponse) -> Data? {
+        guard let jsonID = pendingUserInputs.removeValue(forKey: id) else { return nil }
+        return Self.userInputResponse(id: jsonID.value, response: response)
+    }
+
     public mutating func receiveStderr(_ line: String) -> [AgentEvent] {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
@@ -462,6 +504,7 @@ public struct CodexAppServerClient: AgentSessionClient {
     private mutating func end(with events: [AgentEvent], into step: inout AgentClientStep) {
         finished = true
         pendingApprovals.removeAll()
+        pendingUserInputs.removeAll()
         step.closesInput = true
         step.events += events
     }
