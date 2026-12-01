@@ -19,6 +19,9 @@ final class ChatComposer: ObservableObject {
 struct RunStart {
     let snapshot: RunSnapshot
     var reported: Set<String> = []
+    /// Paths another chat's overlapping run reported editing; left out of this run's review
+    /// unless this run reported them too.
+    var reportedElsewhere: Set<String> = []
 }
 
 extension WorkspaceWindowModel {
@@ -509,14 +512,17 @@ extension WorkspaceWindowModel {
     /// chat for review. Runs when a turn ends, fails or is stopped.
     func finishRun(_ id: SmartEntry.ID) async {
         guard let start = runStarts.removeValue(forKey: id) else { return }
+        for other in runStarts.keys { runStarts[other]?.reportedElsewhere.formUnion(start.reported) }
         let root = start.snapshot.root
         let previous = lastRunSnapshot ?? start.snapshot
         let end = await Task.detached(priority: .userInitiated) {
             RunSnapshot.capture(root: root, reusing: previous)
         }.value
         lastRunSnapshot = end
+        let elsewhere = runStarts.values.reduce(start.reportedElsewhere) { $0.union($1.reported) }
         let changes = await Task.detached(priority: .userInitiated) {
             start.snapshot.changes(to: end, reported: start.reported)
+                .filter { $0.isReported || !elsewhere.contains($0.path) }
         }.value
         chats.update(id) { $0.addReview(changes: changes, isTruncated: end.isTruncated) }
     }
