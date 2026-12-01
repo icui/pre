@@ -221,7 +221,10 @@ public struct CodexAppServerClient: AgentSessionClient {
     public func openRequest() -> Data {
         var params: [String: Any] = ["cwd": workingDirectory, "sandbox": sandbox.rawValue, "approvalPolicy": approvalPolicy.rawValue]
         if let model { params["model"] = model }
-        if let planServer { params["config"] = planServer.codexConfig }
+        var config: [String: Any] = planServer?.codexConfig ?? [:]
+        // Codex disables `request_user_input` in default mode unless this feature flag is enabled.
+        config["features.default_mode_request_user_input"] = true
+        params["config"] = config
         if let resumeSessionID {
             params["threadId"] = resumeSessionID
             return request(Self.threadID, "thread/resume", params)

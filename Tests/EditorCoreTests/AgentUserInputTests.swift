@@ -160,12 +160,21 @@ struct AgentUserInputTests {
 
     @Test("CodexAppServerClient handles item/tool/requestUserInput even in readOnly mode")
     func codexRequestUserInput() throws {
+        let initJSON = try #require(AgentJSON.parseObject(String(decoding: CodexAppServerClient.initializeRequest(), as: UTF8.self)))
+        let initParams = try #require(AgentJSON.dict(initJSON, "params"))
+        let initCaps = try #require(AgentJSON.dict(initParams, "capabilities"))
+        #expect(AgentJSON.bool(initCaps, "experimentalApi") == true)
+
         var client = CodexAppServerClient(
             workingDirectory: "/tmp",
             resumeSessionID: nil,
             prompt: "hi",
             readOnly: true
         )
+        let openJSON = try #require(AgentJSON.parseObject(String(decoding: client.openRequest(), as: UTF8.self)))
+        let openParams = try #require(AgentJSON.dict(openJSON, "params"))
+        let openConfig = try #require(AgentJSON.dict(openParams, "config"))
+        #expect(AgentJSON.bool(openConfig, "features.default_mode_request_user_input") == true)
         let line = """
         {"jsonrpc":"2.0","id":7,"method":"item/tool/requestUserInput","params":{"threadId":"t1","turnId":"turn1","itemId":"item1","isBlocking":true,"questions":[{"id":"q1","header":"Mode","question":"Pick one","isOther":true,"isSecret":false,"options":[{"label":"Fast","description":"Quick path"},{"label":"Thorough","description":"Full check"}]},{"id":"q2","header":"Token","question":"API key?","isOther":false,"isSecret":true,"options":null}]}}
         """

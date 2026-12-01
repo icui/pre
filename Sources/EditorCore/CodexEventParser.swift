@@ -99,6 +99,9 @@ public enum CodexAppServerCodec {
                     "name": "pre",
                     "title": "Pre",
                     "version": clientVersion
+                ],
+                "capabilities": [
+                    "experimentalApi": true
                 ]
             ]
         ])
