@@ -620,7 +620,7 @@ extension WorkspaceWindowModel {
         if id.hasPrefix("git-commit/") {
             let hash = id.dropFirst("git-commit/".count)
             guard [40, 64].contains(hash.count), hash.allSatisfy(\.isHexDigit) else { return nil }
-            return git.commits.first { $0.id == id } ?? SmartEntry(id: id, kind: .commit, title: String(id.dropFirst(11).prefix(8)))
+            return git.commits.first { $0.id == id } ?? historyViewState.commitEntry(id) ?? SmartEntry(id: id, kind: .commit, title: String(id.dropFirst(11).prefix(8)))
         }
         let parts = id.split(separator: "/", maxSplits: 2)
         guard parts.count == 3, parts[0] == "git-diff", GitWorkspace.groups.contains(String(parts[1])) else { return nil }

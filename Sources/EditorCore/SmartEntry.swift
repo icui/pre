@@ -4,7 +4,7 @@ import Foundation
 public struct SmartEntry: Identifiable, Hashable, Sendable {
     public enum Kind: String, Codable, Sendable, CaseIterable {
         case home, mainFolder, referenceFolder, changes, worktrees
-        case chat, plan, terminal, build, tasksEditor, problems, settings, help, find
+        case chat, plan, terminal, build, tasksEditor, problems, settings, help, find, history
         case file, folder, diff, commit, recentlyClosed
 
         /// Main, reference and opened folders all show a file explorer.
@@ -65,6 +65,7 @@ public extension SmartEntry {
     static let settingsID = "settings"
     static let findID = "find"
     static let problemsID = "problems"
+    static let historyID = "history"
     static let planID = "plan"
     static let terminalLauncherID = "terminal"
     static let chatLauncherID = "chat"
@@ -144,6 +145,11 @@ public extension SmartEntry {
             detail = nil
         }
         return SmartEntry(id: planID, kind: .plan, title: "Plan", detail: detail, isPersistent: true)
+    }
+
+    /// Dynamic by default, opened as a popup via Go › History (`⌘Y`) and expandable into a pane or pinnable.
+    static func history(pinned: Bool = false) -> SmartEntry {
+        SmartEntry(id: historyID, kind: .history, title: "History", isPersistent: pinned)
     }
 
     static func problems(pinned: Bool = false, count: Int = 0) -> SmartEntry {

@@ -601,6 +601,9 @@ struct SidebarEntryRow: View {
                 if let changesMode {
                     Button(changesMode.peekChangesTitle) { swipe.presentPopup(entry, peekMode: changesMode) }
                 }
+                if let segment = window.historySegment(for: entry) {
+                    Button("Show All in History") { window.showHistory(segment) }
+                }
                 if entry.kind == .terminal, let session = window.terminals.session(entry.id),
                    session.command != nil, !session.isRunning {
                     Divider()
@@ -1528,6 +1531,7 @@ extension SmartEntry.Kind {
         case .help: "book"
         case .settings: "gearshape"
         case .find: "magnifyingglass.circle"
+        case .history: "clock"
         case .file: "doc.text"
         case .folder: "folder"
         case .diff: "rectangle.split.2x1"

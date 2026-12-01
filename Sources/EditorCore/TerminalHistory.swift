@@ -1,6 +1,7 @@
 import Foundation
 
 public struct TerminalHistory: Codable, Equatable, Identifiable, Sendable {
+    public static let idPrefix = "terminal-history:"
     public let id: String
     public let title: String
     public let command: String?
@@ -13,7 +14,7 @@ public struct TerminalHistory: Codable, Equatable, Identifiable, Sendable {
 
     public init(title: String, command: String?, shell: String, directory: URL, started: Date,
                 closed: Date = Date(), exitCode: Int32?, buffer: Data) {
-        id = "terminal-history:" + UUID().uuidString
+        id = Self.idPrefix + UUID().uuidString
         self.title = title
         self.command = command
         self.shell = shell

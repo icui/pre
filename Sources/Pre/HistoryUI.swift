@@ -1,0 +1,287 @@
+import AppKit
+import EditorCore
+import SwiftUI
+
+/// The History pane's segment, filter and loaded commit log (Go › History, `⌘Y`).
+@MainActor
+final class HistoryViewState: ObservableObject {
+    @Published var segment: HistorySegment = .chats
+    @Published var query = ""
+    @Published private(set) var commits: [HistoryCommit] = []
+    /// How many commits were asked for; fewer came back when the log is that short.
+    @Published private(set) var requestedCommits = HistoryCommit.pageSize
+    @Published private(set) var isLoadingCommits = false
+    @Published private(set) var commitError: String?
+    private var loadTask: Task<Void, Never>?
+
+    var canLoadMoreCommits: Bool { commits.count >= requestedCommits }
+
+    func reset() {
+        query = ""
+        segment = .chats
+        requestedCommits = HistoryCommit.pageSize
+    }
+
+    /// Reads the main folder's commit log. `more` adds another page.
+    func loadCommits(in window: WorkspaceWindowModel, more: Bool = false) {
+        if more { requestedCommits += HistoryCommit.pageSize }
+        guard let git = window.git, git.status.oid != "(initial)" else {
+            loadTask?.cancel()
+            isLoadingCommits = false
+            commits = []
+            commitError = nil
+            return
+        }
+        let root = git.root
+        let count = requestedCommits
+        loadTask?.cancel()
+        isLoadingCommits = true
+        loadTask = Task { [weak self, weak window] in
+            guard let window else { return }
+            let output = await window.gitCommand(HistoryCommit.arguments(count: count), at: root)
+            guard !Task.isCancelled, let self else { return }
+            self.isLoadingCommits = false
+            if output.outcome.isSuccess {
+                self.commits = HistoryCommit.parse(output.stdout)
+                self.commitError = nil
+            } else {
+                self.commitError = output.stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+    }
+
+    /// The loaded commit with `id`, so an older commit opened from History keeps its subject.
+    func commitEntry(_ id: SmartEntry.ID) -> SmartEntry? {
+        commits.first { $0.id == id }?.entry
+    }
+}
+
+extension WorkspaceWindowModel {
+    /// Go › History (`⌘Y`): opens History as a popup by default, or focuses it where it is.
+    /// `segment` selects that list first (Show in History from a sidebar row).
+    func showHistory(_ segment: HistorySegment? = nil) {
+        if let segment {
+            historyViewState.query = ""
+            historyViewState.segment = segment
+        }
+        markHistoryShown()
+        sidebarClose.unhide(SmartEntry.historyID)
+        if let pane = area.layout.pane(containing: SmartEntry.historyID) {
+            focusPane(pane)
+        } else if area.popup?.entry != SmartEntry.historyID {
+            presentCommandPopup(entry(id: SmartEntry.historyID) ?? .history())
+        }
+    }
+
+    /// The History segment that lists `entry`, when it is a past chat, commit or closed terminal.
+    func historySegment(for entry: SmartEntry) -> HistorySegment? {
+        guard mainFolder != nil, let segment = HistorySegment(entry) else { return nil }
+        if segment == .chats, chats.session(entry.id)?.isFinished != true { return nil }
+        return segment
+    }
+
+    /// Past chats, newest finished first.
+    var pastChats: [ChatSession] {
+        chats.sessions.filter(\.isFinished).sorted { $0.finished! > $1.finished! }
+    }
+
+    /// Opens an item chosen in History. Like Find's automatic mode: from a History popup the item
+    /// opens in the main area where its kind is configured to go; from a History pane it opens as a popup.
+    func openFromHistory(_ entry: SmartEntry) {
+        if area.popup?.entry == SmartEntry.historyID {
+            open(entry, asConfigured: true)
+        } else if area.layout.pane(containing: entry.id) != nil {
+            open(entry)
+        } else {
+            presentPopup(entry)
+        }
+    }
+}
+
+struct HistoryView: View {
+    @ObservedObject var window: WorkspaceWindowModel
+    @ObservedObject var state: HistoryViewState
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                PaneSearchField(placeholder: "Filter \(state.segment.title.lowercased())…", text: $state.query,
+                                accessibilityID: "PreHistoryFilter")
+
+                CardHeaderCapsule(accessibilityLabel: "History") {
+                    ForEach(HistorySegment.allCases) { segment in
+                        ToolbarTextSegment(title: segment.title, isSelected: state.segment == segment,
+                                           helpText: "Show past " + segment.title.lowercased()) {
+                            state.segment = segment
+                        }
+                    }
+                }
+
+                Text(summary)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.paneSecondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            Divider()
+
+            if rows.isEmpty {
+                emptyView
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(rows) { row in
+                            HistoryRow(row: row) { window.openFromHistory(row.entry) }
+                                .contextMenu {
+                                    Button(EditorCommand.openEntry.descriptor.title) { window.open(row.entry, asConfigured: true) }
+                                    Button(EditorCommand.peekEntry.descriptor.title) { window.presentPopup(row.entry) }
+                                    if row.entry.kind == .commit {
+                                        Divider()
+                                        Button("Copy Commit Hash") {
+                                            NSPasteboard.general.clearContents()
+                                            NSPasteboard.general.setString(String(row.entry.id.dropFirst("git-commit/".count)), forType: .string)
+                                        }
+                                    }
+                                }
+                        }
+                        if state.segment == .commits, state.canLoadMoreCommits, state.query.isEmpty {
+                            Button(state.isLoadingCommits ? "Loading…" : "Load More Commits") {
+                                state.loadCommits(in: window, more: true)
+                            }
+                            .disabled(state.isLoadingCommits)
+                            .padding(8)
+                        }
+                    }
+                    .padding(8)
+                }
+                .forwardReadOnlyTyping()
+                .onExitCommand { window.escape() }
+            }
+        }
+        .onAppear { state.loadCommits(in: window) }
+        // A new commit, checkout or pull changes the log's head.
+        .onChange(of: window.git?.commits.first?.id) { state.loadCommits(in: window) }
+        .onExitCommand { window.escape() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("PreHistoryView")
+    }
+
+    private var allRows: [HistoryRowModel] {
+        switch state.segment {
+        case .chats:
+            return window.pastChats.map { chat in
+                HistoryRowModel(entry: chat.entry, symbol: SmartEntry.Kind.chat.symbolName, title: chat.title,
+                                detail: chat.provider.displayName, date: chat.finished,
+                                searchText: [chat.title, chat.provider.displayName])
+            }
+        case .commits:
+            return state.commits.map { commit in
+                HistoryRowModel(entry: commit.entry, symbol: SmartEntry.Kind.commit.symbolName, title: commit.entry.title,
+                                detail: String(commit.hash.prefix(8)) + " · " + commit.author, date: commit.date,
+                                searchText: [commit.subject, commit.author], prefixes: [commit.hash])
+            }
+        case .terminals:
+            return window.terminalHistory.map { history in
+                let folder = history.directory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+                let status = history.exitCode.map { $0 == 0 ? "exited" : "exit \($0)" }
+                return HistoryRowModel(entry: history.entry, symbol: SmartEntry.Kind.terminal.symbolName, title: history.title,
+                                       detail: [folder, status].compactMap { $0 }.joined(separator: " · "), date: history.closed,
+                                       searchText: [history.title, history.command, folder, history.output])
+            }
+        }
+    }
+
+    private var rows: [HistoryRowModel] {
+        allRows.filter { HistoryFilter.matches(state.query, $0.searchText, prefixes: $0.prefixes) }
+    }
+
+    private var summary: String {
+        let all = allRows.count
+        let shown = rows.count
+        return shown == all ? "\(all)" : "\(shown) of \(all)"
+    }
+
+    @ViewBuilder private var emptyView: some View {
+        if !state.query.isEmpty {
+            ContentUnavailableView.search(text: state.query)
+        } else {
+            switch state.segment {
+            case .chats:
+                ContentUnavailableView("No Past Chats", systemImage: SmartEntry.Kind.chat.symbolName,
+                                       description: Text("Finished chats appear here."))
+            case .commits:
+                if let error = state.commitError {
+                    ContentUnavailableView("Can't Read Commits", systemImage: "exclamationmark.triangle",
+                                           description: Text(error))
+                } else if state.isLoadingCommits {
+                    ProgressView()
+                } else {
+                    ContentUnavailableView("No Commits", systemImage: SmartEntry.Kind.commit.symbolName,
+                                           description: Text(window.git == nil
+                                                             ? "The main folder isn't a Git repository."
+                                                             : "Commits appear here once the repository has some."))
+                }
+            case .terminals:
+                ContentUnavailableView("No Closed Terminals", systemImage: SmartEntry.Kind.terminal.symbolName,
+                                       description: Text("Closed terminals appear here with their output."))
+            }
+        }
+    }
+}
+
+private struct HistoryRowModel: Identifiable {
+    let entry: SmartEntry
+    let symbol: String
+    let title: String
+    let detail: String
+    let date: Date?
+    let searchText: [String?]
+    var prefixes: [String] = []
+    var id: SmartEntry.ID { entry.id }
+}
+
+private struct HistoryRow: View {
+    @StateObject private var hover = ResultRowHoverState()
+    let row: HistoryRowModel
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: row.symbol)
+                    .foregroundStyle(.paneSecondary)
+                    .frame(width: 16)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.title)
+                        .font(.callout)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Text(row.detail)
+                        .font(.caption)
+                        .foregroundStyle(.paneSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let date = row.date {
+                    Text(date, format: .relative(presentation: .named))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.paneSecondary)
+                        .help(date.formatted(date: .abbreviated, time: .shortened))
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(hover.isHovering ? Color.secondary.opacity(0.1) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.isHovering = $0 }
+        .accessibilityLabel(row.title)
+        .accessibilityHint(row.detail)
+    }
+}

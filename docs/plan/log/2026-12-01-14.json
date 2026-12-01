@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Checked git status --porcelain=v2 --branch in a newly initialized repository and confirmed branch.oid (initial) reaches the HistoryUI.swift empty-list guard. Changed showHistory(segment) to clear the filter and updated docs/help/01-workspaces.md. swift build succeeded. Note: invoking ⌘Y preserves the filter.",
+  "createdAt" : "2026-12-01T22:21:20.672Z",
+  "id" : "2026-12-01-14",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "33"
+  ],
+  "title" : "Check empty-repository History and clear the sidebar History filter",
+  "updatedAt" : "2026-12-01T22:21:20.672Z",
+  "updatedBy" : "agent:codex"
+}

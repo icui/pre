@@ -99,6 +99,8 @@ struct MainArea: View {
             PlanView(window: model)
         } else if let entry, entry.kind == .problems {
             ProblemsView(window: model)
+        } else if let entry, entry.kind == .history {
+            HistoryView(window: model, state: model.historyViewState)
         } else if let entry, entry.kind == .find {
             FindInFilesView(window: model, state: model.findViewState, deferAutoFocus: deferNativeEditor)
         } else if let entry {

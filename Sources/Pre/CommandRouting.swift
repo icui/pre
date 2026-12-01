@@ -55,7 +55,7 @@ extension WorkspaceWindowModel {
         case .openContainingFolder: return canOpenContainingFolderTarget
         case .revealInFinder: return canRevealTargetInFinder
         case .openFolder: return chooseMainFolder != nil
-        case .addReference, .newTerminal, .showTerminal, .findInFiles, .editWorkspaceTasks, .createExampleTasks:
+        case .addReference, .newTerminal, .showTerminal, .findInFiles, .showHistory, .editWorkspaceTasks, .createExampleTasks:
             return mainFolder != nil
         case .clearTerminal, .clearTerminalScrollback: return terminalFocused ?? (focusedTerminal != nil)
         case .compare: return comparisonEntry != nil
@@ -156,6 +156,7 @@ extension WorkspaceWindowModel {
         case .clearTerminal: guard let terminal = focusedTerminal else { return false }; terminal.clearScreen()
         case .clearTerminalScrollback: guard let terminal = focusedTerminal else { return false }; terminal.clearScrollback()
         case .showProblems: showProblems()
+        case .showHistory: guard mainFolder != nil else { return false }; showHistory()
         case .configureTasks: showTasksEditor(asPopup: true)
         case .editWorkspaceTasks: guard mainFolder != nil else { return false }; editWorkspaceTasks()
         case .editGlobalTasks: editGlobalTasks()

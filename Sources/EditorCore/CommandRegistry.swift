@@ -4,7 +4,7 @@ import Foundation
 public enum EditorCommand: String, CaseIterable, Sendable {
     case settings, userGuide, openItem, openFolder, addReference, save, saveAll, closeWindow, expandPopup
     case newFile, newFolder, renameFile, duplicateFile, moveToTrash, openContainingFolder, revealInFinder
-    case compare, previousCursorPosition, nextCursorPosition, home, unifiedInput, goToLine, restoreDefaultEntries, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
+    case compare, previousCursorPosition, nextCursorPosition, home, showHistory, unifiedInput, goToLine, restoreDefaultEntries, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
     case close, undo, redo, toggleComment, indent, outdent, toggleWordWrap
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
     case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch, newWorktree, openMainCheckout
@@ -37,6 +37,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .previousCursorPosition: ("Previous Cursor Position", "Go", "cmd+ctrl+left")
         case .nextCursorPosition: ("Next Cursor Position", "Go", "cmd+ctrl+right")
         case .home: ("Home", "Go", "cmd+shift+h")
+        case .showHistory: ("History", "Go", "cmd+y")
         case .unifiedInput: ("Search, Create, Run…", "Go", "cmd+l")
         case .goToLine: ("Go to Line…", "Go", nil)
         case .restoreDefaultEntries: ("Restore Default Entries", "Go", nil)

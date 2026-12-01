@@ -20,6 +20,16 @@ Folder entries are dynamic, like files. The sidebar shows up to 3 closed recent 
 
 In the sidebar, the main folder shows a grid icon, reference folders a folder with a gear, and other folders a plain folder. Anything outside the main folder, including reference folders and their files, shows where it lives after its name, like `blender · ~/Documents` or `tasks.json · ~/Library/Application Support/Pre`. Hover to see the full path.
 
+## Browse history
+
+The sidebar shows only the newest past chats, commits and closed terminals. To see all of them, choose **Go → History** (⌘Y). History opens as a popup, which you can expand into a pane or pin like any other entry.
+
+Pick **Chats**, **Commits** or **Terminals** at the top, and type in the filter field to narrow the list. Every word you type must match, for example a title, an author, a commit hash, or a terminal's folder or output. History loads the latest 200 commits. Click **Load More Commits** at the end of the list for older ones.
+
+Click a row to open it. From a History popup, the item opens in the main area where its kind is set to open. From a History pane, it opens as a popup so the list stays in view. Right-click a row for **Open**, **Open as Popup** and, for a commit, **Copy Commit Hash**.
+
+To clear the filter and jump straight to a list, right-click a past chat, commit or closed terminal in the sidebar and choose **Show All in History**.
+
 ## Arrange your workspace
 
 The main area to the right of the sidebar is divided into **panes**. Each pane shows one sidebar entry, such as a file, a chat or a terminal. A **popup** shows an entry floating above the panes instead. An entry is in one place at a time: a pane, a popup, or only the sidebar.

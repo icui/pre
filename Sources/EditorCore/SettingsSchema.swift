@@ -294,7 +294,7 @@ public extension SmartEntry.Kind {
         case .chat, .plan: .chatsAndPlans
         case .terminal, .build: .terminalsAndBuilds
         case .changes, .diff, .commit, .worktrees: .gitAndReview
-        case .find, .problems, .tasksEditor, .home, .settings, .help, .recentlyClosed: .toolsAndApp
+        case .find, .problems, .history, .tasksEditor, .home, .settings, .help, .recentlyClosed: .toolsAndApp
         }
     }
 }

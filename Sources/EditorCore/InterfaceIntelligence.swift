@@ -323,6 +323,7 @@ public enum CuratedSidebarRanker {
                 case .find: return "Workspace search"
                 case .settings: return "Workspace & app settings"
                 case .problems: return "Build diagnostics"
+                case .history: return "Past chats, commits and terminals"
                 case .home: return "Workspace overview"
                 case .tasksEditor: return "Task configuration"
                 default: return c.detail ?? "Recent activity"

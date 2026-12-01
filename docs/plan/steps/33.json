@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "In Pre Dev on a repo with more than 200 commits, ⌘Y opens History as a popup; Commits shows 200 with hash, author and date; filtering narrows the list and the count reads “n of 200”; clicking a commit older than the sidebar's 20 opens it in the main area under its subject.",
+  "id" : "33",
+  "instruction" : "Add one History entry (Go › History, ⌘Y) with Chats, Commits and Terminals segments and a filter, listing every retained past chat, commit and closed terminal, instead of one pane per kind.",
+  "notes" : "",
+  "order" : 54,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "done",
+  "title" : "History pane",
+  "updatedAt" : "2026-12-01T21:18:18.726Z",
+  "updatedBy" : "agent:claude"
+}

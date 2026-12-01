@@ -14,6 +14,8 @@ public struct WindowFolders: Equatable, Sendable {
     public var isFindShown = false
     /// Problems was opened in this window (`⇧⌘M`), so it shows as a dynamic smart entry.
     public var isProblemsShown = false
+    /// History was opened in this window (`⌘Y`), so it shows as a dynamic smart entry.
+    public var isHistoryShown = false
     /// Configure Build / Tasks Editor was explicitly opened in this window while workspace tasks exist.
     public var isTasksEditorShown = false
 
@@ -75,6 +77,7 @@ public struct WindowFolders: Equatable, Sendable {
         var entries = [SmartEntry.mainFolder(main)] + references.map(SmartEntry.referenceFolder)
         if isHomeShown { entries.append(.home(pinned: false)) }
         if isFindShown { entries.append(.find(pinned: false)) }
+        if isHistoryShown { entries.append(.history(pinned: false)) }
         if isSettingsShown { entries.append(.settings(pinned: false)) }
         if isGuideShown { entries.append(.userGuide) }
         return entries

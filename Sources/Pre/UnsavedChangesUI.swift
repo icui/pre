@@ -132,6 +132,7 @@ extension WorkspaceWindowModel {
                 worktreeCreationState.validationError = nil
             }
         case .find: findViewState.reset()
+        case .history: historyViewState.reset()
         case .settings: settingsViewState.reset()
         case .help:
             guideLibrary.filter = ""

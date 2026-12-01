@@ -14,7 +14,7 @@ public enum DynamicSidebarGroup: String, CaseIterable, Sendable {
     case folders = "Folders", home = "Home", find = "Find", settings = "Settings", help = "Help"
     case changes = "Changes", terminals = "Terminals", history = "Terminal History"
     case builds = "Builds", problems = "Problems", files = "Files", commits = "Commits"
-    case chats = "Chats", closed = "Recently Closed"
+    case chats = "Chats", closed = "Recently Closed", historyPane = "History"
 
     init(_ entry: SmartEntry) {
         switch entry.kind {
@@ -31,6 +31,7 @@ public enum DynamicSidebarGroup: String, CaseIterable, Sendable {
         case .commit: self = .commits
         case .chat, .plan: self = .chats
         case .recentlyClosed: self = .closed
+        case .history: self = .historyPane
         }
     }
 

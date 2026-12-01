@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human asked for a way to browse history and chose one pane with segments, then asked to implement it directly.\n\nChanges: `SmartEntry.Kind.history` (`historyID`, symbol `clock`, Tools & App placement, `DynamicSidebarGroup.historyPane`, PaneClose `.reset`), `WindowFolders.isHistoryShown`, `EditorCommand.showHistory` (Go › History, ⌘Y). EditorCore `HistoryList.swift` has `HistorySegment`, `HistoryCommit` (its own `git log -z` at 200 per page, with Load More) and `HistoryFilter` (every word must match; a commit hash matches only by prefix). The app's `HistoryUI.swift` has `HistoryViewState`, `showHistory(_:)`, `openFromHistory`, `HistoryView`; `gitEntry` falls back to History's loaded commits so older commits keep their subject; sidebar rows for past chats, commits and closed terminals get **Show All in History**. Docs: `docs/help/01-workspaces.md` (Browse history) and DESIGN.md §4.\n\nVerification: `timeout 300 scripts/test.sh --filter HistoryListTests` passed (3 tests). `--filter \"CommandRegistryTests|DynamicSidebarOrderTests|PaneCloseTests|SettingsTests\"` had one existing, unrelated failure: SettingsTests.swift:348 expects permission levels without `fullAccess`. In Pre Dev on a scratch repo with 205 commits: ⌘Y opened the History popup and the sidebar row; Commits showed 200; the filter `number 150` showed “1 of 200”; clicking the row opened “Commit number 150” in the main area.\n\nNote: History isn't shown without a main folder. Segment and filter aren't persisted; closing History resets them.",
+  "createdAt" : "2026-12-01T21:18:18.931Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-13",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "33"
+  ],
+  "title" : "Step 33 History pane",
+  "updatedAt" : "2026-12-01T21:18:18.931Z",
+  "updatedBy" : "agent:claude"
+}

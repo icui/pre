@@ -192,6 +192,7 @@ final class WorkspaceWindowModel: ObservableObject {
     let settingsViewState = SettingsViewState()
     /// Per-window UI state for the Find in Files smart entry (`⇧⌘F`).
     let findViewState = WorkspaceFindState()
+    let historyViewState = HistoryViewState()
     /// Per-window UI state for the GUI `tasks.json` editor (`Configure Build`).
     let tasksEditorState = TasksEditorState()
     /// Per-window interface intelligence state (PLAN step 16: curated reasons & deferred AFM3 boost).
@@ -731,6 +732,8 @@ final class WorkspaceWindowModel: ObservableObject {
             if !folders.isFindShown { folders.isFindShown = true }
         case .problems:
             markProblemsShown()
+        case .history:
+            markHistoryShown()
         case .tasksEditor:
             markTasksEditorShown()
         default:
@@ -758,6 +761,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if id == SmartEntry.userGuide.id { return .userGuide }
         if id == SmartEntry.settingsID { return .settings(pinned: false) }
         if id == SmartEntry.findID { return .find(pinned: false) }
+        if id == SmartEntry.historyID, folders.main != nil { return .history(pinned: false) }
         if id == SmartEntry.problemsID { return .problems(pinned: false, count: problemCount) }
         if fixture == nil, protectedRecentIDs.contains(id) {
             if id.hasPrefix("file:") {
@@ -1273,6 +1277,10 @@ final class WorkspaceWindowModel: ObservableObject {
             || restoredPins.pinned.contains(SmartEntry.findID) {
             folders.isFindShown = true
         }
+        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.historyID })
+            || restoredPins.pinned.contains(SmartEntry.historyID) {
+            folders.isHistoryShown = true
+        }
         if state.layout.leaves.contains(where: { $0.entry == SmartEntry.problemsID })
             || restoredPins.pinned.contains(SmartEntry.problemsID) {
             folders.isProblemsShown = true
@@ -1342,6 +1350,10 @@ final class WorkspaceWindowModel: ObservableObject {
     func restoreReference(_ url: URL, at index: Int) {
         folders.insertReference(url, at: index)
         saveReferences()
+    }
+
+    func markHistoryShown() {
+        if !folders.isHistoryShown { folders.isHistoryShown = true }
     }
 
     func markProblemsShown() {
