@@ -11,8 +11,8 @@
   "order" : 33.75,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Model selector for start in chat",
-  "updatedAt" : "2026-11-30T22:30:15.106Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-01T05:40:19.346Z",
+  "updatedBy" : "agent:codex"
 }

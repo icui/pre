@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "The human requested completion of the Start in Chat model selector. scripts/build-app.sh succeeded previously. The UI check did not verify both draft paths. Note: the dropdown respects Configure Models visibility.",
+  "createdAt" : "2026-12-01T05:40:19.635Z",
+  "id" : "2026-12-01-5",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "29"
+  ],
+  "title" : "Step 29 closed at the human’s request",
+  "updatedAt" : "2026-12-01T05:40:19.635Z",
+  "updatedBy" : "agent:codex"
+}

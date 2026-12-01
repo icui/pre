@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "At the human’s request, PlanView.swift now offers visible models grouped by provider alongside the default action. PlanUI.swift passes the choice into the existing linked chat draft. Updated docs/help/08-chats.md and 09-plan.md. scripts/build-app.sh built and signed Pre Dev. The fixture-only app check did not confirm either draft through the UI. Note: selecting a model applies only to that chat.",
+  "createdAt" : "2026-12-01T05:21:33.313Z",
+  "id" : "2026-12-01-4",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "29"
+  ],
+  "title" : "Step 29 implemented the Start in Chat model menu",
+  "updatedAt" : "2026-12-01T05:21:33.313Z",
+  "updatedBy" : "agent:codex"
+}

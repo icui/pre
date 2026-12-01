@@ -39,7 +39,7 @@ Click a step to open its detail view and edit its **Title**, **Instruction**, **
 
 Drag a step onto another step or group header to reorder it within a group or move it across groups. You can also use **Move Step Up** and **Move Step Down** in the step’s toolbar, context menu, **Plan** menu, or unified input box (⌘L).
 
-Click **Start in Chat** (or choose **Plan → Start Step in Chat**) to open a CLI-agent chat linked to that step with a short prompt naming the step’s ID and title; the agent reads the step’s full details and current state through `pre-mcp`.
+Click **Start in Chat** (or choose **Plan → Start Step in Chat**) to open a CLI-agent chat linked to that step with a short prompt naming the step’s ID and title; the agent reads the step’s full details and current state through `pre-mcp`. Use the arrow beside **Start in Chat** to choose a model for this chat. Clicking the button itself uses your default chat settings.
 
 ## Docs, Decisions, Log and Archive
 

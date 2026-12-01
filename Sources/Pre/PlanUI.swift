@@ -416,13 +416,13 @@ extension WorkspaceWindowModel {
 
     /// Start in Chat: marks the step started if still todo and opens a CLI-agent chat linked to
     /// `stepID` with a short delegation prompt so the agent reads fresh step details via `pre-mcp`.
-    func startPlanStep(_ stepID: String) {
+    func startPlanStep(_ stepID: String, provider: ChatProvider? = nil, model: String? = nil) {
         guard let plan = projectPlan, let step = plan.step(id: stepID) else { return }
         if step.status == .todo {
             setPlanStepStatus(stepID, status: .started)
         }
         guard let prompt = (projectPlan ?? plan).delegationPrompt(forStepID: stepID) else { return }
-        newChat(prompt: prompt, attachments: [], stepID: stepID)
+        newChat(prompt: prompt, attachments: [], stepID: stepID, provider: provider, model: model)
     }
 
     // MARK: - Docs, Decisions, Open Questions, Log Actions

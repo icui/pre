@@ -885,6 +885,7 @@ private struct PlanStepListColumn: View {
 // MARK: - Step Detail Inspector
 
 private struct PlanStepDetailView: View {
+    @ObservedObject private var models = AgentModelStore.shared
     @ObservedObject var window: WorkspaceWindowModel
     let plan: PlanDocument
     let step: PlanStep
@@ -929,13 +930,29 @@ private struct PlanStepDetailView: View {
                 Spacer()
 
                 if step.status != .done {
-                    Button {
-                        window.selectedPlanStepID = step.id
-                        _ = window.perform(.startPlanStepInChat)
+                    Menu {
+                        ForEach([ChatProvider.claude, .codex, .antigravity], id: \.self) { provider in
+                            let choices = models.models(for: provider).filter { models.shows($0, for: provider) }
+                            if !choices.isEmpty {
+                                Section(provider.shortName) {
+                                    ForEach(choices) { model in
+                                        Button(model.displayName) {
+                                            window.selectedPlanStepID = step.id
+                                            window.startPlanStep(step.id, provider: provider, model: model.value)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     } label: {
                         Label("Start in Chat", systemImage: "bubble.left.and.text.bubble.right")
+                    } primaryAction: {
+                        window.selectedPlanStepID = step.id
+                        _ = window.perform(.startPlanStepInChat)
                     }
+                    .menuStyle(.button)
                     .buttonStyle(.borderedProminent)
+                    .task { await models.refreshCodexCatalog() }
                     .controlSize(.small)
                 }
 
