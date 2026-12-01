@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: work on step 31 and perform the needs-human-check items an agent can do.\n\nVerified in bundled `build/Pre Dev.app` (fresh `scripts/build-app.sh`), always launched with `scripts/open-fixture-app.sh` (ps confirmed fixture arguments) on scratch workspace `/tmp/pre31/ws` (git repo, `main.swift`, `notes.md`, copy of `docs/plan`). Driven with sidebar clicks (`scripts/pointer.swift`), `scripts/ax-press.swift`, AX value setting and CGEvent keys; read back with an AX dump.\n\n- `/tmp/pre31/missing.json` (`agent.claude.binary` = nonexistent): a new chat draft reads **Claude Code · Ask** with the missing-CLI message and **Agent Settings…**; that button opens the Settings popup at Agents › Claude Code with **Claude Binary** in view.\n- `/tmp/pre31/codex.json` (fake claude/codex/agy binaries, `agent.defaultProvider` codex, `agent.permissionLevel` acceptEdits): the ordinary draft and the Plan pane's **Start in Chat** draft both read **Codex · Accept Edits**; no missing-CLI text.\n- Model picker lists Claude Code, Codex, Antigravity and Fixture under Prototype; no On-Device. Permission menu offers Read-only, Ask, Accept Edits and Auto, all enabled. Codex→Opus kept Accept Edits; Auto then Opus→Antigravity→Fixture kept Auto (no forced Read-only).\n- Live AFM3: Tab in the unified input on “list all files in a new terminal” showed Suggested Action · Confirm to run: Run “ls -la” in Terminal (not confirmed). Find in Files with “where do we print the greeting” proposed `print\\(` Regex in `*.swift`; Use Search found 1 match in main.swift. Sidebar boost: after an on-disk change with no input activity, `log show` (subsystem com.apple.modelmanager) showed new execute/streaming requests and the recent rows reordered (notes.md above main.swift) with reasons.\n- Pre Dev quit and confirmed exited. No code changes. Targeted tests passed in the previous entry; full suite not run.\n\n**Note** — During this run Pre Dev never became frontmost because the human was answering permission prompts for each command in their own app, so File › New Chat and ⌘L via CGEvent had no effect; the fallback (sidebar click, focusing the unified input through System Events) is in the native-editor driving reference. The model popover once stuck open after an AXPress while Pre Dev was in the background, probably for the same reason. Bundle NSLog (`-PreIntelligenceDebug`) doesn't reach `log show`; FoundationModels activity shows under subsystem `com.apple.modelmanager`.",
+  "createdAt" : "2026-12-01T04:10:19.050Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-3",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "31"
+  ],
+  "title" : "Step 31 verified in Pre Dev",
+  "updatedAt" : "2026-12-01T04:12:38.622Z",
+  "updatedBy" : "agent:claude"
+}
