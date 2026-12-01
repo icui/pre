@@ -458,9 +458,9 @@ struct SettingsTests {
         #expect(!close.hidden.contains(SmartEntry.settingsID))
         #expect(area.popup?.entry == SmartEntry.settingsID)
 
-        // Default docked location replaces the focused pane
-        let loc = DefaultLocation.location(for: .settings, in: area.layout)
-        #expect(loc == area.layout.focusedPane.map { .replace($0) })
+        // Settings belongs to Tools & App, which defaults to Current Pane.
+        #expect(SmartEntry.Kind.settings.placementGroup == .toolsAndApp)
+        #expect(EntryPlacementGroup.toolsAndApp.defaultPlacement == .currentPane)
     }
 
     @Test("find.openResultIn defaults to automatic, resolves popup vs pane context, validates values, and supports workspace overrides")

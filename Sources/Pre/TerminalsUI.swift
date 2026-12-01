@@ -117,7 +117,7 @@ extension WorkspaceWindowModel {
         if let popup = area.popup, popup.entry != id { _ = dismissPopupForEscape() }
         // A pane showing the Terminal entry becomes this terminal.
         if let pane = area.layout.pane(containing: SmartEntry.terminalLauncherID), edge == nil,
-           !asConfigured || configuredPlacement(for: session.entry) == .lastUsed {
+           !asConfigured || configuredPlacement(for: session.entry) == .currentPane {
             area.focus(pane)
         }
         open(session.entry, splitting: edge, asConfigured: asConfigured)

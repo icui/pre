@@ -229,7 +229,7 @@ extension WorkspaceWindowModel {
         sidebarClose.unhide(session.id)
         if let popup = area.popup, popup.entry != session.id { _ = dismissPopupForEscape() }
         // A pane showing the Chat entry becomes this chat.
-        if edge == nil, configuredPlacement(for: session.entry) == .lastUsed,
+        if edge == nil, configuredPlacement(for: session.entry) == .currentPane,
            let pane = area.layout.pane(containing: SmartEntry.chatLauncherID) {
             area.focus(pane)
         }

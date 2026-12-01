@@ -872,12 +872,13 @@ final class WorkspaceWindowModel: ObservableObject {
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
-    /// The Settings › Sidebar › Open … In choice for an entry's kind.
+    /// The Settings › Sidebar › Where Entries Open choice for an entry's group.
     func configuredPlacement(for entry: SmartEntry) -> EntryPlacement {
-        EntryPlacement(rawValue: settings.string(for: entry.kind.placementKey)) ?? .lastUsed
+        let group = entry.kind.placementGroup
+        return EntryPlacement(rawValue: settings.string(for: group.key)) ?? group.defaultPlacement
     }
 
-    /// True when `entry` isn't in a pane or the popup yet, so an Open … In choice applies.
+    /// True when `entry` isn't in a pane or the popup yet, so a configured placement applies.
     /// The Chat and Terminal entries start a session instead.
     private func isUnshown(_ entry: SmartEntry) -> Bool {
         ![SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID].contains(entry.id)
@@ -892,7 +893,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Open, Open to the Right/Left/Above/Below: splits the focused pane on that side (a
     /// drop on its edge, by menu), or only focuses an entry that is already in a pane there.
     /// `asConfigured` (a sidebar row, the Go menu, the input box's Sidebar matches, a new
-    /// session) applies the entry kind's Open … In setting when no edge is given.
+    /// session) applies the entry group's placement setting when no edge is given.
     func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false) {
         // Go › Terminal restores a dismissed launcher so it can be used again.
         if sidebarClose.hidden.contains(entry.id) {
@@ -905,7 +906,7 @@ final class WorkspaceWindowModel: ObservableObject {
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
         intelligence.promoteOpened(entry.id)
-        let placement = asConfigured && edge == nil ? configuredPlacement(for: entry) : .lastUsed
+        let placement = asConfigured && edge == nil ? configuredPlacement(for: entry) : .currentPane
         if placement == .popup, isUnshown(entry) {
             presentCommandPopup(entry)
             syncSelection()
@@ -914,7 +915,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let popup = area.popup, popup.entry != entry.id { area.closePopup() }
         if let edge, let focused = area.layout.focusedPane {
             area.open(entry, at: .split(focused, edge))
-        } else if placement != .lastUsed {
+        } else if asConfigured {
             area.open(entry, placement: placement)
         } else if area.popup?.entry == entry.id {
             area.expandPopup()
@@ -1640,14 +1641,13 @@ final class WorkspaceWindowModel: ObservableObject {
         saveArea()
     }
 
-    /// Renamed (or moved) files keep their entry's place in the sidebar, their pane, their
-    /// remembered location and their buffer, with its unsaved edits and undo history.
+    /// Renamed (or moved) files keep their entry's place in the sidebar, their pane, and
+    /// their buffer, with its unsaved edits and undo history.
     private func followRenames(_ changes: DiskChanges) {
         var knownFileIDs = Set<SmartEntry.ID>()
         for entry in recentFiles.entries where entry.kind == .file { knownFileIDs.insert(entry.id) }
         for url in buffers.keys { knownFileIDs.insert(SmartEntry.file(url, relativeTo: nil).id) }
         for leaf in area.layout.leaves where leaf.entry.hasPrefix("file:") { knownFileIDs.insert(leaf.entry) }
-        for id in area.memory.records.keys where id.hasPrefix("file:") { knownFileIDs.insert(id) }
         if let popupID = area.popup?.entry, popupID.hasPrefix("file:") { knownFileIDs.insert(popupID) }
         for id in sidebarPins.pinned where id.hasPrefix("file:") { knownFileIDs.insert(id) }
         for id in sidebarPins.order where id.hasPrefix("file:") { knownFileIDs.insert(id) }

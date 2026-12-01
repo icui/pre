@@ -12,14 +12,14 @@ Adjust editor font, tab width, line numbers, and wrapping under editor settings.
 
 Under **Settings › Sidebar**, choose how many closed dynamic entries appear below the divider. The defaults are 8 recent files, 3 recent folders, 1 past terminal, 3 recent commits and 3 past chats. Entries currently open in a pane or popup always appear and don't count toward these limits. The newest commits, terminals and chats are shown, and the most recently used files and folders. The unified input box (⌘L) still finds the hidden ones, including the latest 20 commits.
 
-Under **Opening from the Sidebar**, choose where each kind of entry opens when you choose it and it isn't already shown. Every kind has its own picker: files, folders, the main and reference folders, chats, plans, terminals, builds, Changes, diffs, commits, Worktrees, Find, Problems, Tasks, Home, Settings, Help and Recently Closed. The choice applies to sidebar clicks, the Go menu, sidebar matches in the unified input box, **New Chat**, **New Terminal** and running builds. Moving through the sidebar with the arrow keys, opening a file from Projects and opening a Find match keep their own behavior.
+Under **Where Entries Open**, choose where each group of entries opens when it isn't already visible: **Files & Folders**, **Chats & Plans** (defaults to **Right Pane**), **Terminals & Builds** (defaults to **Bottom Pane**), **Git & Review**, and **Tools & App**. The choice applies to sidebar clicks, the Go menu, sidebar matches in the unified input box, **New Chat**, **New Terminal**, and running builds. Moving through the sidebar with the arrow keys, opening a file from Projects, and opening a Find match keep their own behavior.
 
-- **Last Used** (the default) follows the last pane or split you chose for that kind, else its usual place.
-- **Full Area** puts the other panes away. Their sessions and edits stay available in the sidebar.
-- **Split Left**, **Split Right**, **Split Top** and **Split Bottom** open beside the focused pane.
+- **Current Pane** replaces the focused pane.
+- **Single Pane** closes other panes so this entry fills the window. Other entries stay available in the sidebar.
+- **Left Pane**, **Right Pane**, **Top Pane**, and **Bottom Pane** reuse an existing pane on that side, or split the layout if none exists.
 - **Popup** floats the entry above the panes.
 
-An entry that's already in a pane is just focused. Open to the Right and the other directional commands, and dragging to a pane edge, always win.
+An entry that's already in a pane is just focused. Open to the Right and the other directional commands, and dragging to a pane edge, always win. To choose where **Find in Files** opens matched files, see **General › Open Find Results In**.
 
 ## Customize syntax highlighting
 

@@ -5,7 +5,18 @@ import Foundation
 public struct MainAreaLayout: Equatable, Sendable, Codable {
     public typealias PaneID = Int
 
-    public enum Edge: String, Equatable, Sendable, Codable { case top, left, right, bottom }
+    public enum Edge: String, Equatable, Sendable, Codable {
+        case top, left, right, bottom
+
+        public var axis: Axis {
+            switch self {
+            case .left, .right: .horizontal
+            case .top, .bottom: .vertical
+            }
+        }
+
+        public var isLeading: Bool { self == .left || self == .top }
+    }
     public enum Axis: String, Equatable, Sendable, Codable {
         /// Children sit side by side.
         case horizontal
@@ -25,18 +36,6 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         case leaf(PaneID, entry: String)
         /// `first` is the leading (left or top) child.
         case split(Axis, first: Node, second: Node)
-
-        /// The neighboring entry and edge that recreate a leaf's immediate split.
-        func splitPosition(of pane: PaneID) -> LocationMemory.Fallback? {
-            guard case let .split(axis, first, second) = self else { return nil }
-            if case let .leaf(id, _) = first, id == pane, let neighbor = second.leaves.first {
-                return .split(entry: neighbor.entry, edge: axis == .horizontal ? .left : .top)
-            }
-            if case let .leaf(id, _) = second, id == pane, let neighbor = first.leaves.last {
-                return .split(entry: neighbor.entry, edge: axis == .horizontal ? .right : .bottom)
-            }
-            return first.splitPosition(of: pane) ?? second.splitPosition(of: pane)
-        }
 
         /// Leaves, depth first, leading child first.
         public var leaves: [(pane: PaneID, entry: String)] {
@@ -204,6 +203,54 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         return target
     }
 
+    /// Opens `entry` on `edge` of the main area: if a split along `edge.axis` already exists,
+    /// replaces the pane on that side (preferring the focused pane if it is already in that side);
+    /// otherwise splits the whole layout on `edge`. An entry already in a pane is only focused.
+    @discardableResult
+    public mutating func openOnSide(_ entry: String, edge: Edge) -> PaneID {
+        if let existing = pane(containing: entry) {
+            focusedPane = existing
+            return existing
+        }
+        guard let root else {
+            return createRoot(entry)
+        }
+        if let sideNode = Self.sideSubtree(in: root, edge: edge) {
+            let sideLeaves = sideNode.leaves
+            let target: PaneID
+            if let focusedPane, sideLeaves.contains(where: { $0.pane == focusedPane }) {
+                target = focusedPane
+            } else {
+                target = (edge.isLeading ? sideLeaves.first : sideLeaves.last)!.pane
+            }
+            return open(entry, at: .replace(target))
+        }
+        let id = allocate()
+        let newLeaf = Node.leaf(id, entry: entry)
+        self.root = edge.isLeading
+            ? .split(edge.axis, first: newLeaf, second: root)
+            : .split(edge.axis, first: root, second: newLeaf)
+        focusedPane = id
+        return id
+    }
+
+    /// Finds the outermost split along `edge.axis` (breadth-first) and returns its matching side.
+    private static func sideSubtree(in root: Node, edge: Edge) -> Node? {
+        var queue: [Node] = [root]
+        var index = 0
+        while index < queue.count {
+            let node = queue[index]
+            index += 1
+            guard case let .split(axis, first, second) = node else { continue }
+            if axis == edge.axis {
+                return edge.isLeading ? first : second
+            }
+            queue.append(first)
+            queue.append(second)
+        }
+        return nil
+    }
+
     /// Closes a pane; its sibling takes the parent split's place while surviving ancestor splits
     /// keep their saved proportions. Focus moves to the sibling's leading pane if the closed pane had it.
     public mutating func close(_ pane: PaneID) {
@@ -299,35 +346,6 @@ extension MainAreaLayout.Location {
         switch self {
         case let .replace(pane), let .split(pane, _): pane
         }
-    }
-}
-
-/// Where an entry opens the first time, by kind (DESIGN.md §2, First open).
-public enum DefaultLocation {
-    /// Files open next to the sidebar; every other kind replaces the focused pane.
-    /// `nil` for an empty layout, which gets a single pane.
-    public static func location(for kind: SmartEntry.Kind, in layout: MainAreaLayout) -> MainAreaLayout.Location? {
-        switch kind {
-        case .file:
-            layout.leadingPane.map { .replace($0) }
-        case .chat:
-            // Next to the file being discussed, so the code stays in pane.
-            if let focused = layout.focusedPane, layout.entry(in: focused)?.hasPrefix("file:") == true {
-                .split(focused, .right)
-            } else {
-                layout.focusedPane.map { .replace($0) } ?? layout.leadingPane.map { .replace($0) }
-            }
-        default:
-            layout.focusedPane.map { .replace($0) } ?? layout.leadingPane.map { .replace($0) }
-        }
-    }
-}
-
-public extension MainAreaLayout {
-    /// Opens an entry at its kind's default location.
-    @discardableResult
-    mutating func openAtDefault(_ entry: SmartEntry) -> PaneID {
-        open(entry.id, at: DefaultLocation.location(for: entry.kind, in: self))
     }
 }
 

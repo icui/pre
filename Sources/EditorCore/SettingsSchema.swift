@@ -230,79 +230,71 @@ public struct SettingKey<Value: Sendable>: Hashable, Sendable {
     }
 }
 
-/// Where an entry that isn't shown yet opens from the sidebar, the Go menu or the input box.
+/// Where an entry that isn't shown yet opens from the sidebar, the Go menu, the input box,
+/// or New Chat / New Terminal / running builds.
 public enum EntryPlacement: String, CaseIterable, Sendable {
-    case lastUsed, fullArea, splitLeft, splitRight, splitTop, splitBottom, popup
+    case currentPane, fullArea, leftPane, rightPane, topPane, bottomPane, popup
 
-    var label: String {
+    public var label: String {
         switch self {
-        case .lastUsed: "Last Used"
-        case .fullArea: "Full Area"
-        case .splitLeft: "Split Left"
-        case .splitRight: "Split Right"
-        case .splitTop: "Split Top"
-        case .splitBottom: "Split Bottom"
+        case .currentPane: "Current Pane"
+        case .fullArea: "Single Pane"
+        case .leftPane: "Left Pane"
+        case .rightPane: "Right Pane"
+        case .topPane: "Top Pane"
+        case .bottomPane: "Bottom Pane"
         case .popup: "Popup"
         }
     }
 }
 
-/// Each entry kind's Open … In setting in Settings › Sidebar › Opening from the Sidebar.
-public extension SmartEntry.Kind {
-    /// The order of the Open … In pickers. Lists every kind.
-    static let placementOrder: [SmartEntry.Kind] = [
-        .file, .folder, .mainFolder, .referenceFolder, .chat, .plan, .terminal, .build,
-        .changes, .diff, .commit, .worktrees, .find, .problems, .tasksEditor,
-        .home, .settings, .help, .recentlyClosed,
-    ]
+/// Groups of entry kinds in Settings › Sidebar › Where Entries Open.
+public enum EntryPlacementGroup: String, CaseIterable, Sendable {
+    case filesAndFolders
+    case chatsAndPlans
+    case terminalsAndBuilds
+    case gitAndReview
+    case toolsAndApp
 
-    var placementKey: SettingKey<String> { SettingKey<String>("sidebar.placement.\(rawValue)") }
+    public var key: SettingKey<String> { SettingKey<String>("sidebar.placement.\(rawValue)") }
 
-    internal var placementTitle: String {
+    public var title: String {
         switch self {
-        case .file: "Open Files In"
-        case .folder: "Open Folders In"
-        case .mainFolder: "Open Main Folder In"
-        case .referenceFolder: "Open Reference Folders In"
-        case .chat: "Open Chats In"
-        case .plan: "Open Plans In"
-        case .terminal: "Open Terminals In"
-        case .build: "Open Builds In"
-        case .changes: "Open Changes In"
-        case .diff: "Open Diffs In"
-        case .commit: "Open Commits In"
-        case .worktrees: "Open Worktrees In"
-        case .find: "Open Find In"
-        case .problems: "Open Problems In"
-        case .tasksEditor: "Open Tasks In"
-        case .home: "Open Home In"
-        case .settings: "Open Settings In"
-        case .help: "Open Help In"
-        case .recentlyClosed: "Open Recently Closed In"
+        case .filesAndFolders: "Files & Folders"
+        case .chatsAndPlans: "Chats & Plans"
+        case .terminalsAndBuilds: "Terminals & Builds"
+        case .gitAndReview: "Git & Review"
+        case .toolsAndApp: "Tools & App"
         }
     }
 
-    internal var placementDetail: String {
+    public var detail: String {
         switch self {
-        case .file: "Recent and pinned files."
-        case .folder: "Recent and pinned folder explorers."
-        case .mainFolder: "The workspace's main folder explorer."
-        case .referenceFolder: "Reference folder explorers."
-        case .chat: "New Chat and past chats."
-        case .plan: "The workspace project plan."
-        case .terminal: "New Terminal and past terminals."
-        case .build: "Running and finished task output."
-        case .changes: "The Changes list."
-        case .diff: "Diffs of changed files."
-        case .commit: "Recent commits."
-        case .worktrees: "The Worktrees list."
-        case .find: "Find in Files."
-        case .problems: "The Problems list."
-        case .tasksEditor: "The tasks editor."
-        case .home: "The Home page."
-        case .settings: "Settings."
-        case .help: "Pre Help."
-        case .recentlyClosed: "The Recently Closed list."
+        case .filesAndFolders: "Files, folders, and the main and reference folder explorers."
+        case .chatsAndPlans: "New Chat, past chats, and the workspace project plan."
+        case .terminalsAndBuilds: "New Terminal, past terminals, and running or finished task output."
+        case .gitAndReview: "Changes, file diffs, commits, and Worktrees."
+        case .toolsAndApp: "Find in Files, Problems, Tasks, Home, Settings, Help, and Recently Closed."
+        }
+    }
+
+    public var defaultPlacement: EntryPlacement {
+        switch self {
+        case .chatsAndPlans: .rightPane
+        case .terminalsAndBuilds: .bottomPane
+        case .filesAndFolders, .gitAndReview, .toolsAndApp: .currentPane
+        }
+    }
+}
+
+public extension SmartEntry.Kind {
+    var placementGroup: EntryPlacementGroup {
+        switch self {
+        case .file, .folder, .mainFolder, .referenceFolder: .filesAndFolders
+        case .chat, .plan: .chatsAndPlans
+        case .terminal, .build: .terminalsAndBuilds
+        case .changes, .diff, .commit, .worktrees: .gitAndReview
+        case .find, .problems, .tasksEditor, .home, .settings, .help, .recentlyClosed: .toolsAndApp
         }
     }
 }
@@ -633,12 +625,12 @@ public struct SettingsRegistry: Equatable, Sendable {
             description: "How many closed finished chats appear in the sidebar (open panes always appear). Search all past chats in the unified input.",
             section: .sidebar, valueType: .int(min: -1, max: 100), defaultValue: .int(3),
             scope: .workspace, agentPolicy: .proposeChange),
-    ] + SmartEntry.Kind.placementOrder.map { kind in
-        SettingDescriptor(key: kind.placementKey.rawValue, title: kind.placementTitle,
-            description: kind.placementDetail,
+    ] + EntryPlacementGroup.allCases.map { group in
+        SettingDescriptor(key: group.key.rawValue, title: group.title,
+            description: group.detail,
             section: .sidebar, valueType: .enumeration(EntryPlacement.allCases.map {
                 SettingEnumOption(value: $0.rawValue, label: $0.label)
-            }), defaultValue: .string(EntryPlacement.lastUsed.rawValue), scope: .workspace, agentPolicy: .proposeChange)
+            }), defaultValue: .string(group.defaultPlacement.rawValue), scope: .workspace, agentPolicy: .proposeChange)
     } + [
         SettingDescriptor(key: SettingKey.sidebarOrder.rawValue, title: "Dynamic Entry Order",
             description: "Order the sidebar entries below the divider.",

@@ -26,9 +26,9 @@ import Testing
         #expect(state.popup == nil)
         #expect(state.layout.root == .leaf(a, entry: "a"))
         #expect(state.activeEntry == "a")
-        // Its memory is kept: a click on its row brings it back on the same side.
+        // Reopening replaces the focused pane instead of re-splitting.
         state.open(file("b"))
-        #expect(state.layout.leaves.map(\.entry) == ["a", "b"])
+        #expect(state.layout.leaves.map(\.entry) == ["b"])
         _ = b
     }
 
@@ -83,16 +83,15 @@ import Testing
         #expect(state.layout.root == .leaf(a, entry: "a"))
     }
 
-    @Test func aLayoutChangedMeanwhileUsesLocationMemory() {
+    @Test func aLayoutChangedMeanwhileOpensInFocusedPane() {
         var state = MainAreaState()
         let a = state.open(file("a"))
         state.open(file("b"), at: .split(a, .right))
         state.openPopup(file("b"))
-        state.open(file("c"), at: .split(a, .bottom))
+        let c = state.open(file("c"), at: .split(a, .bottom))
         let pane = state.expandPopup()
-        #expect(pane != nil)
-        // b was split off a on the right, so it goes back there.
-        #expect(state.layout.leaves.map(\.entry) == ["a", "b", "c"])
+        #expect(pane == c)
+        #expect(state.layout.leaves.map(\.entry) == ["a", "b"])
         #expect(state.layout.focusedEntry == "b")
     }
 
@@ -144,11 +143,11 @@ import Testing
         state.openPopup(file("b"))
         state.open(file("b"))
         #expect(state.popup == nil)
-        #expect(state.layout.leaves.map(\.entry) == ["a", "b"])
+        #expect(state.layout.leaves.map(\.entry) == ["b"])
         #expect(state.layout.focusedEntry == "b")
 
-        state.openPopup(file("a"))
         let b = state.layout.pane(containing: "b")!
+        state.openPopup(file("a"))
         state.open(file("a"), at: .split(b, .bottom))
         #expect(state.popup == nil)
         #expect(state.layout.leaves.map(\.entry) == ["b", "a"])

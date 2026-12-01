@@ -7,47 +7,43 @@ import Testing
     private func folder(_ name: String) -> SmartEntry { SmartEntry(id: name, kind: .mainFolder, title: name) }
     private let size = CGSize(width: 400, height: 200)
 
-    @Test func newSessionsReuseSavedSplit() throws {
-        for launcher in [SmartEntry.chatLauncher, .terminalLauncher] {
-            var state = MainAreaState()
-            let anchor = state.open(file("file:notes"))
-            func session(_ number: Int) -> SmartEntry {
-                SmartEntry(id: "\(launcher.id):\(number)", kind: launcher.kind, title: "Session")
-            }
-            let split = state.open(session(1), at: .split(anchor, .bottom))
-            state.focus(anchor)
-            #expect(state.open(session(2)) == split)
-            state.close(split)
-            state.prune { !$0.hasPrefix(launcher.id + ":") }
-            state = try JSONDecoder().decode(MainAreaState.self, from: JSONEncoder().encode(state))
-            let reopened = state.open(session(3))
-            #expect(reopened != anchor)
-            #expect(state.memory.record(for: launcher.id)?.fallback == .split(entry: "file:notes", edge: .bottom))
-        }
+    @Test func sidePlacementSplitsRootWhenAxisMissingAndReusesSideWhenPresent() {
+        var state = MainAreaState()
+        let filePane = state.open(file("file:Parser.swift"))
+        let chat1 = SmartEntry(id: "chat:1", kind: .chat, title: "Chat 1")
+        let chat2 = SmartEntry(id: "chat:2", kind: .chat, title: "Chat 2")
+        let term = SmartEntry(id: "terminal:1", kind: .terminal, title: "Terminal")
+        let build = SmartEntry(id: "build:1", kind: .build, title: "Build")
+
+        // Single pane + rightPane → splits right
+        state.open(chat1, placement: .rightPane)
+        let chatPane = state.layout.pane(containing: chat1.id)!
+        #expect(state.layout.root == .split(.horizontal, first: .leaf(filePane, entry: "file:Parser.swift"),
+                                            second: .leaf(chatPane, entry: chat1.id)))
+
+        // Horizontal split + bottomPane → splits root at bottom
+        state.open(term, placement: .bottomPane)
+        let termPane = state.layout.pane(containing: term.id)!
+        #expect(state.layout.root == .split(.vertical,
+                                            first: .split(.horizontal,
+                                                          first: .leaf(filePane, entry: "file:Parser.swift"),
+                                                          second: .leaf(chatPane, entry: chat1.id)),
+                                            second: .leaf(termPane, entry: term.id)))
+
+        // Another bottomPane entry reuses the bottom pane instead of subdividing
+        state.focus(filePane)
+        state.open(build, placement: .bottomPane)
+        #expect(state.layout.pane(containing: build.id) == termPane)
+        #expect(state.layout.leaves.count == 3)
+
+        // Another rightPane entry reuses the right pane instead of subdividing
+        state.focus(filePane)
+        state.open(chat2, placement: .rightPane)
+        #expect(state.layout.pane(containing: chat2.id) == chatPane)
+        #expect(state.layout.leaves.count == 3)
     }
 
-    @Test func automaticPlacementDoesNotTeachAFullWindowPreference() {
-        for launcher in [SmartEntry.chatLauncher, .terminalLauncher] {
-            var state = MainAreaState()
-            func session(_ number: Int) -> SmartEntry {
-                SmartEntry(id: "\(launcher.id):\(number)", kind: launcher.kind, title: "Session")
-            }
-            let first = state.open(session(1))
-            #expect(state.memory.records.isEmpty)
-            state.close(first)
-            let editor = state.open(file("notes"))
-            let bottom = state.open(session(2), at: .split(editor, .bottom))
-            state.close(editor)
-            state.open(file("other"))
-            #expect(state.layout.focusedPane == bottom)
-            let next = state.open(session(3))
-            #expect(state.layout.root == .split(.vertical, first: .leaf(bottom, entry: "other"),
-                                               second: .leaf(next, entry: session(3).id)))
-            #expect(state.open(session(4)) == next)
-        }
-    }
-
-    @Test func configuredPlacementPreservesLastUsed() {
+    @Test func configuredPlacementAppliesGroupSetting() {
         let terminal = SmartEntry(id: "terminal:1", kind: .terminal, title: "Terminal")
         let newTerminal = SmartEntry(id: "terminal:2", kind: .terminal, title: "Terminal")
         var original = MainAreaState()
@@ -57,25 +53,29 @@ import Testing
         for placement in EntryPlacement.allCases {
             var state = original
             state.open(newTerminal, placement: placement)
-            #expect(state.memory == original.memory)
             switch placement {
-            case .lastUsed:
-                #expect(state.layout.entry(in: previous) == newTerminal.id)
+            case .currentPane:
+                #expect(state.layout.entry(in: editor) == newTerminal.id)
+                #expect(state.layout.entry(in: previous) == terminal.id)
             case .fullArea:
                 #expect(state.layout.leaves.map(\.entry) == [newTerminal.id])
             case .popup:
                 #expect(state.layout == original.layout)
                 #expect(state.popup?.entry == newTerminal.id)
-            case .splitLeft, .splitRight, .splitTop, .splitBottom:
-                let edge: MainAreaLayout.Edge = switch placement {
-                case .splitLeft: .left
-                case .splitRight: .right
-                case .splitTop: .top
-                default: .bottom
-                }
-                var expected = original.layout
-                expected.open(newTerminal.id, at: .split(editor, edge))
-                #expect(state.layout == expected)
+            case .leftPane:
+                #expect(state.layout.root == .split(.horizontal,
+                                                    first: .leaf(state.layout.pane(containing: newTerminal.id)!, entry: newTerminal.id),
+                                                    second: original.layout.root!))
+            case .rightPane:
+                #expect(state.layout.root == .split(.horizontal,
+                                                    first: original.layout.root!,
+                                                    second: .leaf(state.layout.pane(containing: newTerminal.id)!, entry: newTerminal.id)))
+            case .topPane:
+                #expect(state.layout.entry(in: editor) == newTerminal.id)
+                #expect(state.layout.leaves.count == 2)
+            case .bottomPane:
+                #expect(state.layout.entry(in: previous) == newTerminal.id)
+                #expect(state.layout.leaves.count == 2)
             }
             // An entry already in a pane is only focused, whatever the setting.
             var shown = original
@@ -83,12 +83,17 @@ import Testing
             #expect(shown.layout.leaves.map(\.entry) == original.layout.leaves.map(\.entry))
             #expect(shown.layout.focusedPane == previous)
         }
-        // Every entry kind has its own Open … In setting.
-        #expect(Set(SmartEntry.Kind.placementOrder) == Set(SmartEntry.Kind.allCases))
-        #expect(SmartEntry.Kind.placementOrder.count == SmartEntry.Kind.allCases.count)
-        for kind in SmartEntry.Kind.allCases {
-            #expect(SettingsRegistry.builtIn.descriptor(forKey: kind.placementKey.rawValue) != nil)
+        // Every placement group has a built-in setting with expected defaults.
+        for group in EntryPlacementGroup.allCases {
+            let descriptor = SettingsRegistry.builtIn.descriptor(forKey: group.key.rawValue)
+            #expect(descriptor != nil)
+            #expect(descriptor?.defaultValue == .string(group.defaultPlacement.rawValue))
         }
+        #expect(EntryPlacementGroup.chatsAndPlans.defaultPlacement == .rightPane)
+        #expect(EntryPlacementGroup.terminalsAndBuilds.defaultPlacement == .bottomPane)
+        #expect(EntryPlacementGroup.filesAndFolders.defaultPlacement == .currentPane)
+        #expect(EntryPlacementGroup.gitAndReview.defaultPlacement == .currentPane)
+        #expect(EntryPlacementGroup.toolsAndApp.defaultPlacement == .currentPane)
     }
 
     // MARK: Drop zones
@@ -165,60 +170,18 @@ import Testing
         #expect(state.layout.focusedPane == own)
     }
 
-    // MARK: Memory
+    // MARK: Default open
 
-    @Test func reopenReturnsToRememberedSlotAfterBeingReplaced() {
-        var state = MainAreaState()
-        let alpha = folder("alpha")
-        let lexer = state.open(file("lexer"))
-        let tokens = state.open(file("tokens"), at: .split(lexer, .right))
-        state.open(alpha, at: .replace(tokens))      // Alpha replaces Tokens' pane
-        #expect(state.layout.pane(containing: "tokens") == nil)
-        state.open(file("tokens"))
-        #expect(state.layout.pane(containing: "tokens") == tokens)
-        #expect(state.layout.leaves.map(\.entry) == ["lexer", "tokens"])
-        #expect(state.layout.pane(containing: "alpha") == nil)
-    }
-
-    @Test func closedSlotFallsBackToSplittingTheNeighborOnTheSameEdge() {
+    @Test func defaultOpenReplacesFocusedPaneWithoutHiddenSplitMemory() {
         var state = MainAreaState()
         let lexer = state.open(file("lexer"))
         let tokens = state.open(file("tokens"), at: .split(lexer, .bottom))
         state.close(tokens)
         #expect(state.layout.leaves.map(\.entry) == ["lexer"])
+        // Reopening replaces the focused pane instead of unexpectedly re-splitting.
         state.open(file("tokens"))
-        #expect(state.layout.leaves.map(\.entry) == ["lexer", "tokens"])
-        #expect(state.layout.root == .split(.vertical, first: .leaf(lexer, entry: "lexer"),
-                                            second: .leaf(state.layout.pane(containing: "tokens")!, entry: "tokens")))
-    }
-
-    @Test func closedSlotFallsBackToTheEntryItReplaced() {
-        var state = MainAreaState()
-        let a = state.open(file("a"))
-        let b = state.open(file("b"), at: .split(a, .right))
-        state.open(file("c"), at: .replace(b))       // c replaced b in pane b
-        state.open(file("d"), at: .replace(a))       // d replaced a in pane a
-        state.close(b)                               // c's pane closes; its fallback was b (gone)
-        state.open(file("b"), at: .split(a, .right)) // b returns, in a new pane
-        let c = state.open(file("c"))                // slot gone, fallback `b` is open: replaces its pane
-        #expect(state.layout.pane(containing: "b") == nil)
-        #expect(state.layout.pane(containing: "c") == c)
-    }
-
-    @Test func defaultWhenNothingIsRemembered() {
-        var state = MainAreaState()
-        let lexer = state.open(file("lexer"))
-        state.open(file("tokens"))          // a file replaces the leading pane
         #expect(state.layout.leaves.map(\.entry) == ["tokens"])
-        #expect(state.layout.leadingPane == lexer)
-        // Slot closed and anchor gone: default again.
-        var other = MainAreaState()
-        let first = other.open(file("a"))
-        let second = other.open(file("b"), at: .split(first, .right))
-        other.close(first)
-        other.close(second)
-        other.open(file("b"))
-        #expect(other.layout.leaves.map(\.entry) == ["b"])
+        #expect(state.layout.focusedPane == lexer)
     }
 
     @Test func openAlreadyShownEntryJustFocuses() {
@@ -239,7 +202,7 @@ import Testing
         return url
     }
 
-    @Test func fileRoundTripsLayoutMemorySplitFractionsAndRecents() throws {
+    @Test func fileRoundTripsLayoutSplitFractionsAndRecents() throws {
         let main = try tempFolder()
         defer { try? FileManager.default.removeItem(at: main) }
         let a = main.appending(path: "a.txt"), b = main.appending(path: "b.txt")
@@ -259,7 +222,6 @@ import Testing
         #expect(loaded == saved)
         #expect(loaded.state.layout.focusedPane == 2)
         #expect(loaded.state.layout.splitFraction(for: divider) == 0.72)
-        #expect(loaded.state.memory.record(for: idb.id)?.pane == 2)
         // Pane IDs keep counting after a restore.
         var restored = loaded.state
         let c = main.appending(path: "c.txt")
@@ -294,7 +256,6 @@ import Testing
         #expect(loaded.state.layout.root == .split(.horizontal, first: .leaf(va, entry: ida.id), second: .leaf(vc, entry: idc.id)))
         #expect(loaded.state.layout.splitFraction(for: SplitGeometry.Divider.ID(first: va, second: vc)) == 0.68)
         #expect(loaded.state.layout.splitFractions.count == 1)
-        #expect(loaded.state.memory.record(for: idb.id) == nil)
         #expect(loaded.recentFiles == [c.path, a.path])
     }
 
@@ -335,7 +296,6 @@ import Testing
         let loaded = try #require(MainAreaStore.load(main: main))
         #expect(loaded.state.layout.root == .leaf(va, entry: ida.id))
         #expect(loaded.state.layout.focusedPane == va)
-        #expect(loaded.state.memory.record(for: idb.id) == nil)
         #expect(loaded.recentFiles == [a.path])
     }
 

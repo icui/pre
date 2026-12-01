@@ -39,77 +39,14 @@ public enum DropZone: Equatable, Sendable {
     }
 }
 
-/// Where each entry was last shown, so clicking it in the sidebar brings it back there.
-public struct LocationMemory: Equatable, Sendable, Codable {
-    /// What to fall back on when the remembered pane is gone.
-    public enum Fallback: Equatable, Sendable, Codable {
-        /// It was split off `entry` on this edge.
-        case split(entry: String, edge: MainAreaLayout.Edge)
-        /// It took over the pane that held `entry`.
-        case replaced(entry: String)
-    }
-
-    public struct Record: Equatable, Sendable, Codable {
-        public var pane: MainAreaLayout.PaneID
-        public var fallback: Fallback?
-    }
-
-    public private(set) var records: [String: Record] = [:]
-
-    public init() {}
-
-    public func record(for entry: String) -> Record? { records[entry] }
-
-    public mutating func remember(_ entry: String, pane: MainAreaLayout.PaneID, fallback: Fallback?) {
-        records[entry] = Record(pane: pane, fallback: fallback)
-    }
-
-    public mutating func forget(_ entry: String) { records[entry] = nil }
-
-    /// Moves an entry's record, and fallbacks that name it, to a new ID.
-    public mutating func rename(entry old: String, to new: String) {
-        if let record = records.removeValue(forKey: old) { records[new] = record }
-        for (entry, record) in records {
-            switch record.fallback {
-            case let .split(anchor, edge)? where anchor == old:
-                records[entry]?.fallback = .split(entry: new, edge: edge)
-            case let .replaced(anchor)? where anchor == old:
-                records[entry]?.fallback = .replaced(entry: new)
-            default: break
-            }
-        }
-    }
-
-    /// Remembered pane if it still exists (the entry replaces whatever shows there), else the
-    /// fallback: split the anchor entry's pane on the same edge, or replace the entry it replaced
-    /// if it is still open. `nil` means nothing usable is remembered.
-    public func location(for entry: String, in layout: MainAreaLayout) -> MainAreaLayout.Location? {
-        guard let record = records[entry] else { return nil }
-        if case let .split(_, edge)? = record.fallback, case let .leaf(only, _)? = layout.root {
-            // A surviving pane can now fill the window. Recreate the chosen edge.
-            return .split(only, edge)
-        }
-        if layout.entry(in: record.pane) != nil { return .replace(record.pane) }
-        switch record.fallback {
-        case let .split(anchor, edge)?:
-            if let pane = layout.pane(containing: anchor) ?? layout.focusedPane { return .split(pane, edge) }
-        case let .replaced(old)?:
-            if let pane = layout.pane(containing: old) { return .replace(pane) }
-        case nil: break
-        }
-        return nil
-    }
-}
-
-/// The layout plus its location memory: the whole persisted state of a window's main area.
+/// The layout and popup state of a window's main area.
 ///
 /// One place at a time: an entry shows in a pane or in the popup, never both, so a file's
-/// single text view always has one owner. Opening the popup takes the entry out of its pane
-/// (keeping its memory). Closing the popup just closes it; expanding it turns it back into a
-/// pane, where it came from if it left one.
+/// single text view always has one owner. Opening the popup takes the entry out of its pane.
+/// Closing the popup just closes it; expanding it turns it back into a pane, where it came
+/// from if the layout hasn't changed meanwhile.
 public struct MainAreaState: Equatable, Sendable, Codable {
     public private(set) var layout = MainAreaLayout()
-    public private(set) var memory = LocationMemory()
     /// The entry shown as the popup. Not saved: a restored window has no popup.
     public private(set) var popup: Popup?
 
@@ -127,7 +64,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         public var cameFromPane: Bool { layoutBefore != nil }
     }
 
-    private enum CodingKeys: String, CodingKey { case layout, memory }
+    private enum CodingKeys: String, CodingKey { case layout }
 
     public init() {}
 
@@ -156,14 +93,12 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         popup = next
     }
 
-    /// Closes the popup. Its entry stays out of the main area; its memory is kept, so opening
-    /// it from the sidebar later brings it back where it was last shown.
+    /// Closes the popup. Its entry stays out of the main area.
     public mutating func closePopup() { popup = nil }
 
     /// Expands the popup into a pane, which is focused and returned. An entry that came from a
     /// pane goes back exactly where it was if the layout hasn't changed meanwhile; otherwise
-    /// (or for an entry that wasn't in a pane) it opens at its remembered location or its
-    /// kind's default, as a click on its row would.
+    /// (or for an entry that wasn't in a pane) it opens in the focused pane.
     @discardableResult
     public mutating func expandPopup() -> MainAreaLayout.PaneID? {
         guard let current = popup else { return nil }
@@ -178,7 +113,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
             layout.focus(existing)
             return existing
         }
-        return openRemembered(current.entry, kind: current.kind)
+        return layout.open(current.entry)
     }
 
     /// A popup that never finished opening (a swipe let go early): an entry that came from a
@@ -204,45 +139,46 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         layout.resetSplitFraction(for: divider)
     }
 
-    /// Opens an entry from the sidebar: an entry already in a pane is focused; otherwise it goes
-    /// where it was last shown, else at its kind's default location.
+    /// Opens an entry in the focused pane (or focuses it if already in a pane).
     @discardableResult
     public mutating func open(_ entry: SmartEntry) -> MainAreaLayout.PaneID {
         if popup?.entry == entry.id { popup = nil }
-        if let existing = layout.pane(containing: entry.id) {
-            layout.focus(existing)
-            return existing
-        }
-        return openRemembered(entry.id, kind: entry.kind)
+        return layout.open(entry.id)
     }
 
-    /// Opens an entry at its group's Open … In setting without changing the remembered
-    /// placement. An entry already in a pane or the popup opens as a click on its row would.
+    /// Opens an entry according to its group's configured placement. An entry already in a pane
+    /// is focused; an entry already in the popup expands into a pane.
     public mutating func open(_ entry: SmartEntry, placement: EntryPlacement) {
-        let isShown = layout.pane(containing: entry.id) != nil || popup?.entry == entry.id
-        let edge: MainAreaLayout.Edge
-        switch isShown ? .lastUsed : placement {
-        case .lastUsed:
-            if popup?.entry == entry.id { expandPopup() } else { open(entry) }
+        if let existing = layout.pane(containing: entry.id) {
+            layout.focus(existing)
             return
+        }
+        if popup?.entry == entry.id {
+            expandPopup()
+            return
+        }
+        switch placement {
+        case .currentPane:
+            layout.open(entry.id)
         case .fullArea:
             let focused = layout.focusedPane
             for leaf in layout.leaves where leaf.pane != focused { layout.close(leaf.pane) }
             layout.open(entry.id)
-            return
         case .popup:
             openPopup(entry)
-            return
-        case .splitLeft: edge = .left
-        case .splitRight: edge = .right
-        case .splitTop: edge = .top
-        case .splitBottom: edge = .bottom
+        case .leftPane:
+            layout.openOnSide(entry.id, edge: .left)
+        case .rightPane:
+            layout.openOnSide(entry.id, edge: .right)
+        case .topPane:
+            layout.openOnSide(entry.id, edge: .top)
+        case .bottomPane:
+            layout.openOnSide(entry.id, edge: .bottom)
         }
-        layout.open(entry.id, at: layout.focusedPane.map { .split($0, edge) })
     }
 
-    /// Opens an entry at an explicit location (a drop or a menu command). An entry already in
-    /// another pane moves there; dropped on its own pane it is only focused.
+    /// Opens an entry at an explicit location (a drop or a directional menu command). An entry
+    /// already in another pane moves there; dropped on its own pane it is only focused.
     @discardableResult
     public mutating func open(_ entry: SmartEntry, at location: MainAreaLayout.Location?) -> MainAreaLayout.PaneID {
         if popup?.entry == entry.id { popup = nil }
@@ -253,7 +189,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
             }
             layout.close(existing)
         }
-        return place(entry.id, at: location)
+        return layout.open(entry.id, at: location)
     }
 
     public mutating func navigate(in pane: MainAreaLayout.PaneID, offset: Int) {
@@ -261,56 +197,11 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         _ = layout.navigate(in: pane, offset: offset)
     }
 
-    private func launcher(for entry: String) -> String? {
-        if entry == SmartEntry.chatLauncherID || entry.hasPrefix(ChatSessions.idPrefix) { return SmartEntry.chatLauncherID }
-        if entry == SmartEntry.terminalLauncherID || TerminalSessions.isTerminalID(entry) { return SmartEntry.terminalLauncherID }
-        return nil
-    }
-
-    private mutating func openRemembered(_ entry: String, kind: SmartEntry.Kind) -> MainAreaLayout.PaneID {
-        let shared = launcher(for: entry)
-        if memory.record(for: entry) == nil, let shared, let pane = layout.pane(containing: shared) {
-            return layout.open(entry, at: .replace(pane))
-        }
-        for key in [entry, shared].compactMap({ $0 }) {
-            if let location = memory.location(for: key, in: layout), let record = memory.record(for: key) {
-                let pane = layout.open(entry, at: location)
-                // Track a recreated slot while keeping the original positioning choice.
-                memory.remember(key, pane: pane, fallback: record.fallback)
-                if let shared, key == entry, memory.record(for: shared) == record {
-                    memory.remember(shared, pane: pane, fallback: record.fallback)
-                }
-                return pane
-            }
-        }
-        return layout.open(entry, at: DefaultLocation.location(for: kind, in: layout))
-    }
-
-    private mutating func place(_ entry: String, at location: MainAreaLayout.Location?) -> MainAreaLayout.PaneID {
-        var fallback: LocationMemory.Fallback?
-        switch location {
-        case let .replace(pane)?:
-            fallback = layout.entry(in: pane).map { .replaced(entry: $0) }
-        case let .split(pane, edge)?:
-            fallback = layout.entry(in: pane).map { .split(entry: $0, edge: edge) }
-        case nil: break
-        }
-        let pane = layout.open(entry, at: location)
-        if let launcher = launcher(for: entry) {
-            if case .replace = location, let position = layout.root?.splitPosition(of: pane) {
-                fallback = position
-            }
-            memory.remember(launcher, pane: pane, fallback: fallback)
-        }
-        memory.remember(entry, pane: pane, fallback: fallback)
-        return pane
-    }
-
-    /// Closes a pane. Its entry keeps its memory, so it reopens at the fallback.
+    /// Closes a pane.
     public mutating func close(_ pane: MainAreaLayout.PaneID) { layout.close(pane) }
 
     /// Takes an entry out of the main area wherever it shows, as a pane or the popup (a
-    /// sidebar close). Its memory is kept, so reopening it brings it back where it was.
+    /// sidebar close).
     public mutating func remove(_ entry: String) {
         if popup?.entry == entry { popup = nil }
         layout.close(entry: entry)
@@ -318,7 +209,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
 
     /// Puts back the state from before a `remove`, given the state right after it: exactly
     /// (pane IDs, popup) if the split tree hasn't changed since, otherwise the entry reopens
-    /// at its remembered location if it was showing.
+    /// in the focused pane if it was showing.
     public mutating func restore(_ entry: SmartEntry, before: MainAreaState, after: MainAreaState) {
         if layout.root == after.layout.root, popup == nil {
             self = before
@@ -328,30 +219,21 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         if wasShown { open(entry) }
     }
 
-    /// An entry's file was renamed: its pane, popup and memory follow it to the new ID.
+    /// An entry's file was renamed: its pane and popup follow it to the new ID.
     public mutating func rename(entry old: String, to new: String) {
         guard old != new else { return }
         layout.rename(entry: old, to: new)
-        memory.rename(entry: old, to: new)
         if popup?.entry == old { popup?.entry = new }
         popup?.layoutBefore?.rename(entry: old, to: new)
         popup?.layoutAfter?.rename(entry: old, to: new)
     }
 
-    /// Drops every entry for which `isValid` is false from the layout (collapsing its split),
-    /// pane histories and memory, and forgets fallbacks that name them.
+    /// Drops every entry for which `isValid` is false from the layout (collapsing its split)
+    /// and pane histories.
     public mutating func prune(keeping isValid: (String) -> Bool) {
         if let popup, !isValid(popup.entry) { self.popup = nil }
         for leaf in layout.leaves where !isValid(leaf.entry) { layout.close(leaf.pane) }
         layout.pruneHistories(keeping: isValid)
-        for (entry, record) in memory.records {
-            if !isValid(entry) { memory.forget(entry); continue }
-            switch record.fallback {
-            case let .replaced(anchor)? where !isValid(anchor):
-                memory.remember(entry, pane: record.pane, fallback: nil)
-            default: break
-            }
-        }
     }
 }
 

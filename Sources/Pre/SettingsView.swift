@@ -619,16 +619,16 @@ private struct SettingsContent: View {
                     range: -1...100, context: editContext, unlimitedValue: -1)
             }
         }
-        let placementKeys = SmartEntry.Kind.placementOrder.map(\.placementKey)
+        let placementKeys = EntryPlacementGroup.allCases.map(\.key)
         if !filtering || placementKeys.contains(where: { matches(key: $0) }) {
             Section {
                 ForEach(placementKeys.filter { !filtering || matches(key: $0) }, id: \.rawValue) { key in
                     SettingEnumPickerRow(key: key, context: editContext)
                 }
             } header: {
-                Text("Opening from the Sidebar")
+                Text("Where Entries Open")
             } footer: {
-                Text("Where an entry opens when you click it in the sidebar, the Go menu or the unified input box, or start a new chat, terminal or build, and it isn't shown yet. Last Used follows the last pane or split you chose for that kind. Full Area puts the other panes away. Splits open beside the focused pane. Find in Files has its own setting under General.")
+                Text("Choose where an entry opens when it isn't already visible. Applies to sidebar clicks, the Go menu, the unified input box, and new chats, terminals or builds.\n• Current Pane replaces the focused pane.\n• Single Pane closes other panes so this entry fills the window (other entries stay in the sidebar).\n• Left, Right, Top and Bottom Pane reuse an existing pane on that side, or split if none exists.\n• Popup floats over the window.\nTo choose where Find in Files opens matched files, see General › Open Find Results In.")
             }
         }
     }

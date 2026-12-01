@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "- **Request** — Clarify the confusing \"Opening from the Sidebar\" setting copy and simplify pane opening/tiling behavior.\n- **Changes** —\n  - Replaced `LocationMemory` and `DefaultLocation` special cases with predictable group-based placement (`MainAreaLayout.openOnSide(_:edge:)`, `MainAreaState.open(_:placement:)`). Clicking an entry replaces the focused pane by default (no hidden per-entry split memory); side placements (`leftPane`, `rightPane`, `topPane`, `bottomPane`) reuse an existing pane on that side instead of recursively subdividing, splitting the root only when no split along that axis exists.\n  - Replaced the 19 per-kind placement pickers with 5 `EntryPlacementGroup` settings (`filesAndFolders`, `chatsAndPlans` → `rightPane`, `terminalsAndBuilds` → `bottomPane`, `gitAndReview`, `toolsAndApp`) and clearer option labels (`Current Pane`, `Single Pane`, `Left/Right/Top/Bottom Pane`, `Popup`) in `SettingsSchema.swift` and `SettingsView.swift` (section renamed to **Where Entries Open** with bulleted footer copy).\n  - Updated `WorkspaceWindow.swift`, `ChatsUI.swift`, `TerminalsUI.swift`, `DESIGN.md`, `docs/help/01-workspaces.md`, `docs/help/06-settings.md`, `.agents/skills/native-editor/SKILL.md`, and unit tests (`MainAreaStateTests`, `MainAreaLayoutTests`, `PopupPlaceTests`, `SettingsTests`, `DiskChangesTests`).\n- **Verified** — `timeout 240 scripts/test.sh --filter \"MainAreaStateTests|MainAreaLayoutTests|PopupPlaceTests|DiskChangesTests|settingsEntryLifecycle|builtInSchemaIsValid\"` passed 49 tests in 5 suites; `scripts/build-app.sh` built and signed `build/Pre Dev.app`. Not launched/visually inspected in the bundle.\n- **Note** — Pre-existing failure observed in `SettingsTests` (`JSON Schema export` expected `allowedLevels` without `\"fullAccess\"`), left untouched. No backward-compatibility shims for old `sidebar.placement.<kind>` keys or `LocationMemory`.",
+  "createdAt" : "2026-12-01T18:39:39.275Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-10",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Simplify pane placement and Where Entries Open settings",
+  "updatedAt" : "2026-12-01T18:39:39.275Z",
+  "updatedBy" : "agent:antigravity"
+}

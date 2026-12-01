@@ -100,8 +100,8 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 
 | Action | Result |
 | --- | --- |
-| **Click** | Opens the entry in the main area as a pane, at its remembered location. |
-| **Drag into the main area** | Drop zones on the target pane: **center** replaces that pane; **top**, **left**, **right** or **bottom** splits it on that side. The location is remembered for the entry, and the next click opens it there. |
+| **Click** | Opens the entry in the main area according to its group's placement setting (or focuses it if already visible). |
+| **Drag into the main area** | Drop zones on the target pane: **center** replaces that pane; **top**, **left**, **right** or **bottom** splits it on that side. |
 | **Swipe right on a sidebar entry** | If the entry is only in the sidebar, its row transforms into a popup. Right swipe on the row body is disabled for an open pane; right swipe on an interactive Git status badge peeks the file’s diff as a popup (for both closed and open files) without changing an open file pane’s view mode. |
 | **Swipe right on the popup title bar or blank area** | The popup expands smoothly into its pane, using the same placement as the Expand button and ⌘Return. |
 | **Swipe left on a pane title bar** | That pane becomes a popup. Expanding it restores its place in the split if the layout still permits. |
@@ -109,8 +109,7 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 | **Swipe left on a sidebar entry** | **Closes** the entry with a sliding animation. Its pane closes, and the entry leaves the sidebar. A persistent entry becomes hidden; a non-persistent entry is dismissed. An entry with live work asks for confirmation first (see below). |
 
 - **Gesture targets.** The starting point determines the action. While a popup is open, “blank area” means anywhere in the window outside the popup, including another pane, the popup’s own sidebar row, or another sidebar entry. The popup body keeps its content gestures.
-- **First open.** Each entry type has a default location for its first open (for example, files next to the sidebar). The defaults per type are set when each type is built, in its plan step.
-- **Location memory.** Dragging an entry to a pane or choosing a directional open command remembers that placement. A click reuses it. Automatic opening, navigation and split collapse preserve the choice. Memory is per workspace and stored in `.pre/`.
+- **Placement by group.** Entry kinds are grouped under **Settings › Sidebar › Where Entries Open** (Files & Folders, Chats & Plans, Terminals & Builds, Git & Review, Tools & App). By default, **Chats & Plans** open in the **Right Pane**, **Terminals & Builds** open in the **Bottom Pane**, and everything else replaces the **Current Pane**. Side placements (**Left**, **Right**, **Top**, **Bottom**) reuse an existing pane on that side instead of subdividing; they split the layout only when no split along that axis exists yet. Explicit drags and directional commands always split or replace where requested.
 - **Confirm before closing live work.** Closing from the sidebar asks first on anything running or unsaved (an unsaved file, a running terminal or build). An idle terminal closes without asking.
 - **Row appearance during a swipe.** The sidebar row and the popup share one layout, so the entry reads as one object moving.
 - **One place at a time.** An entry is either a pane in the main area or a popup, never both (with one read-only exception: peeking a file’s Git diff via its status badge floats a diff-only popup over an open File pane without disturbing it, and expanding that peek switches the existing pane to the diff). Its sidebar row stays visible in the same position while the entry is open as a popup or a pane.

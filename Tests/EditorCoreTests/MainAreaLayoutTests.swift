@@ -28,49 +28,47 @@ import Testing
         #expect(layout.focusedPane == second)
     }
 
-    private func entry(_ name: String, _ kind: SmartEntry.Kind) -> SmartEntry {
-        SmartEntry(id: name, kind: kind, title: name)
-    }
-
-    @Test func chatOpensBesideAFocusedFileAndReplacesOtherPanes() {
+    @Test func openOnSideSplitsOnceAndReusesExistingSidePane() {
         var layout = MainAreaLayout()
         let editor = layout.open("file:/p/A.swift")
-        let chat = layout.openAtDefault(SmartEntry(id: "chat:1", kind: .chat, title: "c"))
+        let chat = layout.openOnSide("chat:1", edge: .right)
         #expect(chat != editor)
         #expect(layout.entry(in: editor) == "file:/p/A.swift")
-        layout.open("persistent.changes", at: .replace(chat))
-        let second = layout.openAtDefault(SmartEntry(id: "chat:2", kind: .chat, title: "c"))
+        layout.focus(editor)
+        // Reuses the right pane instead of creating a third column.
+        let second = layout.openOnSide("chat:2", edge: .right)
         #expect(second == chat)
+        #expect(layout.leaves.count == 2)
+    }
+
+    @Test func openOnSidePrefersFocusedPaneInsideSideSubtree() {
+        var layout = MainAreaLayout()
+        let left = layout.open("a")
+        let rightTop = layout.open("b", at: .split(left, .right))
+        let rightBottom = layout.open("c", at: .split(rightTop, .bottom))
+        layout.focus(rightTop)
+        let replaced = layout.openOnSide("d", edge: .right)
+        #expect(replaced == rightTop)
+        #expect(layout.entry(in: rightBottom) == "c")
     }
 
     @Test func emptyLayoutGetsOnePane() {
         var layout = MainAreaLayout()
-        let id = layout.openAtDefault(entry("a", .file))
+        let id = layout.openOnSide("a", edge: .right)
         #expect(layout.leaves.count == 1)
         #expect(layout.focusedPane == id)
         #expect(layout.leadingPane == id)
     }
 
-    @Test func fileReplacesLeadingPaneWithOnePane() {
-        var layout = MainAreaLayout()
-        layout.openAtDefault(entry("folder", .mainFolder))
-        layout.openAtDefault(entry("f", .file))
-        #expect(layout.leaves.map(\.entry) == ["f"])
-    }
-
-    @Test func fileGoesToLeadingAndFolderToFocusedWithTwoPanes() {
+    @Test func openWithoutLocationReplacesFocusedPane() {
         var layout = MainAreaLayout()
         let first = layout.open("a")
         let second = layout.open("b", at: .split(first, .right))
         #expect(layout.focusedPane == second)
-        layout.openAtDefault(entry("f", .file))
-        #expect(layout.entry(in: first) == "f")
-        #expect(layout.entry(in: second) == "b")
-        #expect(layout.focusedPane == first)
-        layout.focus(second)
-        layout.openAtDefault(entry("g", .folder))
-        #expect(layout.entry(in: second) == "g")
-        #expect(layout.entry(in: first) == "f")
+        layout.open("f")
+        #expect(layout.entry(in: first) == "a")
+        #expect(layout.entry(in: second) == "f")
+        #expect(layout.focusedPane == second)
     }
 
     @Test func replaceKeepsPaneCount() {
