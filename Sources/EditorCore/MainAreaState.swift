@@ -237,8 +237,8 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     }
 }
 
-/// The main folder's `.pre/main-area.json`: the layout (with pane IDs and split proportions),
-/// the location memory and the recently opened files, so a window returns as it was.
+/// The main folder's `.pre/main-area.json`: the layout (with pane IDs and split proportions)
+/// and the recently opened files, so a window returns as it was.
 /// Paths are absolute.
 public enum MainAreaStore {
     public static func fileURL(main: URL) -> URL {

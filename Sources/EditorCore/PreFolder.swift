@@ -1,6 +1,6 @@
 import Foundation
 
-/// The main folder's `.pre/`: Pre's per-folder state (references, location memory, layouts,
+/// The main folder's `.pre/`: Pre's per-folder state (references, layouts,
 /// tasks). It's personal and machine-specific (absolute paths), so by default it keeps itself
 /// out of Git with its own `.gitignore` of `*`. Every Git client honors that, including agents
 /// running `git add -A`, and nothing in the user's own `.gitignore` or `.git/` changes.

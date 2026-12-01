@@ -9,10 +9,10 @@
   "instruction" : "Detect `gh` and its authentication state for the remote's host. For a GitHub remote, list PRs, inspect details and checks, open a PR in the browser, and submit a reviewed PR draft from the current branch.",
   "notes" : "Record remote selection and live checks performed. Since this follows End-to-end polish (step 22), verify native polish (keyboard navigation, half-width layout, light/dark appearance, VoiceOver) for the PR UI in this step.",
   "order" : 39,
-  "priority" : "normal",
+  "priority" : "low",
   "schemaVersion" : 1,
   "status" : "todo",
   "title" : "GitHub",
-  "updatedAt" : "2026-12-01T16:33:43.496Z",
-  "updatedBy" : "agent:antigravity"
+  "updatedAt" : "2026-12-01T19:32:54.339Z",
+  "updatedBy" : "human"
 }

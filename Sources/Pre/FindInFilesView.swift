@@ -6,7 +6,7 @@ import SwiftUI
 enum SearchOpenPlacement: Equatable {
     /// Opens using the window's configured `find.openResultIn` setting (default: popup).
     case configuredDefault
-    /// Opens through location memory in the main area (closing the Find popup if open).
+    /// Opens in the main area (closing the Find popup if open).
     case mainArea
     /// Opens the matched file directly as a popup card.
     case popup

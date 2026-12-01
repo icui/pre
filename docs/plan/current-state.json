@@ -1,11 +1,10 @@
 {
   "needsHumanCheck" : [
-    "Open Settings › Sidebar › Where Entries Open in Pre Dev to confirm the 5 grouped pickers and footer copy look right, and try opening files, chats, and terminals to verify side-pane reuse feel.",
-    "In Pre Dev with a file focused, run `$ echo hi` from ⌘L and press ⌘J after closing a running terminal's pane: the terminal should open in the bottom pane, not replace the file. Swipe a past chat row into a popup and expand it: it should open in the right pane, and the expand animation should grow toward that pane."
+
   ],
   "next" : "Work on step 20c (Revert). Add one-file and whole-run revert from RunReviewCard in ChatsUI.swift / RunSnapshots.swift with three-way overlap resolution (pre-run, post-run, current) when the user edited the same lines afterward, spell out which effects file recovery covers, add EditorCore tests, and verify in Pre Dev with fixture-only mode.",
   "schemaVersion" : 1,
   "summary" : "- Steps 1–19i, 20a (unread chats), 20b (run snapshots and review), 22b (retire parallel Markdown), 31 (drop AFM3 from chat providers), 29 (Start in Chat model selector), 28 (Agent usage) and **32 (Add line number changes in diff UI)** are complete. Order: 20c–20e → 22 → 21.\n- Chats use CLI providers only, Claude Code by default (`agent.defaultProvider`), Fixture under Prototype. AFM3 is only for ⌘L intent preview, Find in Files proposals and sidebar boost (`afm3-interface-only`).\n- Permissions: `AgentPermissionLevel` (`readOnly`, `ask`, `acceptEdits`, `auto`, `fullAccess`) via `AgentPermissionManager`; standard `SKILL.md` skills; per-provider idle timeouts.\n- Plan (19f–19i): JSON store (`PlanStore`) resolving workspace `plan.folder` → `.pre-plan` → `docs/plan`/`plan` → global `plan.folder` → `<mainCheckout>/.pre/plan/`. Worktree-scoped proposals for committed plans; persistent Plan pane (`PlanView.swift`) and bundled `pre-mcp`.\n- Run review (20b) & Diff line numbers (32): `RunSnapshot`/`LineDiff`/`RunReview` (`RunSnapshots.swift`); `GitPatchColors.parseLines`/`gutterText` (`GitColors.swift`); `GitColors.patch` (`GitWorkspace.swift`) renders aligned old/new line numbers beside hunk lines across Git diffs, file Changes, commits, and `RunReviewCard` (`ChatsUI.swift`).\n- Agent usage (28): `AgentRateLimits.swift` + `AgentUsageUI.swift`. Compact 5h/weekly badge in chat composer with detail popover and Refresh, plus Settings › Agents › Usage (Claude passive + `get_usage`, Codex `account/rateLimits/*`, Antigravity `agy -p \"/usage\"`).\n- Follow AGENTS.md for fixture-only Pre Dev checks, targeted tests, provider confirmations and handoff. Commit only on request.",
-  "updatedAt" : "2026-12-01T19:08:10.048Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-01T19:33:29.341Z",
+  "updatedBy" : "human"
 }

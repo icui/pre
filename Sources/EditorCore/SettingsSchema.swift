@@ -305,7 +305,7 @@ public enum FindResultOpenMode: String, CaseIterable, Equatable, Hashable, Senda
     case automatic
     /// Opens the matched file as a popup (already-open panes focus in place).
     case popup
-    /// Opens the matched file in the main area through location memory.
+    /// Opens the matched file in the main area.
     case mainArea
     /// Opens the matched file in a split beside the focused pane.
     case split

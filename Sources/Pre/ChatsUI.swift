@@ -752,6 +752,7 @@ struct ChatView: View {
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
             .onChange(of: session?.messages.last?.text.count) { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: session?.messages.count) { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: window.pendingPlanProposals(chatID: chatID).count) { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -927,9 +928,8 @@ struct ChatView: View {
     private var composerBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             contextBar
-            HStack(alignment: .bottom, spacing: 8) {
+            ChatComposerLayout(geometry: ChatComposerGeometry(rowHeight: Self.rowHeight)) {
                 addContextButton
-                    .frame(minHeight: Self.rowHeight)
                 let willSteer = session.map(window.willSteerChat) == true
                 TextField(session?.isRunning == true
                           ? (willSteer ? "Add to the reply" : "Queue a follow-up") : "Message", text: $composer.text, axis: .vertical)
@@ -940,8 +940,8 @@ struct ChatView: View {
                     .focused($composerFocused)
                     .onSubmit { window.sendChat(chatID) }
                     .accessibilityLabel("Chat message")
-                composerActions
-                    .frame(minHeight: Self.rowHeight)
+                composerPickers
+                composerSendActions
             }
         }
         .padding(12)
@@ -982,10 +982,10 @@ struct ChatView: View {
         }
     }
 
-    private var composerActions: some View {
+    private var composerPickers: some View {
         HStack(alignment: .center, spacing: 8) {
-            // The model label is right-aligned in a fixed width, so its spare room borders the
-            // message field and the permission menu and Send never move while the effort changes.
+            // The model label is right-aligned in a fixed width, so its spare room borders empty
+            // space on the left and the permission menu and Send never move while the effort changes.
             if let session {
                 ChatModelPicker(window: window, composer: composer, session: session,
                                 composerSpace: Self.composerSpace,
@@ -998,6 +998,11 @@ struct ChatView: View {
                                 })
             }
             permissionMenu
+        }
+    }
+
+    private var composerSendActions: some View {
+        HStack(alignment: .center, spacing: 8) {
             if session?.isRunning == true {
                 Button {
                     window.stopChat(chatID)
@@ -1285,19 +1290,22 @@ private struct ChatMessageView: View {
                     .padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.15)))
                 if !message.skills.isEmpty || !message.attachments.isEmpty || message.helpTopic != nil {
-                    HStack(spacing: 6) {
-                        ForEach(message.skills, id: \.self) { skill in
-                            ChatSkillPill(name: skill)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(message.skills, id: \.self) { skill in
+                                ChatSkillPill(name: skill)
+                            }
+                            ForEach(message.attachments) { attachment in
+                                ChatAttachmentPill(attachment: attachment)
+                                    .contextMenu { Button("Use Again") { reuse(attachment) } }
+                            }
+                            if let topic = message.helpTopic {
+                                ChatAttachmentPill(attachment: ChatAttachment(kind: .helpTopic, title: "Guide: " + topic, text: ""))
+                            }
                         }
-                        ForEach(message.attachments) { attachment in
-                            ChatAttachmentPill(attachment: attachment)
-                                .contextMenu { Button("Use Again") { reuse(attachment) } }
-                        }
-                        if let topic = message.helpTopic {
-                            ChatAttachmentPill(attachment: ChatAttachment(kind: .helpTopic, title: "Guide: " + topic, text: ""))
-                        }
+                        .foregroundStyle(.paneSecondary)
                     }
-                    .foregroundStyle(.paneSecondary)
+                    .defaultScrollAnchor(.trailing)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -1447,6 +1455,62 @@ final class AgentModelStore: ObservableObject {
     }
 }
 
+/// Responsive SwiftUI `Layout` for the chat composer: places `[+]`, the message field,
+/// model/permission pickers, and stop/send buttons on one row when wide enough, or stacks the
+/// full-width message field above the controls when narrow — preserving view identity and focus.
+private struct ChatComposerLayout: Layout {
+    var geometry = ChatComposerGeometry()
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 4 else { return .zero }
+        let addSize = subviews[0].sizeThatFits(.unspecified)
+        let pickersIdeal = subviews[2].sizeThatFits(.unspecified)
+        let sendSize = subviews[3].sizeThatFits(.unspecified)
+        let width: CGFloat
+        if let proposedWidth = proposal.width, proposedWidth.isFinite {
+            width = proposedWidth
+        } else {
+            let fieldIdeal = subviews[1].sizeThatFits(.unspecified)
+            width = addSize.width + fieldIdeal.width + pickersIdeal.width + sendSize.width + geometry.spacing * 3
+        }
+        return compute(width: width, subviews: subviews, addSize: addSize, pickersIdeal: pickersIdeal, sendSize: sendSize).totalSize
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 4 else { return }
+        let addSize = subviews[0].sizeThatFits(.unspecified)
+        let pickersIdeal = subviews[2].sizeThatFits(.unspecified)
+        let sendSize = subviews[3].sizeThatFits(.unspecified)
+        let layout = compute(width: bounds.width, subviews: subviews, addSize: addSize, pickersIdeal: pickersIdeal, sendSize: sendSize)
+
+        let frames = [layout.addFrame, layout.fieldFrame, layout.pickersFrame, layout.sendFrame]
+        for (subview, frame) in zip(subviews, frames) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: frame.width, height: frame.height)
+            )
+        }
+    }
+
+    private func compute(
+        width: CGFloat,
+        subviews: Subviews,
+        addSize: CGSize,
+        pickersIdeal: CGSize,
+        sendSize: CGSize
+    ) -> ChatComposerGeometry.Layout {
+        geometry.layout(
+            containerWidth: width,
+            addSize: addSize,
+            pickersIdealSize: pickersIdeal,
+            sendSize: sendSize,
+            measureField: { subviews[1].sizeThatFits(ProposedViewSize(width: $0, height: nil)) },
+            measurePickers: { subviews[2].sizeThatFits(ProposedViewSize(width: $0, height: nil)) }
+        )
+    }
+}
+
 /// The composer's model button ("Opus 5.5 · High"): a popover with the CLI's models and a
 /// thinking-effort slider. The choice applies from the next message on, also mid-chat.
 private struct ChatModelPicker: View {
@@ -1464,12 +1528,17 @@ private struct ChatModelPicker: View {
             // Sized for the widest effort of this model, so dragging the slider changes only the
             // text and doesn't jitter the message field.
             ZStack(alignment: .trailing) {
-                ForEach(Self.labels(current.option, session.provider), id: \.self) { Text($0).hidden() }
+                ForEach(Self.labels(current.option, session.provider), id: \.self) {
+                    Text($0).lineLimit(1).hidden()
+                }
                 Text(Self.label(current.option, current.effort, session.provider))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
         }
         .buttonStyle(.borderless)
-        .fixedSize()
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(-1)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(composerSpace)) } action: { onFrameChange($0) }
         .help("Provider, model and thinking effort for the next message")
         .accessibilityLabel("Model: \(current.option.displayName), effort \(AgentModelOption.effortLabel(current.effort))")

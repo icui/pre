@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "- **Request** — Make chat layout responsive (stack onto another row when the input box is too short) and clean up outdated \"open from sidebar\" settings references.\n- **Changes** —\n  - Added `ChatComposerGeometry` (`Sources/EditorCore/ChatComposerLayout.swift`) with unit tests (`Tests/EditorCoreTests/ChatComposerLayoutTests.swift`): keeps `[+]`, message field, model/permission pickers, and stop/send on one row when the field has at least 180pt, stacks the full-width message field above the controls when narrower, and clamps picker width in very narrow panes so controls never overlap.\n  - Added `ChatComposerLayout: Layout` in `Sources/Pre/ChatsUI.swift` so view identity and `TextField` focus survive resizing across the 1-row/2-row threshold; updated `ChatModelPicker` to truncate when constrained and wrapped user-message attachment/skill pills in a horizontal `ScrollView`.\n  - Cleaned up outdated \"Opening from the Sidebar\" / `Open Terminals In` / `Open Builds In` / `location memory` references in `docs/help/04-terminal-and-tasks.md`, `DESIGN.md`, `Sources/EditorCore/SettingsSchema.swift`, `Sources/EditorCore/PreFolder.swift`, `Sources/EditorCore/MainAreaState.swift`, and `Sources/Pre/FindInFilesView.swift`.\n- **Verified** — `timeout 180 scripts/test.sh --filter ChatComposerLayoutTests` passed all 4 tests; `swift build` and `scripts/build-app.sh` succeeded; launched `build/Pre Dev.app` in fixture mode (`scripts/open-fixture-app.sh`) and visually confirmed both 2-row stacked layout in a narrow right chat pane and 1-row inline layout in a wider pane, then quit Pre Dev and confirmed exit.\n- **Note** — Pre-existing uncommitted change in `ChatsUI.swift` (`.defaultScrollAnchor(.bottom, for: .initialOffset)`) and plan files were preserved untouched.",
+  "createdAt" : "2026-12-01T19:53:00.590Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-12",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Responsive chat composer layout and sidebar placement doc cleanup",
+  "updatedAt" : "2026-12-01T19:53:00.590Z",
+  "updatedBy" : "agent:antigravity"
+}
