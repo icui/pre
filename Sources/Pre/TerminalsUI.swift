@@ -30,7 +30,7 @@ extension WorkspaceWindowModel {
         let session = terminals.add(shell: launch.executable, workingDirectory: folder, command: command)
         commandAdditions[session.id] = environmentAdditions
         start(session, launch: launch)
-        if shows { show(session.id) }
+        if shows { show(session.id, asConfigured: true) }
         return session.id
     }
 
@@ -108,7 +108,7 @@ extension WorkspaceWindowModel {
             ?? candidates.last { $0.command == nil }
             ?? candidates.first { $0.id == lastTerminalID }
             ?? candidates.last
-        if let target { show(target.id) } else { newTerminal() }
+        if let target { show(target.id, asConfigured: true) } else { newTerminal() }
         showTerminalReturn = from.map { ($0, responder) }
     }
 

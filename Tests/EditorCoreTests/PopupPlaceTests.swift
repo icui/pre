@@ -48,6 +48,16 @@ import Testing
         #expect(state.layout.pane(containing: "x") == nil)
     }
 
+    @Test func expandingAnEntryNotInAPaneUsesItsPlacement() {
+        var state = MainAreaState()
+        let a = state.open(file("a"))
+        state.openPopup(SmartEntry(id: "chat", kind: .chat, title: "Chat"))
+        let pane = state.expandPopup(placement: .rightPane)
+        #expect(state.layout.leaves.map(\.entry) == ["a", "chat"])
+        #expect(pane != a)
+        #expect(state.layout.focusedPane == pane)
+    }
+
     @Test func expandingAnEntryNotInAPaneOpensItLikeAClick() {
         var state = MainAreaState()
         let a = state.open(SmartEntry(id: "home", kind: .home, title: "Home"))

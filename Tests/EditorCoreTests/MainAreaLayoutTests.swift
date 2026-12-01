@@ -52,6 +52,19 @@ import Testing
         #expect(layout.entry(in: rightBottom) == "c")
     }
 
+    @Test func openOnSideInTwoByTwoGridPrefersFocusedRow() {
+        var layout = MainAreaLayout()
+        let topLeft = layout.open("tl")
+        let bottomLeft = layout.open("bl", at: .split(topLeft, .bottom))
+        let topRight = layout.open("tr", at: .split(topLeft, .right))
+        let bottomRight = layout.open("br", at: .split(bottomLeft, .right))
+        layout.focus(bottomRight)
+        let replaced = layout.openOnSide("chat:1", edge: .right)
+        #expect(replaced == bottomRight)
+        #expect(layout.entry(in: topRight) == "tr")
+        #expect(layout.entry(in: bottomRight) == "chat:1")
+    }
+
     @Test func emptyLayoutGetsOnePane() {
         var layout = MainAreaLayout()
         let id = layout.openOnSide("a", edge: .right)

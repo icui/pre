@@ -225,7 +225,7 @@ struct MainAreaTree: View {
     private func projectedPaneFrame(in area: CGRect) -> CGRect? {
         guard !area.isEmpty else { return nil }
         var preview = model.area
-        guard let pane = preview.expandPopup() else { return nil }
+        guard let pane = preview.expandPopup(placement: model.popupExpandPlacement) else { return nil }
         let geometry = SplitGeometry(root: preview.layout.root, size: area.size,
                                      fractions: preview.layout.splitFractionsCGFloat)
         return geometry.panes.first(where: { $0.id == pane })?.frame.offsetBy(dx: area.minX, dy: area.minY)

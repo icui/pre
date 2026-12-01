@@ -98,9 +98,9 @@ public struct MainAreaState: Equatable, Sendable, Codable {
 
     /// Expands the popup into a pane, which is focused and returned. An entry that came from a
     /// pane goes back exactly where it was if the layout hasn't changed meanwhile; otherwise
-    /// (or for an entry that wasn't in a pane) it opens in the focused pane.
+    /// (or for an entry that wasn't in a pane) it opens at `placement`, as a click on its row would.
     @discardableResult
-    public mutating func expandPopup() -> MainAreaLayout.PaneID? {
+    public mutating func expandPopup(placement: EntryPlacement = .currentPane) -> MainAreaLayout.PaneID? {
         guard let current = popup else { return nil }
         popup = nil
         if let before = current.layoutBefore, layout == current.layoutAfter,
@@ -113,7 +113,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
             layout.focus(existing)
             return existing
         }
-        return layout.open(current.entry)
+        return place(current.entry, placement: placement)
     }
 
     /// A popup that never finished opening (a swipe let go early): an entry that came from a
@@ -154,26 +154,26 @@ public struct MainAreaState: Equatable, Sendable, Codable {
             return
         }
         if popup?.entry == entry.id {
-            expandPopup()
+            expandPopup(placement: placement)
             return
         }
+        if placement == .popup { openPopup(entry) } else { place(entry.id, placement: placement) }
+    }
+
+    /// Opens an entry in the layout at a placement (`.popup` counts as the current pane).
+    @discardableResult
+    private mutating func place(_ entry: String, placement: EntryPlacement) -> MainAreaLayout.PaneID {
         switch placement {
-        case .currentPane:
-            layout.open(entry.id)
+        case .currentPane, .popup:
+            return layout.open(entry)
         case .fullArea:
             let focused = layout.focusedPane
             for leaf in layout.leaves where leaf.pane != focused { layout.close(leaf.pane) }
-            layout.open(entry.id)
-        case .popup:
-            openPopup(entry)
-        case .leftPane:
-            layout.openOnSide(entry.id, edge: .left)
-        case .rightPane:
-            layout.openOnSide(entry.id, edge: .right)
-        case .topPane:
-            layout.openOnSide(entry.id, edge: .top)
-        case .bottomPane:
-            layout.openOnSide(entry.id, edge: .bottom)
+            return layout.open(entry)
+        case .leftPane: return layout.openOnSide(entry, edge: .left)
+        case .rightPane: return layout.openOnSide(entry, edge: .right)
+        case .topPane: return layout.openOnSide(entry, edge: .top)
+        case .bottomPane: return layout.openOnSide(entry, edge: .bottom)
         }
     }
 

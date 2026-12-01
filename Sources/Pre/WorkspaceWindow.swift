@@ -878,6 +878,12 @@ final class WorkspaceWindowModel: ObservableObject {
         return EntryPlacement(rawValue: settings.string(for: group.key)) ?? group.defaultPlacement
     }
 
+    /// Where the popup's entry goes when expanded, if it didn't come from a pane: its group's
+    /// placement, as a click on its row would.
+    var popupExpandPlacement: EntryPlacement {
+        area.popup.flatMap { entry(id: $0.entry) }.map(configuredPlacement(for:)) ?? .currentPane
+    }
+
     /// True when `entry` isn't in a pane or the popup yet, so a configured placement applies.
     /// The Chat and Terminal entries start a session instead.
     private func isUnshown(_ entry: SmartEntry) -> Bool {
@@ -997,7 +1003,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func expandPopup(committingMode: FileViewMode? = nil) {
         let entryID = area.popup?.entry
-        guard area.expandPopup() != nil else { return }
+        guard area.expandPopup(placement: popupExpandPlacement) != nil else { return }
         if let entryID {
             if let mode = committingMode {
                 fileModes[entryID] = mode == .file ? nil : mode

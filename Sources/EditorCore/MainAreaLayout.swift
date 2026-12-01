@@ -215,7 +215,7 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         guard let root else {
             return createRoot(entry)
         }
-        if let sideNode = Self.sideSubtree(in: root, edge: edge) {
+        if let sideNode = Self.sideSubtree(in: root, edge: edge, focused: focusedPane) {
             let sideLeaves = sideNode.leaves
             let target: PaneID
             if let focusedPane, sideLeaves.contains(where: { $0.pane == focusedPane }) {
@@ -234,8 +234,12 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         return id
     }
 
-    /// Finds the outermost split along `edge.axis` (breadth-first) and returns its matching side.
-    private static func sideSubtree(in root: Node, edge: Edge) -> Node? {
+    /// Finds the split along `edge.axis` on the path to `focused` first (so a 2×2 grid prefers
+    /// the focused row or column), falling back to the outermost split along `edge.axis` (BFS).
+    private static func sideSubtree(in root: Node, edge: Edge, focused: PaneID?) -> Node? {
+        if let focused, let onPath = sideSubtreeOnPath(in: root, edge: edge, focused: focused) {
+            return onPath
+        }
         var queue: [Node] = [root]
         var index = 0
         while index < queue.count {
@@ -249,6 +253,17 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
             queue.append(second)
         }
         return nil
+    }
+
+    private static func sideSubtreeOnPath(in node: Node, edge: Edge, focused: PaneID) -> Node? {
+        guard case let .split(axis, first, second) = node else { return nil }
+        let inFirst = first.leaves.contains { $0.pane == focused }
+        let inSecond = !inFirst && second.leaves.contains { $0.pane == focused }
+        guard inFirst || inSecond else { return nil }
+        if axis == edge.axis {
+            return edge.isLeading ? first : second
+        }
+        return sideSubtreeOnPath(in: inFirst ? first : second, edge: edge, focused: focused)
     }
 
     /// Closes a pane; its sibling takes the parent split's place while surviving ancestor splits

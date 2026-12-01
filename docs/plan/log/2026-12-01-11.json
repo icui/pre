@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "- **Request** — Review of 5105f2a found two paths that still replaced the focused pane instead of using Where Entries Open.\n- **Changes** —\n  - `runInTerminal` (`$ command` in ⌘L, tasks) and Show Terminal (⌘J) for a running terminal not in a pane now call `show(_, asConfigured: true)` (`Sources/Pre/TerminalsUI.swift`), so they follow Terminals & Builds (default Bottom Pane). ⌘J's go-back path still uses a plain `open`.\n  - `MainAreaState.expandPopup(placement:)` opens an entry that didn't come from a pane at the given placement; `open(_:placement:)` and the expand path share a private `place(_:placement:)`. `WorkspaceWindowModel.popupExpandPlacement` supplies the group setting to `expandPopup` and to the expand-animation preview in `MainAreaTree.swift`.\n  - New test `PopupPlaceTests.expandingAnEntryNotInAPaneUsesItsPlacement`.\n- **Verified** — `swift build` succeeded; `timeout 240 scripts/test.sh --filter PopupPlaceTests` passed 13 tests. Not checked in the bundled app.\n- **Note** — Arrow-key sidebar browsing, Projects opens and history navigation still use Current Pane on purpose.",
+  "createdAt" : "2026-12-01T19:08:09.942Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-11",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Placement follow-up: terminals and popup expand honor group placement",
+  "updatedAt" : "2026-12-01T19:08:09.942Z",
+  "updatedBy" : "agent:claude"
+}
