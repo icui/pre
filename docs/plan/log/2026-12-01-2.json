@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Removed OnDeviceChatAdapter, ChatPromptBuilder, on-device skill budgeting and forced Read-only paths. Settings, ChatsUI, PlanUI and UnifiedMatches now offer CLI chats with Claude Code as the default and an Agent Settings link when the selected binary is missing. Help and fixture documentation updated. Refreshed stale skill-delivery assertions to cover the bundled MCP plan skill.\n\nVerification: with CLANG_MODULE_CACHE_PATH in /tmp, `swift build --disable-sandbox` passed. `timeout 180 scripts/test.sh --disable-sandbox --filter 'AgentPermissionsTests|AgentSkillsTests|ChatArchiveTests|ChatSessionsTests|SettingsTests|InterfaceIntelligenceTests|ClaudeChatAdapterTests'` passed with 81 tests. `git diff --check` passed. pgrep and ps were denied, so Pre Dev was not launched. Bundled UI and live AFM3 checks remain open.\n\n**Note** — No migration was added. The local .agents directory was read-only, so its historical on-device chat notes could not be removed.",
+  "createdAt" : "2026-12-01T03:30:17.700Z",
+  "id" : "2026-12-01-2",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "31"
+  ],
+  "title" : "Step 31 removed the AFM3 chat provider",
+  "updatedAt" : "2026-12-01T03:30:17.700Z",
+  "updatedBy" : "agent:codex"
+}

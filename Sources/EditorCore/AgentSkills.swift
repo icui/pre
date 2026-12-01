@@ -77,16 +77,6 @@ public struct AgentSkill: Identifiable, Hashable, Sendable {
 
 /// Skills available to a workspace window: bundled skills and optional global/workspace skill folders.
 public struct SkillCatalog: Equatable, Sendable {
-    public struct OnDeviceSelection: Equatable, Sendable {
-        public var pinned: [AgentSkill]
-        public var relevant: [AgentSkill]
-
-        public init(pinned: [AgentSkill] = [], relevant: [AgentSkill] = []) {
-            self.pinned = pinned
-            self.relevant = relevant
-        }
-    }
-
     public private(set) var skills: [AgentSkill]
     /// Host-provided skill root folders that CLIs wouldn't discover on their own (bundled, global,
     /// `.pre/skills/`), used for Codex `skills/extraRoots/set`.
@@ -185,77 +175,6 @@ public struct SkillCatalog: Equatable, Sendable {
             }
         }
         return result
-    }
-
-    /// Selects skills for the on-device model within `tokenBudget`: pinned skills first (truncated
-    /// only if a single pinned skill exceeds remaining budget), then relevant unpinned skills scored
-    /// against `message` like `HelpContextSelector`.
-    public func selectForOnDevice(message: String, pinned pinnedSkills: [AgentSkill], tokenBudget: Int) -> OnDeviceSelection {
-        var remaining = max(0, tokenBudget)
-        var includedPinned: [AgentSkill] = []
-        var seen: Set<String> = []
-
-        for skill in pinnedSkills {
-            guard seen.insert(skill.id).inserted else { continue }
-            let body = skill.body.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !body.isEmpty else { continue }
-            let cost = ChatPromptBuilder.estimatedTokens(body)
-            if cost <= remaining {
-                includedPinned.append(skill)
-                remaining -= cost
-            } else if remaining >= 40 {
-                let charLimit = max(60, (remaining - 8) * 3)
-                var truncated = skill
-                truncated.body = String(body.prefix(charLimit)) + "\n…"
-                includedPinned.append(truncated)
-                remaining = 0
-                break
-            } else {
-                break
-            }
-        }
-
-        guard remaining >= 40 else {
-            return OnDeviceSelection(pinned: includedPinned, relevant: [])
-        }
-
-        let messageWords = HelpContextSelector.words(message)
-        guard !messageWords.isEmpty else {
-            return OnDeviceSelection(pinned: includedPinned, relevant: [])
-        }
-
-        var scored: [(score: Int, skill: AgentSkill)] = []
-        for skill in skills where !seen.contains(skill.id) {
-            let nameWords = HelpContextSelector.words(skill.name)
-            let descWords = HelpContextSelector.words(skill.description)
-            let nameHits = messageWords.intersection(nameWords)
-            let descHits = messageWords.intersection(descWords).subtracting(nameHits)
-            guard !nameHits.isEmpty || !descHits.isEmpty else { continue }
-            let bodyHits = messageWords.intersection(HelpContextSelector.words(skill.body))
-                .subtracting(nameHits).subtracting(descHits)
-            let score = nameHits.count * 4 + descHits.count * 2 + bodyHits.count
-            guard score >= 4 else { continue }
-            scored.append((score, skill))
-        }
-
-        scored.sort {
-            if $0.score != $1.score { return $0.score > $1.score }
-            return $0.skill.name.localizedCaseInsensitiveCompare($1.skill.name) == .orderedAscending
-        }
-
-        var selectedRelevant: [AgentSkill] = []
-        for candidate in scored {
-            let formatted = Self.formattedRelevantSkill(candidate.skill)
-            let cost = ChatPromptBuilder.estimatedTokens(formatted)
-            guard cost <= remaining else { continue }
-            selectedRelevant.append(candidate.skill)
-            remaining -= cost
-        }
-        return OnDeviceSelection(pinned: includedPinned, relevant: selectedRelevant)
-    }
-
-    static func formattedRelevantSkill(_ skill: AgentSkill) -> String {
-        "Skill (\(skill.name)):\n\(skill.body)"
     }
 
     static func isClaudePluginFolder(_ folder: URL) -> Bool {

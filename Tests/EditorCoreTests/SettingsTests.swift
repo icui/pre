@@ -205,7 +205,7 @@ struct SettingsTests {
         // Invalid keys fell back to defaults
         #expect(resolved.int(for: .editorTabSize) == 4)
         #expect(resolved.double(for: .editorFontSize) == 13)
-        #expect(resolved.string(for: .agentDefaultProvider) == "onDevice")
+        #expect(resolved.string(for: .agentDefaultProvider) == "claude")
         // Unknown key tracked for inspection, $schema accepted silently
         #expect(layer.unknownKeys["future.experimentalFlag"] == .bool(true))
         #expect(!layer.diagnostics.contains { $0.key == "$schema" })

@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Human requested review of plan step 31. Reviewed the instruction and completion check against AgentProviderDescriptor.swift, AgentPermissions.swift, ChatAdapters.swift, AgentSkills.swift, SettingsSchema.swift, ChatsUI.swift and UnifiedMatches.swift. No issues that matter in the proposed scope; implementation remains todo. Note: retain CLI pinned-skill delivery (Claude prompt inclusion and Antigravity promptInjection); the statement that all CLI agents load SKILL.md folders natively is an oversimplification. Remove only AFM-specific budgeting. Preserve explicitly selected Read-only enforcement. Verification: static source inspection with rg/sed; no builds, tests or provider calls, and no app launched. Process inspection using pgrep -x 'Pre Dev' was unavailable in the restricted environment, so app exit could not be verified.",
+  "createdAt" : "2026-12-01T02:30:36.642Z",
+  "id" : "2026-12-01-1",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "31"
+  ],
+  "title" : "Step 31 scope review",
+  "updatedAt" : "2026-12-01T02:30:36.642Z",
+  "updatedBy" : "agent:codex"
+}

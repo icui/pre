@@ -95,7 +95,7 @@ public enum PlanStoreError: Error, LocalizedError, Equatable, Sendable {
     }
 }
 
-/// Typed mutations applied to a `PlanDocument` (from the Plan pane, in-process AFM3, or `pre-mcp`).
+/// Typed mutations applied to a `PlanDocument` (from the Plan pane or `pre-mcp`).
 public enum PlanOperation: Equatable, Codable, Sendable {
     // Overview (`plan.json`)
     case setGoal(String)

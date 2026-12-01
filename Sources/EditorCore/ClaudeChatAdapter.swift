@@ -55,11 +55,6 @@ public struct ClaudeChatAdapter: ChatAdapter {
         self.runner = runner
     }
 
-    /// Whether the CLI is installed and signed in is only known from a run, so it's always offered.
-    public func availability() -> InterfaceModelAvailability {
-        .available(variant: "Claude Code", contextSize: 200_000)
-    }
-
     public static var readOnlyDisallowedTools: [String] { AgentPermissionManager.claudeReadOnlyDisallowedTools }
 
     public func options(for request: ChatTurnRequest) -> ClaudeLaunchOptions {

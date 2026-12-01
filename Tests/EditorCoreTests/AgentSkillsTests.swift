@@ -31,8 +31,8 @@ struct AgentSkillsTests {
         #expect(plan != nil)
         #expect(plan?.source == .bundled)
         #expect(plan?.fileURL?.lastPathComponent == "SKILL.md")
-        #expect(plan?.body.contains("Goal: <one sentence>") == true)
-        #expect(plan?.body.contains("Blockers:") == true)
+        #expect(plan?.body.contains("plan_summary") == true)
+        #expect(plan?.body.contains("plan_submit") == true)
         #expect(!catalog.hostRootFolders.isEmpty)
         #expect(!catalog.claudePluginFolders.isEmpty)
         #expect(catalog.claudePluginFolders.allSatisfy {
@@ -94,75 +94,6 @@ struct AgentSkillsTests {
         #expect(!catalog.hostRootFolders.contains { $0.standardizedFileURL == agentsSkillsRoot })
     }
 
-    @Test func onDeviceSkillSelectionScoresAndRespectsBudget() {
-        let pinned = AgentSkill(name: "plan", description: "Write a project plan",
-                                body: "Pinned plan instructions.", source: .bundled)
-        let relevant = AgentSkill(name: "migrations", description: "SQLite schema migrations and rollback safety",
-                                  body: "Always wrap SQLite migrations in a transaction.", source: .agents)
-        let unrelated = AgentSkill(name: "css-grid", description: "Responsive CSS grid layout helpers",
-                                   body: "Use fractional units.", source: .agents)
-        let huge = AgentSkill(name: "sqlite-encyclopedia", description: "SQLite migrations deep reference",
-                              body: String(repeating: "migration details ", count: 400), source: .pre)
-        let catalog = SkillCatalog(skills: [pinned, relevant, unrelated, huge])
-
-        // Tight budget (~100 tokens): pinned + relevant fit, unrelated doesn't match, huge doesn't fit.
-        let picked = catalog.selectForOnDevice(
-            message: "Help me write a SQLite schema migration safely",
-            pinned: [pinned],
-            tokenBudget: 100
-        )
-        #expect(picked.pinned.map(\.name) == ["plan"])
-        #expect(picked.relevant.map(\.name) == ["migrations"])
-
-        // Even with a tiny budget, pinned skill is truncated to fit rather than blowing the context window.
-        let tiny = catalog.selectForOnDevice(
-            message: "SQLite migration",
-            pinned: [huge],
-            tokenBudget: 40
-        )
-        #expect(tiny.pinned.count == 1)
-        #expect(tiny.relevant.isEmpty)
-        #expect(tiny.pinned[0].body.count < huge.body.count)
-        #expect(tiny.pinned[0].body.hasSuffix("\n…"))
-
-        // ChatPromptBuilder injects both pinned and relevant skills for on-device requests.
-        let request = ChatTurnRequest(
-            history: [],
-            message: ChatDraft(text: "Write a SQLite schema migration", permission: .readOnly, skills: ["plan"]),
-            pinnedSkills: [pinned]
-        )
-        let instructions = ChatPromptBuilder.instructions(for: request, contextTokens: 4096, skillCatalog: catalog)
-        #expect(instructions.contains("Pinned plan instructions."))
-        #expect(instructions.contains("Always wrap SQLite migrations in a transaction."))
-        #expect(!instructions.contains("Use fractional units."))
-    }
-
-    @Test func onDeviceSkillSelectionSkipsUnpinnedSkillsForHelpQuestions() {
-        let catalog = SkillCatalog.bundled
-        // A plain planning request still selects the skill when no Help passage is attached.
-        let planRelease = catalog.selectForOnDevice(message: "Plan the release", pinned: [], tokenBudget: 800)
-        #expect(planRelease.relevant.map(\.name) == ["plan"])
-
-        // When a Pre User Guide passage is matched, unpinned skills are skipped even with multiple word hits,
-        // while explicitly pinned skills are still preserved.
-        let help = HelpPassage(topicID: "08-chats", topicTitle: "Chats", heading: "Plans", text: "Click Save as Project Plan.")
-        let helpAsk = ChatTurnRequest(
-            history: [],
-            message: ChatDraft(text: "How do I draft and save a project plan in Pre?", permission: .readOnly),
-            help: help
-        )
-        let askInstructions = ChatPromptBuilder.instructions(for: helpAsk, contextTokens: 4096, skillCatalog: catalog)
-        #expect(!askInstructions.contains("Goal: <one sentence>"))
-
-        let helpWithPinned = ChatTurnRequest(
-            history: [],
-            message: ChatDraft(text: "How do I draft a project plan in Pre?", permission: .readOnly, skills: ["plan"]),
-            help: help
-        )
-        let pinnedInstructions = ChatPromptBuilder.instructions(for: helpWithPinned, contextTokens: 4096, skillCatalog: catalog)
-        #expect(pinnedInstructions.contains("Goal: <one sentence>"))
-    }
-
     @Test func providerDescriptorsCoverAllProviders() {
         #expect(AgentProviderDescriptor.all.count == ChatProvider.allCases.count)
         for provider in ChatProvider.allCases {
@@ -170,7 +101,6 @@ struct AgentSkillsTests {
             #expect(desc.provider == provider)
             #expect(desc.displayName == provider.displayName)
             #expect(desc.shortName == provider.shortName)
-            #expect(desc.canEdit == provider.canEdit)
             #expect(desc.agentProvider == provider.agentProvider)
             #expect(!desc.permissionsSummary().isEmpty)
             #expect(!desc.builtInModels.isEmpty)
@@ -188,7 +118,6 @@ struct AgentSkillsTests {
         #expect(ChatProvider.claude.descriptor.skillDelivery == .claudePluginDir)
         #expect(ChatProvider.codex.descriptor.skillDelivery == .codexExtraRoots)
         #expect(ChatProvider.antigravity.descriptor.skillDelivery == .promptInjection)
-        #expect(ChatProvider.onDevice.descriptor.skillDelivery == .onDevicePrompt)
         #expect(ChatProvider.fixture.descriptor.skillDelivery == .none)
         let resolved = ResolvedSettings(registry: .builtIn, global: SettingsLayer(kind: .global), workspace: nil)
         #expect(AgentProviderDescriptor.claude.idleTimeoutSettingKey == .agentClaudeIdleTimeoutMinutes)
@@ -216,7 +145,7 @@ struct AgentSkillsTests {
             #expect(args[idx + 1] == catalog.claudePluginFolders.first?.path)
         }
         let process = adapter.processRequest(for: request)
-        #expect(process.arguments.last?.contains("Goal: <one sentence>") == true)
+        #expect(process.arguments.last?.contains("plan_summary") == true)
     }
 
     @Test func codexSendsExtraRootsAndSkillUserInput() async throws {
@@ -243,7 +172,7 @@ struct AgentSkillsTests {
         let request = ChatTurnRequest(history: [], message: ChatDraft(text: "Plan the release", permission: .readOnly, skills: ["plan"]))
         let client = adapter.client(for: request)
         #expect(client.pinnedSkills.map(\.name) == ["plan"])
-        #expect(!client.prompt.contains("Goal: <one sentence>"))
+        #expect(!client.prompt.contains("plan_summary"))
 
         // Inline-only skills (no fileURL) still go in the prompt text.
         let inlineSkill = AgentSkill(name: "brief", body: "Keep steps under 5 words.", fileURL: nil, source: .pre)
@@ -279,7 +208,7 @@ struct AgentSkillsTests {
     @Test func antigravityInjectsPinnedPlanSkillIntoPrompt() {
         let adapter = AntigravityChatAdapter(workingDirectory: URL(fileURLWithPath: "/tmp"), skillCatalog: .bundled)
         let client = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Plan this", permission: .readOnly, skills: ["plan"])))
-        #expect(client.prompt.contains("Goal: <one sentence>"))
+        #expect(client.prompt.contains("plan_summary"))
         #expect(client.readOnly)
     }
 }

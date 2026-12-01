@@ -639,10 +639,6 @@ public struct AntigravityChatAdapter: ChatAdapter {
     public var executable: String { connection.spec.executable }
     public var workingDirectory: URL { connection.workingDirectory }
 
-    public func availability() -> InterfaceModelAvailability {
-        .available(variant: "Antigravity", contextSize: 1_000_000)
-    }
-
     public func client(for request: ChatTurnRequest) -> AntigravityACPClient {
         AntigravityACPClient(
             workingDirectory: workingDirectory.standardizedFileURL.path,

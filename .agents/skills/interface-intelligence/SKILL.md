@@ -46,7 +46,8 @@ Measured on **AFM 3 Core Advanced (8192 tokens)** with `samplingMode: .greedy`:
   - `"find sidebar swipe close handling"` → regex `swipeClose|SidebarHandler`, include `Sources/**/*.swift` (`1773 ms`)
 - **Find in Files result-file reordering** (`3` matched files): `1628 ms`; promoted implementation `Sources/EditorCore/Tasks.swift` above `README.md` and `Tests/EditorCoreTests/TasksTests.swift` with one-line reasons grounded strictly in matched lines.
 
-## On-device chat (Step 17)
+## Not a chat provider (step 31)
 
-- `OnDeviceChatAdapter` uses a fresh `LanguageModelSession` per turn with `streamResponse(to:options:)`. Snapshots carry the cumulative `String` so far: emit the suffix as a delta while it extends the previous snapshot, otherwise send the whole text as `assistantMessage` (replace). Cancelling the consuming task ends the stream; map `CancellationError` to `.cancelled` and `GenerationError.exceededContextWindowSize` / `.guardrailViolation` to plain-language failures.
-- Budget the prompt with `ChatPromptBuilder` (about 3 bytes per token): `contextSize` minus 1024 reply tokens minus instructions. Put the question last, give the Help passage at most half of what's left, reserve a quarter for earlier turns before attachments, and drop the oldest turns first. Verified live on AFM 3 Core Advanced: "How do I configure a build task?" with the Define a task passage answered with the bundled `tasks.json` example.
+AFM3 is used only for the intent preview, Find in Files proposals and the sidebar boost; chats go to the CLI agents (decision `afm3-interface-only`). The on-device chat adapter and its prompt budgeting were removed.
+
+FoundationModels notes from that adapter, for any future streaming use: `LanguageModelSession.streamResponse(to:options:)` snapshots carry the cumulative `String` so far, so emit the suffix as a delta while it extends the previous snapshot and replace the text otherwise. Cancelling the consuming task ends the stream; map `CancellationError` to cancellation and `GenerationError.exceededContextWindowSize` / `.guardrailViolation` to plain-language failures. About 3 bytes per token is a safe estimate for code and English.

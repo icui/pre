@@ -35,17 +35,10 @@ extension WorkspaceWindowModel {
         return composer
     }
 
-    /// Who answers a new chat: `agent.defaultProvider` (the on-device model while it's available,
-    /// else the fixture transcript).
     var defaultChatProvider: ChatProvider {
-        let onDevice = settings.bool(for: .intelligenceEnabled) && OnDeviceChatAdapter().availability().isAvailable
-        return AgentPermissionManager.defaultProvider(preferred: settings.string(for: .agentDefaultProvider),
-                                                      onDeviceAvailable: onDevice)
-    }
-
-    /// Who answers a plan chat (Start in Chat, Draft/Revise with Agent): always a CLI agent (or Fixture), never AFM.
-    var defaultPlanChatProvider: ChatProvider {
-        AgentPermissionManager.defaultPlanProvider(preferred: settings.string(for: .agentDefaultProvider))
+        let preferred = ChatProvider(rawValue: settings.string(for: .agentDefaultProvider))
+        guard let preferred, preferred.agentProvider != nil else { return .claude }
+        return preferred
     }
 
     var configuredCodexSandbox: CodexSandboxMode {
@@ -55,11 +48,6 @@ extension WorkspaceWindowModel {
     /// Configured default permission level (`agent.permissionLevel`), defaulting to Ask.
     var defaultPermissionLevel: AgentPermissionLevel {
         AgentPermissionLevel(rawValue: settings.string(for: .agentPermissionLevel)) ?? .ask
-    }
-
-    /// The permission level a new chat starts with on `provider`.
-    func defaultPermission(for provider: ChatProvider) -> AgentPermissionLevel {
-        AgentPermissionManager.defaultPermission(from: settings.string(for: .agentPermissionLevel), for: provider)
     }
 
     /// `pre-mcp` in propose mode for a CLI chat, so the agent can read the plan and propose changes.
@@ -72,7 +60,6 @@ extension WorkspaceWindowModel {
     func chatAdapter(for provider: ChatProvider) -> any ChatAdapter {
         let descriptor = provider.descriptor
         switch provider {
-        case .onDevice: return OnDeviceChatAdapter(skillCatalog: skillCatalog)
         case .fixture: return FixtureChatAdapter()
         case .codex:
             guard let mainFolder else {
@@ -206,11 +193,8 @@ extension WorkspaceWindowModel {
                  splitting edge: MainAreaLayout.Edge? = nil,
                  provider chosenProvider: ChatProvider? = nil, model: String? = nil, effort: String? = nil) {
         let provider = chosenProvider ?? defaultChatProvider
-        let chosenPermission = permission.map { $0.unavailableReason(on: provider) == nil ? $0 : .readOnly }
-            ?? defaultPermission(for: provider)
+        let chosenPermission = permission ?? defaultPermissionLevel
         let session = chats.add(provider: provider, permission: chosenPermission, pinnedSkills: skills, stepID: stepID)
-        // An explicit Read-only (Revise in Chat) survives a later switch to Claude or Codex.
-        if permission == .readOnly { chats.update(session.id) { _ = $0.select(permission: .readOnly) } }
         if model != nil || effort != nil { chats.update(session.id) { $0.model = model; $0.effort = effort } }
         let composer = chatComposer(for: session.id)
         composer.text = prompt
@@ -427,7 +411,7 @@ extension WorkspaceWindowModel {
         let control = ChatTurnControl(permission: draft.permission, skills: draft.skills)
         chatControls[id] = control
         // A turn that may write snapshots the folder before the prompt goes out (step 20b).
-        let snapshotRoot = provider.canEdit && draft.permission != .readOnly ? mainFolder : nil
+        let snapshotRoot = draft.permission != .readOnly ? mainFolder : nil
         chatTasks[id] = Task { [weak self] in
             if let root = snapshotRoot, let self, self.runStarts[id] == nil {
                 let previous = self.lastRunSnapshot
@@ -611,6 +595,7 @@ struct ChatView: View {
     let chatID: SmartEntry.ID
     @ObservedObject var window: WorkspaceWindowModel
     @ObservedObject var composer: ChatComposer
+    @ObservedObject private var environment = AppEnvironmentStore.shared
     @FocusState private var composerFocused: Bool
     @StateObject private var modelAnchor = ModelAnchorState()
 
@@ -727,7 +712,7 @@ struct ChatView: View {
     }
 
     private func emptyState(_ session: ChatSession) -> some View {
-        return VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("\(session.provider.displayName) · \(session.permission.displayName)").font(.headline)
             Text(Self.providerDescription(session.provider,
                                           permission: session.permission,
@@ -735,6 +720,19 @@ struct ChatView: View {
                                           codexSandbox: window.configuredCodexSandbox))
                 .foregroundStyle(.paneSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if window.mainFolder == nil, let prompt = session.provider.descriptor.openFolderPrompt {
+                Text(prompt).foregroundStyle(.paneSecondary)
+            } else if session.provider.agentProvider != nil, let folder = window.mainFolder,
+               environment.shellEnvironment != nil {
+                let executable = window.agentExecutable(session.provider)
+                if ShellEnvironment.resolveExecutable(named: executable, in: environment.effectiveEnvironment,
+                                                      workingDirectory: folder) == nil {
+                    Text(session.provider.descriptor.missingExecutableMessage(executable))
+                        .foregroundStyle(.paneSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Agent Settings…") { window.showSettings(focusKey: Self.binarySetting(session.provider)) }
+                }
+            }
         }
     }
 
@@ -888,13 +886,6 @@ struct ChatView: View {
                 composerActions
                     .frame(minHeight: Self.rowHeight)
             }
-            if let session, session.provider == .onDevice, case let status = window.chatAdapter(for: .onDevice).availability(),
-               !status.isAvailable {
-                Text(status.statusSummary + (session.canChangeProvider
-                    ? " Pick another provider from the model button." : " Start a new chat with another provider."))
-                    .font(.caption)
-                    .foregroundStyle(.paneSecondary)
-            }
         }
         .padding(12)
         .coordinateSpace(name: Self.composerSpace)
@@ -978,24 +969,21 @@ struct ChatView: View {
         }
     }
 
-    /// The permission level for the next message; it can change on any message. Levels the chat's
-    /// provider can't honor (write levels on the on-device model) are shown disabled with the reason.
+    /// The permission level for the next message.
     private var permissionMenu: some View {
         Menu {
             if let session {
                 ForEach(AgentPermissionLevel.allCases) { level in
-                    let reason = level.unavailableReason(on: session.provider)
                     Button {
-                        window.chats.update(chatID) { $0.select(permission: level) }
+                        window.chats.update(chatID) { $0.permission = level }
                     } label: {
                         if session.permission == level {
                             Label(level.displayName, systemImage: "checkmark")
                         } else {
                             Text(level.displayName)
                         }
-                        Text(reason ?? level.summary(on: session.provider, codexSandbox: window.configuredCodexSandbox))
+                        Text(level.summary(on: session.provider, codexSandbox: window.configuredCodexSandbox))
                     }
-                    .disabled(reason != nil)
                 }
                 Divider()
                 Button("Permission Settings…") { window.showSettings(focusKey: SettingKey.agentPermissionLevel.rawValue) }
@@ -1312,8 +1300,6 @@ struct UnavailableChatAdapter: ChatAdapter {
     let provider: ChatProvider
     let message: String
 
-    func availability() -> InterfaceModelAvailability { .available(variant: provider.displayName, contextSize: 0) }
-
     func stream(_ request: ChatTurnRequest) -> AsyncStream<AgentEvent> {
         AsyncStream { continuation in
             continuation.yield(.failed(kind: .other, message: message))
@@ -1463,13 +1449,10 @@ private struct ChatModelPopover: View {
     private var activeSession: ChatSession { window.chats.session(chatID) ?? session }
 
     /// Every provider before the first message; afterwards only the chat's own (it keeps its session).
-    /// Step-linked chats exclude On-Device (AFM has no MCP plan tools).
     private func providers(for session: ChatSession) -> [ChatProvider] {
         if state.configuring { return [.claude, .codex, .antigravity] }
         guard session.canChangeProvider else { return [session.provider] }
-        return session.stepID == nil
-            ? [.onDevice, .claude, .codex, .antigravity, .fixture]
-            : [.claude, .codex, .antigravity, .fixture]
+        return [.claude, .codex, .antigravity, .fixture]
     }
 
     private func models(for provider: ChatProvider, session: ChatSession, current: AgentModelOption) -> [AgentModelOption] {
@@ -1586,7 +1569,7 @@ private struct ChatModelPopover: View {
                              session: ChatSession, current: AgentModelOption) -> some View {
         Button {
             window.chats.update(chatID) { session in
-                session.select(provider: provider, defaultPermission: window.defaultPermissionLevel)
+                session.select(provider: provider)
                 session.model = provider.agentProvider == nil ? nil : model.value
                 // Keep the effort only if the new model supports it.
                 if let effort = window.chatModel(session).effort, !model.effortLevels.contains(effort) {

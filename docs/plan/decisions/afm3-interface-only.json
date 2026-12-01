@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Chats use Claude Code, Codex or Antigravity, with Claude Code as the default. Fixture is a Prototype choice. AFM3 is reserved for ⌘L intent preview, Find in Files proposals and sidebar boost.",
+  "id" : "afm3-interface-only",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "31"
+  ],
+  "title" : "Use AFM3 for interface intelligence only",
+  "updatedAt" : "2026-12-01T03:30:17.538Z",
+  "updatedBy" : "agent:codex"
+}

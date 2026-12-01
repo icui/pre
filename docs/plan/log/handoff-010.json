@@ -1,14 +1,14 @@
 {
-  "archived": false,
-  "body": "Human asked to check commit 3d27be3. `timeout 120 scripts/test.sh --filter PlanMCPTests` passed all 17 tests, including the original wrong-step case. A temporary EditorCore reproduction confirmed that rejecting a colliding add also blocks an independent status change to an existing step. In PlanProposalsView the three-line limit applies even when Show More is hidden. An AppKit measurement of a 203-character paragraph at 250 pt gave five lines. The narrow-pane case was checked by measurement and code inspection. Pre exited. Next remains 19i.",
-  "createdAt": "2026-11-30T00:08:00.000Z",
-  "date": "2026-11-30",
-  "id": "handoff-010",
-  "schemaVersion": 1,
-  "stepIDs": [
+  "archived" : true,
+  "body" : "Human asked to check commit 3d27be3. `timeout 120 scripts/test.sh --filter PlanMCPTests` passed all 17 tests, including the original wrong-step case. A temporary EditorCore reproduction confirmed that rejecting a colliding add also blocks an independent status change to an existing step. In PlanProposalsView the three-line limit applies even when Show More is hidden. An AppKit measurement of a 203-character paragraph at 250 pt gave five lines. The narrow-pane case was checked by measurement and code inspection. Pre exited. Next remains 19i.",
+  "createdAt" : "2026-11-30T00:08:00.000Z",
+  "date" : "2026-11-30",
+  "id" : "handoff-010",
+  "schemaVersion" : 1,
+  "stepIDs" : [
     "19h"
   ],
-  "title": "Check of 19h review fixes · 2026-11-30",
-  "updatedAt": "2026-11-30T18:32:46.154Z",
-  "updatedBy": "agent:codex"
+  "title" : "Check of 19h review fixes · 2026-11-30",
+  "updatedAt" : "2026-12-01T03:30:17.869Z",
+  "updatedBy" : "agent:codex"
 }

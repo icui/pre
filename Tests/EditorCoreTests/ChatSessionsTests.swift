@@ -6,10 +6,10 @@ struct ChatSessionsTests {
     @Test func queuedPermissionAndSkillsSurviveComposerChange() throws {
         var session = ChatSession(id: "chat", title: "Test", provider: .codex)
         session.send(ChatDraft(text: "Run", permission: .ask))
-        session.select(permission: .readOnly)
+        session.permission = .readOnly
         session.pinSkill("plan")
         session.send(ChatDraft(text: "Review", permission: .readOnly, skills: ["plan"]))
-        session.select(permission: .acceptEdits)
+        session.permission = .acceptEdits
         session.unpinSkill("plan")
         session.apply(.turnCompleted(summary: nil, usage: nil))
         let next = session.dequeue()
@@ -77,7 +77,7 @@ struct ChatSessionsTests {
     }
 
     @Test func deltasStreamIntoOneMessageAndSnapshotsReplaceIt() {
-        var session = ChatSession(id: "chat:1", title: "t", provider: .onDevice)
+        var session = ChatSession(id: "chat:1", title: "t", provider: .claude)
         session.send(ChatDraft(text: "hi"))
         session.apply(.assistantTextDelta(messageID: nil, text: "Hel"))
         session.apply(.assistantTextDelta(messageID: nil, text: "lo"))
@@ -153,30 +153,6 @@ struct ChatSessionsTests {
         let received = await task.value
         let total = adapter.events(for: ChatTurnRequest(history: [], message: ChatDraft(text: "hello"))).count
         #expect(received < total)
-    }
-
-    @Test func promptKeepsQuestionLastAndFitsTheContext() {
-        let long = String(repeating: "let value = compute()\n", count: 2000)
-        var history: [ChatMessage] = []
-        for index in 0..<40 {
-            history.append(ChatMessage(role: .user, text: "question \(index) " + String(repeating: "x", count: 600)))
-            history.append(ChatMessage(role: .assistant, text: "answer \(index) " + String(repeating: "y", count: 600)))
-        }
-        let request = ChatTurnRequest(history: history,
-            message: ChatDraft(text: "What does this do?", attachments: [.file(long, path: "Big.swift")]),
-            help: HelpPassage(topicID: "t", topicTitle: "Topic", heading: "Heading", text: "Passage text"))
-        for context in [4096, 8192] {
-            let prompt = ChatPromptBuilder.prompt(for: request, contextTokens: context)
-            let total = ChatPromptBuilder.estimatedTokens(prompt) + ChatPromptBuilder.estimatedTokens(ChatPromptBuilder.instructions)
-            #expect(total + ChatPromptBuilder.responseTokens <= context)
-            #expect(prompt.hasSuffix("Question:\nWhat does this do?"))
-            #expect(prompt.contains("Pre User Guide — Topic › Heading"))
-            #expect(prompt.contains("[file: Big.swift]"))
-            #expect(prompt.contains("(truncated)"))
-            // Newest turns are kept; the oldest fall off.
-            #expect(prompt.contains("answer 39"))
-            #expect(!prompt.contains("question 0 "))
-        }
     }
 
     @Test func taskQuestionGetsTheTasksExampleAndCodingQuestionGetsNothing() throws {

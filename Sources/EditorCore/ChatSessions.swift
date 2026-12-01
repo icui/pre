@@ -2,8 +2,6 @@ import Foundation
 
 /// Who answers a chat. CLI agents (Claude Code, Codex, Antigravity) join in steps 18–19b.
 public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
-    /// Apple's on-device Foundation Model (AFM3) through `FoundationModels`.
-    case onDevice
     /// A recorded transcript replayed with delays, for trying the chat view without a model.
     case fixture
     /// The installed Claude Code CLI (PLAN step 18).
@@ -15,9 +13,6 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
     public var descriptor: AgentProviderDescriptor { .descriptor(for: self) }
 
     public var displayName: String { descriptor.displayName }
-
-    /// Whether it can edit files and run commands (the fixture only pretends, to show review).
-    public var canEdit: Bool { descriptor.canEdit }
 
     /// The CLI provider behind this chat provider, if any.
     public var agentProvider: AgentProvider? { descriptor.agentProvider }
@@ -213,10 +208,6 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public var pinnedSkills: [String] = []
     /// Local link to a plan step ID (stored only in `.pre/chats/`, never inside plan JSON).
     public var stepID: String?
-    /// Read-only was picked on purpose (menu or Revise in Chat), not forced by a provider that
-    /// can't edit, so switching to an editable provider keeps it. Not saved: it only matters
-    /// before the first message.
-    public private(set) var readOnlyChosen = false
     public var messages: [ChatMessage] = []
     public var pinnedContext: [PinnedChatContext] = []
     public var run = AgentRunState()
@@ -245,13 +236,12 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     }
 
     public init(id: SmartEntry.ID, title: String, provider: ChatProvider,
-                permission: AgentPermissionLevel? = nil, pinnedSkills: [String] = [],
+                permission: AgentPermissionLevel = .ask, pinnedSkills: [String] = [],
                 stepID: String? = nil) {
         self.id = id
         self.title = title
         self.provider = provider
-        let chosen = permission ?? (provider.canEdit ? .ask : .readOnly)
-        self.permission = chosen.unavailableReason(on: provider) == nil ? chosen : .readOnly
+        self.permission = permission
         self.stepID = stepID
         for skill in pinnedSkills { pinSkill(skill) }
     }
@@ -259,33 +249,16 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// The provider is fixed after the first message: it keeps its own session.
     public var canChangeProvider: Bool { messages.isEmpty }
 
-    /// Switches permission level for the next message. Refuses write levels on providers that can't edit.
-    @discardableResult
-    public mutating func select(permission: AgentPermissionLevel) -> Bool {
-        guard permission.unavailableReason(on: provider) == nil else { return false }
-        self.permission = permission
-        readOnlyChosen = permission == .readOnly
-        return true
-    }
-
     /// Switches provider before the first message. Models belong to a provider, so the model
-    /// and effort choice resets. Moving to a non-editable provider clamps to `.readOnly`; moving
-    /// from a non-editable provider to an editable one adopts `defaultPermission` unless
-    /// Read-only was chosen on purpose.
+    /// and effort choice resets.
     @discardableResult
-    public mutating func select(provider: ChatProvider, defaultPermission: AgentPermissionLevel = .ask) -> Bool {
+    public mutating func select(provider: ChatProvider) -> Bool {
         guard canChangeProvider else { return provider == self.provider }
         guard provider != self.provider else { return true }
-        let wasNonEditable = !self.provider.canEdit
         self.provider = provider
         recordUse()
         model = nil
         effort = nil
-        if permission.unavailableReason(on: provider) != nil {
-            permission = .readOnly
-        } else if wasNonEditable, provider.canEdit, permission == .readOnly, !readOnlyChosen {
-            permission = defaultPermission.unavailableReason(on: provider) == nil ? defaultPermission : .readOnly
-        }
         return true
     }
 
@@ -336,9 +309,9 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         return entry
     }
 
-    /// The row detail: the provider, with the permission level when it differs from Ask on an editable provider.
+    /// The row detail: the provider, with the permission level when it differs from Ask.
     public var detail: String {
-        guard provider.canEdit, permission != .ask else { return provider.shortName }
+        guard permission != .ask else { return provider.shortName }
         return "\(permission.shortName) · \(provider.shortName)"
     }
 
@@ -506,7 +479,7 @@ public struct ChatSessions: Equatable, Sendable {
     }
 
     @discardableResult
-    public mutating func add(provider: ChatProvider, permission: AgentPermissionLevel? = nil,
+    public mutating func add(provider: ChatProvider, permission: AgentPermissionLevel = .ask,
                              pinnedSkills: [String] = [], stepID: String? = nil,
                              title: String = "New Chat") -> ChatSession {
         var session = ChatSession(id: Self.idPrefix + String(nextNumber), title: title, provider: provider,

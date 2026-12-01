@@ -38,10 +38,6 @@ public struct CodexChatAdapter: ChatAdapter {
     public var executable: String { connection.spec.executable }
     public var workingDirectory: URL { connection.workingDirectory }
 
-    public func availability() -> InterfaceModelAvailability {
-        .available(variant: "Codex", contextSize: 200_000)
-    }
-
     public func sandbox(for permission: AgentPermissionLevel) -> CodexSandboxMode {
         AgentPermissionManager.codexSandbox(for: permission, configured: sandbox)
     }

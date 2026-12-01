@@ -16,7 +16,7 @@ Press Esc in the message field to release keyboard focus and keep your draft. Cl
 
 ## Add context to a draft
 
-Pre automatically includes the other panes and popups open in your window. The pills above the message field show the sources. Open editors contribute their selection or current file text, including unsaved edits. Find, Problems, Plan, terminals and builds contribute their current results or output. Select text in a terminal or build to send just that text instead; its pill shows the terminal's or build's name and a short preview, such as `zsh · “swift build…”`. Other panes contribute their names. The on-device model fits attachments to its context budget.
+Pre automatically includes the other panes and popups open in your window. The pills above the message field show the sources. Open editors contribute their selection or current file text, including unsaved edits. Find, Problems, Plan, terminals and builds contribute their current results or output. Select text in a terminal or build to send just that text instead; its pill shows the terminal's or build's name and a short preview, such as `zsh · “swift build…”`. Other panes contribute their names.
 
 Click a suggestion’s **×** to dismiss it in this chat until you close and reopen the source. Unpinned context has a light fill and dashed outline. Click the pill to keep its current snapshot for future messages, even after the source closes or you reopen the workspace. Click the filled pill to unpin it. Selecting different text in the same file adds a new suggestion alongside the pinned excerpt.
 
@@ -38,7 +38,7 @@ Code in a reply has a **Copy** button.
 
 Two controls beside the message field decide who answers and what it is allowed to do:
 
-- The **model button** picks who answers: **On-Device** (Apple's on-device model), a **Claude Code**, **Codex** or **Antigravity** model, or **Fixture** under Prototype, which plays back a recorded reply so you can try chats without a model.
+- Use the **model button** to choose a **Claude Code**, **Codex**, or **Antigravity** model. Choose **Fixture** under Prototype to try the chat controls with a scripted reply.
 - The **permission menu** picks what the agent may do on the next message:
   - **Read-only** — reads and answers without editing files or running commands.
   - **Ask** — asks for your approval before editing files or running commands.
@@ -49,12 +49,11 @@ In the model picker, choose **Configure Models…**. Scroll through **Model visi
 
 Permissions are enforced per provider:
 
-- **On-Device** can't edit files or run commands, so it stays **Read-only**. Picking the on-device model switches a writable chat to Read-only. Picking a Claude Code or Codex model afterwards goes back to your default level, unless you chose Read-only yourself. (**Fixture** replays a recorded transcript without touching files.)
 - **Claude Code** runs **Read-only** in plan mode with edit tools and shell turned off (so it can't change anything even if you click Allow), **Ask** in manual approval mode, **Accept Edits** in accept-edits mode, and **Auto** in auto mode.
 - **Codex** runs **Read-only** in the `read-only` sandbox and declines approvals without asking. Writable levels use **Settings → Agents → Codex Sandbox** (default `workspace-write`) with `untrusted` (**Ask**), `on-request` (**Accept Edits**, so commands inside the sandbox run without asking), or `never` (**Auto**).
 - **Antigravity** runs **Read-only** only after confirming Plan mode and declines every permission request except reading, searching and thinking. Writable levels set Antigravity's `default` (**Ask**), `accept-edits` (**Accept Edits**), or `auto` (**Auto**) mode.
 
-You can change permissions on any message. You can change the provider only before the first message, because the chat keeps that provider's session. A new chat starts with **Settings → Agents → Default Provider** and **Settings → Agents → Default Permission** (`Ask` by default; `Read-only` for providers that can't edit). The on-device model is used only while it's available; otherwise the chat starts with Fixture.
+You can change permissions on any message. You can change the provider only before the first message, because the chat keeps that provider's session. A new chat starts with **Settings → Agents → Default Provider** and **Settings → Agents → Default Permission** (`Claude Code` and `Ask` by default). If Pre can’t find the CLI, the chat shows which tool to install and links to its binary setting.
 
 ### Skills
 
@@ -74,7 +73,7 @@ description: Review code changes for bugs and regressions.
 Point out bugs and edge cases before style notes.
 ```
 
-Click **+** beside the message field and choose a skill to attach it to the chat. Attached skills appear as pills above the message field; click a pill's **×** to remove it for later messages. Pre delivers skills in the way each provider supports: Claude Code receives host skill folders via `--plugin-dir` alongside attached skill instructions; Codex receives host skill roots on startup and attaches file-backed skills natively on each turn; Antigravity receives attached skill text in the prompt; and the on-device model receives attached skills plus matching skills picked to fit its context budget.
+Click **+** beside the message field and choose a skill to attach it to the chat. Attached skills appear as pills above the message field. Click a pill’s **×** to remove it for later messages. Claude Code receives host skill folders via `--plugin-dir` alongside attached skill instructions. Codex receives host skill roots on startup and attaches file-backed skills natively on each turn. Antigravity receives attached skill text in the prompt.
 
 Open **Settings → Agents → Skills** to view loaded skills with their source (`Bundled`, `Global`, `.agents`, or `.pre`), open any non-bundled `SKILL.md` in Pre, reload after editing, or open the Global, `.agents/skills`, or `.pre/skills` folder in Pre. Changes to global skills load automatically and apply from your next message.
 

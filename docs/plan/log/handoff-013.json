@@ -1,12 +1,14 @@
 {
-  "archived": false,
-  "body": "Human requested a review of the last two commits. In a temporary EditorCore workspace, proposed adding step 1 and marking it done, manually added a different step, rejected the proposed add and accepted the status update. The manual step became done. Also traced the review card: updateStep omits its replacement fields from the only per-operation preview. `timeout 120 scripts/test.sh --filter PlanMCPTests` passed all 12 tests. No app or provider was launched. Product code was untouched.",
-  "createdAt": "2026-11-30T00:05:00.000Z",
-  "date": "2026-11-30",
-  "id": "handoff-013",
-  "schemaVersion": 1,
-  "stepIDs": [],
-  "title": "Review of MCP commits f76a8ad and 85fb9e1 · 2026-11-30",
-  "updatedAt": "2026-11-30T18:32:46.154Z",
-  "updatedBy": "agent:codex"
+  "archived" : true,
+  "body" : "Human requested a review of the last two commits. In a temporary EditorCore workspace, proposed adding step 1 and marking it done, manually added a different step, rejected the proposed add and accepted the status update. The manual step became done. Also traced the review card: updateStep omits its replacement fields from the only per-operation preview. `timeout 120 scripts/test.sh --filter PlanMCPTests` passed all 12 tests. No app or provider was launched. Product code was untouched.",
+  "createdAt" : "2026-11-30T00:05:00.000Z",
+  "date" : "2026-11-30",
+  "id" : "handoff-013",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Review of MCP commits f76a8ad and 85fb9e1 · 2026-11-30",
+  "updatedAt" : "2026-12-01T03:30:18.110Z",
+  "updatedBy" : "agent:codex"
 }

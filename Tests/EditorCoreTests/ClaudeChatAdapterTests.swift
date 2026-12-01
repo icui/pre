@@ -307,7 +307,7 @@ struct ClaudeChatAdapterTests {
         let switched = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: history, message: ChatDraft(text: "Now plan the rest", skills: ["plan"]),
                                                                       pinnedSkills: [planSkill], resumeSessionID: "abc"))
         #expect(switched.hasPrefix("Instructions for this chat from now on"))
-        #expect(switched.contains("Goal: <one sentence>"))
+        #expect(switched.contains("plan_summary"))
         let cleared = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: [ChatMessage(role: .user, text: "x", skills: ["plan"])],
                                                                      message: draft, pinnedSkills: [], resumeSessionID: "abc"))
         #expect(cleared.hasPrefix("From now on, earlier instructions"))

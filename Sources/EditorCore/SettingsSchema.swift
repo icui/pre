@@ -728,22 +728,21 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: SettingKey.agentDefaultProvider.rawValue,
             title: "Default Provider",
-            description: "Who answers a new chat. The on-device model is used only while it's available; otherwise the fixture transcript.",
+            description: "Which CLI answers a new chat.",
             section: .agents,
             valueType: .enumeration([
-                SettingEnumOption(value: "onDevice", label: "On-Device Model"),
                 SettingEnumOption(value: "claude", label: "Claude Code"),
                 SettingEnumOption(value: "codex", label: "Codex"),
                 SettingEnumOption(value: "antigravity", label: "Antigravity")
             ]),
-            defaultValue: .string("onDevice"),
+            defaultValue: .string("claude"),
             scope: .workspace,
             agentPolicy: .proposeChange
         ),
         SettingDescriptor(
             key: SettingKey.agentPermissionLevel.rawValue,
             title: "Default Permission",
-            description: "How much autonomy new chats start with on editable providers (Claude Code, Codex, Antigravity). On-Device Model is always Read-only.",
+            description: "How much autonomy new chats start with.",
             section: .agents,
             valueType: .enumeration(AgentPermissionLevel.allCases.map {
                 SettingEnumOption(value: $0.rawValue, label: $0.displayName, description: $0.summary)

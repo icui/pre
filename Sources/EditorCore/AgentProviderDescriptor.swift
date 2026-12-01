@@ -10,8 +10,6 @@ public enum AgentSkillDelivery: String, Equatable, Sendable {
     case codexExtraRoots
     /// The CLI has no host skill-directory flag; Pre adds pinned skill text to the prompt.
     case promptInjection
-    /// On-device model: Pre injects pinned skills and picks relevant skills within context budget.
-    case onDevicePrompt
     /// Prototype/fixture provider: no skill delivery.
     case none
 
@@ -19,7 +17,7 @@ public enum AgentSkillDelivery: String, Equatable, Sendable {
     public var inlinesPinnedSkillsInPrompt: Bool {
         switch self {
         case .claudePluginDir, .promptInjection: true
-        case .codexExtraRoots, .onDevicePrompt, .none: false
+        case .codexExtraRoots, .none: false
         }
     }
 }
@@ -33,7 +31,6 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
     public var agentProvider: AgentProvider?
     public var displayName: String
     public var shortName: String
-    public var canEdit: Bool
     public var supportsSteering: Bool
     public var defaultExecutableName: String?
     public var wireProtocol: AgentLaunchSpec.WireProtocol?
@@ -57,7 +54,6 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         agentProvider: AgentProvider? = nil,
         displayName: String,
         shortName: String,
-        canEdit: Bool,
         supportsSteering: Bool = false,
         defaultExecutableName: String? = nil,
         wireProtocol: AgentLaunchSpec.WireProtocol? = nil,
@@ -80,7 +76,6 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         self.agentProvider = agentProvider
         self.displayName = displayName
         self.shortName = shortName
-        self.canEdit = canEdit
         self.supportsSteering = supportsSteering
         self.defaultExecutableName = defaultExecutableName
         self.wireProtocol = wireProtocol
@@ -126,8 +121,6 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         codexSandbox: CodexSandboxMode = .workspaceWrite
     ) -> String {
         switch provider {
-        case .onDevice:
-            return "Answers come from Apple's on-device model. It sees only your message, the context shown below and, for questions about Pre, a passage from the User Guide. It can't edit files or run commands."
         case .fixture:
             return "Replays a recorded transcript so you can try the chat view without a model. Ask it to fix or change something to see the review badge."
         case .codex:
@@ -179,23 +172,10 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
 
     // MARK: Built-in descriptors
 
-    public static let onDevice = AgentProviderDescriptor(
-        provider: .onDevice,
-        displayName: "On-Device Model",
-        shortName: "On-device",
-        canEdit: false,
-        builtInModels: [
-            AgentModelOption(value: AgentModelOption.defaultValue, displayName: "On-Device",
-                             description: "Apple's on-device model; answers only")
-        ],
-        skillDelivery: .onDevicePrompt
-    )
-
     public static let fixture = AgentProviderDescriptor(
         provider: .fixture,
         displayName: "Fixture Transcript",
         shortName: "Fixture",
-        canEdit: true,
         builtInModels: [
             AgentModelOption(value: AgentModelOption.defaultValue, displayName: "Fixture",
                              description: "Replays a recorded transcript")
@@ -208,7 +188,6 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         agentProvider: .claude,
         displayName: "Claude Code",
         shortName: "Claude",
-        canEdit: true,
         supportsSteering: false,
         defaultExecutableName: "claude",
         wireProtocol: .claudeStreamJSON,
@@ -233,7 +212,6 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         agentProvider: .codex,
         displayName: "Codex",
         shortName: "Codex",
-        canEdit: true,
         supportsSteering: true,
         defaultExecutableName: "codex",
         wireProtocol: .codexAppServer,
@@ -261,7 +239,6 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         agentProvider: .antigravity,
         displayName: "Antigravity",
         shortName: "Antigravity",
-        canEdit: true,
         supportsSteering: true,
         defaultExecutableName: "agy",
         wireProtocol: .acp,
@@ -285,11 +262,10 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         openFolderPrompt: "Open a folder to chat with Antigravity."
     )
 
-    public static let all: [AgentProviderDescriptor] = [onDevice, fixture, claude, codex, antigravity]
+    public static let all: [AgentProviderDescriptor] = [fixture, claude, codex, antigravity]
 
     public static func descriptor(for provider: ChatProvider) -> AgentProviderDescriptor {
         switch provider {
-        case .onDevice: onDevice
         case .fixture: fixture
         case .claude: claude
         case .codex: codex

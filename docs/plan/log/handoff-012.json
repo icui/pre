@@ -1,14 +1,14 @@
 {
-  "archived": false,
-  "body": "Human asked whether four review comments were valid. Results:\n1. Antigravity auto-allow matched any `mcp_pre_*` name, so a user's server named `pre_…` could run in Read-only. Valid (safety). Fixed: `PlanMCPServer.toolNames` exact match in `AntigravityChatAdapter.swift`.\n2. `updateStep` with `status` (or any field meant for another op) was dropped silently, and no-ops were \"Accepted\". Valid (reproduced with `pre-mcp`). Fixed: `PlanMCPOperation.decode` rejects keys the op didn't read; `PlanProposal.make` rejects operations that change nothing.\n3. An ID that a proposal would create, taken meanwhile by a manual add, let later operations link to the person's item. Valid (reproduced). Fixed without new state: `isOutOfDate` treats an unaccepted add whose ID now exists as out of date, for it and every later operation (`PlanOperation.createdKey`).\n4. Rows don't show the replacement text. True, but below the bug bar (the result is what was proposed, and ⌘Z undoes it). Left open in Current state.\n\nVerification: `timeout 400 scripts/test.sh --filter \"PlanMCPTests|AntigravityChatAdapterTests\"` → 25 tests passed (new: fields for another op and no-ops refused, taken ID → out of date, exact-name auto-allow). `scripts/build-app.sh` rebuilt.",
-  "createdAt": "2026-11-30T00:06:00.000Z",
-  "date": "2026-11-30",
-  "id": "handoff-012",
-  "schemaVersion": 1,
-  "stepIDs": [
+  "archived" : true,
+  "body" : "Human asked whether four review comments were valid. Results:\n1. Antigravity auto-allow matched any `mcp_pre_*` name, so a user's server named `pre_…` could run in Read-only. Valid (safety). Fixed: `PlanMCPServer.toolNames` exact match in `AntigravityChatAdapter.swift`.\n2. `updateStep` with `status` (or any field meant for another op) was dropped silently, and no-ops were \"Accepted\". Valid (reproduced with `pre-mcp`). Fixed: `PlanMCPOperation.decode` rejects keys the op didn't read; `PlanProposal.make` rejects operations that change nothing.\n3. An ID that a proposal would create, taken meanwhile by a manual add, let later operations link to the person's item. Valid (reproduced). Fixed without new state: `isOutOfDate` treats an unaccepted add whose ID now exists as out of date, for it and every later operation (`PlanOperation.createdKey`).\n4. Rows don't show the replacement text. True, but below the bug bar (the result is what was proposed, and ⌘Z undoes it). Left open in Current state.\n\nVerification: `timeout 400 scripts/test.sh --filter \"PlanMCPTests|AntigravityChatAdapterTests\"` → 25 tests passed (new: fields for another op and no-ops refused, taken ID → out of date, exact-name auto-allow). `scripts/build-app.sh` rebuilt.",
+  "createdAt" : "2026-11-30T00:06:00.000Z",
+  "date" : "2026-11-30",
+  "id" : "handoff-012",
+  "schemaVersion" : 1,
+  "stepIDs" : [
     "19h"
   ],
-  "title": "Review fixes for 19h · 2026-11-30",
-  "updatedAt": "2026-11-30T18:32:46.154Z",
-  "updatedBy": "agent:codex"
+  "title" : "Review fixes for 19h · 2026-11-30",
+  "updatedAt" : "2026-12-01T03:30:18.032Z",
+  "updatedBy" : "agent:codex"
 }

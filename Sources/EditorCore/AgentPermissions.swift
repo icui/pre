@@ -66,12 +66,6 @@ public enum AgentPermissionLevel: String, Codable, Hashable, Sendable, CaseItera
     }
 
     public var isReadOnly: Bool { self == .readOnly }
-
-    /// Why this permission level can't run on `provider`, or nil when it can.
-    public func unavailableReason(on provider: ChatProvider) -> String? {
-        guard !isReadOnly, !provider.canEdit else { return nil }
-        return "\(provider.displayName) can't edit files or run commands."
-    }
 }
 
 /// Translates Pre's unified `AgentPermissionLevel` into each provider's native flags,
@@ -80,29 +74,6 @@ public enum AgentPermissionManager {
     /// Tools a read-only Claude turn disables on top of plan mode, so even an approved prompt
     /// can't edit or leave plan mode (Claude Code 2.1.329 tool names).
     public static let claudeReadOnlyDisallowedTools = ["Edit", "Write", "NotebookEdit", "Bash", "ExitPlanMode"]
-
-    /// Parses `agent.permissionLevel` (defaulting to `.ask`) and clamps to `.readOnly` for
-    /// providers that cannot edit files or run commands.
-    public static func defaultPermission(from setting: String, for provider: ChatProvider) -> AgentPermissionLevel {
-        let level = AgentPermissionLevel(rawValue: setting) ?? .ask
-        return level.unavailableReason(on: provider) == nil ? level : .readOnly
-    }
-
-    /// Resolves `agent.defaultProvider`, falling back to `.fixture` when `.onDevice` is unavailable.
-    public static func defaultProvider(preferred: String, onDeviceAvailable: Bool) -> ChatProvider {
-        var provider = ChatProvider(rawValue: preferred) ?? .onDevice
-        if provider == .onDevice, !onDeviceAvailable { provider = .fixture }
-        return provider
-    }
-
-    /// Resolves the provider for plan chats (Start in Chat, Draft with Agent, Revise in Chat).
-    /// Excludes `.onDevice` because AFM has no MCP plan tools or enough context for planning.
-    public static func defaultPlanProvider(preferred: String) -> ChatProvider {
-        if let provider = ChatProvider(rawValue: preferred), provider != .onDevice {
-            return provider
-        }
-        return .claude
-    }
 
     /// Claude Code `--permission-mode` for `level`.
     public static func claudeMode(for level: AgentPermissionLevel) -> ClaudePermissionMode {

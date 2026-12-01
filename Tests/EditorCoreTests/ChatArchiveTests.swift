@@ -13,7 +13,7 @@ struct ChatArchiveTests {
         let main = try scratch()
         defer { try? FileManager.default.removeItem(at: main) }
         var chats = ChatSessions()
-        let first = chats.add(provider: .onDevice, permission: .readOnly, pinnedSkills: ["plan"])
+        let first = chats.add(provider: .claude, permission: .readOnly, pinnedSkills: ["plan"])
         chats.update(first.id) { session in
             session.send(ChatDraft(text: "Plan a notes app", attachments: [.file("let x = 1", path: "Main.swift")],
                                    permission: .readOnly, skills: ["plan"]),
@@ -25,7 +25,7 @@ struct ChatArchiveTests {
         chats.finish(first.id, at: finishedAt)
         let second = chats.add(provider: .fixture, permission: .acceptEdits)
         chats.update(second.id) { $0.send(ChatDraft(text: "Still streaming", permission: .acceptEdits)) }
-        _ = chats.add(provider: .onDevice) // empty: not written
+        _ = chats.add(provider: .claude) // empty: not written
 
         let saved = ChatArchive.sync(chats, saved: [:], main: main)
         #expect(Set(saved.keys) == [first.id, second.id])
@@ -46,18 +46,18 @@ struct ChatArchiveTests {
         restored.restore(loaded)
         #expect(restored.past.map(\.id) == [first.id])
         #expect(restored.active.map(\.id) == [second.id])
-        #expect(restored.add(provider: .onDevice).id == "chat:3")
+        #expect(restored.add(provider: .claude).id == "chat:3")
     }
 
     @Test func newChatsAreNumberedAfterRestoredOnesAndRemovedChatsAreDeleted() throws {
         let main = try scratch()
         defer { try? FileManager.default.removeItem(at: main) }
         var chats = ChatSessions()
-        var session = ChatSession(id: "chat:7", title: "Old", provider: .onDevice)
+        var session = ChatSession(id: "chat:7", title: "Old", provider: .claude)
         session.send(ChatDraft(text: "Old"))
         session.apply(.turnCompleted(summary: nil, usage: nil))
         chats.restore([session])
-        #expect(chats.add(provider: .onDevice).id == "chat:8")
+        #expect(chats.add(provider: .claude).id == "chat:8")
 
         var saved = ChatArchive.sync(chats, saved: [:], main: main)
         #expect(saved.keys.sorted() == ["chat:7"])
