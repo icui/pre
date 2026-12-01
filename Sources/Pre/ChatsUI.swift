@@ -533,6 +533,17 @@ extension WorkspaceWindowModel {
         openProblemLocation(mainFolder.appending(path: path, directoryHint: .notDirectory), line: line)
     }
 
+    /// Opens a Read-only chat with the chosen model and a run's changed files attached for review.
+    func reviewRunChanges(_ review: RunReview, provider: ChatProvider, model: String?) {
+        newChat(
+            prompt: "Review these changes for bugs, regressions, edge cases, and unintended side effects.",
+            attachments: [.runChanges(review)],
+            permission: .readOnly,
+            provider: provider,
+            model: model
+        )
+    }
+
     /// Answers a pending approval in a running chat; the reply continues (or explains the denial).
     /// Allow for Session uses the provider's own session grant when it offers one; otherwise Pre
     /// allows this request once and answers matching requests in this chat itself.
@@ -1128,6 +1139,7 @@ struct ChatView: View {
 /// One run's changed files below the message it ended after: each file expands to its diff,
 /// and each change opens in its file. Reviewing is separate from whether a run is going.
 private struct RunReviewCard: View {
+    @ObservedObject private var models = AgentModelStore.shared
     let review: RunReview
     let chatID: SmartEntry.ID
     @ObservedObject var window: WorkspaceWindowModel
@@ -1139,12 +1151,14 @@ private struct RunReviewCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(spacing: 8) {
                 let count = review.changes.count
                 Label("Changed \(count) \(count == 1 ? "file" : "files")",
                       systemImage: review.isReviewed ? "checkmark.circle" : "eye")
                     .font(.callout.weight(.medium))
+                    .lineLimit(1)
                 Spacer()
+                reviewInMenu
                 if review.isReviewed {
                     Text("Reviewed").font(.callout).foregroundStyle(.paneSecondary)
                 } else {
@@ -1161,6 +1175,26 @@ private struct RunReviewCard: View {
         }
         .padding(10)
         .paneCardSurface(cornerRadius: 8)
+    }
+
+    private var reviewInMenu: some View {
+        Menu("Review in…") {
+            ForEach([ChatProvider.claude, .codex, .antigravity], id: \.self) { provider in
+                let choices = models.models(for: provider).filter { models.shows($0, for: provider) }
+                if !choices.isEmpty {
+                    Section(provider.shortName) {
+                        ForEach(choices) { model in
+                            Button(model.displayName) {
+                                window.reviewRunChanges(review, provider: provider, model: model.value)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .menuStyle(.button)
+        .fixedSize()
+        .task { await models.refreshCodexCatalog() }
     }
 
     @ViewBuilder
@@ -1290,6 +1324,7 @@ private struct ChatAttachmentPill: View {
         case .selection: "text.cursor"
         case .findResults: "magnifyingglass"
         case .problems: "exclamationmark.triangle"
+        case .changes: "eye"
         case .terminal: "terminal"
         case .build: "hammer"
         case .helpTopic: "book"

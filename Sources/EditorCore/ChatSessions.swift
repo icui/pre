@@ -25,7 +25,7 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
 /// and listed with the message afterwards, so it's clear exactly what the agent saw.
 public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
     public enum Kind: String, Codable, Sendable {
-        case file, selection, findResults, problems, helpTopic, terminal, build
+        case file, selection, findResults, problems, changes, helpTopic, terminal, build
         case pane = "view"
     }
 
@@ -117,6 +117,45 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
         }
         let title = count == 1 ? "1 Problem" : "\(count) Problems"
         return ChatAttachment(kind: .problems, title: title, text: text)
+    }
+
+    /// A run's changed files and diffs, for reviewing changes in another chat.
+    /// Lists every changed file first, then includes diffs up to `limit`.
+    public static func runChanges(_ review: RunReview, limit: Int = textLimit) -> ChatAttachment {
+        let count = review.changes.count
+        let title = "Changed \(count) \(count == 1 ? "file" : "files")"
+        var text = title + ".\n"
+        if review.isTruncated {
+            text += "The folder has more than 20,000 files; changes past those weren’t checked.\n"
+        }
+        for change in review.changes {
+            var line = "- \(change.kind.code) \(change.path)"
+            if change.hasDiff {
+                line += " (+\(change.added) -\(change.removed))"
+            } else {
+                line += " (binary or over 1 MB, diff unavailable)"
+            }
+            if !change.isReported {
+                line += " [observed during this run]"
+            }
+            text += line + "\n"
+        }
+        var omitted = 0
+        for (index, change) in review.changes.enumerated() where change.hasDiff && !change.hunks.isEmpty {
+            var block = "\n--- \(change.path) ---\n"
+            for hunk in change.hunks {
+                block += hunk.text + "\n"
+            }
+            if text.count + block.count > limit {
+                omitted = review.changes[index...].filter { $0.hasDiff && !$0.hunks.isEmpty }.count
+                break
+            }
+            text += block
+        }
+        if omitted > 0 {
+            text += "\n… diff omitted for \(omitted) \(omitted == 1 ? "file" : "files") (inspect in workspace)\n"
+        }
+        return ChatAttachment(kind: .changes, title: title, text: text)
     }
 
     /// A very short quoted preview for a pill: the first line, cut to `length` characters.

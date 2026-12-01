@@ -114,6 +114,7 @@ When an agent that can edit files answers a message, Pre notes the workspace's f
 - **Open in Context** opens the file at that change. Press **Go Back** (⌃⌘←) to return to where you were editing.
 - **observed during this run** marks a change the agent didn't report as an edit, such as a file written by a shell command or a build, or one you saved yourself while it ran.
 - When two chats run at once, a file another chat's agent reported editing stays on that chat's card.
+- **Review in…** chooses a model and opens a Read-only chat with this run’s changed files and diffs attached, ready to send for code review.
 - **Mark as Reviewed** marks that run's changes as reviewed. The eye in the sidebar clears once every run has been reviewed.
 
 Pre leaves out `.git`, `.pre` and anything your `.gitignore` files ignore. Binary files and files over 1 MB are listed without a diff. Only the first 20,000 files are checked. The cards last until Pre quits.
