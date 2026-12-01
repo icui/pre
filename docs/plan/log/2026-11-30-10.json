@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human requested Add to Context in all eligible sidebar context menus. SmartEntrySidebar now routes entries except New Chat/New Terminal launchers through sidebarChatContext, reusing automatic context snapshots (files including closed files, Find, Problems, Plan, outputs and pane-name fallback). AddToChatAction accepts a sidebar-specific title and retains chat selection/new draft behavior. Updated docs/help/08-chats.md. Verification: CLANG_MODULE_CACHE_PATH=/private/tmp/pre-context-module-cache swift build --disable-sandbox completed successfully (63.18 sec); git diff --check clean. UI unverified: sandbox blocks process inspection; osascript could not resolve Pre Dev. No app launched. Note: no provider CLI calls or commit.",
+  "createdAt" : "2026-12-01T02:26:30.875Z",
+  "date" : "2026-11-30",
+  "id" : "2026-11-30-10",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "17"
+  ],
+  "title" : "Add to Context for sidebar entries",
+  "updatedAt" : "2026-12-01T02:26:30.875Z",
+  "updatedBy" : "agent:codex"
+}

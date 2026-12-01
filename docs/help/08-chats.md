@@ -20,7 +20,9 @@ Pre automatically includes the other panes and popups open in your window. The p
 
 Click a suggestion’s **×** to dismiss it in this chat until you close and reopen the source. Unpinned context has a light fill and dashed outline. Click the pill to keep its current snapshot for future messages, even after the source closes or you reopen the workspace. Click the filled pill to unpin it. Selecting different text in the same file adds a new suggestion alongside the pinned excerpt.
 
-Right-click in an editor, on a sidebar file, on a Find match, or on a Problems row and choose **Add to Chat**. Pre pins the item to the active chat. If several chats are active, choose a title. If none are active, Pre opens a new draft.
+Right-click a sidebar entry and choose **Add to Context** to pin its current contents (or its name for views without text). This also works when the entry is closed. With several active chats, choose a chat title; with none, Pre opens a new draft.
+
+Right-click in an editor, on a Find match, or on a Problems row and choose **Add to Chat**. Pre pins the item to the active chat. If several chats are active, choose a title. If none are active, Pre opens a new draft.
 
 Click **+** beside the message field to attach a skill, the last editor selection, current Find results, current Problems, a terminal or build, or a workspace file. Type part of a name or path to narrow the list. Choosing a file captures its current text, including unsaved editor changes.
 

@@ -646,12 +646,12 @@ struct SidebarEntryRow: View {
                         Button("Finish Chat") { window.finishChat(entry.id) }
                     }
                 }
-                if window.chatOutputEntries.contains(where: { $0.id == entry.id }) {
-                    AddToChatAction(window: window) { window.outputChatContext(entry) }
+                if entry.id != SmartEntry.chatLauncherID, entry.id != SmartEntry.terminalLauncherID {
+                    Divider()
+                    AddToChatAction(window: window, title: "Add to Context") { window.sidebarChatContext(entry) }
                 }
                 if entry.kind == .file, let url = entry.url {
                     Divider()
-                    AddToChatAction(window: window) { window.fileChatContext(url) }
                     Button("New Chat with File") { window.newChat(with: url) }
                     if window.canMutateFileItem(url) {
                         Button(EditorCommand.renameFile.descriptor.title) { window.promptRename(url) }

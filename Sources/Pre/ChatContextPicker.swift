@@ -49,17 +49,18 @@ extension WorkspaceWindowModel {
 
 struct AddToChatAction: View {
     let window: WorkspaceWindowModel
+    var title = "Add to Chat"
     let attachment: () -> ChatAttachment?
 
     var body: some View {
         if window.chats.active.count > 1 {
-            Menu("Add to Chat") {
+            Menu(title) {
                 ForEach(window.chats.active) { chat in
                     Button(chat.title) { attach(to: chat.id) }
                 }
             }
         } else {
-            Button("Add to Chat") {
+            Button(title) {
                 attach(to: window.chats.active.first?.id)
             }
         }

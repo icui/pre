@@ -24,6 +24,19 @@ struct ChatSuggestion: Identifiable {
 }
 
 extension WorkspaceWindowModel {
+    /// The whole entry for the sidebar's Add to Context: a file's current text or a terminal's
+    /// output, never just its selection or the name-only fallback of a diff view.
+    func sidebarChatContext(_ entry: SmartEntry) -> ChatAttachment? {
+        switch entry.kind {
+        case .file:
+            return entry.url.flatMap(fileChatContext)
+        case .terminal, .build:
+            return outputChatContext(entry) ?? chatSuggestion(for: entry).snapshot()
+        default:
+            return chatSuggestion(for: entry).snapshot()
+        }
+    }
+
     func chatSuggestions(for id: SmartEntry.ID, composer: ChatComposer,
                          pinned: [PinnedChatContext]) -> [ChatSuggestion] {
         let explicit = pinned.map(\.attachment) + composer.attachments
