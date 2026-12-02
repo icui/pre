@@ -918,16 +918,25 @@ struct ChatView: View {
 
     private func jumpToPrompt(_ proxy: ScrollViewProxy) {
         guard let session else { return }
-        let forward = navigator.promptJumpForward
-        if let target = ChatTranscript.prompt(from: navigator.topItemID, forward: forward, in: transcriptItems(session)) {
-            // A programmatic scroll doesn't update `scrollPosition`, so record where it went.
-            navigator.topItemID = target
-            scrollFar(to: target, proxy)
-        } else if forward {
-            scrollToLatest(proxy)
-        } else {
-            NSSound.beep()
+        switch navigator.promptJump {
+        case .step(let forward):
+            if let target = ChatTranscript.prompt(from: navigator.topItemID, forward: forward, in: transcriptItems(session)) {
+                scrollToPrompt(target, proxy)
+            } else if forward {
+                scrollToLatest(proxy)
+            } else {
+                NSSound.beep()
+            }
+        case .message(let target):
+            guard session.messages.contains(where: { $0.id == target }) else { return }
+            scrollToPrompt(target, proxy)
         }
+    }
+
+    private func scrollToPrompt(_ target: UUID, _ proxy: ScrollViewProxy) {
+        // A programmatic scroll doesn't update `scrollPosition`, so record where it went.
+        navigator.topItemID = target
+        scrollFar(to: target, proxy)
     }
 
     /// Keeps Find in Chat's matches current while a reply streams, without moving the view.

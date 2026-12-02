@@ -268,8 +268,11 @@ struct EntryCardContent: View {
                     FindHeaderControls(window: window, state: window.findViewState)
                         .fixedSize()
                 } else if let entry, entry.kind == .chat, let session = window.chats.session(entry.id) {
-                    ChatUsageBadge(window: window, session: session)
-                        .fixedSize()
+                    HStack(spacing: 4) {
+                        ChatUsageBadge(window: window, session: session)
+                        ChatPromptMenu(window: window, session: session)
+                    }
+                    .fixedSize()
                 } else if let entry, entry.kind == .terminal, let session = window.terminals.session(entry.id),
                           session.command != nil {
                     Button {

@@ -354,28 +354,28 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
 
             isCancellingForQuit = true
             Task { @MainActor in
-                let allCancelled = await ProcessRunner.cancelAndWait(activeRuns, timeout: 5.0)
-                if allCancelled {
-                    sender.reply(toApplicationShouldTerminate: true)
-                    return
+                // Every run's grace period (at most 2 s) has passed by then, so each process group
+                // has already had SIGKILL; asking the person can't make anything stop sooner.
+                if !(await ProcessRunner.cancelAndWait(activeRuns, timeout: 3.0)) {
+                    Self.killUnfinished(activeRuns)
                 }
-                self.isCancellingForQuit = false
-                let quitAnyway = Self.confirmQuitWithStuckProcesses()
-                sender.reply(toApplicationShouldTerminate: quitAnyway)
+                sender.reply(toApplicationShouldTerminate: true)
             }
             return .terminateLater
         }
     }
 
+    /// Logs runs still unfinished at quit (to find what holds them) and SIGKILLs their groups.
     @MainActor
-    private static func confirmQuitWithStuckProcesses() -> Bool {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = "Some background commands haven’t finished stopping."
-        alert.informativeText = "Pre is still cancelling running commands. You can keep waiting and try quitting again, or quit anyway."
-        alert.addButton(withTitle: "Keep Waiting")
-        let quitAnyway = alert.addButton(withTitle: "Quit Anyway")
-        quitAnyway.hasDestructiveAction = true
-        return alert.runModal() == .alertSecondButtonReturn
+    private static func killUnfinished(_ runs: [ProcessRun]) {
+        for run in runs {
+            guard let pid = run.pid, pid > 0 else { continue }
+            var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            let name = proc_pidpath(pid, &path, UInt32(path.count)) > 0 ? String(cString: path) : "exited"
+            let groupAlive = kill(-pid, 0) == 0 || errno != ESRCH
+            NSLog("Pre: quitting with an unfinished run, pid %d (%@), process group %@", pid, name,
+                  groupAlive ? "alive" : "gone")
+            kill(-pid, SIGKILL)
+        }
     }
 }

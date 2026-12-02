@@ -17,8 +17,13 @@ final class ChatNavigator: ObservableObject, FindBarController {
     /// Expanded groups of tool calls, by the group's id.
     @Published var expandedGroups: Set<UUID> = []
 
+    enum PromptJump {
+        case step(forward: Bool)
+        case message(UUID)
+    }
+
     @Published private(set) var promptJumpRequest = 0
-    private(set) var promptJumpForward = false
+    private(set) var promptJump: PromptJump = .step(forward: false)
 
     let findState = EditorFindState()
     var supportsReplace: Bool { false }
@@ -41,7 +46,12 @@ final class ChatNavigator: ObservableObject, FindBarController {
     }
 
     func jumpToPrompt(forward: Bool) {
-        promptJumpForward = forward
+        promptJump = .step(forward: forward)
+        promptJumpRequest += 1
+    }
+
+    func jumpToPrompt(id: UUID) {
+        promptJump = .message(id)
         promptJumpRequest += 1
     }
 
@@ -213,5 +223,32 @@ struct ChatActivityGroup: View {
         }
         .font(.callout)
         .foregroundStyle(.paneSecondary)
+    }
+}
+
+/// Header toolbar menu listing every user prompt in a chat; picking one scrolls that prompt to the top.
+struct ChatPromptMenu: View {
+    @ObservedObject var window: WorkspaceWindowModel
+    let session: ChatSession
+
+    var body: some View {
+        let prompts = ChatTranscript.prompts(in: session.messages)
+        Menu {
+            ForEach(prompts) { prompt in
+                Button(prompt.title) {
+                    window.chatComposer(for: session.id).navigator.jumpToPrompt(id: prompt.id)
+                }
+            }
+        } label: {
+            Image(systemName: "list.bullet")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(FlatToolbarButtonStyle())
+        .disabled(prompts.isEmpty)
+        .fixedSize()
+        .accessibilityLabel("Prompts")
+        .accessibilityIdentifier("PreChatPromptsButton")
+        .help(prompts.isEmpty ? "Prompts" : "Jump to Prompt (\(prompts.count))")
     }
 }

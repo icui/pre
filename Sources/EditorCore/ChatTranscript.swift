@@ -64,6 +64,37 @@ public enum ChatTranscript {
         return messages.filter { $0.text.localizedStandardContains(query) }.map(\.id)
     }
 
+    /// One user prompt in a chat, for the header's jump-to-prompt menu.
+    public struct PromptSummary: Identifiable, Equatable, Sendable {
+        public let id: UUID
+        public let title: String
+
+        public init(id: UUID, title: String) {
+            self.id = id
+            self.title = title
+        }
+    }
+
+    /// User messages in transcript order, each shortened to a single-line menu label.
+    public static func prompts(in messages: [ChatMessage], maxLength: Int = 60) -> [PromptSummary] {
+        messages.compactMap { message in
+            guard message.role == .user else { return nil }
+            let collapsed = message.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let source: String
+            if !collapsed.isEmpty {
+                source = collapsed
+            } else if !message.attachments.isEmpty {
+                source = message.attachments.map(\.title).joined(separator: ", ")
+            } else {
+                source = "Empty message"
+            }
+            let title = source.count > maxLength
+                ? String(source.prefix(maxLength)).trimmingCharacters(in: .whitespaces) + "…"
+                : source
+            return PromptSummary(id: message.id, title: title)
+        }
+    }
+
     /// The prompt to scroll to from the item at the top of the view: the nearest prompt above it
     /// going back, the next prompt below it going forward. Nil when there's none that way.
     /// Without a known top (the view hasn't scrolled since it opened at the end), going back

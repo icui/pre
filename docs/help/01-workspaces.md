@@ -44,6 +44,8 @@ For a quick look, swipe right on a sidebar entry or choose **Open as Popup**. Fr
 
 To bring back the built-in pinned entries you hid or unpinned, choose **Go → Restore Default Entries**. They return in their default order. Entries you pinned yourself stay pinned and keep any hide.
 
+When you quit (⌘Q), Pre asks about unsaved files and running terminal commands or tasks. It then stops chat agents and background commands and quits within a few seconds without asking again.
+
 ## Install a local build
 
 Run `scripts/install.sh` yourself to build and install Pre. It quits Pre, replaces `~/Applications/Pre.app`, and opens it. Installation moves the release app out of `build/`, leaving one release app bundle.

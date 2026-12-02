@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "- **Request** — ⌘Q in Pre often stopped on “Some background commands haven’t finished stopping.” (Keep Waiting / Quit Anyway), with nothing obviously running.\n- **Investigation** — Couldn't reproduce in Pre Dev (fixture mode, scratch worktree /tmp/prequit): no chat quit in ~0.5 s; a fake-claude chat ~0.5 s; a fake Claude that ignores SIGTERM with a SIGTERM-ignoring child (like claude + pre-mcp) ~2.25 s (SIGKILL after the 2 s grace). Also ruled out a NOTE_EXIT-before-waitpid race (2,000 spawns, 0 misses). The cause in the installed Pre remains unknown; every run's grace period is ≤ 2 s, so a run still unfinished after that has already had SIGKILL and the alert couldn't help.\n- **Changes** — `UnsavedChangesUI.swift` `applicationShouldTerminate`: waits up to 3 s (was 5 s) for cancelled runs, then `killUnfinished` NSLogs each unfinished run (`Pre: quitting with an unfinished run, pid …, (path), process group alive/gone`), SIGKILLs its group and quits. Removed `confirmQuitWithStuckProcesses`. Help: quitting paragraph in `docs/help/01-workspaces.md`.\n- **Verified** — `swift build` and `scripts/build-app.sh` succeed; the stubborn fake-claude chat quits in ~2.25 s with no alert and no leftover processes. The timeout path itself (a run that outlives SIGKILL) wasn't exercised.\n- **Note** — If quitting still takes ~3 s, `log show --last 10m --predicate 'process == \"Pre\"' | grep 'unfinished run'` names the process that held it.",
+  "createdAt" : "2026-12-02T06:37:20.015Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-6",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Quit no longer stops on the stuck-processes alert",
+  "updatedAt" : "2026-12-02T06:37:20.015Z",
+  "updatedBy" : "agent:claude"
+}

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Added a Prompts (`list.bullet`) toolbar menu button to the chat pane/popup header (`ChatPromptMenu` in `Sources/Pre/ChatNavigation.swift`, wired in `EntryCardContent` in `Sources/Pre/PopupLayer.swift`) backed by `ChatTranscript.prompts(in:)` (`Sources/EditorCore/ChatTranscript.swift`) and `ChatNavigator.jumpToPrompt(id:)` (`Sources/Pre/ChatNavigation.swift`, `Sources/Pre/ChatsUI.swift`). Lists every user prompt in chronological order (falling back to attachment titles when text is empty), is disabled when a chat has no prompts yet, and scrolls the chosen prompt to the top of the transcript. Documented in `docs/help/08-chats.md`. Verified via `swift build`, `scripts/build-app.sh`, and Pre Dev fixture mode (`build/nav-check/ws`) by opening the Prompts menu and jumping from Reply 14 to Prompt 2 and `slow hello`.",
+  "createdAt" : "2026-12-02T06:19:42.347Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-5",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Chat header Prompts menu button",
+  "updatedAt" : "2026-12-02T06:19:42.347Z",
+  "updatedBy" : "agent:antigravity"
+}
