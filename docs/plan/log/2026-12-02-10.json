@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human asked to check the fix in log 2026-12-02-9 (only agent-reported edits feed `agentChangeChat` in `IntelligenceCoordinator.makeSidebarRankingRequest`). No issues that matter: a file you saved yourself while a run was going (shown as \"observed during this run\") no longer gets the \"Changed by agent\" reason. Files the agent reported editing still get it, and the help text and agent-sessions skill match. Trade-off: files written only through a shell command (the fixture's config.txt) no longer rank higher, but they still appear on the review card. `swift build` succeeded. Pre Dev wasn't relaunched.",
+  "createdAt" : "2026-12-02T18:12:30.878Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-10",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "20d"
+  ],
+  "title" : "Check of the 20d ranking fix",
+  "updatedAt" : "2026-12-02T18:12:30.878Z",
+  "updatedBy" : "agent:claude"
+}

@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Fixed the review finding in IntelligenceCoordinator.swift by checking isReported before assigning agentChangeChat. Updated the chat help and agent-sessions skill. swift build completed successfully. No UI check. Note: observed-only changes still appear on review cards.",
+  "createdAt" : "2026-12-02T18:11:00.976Z",
+  "id" : "2026-12-02-9",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "20d"
+  ],
+  "title" : "Limit sidebar attribution to agent-reported edits",
+  "updatedAt" : "2026-12-02T18:11:00.976Z",
+  "updatedBy" : "agent:codex"
+}

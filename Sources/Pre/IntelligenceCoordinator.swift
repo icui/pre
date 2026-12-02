@@ -226,7 +226,7 @@ final class WorkspaceIntelligenceState: ObservableObject {
         if let mainFolder = window.mainFolder {
             for session in window.chats.sessions {
                 for review in session.reviews where !review.isReviewed {
-                    for change in review.changes where !review.revertedPaths.contains(change.path) {
+                    for change in review.changes where change.isReported && !review.revertedPaths.contains(change.path) {
                         let url = mainFolder.appending(path: change.path, directoryHint: .notDirectory)
                         agentChanges[FileNode.canonical(url).path] = session.title
                     }
