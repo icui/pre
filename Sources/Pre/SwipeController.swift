@@ -402,6 +402,8 @@ final class SwipeController: ObservableObject {
     nonisolated(unsafe) private var resignKeyObserver: Any?
     private var tracker: SwipeTracker?
     private var target: CardSwipeTarget?
+    /// The pinch in progress over a pane (its entry ID) or the popup (nil), with its tracker.
+    private var pinch: (tracker: PinchTracker, paneID: SmartEntry.ID?)?
     private var gestureOrigin: CGPoint?
     private var lastTrackTime: TimeInterval?
     var paneFrames: [String: CGRect] = [:]
@@ -826,7 +828,7 @@ final class SwipeController: ObservableObject {
 
     private func installMonitor() {
         monitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.scrollWheel, .leftMouseDown, .rightMouseDown, .keyDown]
+            matching: [.scrollWheel, .magnify, .leftMouseDown, .rightMouseDown, .keyDown]
         ) { [weak self] event in
             let consumed = MainActor.assumeIsolated { self?.handle(event) ?? false }
             return consumed ? nil : event
@@ -838,6 +840,7 @@ final class SwipeController: ObservableObject {
         if let opening = popupState.paneOpening, event.window === window {
             finishPaneOpening(id: opening.id)
         }
+        if event.type == .magnify { return handlePinch(event) }
         if event.type != .scrollWheel {
             guard let window, event.window === window else { return false }
             if event.type == .rightMouseDown
@@ -1013,6 +1016,108 @@ final class SwipeController: ObservableObject {
             return true
         }
         return current.axis == .horizontal || !heldEvents.isEmpty
+    }
+
+    // MARK: Pinch
+
+    /// Pinching in anywhere over a pane shrinks it into a popup and, further, into its sidebar
+    /// row; over the popup, pinching in minimizes it and spreading expands it into its pane.
+    private func handlePinch(_ event: NSEvent) -> Bool {
+        guard let window, event.window === window else { return false }
+        let phase = event.phase
+        if phase.contains(.began) {
+            endPinch(cancelled: true)
+            guard tracker == nil, revealedCloseID == nil else { return false }
+            let point = windowPoint(event.locationInWindow, in: window)
+            if let popup {
+                guard popup.isPresented, targetFrame(for: popup).contains(point) else { return false }
+                finishOpeningAnimation(id: popup.id)
+                pinch = (PinchTracker(start: .popup), nil)
+            } else if let pane = paneFrames.first(where: { $0.value.contains(point) }) {
+                pinch = (PinchTracker(start: .pane), pane.key)
+            } else {
+                return false
+            }
+            return true
+        }
+        guard var current = pinch else { return false }
+        if phase.contains(.changed) {
+            current.tracker.move(event.magnification)
+            pinch = current
+            trackPinch(current.tracker, paneID: current.paneID)
+            return true
+        }
+        if phase.contains(.ended) || phase.contains(.cancelled) {
+            endPinch(cancelled: phase.contains(.cancelled))
+            return true
+        }
+        return true
+    }
+
+    private func trackPinch(_ tracker: PinchTracker, paneID: SmartEntry.ID?) {
+        let fractions = tracker.fractions
+        if let paneID {
+            if popup == nil {
+                guard tracker.isActive, let pane = paneFrames[paneID], let entry = entryLookup(paneID) else { return }
+                let row = rowFrames[paneID]
+                popupOpened(entry, false)
+                var next = Popup(entry: entry, sourceFrame: row ?? .zero, hasRowSource: row != nil,
+                                 fraction: 1, isTracking: true, paneFraction: 1,
+                                 startedFromPane: true, anchor: paneAnchor(for: pane), anchorEdge: .trailing)
+                if row == nil { next.sourceFrame = targetFrame(for: next) }
+                popup = next
+            }
+        } else if popup?.isTracking == false {
+            guard tracker.isActive, var current = popup else { return }
+            if let frame = rowFrames[current.entry.id] {
+                current.sourceFrame = frame
+                current.hasRowSource = true
+            } else {
+                current.sourceFrame = targetFrame(for: current)
+                current.hasRowSource = false
+            }
+            current.startedFromPane = false
+            current.isOpeningWithCA = false
+            current.isTracking = true
+            popup = current
+        }
+        guard popup?.isTracking == true else { return }
+        popup?.paneFraction = fractions.pane
+        popup?.fraction = fractions.popup
+        if tracker.stage != pinchStage {
+            pinchStage = tracker.stage
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        }
+    }
+
+    private var pinchStage: PinchTracker.Outcome = .cancel
+
+    private func endPinch(cancelled: Bool) {
+        guard let current = pinch else { return }
+        pinch = nil
+        pinchStage = .cancel
+        guard popup?.isTracking == true else { return }
+        let outcome = cancelled ? .cancel : current.tracker.end()
+        if SwipeDebug.enabled { SwipeDebug.log("pinch end \(outcome) m=\(current.tracker.magnification)") }
+        switch (current.paneID != nil, outcome) {
+        case (true, .cancel):
+            // Settle back into the pane before handing it to the layout, instead of snapping.
+            guard let id = popup?.id else { return }
+            popup?.isTracking = false
+            withAnimation(Motion.spring) {
+                popup?.fraction = 1
+                popup?.paneFraction = 1
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Motion.duration) { [weak self] in
+                guard let self, self.popup?.id == id, self.popup?.isDismissing == false else { return }
+                self.cancelPaneSwipe()
+            }
+        case (_, .popup), (false, .cancel): reopenPopup()
+        case (_, .sidebar): dismissPopup()
+        case (_, .pane):
+            popup?.isTracking = false
+            expandPopup()
+        }
     }
 
     /// Replays held events to the list's scroll view, which then tracks the rest itself.

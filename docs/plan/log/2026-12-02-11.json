@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: add pinch as a way to put panes away. Pinching in anywhere over a pane shrinks it with the fingers: a short pinch leaves a popup, and pinching further minimizes it into its sidebar row. Releasing early springs it back into the pane. Over a presented popup, pinching in minimizes it and spreading expands it into its pane. Swipes are unchanged.\n\nChanges: `Sources/EditorCore/PinchTracker.swift` (new: stages, fractions, outcome; 0.3 magnification per stage, commit at 30% of a stage, 0.02 dead zone); `SwipeController.swift` (`.magnify` in the local monitor, `handlePinch`/`trackPinch`/`endPinch` drive the existing `Popup.fraction`/`paneFraction`, with a haptic tick on each stage change); `scripts/pinch.swift` (new synthetic pinch driver); DESIGN.md §2 gesture table and Interaction; `docs/help/01-workspaces.md`; native-editor skill references.\n\nVerification: `swift build` passes; `scripts/build-app.sh`, then `open \"build/Pre Dev.app\" --args -PreSidebarFixture minimal -PreSwipeDebug YES`, with the Changes pane open. Ran `swift scripts/pinch.swift 650 450 -0.36` → log `pinch end popup` and a popup is shown. Ran `pinch.swift 400 300 0.36` over the popup → `pane`, and the pane came back. Ran `pinch.swift 650 450 -0.7` on the pane → `sidebar`, leaving an empty main area. Ran `-0.06` → `cancel`, and the pane stayed. Pinching the popup with `-0.2` → `sidebar`. Each result was confirmed with a cropped capture. Not tested: feel on a real trackpad and whether the thresholds are right. No unit tests were added.\n\n**Note:** pinch never zooms pane content; a future web or preview pane that needs zoom would have to claim pinch over its own content. The pane pinch places the popup the same way the pane-title swipe does (trailing edge beside the pointer).",
+  "createdAt" : "2026-12-02T19:12:15.778Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-11",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Pinch to minimize panes and move popups",
+  "updatedAt" : "2026-12-02T19:12:15.778Z",
+  "updatedBy" : "agent:claude"
+}

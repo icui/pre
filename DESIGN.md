@@ -106,6 +106,8 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 | **Swipe right on the popup title bar or blank area** | The popup expands smoothly into its pane, using the same placement as the Expand button and ⌘Return. |
 | **Swipe left on a pane title bar** | That pane becomes a popup. Expanding it restores its place in the split if the layout still permits. |
 | **Swipe left on the popup title bar or blank area** | The popup minimizes into its sidebar row. Its entry stays available there with its edits and ongoing work. |
+| **Pinch in anywhere over a pane** | The pane shrinks with the fingers. A short pinch leaves a popup; pinching further minimizes it into its sidebar row. Spreading again before lifting cancels. |
+| **Pinch in or out over the popup** | Pinching in minimizes it into its sidebar row; spreading expands it into its pane. |
 | **Swipe left on a sidebar entry** | **Closes** the entry with a sliding animation. Its pane closes, and the entry leaves the sidebar. A persistent entry becomes hidden; a non-persistent entry is dismissed. An entry with live work asks for confirmation first (see below). |
 
 - **Gesture targets.** The starting point determines the action. While a popup is open, “blank area” means anywhere in the window outside the popup, including another pane, the popup’s own sidebar row, or another sidebar entry. The popup body keeps its content gestures.
@@ -211,7 +213,7 @@ Rules:
 
 ## Interaction
 
-- Two-finger swipes on sidebar entries, title bars and the popup backdrop follow the rules in §2. Swipes inside a pane body navigate back and forward. Motion follows the fingers and can be cancelled midway.
+- Two-finger swipes on sidebar entries, title bars and the popup backdrop follow the rules in §2. Swipes inside a pane body navigate back and forward. Pinches over a pane or the popup move it between pane, popup and sidebar row (§2), so pinch never zooms content. Motion follows the fingers and can be cancelled midway.
 - Gestures respect the system's settings and Reduce Motion.
 - Prefer Core Animation for transitions that zoom in on UI, such as a sidebar row growing into a pane. When practical, lay out the content at its final size and animate the layer transform so text and controls don’t reflow during the zoom.
 - Every gesture also has a mouse, keyboard and menu equivalent.
