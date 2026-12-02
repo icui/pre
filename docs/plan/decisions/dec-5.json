@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "A pinch over a pane, popup or sidebar row moves the entry one place per threshold crossed, and each step plays the full animation of the matching button. It does not follow the fingers. Stopping between steps leaves the entry fully at the last step (human, 2026-12-02). Swipes still follow the fingers.",
+  "id" : "dec-5",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+
+  ],
+  "title" : "Pinch moves entries in steps",
+  "updatedAt" : "2026-12-02T19:27:26.043Z",
+  "updatedBy" : "agent:claude"
+}

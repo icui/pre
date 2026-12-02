@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: passing the second threshold should cancel the first step's animation; a quick pinch played two animations back to back and took too long.\n\nChanges: in `SwipeController.pinchStep`, a step that comes within `Motion.duration` of the previous one takes over and no longer queues (`schedulePinchStep` removed). Inward: `dismissPopup()` retargets the shrink to the row. Outward: the half-grown popup is dropped and the entry opens through the new `openInPane` callback (`preparePaneOpening` + `model.open(entry, asConfigured: true)`, wired in `WorkspaceWindow`), the same as a row click. The native-editor reference is updated.\n\nVerification: `swift build` passes. In a single `open -n \"build/Pre Dev.app\" --args -PreSidebarFixture minimal -PreSwipeDebug YES`:\n- `swift scripts/pinch.swift 62 90 0.5 6` (about 0.1 s) logged two outward steps and ended with Changes in a pane.\n- `650 450 -0.5 6` logged two inward steps and ended with an empty main area and Changes in the sidebar.\n- `62 90 0.2 10` logged one step, leaving a popup.\n\nNot tested: how long the takeover looks and feels on a real trackpad.\n\n**Note:** a stray Pre Dev without arguments (restoring a scratch `ws` workspace) appeared between turns. It was not launched by `build-app.sh`. Run `pgrep -lx \"Pre Dev\"` before driving the app.",
+  "createdAt" : "2026-12-02T19:59:13.064Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-14",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Quick pinch: second step takes over from the first",
+  "updatedAt" : "2026-12-02T19:59:13.064Z",
+  "updatedBy" : "agent:claude"
+}

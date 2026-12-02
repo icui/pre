@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: stop driving the animation with the pinch. Make it two stages so motion is smoother and stopping halfway leaves a fully open popup.\n\nChanges: `PinchTracker` is now a step counter. Thresholds are 0.1 and 0.35 magnification, each firing once per gesture and direction. `SwipeController.handlePinch` targets the pane, presented popup or sidebar row under the fingers, and `pinchStep` performs one step from wherever the entry is at that moment, using the existing animated calls. Inward: `presentPopup` from a pane, or `dismissPopup`. Outward: `presentPopup` from a row, or `expandPopup`. `schedulePinchStep` holds a second step until the first animation's `Motion.duration` has passed. The finger-following tracking, cancel-by-spreading and the early-release spring-back were removed. DESIGN.md §2 and Interaction, `docs/help/01-workspaces.md` and the native-editor references are updated.\n\nVerification: `swift build` passes. In `open -n \"build/Pre Dev.app\" --args -PreSidebarFixture minimal -PreSwipeDebug YES` (single process, checked with `pgrep -lx`):\n- `swift scripts/pinch.swift 62 90 0.2` logged one `pinch step outward`, and a fully open Changes popup was captured.\n- `0.5` on the row logged two outward steps, and Changes was in a pane.\n- `650 450 -0.5` over the pane logged two inward steps, leaving an empty main area with Changes in the sidebar.\n\nNot tested: trackpad feel and the threshold distances.\n\n**Note (decision):** pinch is stepped, unlike swipes, which follow the fingers. Undo a step by pinching the other way.",
+  "createdAt" : "2026-12-02T19:27:25.930Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-13",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Pinch moves in steps instead of following the fingers",
+  "updatedAt" : "2026-12-02T19:27:25.930Z",
+  "updatedBy" : "agent:claude"
+}

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human report: the second pinch threshold seemed much smaller (asked to check, not to change the threshold values).\n\nFindings: the values are unchanged (0.1 and 0.35, the same as the first stepped version). Logged steps in Pre Dev:\n- A slow spread (`swift scripts/pinch.swift 62 90 0.5 40`) stepped at m=0.100 and m=0.350.\n- A quick one (`0.5 6`) stepped at 0.167 and 0.417; each event carries 0.083, so it overshoots.\n\nTwo real causes:\n1. `SwipeController.handle` called `finishPaneOpening` on every event, including the rest of the pinch. After the outward takeover the pane therefore snapped in instead of animating, so the second step looked instant. Fixed by handling `.magnify` before that check.\n2. The takeover window (`Motion.duration`, 0.42 s) also covers moderate pinches: in the 0.64 s slow spread the second step came 0.32 s after the first, so the popup was dropped before it finished opening. To the eye, the first stage barely shows.\n\nAlso: `pinch m=… delta=…` is now logged at each step under `-PreSwipeDebug`. `swift build` passes, and the log shows `CA pane open` after the takeover.\n\nOutstanding: judge on a real trackpad whether the second step still feels early. If it does, the next lever is the takeover timing, not the thresholds.",
+  "createdAt" : "2026-12-02T20:10:28.884Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-15",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Pinch second threshold check; pane-open no longer cut short",
+  "updatedAt" : "2026-12-02T20:10:28.884Z",
+  "updatedBy" : "agent:claude"
+}
