@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: add the reverse of pinch-to-minimize, so one continuous spread takes an entry from its sidebar row to a popup and then to a pane.\n\nChanges: `PinchTracker` gains `.row` (up to 2 outward stages: `fraction` 0→1, then `paneFraction` 0→1; release <0.3 → cancel, <1.3 → popup, otherwise pane). In `SwipeController.handlePinch`, spreading on a sidebar row that isn't open in a pane opens the popup through the Core Animation opener, like a right swipe. Once past the popup, `finishOpeningAnimation` hands it to the live card. Releasing early dismisses it back to the row; the pane outcome calls `expandPopup()` (same placement as Expand). Also updated: DESIGN.md §2, `docs/help/01-workspaces.md`, and the native-editor skill references.\n\nVerification: `swift build` passes. In `open -n \"build/Pre Dev.app\" --args -PreSidebarFixture minimal -PreSwipeDebug YES` (Home pane open, Changes only in the sidebar), `swift scripts/pinch.swift 62 90 0.06` → `pinch end cancel`. Then `0.36` → `popup`, and a Changes popup was shown. Then `0.45 --no-end` captured the card halfway between popup and pane. Then `0.75` → `pane`, and the Changes pane was shown. Each result was checked with a cropped capture. Not tested: trackpad feel.\n\n**Note:** a plain `open` right after `build-app.sh` once started Pre Dev without its arguments; use `open -n` and confirm with `ps`.",
+  "createdAt" : "2026-12-02T19:18:10.312Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-12",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Pinch out on a sidebar row: row → popup → pane",
+  "updatedAt" : "2026-12-02T19:18:10.312Z",
+  "updatedBy" : "agent:claude"
+}

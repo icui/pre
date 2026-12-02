@@ -1,11 +1,11 @@
 import Foundation
 
-/// Follows one trackpad pinch over a pane or a popup. Pinching in steps an entry down
-/// (pane → popup → sidebar row) and pinching out steps a popup up into its pane. Progress is
+/// Follows one trackpad pinch over a pane, a popup or a sidebar row. Pinching in steps an entry
+/// down (pane → popup → sidebar row) and spreading steps it up (row → popup → pane). Progress is
 /// continuous so the card follows the fingers, and the release point decides where it settles;
 /// spreading the fingers again before lifting cancels.
 public struct PinchTracker: Sendable, Equatable {
-    public enum Start: Sendable, Equatable { case pane, popup }
+    public enum Start: Sendable, Equatable { case pane, popup, row }
     public enum Outcome: Sendable, Equatable { case cancel, popup, sidebar, pane }
 
     /// Accumulated magnification: negative while pinching in, positive while spreading.
@@ -30,19 +30,21 @@ public struct PinchTracker: Sendable, Equatable {
         switch start {
         case .pane: magnification <= -Self.deadZone
         case .popup: abs(magnification) >= Self.deadZone
+        case .row: magnification >= Self.deadZone
         }
     }
 
     /// Stages pinched in so far, from 0 up to 2 for a pane (pane, popup, row) or 1 for a popup.
     public var inwardStages: Double {
+        guard start != .row else { return 0 }
         let stages = max(-magnification, 0) / Self.stageDistance
         return min(stages, start == .pane ? 2 : 1)
     }
 
-    /// How far a popup has been spread toward its pane, 0 to 1.
+    /// Stages spread so far: up to 1 for a popup (into its pane) or 2 for a row (popup, pane).
     public var outwardStages: Double {
-        guard start == .popup else { return 0 }
-        return min(max(magnification, 0) / Self.stageDistance, 1)
+        guard start != .pane else { return 0 }
+        return min(max(magnification, 0) / Self.stageDistance, start == .row ? 2 : 1)
     }
 
     /// The card's `paneFraction` (1 docked in the pane, 0 floating) and `fraction`
@@ -54,6 +56,9 @@ public struct PinchTracker: Sendable, Equatable {
             return (max(1 - p, 0), min(max(2 - p, 0), 1))
         case .popup:
             return (outwardStages, 1 - inwardStages)
+        case .row:
+            let p = outwardStages
+            return (min(max(p - 1, 0), 1), min(p, 1))
         }
     }
 
@@ -70,6 +75,10 @@ public struct PinchTracker: Sendable, Equatable {
             if outwardStages >= Self.commitShare { return .pane }
             if inwardStages >= Self.commitShare { return .sidebar }
             return .cancel
+        case .row:
+            let p = outwardStages
+            if p < Self.commitShare { return .cancel }
+            return p < 1 + Self.commitShare ? .popup : .pane
         }
     }
 }

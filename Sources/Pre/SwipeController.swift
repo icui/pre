@@ -402,8 +402,8 @@ final class SwipeController: ObservableObject {
     nonisolated(unsafe) private var resignKeyObserver: Any?
     private var tracker: SwipeTracker?
     private var target: CardSwipeTarget?
-    /// The pinch in progress over a pane (its entry ID) or the popup (nil), with its tracker.
-    private var pinch: (tracker: PinchTracker, paneID: SmartEntry.ID?)?
+    /// The pinch in progress, with the entry it started on (nil for the popup).
+    private var pinch: (tracker: PinchTracker, entryID: SmartEntry.ID?)?
     private var gestureOrigin: CGPoint?
     private var lastTrackTime: TimeInterval?
     var paneFrames: [String: CGRect] = [:]
@@ -1021,7 +1021,8 @@ final class SwipeController: ObservableObject {
     // MARK: Pinch
 
     /// Pinching in anywhere over a pane shrinks it into a popup and, further, into its sidebar
-    /// row; over the popup, pinching in minimizes it and spreading expands it into its pane.
+    /// row; over the popup, pinching in minimizes it and spreading expands it into its pane;
+    /// spreading on a sidebar row not open in a pane grows it into a popup and, further, a pane.
     private func handlePinch(_ event: NSEvent) -> Bool {
         guard let window, event.window === window else { return false }
         let phase = event.phase
@@ -1035,6 +1036,9 @@ final class SwipeController: ObservableObject {
                 pinch = (PinchTracker(start: .popup), nil)
             } else if let pane = paneFrames.first(where: { $0.value.contains(point) }) {
                 pinch = (PinchTracker(start: .pane), pane.key)
+            } else if point.x < mainAreaFrame.minX, let id = rowID(at: event.locationInWindow, in: window),
+                      paneFrames[id] == nil {
+                pinch = (PinchTracker(start: .row), id)
             } else {
                 return false
             }
@@ -1044,7 +1048,7 @@ final class SwipeController: ObservableObject {
         if phase.contains(.changed) {
             current.tracker.move(event.magnification)
             pinch = current
-            trackPinch(current.tracker, paneID: current.paneID)
+            trackPinch(current.tracker, entryID: current.entryID)
             return true
         }
         if phase.contains(.ended) || phase.contains(.cancelled) {
@@ -1054,9 +1058,21 @@ final class SwipeController: ObservableObject {
         return true
     }
 
-    private func trackPinch(_ tracker: PinchTracker, paneID: SmartEntry.ID?) {
+    private func trackPinch(_ tracker: PinchTracker, entryID: SmartEntry.ID?) {
         let fractions = tracker.fractions
-        if let paneID {
+        if tracker.start == .row, let id = entryID {
+            if popup == nil {
+                guard tracker.isActive, let entry = entryLookup(id), let frame = rowFrames[id] else { return }
+                popupOpened(entry, false)
+                popup = Popup(entry: entry, sourceFrame: frame, hasRowSource: true,
+                              fraction: 0, isTracking: true, anchor: anchor(for: frame),
+                              isOpeningWithCA: true)
+            }
+            // Past the popup, the live card takes over from the Core Animation host to move into the pane.
+            if fractions.pane > 0, let current = popup, current.isOpeningWithCA {
+                finishOpeningAnimation(id: current.id)
+            }
+        } else if let paneID = entryID {
             if popup == nil {
                 guard tracker.isActive, let pane = paneFrames[paneID], let entry = entryLookup(paneID) else { return }
                 let row = rowFrames[paneID]
@@ -1099,8 +1115,9 @@ final class SwipeController: ObservableObject {
         guard popup?.isTracking == true else { return }
         let outcome = cancelled ? .cancel : current.tracker.end()
         if SwipeDebug.enabled { SwipeDebug.log("pinch end \(outcome) m=\(current.tracker.magnification)") }
-        switch (current.paneID != nil, outcome) {
-        case (true, .cancel):
+        switch (current.tracker.start, outcome) {
+        case (.row, .cancel): dismissPopup(cancelled: true)
+        case (.pane, .cancel):
             // Settle back into the pane before handing it to the layout, instead of snapping.
             guard let id = popup?.id else { return }
             popup?.isTracking = false
@@ -1112,7 +1129,7 @@ final class SwipeController: ObservableObject {
                 guard let self, self.popup?.id == id, self.popup?.isDismissing == false else { return }
                 self.cancelPaneSwipe()
             }
-        case (_, .popup), (false, .cancel): reopenPopup()
+        case (_, .popup), (.popup, .cancel): reopenPopup()
         case (_, .sidebar): dismissPopup()
         case (_, .pane):
             popup?.isTracking = false
