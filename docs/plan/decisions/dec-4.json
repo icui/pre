@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Display equations (`$$…$$`, `\\[…\\]`) are typeset by vendored KaTeX in one hidden WKWebView and shown as cached snapshot images, falling back to the Unicode text conversion. This gives KaTeX's coverage and layout without a live web view per equation. Inline math stays Unicode text so it wraps, selects and copies with the sentence. SwiftMath was tried and dropped: narrower coverage and spacing quirks.",
+  "id" : "dec-4",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+
+  ],
+  "title" : "Display math via KaTeX snapshots, inline math as text",
+  "updatedAt" : "2026-12-02T04:29:13.942Z",
+  "updatedBy" : "agent:claude"
+}

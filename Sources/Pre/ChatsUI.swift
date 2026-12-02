@@ -1547,40 +1547,51 @@ private struct ChatMessageView: View {
 }
 
 /// Renders the block Markdown of an assistant reply's prose: headings, lists, quotes, tables
-/// and rules. Plain replies arrive as one paragraph and look like ordinary text.
+/// and rules. Runs of paragraphs, headings and list items share one text view so a selection
+/// can span them; tables, code and rules sit between those runs.
 private struct ChatMarkdownView: View {
     let blocks: [ChatMarkdownBlock]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                self.block(block)
-                    .padding(.top, index > 0 && block.isHeading ? 6 : 0)
+            ForEach(Array(Self.groups(blocks).enumerated()), id: \.offset) { index, group in
+                switch group {
+                case .prose(let prose):
+                    ChatProseText(blocks: prose)
+                        .padding(.top, index > 0 && prose.first?.isHeading == true ? 6 : 0)
+                case .other(let block):
+                    self.block(block)
+                }
             }
         }
-        .textSelection(.enabled)
+    }
+
+    private enum Group {
+        case prose([ChatMarkdownBlock])
+        case other(ChatMarkdownBlock)
+    }
+
+    private static func groups(_ blocks: [ChatMarkdownBlock]) -> [Group] {
+        var groups: [Group] = []
+        for block in blocks {
+            switch block {
+            case .paragraph, .heading, .listItem:
+                if case .prose(var run) = groups.last {
+                    run.append(block)
+                    groups[groups.count - 1] = .prose(run)
+                } else {
+                    groups.append(.prose([block]))
+                }
+            case .table, .code, .rule:
+                groups.append(.other(block))
+            }
+        }
+        return groups
     }
 
     @ViewBuilder
     private func block(_ block: ChatMarkdownBlock) -> some View {
         switch block {
-        case let .paragraph(text, quoteDepth):
-            quoted(quoteDepth) { wrapping(Text(text.mathStyled())) }
-        case let .heading(text, level):
-            wrapping(Text(text.mathStyled()))
-                .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
-                .accessibilityAddTraits(.isHeader)
-        case let .listItem(text, marker, depth, quoteDepth):
-            quoted(quoteDepth) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(marker ?? "")
-                        .monospacedDigit()
-                        .foregroundStyle(.paneSecondary)
-                        .frame(minWidth: 14, alignment: .trailing)
-                    wrapping(Text(text.mathStyled()))
-                }
-                .padding(.leading, CGFloat(max(depth - 1, 0)) * 18)
-            }
         case let .table(header, rows):
             ScrollView(.horizontal) {
                 Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
@@ -1593,30 +1604,15 @@ private struct ChatMarkdownView: View {
                     }
                 }
                 .padding(10)
+                .textSelection(.enabled)
             }
             .background(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
         case let .code(text):
             ChatCodeBlock(language: nil, code: text)
         case .rule:
             Divider().padding(.vertical, 4)
-        }
-    }
-
-    private func wrapping(_ text: Text) -> some View {
-        text.fixedSize(horizontal: false, vertical: true)
-    }
-
-    @ViewBuilder
-    private func quoted(_ depth: Int, @ViewBuilder content: () -> some View) -> some View {
-        if depth > 0 {
-            content()
-                .foregroundStyle(.paneSecondary)
-                .padding(.leading, 10)
-                .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 1).fill(.separator).frame(width: 3)
-                }
-        } else {
-            content()
+        case .paragraph, .heading, .listItem:
+            EmptyView()
         }
     }
 }
@@ -1625,28 +1621,56 @@ private extension ChatMarkdownBlock {
     var isHeading: Bool { if case .heading = self { true } else { false } }
 }
 
-/// A display equation (`$$…$$` or `\[…\]` on its own lines), centred, converted to text like
-/// inline math. Anything the converter can't express shows as LaTeX source.
+/// A display equation (`$$…$$` or `\[…\]` on its own lines), typeset by KaTeX and centred,
+/// scrolling sideways when wider than the chat. Until the image is ready, and for LaTeX KaTeX
+/// rejects, it shows the text conversion used for inline math.
 private struct ChatMathBlock: View {
     let latex: String
+    @Environment(\.colorScheme) private var colorScheme
+    @StateObject private var rendered = RenderedMath()
     private static let size: CGFloat = NSFont.systemFontSize + 3
 
+    private var key: KaTeXRenderer.Key { .init(latex: latex, dark: colorScheme == .dark) }
+
     var body: some View {
-        Text(ChatMath.attributed(latex).mathStyled(baseSize: Self.size))
-            .font(.system(size: Self.size))
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
-            .contextMenu {
-                Button("Copy LaTeX") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(latex, forType: .string)
+        let cached = KaTeXRenderer.shared.cached(key)
+        Group {
+            if let image = cached ?? rendered.image {
+                ViewThatFits(in: .horizontal) {
+                    Image(nsImage: image)
+                        .frame(maxWidth: .infinity)
+                    ScrollView(.horizontal) {
+                        Image(nsImage: image)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
                 }
+            } else {
+                Text(ChatMath.attributed(latex).mathStyled(baseSize: Self.size))
+                    .font(.system(size: Self.size))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity)
             }
-            .accessibilityLabel(ChatMath.plainText(latex))
+        }
+        .padding(.vertical, 4)
+        .task(id: key) {
+            if cached == nil { rendered.image = await KaTeXRenderer.shared.render(key) }
+        }
+        .contextMenu {
+            Button("Copy LaTeX") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(latex, forType: .string)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ChatMath.plainText(latex))
     }
+}
+
+@MainActor
+private final class RenderedMath: ObservableObject {
+    @Published var image: NSImage?
 }
 
 private extension AttributedString {

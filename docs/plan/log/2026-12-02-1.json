@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: chat reply selection only covered one paragraph at a time.\n\nCause: since the unified Markdown rendering, `ChatMarkdownView` drew each block as its own SwiftUI `Text`, and `.textSelection(.enabled)` selects within one `Text` only.\n\nChanges: new `Sources/Pre/ChatProseText.swift`. It holds a run of consecutive paragraphs, headings and list items in one read-only TextKit 1 `NSTextView` (`ProseTextView`, sized in `sizeThatFits`). Markers and indents come from paragraph styles and tab stops, quote bars are drawn in `drawBackground`, and inline emphasis, code, links and math scripts are mapped to AppKit attributes. Copy writes plain text, and typing forwards to the input box. `ChatMarkdownView` (ChatsUI.swift) groups blocks so that tables, code and rules sit between these runs. Help: `docs/help/08-chats.md`. Skill: native-editor.\n\nVerification: `swift build` and `scripts/build-app.sh` succeeded. In Pre Dev (`scripts/open-fixture-app.sh build/md-check/settings.json`, workspace `build/md-check/ws`, a 'Selection check' reply added to `.pre/chats/1.json`), the layout matched the previous look. `swift scripts/pointer.swift drag` from the first paragraph into the second bullet, followed by ⌘C, copied both paragraphs and both bullets as plain text only (clipboard info: utf8/utf16, no RTF).\n\n**Note:** selection still stops at tables, code blocks and display equations, as it did before the Markdown change. A first attempt that overrode `writablePasteboardTypes` produced an empty clipboard, so the fix overrides `copy(_:)` instead.",
+  "createdAt" : "2026-12-02T05:05:30.081Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-1",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Chat replies: select across paragraphs",
+  "updatedAt" : "2026-12-02T05:05:30.081Z",
+  "updatedBy" : "agent:claude"
+}

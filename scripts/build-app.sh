@@ -45,6 +45,8 @@ done
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$CONTENTS_DIR/Info.plist"
 cp -R "$ROOT_DIR/docs/help" "$RESOURCES_DIR/Help"
 cp -R "$ROOT_DIR/docs/skills" "$RESOURCES_DIR/Skills"
+# KaTeX and the page that typesets chat display equations (see Vendor/KaTeX/README.md).
+cp -R "$ROOT_DIR/Vendor/KaTeX" "$RESOURCES_DIR/KaTeX"
 chmod +x "$MACOS_DIR/$APP_NAME"
 
 # Sign with a stable identity so TCC folder-access grants survive rebuilds.

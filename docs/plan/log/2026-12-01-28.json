@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: `bmatrix`/`aligned` weren't rendered. SwiftMath was tried first (it works, but has spacing quirks and is missing `\\operatorname`, `\\dfrac`, `\\tag`, `align`, `array` and others). Its uncommitted changes were discarded, and the human chose KaTeX. Inline math stays as Unicode text (`ChatMath`).\n\nChanges: `Vendor/KaTeX/` holds KaTeX 0.19.1 (MIT; `katex.min.js`, `katex.min.css`, `fonts/*.woff2`, 592 KB) plus our `math.html` and a README. `scripts/build-app.sh` copies it to `Contents/Resources/KaTeX`. New `Sources/Pre/ChatMathRenderer.swift`: `KaTeXRenderer.shared` keeps one `WKWebView` (transparent, in a borderless window at -20000,-20000) and renders requests one at a time with `callAsyncJavaScript` (`katex.render`, displayMode, throwOnError). It loads every font face, measures the element, takes a `takeSnapshot` image, and caches the result per (LaTeX, dark). `ChatMathBlock` in `ChatsUI.swift` shows the cached image (centred, or in a horizontal `ScrollView` via `ViewThatFits`), with `RenderedMath` (`@StateObject`) holding the result. It shows the text conversion while the image loads and when KaTeX throws. Copy LaTeX and the accessibility label are unchanged. Help: `docs/help/08-chats.md`. Skill: `.agents/skills/native-editor/SKILL.md`.\n\nVerification: `swift build` and `scripts/build-app.sh` succeeded. In Pre Dev (`scripts/open-fixture-app.sh build/md-check/settings.json`, workspace `build/md-check/ws`, test equations in `.pre/chats/1.json`), at 900 pt captures showed ∫ and ∑ with stacked limits, fractions, bmatrix and pmatrix, aligned, cases, a wide polynomial in a sideways scroll view starting at a₀, `\\unknowncmd` falling back to text, and sharp Retina images in dark mode and light mode (`-NSRequiresAquaSystemAppearance YES`). Not checked: switching appearance while the app runs, and a reply streaming in.\n\n**Note:** without the window, snapshots of wide equations came back blank. Without loading every font first, ∫, ∑, brackets and braces were missing. System Events lists the hidden window as an unnamed window. The first equation shows as text briefly while the page loads.",
+  "createdAt" : "2026-12-02T04:29:13.783Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-28",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Chat math: display equations typeset with KaTeX",
+  "updatedAt" : "2026-12-02T04:29:13.783Z",
+  "updatedBy" : "agent:claude"
+}

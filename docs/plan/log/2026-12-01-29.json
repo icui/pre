@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: two review findings on the KaTeX display equations.\n\nFixed: the snapshot cache in `KaTeXRenderer` (`Sources/Pre/ChatMathRenderer.swift`) was a dictionary that kept every image for as long as Pre ran. It's now an `NSCache` limited to 64 MB of pixels (cost = largest representation's pixels × 4). An evicted equation is typeset again the next time it's shown, and on-screen equations keep their image in `RenderedMath`.\n\nNot changed: selecting part of a display equation (for example only mc² in E=mc²). Losing that is the accepted trade-off of showing typeset images (decision 'Display math via KaTeX snapshots, inline math as text'). It doesn't cause a wrong result or lost work, and Copy LaTeX gives the source.\n\nVerification: `swift build` and `scripts/build-app.sh` succeeded. In Pre Dev (`scripts/open-fixture-app.sh build/md-check/settings.json`, `build/md-check/ws`) all fixture equations rendered as before. Eviction wasn't exercised. This is the first round of review fixes on KaTeX display math.",
+  "createdAt" : "2026-12-02T04:42:16.549Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-29",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Chat math: KaTeX review fixes",
+  "updatedAt" : "2026-12-02T04:42:16.549Z",
+  "updatedBy" : "agent:claude"
+}
