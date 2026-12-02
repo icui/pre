@@ -18,6 +18,7 @@ final class WorkspaceWindowModel: ObservableObject {
             commitMessageTask?.cancel()
             commitMessageTask = nil
             isGeneratingCommitMessage = false
+            clearAutoCommitMessage()
             fileModes.removeAll()
             repositoryWatcher?.stop()
             repositoryWatcher = nil
@@ -36,6 +37,12 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var isCommitting = false
     @Published var isGeneratingCommitMessage = false
     var commitMessageTask: Task<Void, Never>?
+    @Published var suggestedCommitMessage: String?
+    @Published var isAutoGeneratingCommitMessage = false
+    var autoCommitMessageTask: Task<Void, Never>?
+    var suggestedCommitMessageKey: CommitSuggestionContextKey?
+    var autoCommitMessageInFlightKey: CommitSuggestionContextKey?
+    var promoteAutoCommitMessage = false
     /// Scope, amend and the options menu. The scope is remembered across windows and
     /// launches; the rest is kept for the window's session.
     @Published var commitOptions = CommitOptions.remembered {
@@ -279,9 +286,13 @@ final class WorkspaceWindowModel: ObservableObject {
         applyThemeAndEditorSettingsToBuffers()
         if resolved.bool(for: .intelligenceEnabled) {
             intelligence.scheduleSmartBoostIfNeeded(in: self)
+            if !resolved.bool(for: .intelligenceAutoGenerateCommitMessage) {
+                clearAutoCommitMessage()
+            }
         } else {
             intelligence.clearSmartBoost()
             findViewState.clearModelState()
+            clearAutoCommitMessage()
         }
 
         let nextKeepOut = resolved.bool(for: .workspaceKeepPreOutOfGit)

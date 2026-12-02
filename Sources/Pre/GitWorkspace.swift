@@ -177,6 +177,19 @@ struct GitWorkspace: Equatable {
     }
 }
 
+struct CommitSuggestionContextKey: Equatable {
+    let root: URL
+    let oid: String
+    let branch: String
+    let changes: [GitChange]
+    let stagedLineStats: [String: GitLineStat]
+    let unstagedLineStats: [String: GitLineStat]
+    let untrackedLineStats: [String: GitLineStat]
+    let scope: CommitScope
+    let amend: Bool
+    let operation: GitOperation?
+}
+
 extension WorkspaceWindowModel {
     func gitCommand(_ args: [String], at folder: URL) async -> ProcessOutput {
         await runProcess("git", arguments: ["--literal-pathspecs", "--no-pager"] + args,
@@ -206,7 +219,154 @@ extension WorkspaceWindowModel {
         return output.outcome.isSuccess
     }
 
-    /// Drafts a commit message from the changes included in the current commit plan using AFM.
+    var autoGenerateCommitMessageEnabled: Bool {
+        settings.bool(for: .intelligenceEnabled)
+            && settings.bool(for: .intelligenceAutoGenerateCommitMessage)
+    }
+
+    func commitSuggestionContextKey(for git: GitWorkspace, options: CommitOptions) -> CommitSuggestionContextKey {
+        CommitSuggestionContextKey(
+            root: git.root,
+            oid: git.status.oid,
+            branch: git.status.branch,
+            changes: git.status.changes,
+            stagedLineStats: git.stagedLineStats,
+            unstagedLineStats: git.unstagedLineStats,
+            untrackedLineStats: git.untrackedLineStats,
+            scope: options.scope,
+            amend: options.amend,
+            operation: git.operation
+        )
+    }
+
+    /// The auto-generated suggestion only applies when it matches the current repo & commit options
+    /// and the setting is enabled.
+    var activeSuggestedCommitMessage: String? {
+        guard autoGenerateCommitMessageEnabled,
+              let git,
+              let suggested = suggestedCommitMessage,
+              !GitCommit.isBlank(suggested),
+              suggestedCommitMessageKey == commitSuggestionContextKey(for: git, options: commitOptions) else {
+            return nil
+        }
+        return suggested
+    }
+
+    /// The message that will actually be committed: typed text if non-blank, otherwise the active
+    /// auto-generated suggestion when enabled.
+    var effectiveCommitMessage: String {
+        if !GitCommit.isBlank(commitMessage) {
+            return commitMessage
+        }
+        if let suggested = activeSuggestedCommitMessage {
+            return suggested
+        }
+        return commitMessage
+    }
+
+    func cancelAutoCommitMessageGeneration() {
+        autoCommitMessageTask?.cancel()
+        autoCommitMessageTask = nil
+        autoCommitMessageInFlightKey = nil
+        isAutoGeneratingCommitMessage = false
+        promoteAutoCommitMessage = false
+    }
+
+    func clearAutoCommitMessage() {
+        cancelAutoCommitMessageGeneration()
+        suggestedCommitMessage = nil
+        suggestedCommitMessageKey = nil
+    }
+
+    /// Automatically drafts a commit message in the background for the Changes commit box when enabled.
+    func scheduleAutoCommitMessageIfNeeded() {
+        guard autoGenerateCommitMessageEnabled,
+              let git,
+              !isCommitting else {
+            clearAutoCommitMessage()
+            return
+        }
+        let options = commitOptions
+        let contextKey = commitSuggestionContextKey(for: git, options: options)
+        let plan = GitCommit.plan(message: "x", status: git.status, options: options, head: git.head,
+                                  operation: git.operation)
+        guard plan.blocker == nil else {
+            clearAutoCommitMessage()
+            return
+        }
+        let provider = intelligenceProvider
+        guard provider.availability().isAvailable else {
+            clearAutoCommitMessage()
+            return
+        }
+        if suggestedCommitMessageKey != contextKey {
+            suggestedCommitMessage = nil
+            suggestedCommitMessageKey = nil
+        }
+        if suggestedCommitMessageKey == contextKey && suggestedCommitMessage != nil {
+            return
+        }
+        if autoCommitMessageInFlightKey == contextKey && autoCommitMessageTask != nil {
+            return
+        }
+        guard GitCommit.isBlank(commitMessage), !isGeneratingCommitMessage else {
+            return
+        }
+
+        autoCommitMessageTask?.cancel()
+        autoCommitMessageInFlightKey = contextKey
+        promoteAutoCommitMessage = false
+        isAutoGeneratingCommitMessage = true
+        let root = git.root
+
+        autoCommitMessageTask = Task {
+            defer {
+                if self.autoCommitMessageInFlightKey == contextKey {
+                    self.autoCommitMessageInFlightKey = nil
+                    self.autoCommitMessageTask = nil
+                    self.isAutoGeneratingCommitMessage = false
+                    self.promoteAutoCommitMessage = false
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled,
+                  self.autoGenerateCommitMessageEnabled,
+                  self.git?.root == root,
+                  let currentGit = self.git,
+                  self.commitSuggestionContextKey(for: currentGit, options: self.commitOptions) == contextKey else {
+                return
+            }
+            let currentPlan = GitCommit.plan(message: "x", status: currentGit.status, options: self.commitOptions,
+                                             head: currentGit.head, operation: currentGit.operation)
+            guard currentPlan.blocker == nil else { return }
+
+            let request = await buildCommitMessageRequest(for: currentGit, plan: currentPlan, amend: self.commitOptions.amend)
+            guard !Task.isCancelled,
+                  self.autoGenerateCommitMessageEnabled,
+                  self.git?.root == root,
+                  let latestGit = self.git,
+                  self.commitSuggestionContextKey(for: latestGit, options: self.commitOptions) == contextKey else {
+                return
+            }
+            if let generated = await provider.generateCommitMessage(request) {
+                guard !Task.isCancelled,
+                      self.autoGenerateCommitMessageEnabled,
+                      self.git?.root == root,
+                      let finalGit = self.git,
+                      self.commitSuggestionContextKey(for: finalGit, options: self.commitOptions) == contextKey else {
+                    return
+                }
+                self.suggestedCommitMessage = generated
+                self.suggestedCommitMessageKey = contextKey
+                if self.promoteAutoCommitMessage && GitCommit.isBlank(self.commitMessage) {
+                    self.commitMessage = generated
+                }
+            }
+        }
+    }
+
+    /// Pastes the auto-generated commit message as editable text if already available,
+    /// or drafts a commit message from the changes included in the current commit plan using AFM.
     /// Drops the result if the user edits the field or switches workspaces while the model runs.
     func generateCommitMessage() {
         guard let git, !isGeneratingCommitMessage, !isCommitting else { return }
@@ -217,9 +377,21 @@ extension WorkspaceWindowModel {
         let provider = intelligenceProvider
         guard provider.availability().isAvailable else { return }
 
+        if let suggested = activeSuggestedCommitMessage {
+            commitMessage = suggested
+            return
+        }
+
+        let contextKey = commitSuggestionContextKey(for: git, options: options)
+        if isAutoGeneratingCommitMessage, autoCommitMessageInFlightKey == contextKey, GitCommit.isBlank(commitMessage) {
+            promoteAutoCommitMessage = true
+            return
+        }
+
         let root = git.root
         let startingMessage = commitMessage
         commitMessageTask?.cancel()
+        cancelAutoCommitMessageGeneration()
         isGeneratingCommitMessage = true
         gitActionError = nil
 
@@ -232,6 +404,12 @@ extension WorkspaceWindowModel {
             guard !Task.isCancelled, self.git?.root == root else { return }
             if let generated = await provider.generateCommitMessage(request) {
                 guard !Task.isCancelled, self.git?.root == root else { return }
+                if self.autoGenerateCommitMessageEnabled,
+                   let currentGit = self.git,
+                   self.commitSuggestionContextKey(for: currentGit, options: self.commitOptions) == contextKey {
+                    self.suggestedCommitMessage = generated
+                    self.suggestedCommitMessageKey = contextKey
+                }
                 if self.commitMessage == startingMessage {
                     self.commitMessage = generated
                 }
@@ -367,7 +545,7 @@ extension WorkspaceWindowModel {
     /// commit (a hook, missing identity) keeps the message.
     func commit(thenPush: Bool = false) {
         guard let git, !isCommitting else { return }
-        let message = commitMessage
+        let message = effectiveCommitMessage
         let options = commitOptions
         let plan = GitCommit.plan(message: message, status: git.status, options: options, head: git.head,
                                   operation: git.operation)
@@ -381,6 +559,7 @@ extension WorkspaceWindowModel {
             let made = await gitCommand(["rev-parse", "HEAD"], at: git.root).stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
             lastCommit = MadeCommit(hash: made, previous: previous, message: message, amended: options.amend)
             if commitMessage == message { commitMessage = "" }
+            clearAutoCommitMessage()
             commitOptions.amend = false
             amendPrefill = nil
             mergePrefill = nil
@@ -1214,17 +1393,49 @@ private struct RemoteButtons: View {
 private struct CommitBox: View {
     @ObservedObject var model: WorkspaceWindowModel
     let repo: GitWorkspace
+    @FocusState private var isCommitFieldFocused: Bool
+
+    private struct AutoGenerateTrigger: Equatable {
+        let contextKey: CommitSuggestionContextKey
+        let enabled: Bool
+        let isBlank: Bool
+    }
+
+    private var autoGenerateTrigger: AutoGenerateTrigger {
+        AutoGenerateTrigger(
+            contextKey: model.commitSuggestionContextKey(for: repo, options: model.commitOptions),
+            enabled: model.autoGenerateCommitMessageEnabled,
+            isBlank: GitCommit.isBlank(model.commitMessage)
+        )
+    }
 
     var body: some View {
         let options = model.commitOptions
-        let plan = GitCommit.plan(message: model.commitMessage, status: repo.status, options: options, head: repo.head,
-                                  operation: repo.operation)
+        let suggested = model.activeSuggestedCommitMessage
+        let plan = GitCommit.plan(message: model.effectiveCommitMessage, status: repo.status, options: options,
+                                  head: repo.head, operation: repo.operation)
+        let placeholder = suggested ?? (options.amend ? "Message for the amended commit" : "Commit message")
         VStack(alignment: .leading, spacing: 6) {
-            TextField(options.amend ? "Message for the amended commit" : "Commit message",
-                      text: $model.commitMessage, axis: .vertical)
-                .lineLimit(1...8)
-                .paneTextField()
-                .accessibilityLabel("Commit message")
+            ZStack(alignment: .topLeading) {
+                if model.commitMessage.isEmpty {
+                    Text(placeholder)
+                        .foregroundStyle(Color(nsColor: .placeholderTextColor))
+                        .lineLimit(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .allowsHitTesting(false)
+                }
+                TextField("", text: $model.commitMessage, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .lineLimit(1...8)
+                    .focused($isCommitFieldFocused)
+                    .accessibilityLabel("Commit message")
+                    .accessibilityValue(model.commitMessage.isEmpty ? (suggested ?? "") : model.commitMessage)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .paneInputSurface(isFocused: isCommitFieldFocused, cornerRadius: 6)
+            .contentShape(Rectangle())
+            .onTapGesture { isCommitFieldFocused = true }
             HStack(spacing: 10) {
                 Menu {
                     Picker("Include", selection: $model.commitOptions.scope) {
@@ -1248,8 +1459,14 @@ private struct CommitBox: View {
                 if model.intelligenceAvailability.isAvailable {
                     let canGenerate = GitCommit.plan(message: "x", status: repo.status, options: options,
                                                      head: repo.head, operation: repo.operation).blocker == nil
-                    Button { model.generateCommitMessage() } label: {
-                        if model.isGeneratingCommitMessage {
+                    let isBusy = model.isGeneratingCommitMessage || model.isAutoGeneratingCommitMessage
+                    Button {
+                        model.generateCommitMessage()
+                        if suggested != nil {
+                            isCommitFieldFocused = true
+                        }
+                    } label: {
+                        if isBusy {
                             ProgressView()
                                 .controlSize(.small)
                                 .scaleEffect(0.7)
@@ -1260,9 +1477,10 @@ private struct CommitBox: View {
                     }
                     .buttonStyle(.borderless)
                     .disabled(!canGenerate || model.isGeneratingCommitMessage || model.isCommitting)
-                    .help(model.isGeneratingCommitMessage ? "Generating commit message…"
-                          : canGenerate ? "Generate commit message with on-device model"
-                          : "No changes to summarize")
+                    .help(isBusy ? "Generating commit message…"
+                          : !canGenerate ? "No changes to summarize"
+                          : suggested != nil ? "Insert suggested commit message to edit"
+                          : "Generate commit message with on-device model")
                     .accessibilityLabel("Generate commit message")
                     .accessibilityIdentifier("PreGenerateCommitMessageButton")
                 }
@@ -1305,6 +1523,15 @@ private struct CommitBox: View {
             .foregroundStyle(.paneSecondary)
         }
         .padding(.vertical, 4)
+        .onAppear {
+            model.scheduleAutoCommitMessageIfNeeded()
+        }
+        .onChange(of: autoGenerateTrigger) { _, _ in
+            model.scheduleAutoCommitMessageIfNeeded()
+        }
+        .onDisappear {
+            model.cancelAutoCommitMessageGeneration()
+        }
     }
 }
 

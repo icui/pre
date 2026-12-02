@@ -691,7 +691,8 @@ private struct SettingsContent: View {
 
         let showIntelligenceEnabled = !filtering || matches(key: .intelligenceEnabled)
         let showIntentAutoTrigger = !filtering || matches(key: .intelligenceIntentAutoTrigger)
-        if showIntelligenceEnabled || showIntentAutoTrigger {
+        let showAutoGenerateCommitMessage = !filtering || matches(key: .intelligenceAutoGenerateCommitMessage)
+        if showIntelligenceEnabled || showIntentAutoTrigger || showAutoGenerateCommitMessage {
             Section("On-Device Intelligence") {
                 if showIntelligenceEnabled {
                     SettingToggleRow(
@@ -702,6 +703,12 @@ private struct SettingsContent: View {
                 if showIntentAutoTrigger {
                     SettingToggleRow(
                         key: .intelligenceIntentAutoTrigger,
+                        context: editContext
+                    )
+                }
+                if showAutoGenerateCommitMessage {
+                    SettingToggleRow(
+                        key: .intelligenceAutoGenerateCommitMessage,
                         context: editContext
                     )
                 }

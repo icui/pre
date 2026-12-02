@@ -376,6 +376,7 @@ public extension SettingKey where Value == Bool {
     static let terminalOptionAsMeta = SettingKey<Bool>("terminal.optionAsMeta")
     static let intelligenceEnabled = SettingKey<Bool>("intelligence.enabled")
     static let intelligenceIntentAutoTrigger = SettingKey<Bool>("intelligence.intentAutoTrigger")
+    static let intelligenceAutoGenerateCommitMessage = SettingKey<Bool>("intelligence.autoGenerateCommitMessage")
     static let agentClaudeInteractiveApprovals = SettingKey<Bool>("agent.claude.interactiveApprovals")
 }
 
@@ -696,6 +697,16 @@ public struct SettingsRegistry: Equatable, Sendable {
             key: SettingKey.intelligenceIntentAutoTrigger.rawValue,
             title: "Auto-Predict Intent While Typing",
             description: "Automatically interpret free-form input in the unified input box and natural-language queries in Find in Files while typing. Pressing Tab (unified input) or clicking Propose (Find in Files) always triggers immediately.",
+            section: .intelligence,
+            valueType: .bool,
+            defaultValue: .bool(true),
+            scope: .global,
+            agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
+            key: SettingKey.intelligenceAutoGenerateCommitMessage.rawValue,
+            title: "Auto-Generate Commit Message",
+            description: "Automatically draft a commit message in Changes using the on-device model and show it as placeholder text. Clicking Commit without entering text uses the suggested message.",
             section: .intelligence,
             valueType: .bool,
             defaultValue: .bool(true),

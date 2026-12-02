@@ -28,4 +28,4 @@ AFM can move a suggested sidebar entry higher when it relates to your recent wor
 
 ## Draft a commit message
 
-In **Changes**, click the sparkle button beside the commit options menu to generate a commit message from the files and diffs included in the current commit scope. If you start typing while AFM is running, Pre keeps your text instead of overwriting it.
+In **Changes**, when **Auto-Generate Commit Message** is on (the default in **Settings → General → On-Device Intelligence**), AFM automatically drafts a commit message from the files and diffs in the current commit scope and shows it as gray placeholder text in the commit field. Clicking **Commit** with an empty field uses that suggested message. Click the sparkle button beside the commit options menu to insert the generated message into the field as editable text, or to generate one manually when auto-generation is off. If you start typing while AFM is running, Pre keeps your text instead of overwriting it.
