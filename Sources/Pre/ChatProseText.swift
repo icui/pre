@@ -45,6 +45,7 @@ struct ChatProseText: NSViewRepresentable {
     let items: [ChatProseItem]
     let images: [String: NSImage]
     @Environment(\.isOccludedByPopup) private var isOccluded
+    @Environment(\.chatFindHighlight) private var findHighlight
 
     func makeNSView(context: Context) -> ProseTextView {
         let view = ProseTextView(usingTextLayoutManager: false)
@@ -65,11 +66,17 @@ struct ChatProseText: NSViewRepresentable {
     func updateNSView(_ view: ProseTextView, context: Context) {
         view.isOccludedByPopup = isOccluded
         let shown = Shown(items: items, images: images.mapValues(ObjectIdentifier.init))
-        guard context.coordinator.shown != shown else { return }
-        context.coordinator.shown = shown
-        view.textStorage?.setAttributedString(Self.appKitString(items, images: images))
-        view.fittedWidth = nil
-        view.invalidateIntrinsicContentSize()
+        if context.coordinator.shown != shown {
+            context.coordinator.shown = shown
+            context.coordinator.highlighted = nil
+            view.textStorage?.setAttributedString(Self.appKitString(items, images: images))
+            view.fittedWidth = nil
+            view.invalidateIntrinsicContentSize()
+        }
+        if context.coordinator.highlighted != findHighlight {
+            context.coordinator.highlighted = findHighlight
+            view.highlight(findHighlight)
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: ProseTextView, context: Context) -> CGSize? {
@@ -91,12 +98,25 @@ struct ChatProseText: NSViewRepresentable {
 
     final class Coordinator {
         var shown: Shown?
+        /// The Find in Chat query last highlighted.
+        var highlighted: ChatFindHighlight??
     }
 
     final class ProseTextView: NSTextView, PopupOccludableView {
         var isOccludedByPopup = false
         /// The width the equation attachments were last scaled for.
         var fittedWidth: CGFloat?
+
+        /// Marks each occurrence of the Find in Chat query, without changing the text.
+        func highlight(_ highlight: ChatFindHighlight?) {
+            guard let layout = layoutManager else { return }
+            let all = NSRange(location: 0, length: string.utf16.count)
+            layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: all)
+            for range in highlight?.ranges(in: string) ?? [] {
+                layout.addTemporaryAttribute(.backgroundColor, value: NSColor.findHighlightColor.withAlphaComponent(0.55),
+                                             forCharacterRange: range)
+            }
+        }
 
         /// Scales equation images wider than `width` down to fit it.
         func fitAttachments(to width: CGFloat?) {

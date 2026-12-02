@@ -130,6 +130,8 @@ struct GoCommands: Commands {
         CommandMenu("Go") {
             windowCommandButton(.previousCursorPosition, window)
             windowCommandButton(.nextCursorPosition, window)
+            windowCommandButton(.previousPrompt, window)
+            windowCommandButton(.nextPrompt, window)
 
             windowCommandButton(.goToLine, window)
 

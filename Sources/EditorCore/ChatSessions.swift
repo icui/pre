@@ -180,8 +180,13 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
 public struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
     public enum Role: String, Codable, Sendable {
         case user, assistant
-        /// Pre's own line in the transcript: a tool call, an edit, a stop or a failure.
+        /// Pre's own line in the transcript: a stop, a failure, an approval or a revert.
         case notice
+        /// A routine tool call or file edit; runs of them collapse into one line (`ChatTranscript`).
+        case activity
+
+        /// The person's and the agent's words, as opposed to Pre's own lines.
+        public var isConversation: Bool { self == .user || self == .assistant }
     }
 
     public var id: UUID
@@ -448,12 +453,12 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         case let .assistantMessage(_, text):
             appendAssistant(text, replacing: true)
         case let .toolStarted(tool):
-            notice("\(tool.name): \(tool.summary)")
+            notice("\(tool.name): \(tool.summary)", role: .activity)
         case let .toolCompleted(tool) where tool.isError || tool.status == .failed || tool.status == .declined:
             notice("\(tool.name) \(tool.status == .declined ? "declined" : "failed"): \(tool.summary)")
         case let .fileEdited(edits):
             let paths = edits.map(\.path).joined(separator: ", ")
-            notice("Edited \(paths)")
+            notice("Edited \(paths)", role: .activity)
         case let .approvalRequested(request):
             notice("Waiting for approval: \(request.summary)")
         case let .userInputRequested(request):
@@ -488,8 +493,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         messages.append(message)
     }
 
-    private mutating func notice(_ text: String) {
-        messages.append(ChatMessage(role: .notice, text: text))
+    private mutating func notice(_ text: String, role: ChatMessage.Role = .notice) {
+        messages.append(ChatMessage(role: role, text: text))
         // Text after a notice starts a new assistant message.
         streamingMessageID = nil
     }

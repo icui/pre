@@ -212,7 +212,7 @@ public enum AgentPromptBuilder {
                 : "Instructions for this chat from now on (they replace earlier ones):\n" + instructions)
         }
         if !resuming {
-            let earlier = request.history.filter { $0.role != .notice }.suffix(20).map { message in
+            let earlier = request.history.filter { $0.role.isConversation }.suffix(20).map { message in
                 (message.role == .user ? "User: " : "Assistant: ") + String(message.text.prefix(4000))
             }
             if !earlier.isEmpty { parts.append("Earlier conversation:\n" + earlier.joined(separator: "\n")) }

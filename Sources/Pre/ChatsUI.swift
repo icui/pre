@@ -12,6 +12,8 @@ final class ChatComposer: ObservableObject {
     @Published var dismissedSources: Set<SmartEntry.ID> = []
     /// Bumped to move keyboard focus into the field.
     @Published var focusRequest = 0
+    /// Scroll position, collapsed tool calls and Find in Chat for this chat.
+    let navigator = ChatNavigator()
 }
 
 /// Chats in a window (PLAN step 17): starting, sending, streaming, stopping and finishing.
@@ -353,7 +355,7 @@ extension WorkspaceWindowModel {
     /// that chat waits for an answer (step 19h's quiet post-turn action).
     func stepToProposeDone(in session: ChatSession) -> PlanStep? {
         guard let stepID = session.stepID, !session.isRunning, session.provider.agentProvider != nil,
-              PlanMCPExecutable.url != nil, session.messages.last(where: { $0.role != .notice })?.role == .assistant,
+              PlanMCPExecutable.url != nil, session.messages.last(where: { $0.role.isConversation })?.role == .assistant,
               let step = projectPlan?.step(id: stepID), step.status != .done,
               pendingPlanProposals(chatID: session.id).isEmpty else { return nil }
         return step
@@ -737,6 +739,7 @@ struct ChatView: View {
     let chatID: SmartEntry.ID
     @ObservedObject var window: WorkspaceWindowModel
     @ObservedObject var composer: ChatComposer
+    @ObservedObject var navigator: ChatNavigator
     @ObservedObject private var environment = AppEnvironmentStore.shared
     @FocusState private var composerFocused: Bool
     @StateObject private var modelAnchor = ModelAnchorState()
@@ -771,9 +774,17 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if navigator.findState.isPresented {
+                EditorFindBar(buffer: navigator, state: navigator.findState, title: "Find in Chat")
+                Divider()
+            }
             transcript
             Divider()
             composerBar
+        }
+        .onChange(of: navigator.findState.isPresented) { _, shown in if !shown { focusComposer() } }
+        .onAppear {
+            navigator.messages = { [weak model = window, chatID] in model?.chats.session(chatID)?.messages ?? [] }
         }
         .onAppear { if session?.messages.isEmpty == true { focusComposer() } }
         .onExitCommand { window.escape() }
@@ -805,15 +816,146 @@ struct ChatView: View {
                         transcriptBody(session)
                     }
                 }
+                .scrollTargetLayout()
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .environment(\.chatFindHighlight, navigator.highlight)
             }
+            .scrollPosition(id: Binding(get: { navigator.topItemID }, set: { navigator.topItemID = $0 }), anchor: .top)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .onChange(of: session?.messages.last?.text.count) { proxy.scrollTo("bottom", anchor: .bottom) }
-            .onChange(of: session?.messages.count) { proxy.scrollTo("bottom", anchor: .bottom) }
-            .onChange(of: pendingPromptCount) { proxy.scrollTo("bottom", anchor: .bottom) }
-            .onChange(of: window.pendingPlanProposals(chatID: chatID).count) { proxy.scrollTo("bottom", anchor: .bottom) }
+            .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
+                ScrollMetrics(offset: geometry.contentOffset.y,
+                              toBottom: geometry.contentSize.height - geometry.visibleRect.maxY)
+            } action: { old, new in
+                // Growing content leaves the offset alone; only scrolling up moves it back.
+                if new.toBottom < 24 {
+                    if !navigator.following { navigator.following = true }
+                } else if new.offset < old.offset - 1, navigator.following {
+                    navigator.following = false
+                    navigator.seenCount = conversationCount
+                }
+            }
+            .onDisappear { if navigator.following { navigator.topItemID = nil } }
+            .onAppear {
+                // Back to where this chat was left, unless it was following the newest output.
+                guard !navigator.following, let top = navigator.topItemID else { return }
+                DispatchQueue.main.async { proxy.scrollTo(top, anchor: .top) }
+            }
+            .onChange(of: session?.messages.last?.text.count) {
+                followOutput(proxy)
+                refreshFind()
+            }
+            .onChange(of: session?.messages.count) {
+                if session?.messages.last?.role == .user { navigator.following = true }
+                followOutput(proxy)
+                refreshFind()
+            }
+            .onChange(of: pendingPromptCount) { followOutput(proxy) }
+            .onChange(of: window.pendingPlanProposals(chatID: chatID).count) { followOutput(proxy) }
+            .onChange(of: navigator.promptJumpRequest) { jumpToPrompt(proxy) }
+            .onChange(of: navigator.findScrollRequest) { scrollToFindMatch(proxy) }
+            .overlay(alignment: .bottom) {
+                if !navigator.following, let session {
+                    jumpToLatestButton(session, proxy)
+                }
+            }
         }
+    }
+
+    private struct ScrollMetrics: Equatable {
+        var offset: CGFloat
+        var toBottom: CGFloat
+    }
+
+    private var conversationCount: Int {
+        session?.messages.count { $0.role.isConversation } ?? 0
+    }
+
+    private func followOutput(_ proxy: ScrollViewProxy) {
+        guard navigator.following else { return }
+        proxy.scrollTo("bottom", anchor: .bottom)
+    }
+
+    private func scrollToLatest(_ proxy: ScrollViewProxy) {
+        navigator.following = true
+        navigator.topItemID = nil
+        withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+    }
+
+    /// A round glass button floating over the end of the transcript. A dot marks new messages
+    /// (accent) or a request waiting for you (orange); the tooltip says which.
+    private func jumpToLatestButton(_ session: ChatSession, _ proxy: ScrollViewProxy) -> some View {
+        let waiting = pendingPromptCount > 0
+        let hasNew = conversationCount > navigator.seenCount
+        let title = waiting ? "Jump to Latest – Waiting for You" : hasNew ? "Jump to Latest – New Messages" : "Jump to Latest"
+        return Button {
+            scrollToLatest(proxy)
+        } label: {
+            Image(systemName: "arrow.down")
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 20, height: 20)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .overlay(alignment: .topTrailing) {
+            if waiting || hasNew {
+                Circle()
+                    .fill(waiting ? Color.orange : Color.accentColor)
+                    .frame(width: 8, height: 8)
+                    .offset(x: 1, y: -1)
+                    .allowsHitTesting(false)
+            }
+        }
+        .help(title)
+        .accessibilityLabel(title)
+        .padding(.bottom, 12)
+    }
+
+    private func transcriptItems(_ session: ChatSession) -> [ChatTranscriptItem] {
+        ChatTranscript.items(session.messages)
+    }
+
+    private func jumpToPrompt(_ proxy: ScrollViewProxy) {
+        guard let session else { return }
+        let forward = navigator.promptJumpForward
+        if let target = ChatTranscript.prompt(from: navigator.topItemID, forward: forward, in: transcriptItems(session)) {
+            // A programmatic scroll doesn't update `scrollPosition`, so record where it went.
+            navigator.topItemID = target
+            scrollFar(to: target, proxy)
+        } else if forward {
+            scrollToLatest(proxy)
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    /// Keeps Find in Chat's matches current while a reply streams, without moving the view.
+    private func refreshFind() {
+        guard navigator.findState.isPresented else { return }
+        navigator.updateFindMatches(jumpToNearest: false)
+    }
+
+    /// Scrolls a possibly distant row to the top. A lazy stack estimates the height of rows it
+    /// hasn't laid out, so the first jump can land short; repeating it once they're laid out lands it.
+    private func scrollFar(to target: UUID, _ proxy: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            proxy.scrollTo(target, anchor: .top)
+            DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
+        }
+    }
+
+    private func scrollToFindMatch(_ proxy: ScrollViewProxy) {
+        guard let session, let target = navigator.activeMatchMessage else { return }
+        let item = transcriptItems(session).first { $0.messageIDs.contains(target) }
+        // `scrollPosition` holds the top item and would pull the view back to the old one.
+        navigator.topItemID = item?.id
+        // A match inside collapsed tool calls opens the group first.
+        if let group = item, group.messageIDs.count > 1, !navigator.expandedGroups.contains(group.id) {
+            navigator.expandedGroups.insert(group.id)
+        }
+        // Rows inside a group aren't the lazy stack's own rows, so scroll to the group.
+        scrollFar(to: item?.id ?? target, proxy)
     }
 
     @ViewBuilder
@@ -821,10 +963,20 @@ struct ChatView: View {
         if session.messages.isEmpty {
             emptyState(session)
         }
-        ForEach(session.messages) { message in
-            ChatMessageView(message: message) { window.addChatContext($0, to: chatID) }
-                .id(message.id)
-            ForEach(session.reviews.filter { $0.afterMessageID == message.id }) { review in
+        let items = transcriptItems(session)
+        ForEach(items) { item in
+            switch item {
+            case .message(let message):
+                ChatMessageView(message: message) { window.addChatContext($0, to: chatID) }
+                    .id(message.id)
+            case .activity(let lines):
+                ChatActivityGroup(lines: lines, isLive: session.isRunning && item.id == items.last?.id,
+                                  isExpanded: Binding(
+                                    get: { navigator.expandedGroups.contains(item.id) },
+                                    set: { if $0 { navigator.expandedGroups.insert(item.id) } else { navigator.expandedGroups.remove(item.id) } }))
+                    .id(item.id)
+            }
+            ForEach(session.reviews.filter { review in item.messageIDs.contains { $0 == review.afterMessageID } }) { review in
                 RunReviewCard(review: review, chatID: chatID, window: window)
             }
         }
@@ -1497,7 +1649,7 @@ private struct ChatMessageView: View {
             VStack(alignment: .trailing, spacing: 6) {
                 ChatMessageImages(attachments: message.attachments.filter { $0.kind == .image })
                 if !message.text.isEmpty {
-                    Text(message.text)
+                    ChatFindText(text: message.text)
                         .textSelection(.enabled)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
@@ -1526,8 +1678,8 @@ private struct ChatMessageView: View {
         case .assistant:
             ChatReplyView(text: message.text)
             .frame(maxWidth: .infinity, alignment: .leading)
-        case .notice:
-            Text(message.text)
+        case .notice, .activity:
+            ChatFindText(text: message.text)
                 .font(.callout)
                 .foregroundStyle(.paneSecondary)
                 .textSelection(.enabled)
@@ -2209,3 +2361,4 @@ enum PlanMCPExecutable {
         return candidates.compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }()
 }
+

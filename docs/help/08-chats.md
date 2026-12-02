@@ -46,6 +46,18 @@ Inline math, between `$…$` or `\(…\)`, flows with the sentence as text: vari
 
 Right-click an equation and choose **Copy LaTeX** to copy its source.
 
+## Move around a long chat
+
+While you're at the bottom of a chat, new output keeps it scrolled to the end. Scroll up to read, and the chat stays where you are while the reply streams. A round **↓** button floats at the bottom; click it, or scroll back to the end, to follow the output again. A blue dot on it means new messages arrived since you scrolled up, and an orange dot means the agent is waiting for your approval or answer. Sending a message also takes you to the end.
+
+Press ⌥⌘↑ (**Go → Previous Prompt**) or ⌥⌘↓ (**Go → Next Prompt**) to move between your own messages. Each press puts the prompt at the top of the chat. These work while you're typing in the message field.
+
+Runs of tool calls and edits fold into one line, such as **5 tool calls, 1 edit**. Click it to show the calls, and click again to hide them. While a reply is running, the folded line also shows the latest call. Failures, denials, approvals and stops always stay visible.
+
+Press ⌘F in a chat to find text in it. The find bar is the same one as in the editor, with **Match Case**, **Match Whole Word** and **Use Regular Expression**, and it counts every match. Press Return or ⌘G for the next match and ⇧Return or ⇧⌘G for the previous one; the chat scrolls to the message holding it, and a match in folded tool calls unfolds them. Press Escape or click × to close the bar. Text in code blocks isn't highlighted.
+
+When you switch to another entry and come back, the chat returns to where you left it.
+
 ## Permissions, skills and providers
 
 Two controls beside the message field decide who answers and what it is allowed to do:

@@ -66,7 +66,9 @@ extension WorkspaceWindowModel {
         case .previousCursorPosition: return canGoToPreviousCursorPosition
         case .nextCursorPosition: return canGoToNextCursorPosition
         case .toggleComment: return activeEditorBuffer?.canToggleComment == true
-        case .goToLine, .find, .findAndReplace, .findNext, .findPrevious, .findSelection,
+        case .find, .findNext, .findPrevious: return activeEditorBuffer != nil || activeChatNavigator != nil
+        case .previousPrompt, .nextPrompt: return activeChatNavigator != nil
+        case .goToLine, .findAndReplace, .findSelection,
              .indent, .outdent, .toggleWordWrap: return activeEditorBuffer != nil
         case .openItem, .settings, .userGuide, .save, .saveAll, .closeWindow, .home, .unifiedInput,
              .undo, .redo, .newChat, .showProblems, .configureTasks, .editGlobalTasks: return true
@@ -199,10 +201,13 @@ extension WorkspaceWindowModel {
         case .unifiedInput: inputFocusRequest += 1
         case .goToLine: guard buffer != nil else { return false }; beginGoToLine()
         case .findInFiles: showFindInFiles()
-        case .find: guard let buffer else { return false }; buffer.presentFindBar(showReplace: false)
+        case .find:
+            if let buffer { buffer.presentFindBar(showReplace: false) } else { activeChatNavigator?.showFind() }
         case .findAndReplace: guard let buffer else { return false }; buffer.presentFindBar(showReplace: true)
-        case .findNext: guard let buffer else { return false }; buffer.findNext()
-        case .findPrevious: guard let buffer else { return false }; buffer.findPrevious()
+        case .findNext: if let buffer { buffer.findNext() } else { activeChatNavigator?.findNext() }
+        case .findPrevious: if let buffer { buffer.findPrevious() } else { activeChatNavigator?.findPrevious() }
+        case .previousPrompt: activeChatNavigator?.jumpToPrompt(forward: false)
+        case .nextPrompt: activeChatNavigator?.jumpToPrompt(forward: true)
         case .findSelection: guard let buffer else { return false }; buffer.useSelectionForFind()
         case .toggleComment: guard let buffer, buffer.canToggleComment else { return false }; buffer.toggleComment()
         case .indent: guard let buffer else { return false }; buffer.indent()

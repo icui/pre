@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "In Pre Dev, a file with Find matches, a Problems error and uncommitted Git changes shows coloured marks beside the scrollbar at the matching heights; hovering shows the label and clicking scrolls there. In a fixture chat with at least 10 prompts, prompt marks appear, hovering shows the prompt text and clicking scrolls the prompt to the top. Marks stay steady while a reply streams.",
+  "id" : "34",
+  "instruction" : "Added 2026-12-02 at the human's request, after the MVP. Add a shared overview strip: a thin column beside a pane's scrollbar (its own view, because macOS overlay scrollbars hide when idle) that draws marks, shows each mark's label on hover and scrolls to it on click. Keep the mark model in `EditorCore`: position 0–1, kind, short label, jump target, and merging of marks closer than a few points. Build it for the editor first: Find bar matches, Problems for the file, Git changes since HEAD, the cursor, and the lines the last agent run edited, positioned by line number ÷ line count. Then add it to chats: marks for your prompts, run review cards and pending approvals or questions. The chat transcript is a lazy stack, so place chat marks from measured row heights with estimates for rows not yet laid out; if that jitters while a reply streams, use evenly spaced prompt dots instead of proportional marks.",
+  "notes" : "",
+  "order" : 64,
+  "priority" : "future",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Overview marks beside the scrollbar (future)",
+  "updatedAt" : "2026-12-02T05:20:31.432Z",
+  "updatedBy" : "agent:claude"
+}

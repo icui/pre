@@ -72,17 +72,39 @@ final class EditorFindState: ObservableObject {
     }
 }
 
-/// Modern in-page Find & Replace bar placed above `TextEditorView` inside `FileEditor`,
-/// matching `FindInFilesView`'s controls and spanning the full pane width (including the gutter).
+/// What the in-page find bar drives: a file buffer (Find & Replace) or a chat (Find only).
+@MainActor
+protocol FindBarController: AnyObject {
+    var findState: EditorFindState { get }
+    /// False hides the Replace toggle and row.
+    var supportsReplace: Bool { get }
+    func findQueryChanged()
+    func updateFindMatches(jumpToNearest: Bool)
+    func findNext()
+    func findPrevious()
+    func closeFind()
+    func replaceCurrentMatch()
+    func replaceAllMatches()
+}
+
+extension FileBuffer: FindBarController {
+    var supportsReplace: Bool { true }
+    func closeFind() { closeFindBar() }
+}
+
+/// Modern in-page Find & Replace bar placed above `TextEditorView` inside `FileEditor` (and
+/// above a chat's transcript, without Replace), matching `FindInFilesView`'s controls and
+/// spanning the full pane width (including the gutter).
 struct EditorFindBar: View {
-    @ObservedObject var buffer: FileBuffer
+    let buffer: any FindBarController
     @ObservedObject var state: EditorFindState
+    var title = "Find in Page"
     @Environment(\.isOccludedByPopup) private var isOccluded
 
     var body: some View {
         VStack(spacing: 0) {
             findRow
-            if state.showReplace {
+            if state.showReplace, buffer.supportsReplace {
                 Divider()
                 replaceRow
             }
@@ -92,9 +114,9 @@ struct EditorFindBar: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Find in Page")
+        .accessibilityLabel(title)
         .accessibilityIdentifier("PreEditorFindBar")
-        .onExitCommand { buffer.closeFindBar() }
+        .onExitCommand { buffer.closeFind() }
         .onChange(of: state.isCaseSensitive) { buffer.updateFindMatches(jumpToNearest: true) }
         .onChange(of: state.isWholeWord) { buffer.updateFindMatches(jumpToNearest: true) }
         .onChange(of: state.isRegex) { buffer.updateFindMatches(jumpToNearest: true) }
@@ -102,21 +124,23 @@ struct EditorFindBar: View {
 
     private var findRow: some View {
         HStack(spacing: 6) {
-            FindBarIconButton(
-                symbol: state.showReplace ? "chevron.down" : "chevron.right",
-                symbolSize: 10,
-                symbolWeight: .semibold,
-                size: CGSize(width: 20, height: 22),
-                help: state.showReplace ? "Hide Replace" : "Show Replace (⌥⌘F)",
-                accessibilityLabel: state.showReplace ? "Hide Replace" : "Show Replace",
-                accessibilityID: "PreEditorFindReplaceToggle"
-            ) {
-                state.showReplace.toggle()
-                if state.showReplace && !state.queryText.isEmpty {
-                    state.replaceFocusRequest += 1
+            if buffer.supportsReplace {
+                FindBarIconButton(
+                    symbol: state.showReplace ? "chevron.down" : "chevron.right",
+                    symbolSize: 10,
+                    symbolWeight: .semibold,
+                    size: CGSize(width: 20, height: 22),
+                    help: state.showReplace ? "Hide Replace" : "Show Replace (⌥⌘F)",
+                    accessibilityLabel: state.showReplace ? "Hide Replace" : "Show Replace",
+                    accessibilityID: "PreEditorFindReplaceToggle"
+                ) {
+                    state.showReplace.toggle()
+                    if state.showReplace && !state.queryText.isEmpty {
+                        state.replaceFocusRequest += 1
+                    }
                 }
+                .fixedSize()
             }
-            .fixedSize()
 
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13))
@@ -132,8 +156,8 @@ struct EditorFindBar: View {
                 onTextChanged: { buffer.findQueryChanged() },
                 onSubmit: { buffer.findNext() },
                 onShiftSubmit: { buffer.findPrevious() },
-                onEscape: { buffer.closeFindBar() },
-                onTab: state.showReplace ? { state.replaceFocusRequest += 1 } : nil,
+                onEscape: { buffer.closeFind() },
+                onTab: state.showReplace && buffer.supportsReplace ? { state.replaceFocusRequest += 1 } : nil,
                 onRegisterField: { state.findField = $0 }
             )
             .frame(minWidth: 60, maxWidth: .infinity, minHeight: 22, maxHeight: 22)
@@ -222,7 +246,7 @@ struct EditorFindBar: View {
                 accessibilityLabel: "Close Find",
                 accessibilityID: "PreEditorFindCloseButton"
             ) {
-                buffer.closeFindBar()
+                buffer.closeFind()
             }
             .fixedSize()
         }
@@ -248,7 +272,7 @@ struct EditorFindBar: View {
                     accessibilityID: "PreEditorReplaceField",
                     onTextChanged: {},
                     onSubmit: { buffer.replaceCurrentMatch() },
-                    onEscape: { buffer.closeFindBar() },
+                    onEscape: { buffer.closeFind() },
                     onBacktab: { state.findFocusRequest += 1 },
                     onRegisterField: { state.replaceField = $0 }
                 )

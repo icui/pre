@@ -86,7 +86,8 @@ struct MainArea: View {
                     .buttonStyle(.borderedProminent)
             }
         } else if let entry, entry.kind == .chat, model.chats.session(entry.id) != nil {
-            ChatView(chatID: entry.id, window: model, composer: model.chatComposer(for: entry.id))
+            let composer = model.chatComposer(for: entry.id)
+            ChatView(chatID: entry.id, window: model, composer: composer, navigator: composer.navigator)
                 .id(entry.id)
         } else if let entry, entry.kind == .tasksEditor {
             TasksEditorView(window: model, state: model.tasksEditorState)

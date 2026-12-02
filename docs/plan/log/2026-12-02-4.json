@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Human request (2026-12-02): Find in Chat should reuse the editor's find UI, and Jump to Latest didn't look native.\n\nChanges:\n- `EditorFindBar` now drives any `FindBarController` (protocol in EditorFindBar.swift; `FileBuffer` conforms, `supportsReplace` false hides the Replace toggle/row; `title` sets the accessibility label). The custom `ChatFindBar` is gone.\n- `ChatNavigator` is a `FindBarController` with its own `EditorFindState`: matches every message with `DocumentSearch.findMatches` (so Match Case, Whole Word and regex work, and the count is per match, not per message); `matchMessages` maps each match to its message; `updateFindMatches(jumpToNearest:)` picks the first match at or below the top item; matches refresh without moving while a reply streams. Highlights use the `chatFindHighlight` environment (`ChatFindHighlight` pattern + options).\n- Jump to Latest is now a round `.glass` button with ↓ (`.buttonBorderShape(.circle)`, large), with a blue dot for new messages or orange for a waiting approval/question; the tooltip and accessibility label say which.\n- docs/help/08-chats.md updated.\n\nVerification: `swift build`; Pre Dev via `scripts/open-fixture-app.sh build/nav-check/settings.json` (build/nav-check/ws). After scrolling up the round ↓ button appears over the transcript; ⌘F shows the editor's bar (no Replace chevron, with Aa / ab / .* and arrows), typing \"zebra\" and Return showed \"2 of 3\" at reply 8 with the word highlighted.\n\nNote: the editor's active-match emphasis isn't reproduced in chats; every match has the same highlight.",
+  "createdAt" : "2026-12-02T06:00:12.348Z",
+  "id" : "2026-12-02-4",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "34"
+  ],
+  "title" : "Find in Chat uses the editor find bar; glass Jump to Latest",
+  "updatedAt" : "2026-12-02T06:00:12.348Z",
+  "updatedBy" : "agent:claude"
+}
