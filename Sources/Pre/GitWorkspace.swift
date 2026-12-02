@@ -846,14 +846,73 @@ struct FileChangesView: View {
     }
 }
 
-struct PatchText: View {
+/// A read-only, selectable patch. It uses an `NSTextView` because one SwiftUI `Text` holding a
+/// large commit (hundreds of lines, or a very long line) exceeds what a single layer can draw
+/// and shows nothing; the text view draws only the visible part.
+struct PatchText: NSViewRepresentable {
     let text: AttributedString
+    @Environment(\.isOccludedByPopup) private var isOccluded
 
-    var body: some View {
-        ScrollView([.vertical, .horizontal]) {
-            Text(text).font(.body.monospaced()).popupSafeTextSelection().forwardReadOnlyTyping().padding()
-                .frame(maxWidth: .infinity, alignment: .leading)
+    func makeNSView(context: Context) -> ScrollView {
+        let scroll = ScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        let textView = ReadOnlyTextView()
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.drawsBackground = false
+        textView.isRichText = true
+        textView.textContainerInset = NSSize(width: 16, height: 16)
+        textView.isHorizontallyResizable = true
+        textView.isVerticallyResizable = true
+        textView.autoresizingMask = [.width]
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainer?.widthTracksTextView = false
+        textView.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        scroll.documentView = textView
+        return scroll
+    }
+
+    func updateNSView(_ scroll: ScrollView, context: Context) {
+        scroll.isOccludedByPopup = isOccluded
+        guard let textView = scroll.documentView as? NSTextView, context.coordinator.shown != text else { return }
+        context.coordinator.shown = text
+        textView.textStorage?.setAttributedString(Self.appKitString(text))
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        var shown: AttributedString?
+    }
+
+    final class ScrollView: NSScrollView, PopupOccludableView {
+        var isOccludedByPopup = false
+    }
+
+    /// Typing in a patch goes to the window's input box, as it does elsewhere.
+    final class ReadOnlyTextView: NSTextView {
+        override func keyDown(with event: NSEvent) {
+            if !event.forwardToUnifiedInput() { super.keyDown(with: event) }
         }
+    }
+
+    /// Converts `GitColors.patch` output (SwiftUI colors, bold meta lines) to AppKit attributes.
+    private static func appKitString(_ text: AttributedString) -> NSAttributedString {
+        let size = NSFont.systemFontSize
+        let regular = NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        let bold = NSFont.monospacedSystemFont(ofSize: size, weight: .bold)
+        let result = NSMutableAttributedString()
+        for run in text.runs {
+            let strong = run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true
+            result.append(NSAttributedString(string: String(text[run.range].characters), attributes: [
+                .font: strong ? bold : regular,
+                .foregroundColor: run.foregroundColor.map { NSColor($0) } ?? NSColor.labelColor,
+            ]))
+        }
+        return result
     }
 }
 
