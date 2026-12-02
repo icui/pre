@@ -389,6 +389,12 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         if id == nil || reviews.allSatisfy(\.isReviewed) { run.markEditsReviewed() }
     }
 
+    /// Records files reverted from one run's card.
+    public mutating func markReverted(_ paths: some Sequence<String>, in reviewID: UUID) {
+        guard let index = reviews.firstIndex(where: { $0.id == reviewID }) else { return }
+        reviews[index].revertedPaths.formUnion(paths)
+    }
+
     // MARK: Turns
 
     /// Adds the person's message and starts a turn. A turn already running queues it instead;

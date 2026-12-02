@@ -535,6 +535,55 @@ extension WorkspaceWindowModel {
         openProblemLocation(mainFolder.appending(path: path, directoryHint: .notDirectory), line: line)
     }
 
+    /// Plans reverting some of a run's files against the folder as it is now (step 20c). A file
+    /// with unsaved edits in Pre is left out, so the revert can't race the editor's text.
+    func planRevert(_ review: RunReview, paths: Set<String>) -> [RunRevertPlan] {
+        guard let mainFolder else { return [] }
+        return review.changes.filter { paths.contains($0.path) }.map { change in
+            let url = mainFolder.appending(path: change.path, directoryHint: .notDirectory)
+            if let buffer = loadedBuffer(for: url), buffer.isDirty, buffer.diskState != .deleted {
+                return RunRevertPlan(path: change.path,
+                                     unavailable: "It has unsaved changes in Pre. Save or discard them, then revert again.")
+            }
+            return .make(for: change, root: mainFolder)
+        }
+    }
+
+    /// Writes the planned reverts with the chosen side per overlap, marks the files reverted on
+    /// the card and notes the result in the chat. Open editors reload through disk sync.
+    func applyRevert(_ plans: [RunRevertPlan], choices: [String: [MergeSide]], reviewID: UUID, chatID: SmartEntry.ID) {
+        guard let mainFolder else { return }
+        var reverted: [String] = []
+        var failures: [String] = []
+        for plan in plans {
+            switch plan.status {
+            case .unavailable: continue
+            case .alreadyReverted: reverted.append(plan.path)
+            default:
+                do {
+                    // Keeping your version everywhere writes nothing; the file stays revertible.
+                    if try plan.apply(choosing: choices[plan.path] ?? [], root: mainFolder) {
+                        reverted.append(plan.path)
+                    }
+                } catch RunRevertPlan.ApplyError.changedSincePlanned {
+                    failures.append("\(plan.path) changed again before the revert; nothing was written")
+                } catch {
+                    failures.append("\(plan.path): \(error.localizedDescription)")
+                }
+            }
+        }
+        chats.update(chatID) { session in
+            session.markReverted(reverted, in: reviewID)
+            if !reverted.isEmpty {
+                let names = reverted.count == 1 ? reverted[0] : "\(reverted.count) files"
+                session.messages.append(ChatMessage(role: .notice, text: "Reverted \(names) to before the run."))
+            }
+            for failure in failures {
+                session.messages.append(ChatMessage(role: .notice, text: "Couldn’t revert \(failure)."))
+            }
+        }
+    }
+
     /// Opens a Read-only chat with the chosen model and a run's changed files attached for review.
     func reviewRunChanges(_ review: RunReview, provider: ChatProvider, model: String?) {
         newChat(
@@ -1157,6 +1206,7 @@ private struct RunReviewCard: View {
 
     private final class ExpandedFiles: ObservableObject {
         @Published var paths: Set<String> = []
+        @Published var revert: RunRevertRequest?
     }
 
     var body: some View {
@@ -1168,6 +1218,11 @@ private struct RunReviewCard: View {
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
                 Spacer()
+                let open = review.changes.filter { !review.revertedPaths.contains($0.path) }
+                if !open.isEmpty {
+                    Button("Revert Run…") { startRevert(Set(open.map(\.path))) }
+                        .help("Restore the files this run changed to their versions from before it")
+                }
                 reviewInMenu
                 if review.isReviewed {
                     Text("Reviewed").font(.callout).foregroundStyle(.paneSecondary)
@@ -1185,6 +1240,15 @@ private struct RunReviewCard: View {
         }
         .padding(10)
         .paneCardSurface(cornerRadius: 8)
+        .sheet(item: $state.revert) { request in
+            RunRevertSheet(request: request) { choices in
+                window.applyRevert(request.plans, choices: choices, reviewID: review.id, chatID: chatID)
+            }
+        }
+    }
+
+    private func startRevert(_ paths: Set<String>) {
+        state.revert = RunRevertRequest(plans: window.planRevert(review, paths: paths), changes: review.changes)
     }
 
     private var reviewInMenu: some View {
@@ -1226,6 +1290,9 @@ private struct RunReviewCard: View {
                         .help("The agent didn’t report this edit. A command it ran, a build or you may have made it.")
                 }
                 Spacer(minLength: 8)
+                if review.revertedPaths.contains(change.path) {
+                    Text("Reverted").font(.caption).foregroundStyle(.paneSecondary)
+                }
                 if change.hasDiff {
                     Text("+\(change.added)").foregroundStyle(.green)
                     Text("−\(change.removed)").foregroundStyle(.red)
@@ -1235,9 +1302,17 @@ private struct RunReviewCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(change.path), \(change.kind.rawValue)\(change.isReported ? "" : ", observed during this run")")
+        .contextMenu {
+            Button("Revert File…") { startRevert([change.path]) }
+                .disabled(review.revertedPaths.contains(change.path))
+        }
+        .accessibilityLabel("\(change.path), \(change.kind.rawValue)\(change.isReported ? "" : ", observed during this run")\(review.revertedPaths.contains(change.path) ? ", reverted" : "")")
         if isOpen {
             VStack(alignment: .leading, spacing: 8) {
+                if !review.revertedPaths.contains(change.path) {
+                    Button("Revert File…") { startRevert([change.path]) }
+                        .help("Restore \(change.path) to its version from before this run")
+                }
                 if !change.hasDiff {
                     Text("Binary or over 1 MB, so the earlier version wasn’t kept.")
                         .font(.caption).foregroundStyle(.paneSecondary)

@@ -125,6 +125,18 @@ When an agent that can edit files answers a message, Pre notes the workspace's f
 
 Pre leaves out `.git`, `.pre` and anything your `.gitignore` files ignore. Binary files and files over 1 MB are listed without a diff. Only the first 20,000 files are checked. The cards last until Pre quits.
 
+## Revert a run's changes
+
+Click **Revert Run…** on a card to put every file it changed back to its version from before the message. To revert one file, expand it and click **Revert File…**, or right-click the file. A sheet says what will happen to each file before anything changes:
+
+- A file still as the run left it gets its earlier version back. A file the run created is removed, and one it deleted is recreated.
+- If you edited the file after the run, your edits are kept and only the run's changes are undone.
+- If you edited the same lines the run changed (or lines right next to them), the sheet shows each overlap with your version, the agent's and the one from before the run. Choose **Keep Yours** or **Use Before Run** for each.
+
+Reverted files are marked **Reverted** on the card, and the chat notes what was reverted. Open editors update to show the reverted text, and ⌘Z in the editor brings the agent's version back. Save or discard unsaved edits in a file before reverting it.
+
+Revert only restores file contents. It doesn't undo commands the agent ran, commits, installed packages, or changes outside the main folder, in `.git`, `.pre` or ignored files. Binary files and files over 1 MB can't be reverted, and a recreated file gets default permissions.
+
 ## Status in the sidebar
 
 While no chat is active, the sidebar shows a pinned **Chat** entry, just like **Terminal**. Click it to start a chat, which then takes its place. An active chat stays pinned near the top of the sidebar. Its badge shows a spinner while it runs, an eye when it changed files you haven't reviewed, and a warning when it failed. Click **Mark as Reviewed** in the chat to clear the eye.

@@ -200,6 +200,8 @@ public struct RunReview: Identifiable, Equatable, Sendable {
     /// The folder had more files than a snapshot watches.
     public let isTruncated: Bool
     public var isReviewed = false
+    /// Files reverted to their pre-run version from this card (step 20c).
+    public var revertedPaths: Set<String> = []
 
     public init(id: UUID = UUID(), afterMessageID: UUID?, changes: [RunFileChange], isTruncated: Bool = false) {
         self.id = id
@@ -265,14 +267,16 @@ public struct DiffHunk: Equatable, Sendable {
 public enum LineDiff {
     /// Splits after each `\n`, keeping it, so adding or removing a final newline is a change.
     static func lines(_ text: String) -> [String] {
+        // Search the bytes: as Characters, "\r\n" is one grapheme that doesn't equal "\n".
         var lines: [String] = []
-        var start = text.startIndex
-        while let newline = text[start...].firstIndex(of: "\n") {
-            let end = text.index(after: newline)
+        let utf8 = text.utf8
+        var start = utf8.startIndex
+        while let newline = utf8[start...].firstIndex(of: UInt8(ascii: "\n")) {
+            let end = utf8.index(after: newline)
             lines.append(String(text[start..<end]))
             start = end
         }
-        if start < text.endIndex { lines.append(String(text[start...])) }
+        if start < utf8.endIndex { lines.append(String(text[start...])) }
         return lines
     }
 

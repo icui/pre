@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "- **Request** — Human asked about a review comment: Keep Yours on every overlap still marked the file Reverted and hid Revert.\n- **Changes** — The marking half was already fixed in \"Review fixes for 20c\" (`applyRevert` checks `apply`'s result). `RunRevertSheet.actionable` (`Sources/Pre/RunRevertUI.swift`) now counts a plan only if it's already reverted or its current choices produce an action, so **Revert** is disabled while every overlap is on Keep Yours and nothing else would change.\n- **Verified** — `swift build` clean. Not checked in Pre Dev: switching an overlap to Use Before Run should enable Revert.",
+  "createdAt" : "2026-12-02T01:45:16.704Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-17",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "20c: Revert disabled when choices change nothing",
+  "updatedAt" : "2026-12-02T01:45:16.704Z",
+  "updatedBy" : "agent:claude"
+}

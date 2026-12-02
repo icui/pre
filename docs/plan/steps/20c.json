@@ -1,16 +1,18 @@
 {
-  "archived": false,
-  "blockerNote": "",
-  "blockerStepIDs": [],
-  "completionCheck": "`scripts/test.sh` covers clean revert, overlap detection and the three-way merge. In the app, revert one file of a multi-file run, then edit the same lines after a run and resolve the overlap.",
-  "id": "20c",
-  "instruction": "Revert one file or a whole run from its review, with three-way overlap resolution (pre-run, post-run, current) if the user edited the same lines afterward. Spell out which effects file recovery covers.",
-  "notes": "Record revert limits. Next 20d.",
-  "order": 34,
-  "priority": "normal",
-  "schemaVersion": 1,
-  "status": "todo",
-  "title": "Revert",
-  "updatedAt": "2026-11-30T18:32:46.154Z",
-  "updatedBy": "agent:codex"
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "`scripts/test.sh` covers clean revert, overlap detection and the three-way merge. In the app, revert one file of a multi-file run, then edit the same lines after a run and resolve the overlap.",
+  "id" : "20c",
+  "instruction" : "Revert one file or a whole run from its review, with three-way overlap resolution (pre-run, post-run, current) if the user edited the same lines afterward. Spell out which effects file recovery covers.",
+  "notes" : "Record revert limits. Next 20d.",
+  "order" : 34,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "done",
+  "title" : "Revert",
+  "updatedAt" : "2026-12-02T01:26:25.974Z",
+  "updatedBy" : "agent:claude"
 }

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "- **Request** — Human asked whether four review comments on 20c were valid.\n- **Changes** — (2) `LineDiff.lines` now splits on UTF-8 bytes: Swift treats `\"\\r\\n\"` as one Character, so CRLF files were one line, making a later edit anywhere an overlap with the whole file (also fixes 20b's CRLF diffs). (1) `RunRevertPlan.isInside` refuses a path that is a symlink or whose folder resolves outside the main folder, in both `make` and `apply`, so revert can't delete or write outside the workspace. (4) `applyRevert` marks a file reverted only when `apply` wrote something (or it already matched), so Keep Yours on every overlap no longer reports success or disables Revert File…. (3) dropped: deleting a run-created file you emptied restores the pre-run state, and no content is lost.\n- **Verified** — `timeout 400 scripts/test.sh --filter \"RunRevert|RunSnapshotTests\"` → 21 passed, including new `crlfLaterEditElsewhereIsKept` and `symlinkedFolderOutsideTheWorkspaceIsRefused`. `swift build` clean. Not rechecked in Pre Dev.",
+  "createdAt" : "2026-12-02T01:40:28.716Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-16",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Review fixes for 20c",
+  "updatedAt" : "2026-12-02T01:40:28.716Z",
+  "updatedBy" : "agent:claude"
+}
