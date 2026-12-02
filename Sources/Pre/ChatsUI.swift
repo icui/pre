@@ -538,7 +538,7 @@ extension WorkspaceWindowModel {
     /// Opens a Read-only chat with the chosen model and a run's changed files attached for review.
     func reviewRunChanges(_ review: RunReview, provider: ChatProvider, model: String?) {
         newChat(
-            prompt: "Review these changes for bugs, regressions, edge cases, and unintended side effects.",
+            prompt: "Review changes",
             attachments: [.runChanges(review)],
             permission: .readOnly,
             provider: provider,
