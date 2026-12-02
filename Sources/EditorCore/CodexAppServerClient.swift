@@ -43,7 +43,7 @@ public struct CodexAppServerClient: AgentSessionClient {
     public var prompt: String
     public var sandbox: CodexSandboxMode
     public var approvalPolicy: CodexApprovalPolicy
-    /// Read-only profiles decline approvals without asking.
+    /// Forces the read-only sandbox (Plan level); approval requests still prompt the user.
     public var readOnly: Bool
     public var model: String?
     public var effort: String?
@@ -458,17 +458,6 @@ public struct CodexAppServerClient: AgentSessionClient {
             return
         }
         let offered = (params["availableDecisions"] as? [Any]).map { Set($0.compactMap { $0 as? String }) }
-        if readOnly {
-            if let reply = Self.approvalResponse(method: method, id: id, decision: .deny, requested: nil, offered: offered) {
-                step.writes.append(reply)
-            }
-            let command = AgentJSON.string(params, "command")
-            step.events.append(.permissionDenied(AgentPermissionDenial(
-                toolName: method == "item/commandExecution/requestApproval" ? "Command"
-                    : method == Self.permissionsMethod ? "Permissions" : "Edit",
-                toolUseID: AgentJSON.string(params, "itemId"), summary: command ?? AgentJSON.string(params, "reason") ?? "File changes")))
-            return
-        }
         guard let jsonID = AgentJSON.jsonID(id) else { return }
         let key = jsonID.key
         let requested = AgentJSON.dict(params, "permissions").flatMap { try? JSONSerialization.data(withJSONObject: $0) }

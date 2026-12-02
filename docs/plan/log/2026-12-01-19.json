@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Review comments, confirmed: `git remote -v rename …` passed on the leading `-v`; `git symbolic-ref HEAD <ref>` was in the always-read list; `gh auth status --show-token`/`-t` printed the token into the agent's output. Also found `git config --show-origin key value` (sets a value). Fix in AgentPermissions.swift: `git remote` looks past `-v`/`--verbose` and allows only no subcommand, `show`, `get-url`; `symbolic-ref` allows exactly one ref name and no `-d`/`--delete`/`-m`; `--show-origin` no longer counts as a read; `gh auth status` rejects `--show-token` and any short-flag cluster containing `t`. Regression cases added to AgentPermissionsTests. Verification: `timeout 300 scripts/test.sh --filter AgentPermissionsTests` passes (6 tests).",
+  "createdAt" : "2026-12-02T02:53:18.611Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-19",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Close git remote/symbolic-ref/config and gh auth holes in ReadOnlyCommandPolicy",
+  "updatedAt" : "2026-12-02T02:53:18.611Z",
+  "updatedBy" : "agent:claude"
+}

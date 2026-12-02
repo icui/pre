@@ -63,7 +63,7 @@ import Testing
         let autoTurn = String(decoding: try #require(autoClient.continueOpenSession().writes.first), as: UTF8.self)
         #expect(autoTurn.contains("\"approvalPolicy\":\"never\""))
         // Read-only runs the read-only sandbox whatever the configured sandbox says, on both thread open and turn/start.
-        var readOnly = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hi"), permission: .readOnly,
+        var readOnly = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hi"), permission: .plan,
                                                            resumeSessionID: "existing"))
         #expect(String(decoding: readOnly.openRequest(), as: UTF8.self).contains("\"sandbox\":\"read-only\""))
         let readOnlyTurn = String(decoding: try #require(readOnly.continueOpenSession().writes.first), as: UTF8.self)
@@ -155,15 +155,26 @@ import Testing
         #expect(!session.isRunning)
     }
 
-    @Test func readOnlyPermissionDeclinesWithoutAsking() async {
+    @Test func readOnlyPermissionPromptsForApprovalsInReadOnlySandbox() async {
         let logs = Logs()
         defer { logs.remove() }
         let adapter = adapter(logs)
         defer { adapter.connection.shutdown() }
         var session = ChatSession(id: "chat:1", title: "One", provider: .codex)
-        await send("run something", in: &session, with: adapter, permission: .readOnly)
+        let draft = ChatDraft(text: "run something", permission: .plan)
+        session.send(draft)
+        let control = ChatTurnControl()
+        var prompted = false
+        for await event in adapter.stream(ChatTurnRequest(history: [], message: draft, permission: .plan), control: control) {
+            session.apply(event)
+            if case let .approvalRequested(request) = event {
+                prompted = true
+                #expect(control.answer(request.id, .deny))
+            }
+        }
+        #expect(prompted)
         #expect(logs.written.contains("{\"id\":0,\"jsonrpc\":\"2.0\",\"result\":{\"decision\":\"decline\"}}"))
-        #expect(logs.written.contains { $0.contains("\"thread/start\"") && $0.contains("\"sandbox\":\"read-only\"") })
+        #expect(logs.written.contains { $0.contains("\"thread/start\"") && $0.contains("\"sandbox\":\"read-only\"") && $0.contains("\"approvalPolicy\":\"on-request\"") })
         #expect(session.messages.last?.text == "Answered decline.")
     }
 
@@ -247,7 +258,9 @@ import Testing
             var client = CodexAppServerClient(workingDirectory: "/tmp", resumeSessionID: nil, prompt: "Hi", readOnly: readOnly)
             _ = client.receive(#"{"id":2,"result":{"thread":{"id":"th"}}}"#)
             let step = client.receive(request)
-            let line = try #require(readOnly ? step.writes.first : client.answer("7", decision))
+            #expect(step.writes.isEmpty)
+            let rawLine = client.answer("7", decision)
+            let line = try #require(rawLine)
             let object = try #require(try JSONSerialization.jsonObject(with: line) as? [String: Any])
             #expect(object["id"] as? Int == 7)
             return try #require(object["result"] as? [String: Any])
@@ -273,10 +286,9 @@ import Testing
             var client = CodexAppServerClient(workingDirectory: "/workspace/repo", resumeSessionID: nil, prompt: "Hi", readOnly: readOnly)
             _ = client.receive(#"{"id":2,"result":{"thread":{"id":"01a21b8a-432e-7ed3-a0f5-7ad5c17cd064"}}}"#)
             let step = client.receive(approval)
-            if !readOnly {
-                parsedRequest = step.events.compactMap { if case let .approvalRequested(req) = $0 { req } else { nil } }.first
-            }
-            let line = try #require(readOnly ? step.writes.first : client.answer("0", decision))
+            parsedRequest = step.events.compactMap { if case let .approvalRequested(req) = $0 { req } else { nil } }.first
+            let rawLine = client.answer("0", decision)
+            let line = try #require(rawLine)
             return String(decoding: line, as: UTF8.self)
         }
         #expect(try answer(.deny).contains("\"decision\":\"cancel\""))

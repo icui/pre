@@ -440,8 +440,9 @@ extension WorkspaceWindowModel {
         let turnStartedAt = Date()
         let control = ChatTurnControl(permission: draft.permission, skills: draft.skills)
         chatControls[id] = control
-        // A turn that may write snapshots the folder before the prompt goes out (step 20b).
-        let snapshotRoot = draft.permission != .readOnly ? mainFolder : nil
+        // Every turn snapshots the folder before the prompt goes out (step 20b); even Plan can
+        // write once you click Allow. A turn that changes nothing adds no review card.
+        let snapshotRoot = mainFolder
         chatTasks[id] = Task { [weak self] in
             if let root = snapshotRoot, let self, self.runStarts[id] == nil {
                 let previous = self.lastRunSnapshot
@@ -464,9 +465,7 @@ extension WorkspaceWindowModel {
                 if case let .rateLimitsReported(snapshot) = event { AgentUsageStore.shared.record(snapshot) }
                 if case let .fileEdited(edits) = event { self.runStarts[id]?.reported.formUnion(edits.map(\.path)) }
                 if case let .approvalRequested(approval) = event,
-                   draft.permission != .readOnly,
                    let session = self.chats.session(id),
-                   session.permission != .readOnly,
                    session.sessionGrants.contains(approval.sessionGrantKey),
                    control.answer(approval.id, .approveOnce) {
                     self.chats.update(id) {
@@ -584,12 +583,12 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Opens a Read-only chat with the chosen model and a run's changed files attached for review.
+    /// Opens a Plan chat with the chosen model and a run's changed files attached for review.
     func reviewRunChanges(_ review: RunReview, provider: ChatProvider, model: String?) {
         newChat(
             prompt: "Review changes",
             attachments: [.runChanges(review)],
-            permission: .readOnly,
+            permission: .plan,
             provider: provider,
             model: model
         )

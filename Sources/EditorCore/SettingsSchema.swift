@@ -843,7 +843,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: SettingKey.agentCodexSandbox.rawValue,
             title: "Codex Sandbox",
-            description: "Maximum filesystem sandbox for writable Codex turns. Read-only chats always use Read Only.",
+            description: "Maximum filesystem sandbox for writable Codex turns. Plan-level chats always use Read Only.",
             section: .agents,
             valueType: .enumeration([
                 SettingEnumOption(value: "read-only", label: "Read Only"),

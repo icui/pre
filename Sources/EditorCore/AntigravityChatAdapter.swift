@@ -42,9 +42,9 @@ public struct AntigravityACPClient: AgentSessionClient {
     public var resumeSessionID: String?
     public var prompt: String
     /// Permission level mapped to ACP `mode` (`plan`, `default`, `accept-edits`, `auto`).
-    /// `.readOnly` requires confirmed `plan` mode and declines edits and commands without asking.
+    /// `.plan` requires confirmed `plan` mode, auto-allows read-only commands, and prompts for edits or other commands.
     public var permission: AgentPermissionLevel
-    public var readOnly: Bool { permission.isReadOnly }
+    public var isPlan: Bool { permission.isPlan }
     /// Model family and thinking level (`configOptions` `model` / `thought_level`); nil keeps/restores the CLI's default.
     public var model: String?
     public var effort: String?
@@ -227,7 +227,7 @@ public struct AntigravityACPClient: AgentSessionClient {
             let what = id == Self.modelID ? "model “\(pendingConfigValue ?? model ?? "")”"
                 : id == Self.effortID ? "thinking level “\(pendingConfigValue ?? effort ?? "")”"
                 : "mode “\(pendingConfigValue ?? "")”"
-            if id == Self.modeID && readOnly {
+            if id == Self.modeID && isPlan {
                 return unconfirmedPlanMode()
             }
             pendingConfigValue = nil
@@ -282,8 +282,8 @@ public struct AntigravityACPClient: AgentSessionClient {
             updateSessionState(from: result, isInitial: false)
             step.writes.append(nextSetup(after: Self.effortID))
         case Self.modeID:
-            if readOnly {
-                // Send a read-only prompt only once Antigravity confirms Plan mode in its reply.
+            if isPlan {
+                // Send a Plan-level prompt only once Antigravity confirms Plan mode in its reply.
                 updateSessionState(from: result, isInitial: false)
                 guard sessionState?.currentMode == "plan" else { return unconfirmedPlanMode() }
                 pendingConfigValue = nil
@@ -370,8 +370,8 @@ public struct AntigravityACPClient: AgentSessionClient {
             return request(Self.effortID, "session/set_config_option", ["sessionId": session, "configId": "thought_level", "value": desiredEffort])
         }
         let desiredMode: String? = switch permission {
-        case .readOnly:
-            AgentPermissionManager.antigravityMode(for: .readOnly)
+        case .plan:
+            AgentPermissionManager.antigravityMode(for: .plan)
         case .ask:
             sessionState?.currentMode == nil ? nil : (sessionState?.defaultMode ?? AgentPermissionManager.antigravityMode(for: .ask))
         case .acceptEdits, .auto, .fullAccess:
@@ -460,7 +460,7 @@ public struct AntigravityACPClient: AgentSessionClient {
         let summary = summary(of: call)
         let name = AgentJSON.string(call, "name") ?? kind
         // Pre's own plan server in propose mode only reads the plan and saves proposals the
-        // person reviews, so its tools run without asking, even in Read-only (live, agy 1.5.16:
+        // person reviews, so its tools run without asking, even at the Plan level (live, agy 1.5.16:
         // they arrive as kind "other" named `mcp_pre_<tool>`).
         // Exact names only: a user's own server named `pre_…` gets the same `mcp_pre_` prefix.
         if planServer != nil, PlanMCPServer.toolNames.contains(where: { name == "mcp_\(PlanMCPServer.serverName)_\($0)" }) {
@@ -471,11 +471,17 @@ public struct AntigravityACPClient: AgentSessionClient {
             if let line = Self.permissionResponse(permission, .approveOnce) { step.writes.append(line) }
             return
         }
-        if readOnly, !["read", "search", "think"].contains(kind) {
-            if let line = Self.permissionResponse(permission, .deny) { step.writes.append(line) }
-            step.events.append(.permissionDenied(AgentPermissionDenial(toolName: name, toolUseID: AgentJSON.string(call, "toolCallId"),
-                                                                       summary: summary)))
-            return
+        if isPlan {
+            if ["read", "search", "think"].contains(kind) {
+                if let line = Self.permissionResponse(permission, .approveOnce) { step.writes.append(line) }
+                return
+            }
+            if kind == "execute",
+               let command = AgentJSON.dict(call, "rawInput").flatMap({ AgentJSON.string($0, "CommandLine") ?? AgentJSON.string($0, "command") }),
+               ReadOnlyCommandPolicy.isReadOnlyCommand(command) {
+                if let line = Self.permissionResponse(permission, .approveOnce) { step.writes.append(line) }
+                return
+            }
         }
         pendingPermissions[key] = permission
         let approvalKind: AgentApprovalKind = switch kind {

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Review comment, confirmed: `git symbolic-ref -qd HEAD` was auto-allowed at Plan because `-d` was only rejected standing alone; `git branch --list -fD x` and `git tag --list -fa v` had the same gap. Fix in AgentPermissions.swift: `symbolic-ref` allows only `-q/--quiet/--short/--no-short/--recurse/--no-recurse` plus exactly one ref name; `branch` and `tag` reject any grouped short option except `-vv` and `-n<lines>`. Regression cases added. Verification: `timeout 300 scripts/test.sh --filter AgentPermissionsTests` passes.",
+  "createdAt" : "2026-12-02T02:59:59.527Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-21",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Reject grouped short options in git symbolic-ref/branch/tag checks",
+  "updatedAt" : "2026-12-02T02:59:59.527Z",
+  "updatedBy" : "agent:claude"
+}

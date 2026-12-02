@@ -228,7 +228,7 @@ struct AgentUserInputTests {
             workingDirectory: "/tmp",
             resumeSessionID: nil,
             prompt: "hi",
-            permission: .readOnly
+            permission: .plan
         )
         let line = """
         {"jsonrpc":"2.0","id":"e-1","method":"elicitation/create","params":{"sessionId":"s1","mode":"form","message":"Choose options","requestedSchema":{"type":"object","properties":{"q1":{"type":"string","title":"Framework","oneOf":[{"const":"swiftui","title":"SwiftUI"},{"const":"appkit","title":"AppKit"}]},"q2":{"type":"array","title":"Targets","items":{"anyOf":[{"const":"mac","title":"macOS"},{"const":"ios","title":"iOS"}]}},"q3":{"type":"boolean","title":"Include tests?"}},"required":["q1"]}}}

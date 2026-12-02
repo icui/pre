@@ -9,7 +9,7 @@ Track a workspace’s goal, prioritized steps, blockers, linked Markdown docs, d
 When a workspace has no plan yet, the Plan pane offers two ways to start:
 
 - **New Plan** — creates an empty plan immediately (optionally with the goal you typed) so you can edit everything directly without starting a chat.
-- **Draft with Agent** — creates the plan (with the goal you typed, or the folder name) and opens a Read-only chat with the `plan` skill pinned, so the agent can propose the goal, steps and decisions. Use **+** in the composer to attach existing Markdown notes or files you want the agent to read while drafting.
+- **Draft with Agent** — creates the plan (with the goal you typed, or the folder name) and opens a Plan chat with the `plan` skill pinned, so the agent can propose the goal, steps and decisions. Use **+** in the composer to attach existing Markdown notes or files you want the agent to read while drafting.
 
 Plans are stored as one JSON file per item in the main Git checkout’s `.pre/plan/` folder by default, or in a committed folder you choose. Outside edits reload automatically.
 
@@ -53,7 +53,7 @@ Switch between sections using the bar at the top of the Plan pane:
 
 ## Changes proposed by agents
 
-Claude Code, Codex and Antigravity chats can read the plan and propose changes through Pre's plan tools, even in Read-only. A proposal shows in the chat, and at the top of the Plan pane while it waits, as a list of operations such as `Mark Step Done: 3` or `Add Log Entry: …`. Under each operation you see the text it would write, such as a new instruction or completion check. A field it would empty shows `(empty)`, and **Show More** reveals long text. Click **Accept** or **Reject** on each one, or **Accept All** / **Reject All**. Accepting applies that one change (⌘Z undoes it), and rejecting leaves the plan unchanged.
+Claude Code, Codex and Antigravity chats can read the plan and propose changes through Pre's plan tools, even at the Plan permission level. A proposal shows in the chat, and at the top of the Plan pane while it waits, as a list of operations such as `Mark Step Done: 3` or `Add Log Entry: …`. Under each operation you see the text it would write, such as a new instruction or completion check. A field it would empty shows `(empty)`, and **Show More** reveals long text. Click **Accept** or **Reject** on each one, or **Accept All** / **Reject All**. Accepting applies that one change (⌘Z undoes it), and rejecting leaves the plan unchanged.
 
 An operation whose item changed after the agent proposed it is marked **Out of date** and can only be rejected. Ask the agent again if you still want the change.
 

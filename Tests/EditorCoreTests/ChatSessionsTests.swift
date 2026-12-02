@@ -6,18 +6,18 @@ struct ChatSessionsTests {
     @Test func queuedPermissionAndSkillsSurviveComposerChange() throws {
         var session = ChatSession(id: "chat", title: "Test", provider: .codex)
         session.send(ChatDraft(text: "Run", permission: .ask))
-        session.permission = .readOnly
+        session.permission = .plan
         session.pinSkill("plan")
-        session.send(ChatDraft(text: "Review", permission: .readOnly, skills: ["plan"]))
+        session.send(ChatDraft(text: "Review", permission: .plan, skills: ["plan"]))
         session.permission = .acceptEdits
         session.unpinSkill("plan")
         session.apply(.turnCompleted(summary: nil, usage: nil))
         let next = session.dequeue()
         let queued = try #require(next)
-        #expect(queued.permission == .readOnly)
+        #expect(queued.permission == .plan)
         #expect(queued.skills == ["plan"])
         session.send(queued)
-        #expect(session.messages.last?.permission == .readOnly)
+        #expect(session.messages.last?.permission == .plan)
         #expect(session.messages.last?.skills == ["plan"])
     }
 

@@ -43,23 +43,34 @@ import Testing
         #expect(written.filter { $0.contains("\"optionId\":\"allow\"") }.count == 2)
     }
 
-    @Test func readOnlyDeniesWithoutAsking() throws {
-        var client = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Hi", permission: .readOnly)
-        let request = """
-        {"jsonrpc":"2.0","method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c","name":"run_command","kind":"execute","title":"rm x"},"options":[{"optionId":"allow","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]},"id":"7"}
+    @Test func readOnlyAllowsSafeCommandsAndPromptsForOthers() throws {
+        var client = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Hi", permission: .plan)
+        let safeCommand = """
+        {"jsonrpc":"2.0","method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c0","name":"run_command","kind":"execute","title":"git diff","rawInput":{"CommandLine":"git diff HEAD"}},"options":[{"optionId":"allow","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]},"id":"6"}
         """
-        let unknown = client.receive(request.replacingOccurrences(of: "execute", with: "unknown"))
-        #expect(unknown.events.contains { if case .permissionDenied = $0 { true } else { false } })
-        let step = client.receive(request)
-        #expect(step.events == [.permissionDenied(AgentPermissionDenial(toolName: "run_command", toolUseID: "c", summary: "rm x"))])
-        let reply = try #require(step.writes.first.flatMap { String(data: $0, encoding: .utf8) })
+        let safeStep = client.receive(safeCommand)
+        #expect(safeStep.events.isEmpty)
+        let safeReply = try #require(safeStep.writes.first.flatMap { String(data: $0, encoding: .utf8) })
+        #expect(safeReply.contains("\"id\":\"6\"") && safeReply.contains("\"optionId\":\"allow\""))
+
+        let mutatingCommand = """
+        {"jsonrpc":"2.0","method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c","name":"run_command","kind":"execute","title":"rm x","rawInput":{"CommandLine":"rm x"}},"options":[{"optionId":"allow","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]},"id":"7"}
+        """
+        let unknown = client.receive(mutatingCommand.replacingOccurrences(of: "execute", with: "unknown"))
+        #expect(unknown.writes.isEmpty)
+        #expect(unknown.events.contains { if case .approvalRequested = $0 { true } else { false } })
+
+        let step = client.receive(mutatingCommand)
+        #expect(step.writes.isEmpty)
+        #expect(step.events.contains { if case let .approvalRequested(req) = $0 { req.toolName == "run_command" && req.summary == "rm x" } else { false } })
+        let reply = try #require(client.answer("7", .deny).flatMap { String(data: $0, encoding: .utf8) })
         #expect(reply.contains("\"id\":\"7\"") && reply.contains("\"optionId\":\"deny\""))
     }
 
     @Test func unconfirmedPlanWithholdsPrompt() {
         for response in [#"{"id":6,"error":{"message":"unsupported"}}"#, #"{"id":6,"result":{}}"#,
                          #"{"id":6,"result":{"configOptions":[{"id":"mode","currentValue":"auto"}]}}"#] {
-            var client = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Hi", permission: .readOnly)
+            var client = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Hi", permission: .plan)
             _ = client.continueOpenSession()
             let step = client.receive(response)
             #expect(step.writes.isEmpty && step.closesInput && client.finished)
@@ -128,7 +139,7 @@ import Testing
             currentModel: "gemini-3.8-flash", currentEffort: "low", currentMode: "default"
         )
         // Read-only turn on an open session switches to mode = plan and restores default model & effort when nil.
-        var readOnlyTurn = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Ask", permission: .readOnly)
+        var readOnlyTurn = AntigravityACPClient(workingDirectory: "/w", resumeSessionID: "s", prompt: "Ask", permission: .plan)
         let step1 = readOnlyTurn.continueOpenSession(state: initialState)
         #expect(text(step1).contains("\"configId\":\"model\"") && text(step1).contains("\"value\":\"gemini-4-neon\""))
         let step2 = readOnlyTurn.receive(#"{"jsonrpc":"2.0","id":4,"result":{}}"#)

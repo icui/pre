@@ -356,6 +356,16 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
         return try? JSONSerialization.data(withJSONObject: suggestions)
     }
 
+    private static func bashCommand(in line: String) -> String? {
+        guard let object = AgentJSON.parseObject(line),
+              AgentJSON.string(object, "type") == "control_request",
+              let request = AgentJSON.dict(object, "request"),
+              AgentJSON.string(request, "subtype") == "can_use_tool",
+              AgentJSON.string(request, "tool_name") == "Bash",
+              let input = AgentJSON.dict(request, "input") else { return nil }
+        return AgentJSON.string(input, "command")
+    }
+
     private static func toolInputData(in line: String) -> Data {
         guard let object = AgentJSON.parseObject(line),
               AgentJSON.string(object, "type") == "control_request",
@@ -449,17 +459,27 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
                 guard var turn = process.turn else { continue }
                 if stream == .stdout { turn.heardBack = true }
                 let events = stream == .stdout ? turn.parser.parseStdoutLine(line) : turn.parser.parseStderrLine(line)
+                var emittedEvents: [AgentEvent] = []
                 for event in events {
                     if case let .sessionStarted(session, _, _) = event { process.sessionID = session }
                     if case let .approvalRequested(request) = event {
+                        if turn.options.permissionMode == .plan,
+                           request.kind == .command,
+                           let command = Self.bashCommand(in: line),
+                           ReadOnlyCommandPolicy.isReadOnlyCommand(command),
+                           let allow = ClaudeControlCodec.approvalResponse(requestID: request.id, decision: .approveOnce) {
+                            process.run?.writeStdin(allow)
+                            continue
+                        }
                         process.openApprovals.updateValue(Self.permissionSuggestionsData(in: line), forKey: request.id)
                     }
                     if case let .userInputRequested(request) = event {
                         process.openUserInputs[request.id] = Self.toolInputData(in: line)
                     }
+                    emittedEvents.append(event)
                 }
                 let emit = turn.emit
-                actions += events.map { event in { emit(event) } }
+                actions += emittedEvents.map { event in { emit(event) } }
                 let ended = events.contains {
                     switch $0 {
                     case .turnCompleted, .failed: true

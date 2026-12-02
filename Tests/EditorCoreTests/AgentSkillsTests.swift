@@ -137,7 +137,7 @@ struct AgentSkillsTests {
             skillCatalog: catalog,
             interactiveApprovals: false
         )
-        let request = ChatTurnRequest(history: [], message: ChatDraft(text: "Plan the refactor", permission: .readOnly, skills: ["plan"]))
+        let request = ChatTurnRequest(history: [], message: ChatDraft(text: "Plan the refactor", permission: .plan, skills: ["plan"]))
         let args = adapter.options(for: request).arguments()
         let pluginFlagIndex = args.firstIndex(of: "--plugin-dir")
         #expect(pluginFlagIndex != nil)
@@ -169,7 +169,7 @@ struct AgentSkillsTests {
         defer { adapter.connection.shutdown() }
 
         // File-backed `plan` skill is delivered via SkillUserInput, not duplicated in prompt text.
-        let request = ChatTurnRequest(history: [], message: ChatDraft(text: "Plan the release", permission: .readOnly, skills: ["plan"]))
+        let request = ChatTurnRequest(history: [], message: ChatDraft(text: "Plan the release", permission: .plan, skills: ["plan"]))
         let client = adapter.client(for: request)
         #expect(client.pinnedSkills.map(\.name) == ["plan"])
         #expect(!client.prompt.contains("plan_summary"))
@@ -178,7 +178,7 @@ struct AgentSkillsTests {
         let inlineSkill = AgentSkill(name: "brief", body: "Keep steps under 5 words.", fileURL: nil, source: .pre)
         let customClient = adapter.client(for: ChatTurnRequest(
             history: [],
-            message: ChatDraft(text: "Plan it", permission: .readOnly, skills: ["plan", "brief"]),
+            message: ChatDraft(text: "Plan it", permission: .plan, skills: ["plan", "brief"]),
             pinnedSkills: catalog.pinned(named: ["plan"]) + [inlineSkill]
         ))
         #expect(customClient.prompt.contains("Keep steps under 5 words."))
@@ -207,8 +207,8 @@ struct AgentSkillsTests {
 
     @Test func antigravityInjectsPinnedPlanSkillIntoPrompt() {
         let adapter = AntigravityChatAdapter(workingDirectory: URL(fileURLWithPath: "/tmp"), skillCatalog: .bundled)
-        let client = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Plan this", permission: .readOnly, skills: ["plan"])))
+        let client = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Plan this", permission: .plan, skills: ["plan"])))
         #expect(client.prompt.contains("plan_summary"))
-        #expect(client.readOnly)
+        #expect(client.isPlan)
     }
 }

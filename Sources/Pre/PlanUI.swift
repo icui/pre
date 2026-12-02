@@ -248,14 +248,14 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Draft with Agent: opens a Read-only chat with the `plan` skill pinned so the person can
+    /// Draft with Agent: opens a Plan chat with the `plan` skill pinned so the person can
     /// draft a new plan (attaching any existing Markdown notes via `+`).
     func draftPlanWithAgent() {
         guard mainFolder != nil else { return }
         // The agent proposes into an existing plan, so start one from the goal field (or the folder name).
         if projectPlan == nil, !createPlan(goal: planEmptyGoalDraft) { return }
         let prompt = "Help me draft the project plan for this workspace. Ask clarifying questions if needed, then propose the goal, initial steps with completion checks, and any key decisions or open questions."
-        newChat(prompt: prompt, attachments: [], permission: .readOnly, skills: ["plan"])
+        newChat(prompt: prompt, attachments: [], permission: .plan, skills: ["plan"])
     }
 
     @discardableResult
@@ -553,7 +553,7 @@ extension WorkspaceWindowModel {
     func revisePlanInChat() {
         guard let plan = projectPlan else { return }
         let attachment = ChatAttachment(kind: .pane, title: "Plan", text: plan.summaryText)
-        newChat(attachments: [attachment], permission: .readOnly, skills: ["plan"])
+        newChat(attachments: [attachment], permission: .plan, skills: ["plan"])
     }
 
     /// Opens a linked workspace-relative Markdown doc in a regular editor pane.

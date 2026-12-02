@@ -13,10 +13,10 @@ struct ChatArchiveTests {
         let main = try scratch()
         defer { try? FileManager.default.removeItem(at: main) }
         var chats = ChatSessions()
-        let first = chats.add(provider: .claude, permission: .readOnly, pinnedSkills: ["plan"])
+        let first = chats.add(provider: .claude, permission: .plan, pinnedSkills: ["plan"])
         chats.update(first.id) { session in
             session.send(ChatDraft(text: "Plan a notes app", attachments: [.file("let x = 1", path: "Main.swift")],
-                                   permission: .readOnly, skills: ["plan"]),
+                                   permission: .plan, skills: ["plan"]),
                          helpTopic: "Chats › Plan your project")
             session.apply(.assistantTextDelta(messageID: nil, text: "Goal: notes"))
             session.apply(.turnCompleted(summary: nil, usage: nil))
@@ -35,7 +35,7 @@ struct ChatArchiveTests {
         #expect(loaded.map(\.id) == [first.id, second.id])
         #expect(loaded[0].messages == chats.session(first.id)!.messages)
         #expect(loaded[0].finished == finishedAt)
-        #expect(loaded[0].permission == .readOnly)
+        #expect(loaded[0].permission == .plan)
         #expect(loaded[0].pinnedSkills == ["plan"])
         #expect(loaded[0].messages[0].attachments.first?.title == "Main.swift")
         #expect(loaded[1].permission == .acceptEdits)

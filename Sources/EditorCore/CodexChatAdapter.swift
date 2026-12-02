@@ -6,7 +6,7 @@ import Foundation
 public struct CodexChatAdapter: ChatAdapter {
     public let provider = ChatProvider.codex
     public let connection: CodexAgentConnection
-    /// Configured sandbox ceiling (`agent.codex.sandbox`); `.readOnly` turns always use `.readOnly`.
+    /// Configured sandbox ceiling (`agent.codex.sandbox`); Plan-level turns always use `.readOnly`.
     public var sandbox: CodexSandboxMode
     public var model: String?
     public var effort: String?
@@ -50,7 +50,7 @@ public struct CodexChatAdapter: ChatAdapter {
             prompt: AgentPromptBuilder.prompt(for: request, delivery: .codexExtraRoots, skillCatalog: skillCatalog),
             sandbox: sandbox(for: request.permission),
             approvalPolicy: AgentPermissionManager.codexApprovalPolicy(for: request.permission),
-            readOnly: request.permission.isReadOnly,
+            readOnly: request.permission.isPlan,
             model: AgentModelChoice.resolve(chat: request.model, setting: model),
             effort: AgentModelChoice.resolve(chat: request.effort, setting: effort),
             pinnedSkills: pinned,

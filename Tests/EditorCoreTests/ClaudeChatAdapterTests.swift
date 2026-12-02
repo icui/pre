@@ -287,8 +287,8 @@ struct ClaudeChatAdapterTests {
             claude.options(for: ChatTurnRequest(history: [], message: ChatDraft(text: "x"), permission: permission)).arguments(prompt: "x")
         }
         func value(_ flag: String, _ args: [String]) -> String? { args.firstIndex(of: flag).map { args[$0 + 1] } }
-        #expect(value("--permission-mode", args(.readOnly)) == "plan")
-        #expect(value("--disallowedTools", args(.readOnly)) == "Edit,Write,NotebookEdit,Bash,ExitPlanMode")
+        #expect(value("--permission-mode", args(.plan)) == "plan")
+        #expect(value("--disallowedTools", args(.plan)) == "Edit,Write,NotebookEdit,ExitPlanMode")
         #expect(value("--permission-mode", args(.ask)) == "manual")
         #expect(value("--disallowedTools", args(.ask)) == nil)
         #expect(value("--permission-mode", args(.acceptEdits)) == "acceptEdits")

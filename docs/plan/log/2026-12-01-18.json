@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: review the uncommitted 'prompt instead of auto-deny' change, then rename the level and fix the classifier. Changes: `AgentPermissionLevel.readOnly` → `.plan` (display name Plan, `isPlan`, `claudePlanDisallowedTools`) across EditorCore, ChatsUI, PlanUI, descriptor text, docs/help/08-chats.md and 09-plan.md, and the agent-sessions skill. `ReadOnlyCommandPolicy` (AgentPermissions.swift) now rejects every `$` outside single quotes (closes `find . \"${X:--delete}\"` and `$'-\\x64elete'`), requires bare program names (no `./tools/cat`), drops `uniq`/`xxd`/`tree`/`file`/`bat`/`ag`/`ack`/`env`/`printenv` and similar from the allow list, allows sed only as `-n '<range>p' files`, blocks `git grep -O`/`--open-files-in-pager`, `sort` clustered `-o`/`--compress-program`, and `git branch -v <name>`. Fixed the stale SettingsTests expectation that omitted `fullAccess`. Verification: `swift build` OK; `timeout 300 scripts/test.sh --filter \"AgentPermissionsTests|AntigravityChatAdapterTests|CodexChatAdapterTests|ClaudeChatAdapterTests|AgentSkillsTests|SettingsTests|ChatSessionsTests|ChatArchiveTests|PlanMCPTests|AgentUserInputTests\"` all pass. Not checked in Pre Dev. Note: chats or settings saved with `readOnly` won't decode the old value (no migration, per the zero-compat rule); start a new chat or reset the setting.",
+  "createdAt" : "2026-12-02T02:44:13.913Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-18",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Rename Read-only to Plan and harden ReadOnlyCommandPolicy",
+  "updatedAt" : "2026-12-02T02:44:13.913Z",
+  "updatedBy" : "agent:claude"
+}

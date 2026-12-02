@@ -217,12 +217,14 @@ import Testing
                                                  subdirectory: "Fixtures/AgentSpike"))
         let line = try String(contentsOf: url, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         var withServer = AntigravityACPClient(workingDirectory: "/tmp/repo", resumeSessionID: "s", prompt: "hi",
-                                              permission: .readOnly, planServer: launch)
+                                              permission: .plan, planServer: launch)
         let allowed = withServer.receive(line)
         #expect(allowed.events.isEmpty)
         #expect(allowed.writes.map { String(decoding: $0, as: UTF8.self) }.joined().contains(#""optionId":"allow""#))
-        var without = AntigravityACPClient(workingDirectory: "/tmp/repo", resumeSessionID: "s", prompt: "hi", permission: .readOnly)
-        #expect(without.receive(line).writes.map { String(decoding: $0, as: UTF8.self) }.joined().contains(#""optionId":"deny""#))
+        var without = AntigravityACPClient(workingDirectory: "/tmp/repo", resumeSessionID: "s", prompt: "hi", permission: .plan)
+        let prompted = without.receive(line)
+        #expect(prompted.writes.isEmpty)
+        #expect(prompted.events.contains { if case .approvalRequested = $0 { true } else { false } })
     }
 
     @Test func fieldsForAnotherOpAndNoOpsAreRefused() throws {
@@ -265,11 +267,12 @@ import Testing
             #"{"jsonrpc":"2.0","id":"p1","method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c1","name":"\#(name)","kind":"other","title":"Run"},"options":[{"optionId":"allow","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]}}"#
         }
         var client = AntigravityACPClient(workingDirectory: "/tmp/repo", resumeSessionID: "s", prompt: "hi",
-                                          permission: .readOnly, planServer: launch)
+                                          permission: .plan, planServer: launch)
         let own = client.receive(request("mcp_pre_plan_submit")).writes.map { String(decoding: $0, as: UTF8.self) }.joined()
         #expect(own.contains(#""optionId":"allow""#))
-        let other = client.receive(request("mcp_pre_deploy_run")).writes.map { String(decoding: $0, as: UTF8.self) }.joined()
-        #expect(other.contains(#""optionId":"deny""#))
+        let other = client.receive(request("mcp_pre_deploy_run"))
+        #expect(other.writes.isEmpty)
+        #expect(other.events.contains { if case .approvalRequested = $0 { true } else { false } })
     }
 
     @Test func rejectingAnAddWhoseIDWasTakenKeepsLaterOperationsOffThePersonsStep() throws {

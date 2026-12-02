@@ -126,8 +126,8 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         case .codex:
             let effectiveSandbox = AgentPermissionManager.codexSandbox(for: permission, configured: codexSandbox)
             let behavior: String = switch permission {
-            case .readOnly:
-                "Permission Read-only: it reads files and answers, and any edit or command is declined automatically."
+            case .plan:
+                "Permission Plan: it reads files and runs commands inside the read-only sandbox; edits or anything outside the sandbox ask for your approval."
             case .ask:
                 "Permission Ask: it reads files; edits and commands ask for your approval in the chat."
             case .acceptEdits:
@@ -138,8 +138,8 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
             return "Codex runs in this window's main folder with the \(effectiveSandbox.rawValue) sandbox. \(behavior)"
         case .antigravity:
             let behavior: String = switch permission {
-            case .readOnly:
-                "Permission Read-only (Plan mode): it reads files and plans, and any edit or command it asks for is declined automatically."
+            case .plan:
+                "Permission Plan (Plan mode): it reads files and runs inspection commands; edits and other commands ask for your approval in the chat."
             case .ask:
                 "Permission Ask (default mode): when it asks before an edit or command, the chat shows Allow and Deny, and the reply waits for your answer."
             case .acceptEdits:
@@ -154,8 +154,10 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
             let mode = AgentPermissionManager.claudeMode(for: permission)
             return "Claude Code runs in this window's main folder with your Claude settings and can also read the reference folders. "
                 + Self.claudeModeDescription(mode)
-                + (permission.isReadOnly
-                    ? " Edit and command tools are disabled."
+                + (permission.isPlan
+                    ? (claudeInteractiveApprovals
+                        ? " Edit tools are disabled; inspection commands run automatically and other commands ask for your approval."
+                        : " Edit tools are disabled; interactive approvals are off in Settings, so anything that would ask you is declined and listed in the chat.")
                     : (claudeInteractiveApprovals
                         ? " When it asks, the chat shows Allow and Deny, and the reply waits for your answer."
                         : " Interactive approvals are off in Settings, so anything that would ask you is declined and listed in the chat."))
@@ -166,7 +168,7 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         switch mode {
         case .manual: "Permission Ask: it reads files, and edits and commands need approval."
         case .acceptEdits: "Permission Accept Edits: file edits apply immediately; commands need approval."
-        case .plan: "Permission Read-only (Plan mode): it reads and plans without editing files or running commands."
+        case .plan: "Permission Plan (Plan mode): it reads, plans, and runs inspection commands without editing files."
         case .dontAsk: "Permission Don't Ask: only actions your Claude settings already allow run."
         case .auto: AgentPermissionLevel.auto.summary(on: .claude)
         case .bypassPermissions: "Permission Full Access: edits and commands run without asking, except what your Claude settings deny."

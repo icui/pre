@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "The lowest permission level is named Plan (`AgentPermissionLevel.plan`, raw value `plan`), not Read-only. It reads files and runs inspection commands without asking, and asks for approval before anything else; clicking Allow can run a command or edit. Auto-deny was dropped because a denied action costs a round-trip and the model retries. Only Codex's read-only sandbox is OS-enforced; on Claude Code and Antigravity, `ReadOnlyCommandPolicy` decides what runs without asking and must stay conservative (no `$` outside single quotes, bare program names only, only programs that no argument can make write or exec). Claude keeps Edit/Write/NotebookEdit/ExitPlanMode disallowed at Plan.",
+  "id" : "dec-3",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+
+  ],
+  "title" : "Plan level prompts instead of auto-denying",
+  "updatedAt" : "2026-12-02T02:44:13.629Z",
+  "updatedBy" : "agent:claude"
+}

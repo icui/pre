@@ -55,7 +55,7 @@ public struct ClaudeChatAdapter: ChatAdapter {
         self.runner = runner
     }
 
-    public static var readOnlyDisallowedTools: [String] { AgentPermissionManager.claudeReadOnlyDisallowedTools }
+    public static var readOnlyDisallowedTools: [String] { AgentPermissionManager.claudePlanDisallowedTools }
 
     public func options(for request: ChatTurnRequest) -> ClaudeLaunchOptions {
         ClaudeLaunchOptions(model: AgentModelChoice.resolve(chat: request.model, setting: model),

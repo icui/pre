@@ -345,7 +345,7 @@ struct SettingsTests {
         let permLevel = try #require(properties["agent.permissionLevel"]?.objectValue)
         #expect(permLevel["x-pre-agentPolicy"] == .string("readOnly"))
         let allowedLevels = try #require(permLevel["enum"]?.stringArrayValue)
-        #expect(allowedLevels == ["readOnly", "ask", "acceptEdits", "auto"])
+        #expect(allowedLevels == ["plan", "ask", "acceptEdits", "auto", "fullAccess"])
 
         let patternProps = try #require(root["patternProperties"]?.objectValue)
         let langBlock = try #require(patternProps["^(\\[[^\\]]+\\])+$"]?.objectValue)

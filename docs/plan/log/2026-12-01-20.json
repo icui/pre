@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Review comment, confirmed: `startChatTurn` in ChatsUI.swift skipped the pre-run snapshot for `.plan` (left over from auto-deny), so approved edits or writing commands in a Plan turn got no Changed N files card and no Revert. Fix: every turn snapshots `mainFolder`; `addReview` already adds nothing when no files changed. (The same review's symbolic-ref finding was already fixed in the previous entry.) Verification: `swift build` OK. Not checked in Pre Dev: needs a fixture or live Plan turn where you allow an edit and see the review card.",
+  "createdAt" : "2026-12-02T02:55:07.693Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-20",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Plan turns get run review and Revert",
+  "updatedAt" : "2026-12-02T02:55:07.693Z",
+  "updatedBy" : "agent:claude"
+}
