@@ -50,7 +50,7 @@ Right-click an equation and choose **Copy LaTeX** to copy its source.
 
 While you're at the bottom of a chat, new output keeps it scrolled to the end. Scroll up to read, and the chat stays where you are while the reply streams. A round **↓** button floats at the bottom; click it, or scroll back to the end, to follow the output again. A blue dot on it means new messages arrived since you scrolled up, and an orange dot means the agent is waiting for your approval or answer. Sending a message also takes you to the end.
 
-Press ⌥⌘↑ (**Go → Previous Prompt**) or ⌥⌘↓ (**Go → Next Prompt**) to move between your own messages. Each press puts the prompt at the top of the chat. These work while you're typing in the message field. You can also click the **Prompts** button (list icon) in the chat header to pick any of your messages and jump straight to it.
+Press ⌥⌘↑ (**Go → Previous Prompt**) or ⌥⌘↓ (**Go → Next Prompt**) to move between your own messages. Each press puts the prompt at the top of the chat. These work while you're typing in the message field. You can also click the **Chat Outline** button (list icon) in the chat header to jump straight to any unresolved approval, question, plan proposal, unreviewed change card, or user prompt, filter prompts in a long chat, or jump to **Top**, **Latest**, or **Find**. A dot on the button marks unresolved items in that chat.
 
 Runs of tool calls and edits fold into one line, such as **5 tool calls, 1 edit**. Click it to show the calls, and click again to hide them. While a reply is running, the folded line also shows the latest call. Failures, denials, approvals and stops always stay visible.
 
@@ -139,7 +139,10 @@ When an agent that can edit files answers a message, Pre notes the workspace's f
 - **observed during this run** marks a change the agent didn't report as an edit, such as a file written by a shell command or a build, or one you saved yourself while it ran.
 - When two chats run at once, a file another chat's agent reported editing stays on that chat's card.
 - **Review in…** chooses a model and opens a Plan chat with this run’s changed files and diffs attached, ready to send for code review.
+- **Verify with Task** runs one of your tasks (for example a build or tests) to check the changes. The card then shows the task's result, such as **Build: Succeeded** or **Exited (1) · 2 problems**, and **Show Output** reopens its output after it exits. **Verify Again** runs a task again.
 - **Mark as Reviewed** marks that run's changes as reviewed. The eye in the sidebar clears once every run has been reviewed.
+
+Files the agent changes update in open editors as it works, as with any change on disk. An editor without unsaved edits shows the new text right away, and ⌘Z brings back what it showed before. An editor with unsaved edits keeps them and shows a banner: **Use Disk Version** takes the agent's version (⌘Z brings yours back), and **Keep Mine** keeps your text and saves the agent's version in Pre's Recovered folder. Until you review a run, the files it changed rank higher among the sidebar's recent entries.
 
 Pre leaves out `.git`, `.pre` and anything your `.gitignore` files ignore. Binary files and files over 1 MB are listed without a diff. Only the first 20,000 files are checked. The cards last until Pre quits.
 

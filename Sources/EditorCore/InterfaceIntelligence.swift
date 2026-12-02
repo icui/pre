@@ -74,6 +74,8 @@ public struct SidebarRankingCandidate: Equatable, Hashable, Sendable, Codable {
     public let buildTaskLabel: String?
     /// 0-based index for commits (0 = HEAD) or past terminals (0 = newest closed).
     public let sequenceIndex: Int?
+    /// Title of the chat whose unreviewed run changed this file (nil if none).
+    public let agentChangeChat: String?
 
     public init(
         id: SmartEntry.ID,
@@ -90,7 +92,8 @@ public struct SidebarRankingCandidate: Equatable, Hashable, Sendable, Codable {
         buildErrorCount: Int = 0,
         buildWarningCount: Int = 0,
         buildTaskLabel: String? = nil,
-        sequenceIndex: Int? = nil
+        sequenceIndex: Int? = nil,
+        agentChangeChat: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -107,6 +110,7 @@ public struct SidebarRankingCandidate: Equatable, Hashable, Sendable, Codable {
         self.buildWarningCount = buildWarningCount
         self.buildTaskLabel = buildTaskLabel
         self.sequenceIndex = sequenceIndex
+        self.agentChangeChat = agentChangeChat
     }
 }
 
@@ -255,6 +259,12 @@ public enum CuratedSidebarRanker {
             if let pos = editPosition[c.id] {
                 score += max(12.0, 48.0 - Double(pos) * 5.0)
                 noteReason(80, "Recently edited")
+            }
+
+            // 3b. Changed by an agent run nobody has reviewed yet
+            if let chat = c.agentChangeChat {
+                score += 44.0
+                noteReason(78, "Changed by agent · \(chat)")
             }
 
             // 4. Focused / open in main area / recent interaction

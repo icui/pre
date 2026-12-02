@@ -110,8 +110,9 @@ extension WorkspaceWindowModel {
 
     /// Runs a user-defined task. Workspace tasks reuse their persistent `task:<label>` entry in
     /// place (unless already running, in which case an extra concurrent `build:N` run is added).
-    /// Global tasks run in ad-hoc `build:N` entries.
-    func runTask(_ task: TaskDefinition) {
+    /// Global tasks run in ad-hoc `build:N` entries. `onLaunch` gets the run once it starts
+    /// (after the trust prompt, if one is shown; never if it is cancelled).
+    func runTask(_ task: TaskDefinition, onLaunch: ((TaskRun) -> Void)? = nil) {
         guard let mainFolder, let variables = currentTaskVariables() else {
             NSSound.beep()
             return
@@ -132,12 +133,12 @@ extension WorkspaceWindowModel {
         if task.source == .workspace, !TasksManager.shared.isTrusted(task, workspaceRoot: mainFolder) {
             confirmWorkspaceTask(task, resolved: resolved, workspaceRoot: mainFolder) { [weak self] in
                 TasksManager.shared.trust(task, workspaceRoot: mainFolder)
-                self?.launchTask(task, resolved: resolved)
+                if let run = self?.launchTask(task, resolved: resolved) { onLaunch?(run) }
             }
             return
         }
 
-        launchTask(task, resolved: resolved)
+        if let run = launchTask(task, resolved: resolved) { onLaunch?(run) }
     }
 
     /// Runs or reruns a configured workspace build entry (`task:<label>`) from the sidebar or ready view.
@@ -160,7 +161,8 @@ extension WorkspaceWindowModel {
         }
     }
 
-    private func launchTask(_ task: TaskDefinition, resolved: ResolvedTaskLaunch) {
+    @discardableResult
+    private func launchTask(_ task: TaskDefinition, resolved: ResolvedTaskLaunch) -> TaskRun? {
         if task.source == .workspace,
            tasksCatalog.workspace.tasks.contains(where: { $0.label == task.label }) {
             let configuredID = SmartEntry.configuredTaskID(label: task.label)
@@ -180,7 +182,7 @@ extension WorkspaceWindowModel {
                         taskLaunches[configuredID] = resolved
                         startTaskController(for: updated, resolved: resolved)
                         showTaskRun(configuredID)
-                        return
+                        return updated
                     }
                 }
                 // Already running: spawn an additional concurrent `build:N` run.
@@ -196,7 +198,7 @@ extension WorkspaceWindowModel {
                 problems.resetRun(run.id)
                 startTaskController(for: run, resolved: resolved)
                 showTaskRun(run.id)
-                return
+                return run
             }
         }
 
@@ -210,6 +212,12 @@ extension WorkspaceWindowModel {
         problems.resetRun(run.id)
         startTaskController(for: run, resolved: resolved)
         showTaskRun(run.id)
+        return run
+    }
+
+    /// Opens a task run's output, as its sidebar entry would.
+    func openTaskRun(_ id: SmartEntry.ID) {
+        showTaskRun(id)
     }
 
     /// Stops a running task and its entire process group while keeping its output view open.

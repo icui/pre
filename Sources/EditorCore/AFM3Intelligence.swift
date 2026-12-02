@@ -223,6 +223,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             if c.buildWarningCount > 0 { tags.append("\(c.buildWarningCount) warnings") }
             if c.closedAt != nil { tags.append("recently-closed") }
             if c.editRecencyRank > 0 { tags.append("edited") }
+            if c.agentChangeChat != nil { tags.append("changed by agent, unreviewed") }
             let detail = c.detail.map { " (\($0))" } ?? ""
             let curatedReason = curated.reasons[id] ?? ""
             lines.append("[\(idx + 1)] \(c.title)\(detail) | \(tags.joined(separator: ", ")) | \(curatedReason)")

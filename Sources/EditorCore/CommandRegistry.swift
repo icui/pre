@@ -40,7 +40,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .nextPrompt: ("Next Prompt", "Go", "cmd+opt+down")
         case .home: ("Home", "Go", "cmd+shift+h")
         case .showHistory: ("History", "Go", "cmd+y")
-        case .unifiedInput: ("Search, Create, Run…", "Go", "cmd+l")
+        case .unifiedInput: ("Command Bar", "Go", "cmd+l")
         case .goToLine: ("Go to Line…", "Go", nil)
         case .restoreDefaultEntries: ("Restore Default Entries", "Go", nil)
         case .find: ("Find in Page…", "Edit", "cmd+f")

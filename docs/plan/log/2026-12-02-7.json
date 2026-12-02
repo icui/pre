@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Replaced the single-line chat header Prompts menu with a scrolling `ChatOutlinePopover` anchored to `ChatOutlineButton` (`Sources/Pre/ChatNavigation.swift`, wired in `Sources/Pre/PopupLayer.swift`). Includes a **Needs Attention** section for unresolved approvals, pending user questions, pending plan proposals (`window.pendingPlanProposals(chatID:)`), and unreviewed run reviews (`session.reviews.filter { !$0.isReviewed }`), plus a status dot on the header button when any are present. Prompts render as numbered 2-line rows with attachment and file-change badges, current-turn tracking (`ChatTranscript.currentPromptID` in `Sources/EditorCore/ChatTranscript.swift`), a filter field (for chats with 5+ prompts, with Return-to-jump), and a `safeAreaBar` footer with **Top**, **Latest**, and **Find** (⌘F). Added scroll anchors (`review:`, `proposal:`, `approval:`, `userInput:`) in `Sources/Pre/ChatsUI.swift` and updated `docs/help/08-chats.md`. Verified in `build/Pre Dev.app` fixture mode (`build/nav-check/ws`): filtering `\"module 2\"` + Return jumped to Prompt 2, reopening Outline highlighted Prompt 2 as current, and Find footer opened Find in Chat. Needs Attention items (unresolved reviews/proposals/approvals) are wired and build-verified; confirm visually with live unresolved reviews/proposals.",
+  "createdAt" : "2026-12-02T14:09:33.602Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-7",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Chat Outline popover with unresolved reviews & proposals",
+  "updatedAt" : "2026-12-02T14:09:33.602Z",
+  "updatedBy" : "agent:antigravity"
+}

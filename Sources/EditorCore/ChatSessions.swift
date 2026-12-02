@@ -400,6 +400,12 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         reviews[index].revertedPaths.formUnion(paths)
     }
 
+    /// Records the task started from one run's card to check its changes.
+    public mutating func setVerification(_ verification: RunVerification, in reviewID: UUID) {
+        guard let index = reviews.firstIndex(where: { $0.id == reviewID }) else { return }
+        reviews[index].verification = verification
+    }
+
     // MARK: Turns
 
     /// Adds the person's message and starts a turn. A turn already running queues it instead;

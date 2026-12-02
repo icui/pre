@@ -10,7 +10,7 @@ struct UnifiedInputBox: View {
     @Binding var text: String
     let title: String
     let fieldWidth: CGFloat
-    /// Changes when Go › Search, Create, Run (⌘K) or Go to Line (⌘L) asks for focus.
+    /// Changes when Go › Command Bar (⌘L) or Go to Line asks for focus.
     var focusRequest: Int
     @StateObject private var field = InputFieldState()
 

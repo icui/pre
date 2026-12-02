@@ -202,12 +202,28 @@ public struct RunReview: Identifiable, Equatable, Sendable {
     public var isReviewed = false
     /// Files reverted to their pre-run version from this card (step 20c).
     public var revertedPaths: Set<String> = []
+    /// The task last run from this card to check the run's changes (step 20d).
+    public var verification: RunVerification?
 
     public init(id: UUID = UUID(), afterMessageID: UUID?, changes: [RunFileChange], isTruncated: Bool = false) {
         self.id = id
         self.afterMessageID = afterMessageID
         self.changes = changes
         self.isTruncated = isTruncated
+    }
+}
+
+/// A task run started from a run review to check its changes. `generation` tells the run
+/// apart from later reruns in the same build entry.
+public struct RunVerification: Equatable, Sendable {
+    public let taskLabel: String
+    public let runID: SmartEntry.ID
+    public let generation: UInt64
+
+    public init(taskLabel: String, runID: SmartEntry.ID, generation: UInt64) {
+        self.taskLabel = taskLabel
+        self.runID = runID
+        self.generation = generation
     }
 }
 

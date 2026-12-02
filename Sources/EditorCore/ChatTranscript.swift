@@ -64,35 +64,88 @@ public enum ChatTranscript {
         return messages.filter { $0.text.localizedStandardContains(query) }.map(\.id)
     }
 
-    /// One user prompt in a chat, for the header's jump-to-prompt menu.
+    /// One user prompt in a chat, for the header's navigation outline.
     public struct PromptSummary: Identifiable, Equatable, Sendable {
         public let id: UUID
-        public let title: String
+        /// 1-based turn number in the chat.
+        public let index: Int
+        /// Whitespace-normalized text (or attachment titles when the message has no text).
+        public let text: String
+        /// Titles of attachments sent with this prompt.
+        public let attachmentTitles: [String]
+        /// Total changed files across run reviews produced during this turn's reply.
+        public let changedFileCount: Int
+        /// Whether any run review produced during this turn is still unreviewed.
+        public let hasUnreviewedChanges: Bool
 
-        public init(id: UUID, title: String) {
+        public init(id: UUID, index: Int, text: String, attachmentTitles: [String] = [],
+                    changedFileCount: Int = 0, hasUnreviewedChanges: Bool = false) {
             self.id = id
-            self.title = title
+            self.index = index
+            self.text = text
+            self.attachmentTitles = attachmentTitles
+            self.changedFileCount = changedFileCount
+            self.hasUnreviewedChanges = hasUnreviewedChanges
         }
     }
 
-    /// User messages in transcript order, each shortened to a single-line menu label.
-    public static func prompts(in messages: [ChatMessage], maxLength: Int = 60) -> [PromptSummary] {
-        messages.compactMap { message in
-            guard message.role == .user else { return nil }
-            let collapsed = message.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            let source: String
-            if !collapsed.isEmpty {
-                source = collapsed
-            } else if !message.attachments.isEmpty {
-                source = message.attachments.map(\.title).joined(separator: ", ")
-            } else {
-                source = "Empty message"
-            }
-            let title = source.count > maxLength
-                ? String(source.prefix(maxLength)).trimmingCharacters(in: .whitespaces) + "…"
-                : source
-            return PromptSummary(id: message.id, title: title)
+    /// User messages in transcript order, enriched with attachment titles and turn-level review stats.
+    public static func prompts(in messages: [ChatMessage], reviews: [RunReview] = []) -> [PromptSummary] {
+        var ownerByMessage: [UUID: UUID] = [:]
+        var currentOwner: UUID?
+        for message in messages {
+            if message.role == .user { currentOwner = message.id }
+            if let currentOwner { ownerByMessage[message.id] = currentOwner }
         }
+        var reviewStats: [UUID: (files: Int, unreviewed: Bool)] = [:]
+        for review in reviews {
+            guard let owner = review.afterMessageID.flatMap({ ownerByMessage[$0] }) ?? currentOwner else { continue }
+            var stats = reviewStats[owner] ?? (0, false)
+            stats.files += review.changes.count
+            stats.unreviewed = stats.unreviewed || !review.isReviewed
+            reviewStats[owner] = stats
+        }
+
+        var index = 0
+        return messages.compactMap { message in
+            guard message.role == .user else { return nil }
+            index += 1
+            let collapsed = message.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let attachmentTitles = message.attachments.map(\.title)
+            let text: String
+            if !collapsed.isEmpty {
+                text = collapsed
+            } else if !attachmentTitles.isEmpty {
+                text = attachmentTitles.joined(separator: ", ")
+            } else {
+                text = "Empty message"
+            }
+            let stats = reviewStats[message.id]
+            return PromptSummary(
+                id: message.id,
+                index: index,
+                text: text,
+                attachmentTitles: attachmentTitles,
+                changedFileCount: stats?.files ?? 0,
+                hasUnreviewedChanges: stats?.unreviewed ?? false
+            )
+        }
+    }
+
+    /// The user prompt currently in view: the latest prompt while following the bottom,
+    /// otherwise the nearest prompt at or above `topItem`.
+    public static func currentPromptID(topItem: UUID?, following: Bool, in messages: [ChatMessage]) -> UUID? {
+        if following {
+            return messages.last(where: { $0.role == .user })?.id
+        }
+        let items = items(messages)
+        guard let topItem, let topIndex = items.firstIndex(where: { $0.id == topItem }) else {
+            return messages.last(where: { $0.role == .user })?.id
+        }
+        for item in items[...topIndex].reversed() where item.isPrompt {
+            return item.id
+        }
+        return items.first(where: \.isPrompt)?.id
     }
 
     /// The prompt to scroll to from the item at the top of the view: the nearest prompt above it

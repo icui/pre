@@ -270,7 +270,7 @@ struct EntryCardContent: View {
                 } else if let entry, entry.kind == .chat, let session = window.chats.session(entry.id) {
                     HStack(spacing: 4) {
                         ChatUsageBadge(window: window, session: session)
-                        ChatPromptMenu(window: window, session: session)
+                        ChatOutlineButton(window: window, session: session)
                     }
                     .fixedSize()
                 } else if let entry, entry.kind == .terminal, let session = window.terminals.session(entry.id),

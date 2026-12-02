@@ -334,7 +334,7 @@ final class WorkspaceWindowModel: ObservableObject {
         KeyContext(focus: keyFocusScope, pane: KeyContext.paneScope(for: area.activeEntry.flatMap(entry(id:))?.kind))
     }
     @Published var inputText = ""
-    /// Bumped by Go › Search, Create, Run (⌘K); the input box takes focus when it changes.
+    /// Bumped by Go › Command Bar (⌘L); the input box takes focus when it changes.
     @Published var inputFocusRequest = 0
     /// For the Go menu, which lists them even when hidden from the sidebar.
     @Published var persistentEntries: [SmartEntry] = []

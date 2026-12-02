@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "- **Request** — Work on step 20d (Next).\n- **Finding** — Agent edits already reach open editors through the window's `FolderWatcher` → `diskChanged` → `FileBuffer.diskChanged()`; no code change was needed for that part. The fixture's `sed -i` (atomic rename) reads as a change to the target.\n- **Changes** — `RunVerification` (task label, run ID, generation) on `RunReview` (`RunSnapshots.swift`) and `ChatSession.setVerification`. `runTask(_:onLaunch:)` and `openTaskRun` (`TasksUI.swift`; `launchTask` now returns the run). `RunReviewCard` gets a footer row with **Verify with Task** / **Verify Again** (lists `tasksCatalog.tasks` plus Configure Tasks…), the result (`<label>: Succeeded`, `Exited (n) · k problems`, `ran again since`, `output closed`) and **Show Output** (`verifyRun` in ChatsUI.swift). Ranking: `SidebarRankingCandidate.agentChangeChat` (+44, reason priority 78 \"Changed by agent · <chat>\"), filled in `IntelligenceCoordinator.makeSidebarRankingRequest` from unreviewed, unreverted review paths, and tagged in the AFM3 boost prompt. Help: `docs/help/08-chats.md` › Review a run's changes. Skill: agent-sessions.\n- **Verified** — `swift build` OK. Pre Dev via `scripts/open-fixture-app.sh /tmp/pre-20d/settings.json` (Claude fixture `fake-claude-server.sh`, Accept Edits), scratch `/tmp/pre-20d/ws` with `.pre/tasks.json` task \"Check Config\" (`grep -n retries config.txt`). Read through AX: a clean open notes.txt changed to `line 3 (edited by the agent)` after \"Please edit files now\", and ⌘Z restored `line 3`. With unsaved edits (config.txt in the first round, notes.txt in the second), the run showed \"… changed on disk while you had unsaved edits.\" Keep Mine kept my text and wrote `notes (disk version 2026-12-02 at 12-27-03).txt` to `~/Library/Application Support/Pre Dev/Recovered/`. Verify with Task › Check Config → trust sheet → Run Task. The task succeeded, the card read \"Check Config: Succeeded\", and after minimizing the task pane, Show Output reopened its output. config.txt's sidebar row AX label read \"config.txt, Changed by agent · Please edit files now\". Pre Dev was quit and had exited.\n- **Not checked** — no tests (UI and wiring only). The final look of the verification row after moving the spare width beside the status label was not captured (AX text only). The ranking reason clearing after Mark as Reviewed was not checked in the app.\n- **Note** — Verifications, like reviews, are in memory only; 20e persists reviews and should carry `verification` along.",
+  "createdAt" : "2026-12-02T17:45:43.463Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-8",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "20d"
+  ],
+  "title" : "20d Agent edits through disk sync",
+  "updatedAt" : "2026-12-02T17:45:43.463Z",
+  "updatedBy" : "agent:claude"
+}

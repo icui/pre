@@ -530,6 +530,14 @@ extension WorkspaceWindowModel {
         chats.update(id) { $0.addReview(changes: changes, isTruncated: end.isTruncated) }
     }
 
+    /// Runs `task` to check one run's changes and records it on the run's review card.
+    func verifyRun(_ reviewID: UUID, chatID: SmartEntry.ID, with task: TaskDefinition) {
+        runTask(task) { [weak self] run in
+            let verification = RunVerification(taskLabel: task.label, runID: run.id, generation: run.generation)
+            self?.chats.update(chatID) { $0.setVerification(verification, in: reviewID) }
+        }
+    }
+
     /// Opens a changed passage in its file, recording where you were so Back (⌃⌘←) returns there.
     func openRunChange(_ path: String, line: Int) {
         guard let mainFolder else { return }
@@ -930,6 +938,24 @@ struct ChatView: View {
         case .message(let target):
             guard session.messages.contains(where: { $0.id == target }) else { return }
             scrollToPrompt(target, proxy)
+        case .review(let id):
+            navigator.topItemID = nil
+            scrollFar(to: "review:\(id.uuidString)", proxy)
+        case .proposal(let id):
+            navigator.topItemID = nil
+            scrollFar(to: "proposal:\(id)", proxy)
+        case .approval(let id):
+            navigator.topItemID = nil
+            scrollFar(to: "approval:\(id)", proxy)
+        case .userInput(let id):
+            navigator.topItemID = nil
+            scrollFar(to: "userInput:\(id)", proxy)
+        case .top:
+            if let first = transcriptItems(session).first?.id {
+                scrollToPrompt(first, proxy)
+            }
+        case .latest:
+            scrollToLatest(proxy)
         }
     }
 
@@ -947,7 +973,7 @@ struct ChatView: View {
 
     /// Scrolls a possibly distant row to the top. A lazy stack estimates the height of rows it
     /// hasn't laid out, so the first jump can land short; repeating it once they're laid out lands it.
-    private func scrollFar(to target: UUID, _ proxy: ScrollViewProxy) {
+    private func scrollFar<ID: Hashable>(to target: ID, _ proxy: ScrollViewProxy) {
         DispatchQueue.main.async {
             proxy.scrollTo(target, anchor: .top)
             DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
@@ -987,6 +1013,7 @@ struct ChatView: View {
             }
             ForEach(session.reviews.filter { review in item.messageIDs.contains { $0 == review.afterMessageID } }) { review in
                 RunReviewCard(review: review, chatID: chatID, window: window)
+                    .id("review:\(review.id.uuidString)")
             }
         }
         if session.isRunning, session.streamingMessageID == nil {
@@ -1071,14 +1098,17 @@ struct ChatView: View {
     private func pendingCards(_ session: ChatSession) -> some View {
         ForEach(session.run.pendingApprovals, id: \.id) { request in
             approvalCard(request)
+                .id("approval:\(request.id)")
         }
         ForEach(session.run.pendingUserInputs) { request in
             UserInputCard(request: request) { response in
                 window.answerChatUserInput(chatID, request: request, response: response)
             }
+            .id("userInput:\(request.id)")
         }
         ForEach(window.planProposals.filter { $0.chatID == chatID }) { proposal in
             PlanProposalCard(window: window, proposal: proposal)
+                .id("proposal:\(proposal.id)")
         }
     }
 
@@ -1397,6 +1427,7 @@ private struct RunReviewCard: View {
                 Text("The folder has more than 20,000 files; changes past those weren’t checked.")
                     .font(.caption).foregroundStyle(.paneSecondary)
             }
+            verificationRow
         }
         .padding(10)
         .paneCardSurface(cornerRadius: 8)
@@ -1409,6 +1440,69 @@ private struct RunReviewCard: View {
 
     private func startRevert(_ paths: Set<String>) {
         state.revert = RunRevertRequest(plans: window.planRevert(review, paths: paths), changes: review.changes)
+    }
+
+    /// Runs a task to check the run's changes and keeps its outcome on the card, so the result
+    /// can be reopened after the task exits.
+    private var verificationRow: some View {
+        HStack(spacing: 8) {
+            if let verification = review.verification {
+                let run = window.taskRuns.run(verification.runID)
+                let current = run?.generation == verification.generation ? run : nil
+                Label {
+                    Text(verificationStatus(verification, run: run, current: current))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                } icon: {
+                    Image(systemName: verificationSymbol(current))
+                        .foregroundStyle(verificationColor(current))
+                }
+                .font(.callout)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if run != nil {
+                    Button("Show Output") { window.openTaskRun(verification.runID) }
+                        .help(current == nil ? "This task ran again since; its output shows the latest run"
+                                             : "Open the task's output")
+                }
+            } else {
+                Spacer(minLength: 0)
+            }
+            Menu(review.verification == nil ? "Verify with Task" : "Verify Again") {
+                let tasks = window.tasksCatalog.tasks
+                ForEach(tasks, id: \.label) { task in
+                    Button(task.label) { window.verifyRun(review.id, chatID: chatID, with: task) }
+                }
+                if !tasks.isEmpty { Divider() }
+                Button("Configure Tasks…") { window.showTasksEditor() }
+            }
+            .menuStyle(.button)
+            .fixedSize()
+            .help("Run one of your tasks to check this run's changes")
+        }
+    }
+
+    private func verificationStatus(_ verification: RunVerification, run: TaskRun?, current: TaskRun?) -> String {
+        guard let run else { return "\(verification.taskLabel): output closed" }
+        guard let current else { return "\(verification.taskLabel): ran again since" }
+        return "\(verification.taskLabel): \(current.entry.detail ?? "")"
+    }
+
+    private func verificationSymbol(_ run: TaskRun?) -> String {
+        switch run?.state {
+        case .running: "clock"
+        case .exited(0): run!.problemCount > 0 ? "exclamationmark.triangle" : "checkmark.circle"
+        case .exited: "xmark.octagon"
+        case .stopped: "stop.circle"
+        case nil: "hammer"
+        }
+    }
+
+    private func verificationColor(_ run: TaskRun?) -> Color {
+        switch run?.state {
+        case .exited(0): run!.problemCount > 0 ? .orange : .green
+        case .exited: .red
+        default: .secondary
+        }
     }
 
     private var reviewInMenu: some View {

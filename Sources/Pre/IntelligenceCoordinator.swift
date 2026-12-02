@@ -221,6 +221,18 @@ final class WorkspaceIntelligenceState: ObservableObject {
         let focusedTitle = focusedID.flatMap { window.entry(id: $0)?.title }
         var commitIndex = 0
         var historyIndex = 0
+        // Files an agent run changed that nobody has reviewed or reverted yet, by canonical path.
+        var agentChanges: [String: String] = [:]
+        if let mainFolder = window.mainFolder {
+            for session in window.chats.sessions {
+                for review in session.reviews where !review.isReviewed {
+                    for change in review.changes where !review.revertedPaths.contains(change.path) {
+                        let url = mainFolder.appending(path: change.path, directoryHint: .notDirectory)
+                        agentChanges[FileNode.canonical(url).path] = session.title
+                    }
+                }
+            }
+        }
 
         let candidates: [SidebarRankingCandidate] = recentEntries.map { entry in
             let isOpen = window.area.layout.pane(containing: entry.id) != nil || window.area.popup?.entry == entry.id
@@ -258,7 +270,8 @@ final class WorkspaceIntelligenceState: ObservableObject {
                 buildErrorCount: errorSignal?.errorCount ?? 0,
                 buildWarningCount: errorSignal?.warningCount ?? 0,
                 buildTaskLabel: errorSignal?.taskLabel,
-                sequenceIndex: seq
+                sequenceIndex: seq,
+                agentChangeChat: entry.url.flatMap { agentChanges[FileNode.canonical($0).path] }
             )
         }
 
