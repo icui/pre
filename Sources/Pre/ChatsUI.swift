@@ -1524,18 +1524,7 @@ private struct ChatMessageView: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         case .assistant:
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(ChatSegment.parse(message.text).enumerated()), id: \.offset) { _, segment in
-                    switch segment {
-                    case .prose(let text):
-                        ChatMarkdownView(blocks: ChatMarkdownBlock.parse(text))
-                    case let .code(language, text):
-                        ChatCodeBlock(language: language, code: text)
-                    case .math(let latex):
-                        ChatMathBlock(latex: latex)
-                    }
-                }
-            }
+            ChatReplyView(text: message.text)
             .frame(maxWidth: .infinity, alignment: .leading)
         case .notice:
             Text(message.text)
@@ -1546,47 +1535,59 @@ private struct ChatMessageView: View {
     }
 }
 
-/// Renders the block Markdown of an assistant reply's prose: headings, lists, quotes, tables
-/// and rules. Runs of paragraphs, headings and list items share one text view so a selection
-/// can span them; tables, code and rules sit between those runs.
-private struct ChatMarkdownView: View {
-    let blocks: [ChatMarkdownBlock]
+/// An assistant reply: block Markdown, code and display equations. Runs of paragraphs,
+/// headings, list items and display equations share one text view so a selection can span
+/// them; tables, code and rules sit between those runs.
+private struct ChatReplyView: View {
+    let text: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(Self.groups(blocks).enumerated()), id: \.offset) { index, group in
-                switch group {
-                case .prose(let prose):
-                    ChatProseText(blocks: prose)
-                        .padding(.top, index > 0 && prose.first?.isHeading == true ? 6 : 0)
-                case .other(let block):
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(Self.parts(text).enumerated()), id: \.offset) { _, part in
+                switch part {
+                case .prose(let items):
+                    ChatProseRun(items: items)
+                case .block(let block):
                     self.block(block)
+                case let .code(language, code):
+                    ChatCodeBlock(language: language, code: code)
                 }
             }
         }
     }
 
-    private enum Group {
-        case prose([ChatMarkdownBlock])
-        case other(ChatMarkdownBlock)
+    private enum Part {
+        case prose([ChatProseItem])
+        case block(ChatMarkdownBlock)
+        case code(language: String?, text: String)
     }
 
-    private static func groups(_ blocks: [ChatMarkdownBlock]) -> [Group] {
-        var groups: [Group] = []
-        for block in blocks {
-            switch block {
-            case .paragraph, .heading, .listItem:
-                if case .prose(var run) = groups.last {
-                    run.append(block)
-                    groups[groups.count - 1] = .prose(run)
-                } else {
-                    groups.append(.prose([block]))
-                }
-            case .table, .code, .rule:
-                groups.append(.other(block))
+    private static func parts(_ text: String) -> [Part] {
+        var parts: [Part] = []
+        func appendProse(_ item: ChatProseItem) {
+            if case .prose(var run) = parts.last {
+                run.append(item)
+                parts[parts.count - 1] = .prose(run)
+            } else {
+                parts.append(.prose([item]))
             }
         }
-        return groups
+        for segment in ChatSegment.parse(text) {
+            switch segment {
+            case .prose(let prose):
+                for block in ChatMarkdownBlock.parse(prose) {
+                    switch block {
+                    case .paragraph, .heading, .listItem: appendProse(.block(block))
+                    case .table, .code, .rule: parts.append(.block(block))
+                    }
+                }
+            case let .code(language, code):
+                parts.append(.code(language: language, text: code))
+            case .math(let latex):
+                appendProse(.math(latex))
+            }
+        }
+        return parts
     }
 
     @ViewBuilder
@@ -1615,62 +1616,6 @@ private struct ChatMarkdownView: View {
             EmptyView()
         }
     }
-}
-
-private extension ChatMarkdownBlock {
-    var isHeading: Bool { if case .heading = self { true } else { false } }
-}
-
-/// A display equation (`$$…$$` or `\[…\]` on its own lines), typeset by KaTeX and centred,
-/// scrolling sideways when wider than the chat. Until the image is ready, and for LaTeX KaTeX
-/// rejects, it shows the text conversion used for inline math.
-private struct ChatMathBlock: View {
-    let latex: String
-    @Environment(\.colorScheme) private var colorScheme
-    @StateObject private var rendered = RenderedMath()
-    private static let size: CGFloat = NSFont.systemFontSize + 3
-
-    private var key: KaTeXRenderer.Key { .init(latex: latex, dark: colorScheme == .dark) }
-
-    var body: some View {
-        let cached = KaTeXRenderer.shared.cached(key)
-        Group {
-            if let image = cached ?? rendered.image {
-                ViewThatFits(in: .horizontal) {
-                    Image(nsImage: image)
-                        .frame(maxWidth: .infinity)
-                    ScrollView(.horizontal) {
-                        Image(nsImage: image)
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
-                }
-            } else {
-                Text(ChatMath.attributed(latex).mathStyled(baseSize: Self.size))
-                    .font(.system(size: Self.size))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity)
-            }
-        }
-        .padding(.vertical, 4)
-        .task(id: key) {
-            if cached == nil { rendered.image = await KaTeXRenderer.shared.render(key) }
-        }
-        .contextMenu {
-            Button("Copy LaTeX") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(latex, forType: .string)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(ChatMath.plainText(latex))
-    }
-}
-
-@MainActor
-private final class RenderedMath: ObservableObject {
-    @Published var image: NSImage?
 }
 
 private extension AttributedString {

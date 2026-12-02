@@ -2,11 +2,48 @@ import AppKit
 import EditorCore
 import SwiftUI
 
-/// Consecutive paragraphs, headings and list items of an assistant reply in one read-only text
-/// view, so a selection can run across them. SwiftUI's `.textSelection` selects within a single
-/// `Text` only, which limited selection to one paragraph.
+/// One piece of a reply's selectable prose: a Markdown text block or a display equation.
+enum ChatProseItem: Equatable {
+    case block(ChatMarkdownBlock)
+    case math(String)
+}
+
+/// A run of an assistant reply's paragraphs, headings, list items and display equations. It
+/// typesets the equations with KaTeX and shows them in one `ChatProseText`.
+struct ChatProseRun: View {
+    let items: [ChatProseItem]
+    @Environment(\.colorScheme) private var colorScheme
+    @StateObject private var math = MathImages()
+
+    private var keys: [KaTeXRenderer.Key] {
+        items.compactMap { if case .math(let latex) = $0 { .init(latex: latex, dark: colorScheme == .dark) } else { nil } }
+    }
+
+    var body: some View {
+        let images = Dictionary(keys.compactMap { key in
+            (math.images[key] ?? KaTeXRenderer.shared.cached(key) ?? nil).map { (key.latex, $0) }
+        }, uniquingKeysWith: { first, _ in first })
+        ChatProseText(items: items, images: images)
+            .task(id: keys) {
+                for key in keys where math.images[key] == nil && KaTeXRenderer.shared.cached(key) == nil {
+                    if let image = await KaTeXRenderer.shared.render(key) { math.images[key] = image }
+                }
+            }
+    }
+
+    private final class MathImages: ObservableObject {
+        @Published var images: [KaTeXRenderer.Key: NSImage] = [:]
+    }
+}
+
+/// Consecutive prose of an assistant reply in one read-only text view, so a selection can run
+/// across paragraphs, lists and equations. SwiftUI's `.textSelection` selects within a single
+/// `Text` only. Display equations are KaTeX images (`images`, by LaTeX) shown as attachments,
+/// scaled down to fit the width; until an image is ready, and for LaTeX KaTeX rejects, the
+/// equation shows as converted text. Copying an equation gives its LaTeX.
 struct ChatProseText: NSViewRepresentable {
-    let blocks: [ChatMarkdownBlock]
+    let items: [ChatProseItem]
+    let images: [String: NSImage]
     @Environment(\.isOccludedByPopup) private var isOccluded
 
     func makeNSView(context: Context) -> ProseTextView {
@@ -27,15 +64,18 @@ struct ChatProseText: NSViewRepresentable {
 
     func updateNSView(_ view: ProseTextView, context: Context) {
         view.isOccludedByPopup = isOccluded
-        guard context.coordinator.shown != blocks else { return }
-        context.coordinator.shown = blocks
-        view.textStorage?.setAttributedString(Self.appKitString(blocks))
+        let shown = Shown(items: items, images: images.mapValues(ObjectIdentifier.init))
+        guard context.coordinator.shown != shown else { return }
+        context.coordinator.shown = shown
+        view.textStorage?.setAttributedString(Self.appKitString(items, images: images))
+        view.fittedWidth = nil
         view.invalidateIntrinsicContentSize()
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: ProseTextView, context: Context) -> CGSize? {
         guard let container = view.textContainer, let layout = view.layoutManager else { return nil }
         let proposed = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+        view.fitAttachments(to: proposed)
         container.containerSize = NSSize(width: proposed ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         layout.ensureLayout(for: container)
         let used = layout.usedRect(for: container)
@@ -44,20 +84,76 @@ struct ChatProseText: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    struct Shown: Equatable {
+        let items: [ChatProseItem]
+        let images: [String: ObjectIdentifier]
+    }
+
     final class Coordinator {
-        var shown: [ChatMarkdownBlock]?
+        var shown: Shown?
     }
 
     final class ProseTextView: NSTextView, PopupOccludableView {
         var isOccludedByPopup = false
+        /// The width the equation attachments were last scaled for.
+        var fittedWidth: CGFloat?
 
-        /// Copies plain text: rich text would carry the pane's text colours (white in Dark Mode)
-        /// into other apps.
+        /// Scales equation images wider than `width` down to fit it.
+        func fitAttachments(to width: CGFloat?) {
+            guard fittedWidth != width, let storage = textStorage else { return }
+            fittedWidth = width
+            storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+                guard let attachment = value as? NSTextAttachment, let size = attachment.image?.size,
+                      size.width > 0 else { return }
+                let scale = width.map { min(1, $0 / size.width) } ?? 1
+                attachment.bounds = CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale)
+                layoutManager?.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
+            }
+        }
+
+        /// Copies plain text, with each equation as its LaTeX. Rich text would carry the pane's
+        /// text colours (white in Dark Mode) into other apps.
         override func copy(_ sender: Any?) {
-            let text = selectedRanges.map { (string as NSString).substring(with: $0.rangeValue) }.joined(separator: "\n")
+            guard let storage = textStorage else { return }
+            let text = selectedRanges.map { value -> String in
+                var piece = ""
+                var lastLatex: String?
+                storage.enumerateAttribute(ChatProseText.latex, in: value.rangeValue) { latex, range, _ in
+                    if let latex = latex as? String {
+                        if latex != lastLatex { piece += "$$\(latex)$$" }
+                        lastLatex = latex
+                    } else {
+                        piece += (storage.string as NSString).substring(with: range)
+                        lastLatex = nil
+                    }
+                }
+                return piece
+            }.joined(separator: "\n")
             guard !text.isEmpty else { return }
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
+        }
+
+        /// Adds Copy LaTeX when right-clicking an equation.
+        override func menu(for event: NSEvent) -> NSMenu? {
+            let menu = super.menu(for: event) ?? NSMenu()
+            let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+            guard let storage = textStorage, storage.length > 0 else { return menu }
+            let latex = [index, index - 1].lazy.filter { $0 >= 0 && $0 < storage.length }
+                .compactMap { storage.attribute(ChatProseText.latex, at: $0, effectiveRange: nil) as? String }.first
+            guard let latex else { return menu }
+            let item = NSMenuItem(title: "Copy LaTeX", action: #selector(copyLatex(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = latex
+            menu.insertItem(item, at: 0)
+            menu.insertItem(.separator(), at: 1)
+            return menu
+        }
+
+        @objc private func copyLatex(_ sender: NSMenuItem) {
+            guard let latex = sender.representedObject as? String else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(latex, forType: .string)
         }
 
         /// Typing goes to the window's input box, as it does elsewhere.
@@ -86,26 +182,44 @@ struct ChatProseText: NSViewRepresentable {
     // MARK: - Attributed text
 
     fileprivate static let quoteDepth = NSAttributedString.Key("PreChatQuoteDepth")
+    /// Marks a display equation (image or text fallback) with its LaTeX source.
+    fileprivate static let latex = NSAttributedString.Key("PreChatLaTeX")
     fileprivate static let quoteIndent: CGFloat = 13
     private static let listIndent: CGFloat = 18
     private static let markerWidth: CGFloat = 20
     private static let blockSpacing: CGFloat = 6
+    private static let mathSize: CGFloat = NSFont.systemFontSize + 3
 
-    private static func appKitString(_ blocks: [ChatMarkdownBlock]) -> NSAttributedString {
+    private static func appKitString(_ items: [ChatProseItem], images: [String: NSImage]) -> NSAttributedString {
         let result = NSMutableAttributedString()
-        for (index, block) in blocks.enumerated() {
+        for (index, item) in items.enumerated() {
             let paragraph = NSMutableParagraphStyle()
             paragraph.paragraphSpacing = blockSpacing
             var quote = 0
             let piece = NSMutableAttributedString()
-            switch block {
-            case let .paragraph(text, quoteDepth):
+            switch item {
+            case .math(let latex):
+                paragraph.alignment = .center
+                paragraph.paragraphSpacing = blockSpacing + 4
+                if index > 0 { paragraph.paragraphSpacingBefore = 4 }
+                if let image = images[latex] {
+                    let attachment = NSTextAttachment()
+                    attachment.image = image
+                    attachment.bounds = CGRect(origin: .zero, size: image.size)
+                    piece.append(NSAttributedString(attachment: attachment))
+                } else {
+                    piece.append(inline(ChatMath.attributed(latex), base: .systemFont(ofSize: mathSize)))
+                }
+                piece.addAttribute(latexKey, value: latex, range: NSRange(location: 0, length: piece.length))
+            case .block(.paragraph(let text, let quoteDepth)):
                 quote = quoteDepth
+                paragraph.firstLineHeadIndent = CGFloat(quoteDepth) * quoteIndent
+                paragraph.headIndent = CGFloat(quoteDepth) * quoteIndent
                 piece.append(inline(text, base: bodyFont))
-            case let .heading(text, level):
+            case .block(.heading(let text, let level)):
                 if index > 0 { paragraph.paragraphSpacingBefore = blockSpacing }
                 piece.append(inline(text, base: headingFont(level)))
-            case let .listItem(text, marker, depth, quoteDepth):
+            case .block(.listItem(let text, let marker, let depth, let quoteDepth)):
                 quote = quoteDepth
                 let start = CGFloat(quoteDepth) * quoteIndent + CGFloat(max(depth - 1, 0)) * listIndent
                 paragraph.firstLineHeadIndent = start
@@ -120,12 +234,8 @@ struct ChatProseText: NSViewRepresentable {
                     paragraph.firstLineHeadIndent = start + markerWidth
                 }
                 piece.append(inline(text, base: bodyFont))
-            case .table, .code, .rule:
+            case .block(.table), .block(.code), .block(.rule):
                 continue
-            }
-            if quote > 0, case .paragraph = block {
-                paragraph.firstLineHeadIndent = CGFloat(quote) * quoteIndent
-                paragraph.headIndent = CGFloat(quote) * quoteIndent
             }
             if result.length > 0 { result.append(NSAttributedString(string: "\n")) }
             let range = NSRange(location: 0, length: piece.length)
@@ -140,6 +250,8 @@ struct ChatProseText: NSViewRepresentable {
         result.fixAttributes(in: NSRange(location: 0, length: result.length))
         return result
     }
+
+    private static var latexKey: NSAttributedString.Key { latex }
 
     private static var bodyFont: NSFont { .systemFont(ofSize: NSFont.systemFontSize) }
 

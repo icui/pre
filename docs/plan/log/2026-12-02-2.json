@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: display equations weren't selectable.\n\nChanges: display equations now go into the same `ChatProseText` run as the surrounding paragraphs and lists (`ChatProseItem.math`). `ChatProseRun` typesets them with `KaTeXRenderer` and holds the images in a `@StateObject`, keyed by appearance. Each image is an `NSTextAttachment` in a centred paragraph and is scaled down to fit the pane width; previously a wide equation scrolled sideways. Until the image is ready, and for LaTeX KaTeX rejects, the equation shows as converted text. Every equation paragraph carries a `PreChatLaTeX` attribute: Copy writes each equation as `$$latex$$` inside plain text, and the text view's context menu adds **Copy LaTeX**. In `ChatsUI.swift`, `ChatReplyView` replaces `ChatMarkdownView`, and `ChatMathBlock`/`RenderedMath` are removed. Help (`docs/help/08-chats.md`) and the native-editor skill are updated.\n\nVerification: `swift build` and `scripts/build-app.sh` succeeded. In Pre Dev (`scripts/open-fixture-app.sh build/md-check/settings.json`, `build/md-check/ws`), all fixture equations rendered as before, and the wide polynomial was scaled to fit. `pointer.swift drag` from the first line across three equations highlighted them, and ⌘C copied the text plus each equation's LaTeX. Right-clicking the cases equation and choosing Copy LaTeX copied its source.\n\n**Note:** selecting part of an equation is still impossible (it's an image). The trade-off for wide equations is now scaling down instead of a sideways scroll. Appearance switching while running wasn't rechecked.",
+  "createdAt" : "2026-12-02T05:12:05.681Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-2",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Chat replies: equations selectable with the text",
+  "updatedAt" : "2026-12-02T05:12:05.681Z",
+  "updatedBy" : "agent:claude"
+}
