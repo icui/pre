@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: check a review comment on `Sources/EditorCore/ChatMath.swift`. Confirmed: in \"At $5 per item, the total is $5n$.\" the `$` of \"$5 per\" opened a span that skipped the non-closing `$` before 5n and closed at the last `$`, so the sentence was rendered as math with its spaces dropped. Fixed: `inlineDollarEnd` now stops at the first unescaped `$` that fails the closing rules, and the main scan then tries that `$` as a new opener. The reply renders \"At $5 per item, the total is 5n.\"\n\nVerification: `timeout 300 scripts/test.sh --filter \"ChatMathTests|ChatSegmentTests\"` passed 9 tests, including the new case. The app wasn't relaunched.\n\n**Note:** this is the second round of review fixes on chat math. Under CLAUDE.md, further concerns in this area go under needs-human-check rather than another fix round.",
+  "createdAt" : "2026-12-02T03:51:49.814Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-26",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Chat math: price dollar review fix",
+  "updatedAt" : "2026-12-02T03:51:49.814Z",
+  "updatedBy" : "agent:claude"
+}

@@ -12,7 +12,25 @@ public enum ChatMarkdownBlock: Equatable, Sendable {
     case code(String)
     case rule
 
+    /// Inline math (`$…$`, `\(…\)`) is converted to styled text marked with `MathStyleAttribute`.
     public static func parse(_ text: String) -> [ChatMarkdownBlock] {
+        var math = MathPlaceholders()
+        let source = math.extract(from: text)
+        return parseMarkdown(source).map { $0.mapText(math.restore) }
+    }
+
+    private func mapText(_ transform: (AttributedString) -> AttributedString) -> ChatMarkdownBlock {
+        switch self {
+        case let .paragraph(text, quoteDepth): .paragraph(transform(text), quoteDepth: quoteDepth)
+        case let .heading(text, level): .heading(transform(text), level: level)
+        case let .listItem(text, marker, depth, quoteDepth):
+            .listItem(transform(text), marker: marker, depth: depth, quoteDepth: quoteDepth)
+        case let .table(header, rows): .table(header: header.map(transform), rows: rows.map { $0.map(transform) })
+        case .code, .rule: self
+        }
+    }
+
+    private static func parseMarkdown(_ text: String) -> [ChatMarkdownBlock] {
         guard hasBlockSyntax(text),
               let document = try? AttributedString(
                   markdown: text,

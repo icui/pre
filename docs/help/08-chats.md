@@ -40,6 +40,8 @@ Press Return to send. While a reply is streaming, anything you send is queued an
 
 Replies written in Markdown are formatted: headings, bulleted and numbered lists, quotes, tables and dividers appear as they would in a document, and code has a **Copy** button. A reply without Markdown structure keeps its line breaks as written.
 
+Math written in LaTeX is shown as formatted text. Inline math goes between `$…$` or `\(…\)`, and an equation on its own lines between `$$…$$` or `\[…\]` appears centred. Variables are italic, `x^2` and `x_i` become superscripts and subscripts, and symbols such as `\alpha` or `\le` become α and ≤. Fractions and roots are written flat, like `(a + b)/2`. A dollar amount such as "$5 and $10" stays as text. LaTeX that can't be shown as text, such as a matrix, appears as its source. Right-click an equation and choose **Copy LaTeX** to copy its source.
+
 ## Permissions, skills and providers
 
 Two controls beside the message field decide who answers and what it is allowed to do:

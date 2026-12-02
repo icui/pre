@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: render equations in chat replies, including inline math, without a web view. SwiftMath was discussed (MIT, one maintainer, last release 1.7.3 in August 2025, active commits) but isn't used yet.\n\nChanges: new `Sources/EditorCore/ChatMath.swift`. `ChatMath.runs` converts LaTeX into styled Unicode runs (`MathStyle`: italic, bold, raw, superscript/subscript nesting): symbols, Greek letters, functions, \\mathbb/\\mathcal/\\mathfrak, accents, and flat fractions, roots and binomials. `\\begin` environments, unbalanced braces and unknown commands fall back to raw source. `MathPlaceholders` swaps `\\(…\\)`, `\\[…\\]`, `$$…$$` and `$…$` (Pandoc rules, skipping code spans and `\\$`) for private-use placeholders before Markdown parsing, so `_` and `*` aren't read as emphasis, then restores the converted runs with `MathStyleAttribute`. `ChatSegment` gains `.math` for `$$`/`\\[` display equations starting a line. In `ChatsUI.swift`, `mathStyled()` maps styles to emphasis/code intents, or to a font size and baseline offset for scripts. `ChatMathBlock` centres display equations, with Copy LaTeX in its context menu. Help: `docs/help/08-chats.md`. Tests: `Tests/EditorCoreTests/ChatMathTests.swift`.\n\nVerification: `timeout 300 scripts/test.sh --filter \"ChatMathTests|ChatSegmentTests\"` passed 9 tests. In Pre Dev (`scripts/open-fixture-app.sh build/md-check/settings.json`, fixture chat in `build/md-check/ws`), the capture showed inline italic variables, superscripts and subscripts, ℝⁿ, ≤ and ∈, `(a + b)/2`, `√(x + 1)`, and prices and `$HOME` left as text. Display equations were centred (`∫₀^∞ … = √π/2`, `ŷ = β₀ + β₁x`), and a pmatrix showed as raw source.\n\n**Note:** limits on ∑/∫ sit side by side, not stacked. Matrices and other environments stay raw. Copying selected text copies the converted Unicode, not the LaTeX. A shell-style `$A/$B` outside backticks can be read as math (Pandoc's rule). If SwiftMath is adopted later, only `ChatMathBlock` (display) should change, and SwiftMath types stay out of EditorCore and saved chats.",
+  "createdAt" : "2026-12-02T03:46:49.548Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-24",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "LaTeX math in chat replies",
+  "updatedAt" : "2026-12-02T03:46:49.548Z",
+  "updatedBy" : "agent:claude"
+}

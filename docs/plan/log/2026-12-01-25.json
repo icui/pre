@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: check a review comment on `Sources/EditorCore/ChatMath.swift`. Confirmed: `$\\frac{1}{(a)+(b)}$` rendered as `1/(a) + (b)`, because any part starting with `(` and ending with `)` was treated as already grouped. Fixed: `enclosedInParentheses` now requires the first `(` to close at the last character, so this renders `1/((a) + (b))`, while `\\frac{(a+b)}{2}` still renders `(a + b)/2`.\n\nVerification: `timeout 300 scripts/test.sh --filter \"ChatMathTests|ChatSegmentTests\"` passed 9 tests, including both new cases. The app wasn't relaunched for this fix. This is the first round of review fixes on chat math.",
+  "createdAt" : "2026-12-02T03:51:16.964Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-25",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Chat math: fraction grouping review fix",
+  "updatedAt" : "2026-12-02T03:51:16.964Z",
+  "updatedBy" : "agent:claude"
+}

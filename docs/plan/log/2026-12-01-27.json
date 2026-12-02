@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: fix the third-round review finding that was recorded under needs-human-check (the human explicitly overrode the two-round stop). `ChatSegment.parse` (`Sources/EditorCore/ChatSessions.swift`) now ends a display equation at the first closing `$$`/`\\]` on its opening line or any later line. Text after the closer stays prose, so `$$x$$.` followed by a paragraph and `$$y$$` gives math x, prose, math y, and `$$a$$ and $$b$$` gives math a, then prose where the inline extraction handles `$$b$$`.\n\nVerification: `timeout 300 scripts/test.sh --filter \"ChatMathTests|ChatSegmentTests\"` passed 9 tests, including the two new cases. The app wasn't relaunched.\n\n**Note:** trailing punctuation shows on its own line under the centred equation, not after it.",
+  "createdAt" : "2026-12-02T03:55:02.781Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-27",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Chat math: display equation ends at its first closer",
+  "updatedAt" : "2026-12-02T03:55:02.781Z",
+  "updatedBy" : "agent:claude"
+}

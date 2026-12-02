@@ -583,6 +583,8 @@ public struct ChatSessions: Equatable, Sendable {
 public enum ChatSegment: Equatable, Sendable {
     case prose(String)
     case code(language: String?, text: String)
+    /// A display equation: `$$…$$` or `\[…\]` starting a line.
+    case math(String)
 
     public static func parse(_ markdown: String) -> [ChatSegment] {
         var segments: [ChatSegment] = []
@@ -594,9 +596,34 @@ public enum ChatSegment: Equatable, Sendable {
             if !text.isEmpty { segments.append(.prose(text)) }
             prose = []
         }
+        var math: (closer: String, lines: [Substring])?
         for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") {
+            // An equation ends at its first closing delimiter; text after it on that line
+            // ("$$x$$." or "$$a$$ and $$b$$") stays prose.
+            func finish(_ body: String, trailing: Substring) {
+                segments.append(.math(body.trimmingCharacters(in: .whitespacesAndNewlines)))
+                let rest = trailing.trimmingCharacters(in: .whitespaces)
+                if !rest.isEmpty { prose.append(Substring(rest)) }
+            }
+            if let open = math {
+                if let close = line.range(of: open.closer) {
+                    let body = (open.lines + [line[..<close.lowerBound]]).joined(separator: "\n")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    finish(String(body.dropFirst(2)), trailing: line[close.upperBound...])
+                    math = nil
+                } else {
+                    math!.lines.append(line)
+                }
+            } else if code == nil, let closer = trimmed.hasPrefix("$$") ? "$$" : trimmed.hasPrefix("\\[") ? "\\]" : nil {
+                flushProse()
+                let rest = trimmed.dropFirst(2)
+                if let close = rest.range(of: closer) {
+                    finish(String(rest[..<close.lowerBound]), trailing: rest[close.upperBound...])
+                } else {
+                    math = (closer, [line])
+                }
+            } else if trimmed.hasPrefix("```") {
                 if let lines = code {
                     segments.append(.code(language: language, text: lines.joined(separator: "\n")))
                     code = nil
@@ -613,6 +640,7 @@ public enum ChatSegment: Equatable, Sendable {
             }
         }
         if let lines = code { segments.append(.code(language: language, text: lines.joined(separator: "\n"))) }
+        if let open = math { prose += open.lines }
         flushProse()
         return segments
     }

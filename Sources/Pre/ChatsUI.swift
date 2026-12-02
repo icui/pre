@@ -1531,6 +1531,8 @@ private struct ChatMessageView: View {
                         ChatMarkdownView(blocks: ChatMarkdownBlock.parse(text))
                     case let .code(language, text):
                         ChatCodeBlock(language: language, code: text)
+                    case .math(let latex):
+                        ChatMathBlock(latex: latex)
                     }
                 }
             }
@@ -1563,9 +1565,9 @@ private struct ChatMarkdownView: View {
     private func block(_ block: ChatMarkdownBlock) -> some View {
         switch block {
         case let .paragraph(text, quoteDepth):
-            quoted(quoteDepth) { wrapping(Text(text)) }
+            quoted(quoteDepth) { wrapping(Text(text.mathStyled())) }
         case let .heading(text, level):
-            wrapping(Text(text))
+            wrapping(Text(text.mathStyled()))
                 .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
                 .accessibilityAddTraits(.isHeader)
         case let .listItem(text, marker, depth, quoteDepth):
@@ -1575,7 +1577,7 @@ private struct ChatMarkdownView: View {
                         .monospacedDigit()
                         .foregroundStyle(.paneSecondary)
                         .frame(minWidth: 14, alignment: .trailing)
-                    wrapping(Text(text))
+                    wrapping(Text(text.mathStyled()))
                 }
                 .padding(.leading, CGFloat(max(depth - 1, 0)) * 18)
             }
@@ -1583,11 +1585,11 @@ private struct ChatMarkdownView: View {
             ScrollView(.horizontal) {
                 Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                     if !header.isEmpty {
-                        GridRow { ForEach(header.indices, id: \.self) { Text(header[$0]).bold() } }
+                        GridRow { ForEach(header.indices, id: \.self) { Text(header[$0].mathStyled()).bold() } }
                         Divider()
                     }
                     ForEach(rows.indices, id: \.self) { row in
-                        GridRow { ForEach(rows[row].indices, id: \.self) { Text(rows[row][$0]) } }
+                        GridRow { ForEach(rows[row].indices, id: \.self) { Text(rows[row][$0].mathStyled()) } }
                     }
                 }
                 .padding(10)
@@ -1621,6 +1623,61 @@ private struct ChatMarkdownView: View {
 
 private extension ChatMarkdownBlock {
     var isHeading: Bool { if case .heading = self { true } else { false } }
+}
+
+/// A display equation (`$$…$$` or `\[…\]` on its own lines), centred, converted to text like
+/// inline math. Anything the converter can't express shows as LaTeX source.
+private struct ChatMathBlock: View {
+    let latex: String
+    private static let size: CGFloat = NSFont.systemFontSize + 3
+
+    var body: some View {
+        Text(ChatMath.attributed(latex).mathStyled(baseSize: Self.size))
+            .font(.system(size: Self.size))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+            .contextMenu {
+                Button("Copy LaTeX") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(latex, forType: .string)
+                }
+            }
+            .accessibilityLabel(ChatMath.plainText(latex))
+    }
+}
+
+private extension AttributedString {
+    /// Gives converted math its italics, scripts and raw-source styling. Unscripted math inherits
+    /// the surrounding font; superscripts and subscripts shrink from `baseSize` and shift.
+    func mathStyled(baseSize: CGFloat = NSFont.systemFontSize) -> AttributedString {
+        var result = self
+        let math = result.runs.compactMap { run in run[MathStyleAttribute.self].map { (run.range, $0) } }
+        for (range, style) in math {
+            if style.scripts.isEmpty {
+                var intent = result[range].inlinePresentationIntent ?? []
+                if style.italic { intent.insert(.emphasized) }
+                if style.bold { intent.insert(.stronglyEmphasized) }
+                if style.raw { intent.insert(.code) }
+                result[range].inlinePresentationIntent = intent
+                continue
+            }
+            var size = baseSize
+            var offset: CGFloat = 0
+            for script in style.scripts {
+                offset += script == .superscript ? size * 0.38 : -size * 0.22
+                size = max(size * 0.72, baseSize * 0.5)
+            }
+            var font = style.raw ? Font.system(size: size, design: .monospaced) : Font.system(size: size)
+            if style.italic { font = font.italic() }
+            if style.bold { font = font.bold() }
+            result[range][AttributeScopes.SwiftUIAttributes.FontAttribute.self] = font
+            result[range][AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.self] = offset
+        }
+        return result
+    }
 }
 
 private struct ChatCodeBlock: View {
