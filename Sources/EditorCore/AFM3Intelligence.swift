@@ -15,6 +15,8 @@ actor IntelligenceDecisionCache {
     private var proposalOrder: [String] = []
     private var reorderCache: [String: SearchModelReordering?] = [:]
     private var reorderOrder: [String] = []
+    private var commitMessageCache: [String: String?] = [:]
+    private var commitMessageOrder: [String] = []
     private let limit: Int
 
     init(limit: Int = 64) {
@@ -50,6 +52,14 @@ actor IntelligenceDecisionCache {
         store(value, for: key, in: &reorderCache, order: &reorderOrder)
     }
 
+    func commitMessage(for key: String) -> (hit: Bool, value: String?) {
+        guard let value = commitMessageCache[key] else { return (false, nil) }
+        return (true, value)
+    }
+    func storeCommitMessage(_ value: String?, for key: String) {
+        store(value, for: key, in: &commitMessageCache, order: &commitMessageOrder)
+    }
+
     func clearAll() {
         sidebarCache.removeAll()
         sidebarOrder.removeAll()
@@ -59,6 +69,8 @@ actor IntelligenceDecisionCache {
         proposalOrder.removeAll()
         reorderCache.removeAll()
         reorderOrder.removeAll()
+        commitMessageCache.removeAll()
+        commitMessageOrder.removeAll()
     }
 
     private func store<T>(_ value: T, for key: String, in dict: inout [String: T], order: inout [String]) {
@@ -685,6 +697,115 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             return result
         } catch {
             log("reorderSearchResults error=\(error.localizedDescription)")
+            return nil
+        }
+        #else
+        return nil
+        #endif
+    }
+
+    // MARK: - Surface 4: Commit Message Generation
+
+    public func generateCommitMessage(_ request: CommitMessageRequest) async -> String? {
+        guard !request.files.isEmpty || !request.diffExcerpt.isEmpty else { return nil }
+        let status = availability()
+        guard case let .available(_, contextSize) = status else { return nil }
+
+        let cacheKey = request.cacheKey
+        let cached = await cache.commitMessage(for: cacheKey)
+        if cached.hit { return cached.value }
+
+        #if canImport(FoundationModels)
+        let start = ContinuousClock.now
+        let maxFiles = contextSize >= 8192 ? 30 : 15
+        let maxDiffChars = contextSize >= 8192 ? 6000 : 2500
+
+        var promptLines: [String] = []
+        if let branch = request.branch, !branch.isEmpty, branch != "(detached)" {
+            promptLines.append("Branch: \(branch)")
+        }
+        if request.isAmend {
+            promptLines.append("Amending last commit: yes")
+        }
+        if !request.recentCommitSubjects.isEmpty {
+            promptLines.append("Recent commit subjects (for style reference):")
+            for subject in request.recentCommitSubjects.prefix(5) {
+                promptLines.append("- \(sanitizeSingleLine(subject, maxLength: 80))")
+            }
+        }
+        if !request.files.isEmpty {
+            promptLines.append("Changed files (\(request.files.count)):")
+            for file in request.files.prefix(maxFiles) {
+                var statParts: [String] = []
+                if file.addedLines > 0 { statParts.append("+\(file.addedLines)") }
+                if file.removedLines > 0 { statParts.append("-\(file.removedLines)") }
+                let stat = statParts.isEmpty ? "" : " (\(statParts.joined(separator: " ")))"
+                promptLines.append("[\(file.status)] \(file.path)\(stat)")
+            }
+            if request.files.count > maxFiles {
+                promptLines.append("... and \(request.files.count - maxFiles) more files")
+            }
+        }
+        let trimmedDiff = request.diffExcerpt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedDiff.isEmpty {
+            promptLines.append("Diff:")
+            if trimmedDiff.count <= maxDiffChars {
+                promptLines.append(trimmedDiff)
+            } else {
+                let prefix = String(trimmedDiff.prefix(maxDiffChars))
+                if let lastNewline = prefix.lastIndex(of: "\n") {
+                    promptLines.append(String(prefix[..<lastNewline]))
+                } else {
+                    promptLines.append(prefix)
+                }
+                promptLines.append("[diff truncated]")
+            }
+        }
+        let prompt = promptLines.joined(separator: "\n")
+
+        do {
+            let rootSchema = DynamicGenerationSchema(
+                name: "CommitMessage",
+                description: "A concise Git commit message describing the provided changes",
+                properties: [
+                    DynamicGenerationSchema.Property(
+                        name: "subject",
+                        description: "Concise imperative commit subject line, under 72 characters, no trailing period",
+                        schema: DynamicGenerationSchema(type: String.self)
+                    ),
+                    DynamicGenerationSchema.Property(
+                        name: "body",
+                        description: "Optional brief body only when changes span multiple distinct areas; empty string for simple changes",
+                        schema: DynamicGenerationSchema(type: String.self)
+                    )
+                ]
+            )
+            let schema = try GenerationSchema(root: rootSchema, dependencies: [])
+            let session = LanguageModelSession(
+                model: SystemLanguageModel.default,
+                instructions: """
+                Write a concise, accurate Git commit message based strictly on the provided file list and diff.
+                Use imperative mood for the subject line (for example: "Add commit message generator", "Fix sidebar scroll offset").
+                Keep the subject under 72 characters with no trailing period, quotes, or markdown.
+                Leave body empty for small or single-purpose changes; only add a short body when multiple distinct changes need summarizing.
+                """
+            )
+            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 160)
+            let response = try await session.respond(to: prompt, schema: schema, options: options)
+            guard !Task.isCancelled else { return nil }
+
+            let rawSubject = try response.content.value(String.self, forProperty: "subject")
+            let rawBody = (try? response.content.value(String.self, forProperty: "body")) ?? ""
+            guard let formatted = CommitMessageValidator.format(subject: rawSubject, body: rawBody) else {
+                await cache.storeCommitMessage(nil, for: cacheKey)
+                return nil
+            }
+            let elapsedMs = elapsedMilliseconds(since: start)
+            await cache.storeCommitMessage(formatted, for: cacheKey)
+            log("generateCommitMessage files=\(request.files.count) ms=\(String(format: "%.1f", elapsedMs))")
+            return formatted
+        } catch {
+            log("generateCommitMessage error=\(error.localizedDescription)")
             return nil
         }
         #else

@@ -1056,6 +1056,85 @@ public extension WorkspaceSearchEngine {
     }
 }
 
+// MARK: - Surface 4: Commit Message Generation
+
+/// Compact summary of one file included in a pending commit.
+public struct CommitMessageFileSummary: Equatable, Hashable, Sendable {
+    public let path: String
+    public let status: String
+    public let addedLines: Int
+    public let removedLines: Int
+
+    public init(path: String, status: String, addedLines: Int = 0, removedLines: Int = 0) {
+        self.path = path
+        self.status = status
+        self.addedLines = addedLines
+        self.removedLines = removedLines
+    }
+}
+
+/// Bounded Git change summary sent to AFM3 to draft a commit message.
+public struct CommitMessageRequest: Equatable, Hashable, Sendable {
+    public let branch: String?
+    public let files: [CommitMessageFileSummary]
+    public let diffExcerpt: String
+    public let recentCommitSubjects: [String]
+    public let isAmend: Bool
+
+    public init(
+        branch: String? = nil,
+        files: [CommitMessageFileSummary],
+        diffExcerpt: String,
+        recentCommitSubjects: [String] = [],
+        isAmend: Bool = false
+    ) {
+        self.branch = branch
+        self.files = files
+        self.diffExcerpt = diffExcerpt
+        self.recentCommitSubjects = recentCommitSubjects
+        self.isAmend = isAmend
+    }
+
+    public var cacheKey: String {
+        var parts: [String] = [
+            branch ?? "-",
+            isAmend ? "amend" : "commit",
+            recentCommitSubjects.prefix(5).joined(separator: ";")
+        ]
+        for file in files {
+            parts.append("\(file.status):\(file.path):+\(file.addedLines)-\(file.removedLines)")
+        }
+        parts.append(diffExcerpt)
+        return parts.joined(separator: "\n")
+    }
+}
+
+/// Normalizes model-generated commit messages into clean Git commit text.
+public enum CommitMessageValidator {
+    public static func format(subject rawSubject: String, body rawBody: String = "") -> String? {
+        var subject = sanitizeSingleLine(rawSubject, maxLength: 100)
+        // Strip accidental surrounding quotes or backticks.
+        while subject.count >= 2,
+              (subject.hasPrefix("\"") && subject.hasSuffix("\""))
+                || (subject.hasPrefix("'") && subject.hasSuffix("'"))
+                || (subject.hasPrefix("`") && subject.hasSuffix("`")) {
+            subject = String(subject.dropFirst().dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if subject.hasSuffix("."), !subject.hasSuffix("...") {
+            subject = String(subject.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !subject.isEmpty else { return nil }
+
+        let cleanedBody = rawBody
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanedBody.isEmpty, cleanedBody != subject {
+            return "\(subject)\n\n\(cleanedBody)"
+        }
+        return subject
+    }
+}
+
 // MARK: - Interface Intelligence Protocol & Non-AFM Implementations
 
 /// Protocol sitting in `EditorCore` behind every interface-intelligence decision.
@@ -1088,6 +1167,10 @@ public protocol InterfaceIntelligenceProvider: Sendable {
     /// Reorders existing Find in Files result files with one-line reasons from bounded matched lines.
     /// Returns `nil` when off, unavailable, or fewer than 2 files matched.
     func reorderSearchResults(_ request: SearchReorderRequest) async -> SearchModelReordering?
+
+    /// Drafts a commit message from bounded Git status and diff excerpts.
+    /// Returns `nil` when off, unavailable, or generation fails.
+    func generateCommitMessage(_ request: CommitMessageRequest) async -> String?
 }
 
 public extension InterfaceIntelligenceProvider {
@@ -1121,6 +1204,10 @@ public struct CuratedInterfaceIntelligence: InterfaceIntelligenceProvider {
     public func reorderSearchResults(_ request: SearchReorderRequest) async -> SearchModelReordering? {
         nil
     }
+
+    public func generateCommitMessage(_ request: CommitMessageRequest) async -> String? {
+        nil
+    }
 }
 
 /// Recorded-output fixture implementation for `scripts/test.sh` and scripted UI tests.
@@ -1143,6 +1230,7 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
     private let searchProposalByLowercasedQuestion: [String: SearchQueryProposal]
     private let defaultSearchProposal: SearchQueryProposal?
     private let searchReordering: SearchModelReordering?
+    private let defaultCommitMessage: String?
     private let registry: SettingsRegistry
     private let simulatedDelayNanoseconds: UInt64
 
@@ -1154,6 +1242,7 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         searchProposalByQuestion: [String: SearchQueryProposal] = [:],
         defaultSearchProposal: SearchQueryProposal? = nil,
         searchReordering: SearchModelReordering? = nil,
+        defaultCommitMessage: String? = nil,
         registry: SettingsRegistry = .builtIn,
         simulatedDelayNanoseconds: UInt64 = 0
     ) {
@@ -1173,6 +1262,7 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         self.searchProposalByLowercasedQuestion = loweredProposals
         self.defaultSearchProposal = defaultSearchProposal
         self.searchReordering = searchReordering
+        self.defaultCommitMessage = defaultCommitMessage
         self.registry = registry
         self.simulatedDelayNanoseconds = simulatedDelayNanoseconds
     }
@@ -1260,6 +1350,21 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         }
         guard !filteredKeys.isEmpty || !filteredReasons.isEmpty else { return nil }
         return SearchModelReordering(orderedKeys: filteredKeys, reasons: filteredReasons)
+    }
+
+    public func generateCommitMessage(_ request: CommitMessageRequest) async -> String? {
+        guard status.isAvailable, !request.files.isEmpty || !request.diffExcerpt.isEmpty else {
+            return nil
+        }
+        if simulatedDelayNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: simulatedDelayNanoseconds)
+            if Task.isCancelled { return nil }
+        }
+        guard let raw = defaultCommitMessage else { return nil }
+        let parts = raw.split(separator: "\n\n", maxSplits: 1, omittingEmptySubsequences: false)
+        let subject = String(parts.first ?? "")
+        let body = parts.count > 1 ? String(parts[1]) : ""
+        return CommitMessageValidator.format(subject: subject, body: body)
     }
 }
 

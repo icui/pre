@@ -206,6 +206,163 @@ extension WorkspaceWindowModel {
         return output.outcome.isSuccess
     }
 
+    /// Drafts a commit message from the changes included in the current commit plan using AFM.
+    /// Drops the result if the user edits the field or switches workspaces while the model runs.
+    func generateCommitMessage() {
+        guard let git, !isGeneratingCommitMessage, !isCommitting else { return }
+        let options = commitOptions
+        let plan = GitCommit.plan(message: "x", status: git.status, options: options, head: git.head,
+                                  operation: git.operation)
+        guard plan.blocker == nil else { return }
+        let provider = intelligenceProvider
+        guard provider.availability().isAvailable else { return }
+
+        let root = git.root
+        let startingMessage = commitMessage
+        commitMessageTask?.cancel()
+        isGeneratingCommitMessage = true
+        gitActionError = nil
+
+        commitMessageTask = Task {
+            defer {
+                isGeneratingCommitMessage = false
+                commitMessageTask = nil
+            }
+            let request = await buildCommitMessageRequest(for: git, plan: plan, amend: options.amend)
+            guard !Task.isCancelled, self.git?.root == root else { return }
+            if let generated = await provider.generateCommitMessage(request) {
+                guard !Task.isCancelled, self.git?.root == root else { return }
+                if self.commitMessage == startingMessage {
+                    self.commitMessage = generated
+                }
+            } else if !Task.isCancelled, self.git?.root == root {
+                self.gitActionError = "Couldn’t generate a commit message."
+            }
+        }
+    }
+
+    private func buildCommitMessageRequest(
+        for git: GitWorkspace,
+        plan: CommitPlan,
+        amend: Bool
+    ) async -> CommitMessageRequest {
+        let nonConflicted = git.status.changes.filter { !$0.conflicted }
+        let includedChanges: [GitChange] = switch plan.scope {
+        case .staged, .automatic:
+            nonConflicted.filter { $0.index != "." }
+        case .tracked:
+            nonConflicted.filter { $0.index != "." || ($0.worktree != "." && $0.worktree != "?") }
+        case .all:
+            nonConflicted
+        }
+
+        let diffBudget = 8000
+        var files: [CommitMessageFileSummary]
+        var diffParts: [String] = []
+        if amend {
+            let hasParent = await gitCommand(["rev-parse", "--verify", "-q", "HEAD~1"], at: git.root).outcome.isSuccess
+            let base = hasParent ? "HEAD~1" : "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+            let cachedFlag = plan.scope == .staged ? ["--cached"] : []
+            let nameStatus = await gitCommand(["diff"] + cachedFlag + ["--name-status", "-z", base], at: git.root).stdoutText
+            files = Self.parseNameStatusZ(nameStatus)
+            if plan.scope == .all {
+                let existing = Set(files.map(\.path))
+                for change in includedChanges where change.worktree == "?" && !existing.contains(change.path) {
+                    let stat = git.untrackedLineStats[change.path]
+                    files.append(CommitMessageFileSummary(path: change.path, status: "A",
+                                                          addedLines: stat?.added ?? 0, removedLines: stat?.removed ?? 0))
+                }
+            }
+            let diffOutput = await gitCommand(["diff"] + cachedFlag + ["--no-ext-diff", "--unified=1", base], at: git.root)
+            if !diffOutput.stdoutText.isEmpty { diffParts.append(String(diffOutput.stdoutText.prefix(diffBudget))) }
+        } else {
+            files = includedChanges.map { change in
+                let status: String = if change.worktree == "?" {
+                    "A"
+                } else if plan.scope == .staged {
+                    String(change.index)
+                } else {
+                    change.index != "." ? String(change.index) : String(change.worktree)
+                }
+                var added = 0
+                var removed = 0
+                if plan.scope == .staged {
+                    if let stat = git.stagedLineStats[change.path] {
+                        added += stat.added
+                        removed += stat.removed
+                    }
+                } else {
+                    if let stat = git.stagedLineStats[change.path] {
+                        added += stat.added
+                        removed += stat.removed
+                    }
+                    if let stat = git.unstagedLineStats[change.path] {
+                        added += stat.added
+                        removed += stat.removed
+                    }
+                    if plan.scope == .all, let stat = git.untrackedLineStats[change.path] {
+                        added += stat.added
+                        removed += stat.removed
+                    }
+                }
+                return CommitMessageFileSummary(path: change.path, status: status, addedLines: added, removedLines: removed)
+            }
+
+            if plan.scope == .staged {
+                let output = await gitCommand(["diff", "--cached", "--no-ext-diff", "--unified=1"], at: git.root)
+                if !output.stdoutText.isEmpty { diffParts.append(String(output.stdoutText.prefix(diffBudget))) }
+            } else {
+                let diffArgs = git.head != nil
+                    ? ["diff", "HEAD", "--no-ext-diff", "--unified=1"]
+                    : ["diff", "--cached", "--no-ext-diff", "--unified=1"]
+                let output = await gitCommand(diffArgs, at: git.root)
+                if !output.stdoutText.isEmpty { diffParts.append(String(output.stdoutText.prefix(diffBudget))) }
+            }
+        }
+
+        if plan.scope == .all {
+            let untracked = includedChanges.filter { $0.worktree == "?" }
+            var remaining = max(0, diffBudget - diffParts.joined(separator: "\n").count)
+            for change in untracked.prefix(6) where remaining > 120 {
+                let url = git.root.appending(path: change.path)
+                guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+                      !data.prefix(1024).contains(0),
+                      let text = String(data: data.prefix(min(remaining, 800)), encoding: .utf8) else { continue }
+                let snippet = "New file \(change.path):\n\(text)"
+                diffParts.append(snippet)
+                remaining -= snippet.count
+            }
+        }
+
+        let recentSubjects = (amend ? git.commits.dropFirst() : git.commits[...]).prefix(5).map(\.title)
+        return CommitMessageRequest(
+            branch: git.status.branch,
+            files: files,
+            diffExcerpt: diffParts.joined(separator: "\n"),
+            recentCommitSubjects: recentSubjects,
+            isAmend: amend
+        )
+    }
+
+    private static func parseNameStatusZ(_ text: String) -> [CommitMessageFileSummary] {
+        let tokens = text.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
+        var result: [CommitMessageFileSummary] = []
+        var i = 0
+        while i + 1 < tokens.count {
+            let statusToken = tokens[i]
+            if statusToken.isEmpty { i += 1; continue }
+            let code = String(statusToken.prefix(1))
+            if (code == "R" || code == "C") && i + 2 < tokens.count {
+                result.append(CommitMessageFileSummary(path: tokens[i + 2], status: code))
+                i += 3
+            } else {
+                result.append(CommitMessageFileSummary(path: tokens[i + 1], status: code))
+                i += 2
+            }
+        }
+        return result
+    }
+
     /// Commits as the commit box's plan says; the field clears only on success, so a failed
     /// commit (a hook, missing identity) keeps the message.
     func commit(thenPush: Bool = false) {
@@ -1029,6 +1186,27 @@ private struct CommitBox: View {
                     .disabled(repo.head == nil)
                     .help("Replace the last commit with this message and anything staged")
                 Spacer()
+                if model.intelligenceAvailability.isAvailable {
+                    let canGenerate = GitCommit.plan(message: "x", status: repo.status, options: options,
+                                                     head: repo.head, operation: repo.operation).blocker == nil
+                    Button { model.generateCommitMessage() } label: {
+                        if model.isGeneratingCommitMessage {
+                            ProgressView()
+                                .controlSize(.small)
+                                .scaleEffect(0.7)
+                                .frame(width: 16, height: 16)
+                        } else {
+                            Image(systemName: "sparkles")
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(!canGenerate || model.isGeneratingCommitMessage || model.isCommitting)
+                    .help(model.isGeneratingCommitMessage ? "Generating commit message…"
+                          : canGenerate ? "Generate commit message with on-device model"
+                          : "No changes to summarize")
+                    .accessibilityLabel("Generate commit message")
+                    .accessibilityIdentifier("PreGenerateCommitMessageButton")
+                }
                 Menu {
                     Toggle("Sign Off", isOn: $model.commitOptions.signOff)
                     Toggle("Skip Hooks", isOn: $model.commitOptions.skipHooks)

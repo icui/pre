@@ -4,6 +4,8 @@ Open **Changes** in a Git workspace. Each changed file shows its added and remov
 
 The menu beside the commit message chooses what a commit includes: Automatic (staged changes if there are any, otherwise every tracked change), Staged Only, All Tracked Changes, or All Including New Files. Pre remembers your choice for every window and the next launch.
 
+When On-Device Intelligence is available, click the sparkle button beside the commit options menu to draft a commit message from the changes included in the commit. Review or edit the message before committing; Pre never commits automatically.
+
 Use the branch controls in Changes to create or switch branches. Fetch to update remote information, pull to integrate incoming commits, and push to publish local commits.
 
 ## Work on a separate checkout

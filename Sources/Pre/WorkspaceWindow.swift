@@ -15,6 +15,9 @@ final class WorkspaceWindowModel: ObservableObject {
             gitRevision += 1
             intelligence.scheduleSmartBoostIfNeeded(in: self)
             guard oldValue?.root != git?.root else { return }
+            commitMessageTask?.cancel()
+            commitMessageTask = nil
+            isGeneratingCommitMessage = false
             fileModes.removeAll()
             repositoryWatcher?.stop()
             repositoryWatcher = nil
@@ -31,6 +34,8 @@ final class WorkspaceWindowModel: ObservableObject {
     /// The message typed in the Changes view, kept while the view comes and goes.
     @Published var commitMessage = ""
     @Published var isCommitting = false
+    @Published var isGeneratingCommitMessage = false
+    var commitMessageTask: Task<Void, Never>?
     /// Scope, amend and the options menu. The scope is remembered across windows and
     /// launches; the rest is kept for the window's session.
     @Published var commitOptions = CommitOptions.remembered {

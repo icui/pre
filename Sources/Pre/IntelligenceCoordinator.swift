@@ -81,6 +81,7 @@ enum AppIntelligence {
                         explanation: "Finds tasks.json loading and TaskDefinition parsing in Swift sources"
                     )
                 ],
+                defaultCommitMessage: "Update workspace changes",
                 registry: SettingsRegistry.builtIn
             )
         }
