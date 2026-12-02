@@ -1,0 +1,103 @@
+import Foundation
+
+/// Block-level layout for the prose parts of an assistant reply (fenced code is split out
+/// earlier by `ChatSegment`). Text without block Markdown syntax stays a single plain block,
+/// so ordinary replies keep their line breaks.
+public enum ChatMarkdownBlock: Equatable, Sendable {
+    case paragraph(AttributedString, quoteDepth: Int)
+    case heading(AttributedString, level: Int)
+    /// `marker` is nil for a later paragraph inside the same list item.
+    case listItem(AttributedString, marker: String?, depth: Int, quoteDepth: Int)
+    case table(header: [AttributedString], rows: [[AttributedString]])
+    case code(String)
+    case rule
+
+    public static func parse(_ text: String) -> [ChatMarkdownBlock] {
+        guard hasBlockSyntax(text),
+              let document = try? AttributedString(
+                  markdown: text,
+                  options: .init(interpretedSyntax: .full, failurePolicy: .returnPartiallyParsedIfPossible))
+        else { return [.paragraph(inline(text), quoteDepth: 0)] }
+
+        var blocks: [ChatMarkdownBlock] = []
+        var markedItems: Set<Int> = []
+        var table: (id: Int, header: [AttributedString], rows: [[AttributedString]], rowID: Int?)?
+        func flushTable() {
+            if let current = table { blocks.append(.table(header: current.header, rows: current.rows)) }
+            table = nil
+        }
+
+        for (intent, range) in document.runs[\.presentationIntent] {
+            guard let components = intent?.components, let first = components.first else { continue }
+            let content = AttributedString(document[range])
+
+            if let tableComponent = components.first(where: { if case .table = $0.kind { true } else { false } }) {
+                if table?.id != tableComponent.identity {
+                    flushTable()
+                    table = (tableComponent.identity, [], [], nil)
+                }
+                guard let row = components.dropFirst().first, var current = table,
+                      case .tableCell(let column) = first.kind else { continue }
+                // Empty cells produce no run, so place each cell by its column index.
+                func place(_ cells: inout [AttributedString]) {
+                    while cells.count < column { cells.append(AttributedString()) }
+                    cells.append(content)
+                }
+                if case .tableHeaderRow = row.kind {
+                    place(&current.header)
+                } else {
+                    if current.rowID != row.identity {
+                        current.rows.append([])
+                        current.rowID = row.identity
+                    }
+                    place(&current.rows[current.rows.count - 1])
+                }
+                table = current
+                continue
+            }
+            flushTable()
+
+            let quoteDepth = components.filter { $0.kind == .blockQuote }.count
+            let listDepth = components.filter { $0.kind == .orderedList || $0.kind == .unorderedList }.count
+            switch first.kind {
+            case .header(let level):
+                blocks.append(.heading(content, level: level))
+            case .thematicBreak:
+                blocks.append(.rule)
+            case .codeBlock:
+                blocks.append(.code(String(content.characters).trimmingCharacters(in: .newlines)))
+            default:
+                if let itemIndex = components.firstIndex(where: { if case .listItem = $0.kind { true } else { false } }),
+                   case .listItem(let ordinal) = components[itemIndex].kind {
+                    let item = components[itemIndex]
+                    let ordered = components.dropFirst(itemIndex + 1).first?.kind == .orderedList
+                    let marker = markedItems.insert(item.identity).inserted ? (ordered ? "\(ordinal)." : "•") : nil
+                    blocks.append(.listItem(content, marker: marker, depth: listDepth, quoteDepth: quoteDepth))
+                } else {
+                    blocks.append(.paragraph(content, quoteDepth: quoteDepth))
+                }
+            }
+        }
+        flushTable()
+        return blocks
+    }
+
+    static func inline(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(text)
+    }
+
+    private static let blockPatterns: [NSRegularExpression] = [
+        #"^ {0,3}#{1,6}\s+\S"#,                 // heading
+        #"^\s*(?:[-*+]|\d{1,9}[.)])\s+\S"#,     // list item
+        #"^ {0,3}>"#,                           // block quote
+        #"^\s*\|.*\|\s*$"#,                     // table row
+        #"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$"#,  // table delimiter row, outer pipes optional
+        #"^ {0,3}(?:-{3,}|\*{3,}|_{3,})\s*$"#,  // thematic break
+    ].map { try! NSRegularExpression(pattern: $0, options: .anchorsMatchLines) }
+
+    static func hasBlockSyntax(_ text: String) -> Bool {
+        let range = NSRange(text.startIndex..., in: text)
+        return blockPatterns.contains { $0.firstMatch(in: text, range: range) != nil }
+    }
+}

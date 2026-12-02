@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: format chat output as Markdown when it actually is Markdown.\n\nChanges: new `Sources/EditorCore/ChatMarkdown.swift` (`ChatMarkdownBlock.parse`) turns an assistant reply's prose (fenced code is still split out by `ChatSegment`) into headings, list items (bullet/ordinal marker, nesting depth), quotes, tables, rules and indented code using Foundation's full Markdown parser. `ChatMarkdownView` in `Sources/Pre/ChatsUI.swift` renders them. Help: `docs/help/08-chats.md`.\n\nVerification: `swift build` and `scripts/build-app.sh` passed. In Pre Dev (`scripts/open-fixture-app.sh build/md-check/settings.json`), a saved fixture chat in `build/md-check/ws` showed a heading, bold, inline code, a link, a nested bullet/numbered list, a quote bar, a bordered table, a divider and a fenced code block with Copy. No tests were added or run.\n\n**Note:** prose is parsed as full Markdown only when a line looks like block syntax (heading, list item, `>`, `|…|` row or `---` rule). Otherwise it keeps the old inline-only, whitespace-preserving rendering, so plain replies keep their line breaks. In Markdown replies, single newlines inside a paragraph become spaces (CommonMark). Table column alignment is not applied.",
+  "createdAt" : "2026-12-02T03:12:14.132Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-22",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Block Markdown in chat replies",
+  "updatedAt" : "2026-12-02T03:12:14.132Z",
+  "updatedBy" : "agent:claude"
+}

@@ -38,7 +38,7 @@ Pre saves pasted images in `.pre/chats/images/`, downscaled to at most 2000 pixe
 
 Press Return to send. While a reply is streaming, anything you send is queued and goes out when the reply finishes. Antigravity and Codex are the exceptions: they take the message into the running reply (see below), unless you change permissions or skills mid-reply, in which case the message queues with the permission and skills selected when you pressed Return. Later changes apply to later messages. Press Stop (⌘.) to end a reply early. The partial reply stays, and any queued messages return to the message field.
 
-Code in a reply has a **Copy** button.
+Replies written in Markdown are formatted: headings, bulleted and numbered lists, quotes, tables and dividers appear as they would in a document, and code has a **Copy** button. A reply without Markdown structure keeps its line breaks as written.
 
 ## Permissions, skills and providers
 

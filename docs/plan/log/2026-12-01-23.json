@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: check two review comments on `Sources/EditorCore/ChatMarkdown.swift`. Both confirmed and fixed.\n\n1. Empty table cells produce no text run, so `| Build | | Failed |` put Failed under Owner. Cells are now placed by their `tableCell` column index, with gaps filled by empty cells.\n2. Tables without outer pipes (`Name | Status` / `--- | ---`) took the inline path and showed raw pipes. The block detector now also matches a table delimiter row whose outer pipes are optional.\n\nVerification: `swift build` passed. A throwaway `swiftc` harness over ChatMarkdown.swift printed `[\"Build\", \"\", \"Failed\"]` under `[Name, Owner, Status]`, parsed the pipe-less table, and kept a plain two-line reply as one paragraph with its line break. The app wasn't relaunched for this fix. This is the first round of review fixes in this area.",
+  "createdAt" : "2026-12-02T03:21:49.363Z",
+  "date" : "2026-12-01",
+  "id" : "2026-12-01-23",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Chat Markdown tables: review fixes",
+  "updatedAt" : "2026-12-02T03:21:49.363Z",
+  "updatedBy" : "agent:claude"
+}

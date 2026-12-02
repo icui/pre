@@ -1528,9 +1528,7 @@ private struct ChatMessageView: View {
                 ForEach(Array(ChatSegment.parse(message.text).enumerated()), id: \.offset) { _, segment in
                     switch segment {
                     case .prose(let text):
-                        Text(Self.markdown(text))
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
+                        ChatMarkdownView(blocks: ChatMarkdownBlock.parse(text))
                     case let .code(language, text):
                         ChatCodeBlock(language: language, code: text)
                     }
@@ -1544,11 +1542,85 @@ private struct ChatMessageView: View {
                 .textSelection(.enabled)
         }
     }
+}
 
-    static func markdown(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(text)
+/// Renders the block Markdown of an assistant reply's prose: headings, lists, quotes, tables
+/// and rules. Plain replies arrive as one paragraph and look like ordinary text.
+private struct ChatMarkdownView: View {
+    let blocks: [ChatMarkdownBlock]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                self.block(block)
+                    .padding(.top, index > 0 && block.isHeading ? 6 : 0)
+            }
+        }
+        .textSelection(.enabled)
     }
+
+    @ViewBuilder
+    private func block(_ block: ChatMarkdownBlock) -> some View {
+        switch block {
+        case let .paragraph(text, quoteDepth):
+            quoted(quoteDepth) { wrapping(Text(text)) }
+        case let .heading(text, level):
+            wrapping(Text(text))
+                .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
+                .accessibilityAddTraits(.isHeader)
+        case let .listItem(text, marker, depth, quoteDepth):
+            quoted(quoteDepth) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(marker ?? "")
+                        .monospacedDigit()
+                        .foregroundStyle(.paneSecondary)
+                        .frame(minWidth: 14, alignment: .trailing)
+                    wrapping(Text(text))
+                }
+                .padding(.leading, CGFloat(max(depth - 1, 0)) * 18)
+            }
+        case let .table(header, rows):
+            ScrollView(.horizontal) {
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                    if !header.isEmpty {
+                        GridRow { ForEach(header.indices, id: \.self) { Text(header[$0]).bold() } }
+                        Divider()
+                    }
+                    ForEach(rows.indices, id: \.self) { row in
+                        GridRow { ForEach(rows[row].indices, id: \.self) { Text(rows[row][$0]) } }
+                    }
+                }
+                .padding(10)
+            }
+            .background(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+        case let .code(text):
+            ChatCodeBlock(language: nil, code: text)
+        case .rule:
+            Divider().padding(.vertical, 4)
+        }
+    }
+
+    private func wrapping(_ text: Text) -> some View {
+        text.fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private func quoted(_ depth: Int, @ViewBuilder content: () -> some View) -> some View {
+        if depth > 0 {
+            content()
+                .foregroundStyle(.paneSecondary)
+                .padding(.leading, 10)
+                .overlay(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 1).fill(.separator).frame(width: 3)
+                }
+        } else {
+            content()
+        }
+    }
+}
+
+private extension ChatMarkdownBlock {
+    var isHeading: Bool { if case .heading = self { true } else { false } }
 }
 
 private struct ChatCodeBlock: View {
