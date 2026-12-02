@@ -59,6 +59,14 @@ extension WorkspaceWindowModel {
         return true
     }
 
+    /// File › Close Other Panes (⌥⌘W): closes every pane but the focused one, each as ⌘W would.
+    /// Panes that need a question (unsaved file, running command or reply) ask in turn, since
+    /// the window queues their sheets; Cancel keeps just that pane.
+    func requestCloseOtherPanes() {
+        guard let kept = area.layout.focusedPane else { return }
+        for pane in area.layout.leaves.map(\.pane) where pane != kept { requestClosePane(pane) }
+    }
+
     /// Closes a pane (× or ⌘W) and ends or resets what it shows (`PaneCloseAction`): a terminal
     /// or chat ends, a task stops and clears, a persistent pane starts fresh next time, and
     /// unsaved work asks first. − (Minimize to Sidebar) is the way to keep things as they are.

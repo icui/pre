@@ -62,6 +62,7 @@ extension WorkspaceWindowModel {
         case .restoreDefaultEntries: return canRestoreDefaultEntries
         case .expandPopup: return area.popup != nil
         case .close: return area.popup != nil || layout.focusedPane != nil
+        case .closeOtherPanes: return layout.focusedPane != nil && layout.leaves.count > 1
         case .previousCursorPosition: return canGoToPreviousCursorPosition
         case .nextCursorPosition: return canGoToNextCursorPosition
         case .toggleComment: return activeEditorBuffer?.canToggleComment == true
@@ -185,6 +186,7 @@ extension WorkspaceWindowModel {
         case .save: saveActive()
         case .saveAll: saveAll()
         case .close: if !dismissPopupForEscape() { requestClosePane() }
+        case .closeOtherPanes: requestCloseOtherPanes()
         case .closeWindow: window?.performClose(nil)
         case .expandPopup: expandPresentedPopup?()
         case .compare:

@@ -5,7 +5,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     case settings, userGuide, openItem, openFolder, addReference, save, saveAll, closeWindow, expandPopup
     case newFile, newFolder, renameFile, duplicateFile, moveToTrash, openContainingFolder, revealInFinder
     case compare, previousCursorPosition, nextCursorPosition, home, showHistory, unifiedInput, goToLine, restoreDefaultEntries, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
-    case close, undo, redo, toggleComment, indent, outdent, toggleWordWrap
+    case close, closeOtherPanes, undo, redo, toggleComment, indent, outdent, toggleWordWrap
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
     case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch, newWorktree, openMainCheckout
     case newTerminal, showTerminal, clearTerminal, clearTerminalScrollback, newChat
@@ -48,6 +48,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .findPrevious: ("Find Previous", "Edit", "cmd+shift+g")
         case .findSelection: ("Use Selection for Find", "Edit", "cmd+e")
         case .close: ("Close Pane", "File", "cmd+w")
+        case .closeOtherPanes: ("Close Other Panes", "File", "cmd+opt+w")
         case .undo: ("Undo", "Edit", "cmd+z")
         case .redo: ("Redo", "Edit", "cmd+shift+z")
         case .toggleComment: ("Toggle Comment", "Edit", "cmd+/")
