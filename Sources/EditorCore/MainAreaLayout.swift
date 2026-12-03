@@ -266,6 +266,21 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         return sideSubtreeOnPath(in: inFirst ? first : second, edge: edge, focused: focused)
     }
 
+    /// The side and neighboring pane to use when reopening this pane after a close.
+    public func reopeningLocation(for pane: PaneID) -> Location? {
+        func location(in node: Node) -> Location? {
+            guard case let .split(axis, first, second) = node else { return nil }
+            if case let .leaf(id, _) = first, id == pane, let neighbor = second.leaves.first {
+                return .split(neighbor.pane, axis == .horizontal ? .left : .top)
+            }
+            if case let .leaf(id, _) = second, id == pane, let neighbor = first.leaves.first {
+                return .split(neighbor.pane, axis == .horizontal ? .right : .bottom)
+            }
+            return location(in: first) ?? location(in: second)
+        }
+        return root.flatMap(location(in:))
+    }
+
     /// Closes a pane; its sibling takes the parent split's place while surviving ancestor splits
     /// keep their saved proportions. Focus moves to the sibling's leading pane if the closed pane had it.
     public mutating func close(_ pane: PaneID) {

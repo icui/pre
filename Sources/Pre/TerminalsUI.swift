@@ -153,8 +153,8 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Ends the terminal's shell and removes its entry and panes. Not undoable: the process is gone.
-    func closeTerminal(_ id: SmartEntry.ID) {
+    /// Ends the shell and removes its panes. A pane close can reopen the saved transcript.
+    func closeTerminal(_ id: SmartEntry.ID, rememberingPane pane: MainAreaLayout.PaneID? = nil) {
         if let controller = terminalControllers[id], let session = terminals.session(id),
            settings.int(for: .terminalHistoryLimit) > 0 {
             let exitCode: Int32? = if case .exited(let code) = session.state { code } else { nil }
@@ -167,6 +167,9 @@ extension WorkspaceWindowModel {
             intelligence.transferBoost(from: id, to: record.id)
             heldSidebarOrder = heldSidebarOrder?.map { $0 == id ? record.id : $0 }
             updateTerminalHistory(adding: record)
+            if let pane, layout.entry(in: pane) == id, terminalHistory.contains(where: { $0.id == record.id }) {
+                rememberClosedPane(pane, reopening: record.id)
+            }
         }
         terminalControllers.removeValue(forKey: id)?.close()
         commandAdditions.removeValue(forKey: id)

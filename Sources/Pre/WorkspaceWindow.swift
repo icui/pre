@@ -1037,9 +1037,45 @@ final class WorkspaceWindowModel: ObservableObject {
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
 
+    private struct ClosedPane {
+        let entryID: SmartEntry.ID
+        let location: MainAreaLayout.Location?
+        let fileMode: FileViewMode?
+    }
+
+    @Published private var closedPanes: [ClosedPane] = []
+
+    private var lastReopenablePane: Int? {
+        closedPanes.lastIndex { closed in
+            !area.shownEntries.contains(closed.entryID) && entry(id: closed.entryID) != nil
+        }
+    }
+
+    var canReopenClosedPane: Bool { lastReopenablePane != nil }
+
+    func rememberClosedPane(_ pane: MainAreaLayout.PaneID, reopening entryID: SmartEntry.ID) {
+        closedPanes.removeAll { $0.entryID == entryID }
+        closedPanes.append(ClosedPane(entryID: entryID, location: layout.reopeningLocation(for: pane),
+                                      fileMode: fileModes[entryID]))
+    }
+
+    func reopenClosedPane() {
+        guard let index = lastReopenablePane, let entry = entry(id: closedPanes[index].entryID) else { return }
+        let closed = closedPanes.remove(at: index)
+        closedPanes.removeSubrange(index...)
+        fileModes[entry.id] = closed.fileMode
+        var edge = MainAreaLayout.Edge.right
+        if case let .split(neighbor, originalEdge) = closed.location, layout.entry(in: neighbor) != nil {
+            area.focus(neighbor)
+            edge = originalEdge
+        }
+        open(entry, splitting: edge)
+    }
+
     func closePane(_ pane: MainAreaLayout.PaneID? = nil) {
         guard let pane = pane ?? area.layout.focusedPane else { return }
         if let id = area.layout.entry(in: pane) {
+            rememberClosedPane(pane, reopening: id)
             fileModes.removeValue(forKey: id)
             intelligence.recordPaneClosed(id)
         }
@@ -1241,6 +1277,7 @@ final class WorkspaceWindowModel: ObservableObject {
         isRestoringArea = true
         defer { isRestoringArea = false }
         fileModes.removeAll()
+        closedPanes.removeAll()
         // Whatever showed before the folder (Home) gives way to its saved layout, or to nothing.
         guard let file = MainAreaStore.load(main: main) else {
             sidebarPins = SidebarPins()

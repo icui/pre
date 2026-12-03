@@ -97,7 +97,7 @@ extension WorkspaceWindowModel {
             closePane(pane)
         case .endTerminal:
             confirmTerminate([id], scope: .pane) { [weak self] in
-                withAnimation(Motion.layout) { self?.closeTerminal(id) }
+                withAnimation(Motion.layout) { self?.closeTerminal(id, rememberingPane: pane) }
             }
         case .finishChat:
             confirmStopChat(id) { [weak self] in self?.finishChat(id); close() }

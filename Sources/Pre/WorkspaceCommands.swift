@@ -203,6 +203,7 @@ struct CloseAndSaveCommands: Commands {
             Button(closeTitle) { close() }
                 .commandShortcut(.close, window?.commands ?? CommandRegistry())
             windowCommandButton(.closeOtherPanes, window)
+            windowCommandButton(.reopenClosedPane, window)
             Button(EditorCommand.closeWindow.descriptor.title) { NSApp.keyWindow?.performClose(nil) }
                 .commandShortcut(.closeWindow, window?.commands ?? CommandRegistry())
             Button(EditorCommand.expandPopup.descriptor.title) { swipeCommands?.controller?.expandPopup() }
