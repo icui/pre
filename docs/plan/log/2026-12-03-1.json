@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Queued prompts now lock provider selection, and queued step work hides the completion proposal. RunFileChange caches restored diff hunks on first access. Updated chat help and the agent-sessions skill. swift build succeeded. timeout 180 scripts/test.sh --filter runReviewsComeBackWithRevertsAndVerification passed (1 test). Note: live snapshot comparison still builds hunks in the background. UI checks and large-workspace timing remain manual.",
+  "createdAt" : "2026-12-03T05:05:06.020Z",
+  "id" : "2026-12-03-1",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "20e"
+  ],
+  "title" : "Address write queue and archive restoration review",
+  "updatedAt" : "2026-12-03T05:05:06.020Z",
+  "updatedBy" : "agent:codex"
+}

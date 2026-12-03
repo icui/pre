@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Request: check the new changes, then fix the issue found. Checked the uncommitted Codex changes (provider lock while a first message waits, Propose Marking Step Done hidden while work is queued, `finished = nil` when a past chat's message is held, transcript following the waiting card and new queued follow-ups); no issues that matter.\n\nIssue fixed: after a relaunch a restored card worked out each file's diff on the main thread the first time it drew (+N −M counts), and `difference(from:)` takes ~2.5 s for a fully rewritten 10,000-line file (measured, -O). Fix: `RunFileChange.hunks` is a stored property again, computed once in `init` (live runs do this in the background in `finishRun`) and saved in the archive; `DiffHunk`/`DiffLine` are Codable; the Mutex cache is removed. `ChatArchive.version` 5 → 6 (no migration: v5 dev chats are no longer read). Agent-sessions skill updated.\n\nVerification: `swift build` ok; `timeout 300 scripts/test.sh --filter \"ChatArchiveTests|RunSnapshotTests|RunRevert\"` 27 passed. Not checked in Pre Dev (encoding-only change, covered by `runReviewsComeBackWithRevertsAndVerification`).\n\nNote: this was the second round of review fixes on 20e; per CLAUDE.md, further concerns go to needs-human-check rather than another round.",
+  "createdAt" : "2026-12-03T05:23:55.691Z",
+  "date" : "2026-12-03",
+  "id" : "2026-12-03-2",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "20e"
+  ],
+  "title" : "20e review round 2: save diff hunks with run reviews",
+  "updatedAt" : "2026-12-03T05:23:55.691Z",
+  "updatedBy" : "agent:claude"
+}

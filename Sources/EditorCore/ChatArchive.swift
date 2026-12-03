@@ -5,7 +5,7 @@ import Foundation
 /// streaming comes back stopped, with a notice saying so.
 public enum ChatArchive {
     public static let folderName = "chats"
-    static let version = 5
+    static let version = 6
 
     public static func folder(main: URL) -> URL {
         PreFolder.url(main: main).appending(path: folderName, directoryHint: .isDirectory)

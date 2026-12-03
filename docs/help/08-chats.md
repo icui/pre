@@ -153,7 +153,7 @@ Only one chat at a time edits a workspace without asking (Accept Edits, Auto or 
 - **Send Now** sends it right away anyway.
 - **Cancel** stops waiting and puts the message back in the message field.
 
-Plan and Ask chats never wait, because they ask before each edit. A waiting message isn't kept if Pre quits.
+Plan and Ask chats never wait, because they ask before each edit. While the first message waits, its provider is locked. Cancel it to choose another provider. In a step-linked chat, Propose Marking Step Done becomes available after queued work finishes. A waiting message isn't kept if Pre quits.
 
 ## Revert a run's changes
 

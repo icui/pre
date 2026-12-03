@@ -357,7 +357,7 @@ extension WorkspaceWindowModel {
     /// The step a finished turn of a step-linked CLI chat could mark done, while nothing from
     /// that chat waits for an answer (step 19h's quiet post-turn action).
     func stepToProposeDone(in session: ChatSession) -> PlanStep? {
-        guard let stepID = session.stepID, !session.isRunning, session.provider.agentProvider != nil,
+        guard let stepID = session.stepID, !session.isRunning, session.queue.isEmpty, session.provider.agentProvider != nil,
               PlanMCPExecutable.url != nil, session.messages.last(where: { $0.role.isConversation })?.role == .assistant,
               let step = projectPlan?.step(id: stepID), step.status != .done,
               pendingPlanProposals(chatID: session.id).isEmpty else { return nil }
@@ -457,6 +457,7 @@ extension WorkspaceWindowModel {
            let holder = writeHolder(excluding: id) {
             chats.update(id) {
                 if $0.messages.isEmpty, $0.queue.isEmpty { $0.title = ChatSession.title(for: draft.text) }
+                $0.finished = nil
                 $0.queue.insert(draft, at: 0)
                 $0.writeWait = ChatWriteWait(holderID: holder.id, holderTitle: holder.title)
             }
@@ -876,55 +877,66 @@ struct ChatView: View {
 
     private var transcript: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    if let session {
-                        transcriptBody(session)
+            transcriptScrollView(proxy)
+                .onChange(of: session?.messages.last?.text.count) {
+                    followOutput(proxy)
+                    refreshFind()
+                }
+                .onChange(of: session?.messages.count) {
+                    if session?.messages.last?.role == .user { navigator.following = true }
+                    followOutput(proxy)
+                    refreshFind()
+                }
+                .onChange(of: session?.queue.count) { old, new in
+                    if (new ?? 0) > (old ?? 0) { navigator.following = true }
+                    followOutput(proxy)
+                }
+                .onChange(of: session?.writeWait != nil) { _, waiting in
+                    if waiting { followOutput(proxy) }
+                }
+                .onChange(of: pendingPromptCount) { followOutput(proxy) }
+                .onChange(of: window.pendingPlanProposals(chatID: chatID).count) { followOutput(proxy) }
+                .onChange(of: navigator.promptJumpRequest) { jumpToPrompt(proxy) }
+                .onChange(of: navigator.findScrollRequest) { scrollToFindMatch(proxy) }
+                .overlay(alignment: .bottom) {
+                    if !navigator.following, let session {
+                        jumpToLatestButton(session, proxy)
                     }
                 }
-                .scrollTargetLayout()
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .environment(\.chatFindHighlight, navigator.highlight)
-            }
-            .scrollPosition(id: Binding(get: { navigator.topItemID }, set: { navigator.topItemID = $0 }), anchor: .top)
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
-                ScrollMetrics(offset: geometry.contentOffset.y,
-                              toBottom: geometry.contentSize.height - geometry.visibleRect.maxY)
-            } action: { old, new in
-                // Growing content leaves the offset alone; only scrolling up moves it back.
-                if new.toBottom < 24 {
-                    if !navigator.following { navigator.following = true }
-                } else if new.offset < old.offset - 1, navigator.following {
-                    navigator.following = false
-                    navigator.seenCount = conversationCount
+        }
+    }
+
+    private func transcriptScrollView(_ proxy: ScrollViewProxy) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                if let session {
+                    transcriptBody(session)
                 }
             }
-            .onDisappear { if navigator.following { navigator.topItemID = nil } }
-            .onAppear {
-                // Back to where this chat was left, unless it was following the newest output.
-                guard !navigator.following, let top = navigator.topItemID else { return }
-                DispatchQueue.main.async { proxy.scrollTo(top, anchor: .top) }
+            .scrollTargetLayout()
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.chatFindHighlight, navigator.highlight)
+        }
+        .scrollPosition(id: Binding(get: { navigator.topItemID }, set: { navigator.topItemID = $0 }), anchor: .top)
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
+            ScrollMetrics(offset: geometry.contentOffset.y,
+                          toBottom: geometry.contentSize.height - geometry.visibleRect.maxY)
+        } action: { old, new in
+            // Growing content leaves the offset alone; only scrolling up moves it back.
+            if new.toBottom < 24 {
+                if !navigator.following { navigator.following = true }
+            } else if new.offset < old.offset - 1, navigator.following {
+                navigator.following = false
+                navigator.seenCount = conversationCount
             }
-            .onChange(of: session?.messages.last?.text.count) {
-                followOutput(proxy)
-                refreshFind()
-            }
-            .onChange(of: session?.messages.count) {
-                if session?.messages.last?.role == .user { navigator.following = true }
-                followOutput(proxy)
-                refreshFind()
-            }
-            .onChange(of: pendingPromptCount) { followOutput(proxy) }
-            .onChange(of: window.pendingPlanProposals(chatID: chatID).count) { followOutput(proxy) }
-            .onChange(of: navigator.promptJumpRequest) { jumpToPrompt(proxy) }
-            .onChange(of: navigator.findScrollRequest) { scrollToFindMatch(proxy) }
-            .overlay(alignment: .bottom) {
-                if !navigator.following, let session {
-                    jumpToLatestButton(session, proxy)
-                }
-            }
+        }
+        .onDisappear { if navigator.following { navigator.topItemID = nil } }
+        .onAppear {
+            // Back to where this chat was left, unless it was following the newest output.
+            guard !navigator.following, let top = navigator.topItemID else { return }
+            DispatchQueue.main.async { proxy.scrollTo(top, anchor: .top) }
         }
     }
 

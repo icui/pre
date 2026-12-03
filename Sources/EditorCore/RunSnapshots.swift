@@ -132,7 +132,7 @@ public struct RunSnapshot: Equatable, Sendable {
 }
 
 /// One file a run changed, with its text before and after when the snapshot kept it. Saved
-/// with the chat (step 20e); the hunks are worked out again when it is read.
+/// with the chat (step 20e), hunks included.
 public struct RunFileChange: Identifiable, Equatable, Codable, Sendable {
     public enum Kind: String, Equatable, Codable, Sendable {
         case created, modified, deleted
@@ -168,6 +168,7 @@ public struct RunFileChange: Identifiable, Equatable, Codable, Sendable {
     public let after: Content?
     /// The agent reported editing this file; otherwise the change was only observed on disk.
     public let isReported: Bool
+    /// Saved with the chat too, so a restored card doesn't rework a large diff on the main thread.
     public let hunks: [DiffHunk]
 
     public init(path: String, kind: Kind, before: Content?, after: Content?, isReported: Bool) {
@@ -181,17 +182,6 @@ public struct RunFileChange: Identifiable, Equatable, Codable, Sendable {
         } else {
             hunks = []
         }
-    }
-
-    enum CodingKeys: String, CodingKey { case path, kind, before, after, isReported }
-
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(path: try container.decode(String.self, forKey: .path),
-                  kind: try container.decode(Kind.self, forKey: .kind),
-                  before: try container.decodeIfPresent(Content.self, forKey: .before),
-                  after: try container.decodeIfPresent(Content.self, forKey: .after),
-                  isReported: try container.decode(Bool.self, forKey: .isReported))
     }
 
     /// A diff can be shown: both sides were kept (a missing side counts as empty).
@@ -250,8 +240,8 @@ public struct RunVerification: Equatable, Codable, Sendable {
 
 // MARK: - Line diff
 
-public struct DiffLine: Equatable, Sendable {
-    public enum Kind: Equatable, Sendable { case context, added, removed }
+public struct DiffLine: Equatable, Codable, Sendable {
+    public enum Kind: Equatable, Codable, Sendable { case context, added, removed }
     public let kind: Kind
     public let text: String
     /// 1-based line in the earlier version (context and removed lines).
@@ -263,7 +253,7 @@ public struct DiffLine: Equatable, Sendable {
 }
 
 /// A run of changed lines with up to three unchanged lines around it, as in `git diff`.
-public struct DiffHunk: Equatable, Sendable {
+public struct DiffHunk: Equatable, Codable, Sendable {
     public let lines: [DiffLine]
 
     public var oldStart: Int { lines.first { $0.oldLine != nil }?.oldLine ?? 0 }

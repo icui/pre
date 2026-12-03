@@ -316,7 +316,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     }
 
     /// The provider is fixed after the first message: it keeps its own session.
-    public var canChangeProvider: Bool { messages.isEmpty }
+    public var canChangeProvider: Bool { messages.isEmpty && queue.isEmpty }
 
     /// Switches provider before the first message. Models belong to a provider, so the model
     /// and effort choice resets.
