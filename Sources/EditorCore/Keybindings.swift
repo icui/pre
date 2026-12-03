@@ -173,7 +173,10 @@ public struct KeybindingEntry: Equatable, Sendable {
         // Adding back a removed built-in shortcut just drops its removal.
         let targetScope = scope ?? command.defaultScope
         if command.builtInBindings.contains(where: { $0.key == key && $0.scope == targetScope }),
-           let index = list.firstIndex(where: { $0.removes && $0.command == command.rawValue && $0.key == key }) {
+           let index = list.firstIndex(where: {
+               $0.removes && $0.command == command.rawValue && $0.key == key
+                   && ($0.when == nil || $0.when == targetScope.rawValue)
+           }) {
             list.remove(at: index)
         } else {
             list.append(KeybindingEntry(key: key, command: command.rawValue, when: when))
@@ -190,7 +193,8 @@ public struct KeybindingEntry: Equatable, Sendable {
             list.removeAll { !$0.removes && $0.command == binding.command.rawValue && $0.key == binding.key
                 && ($0.when ?? binding.command.defaultScope.rawValue) == binding.scope.rawValue }
         case .builtIn:
-            list.append(KeybindingEntry(key: binding.key, command: binding.command.rawValue, removes: true))
+            list.append(KeybindingEntry(key: binding.key, command: binding.command.rawValue,
+                                        when: binding.scope.rawValue, removes: true))
         }
         return list.isEmpty ? nil : .array(list.map(\.settingValue))
     }

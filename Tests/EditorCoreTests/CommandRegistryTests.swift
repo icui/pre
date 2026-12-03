@@ -301,6 +301,22 @@ struct CommandRegistryTests {
         #expect(value == nil)
         #expect(!KeybindingEntry.customizes(.toggleComment, in: value))
     }
+
+    @Test func removingScopedBuiltInKeepsCustomBindingInAnotherScope() {
+        // Bind ⌘N to New Chat in the sidebar, then remove New Chat's built-in ⌘N for Chat.
+        var value = KeybindingEntry.adding("cmd+n", command: .newChat, scope: .sidebar, to: nil)
+        var registry = CommandRegistry(overrides: value)
+        let chatCmdN = registry.bindings.first { $0.command == .newChat && $0.key == "cmd+n" && $0.scope == .chat }!
+        value = KeybindingEntry.removing(chatCmdN, from: value)
+        registry = CommandRegistry(overrides: value)
+        #expect(registry.binding(forKey: "cmd+n", in: KeyContext(focus: .sidebar))?.command == .newChat)
+        #expect(registry.binding(forKey: "cmd+n", in: KeyContext(focus: .chat)) == nil)
+        // Adding ⌘N back in Chat drops the removal and restores the built-in binding.
+        value = KeybindingEntry.adding("cmd+n", command: .newChat, scope: .chat, to: value)
+        registry = CommandRegistry(overrides: value)
+        #expect(registry.binding(forKey: "cmd+n", in: KeyContext(focus: .chat))?.source == .builtIn)
+        #expect(registry.binding(forKey: "cmd+n", in: KeyContext(focus: .sidebar))?.command == .newChat)
+    }
 }
 
 /// The `commands.keybindings` list that replaces each command's shortcuts with the given key

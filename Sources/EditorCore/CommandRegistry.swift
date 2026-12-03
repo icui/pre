@@ -211,9 +211,9 @@ public struct CommandRegistry: Sendable {
         var user: [KeyBinding] = []
         var issues: [String] = []
 
-        func remove(_ command: EditorCommand, key: String?) {
-            builtIn.removeAll { $0.command == command && (key == nil || $0.key == key) }
-            user.removeAll { $0.command == command && (key == nil || $0.key == key) }
+        func remove(_ command: EditorCommand, key: String?, scope: KeyScope?) {
+            builtIn.removeAll { $0.command == command && (key == nil || $0.key == key) && (scope == nil || $0.scope == scope) }
+            user.removeAll { $0.command == command && (key == nil || $0.key == key) && (scope == nil || $0.scope == scope) }
         }
 
         for entry in KeybindingEntry.entries(from: overrides, problems: &issues) {
@@ -230,18 +230,19 @@ public struct CommandRegistry: Sendable {
                     continue
                 }
             }
-            var scope = command.defaultScope
+            var parsedScope: KeyScope?
             if let when = entry.when {
                 guard let parsed = KeyScope(rawValue: when) else {
                     issues.append("Unknown scope ‘\(when)’ for ‘\(entry.command)’. Use one of: \(KeyScope.allCases.map(\.rawValue).joined(separator: ", ")).")
                     continue
                 }
-                scope = parsed
+                parsedScope = parsed
             }
             if entry.removes {
-                remove(command, key: key)
+                remove(command, key: key, scope: parsedScope)
                 continue
             }
+            let scope = parsedScope ?? command.defaultScope
             guard let key else { continue }
             user.removeAll { $0.command == command && $0.key == key && $0.scope == scope }
             user.append(KeyBinding(key: key, command: command, scope: scope, source: .user))
