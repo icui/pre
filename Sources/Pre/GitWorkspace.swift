@@ -1432,9 +1432,10 @@ private struct RemoteButtons: View {
 
 /// The commit message field and the controls around it. The button's title and the line
 /// beside it always say what pressing it will do (`GitCommit.plan`). ⌘Return commits.
-private struct CommitBox: View {
+struct CommitBox: View {
     @ObservedObject var model: WorkspaceWindowModel
     let repo: GitWorkspace
+    var autoFocus: Bool = false
     @FocusState private var isCommitFieldFocused: Bool
 
     private struct AutoGenerateTrigger: Equatable {
@@ -1567,6 +1568,9 @@ private struct CommitBox: View {
         .padding(.vertical, 4)
         .onAppear {
             model.scheduleAutoCommitMessageIfNeeded()
+            if autoFocus {
+                isCommitFieldFocused = true
+            }
         }
         .onChange(of: autoGenerateTrigger) { _, _ in
             model.scheduleAutoCommitMessageIfNeeded()

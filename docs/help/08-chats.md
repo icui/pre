@@ -140,6 +140,7 @@ When an agent that can edit files answers a message, Pre notes the workspace's f
 - When two chats run at once, a file another chat's agent reported editing stays on that chat's card.
 - **Review in…** chooses a model and opens a Plan chat with this run’s changed files and diffs attached, ready to send for code review.
 - **Verify with Task** runs one of your tasks (for example a build or tests) to check the changes. The card then shows the task's result, such as **Build: Succeeded** or **Exited (1) · 2 problems**, and **Show Output** reopens its output after it exits. **Verify Again** runs a task again.
+- **Commit…** (on the latest card in a Git workspace with uncommitted changes) opens an inline commit popover with the pre-drafted commit message, scope controls, and **Open Changes** if you want to stage individual files or hunks first.
 - **Mark as Reviewed** marks that run's changes as reviewed. The eye in the sidebar clears once every run has been reviewed.
 
 Files the agent changes update in open editors as it works, as with any change on disk. An editor without unsaved edits shows the new text right away, and ⌘Z brings back what it showed before. An editor with unsaved edits keeps them and shows a banner: **Use Disk Version** takes the agent's version (⌘Z brings yours back), and **Keep Mine** keeps your text and saves the agent's version in Pre's Recovered folder. Until you review a run, unreverted files the agent reported editing rank higher among the sidebar's recent entries.

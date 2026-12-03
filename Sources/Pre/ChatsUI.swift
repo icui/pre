@@ -1101,7 +1101,7 @@ struct ChatView: View {
                     .id(item.id)
             }
             ForEach(session.reviews.filter { review in item.messageIDs.contains { $0 == review.afterMessageID } }) { review in
-                RunReviewCard(review: review, chatID: chatID, window: window)
+                RunReviewCard(review: review, chatID: chatID, isLatest: review.id == session.reviews.last?.id, window: window)
                     .id("review:\(review.id.uuidString)")
             }
         }
@@ -1488,12 +1488,14 @@ private struct RunReviewCard: View {
     @ObservedObject private var models = AgentModelStore.shared
     let review: RunReview
     let chatID: SmartEntry.ID
+    let isLatest: Bool
     @ObservedObject var window: WorkspaceWindowModel
     @StateObject private var state = ExpandedFiles()
 
     private final class ExpandedFiles: ObservableObject {
         @Published var paths: Set<String> = []
         @Published var revert: RunRevertRequest?
+        @Published var showCommitPopover = false
     }
 
     var body: some View {
@@ -1575,6 +1577,20 @@ private struct RunReviewCard: View {
             .menuStyle(.button)
             .fixedSize()
             .help("Run one of your tasks to check this run's changes")
+            if let repo = window.git,
+               (isLatest && !repo.status.changes.isEmpty) || state.showCommitPopover {
+                Button("Commit…") {
+                    state.showCommitPopover.toggle()
+                }
+                .fixedSize()
+                .help("Commit workspace changes")
+                .popover(isPresented: $state.showCommitPopover, arrowEdge: .bottom) {
+                    RunCommitPopover(model: window, repo: repo) {
+                        state.showCommitPopover = false
+                        window.open(repo.changes)
+                    }
+                }
+            }
         }
     }
 
@@ -1694,6 +1710,45 @@ private struct RunReviewCard: View {
             }
             .padding(.leading, 18)
         }
+    }
+}
+
+private struct RunCommitPopover: View {
+    @ObservedObject var model: WorkspaceWindowModel
+    let repo: GitWorkspace
+    let openChanges: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Commit")
+                    .font(.headline)
+                Text(repo.status.branch)
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                Button("Open Changes") { openChanges() }
+                    .buttonStyle(.link)
+                    .font(.caption)
+            }
+            if let error = model.gitActionError {
+                HStack(alignment: .firstTextBaseline) {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                        .font(.caption)
+                        .popupSafeTextSelection()
+                    Spacer()
+                    Button("Dismiss") { model.gitActionError = nil }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                }
+            }
+            CommitBox(model: model, repo: repo, autoFocus: true)
+        }
+        .padding(12)
+        .frame(width: 380)
     }
 }
 
