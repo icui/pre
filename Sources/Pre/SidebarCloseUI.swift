@@ -94,14 +94,15 @@ extension WorkspaceWindowModel {
             }
             return true
         }
-        if entry.kind == .file, unsavedEntries.contains(entry.id), let url = entry.url,
-           let buffer = unsavedBuffers.first(where: { $0.url == FileNode.canonical(url) }) {
+        if entry.kind == .file, unsavedEntries.contains(entry.id),
+           let buffer = unsavedBuffers.first(where: { $0.entryID == entry.id }) {
             ask(about: [buffer], scope: .pane) { [weak self] decision in
                 guard let self else { return }
                 switch decision {
                 case .save:
                     if self.save([buffer]) {
-                        withAnimation(Motion.layout) { self.close(entry) }
+                        let target = self.entry(id: buffer.entryID) ?? entry
+                        withAnimation(Motion.layout) { self.close(target) }
                     }
                 case .discard:
                     buffer.revert()
@@ -123,18 +124,20 @@ extension WorkspaceWindowModel {
     /// Returns false if saving failed so the entry stays open.
     @discardableResult
     func saveAndCloseFromSidebar(_ entry: SmartEntry) -> Bool {
-        if entry.kind == .file, let url = entry.url,
-           let buffer = unsavedBuffers.first(where: { $0.url == FileNode.canonical(url) }) {
+        var target = entry
+        if entry.kind == .file,
+           let buffer = unsavedBuffers.first(where: { $0.entryID == entry.id }) {
             guard save([buffer]) else { return false }
+            target = self.entry(id: buffer.entryID) ?? entry
         }
-        withAnimation(Motion.layout) { close(entry) }
+        withAnimation(Motion.layout) { close(target) }
         return true
     }
 
     /// Reverts an edited file and closes its sidebar entry (inline swipe-left "Discard" button).
     func discardAndCloseFromSidebar(_ entry: SmartEntry) {
-        if entry.kind == .file, let url = entry.url,
-           let buffer = unsavedBuffers.first(where: { $0.url == FileNode.canonical(url) }) {
+        if entry.kind == .file,
+           let buffer = unsavedBuffers.first(where: { $0.entryID == entry.id }) {
             buffer.revert()
         }
         withAnimation(Motion.layout) { close(entry) }
@@ -152,6 +155,13 @@ extension WorkspaceWindowModel {
 
     func close(_ entry: SmartEntry) {
         guard isVisibleInSidebar(entry.id) else { return }
+        if SmartEntry.isUntitledID(entry.id) {
+            if let pane = area.layout.pane(containing: entry.id) { area.close(pane) }
+            if area.popup?.entry == entry.id { _ = dismissPopupForEscape() }
+            discardUntitledFile(entry.id)
+            syncSelection()
+            return
+        }
         var area = self.area
         var recents = recentFiles
         var close = sidebarClose

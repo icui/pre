@@ -22,7 +22,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .openItem: ("Open…", "File", "cmd+o")
         case .openFolder: ("Open Workspace Folder…", "File", "cmd+shift+o")
         case .addReference: ("Add Reference Folder…", "File", "cmd+opt+o")
-        case .newFile: ("New File…", "File", "cmd+opt+n")
+        case .newFile: ("New File", "File", "cmd+opt+n")
         case .newFolder: ("New Folder…", "File", "cmd+shift+n")
         case .renameFile: ("Rename…", "File", nil)
         case .duplicateFile: ("Duplicate", "File", nil)
@@ -125,6 +125,21 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         }
     }
 
+    /// All built-in bindings: the primary and additional shortcuts in `defaultScope`, plus
+    /// pane-focused `⌘N` bindings that open a new pane of the same type.
+    public var builtInBindings: [KeyBinding] {
+        var list = ([descriptor.shortcut].compactMap { $0 } + additionalShortcuts).map {
+            KeyBinding(key: $0, command: self, scope: defaultScope, source: .builtIn)
+        }
+        switch self {
+        case .newChat: list.append(KeyBinding(key: "cmd+n", command: self, scope: .chat, source: .builtIn))
+        case .newTerminal: list.append(KeyBinding(key: "cmd+n", command: self, scope: .terminal, source: .builtIn))
+        case .newFile: list.append(KeyBinding(key: "cmd+n", command: self, scope: .editor, source: .builtIn))
+        default: break
+        }
+        return list
+    }
+
     public var arguments: [String] {
         switch self {
         case .openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow, .closeEntry, .togglePin: ["entryID"]
@@ -192,11 +207,7 @@ public struct CommandRegistry: Sendable {
     /// `overrides` is the `commands.keybindings` setting: a list of `{key, command, when}`
     /// entries (`"-command"` removes).
     public init(overrides: SettingValue? = nil) {
-        var builtIn = EditorCommand.allCases.flatMap { command in
-            ([command.descriptor.shortcut].compactMap { $0 } + command.additionalShortcuts).map {
-                KeyBinding(key: $0, command: command, scope: command.defaultScope, source: .builtIn)
-            }
-        }
+        var builtIn = EditorCommand.allCases.flatMap(\.builtInBindings)
         var user: [KeyBinding] = []
         var issues: [String] = []
 

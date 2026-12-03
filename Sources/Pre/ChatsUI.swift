@@ -280,7 +280,8 @@ extension WorkspaceWindowModel {
         guard buffer.failure == nil else { return nil }
         if let selection = editorSelection(in: buffer) { return selection }
         guard wholeFileWithoutSelection else { return nil }
-        return .file(buffer.storage.string, path: chatPath(for: buffer.url))
+        let path = buffer.isUntitled ? buffer.displayName : chatPath(for: buffer.url)
+        return .file(buffer.storage.string, path: path)
     }
 
     func editorSelection(in buffer: FileBuffer, includeText: Bool = true) -> ChatAttachment? {
@@ -289,8 +290,9 @@ extension WorkspaceWindowModel {
               NSMaxRange(range) <= text.length else { return nil }
         let first = buffer.lineIndex.lineAndColumn(at: range.location).line
         let last = buffer.lineIndex.lineAndColumn(at: NSMaxRange(range) - 1).line
+        let path = buffer.isUntitled ? buffer.displayName : chatPath(for: buffer.url)
         return .selection(includeText ? text.substring(with: range) : "",
-                          path: chatPath(for: buffer.url), firstLine: first, lastLine: last)
+                          path: path, firstLine: first, lastLine: last)
     }
 
     /// A path relative to the main folder when the file is inside it.
@@ -305,7 +307,7 @@ extension WorkspaceWindowModel {
     func fileChatContext(_ url: URL) -> ChatAttachment? {
         let path = chatPath(for: url)
         let canonical = FileNode.canonical(url)
-        if let buffer = openBuffers.first(where: { $0.url == canonical && $0.failure == nil }) {
+        if let buffer = openBuffers.first(where: { !$0.isUntitled && $0.url == canonical && $0.failure == nil }) {
             return .file(buffer.storage.string, path: path)
         }
         guard case .text(let file) = DiskSync.read(url) else {

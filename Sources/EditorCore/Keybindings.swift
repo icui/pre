@@ -5,7 +5,7 @@ import Foundation
 public enum KeyScope: String, CaseIterable, Sendable {
     case global
     // The control with keyboard focus.
-    case editor, terminal, inputBox, sidebar
+    case editor, terminal, chat, inputBox, sidebar
     // The focused pane's kind.
     case explorer, find, changes, problems, plan, settings
 
@@ -14,6 +14,7 @@ public enum KeyScope: String, CaseIterable, Sendable {
         case .global: "Everywhere"
         case .editor: "Text Editor"
         case .terminal: "Terminal"
+        case .chat: "Chat"
         case .inputBox: "Input Box"
         case .sidebar: "Sidebar"
         case .explorer: "File Explorer"
@@ -25,7 +26,7 @@ public enum KeyScope: String, CaseIterable, Sendable {
         }
     }
 
-    public var isFocusScope: Bool { [.editor, .terminal, .inputBox, .sidebar].contains(self) }
+    public var isFocusScope: Bool { [.editor, .terminal, .chat, .inputBox, .sidebar].contains(self) }
 }
 
 /// Where keyboard focus is: the focused control's scope, the focused pane's kind, then global.
@@ -82,7 +83,7 @@ public enum KeyChord {
     public static let specialKeys: Set<String> = ["return", "left", "right", "up", "down", "delete", "escape", "tab", "space"]
     static let modifierOrder = ["cmd", "ctrl", "opt", "shift"]
     /// The system's own menu shortcuts and ⌘1–⌘9 (the Go menu's entries) can't be rebound.
-    public static let reserved: Set<String> = ["cmd+c", "cmd+x", "cmd+v", "cmd+a", "cmd+q", "cmd+h", "cmd+m", "cmd+n"]
+    public static let reserved: Set<String> = ["cmd+c", "cmd+x", "cmd+v", "cmd+a", "cmd+q", "cmd+h", "cmd+m"]
 
     public struct Invalid: Error, Equatable, Sendable { public let message: String }
 
@@ -170,8 +171,8 @@ public struct KeybindingEntry: Equatable, Sendable {
         let when = scope.flatMap { $0 == command.defaultScope ? nil : $0.rawValue }
         list.removeAll { !$0.removes && $0.command == command.rawValue && $0.key == key && $0.when == when }
         // Adding back a removed built-in shortcut just drops its removal.
-        let builtIn = [command.descriptor.shortcut].compactMap { $0 } + command.additionalShortcuts
-        if when == nil, builtIn.contains(key),
+        let targetScope = scope ?? command.defaultScope
+        if command.builtInBindings.contains(where: { $0.key == key && $0.scope == targetScope }),
            let index = list.firstIndex(where: { $0.removes && $0.command == command.rawValue && $0.key == key }) {
             list.remove(at: index)
         } else {

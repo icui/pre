@@ -125,7 +125,7 @@ extension WorkspaceWindowModel {
             }
             let total = max(buffer.lineIndex.lineCount, 1)
             let current = buffer.currentLineAndColumn
-            let fileName = buffer.url.lastPathComponent
+            let fileName = buffer.displayName
             if let target = GoToLineTarget.parse(trimmed) {
                 let clampedLine = max(1, min(total, target.line))
                 let title = target.column.map { "Go to Line \(clampedLine), Column \($0)" }
@@ -309,7 +309,7 @@ extension WorkspaceWindowModel {
                 let detail = action.matchCount?.summary ?? "Find in Page"
                 return UnifiedMatch(id: action.invocation,
                                     title: action.title,
-                                    category: "\(buffer.url.lastPathComponent) · \(detail)") { [weak self] in
+                                    category: "\(buffer.displayName) · \(detail)") { [weak self] in
                     guard let self, let target = self.activeEditorBuffer else { NSSound.beep(); return }
                     target.presentFindBar(showReplace: false, query: action.query)
                 }

@@ -33,9 +33,8 @@ struct MainArea: View {
             } else {
                 Text(mode.emptyMessage).foregroundStyle(.paneSecondary)
             }
-        } else if let entry, entry.kind == .file, let url = entry.url {
-            let buffer = model.buffer(for: url)
-            if let failure = buffer.failure {
+        } else if let entry, entry.kind == .file, let buffer = model.buffer(for: entry) {
+            if let failure = buffer.failure, let url = entry.url {
                 FileErrorView(url: url, message: failure)
             } else if deferNativeEditor {
                 Color.clear
@@ -215,7 +214,7 @@ struct DiskBanner: View {
         .accessibilityLabel("File status")
     }
 
-    private var name: String { buffer.url.lastPathComponent }
+    private var name: String { buffer.displayName }
 
     private var symbol: String {
         switch buffer.diskState {

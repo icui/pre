@@ -36,7 +36,11 @@ struct FolderCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
-        CommandGroup(after: .newItem) {
+        CommandGroup(replacing: .newItem) {
+            Button("New Window") {
+                openWindow(id: WorkspaceWindow.sceneID)
+            }
+            .keyboardShortcut(newWindowShortcut)
             windowCommandButton(.openItem, window)
             Button(EditorCommand.openFolder.descriptor.title) {
                 registry.chooseFolder(from: window, openWindow: openWindow)
@@ -73,6 +77,13 @@ struct FolderCommands: Commands {
             .disabled(window?.available(.openContainingFolder, entry: window?.selectedEntry) != true)
             windowCommandButton(.revealInFinder, window)
         }
+    }
+
+    private var newWindowShortcut: KeyboardShortcut? {
+        if let window, window.commands.binding(forKey: "cmd+n", in: window.keyContext) != nil {
+            return nil
+        }
+        return KeyboardShortcut("n", modifiers: .command)
     }
 }
 

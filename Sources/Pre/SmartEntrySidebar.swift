@@ -667,7 +667,7 @@ struct SidebarEntryRow: View {
                         .disabled(!window.canRevealInFinder(url))
                 } else if entry.kind.showsExplorer, let url = entry.url {
                     Divider()
-                    Button(EditorCommand.newFile.descriptor.title) { window.promptNewFile(in: url) }
+                    Button("New File…") { window.promptNewFile(in: url) }
                     Button(EditorCommand.newFolder.descriptor.title) { window.promptNewFolder(in: url) }
                     Button("Open Enclosing Folder") { window.openEnclosingFolder(url) }
                         .disabled(!window.canOpenEnclosingFolder(url))

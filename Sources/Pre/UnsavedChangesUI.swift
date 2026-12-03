@@ -14,12 +14,15 @@ extension WorkspaceWindowModel {
            let buffer = buffers.first(where: { $0.textView === responder }) {
             return buffer
         }
-        guard let entry = area.activeEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url else { return nil }
-        return buffers.first { $0.url == FileNode.canonical(url) }
+        guard let entry = area.activeEntry.flatMap(entry(id:)), entry.kind == .file else { return nil }
+        if let url = entry.url {
+            return buffers.first { !$0.isUntitled && $0.url == FileNode.canonical(url) }
+        }
+        return buffers.first { $0.untitledID == entry.id }
     }
 
     var unsavedBuffers: [FileBuffer] {
-        openBuffers.filter(\.isDirty).sorted { $0.url.lastPathComponent < $1.url.lastPathComponent }
+        openBuffers.filter(\.isDirty).sorted { $0.displayName < $1.displayName }
     }
 
     /// File › Save (⌘S).
@@ -44,19 +47,41 @@ extension WorkspaceWindowModel {
         if unsaved.isEmpty { NSSound.beep() } else { _ = save(unsaved) }
     }
 
-    /// Saves each buffer, stopping at the first failure, which is shown. True if all were saved.
+    /// Saves each buffer, stopping at the first failure or cancelled save panel. True if all were saved.
     func save(_ buffers: [FileBuffer]) -> Bool {
         for buffer in buffers {
+            if let untitledID = buffer.untitledID {
+                guard let destination = chooseSaveDestination(for: buffer) else { return false }
+                do {
+                    try buffer.saveAs(to: destination)
+                    promoteUntitledBuffer(untitledID, buffer: buffer, to: destination)
+                } catch {
+                    let alert = NSAlert(error: error)
+                    alert.messageText = "Couldn't save \(destination.lastPathComponent)."
+                    if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
+                    return false
+                }
+                continue
+            }
             do {
                 try buffer.save()
             } catch {
                 let alert = NSAlert(error: error)
-                alert.messageText = "Couldn't save \(buffer.url.lastPathComponent)."
+                alert.messageText = "Couldn't save \(buffer.displayName)."
                 if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
                 return false
             }
         }
         return true
+    }
+
+    private func chooseSaveDestination(for buffer: FileBuffer) -> URL? {
+        let panel = NSSavePanel()
+        panel.directoryURL = buffer.defaultSaveDirectory ?? mainFolder
+        panel.nameFieldStringValue = buffer.displayName
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return FileNode.canonical(url)
     }
 
     /// File › Close Other Panes (⌥⌘W): closes every pane but the focused one, each as ⌘W would.
@@ -82,7 +107,7 @@ extension WorkspaceWindowModel {
                 askAboutTaskDrafts { [weak self] in self?.resetViewState(entry); close() }
                 return
             }
-            guard let buffer = unsavedBuffers.first(where: { SmartEntry.file($0.url, relativeTo: nil).id == id })
+            guard let buffer = unsavedBuffers.first(where: { $0.entryID == id })
             else { return closePane(pane) }
             ask(about: [buffer], scope: .pane) { [weak self] decision in
                 guard let self else { return }
@@ -213,7 +238,7 @@ extension WorkspaceWindowModel {
     }
 
     static func alert(for buffers: [FileBuffer], scope: UnsavedChanges.Scope) -> NSAlert? {
-        guard let prompt = UnsavedChanges.prompt(for: buffers.map(\.url.lastPathComponent), scope: scope) else { return nil }
+        guard let prompt = UnsavedChanges.prompt(for: buffers.map(\.displayName), scope: scope) else { return nil }
         let alert = NSAlert()
         alert.messageText = prompt.message
         alert.informativeText = prompt.information

@@ -315,7 +315,7 @@ extension WorkspaceWindowModel {
             NSSound.beep()
             return
         }
-        let dirty = openBuffers.filter { $0.isDirty && DiskChanges.url($0.url, isAtOrUnder: target) }
+        let dirty = openBuffers.filter { !$0.isUntitled && $0.isDirty && DiskChanges.url($0.url, isAtOrUnder: target) }
         guard !dirty.isEmpty else {
             performMoveToTrash(target)
             return
@@ -523,10 +523,11 @@ extension WorkspaceWindowModel {
     private func shouldRestoreEditorFocus(for target: URL) -> Bool {
         if let responder = window?.firstResponder as? NSTextView,
            let buffer = openBuffers.first(where: { $0.textView === responder }),
+           !buffer.isUntitled,
            DiskChanges.url(buffer.url, isAtOrUnder: target) {
             return true
         }
-        if let buffer = activeEditorBuffer, DiskChanges.url(buffer.url, isAtOrUnder: target) {
+        if let buffer = activeEditorBuffer, !buffer.isUntitled, DiskChanges.url(buffer.url, isAtOrUnder: target) {
             return true
         }
         return false
@@ -536,8 +537,8 @@ extension WorkspaceWindowModel {
         let canonical = FileNode.canonical(destination)
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            let targetBuffer = self.openBuffers.first { $0.url == canonical }
-                ?? self.openBuffers.first { DiskChanges.url($0.url, isAtOrUnder: canonical) }
+            let targetBuffer = self.openBuffers.first { !$0.isUntitled && $0.url == canonical }
+                ?? self.openBuffers.first { !$0.isUntitled && DiskChanges.url($0.url, isAtOrUnder: canonical) }
             if let textView = targetBuffer?.textView {
                 self.window?.makeFirstResponder(textView)
             }
@@ -559,7 +560,7 @@ extension WorkspaceWindowModel {
         }
     }
 
-    private func syncExplorersAfterMutation(_ changes: DiskChanges, expandingTo expandTarget: URL?,
+    func syncExplorersAfterMutation(_ changes: DiskChanges, expandingTo expandTarget: URL?,
                                             selecting selectTarget: URL?, clearingUnder cleared: URL? = nil) {
         for explorer in openExplorers {
             if let expandTarget, DiskChanges.url(expandTarget, isAtOrUnder: explorer.root) {

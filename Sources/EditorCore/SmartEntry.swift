@@ -71,7 +71,16 @@ public extension SmartEntry {
     static let chatLauncherID = "chat"
     static let configureBuildID = "configure-build"
     static let configuredTaskIDPrefix = "task:"
+    static let untitledPrefix = "untitled:"
     static let worktreesID = "persistent.worktrees"
+
+    static func isUntitledID(_ id: ID) -> Bool { id.hasPrefix(untitledPrefix) }
+
+    /// A blank unsaved file buffer created by New File (before it has a path on disk).
+    static func untitled(number: Int) -> SmartEntry {
+        let title = number == 1 ? "Untitled" : "Untitled-\(number)"
+        return SmartEntry(id: "\(untitledPrefix)\(number)", kind: .file, title: title)
+    }
 
     /// Persistent while no terminal runs; opening it starts one in the main folder.
     static let terminalLauncher = SmartEntry(id: terminalLauncherID, kind: .terminal, title: "Terminal", isPersistent: true)

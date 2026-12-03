@@ -91,7 +91,7 @@ struct PaneHeaderContextMenu: View {
                 }
 
                 Divider()
-                Button(EditorCommand.newFile.descriptor.title) { window.promptNewFile(in: canonical) }
+                Button("New File…") { window.promptNewFile(in: canonical) }
                 Button(EditorCommand.newFolder.descriptor.title) { window.promptNewFolder(in: canonical) }
 
                 if window.canMutateFileItem(canonical) {

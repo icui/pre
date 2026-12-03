@@ -8,6 +8,12 @@ import SwiftUI
 @MainActor
 final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTextViewDelegate {
     private(set) var url: URL
+    private(set) var untitledID: SmartEntry.ID?
+    private(set) var untitledTitle: String?
+    private(set) var defaultSaveDirectory: URL?
+    var isUntitled: Bool { untitledID != nil }
+    var displayName: String { untitledTitle ?? url.lastPathComponent }
+    var entryID: SmartEntry.ID { untitledID ?? SmartEntry.file(url, relativeTo: nil).id }
     private(set) var failure: String?
     let storage = NSTextStorage()
     private var hasBuiltScrollView = false
@@ -111,6 +117,19 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         storage.delegate = self
     }
 
+    /// A blank unsaved file buffer with no path on disk yet.
+    init(untitledID: SmartEntry.ID, title: String, defaultSaveDirectory: URL?) {
+        self.url = URL(filePath: "/\(title)")
+        self.untitledID = untitledID
+        self.untitledTitle = title
+        self.defaultSaveDirectory = defaultSaveDirectory
+        super.init()
+        saved.markSaved("")
+        lineIndex = LineIndex(storage.mutableString)
+        detectIndentation()
+        storage.delegate = self
+    }
+
     private func detectIndentation() {
         let fallback = IndentationStyle(insertSpaces: editorSettings.insertSpaces, tabSize: editorSettings.tabSize)
         detectedIndentation = IndentationStyle.detect(in: storage.mutableString, fallback: fallback)
@@ -152,6 +171,22 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         updateDirty()
     }
 
+    /// Writes an untitled buffer to `destination` and transitions it into a disk-backed buffer.
+    func saveAs(to destination: URL) throws {
+        guard failure == nil else { return }
+        let destination = FileNode.canonical(destination)
+        let text = storage.string
+        knownDigest = try TextFile.write(text, format: format, to: destination)
+        url = destination
+        untitledID = nil
+        untitledTitle = nil
+        defaultSaveDirectory = nil
+        saved.markSaved(text)
+        diskState = .inSync
+        refreshLanguage()
+        updateDirty()
+    }
+
     /// Copies the file to the Recovered folder if its bytes differ from the revision this
     /// buffer knows. Returns the copy.
     private func keepUnseenDiskVersion() throws -> URL? {
@@ -166,7 +201,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
 
     /// The file changed on disk (from the window's watcher).
     func diskChanged() {
-        guard failure == nil else { return }
+        guard !isUntitled, failure == nil else { return }
         let outcome = DiskSync.reconcile(known: knownDigest, text: storage.string,
                                          hasUnsavedEdits: saved.isDirty(storage.string), disk: DiskSync.read(url))
         switch outcome {
@@ -235,11 +270,11 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         updateDirty()
     }
 
-    /// Don't Save: back to the file on disk, with undo history cleared.
+    /// Don't Save: back to the file on disk (or empty for untitled), with undo history cleared.
     func revert() {
         guard failure == nil else { return }
-        var text = saved.savedText
-        if let disk = try? TextFile.read(url) {
+        var text = isUntitled ? "" : saved.savedText
+        if !isUntitled, let disk = try? TextFile.read(url) {
             text = disk.text
             format = disk.format
             knownDigest = disk.digest

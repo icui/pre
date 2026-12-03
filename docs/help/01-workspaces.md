@@ -46,6 +46,8 @@ To put a pane away, pinch in anywhere over it. A short pinch turns it into a pop
 
 Choose **File → Reopen Last Closed Pane** (⇧⌘T) to reopen a pane closed in this window. Press it again to reopen earlier panes. Pre splits beside the former neighbor if it is still open, or to the right of the focused pane. A closed terminal reopens its saved transcript when terminal history is enabled.
 
+When a chat, terminal, or file pane has focus, pressing ⌘N opens a new pane of the same type (New Chat, New Terminal, or a blank unsaved New File). Elsewhere, ⌘N opens a new window. Saving an untitled file asks where to save it.
+
 A pane's × button (or ⌘W) closes what it shows, not just the pane. A terminal ends, an active chat finishes, and a task stops and clears its output. A folder, Changes, Find, Settings or the User Guide starts fresh the next time you open it. Unsaved files and task edits ask first, as do a running command, reply or task. **File → Close Other Panes** (⌥⌘W) closes every pane except the focused one, the same way, asking about each one that needs it. To put a pane away without changing anything, click − (Minimize to Sidebar). Closing a popup only dismisses it. Use ⌘Z to undo that action. Running work asks first: a busy terminal shows **Terminate** and a running chat shows **Stop**. Pinned entries, including **Terminal** and **Chat** before you start one, show **Hide**.
 
 To bring back the built-in pinned entries you hid or unpinned, choose **Go → Restore Default Entries**. They return in their default order. Entries you pinned yourself stay pinned and keep any hide.

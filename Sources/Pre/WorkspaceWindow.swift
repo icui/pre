@@ -349,7 +349,22 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published private(set) var keyFocusScope: KeyScope?
     /// Where keybindings resolve: the focused control, then the focused pane's kind, then global.
     var keyContext: KeyContext {
-        KeyContext(focus: keyFocusScope, pane: KeyContext.paneScope(for: area.activeEntry.flatMap(entry(id:))?.kind))
+        let activeKind = area.activeEntry.flatMap(entry(id:))?.kind
+        let focus = keyFocusScope ?? paneKeyFocusScope(for: activeKind)
+        return KeyContext(focus: focus, pane: KeyContext.paneScope(for: activeKind))
+    }
+
+    /// When keyboard focus is inside a chat, file, or terminal pane (not the sidebar, input box,
+    /// or cleared via Escape), expose its focus scope so scoped shortcuts like ⌘N work anywhere
+    /// inside that pane.
+    private func paneKeyFocusScope(for kind: SmartEntry.Kind?) -> KeyScope? {
+        guard keyResponderFrame != nil, !isSidebarFocused else { return nil }
+        switch kind {
+        case .chat: return .chat
+        case .file: return .editor
+        case .terminal: return .terminal
+        default: return nil
+        }
     }
     @Published var inputText = ""
     /// Bumped by Go › Command Bar (⌘L); the input box takes focus when it changes.
@@ -391,6 +406,8 @@ final class WorkspaceWindowModel: ObservableObject {
     private var deferAreaSave = false
     /// One buffer per open file, kept so edits survive switching entries.
     private var buffers: [URL: FileBuffer] = [:]
+    /// Blank unsaved file buffers created by New File (keyed by `SmartEntry.untitled` ID).
+    private var untitledBuffers: [SmartEntry.ID: FileBuffer] = [:]
     /// Per-window Back/Forward cursor history across files (`⌃⌘←` / `⌃⌘→`).
     @Published private(set) var navigationHistory = NavigationHistory()
     var isNavigatingHistory = false
@@ -611,16 +628,19 @@ final class WorkspaceWindowModel: ObservableObject {
         return output
     }
 
-    var openBuffers: [FileBuffer] { Array(buffers.values) }
+    var openBuffers: [FileBuffer] { Array(buffers.values) + Array(untitledBuffers.values) }
 
     func loadedBuffer(for url: URL) -> FileBuffer? {
         buffers[FileNode.canonical(url)]
     }
 
-    func buffer(for url: URL) -> FileBuffer {
-        let url = FileNode.canonical(url)
-        if let buffer = buffers[url] { return buffer }
-        let buffer = FileBuffer(url: url)
+    func buffer(for entry: SmartEntry) -> FileBuffer? {
+        guard entry.kind == .file else { return nil }
+        if let url = entry.url { return buffer(for: url) }
+        return untitledBuffers[entry.id]
+    }
+
+    private func configureBuffer(_ buffer: FileBuffer) {
         buffer.syntaxRegistry = registry
         applySettings(to: buffer)
         buffer.dirtyChanged = { [weak self] in self?.bufferDirtyChanged($0) }
@@ -634,8 +654,17 @@ final class WorkspaceWindowModel: ObservableObject {
                let selection = self?.editorContext(buf, wholeFileWithoutSelection: false) {
                 self?.lastChatSelection = selection
             }
-            self?.recordNavigation(url: buf.url, line: line, column: column)
+            if !buf.isUntitled {
+                self?.recordNavigation(url: buf.url, line: line, column: column)
+            }
         }
+    }
+
+    func buffer(for url: URL) -> FileBuffer {
+        let url = FileNode.canonical(url)
+        if let buffer = buffers[url] { return buffer }
+        let buffer = FileBuffer(url: url)
+        configureBuffer(buffer)
         // Never cache a missing-file failure: an outgoing SwiftUI transition view for a
         // just-renamed file would otherwise plant a failed buffer at the old URL.
         if buffer.failure == nil || FileManager.default.fileExists(atPath: url.path) {
@@ -644,29 +673,91 @@ final class WorkspaceWindowModel: ObservableObject {
         return buffer
     }
 
+    /// File › New File (⌥⌘N, or ⌘N in a file pane): opens a blank unsaved file immediately
+    /// without prompting for a name; saving asks where to put it.
+    func newUntitledFile() {
+        var number = 1
+        while untitledBuffers[SmartEntry.untitled(number: number).id] != nil { number += 1 }
+        let entry = SmartEntry.untitled(number: number)
+        let buffer = FileBuffer(untitledID: entry.id, title: entry.title,
+                                defaultSaveDirectory: newItemTargetFolder ?? mainFolder)
+        configureBuffer(buffer)
+        untitledBuffers[entry.id] = buffer
+        open(entry, asConfigured: true)
+        DispatchQueue.main.async {
+            buffer.goToLine(1, column: 1)
+        }
+    }
+
+    /// Transitions an untitled buffer into a disk-backed file entry after `buffer.saveAs(to:)`.
+    func promoteUntitledBuffer(_ oldID: SmartEntry.ID, buffer: FileBuffer, to destination: URL) {
+        let canonical = FileNode.canonical(destination)
+        untitledBuffers[oldID] = nil
+        buffers[canonical] = buffer
+        applySettings(to: buffer)
+        let savedEntry = SmartEntry.file(canonical, relativeTo: containingFolder(of: canonical))
+        if area.layout.pane(containing: savedEntry.id) != nil {
+            if let oldPane = area.layout.pane(containing: oldID) { area.close(oldPane) }
+            if area.popup?.entry == oldID { _ = dismissPopupForEscape() }
+            recentFiles.remove(oldID)
+            sidebarPins.remove(oldID)
+            fileModes.removeValue(forKey: oldID)
+            unsavedEntries.remove(oldID)
+            open(savedEntry)
+        } else {
+            recentFiles.replace(oldID, with: savedEntry)
+            area.rename(entry: oldID, to: savedEntry.id)
+            sidebarPins.rename(entry: oldID, to: savedEntry.id)
+            sidebarClose.rename(entry: oldID, to: savedEntry.id, renamedEntry: savedEntry)
+            if let mode = fileModes.removeValue(forKey: oldID) { fileModes[savedEntry.id] = mode }
+            if selection == oldID { selection = savedEntry.id }
+            unsavedEntries.remove(oldID)
+            renamePopupEntry(oldID, savedEntry)
+        }
+        window?.isDocumentEdited = !unsavedEntries.isEmpty
+        let changes = FileOperations.folderRefresh(for: canonical, alsoTouch: canonical)
+        syncExplorersAfterMutation(changes, expandingTo: canonical, selecting: canonical)
+        refreshGit()
+        saveArea()
+    }
+
+    /// Removes a closed untitled buffer and its sidebar/recent state.
+    func discardUntitledFile(_ id: SmartEntry.ID) {
+        untitledBuffers[id] = nil
+        fileModes.removeValue(forKey: id)
+        sidebarPins.remove(id)
+        recentFiles.remove(id)
+        unsavedEntries.remove(id)
+        window?.isDocumentEdited = !unsavedEntries.isEmpty
+        if selection == id { selection = area.focusedEntry }
+    }
+
     /// Stable SwiftUI identity for `MainArea` inside a pane or popup card. Open file editors
-    /// key on their `FileBuffer` identity so renaming an open file keeps the same `NSTextView`
-    /// mounted without a cross-fade teardown or focus loss.
+    /// key on their `FileBuffer` identity so renaming or saving an untitled file keeps the same
+    /// `NSTextView` mounted without a cross-fade teardown or focus loss.
     func mainAreaContentID(for entry: SmartEntry?, fileModeOverride: FileViewMode? = nil) -> AnyHashable? {
         guard let entry else { return nil }
-        if entry.kind == .file, let url = entry.url,
-           (fileModeOverride ?? fileModes[entry.id] ?? .file) == .file {
-            let canonical = FileNode.canonical(url)
-            if let existing = buffers[canonical] {
-                return existing.failure == nil ? AnyHashable(ObjectIdentifier(existing)) : AnyHashable(entry.id)
-            }
-            if FileManager.default.fileExists(atPath: canonical.path) {
-                let loaded = buffer(for: canonical)
-                if loaded.failure == nil {
-                    return AnyHashable(ObjectIdentifier(loaded))
+        if entry.kind == .file, (fileModeOverride ?? fileModes[entry.id] ?? .file) == .file {
+            if let url = entry.url {
+                let canonical = FileNode.canonical(url)
+                if let existing = buffers[canonical] {
+                    return existing.failure == nil ? AnyHashable(ObjectIdentifier(existing)) : AnyHashable(entry.id)
                 }
+                if FileManager.default.fileExists(atPath: canonical.path) {
+                    let loaded = buffer(for: canonical)
+                    if loaded.failure == nil {
+                        return AnyHashable(ObjectIdentifier(loaded))
+                    }
+                }
+            } else if let untitled = untitledBuffers[entry.id] {
+                return AnyHashable(ObjectIdentifier(untitled))
             }
         }
         return AnyHashable(entry.id)
     }
 
     private func bufferDirtyChanged(_ buffer: FileBuffer) {
-        let id = SmartEntry.file(buffer.url, relativeTo: nil).id
+        let id = buffer.entryID
         if buffer.isDirty {
             unsavedEntries.insert(id)
             intelligence.recordFileEdited(id)
@@ -1074,12 +1165,18 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func closePane(_ pane: MainAreaLayout.PaneID? = nil) {
         guard let pane = pane ?? area.layout.focusedPane else { return }
-        if let id = area.layout.entry(in: pane) {
-            rememberClosedPane(pane, reopening: id)
+        let closedID = area.layout.entry(in: pane)
+        if let id = closedID {
+            if !SmartEntry.isUntitledID(id) {
+                rememberClosedPane(pane, reopening: id)
+            }
             fileModes.removeValue(forKey: id)
             intelligence.recordPaneClosed(id)
         }
         area.close(pane)
+        if let id = closedID, SmartEntry.isUntitledID(id) {
+            discardUntitledFile(id)
+        }
         syncSelection()
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
@@ -1128,17 +1225,19 @@ final class WorkspaceWindowModel: ObservableObject {
                 return buffer
             }
         }
-        guard let entry = area.activeEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url,
+        guard let entry = area.activeEntry.flatMap(entry(id:)), entry.kind == .file,
               (fileModes[entry.id] ?? .file) == .file else { return nil }
-        guard let buffer = buffers[FileNode.canonical(url)], buffer.failure == nil else { return nil }
+        let buffer = entry.url.flatMap { buffers[FileNode.canonical($0)] } ?? untitledBuffers[entry.id]
+        guard let buffer, buffer.failure == nil else { return nil }
         return buffer
     }
 
     /// Underlying focused layout pane's readable file buffer even while a popup (like Find) floats over it.
     var focusedLayoutEditorBuffer: FileBuffer? {
-        guard let entry = area.layout.focusedEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url,
+        guard let entry = area.layout.focusedEntry.flatMap(entry(id:)), entry.kind == .file,
               (fileModes[entry.id] ?? .file) == .file else { return nil }
-        guard let buffer = buffers[FileNode.canonical(url)], buffer.failure == nil else { return nil }
+        let buffer = entry.url.flatMap { buffers[FileNode.canonical($0)] } ?? untitledBuffers[entry.id]
+        guard let buffer, buffer.failure == nil else { return nil }
         return buffer
     }
 

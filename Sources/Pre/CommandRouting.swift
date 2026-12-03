@@ -50,7 +50,8 @@ extension WorkspaceWindowModel {
         case .openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow, .closeEntry:
             return entry != nil
         case .togglePin: return entry.map(canTogglePin) ?? false
-        case .newFile, .newFolder: return canCreateNewItem
+        case .newFile: return true
+        case .newFolder: return canCreateNewItem
         case .renameFile, .duplicateFile, .moveToTrash: return canMutateTargetFileItem
         case .openContainingFolder: return canOpenContainingFolderTarget
         case .revealInFinder: return canRevealTargetInFinder
@@ -97,7 +98,7 @@ extension WorkspaceWindowModel {
         case .closeEntry: if let entry { closeFromSidebar(entry, bySwipe: false) }
         case .togglePin: if let entry { _ = dismissRevealedClose(); togglePin(entry) }
         case .peekEntry: if let entry { presentPopup(entry) }
-        case .newFile: promptNewFile()
+        case .newFile: newUntitledFile()
         case .newFolder: promptNewFolder()
         case .renameFile: promptRename()
         case .duplicateFile: _ = duplicateItem()
