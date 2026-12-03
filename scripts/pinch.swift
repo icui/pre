@@ -48,6 +48,6 @@ post(0, phase: began)
 usleep(16_000)
 for _ in 0..<steps {
     post(total / Double(steps), phase: changed)
-    usleep(16_000)
+    usleep(useconds_t(ProcessInfo.processInfo.environment["PINCH_INTERVAL_US"].flatMap { UInt32($0) } ?? 16_000))
 }
 if !args.contains("--no-end") { post(0, phase: ended) }

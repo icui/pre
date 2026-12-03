@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human report: the pinch animation was laggy and could freeze.\n\nMeasurement first: per-event timing (`pinch event handle=… lag=…`, logged under `-PreSwipeDebug`) showed our handling averages 0.7–1.1 ms, with one 35–42 ms event when the card first appears (the layout change). Event lag averaged 4–6 ms at 60, 120 and 240 Hz input; AppKit coalesces magnify events. So the main thread isn't saturated.\n\nCause: fingers drifting during a pinch also produce two-finger scroll events. The swipe tracker took them as a swipe on the same row, pane or popup, which fought the pinch over the card. When that \"swipe\" ended without moving far, `resetTracking` dismissed or cancelled the card under the pinch. The pinch then stopped updating and its release was ignored. This is inferred from the code paths; a real trackpad's scroll-during-pinch stream isn't recorded.\n\nFix (`SwipeController.handle`/`handlePinch`): while `pinch != nil`, scroll events in the window are swallowed. A pinch that begins during a swipe whose axis is still undecided drops that swipe without replaying it; a swipe already moving sideways keeps the trackpad. `scripts/pinch.swift` gains a `PINCH_INTERVAL_US` environment variable to set the event rate. The native-editor reference is updated.\n\nVerification: `swift build` passes. In Pre Dev: `swift scripts/pinch.swift 62 90 0.5 20 --no-end`, then `swift scripts/swipe.swift 62 90 40 0 6`, then `pinch.swift … end` → no swipe started and `pinch end popup`, with the popup captured. The same with a 0.3 spread → `cancel` and the card dismissed cleanly.\n\nOutstanding (needs a human): whether the motion is smooth on a real trackpad, especially the SwiftUI card paths (pinching a pane, and the second stage after the row's Core Animation handoff).",
+  "createdAt" : "2026-12-03T00:46:13.944Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-19",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Pinch lag and freeze: scrolls during a pinch fought the card",
+  "updatedAt" : "2026-12-03T00:46:13.944Z",
+  "updatedBy" : "agent:claude"
+}

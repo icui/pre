@@ -1,13 +1,13 @@
 {
   "archived" : false,
-  "body" : "A pinch over a pane, popup or sidebar row moves the card with the fingers. On release, a quick flick goes all the way (pane → sidebar row, row → pane); slowing down or holding before lifting leaves a popup; moving back cancels (human, 2026-12-02). This replaces an earlier stepped version, whose fixed distance thresholds were too easy to over-trigger.",
+  "body" : "A pinch over a pane, popup or sidebar row moves the entry one place per step: 0.1 magnification, then 0.35 more counted from where the first step fired. Each step plays the full animation of the matching button. A second step within the first's animation takes over from it. Stopping between steps leaves the entry fully at the last step. A finger-following version with an iOS-style release was tried and reverted because it was laggy and unstable on a real trackpad (human, 2026-12-02). Swipes still follow the fingers.",
   "id" : "dec-5",
   "schemaVersion" : 1,
   "status" : "decided",
   "stepIDs" : [
 
   ],
-  "title" : "Pinch follows the fingers and settles like the iPhone's swipe up",
-  "updatedAt" : "2026-12-02T22:16:04.784Z",
+  "title" : "Pinch moves entries in steps",
+  "updatedAt" : "2026-12-03T00:51:10.565Z",
   "updatedBy" : "agent:claude"
 }

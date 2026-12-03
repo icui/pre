@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human report: the finger-following pinch was still laggy and unstable. The human asked to revert to the two-step transition if no obvious fix was found, and none was: handling costs about 1 ms per event, events don't queue, and swallowing scrolls during the pinch didn't help.\n\nChanges:\n- Restored the stepped pinch from commit d9dfca5 (`PinchTracker`, `SwipeController` pinch section with takeover and `openInPane`, `WorkspaceWindow` wiring, DESIGN.md, `docs/help/01-workspaces.md`, native-editor references).\n- Reapplied 'measure the second step from the first': `firstStep` 0.1, then `secondStep` 0.35 more from where step 1 fired.\n- Kept the guard that swallows two-finger scrolls while a pinch is active and drops an undecided swipe when a pinch begins.\n- The reference notes the reverted finger-following attempt.\n\nVerification: `swift build` passes. In Pre Dev (`-PreSidebarFixture minimal -PreSwipeDebug YES`):\n- `swift scripts/pinch.swift 62 90 0.4 32` → one outward step (popup).\n- `0.6 48` → two steps (pane).\n- `650 450 -0.6 6` → two inward steps (pane → popup → sidebar).\n\nNot tested: feel on a real trackpad.",
+  "createdAt" : "2026-12-03T00:51:10.448Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-20",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Pinch reverted to two steps",
+  "updatedAt" : "2026-12-03T00:51:10.448Z",
+  "updatedBy" : "agent:claude"
+}
