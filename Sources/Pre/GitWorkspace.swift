@@ -276,6 +276,38 @@ extension WorkspaceWindowModel {
         cancelAutoCommitMessageGeneration()
         suggestedCommitMessage = nil
         suggestedCommitMessageKey = nil
+        pendingAutoCommitMessageAfterAgentEdit = false
+    }
+
+    /// Discards any cached or in-flight auto-generated commit message whose context key no longer
+    /// matches the current repository state and commit options.
+    func reconcileAutoCommitMessage() {
+        guard let git else {
+            clearAutoCommitMessage()
+            return
+        }
+        let contextKey = commitSuggestionContextKey(for: git, options: commitOptions)
+        if suggestedCommitMessageKey != contextKey {
+            suggestedCommitMessage = nil
+            suggestedCommitMessageKey = nil
+        }
+        if autoCommitMessageInFlightKey != contextKey {
+            cancelAutoCommitMessageGeneration()
+        }
+    }
+
+    /// Silently pre-drafts a commit message after an AI edit completes, once Git status catches up.
+    func scheduleAutoCommitMessageAfterAgentEdit() {
+        guard autoGenerateCommitMessageEnabled,
+              !isCommitting,
+              !isGeneratingCommitMessage,
+              GitCommit.isBlank(commitMessage),
+              !hasRunningWriteChat,
+              intelligenceProvider.availability().isAvailable else {
+            return
+        }
+        pendingAutoCommitMessageAfterAgentEdit = true
+        refreshGit()
     }
 
     /// Automatically drafts a commit message in the background for the Changes commit box when enabled.
@@ -856,7 +888,11 @@ extension WorkspaceWindowModel {
             let root = URL(filePath: String(probe.stdoutText.dropLast()))
             let result = await gitCommand(["status", "--porcelain=v2", "-z", "--branch", "-uall"], at: root)
             guard !Task.isCancelled else { return }
-            guard result.outcome.isSuccess else { gitProblem = result.stderrText; return }
+            guard result.outcome.isSuccess else {
+                gitProblem = result.stderrText
+                pendingAutoCommitMessageAfterAgentEdit = false
+                return
+            }
             let status = GitStatus(porcelain: result.stdout)
             var commits: [SmartEntry] = []
             if status.oid != "(initial)" {
@@ -945,6 +981,12 @@ extension WorkspaceWindowModel {
             if let mergeMessage, GitCommit.isBlank(commitMessage) {
                 commitMessage = mergeMessage
                 mergePrefill = mergeMessage
+            }
+            if pendingAutoCommitMessageAfterAgentEdit {
+                pendingAutoCommitMessageAfterAgentEdit = false
+                if !hasRunningWriteChat {
+                    scheduleAutoCommitMessageIfNeeded()
+                }
             }
         }
     }

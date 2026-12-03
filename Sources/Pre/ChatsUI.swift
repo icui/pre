@@ -416,6 +416,13 @@ extension WorkspaceWindowModel {
             && chatControls[session.id]?.skills == session.pinnedSkills
     }
 
+    /// Whether any chat in this workspace is currently running a turn that can edit files without asking.
+    var hasRunningWriteChat: Bool {
+        chats.sessions.contains { session in
+            session.isRunning && chatControls[session.id]?.permission.writesWithoutAsking == true
+        }
+    }
+
     /// The other chat whose running turn edits files without asking, if any.
     private func writeHolder(excluding id: SmartEntry.ID) -> ChatSession? {
         chats.sessions.first { other in
@@ -472,6 +479,10 @@ extension WorkspaceWindowModel {
                 $0.run.isRunning = true
                 $0.run.lastFailure = nil
             }
+        }
+        if draft.permission.writesWithoutAsking {
+            pendingAutoCommitMessageAfterAgentEdit = false
+            cancelAutoCommitMessageGeneration()
         }
         sidebarActivity.record(id)
         let adapter = chatAdapter(for: session.provider)
@@ -546,7 +557,7 @@ extension WorkspaceWindowModel {
                 self.chats.update(id) { $0.apply(.turnCompleted(summary: nil, usage: nil), isShown: shown) }
             }
             // Compare before the next queued message runs, so its edits aren't counted here.
-            await self.finishRun(id)
+            let edited = await self.finishRun(id)
             let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: provider, since: turnStartedAt)
             self.refreshAgentUsage(for: provider, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))
             // Chats already waiting to write go before this chat's own follow-ups.
@@ -556,13 +567,17 @@ extension WorkspaceWindowModel {
                 self.chats.update(id) { _ = $0.dequeue() }
                 self.startChatTurn(id, next)
             }
+            if edited {
+                self.scheduleAutoCommitMessageAfterAgentEdit()
+            }
         }
     }
 
     /// Compares the folder with the turn's pre-run snapshot and adds the changed files to the
-    /// chat for review. Runs when a turn ends, fails or is stopped.
-    func finishRun(_ id: SmartEntry.ID) async {
-        guard let start = runStarts.removeValue(forKey: id) else { return }
+    /// chat for review. Runs when a turn ends, fails or is stopped. Returns whether the turn edited files.
+    @discardableResult
+    func finishRun(_ id: SmartEntry.ID) async -> Bool {
+        guard let start = runStarts.removeValue(forKey: id) else { return false }
         for other in runStarts.keys { runStarts[other]?.reportedElsewhere.formUnion(start.reported) }
         let root = start.snapshot.root
         let previous = lastRunSnapshot ?? start.snapshot
@@ -576,6 +591,7 @@ extension WorkspaceWindowModel {
                 .filter { $0.isReported || !elsewhere.contains($0.path) }
         }.value
         chats.update(id) { $0.addReview(changes: changes, isTruncated: end.isTruncated) }
+        return !changes.isEmpty
     }
 
     /// Runs `task` to check one run's changes and records it on the run's review card.
@@ -722,8 +738,11 @@ extension WorkspaceWindowModel {
                 session.apply(.cancelled(message: nil))
             }
             Task {
-                await finishRun(id)
+                let edited = await finishRun(id)
                 startWaitingWrites()
+                if edited {
+                    scheduleAutoCommitMessageAfterAgentEdit()
+                }
             }
         } else {
             chats.update(id) {

@@ -14,7 +14,10 @@ final class WorkspaceWindowModel: ObservableObject {
         didSet {
             gitRevision += 1
             intelligence.scheduleSmartBoostIfNeeded(in: self)
-            guard oldValue?.root != git?.root else { return }
+            guard oldValue?.root != git?.root else {
+                reconcileAutoCommitMessage()
+                return
+            }
             commitMessageTask?.cancel()
             commitMessageTask = nil
             isGeneratingCommitMessage = false
@@ -43,10 +46,14 @@ final class WorkspaceWindowModel: ObservableObject {
     var suggestedCommitMessageKey: CommitSuggestionContextKey?
     var autoCommitMessageInFlightKey: CommitSuggestionContextKey?
     var promoteAutoCommitMessage = false
+    var pendingAutoCommitMessageAfterAgentEdit = false
     /// Scope, amend and the options menu. The scope is remembered across windows and
     /// launches; the rest is kept for the window's session.
     @Published var commitOptions = CommitOptions.remembered {
-        didSet { commitOptions.remember() }
+        didSet {
+            commitOptions.remember()
+            reconcileAutoCommitMessage()
+        }
     }
     /// The commit Pre just made, while it can still be undone.
     @Published var lastCommit: MadeCommit?
