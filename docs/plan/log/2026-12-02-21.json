@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: on a quick pinch, the second step should start from the popup's current state instead of cancelling the first animation and starting over.\n\nPinching in already worked this way: `dismissPopup` retargets the same SwiftUI spring. Spreading restarted because the row's popup opens in the Core Animation host, and handing it over mid-flight snapped it to the resting frame, so the takeover had dropped it and opened the pane from the row.\n\nChanges (`SwipeController`):\n- `presentPopup` records when the CA spring starts (`coreAnimationOpenStart`).\n- New `expandMidOpening` computes the spring's current progress with `Motion.SpringParameters.progress(at:)`, hands the live card over at that `fraction` with animations disabled, then expands on the next run-loop pass so `PopupMotion` animates from there into the pane.\n- Removed the `openInPane` callback (and its `WorkspaceWindow` wiring).\n- Native-editor reference updated.\n\nVerification: `swift build` passes. Ran `open -n \"build/Pre Dev.app\" --args -PreSidebarFixture minimal -PreSwipeDebug YES -PreAnimationScale 8`, then `PINCH_INTERVAL_US=20000 swift scripts/pinch.swift 62 90 0.5 60`. The log showed two outward steps and `pinch expand mid-opening from fraction=0.528`. A capture just before the second step showed the popup half-grown by the row; one 0.6 s later showed the same card larger and on its way to the pane, with no jump back to the row or full popup size.\n\nNot tested: feel at normal speed on a real trackpad.",
+  "createdAt" : "2026-12-03T00:59:33.725Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-21",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Quick spread continues from the popup instead of restarting",
+  "updatedAt" : "2026-12-03T00:59:33.725Z",
+  "updatedBy" : "agent:claude"
+}

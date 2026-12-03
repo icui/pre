@@ -365,8 +365,6 @@ final class SwipeController: ObservableObject {
     }
 
     var entryLookup: (SmartEntry.ID) -> SmartEntry? = { _ in nil }
-    /// Opens `entry` in a pane at its configured placement, with the row-click animation.
-    var openInPane: (SmartEntry) -> Void = { _ in }
     /// The main area's one-place rule: a popup takes its entry out of its pane. Dismissing
     /// it closes it (`false`); a swipe let go before it opened cancels it (`true`), which puts
     /// the entry back. Expanding turns it into a pane.
@@ -657,6 +655,7 @@ final class SwipeController: ObservableObject {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.popup?.id == id, self.popup?.isDismissing == false else { return }
             let motion = self.nextPopupMotion(.spring)
+            if !fromPane { self.coreAnimationOpenStart = (id, ProcessInfo.processInfo.systemUptime) }
             withAnimation(Motion.spring) {
                 if fromPane {
                     self.popup?.paneFraction = 0
@@ -1073,6 +1072,34 @@ final class SwipeController: ObservableObject {
     /// from the first instead of waiting for it, so a quick pinch plays one short animation.
     private var lastPinchStep: TimeInterval = 0
 
+    /// When `presentPopup` started a popup's Core Animation spring out of its row.
+    private var coreAnimationOpenStart: (id: UUID, time: TimeInterval)?
+
+    /// Expands a popup that is still opening, continuing from where it is: the live card takes
+    /// over at the Core Animation spring's current progress (not its resting frame), then grows
+    /// on into the pane with the ordinary expand motion.
+    private func expandMidOpening(_ current: Popup) {
+        var fraction = current.fraction
+        if current.isOpeningWithCA, let start = coreAnimationOpenStart, start.id == current.id,
+           let spring = Motion.springParameters(for: .spring) {
+            fraction = spring.progress(at: ProcessInfo.processInfo.systemUptime - start.time)
+        }
+        if SwipeDebug.enabled { SwipeDebug.log("pinch expand mid-opening from fraction=\(fraction)") }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            popup?.isOpeningWithCA = false
+            popup?.fraction = fraction
+        }
+        // Let that frame render before expanding, so the expand animates from it.
+        let id = current.id
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let popup = self.popup, popup.id == id, !popup.isDismissing else { return }
+            self.popupExpanded(popup.peekMode)
+            self.popup = nil
+        }
+    }
+
     /// Moves the entry one place from wherever it is now.
     private func pinchStep(_ step: PinchTracker.Step, id: SmartEntry.ID) {
         guard let entry = entryLookup(id) else { return }
@@ -1092,12 +1119,8 @@ final class SwipeController: ObservableObject {
                 return
             }
         case .outward:
-            if inPopup, isTakeover {
-                // The popup is still growing out of its row: drop it and open the pane directly
-                // from the row, as a click does, rather than finishing the popup first.
-                popupDismissed(true)
-                popup = nil
-                openInPane(entry)
+            if inPopup, isTakeover, let current = popup {
+                expandMidOpening(current)
             } else if inPopup {
                 if let popup { finishOpeningAnimation(id: popup.id) }
                 expandPopup()
