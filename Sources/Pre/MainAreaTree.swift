@@ -183,7 +183,7 @@ struct MainAreaTree: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .coordinateSpace(name: "splitArea")
-        .animation(reduceMotion ? nil : (opening == nil ? Motion.layout : Motion.paneOpen), value: model.layout.root)
+        .animation(reduceMotion ? nil : (opening == nil ? Motion.spring : Motion.paneOpen), value: model.layout.root)
         .onChange(of: Dictionary(panes.map { ($0.entryID, $0.frame) }, uniquingKeysWith: { first, _ in first }), initial: true) { _, frames in
 
             controller.paneFrames = frames

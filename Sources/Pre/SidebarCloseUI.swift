@@ -56,16 +56,20 @@ extension WorkspaceWindowModel {
     @discardableResult
     func closeFromSidebar(_ entry: SmartEntry, bySwipe: Bool) -> Bool {
         if let chat = chats.session(entry.id) {
-            // Closing an active chat finishes it (it moves to past chats); closing a past chat removes it.
+            // Closing an active chat finishes it (it moves to past chats) and closes its pane or
+            // popup, like a terminal; closing a past chat removes it.
             if chat.isFinished {
-                if bySwipe { removeChat(entry.id) } else { withAnimation(Motion.layout) { removeChat(entry.id) } }
+                if bySwipe { removeChat(entry.id) } else { withAnimation(Motion.spring) { removeChat(entry.id) } }
             } else if !bySwipe, chat.isRunning {
                 // A swipe has already confirmed; the context menu asks.
-                confirmStopChat(entry.id) { [weak self] in self?.finishChat(entry.id) }
+                confirmStopChat(entry.id) { [weak self] in
+                    withAnimation(Motion.spring) { self?.finishAndCloseChat(entry.id) }
+                }
                 return false
+            } else if bySwipe {
+                finishAndCloseChat(entry.id)
             } else {
-                clearClosingRow(entry.id)
-                finishChat(entry.id)
+                withAnimation(Motion.spring) { finishAndCloseChat(entry.id) }
             }
             return true
         }
@@ -73,24 +77,24 @@ extension WorkspaceWindowModel {
             // A swipe has already confirmed (or the terminal is idle); the context menu asks.
             if !bySwipe, terminals.session(entry.id)?.state == .busy {
                 confirmTerminate([entry.id], scope: .pane) { [weak self] in
-                    withAnimation(Motion.layout) { self?.closeTerminal(entry.id) }
+                    withAnimation(Motion.spring) { self?.closeTerminal(entry.id) }
                 }
                 return false
             }
-            if bySwipe { closeTerminal(entry.id) } else { withAnimation(Motion.layout) { closeTerminal(entry.id) } }
+            if bySwipe { closeTerminal(entry.id) } else { withAnimation(Motion.spring) { closeTerminal(entry.id) } }
             return true
         }
         if entry.kind == .build {
             if !bySwipe, taskRuns.run(entry.id)?.isRunning == true {
                 confirmTerminate([entry.id], scope: .pane) { [weak self] in
-                    withAnimation(Motion.layout) { self?.closeBuildEntryFromSidebar(entry) }
+                    withAnimation(Motion.spring) { self?.closeBuildEntryFromSidebar(entry) }
                 }
                 return false
             }
             if bySwipe {
                 closeBuildEntryFromSidebar(entry)
             } else {
-                withAnimation(Motion.layout) { closeBuildEntryFromSidebar(entry) }
+                withAnimation(Motion.spring) { closeBuildEntryFromSidebar(entry) }
             }
             return true
         }
@@ -102,11 +106,11 @@ extension WorkspaceWindowModel {
                 case .save:
                     if self.save([buffer]) {
                         let target = self.entry(id: buffer.entryID) ?? entry
-                        withAnimation(Motion.layout) { self.close(target) }
+                        withAnimation(Motion.spring) { self.close(target) }
                     }
                 case .discard:
                     buffer.revert()
-                    withAnimation(Motion.layout) { self.close(entry) }
+                    withAnimation(Motion.spring) { self.close(entry) }
                 case .cancel: break
                 }
             }
@@ -115,9 +119,19 @@ extension WorkspaceWindowModel {
         if bySwipe {
             close(entry)
         } else {
-            withAnimation(Motion.layout) { close(entry) }
+            withAnimation(Motion.spring) { close(entry) }
         }
         return true
+    }
+
+    /// Finishes an active chat and takes it out of the main area (sidebar Close or left swipe).
+    private func finishAndCloseChat(_ id: SmartEntry.ID) {
+        clearClosingRow(id)
+        finishChat(id)
+        var area = self.area
+        area.remove(id)
+        self.area = area
+        syncSelection()
     }
 
     /// Saves an edited file and closes its sidebar entry (inline swipe-left "Save" button).
@@ -130,7 +144,7 @@ extension WorkspaceWindowModel {
             guard save([buffer]) else { return false }
             target = self.entry(id: buffer.entryID) ?? entry
         }
-        withAnimation(Motion.layout) { close(target) }
+        withAnimation(Motion.spring) { close(target) }
         return true
     }
 
@@ -140,7 +154,7 @@ extension WorkspaceWindowModel {
            let buffer = unsavedBuffers.first(where: { $0.entryID == entry.id }) {
             buffer.revert()
         }
-        withAnimation(Motion.layout) { close(entry) }
+        withAnimation(Motion.spring) { close(entry) }
     }
 
     private func isVisibleInSidebar(_ id: SmartEntry.ID) -> Bool {
@@ -216,7 +230,7 @@ extension WorkspaceWindowModel {
             intelligence.recordEntryOpened(record.entry.id)
             intelligence.promoteOpened(record.entry.id)
         }
-        withAnimation(Motion.layout) {
+        withAnimation(Motion.spring) {
             sidebarClose = close
             recentFiles = recents
             self.area = area

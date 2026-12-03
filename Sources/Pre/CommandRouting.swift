@@ -191,7 +191,7 @@ extension WorkspaceWindowModel {
         case .saveAll: saveAll()
         case .close: if !dismissPopupForEscape() { requestClosePane() }
         case .closeOtherPanes: requestCloseOtherPanes()
-        case .reopenClosedPane: withAnimation(Motion.layout) { reopenClosedPane() }
+        case .reopenClosedPane: withAnimation(Motion.spring) { reopenClosedPane() }
         case .closeWindow: window?.performClose(nil)
         case .expandPopup: expandPresentedPopup?()
         case .compare:

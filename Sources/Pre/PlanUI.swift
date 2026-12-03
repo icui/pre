@@ -77,9 +77,18 @@ extension WorkspaceWindowModel {
     /// Re-reads `.pre/plan-local/proposals/` after `pre-mcp` writes one or the person answers one.
     func reloadPlanProposals() {
         guard let mainFolder else { return }
-        let loaded = PlanProposalStore(workspace: mainFolder, planLocation: planLocation).loadAll()
+        let proposalStore = PlanProposalStore(workspace: mainFolder, planLocation: planLocation)
+        let loaded = proposalStore.loadAll().map { proposal in
+            // Anchor a newly arrived proposal after its chat's latest message, where the agent made it.
+            guard proposal.afterMessageID == nil, !proposal.isSettled, let chatID = proposal.chatID,
+                  let anchor = chats.session(chatID)?.messages.last?.id else { return proposal }
+            var anchored = proposal
+            anchored.afterMessageID = anchor
+            try? proposalStore.save(anchored)
+            return anchored
+        }
         if loaded != planProposals {
-            withAnimation(Motion.layout) { planProposals = loaded }
+            withAnimation(Motion.spring) { planProposals = loaded }
         }
     }
 
@@ -98,7 +107,7 @@ extension WorkspaceWindowModel {
             if updated.items.first(where: { $0.id == itemID })?.state == .accepted {
                 resignPlanTextFocus()
                 notePlanUndoSequence()
-                withAnimation(Motion.layout) {
+                withAnimation(Motion.spring) {
                     projectPlan = store.document
                     syncSelectedPlanStep()
                 }
@@ -157,14 +166,14 @@ extension WorkspaceWindowModel {
         if removePane {
             var area = self.area
             area.remove(SmartEntry.planID)
-            withAnimation(Motion.layout) {
+            withAnimation(Motion.spring) {
                 self.area = area
                 projectPlan = nil
                 selectedPlanStepID = nil
             }
             syncSelection()
         } else if projectPlan != nil || selectedPlanStepID != nil {
-            withAnimation(Motion.layout) {
+            withAnimation(Motion.spring) {
                 projectPlan = nil
                 selectedPlanStepID = nil
             }
@@ -222,7 +231,7 @@ extension WorkspaceWindowModel {
             let created = try store.createPlan(goal: resolvedGoal, intent: intent, actor: .human)
             planLoadError = nil
             planEmptyGoalDraft = ""
-            withAnimation(Motion.layout) {
+            withAnimation(Motion.spring) {
                 projectPlan = created
                 selectedPlanSection = .steps
                 selectedPlanStepID = nil
@@ -289,7 +298,7 @@ extension WorkspaceWindowModel {
                     self.syncSelectedPlanStep()
                 }
                 if animated {
-                    withAnimation(Motion.layout, updateState)
+                    withAnimation(Motion.spring, updateState)
                 } else {
                     var tx = Transaction()
                     tx.disablesAnimations = true
@@ -310,7 +319,7 @@ extension WorkspaceWindowModel {
         do {
             if try store.undo() != nil {
                 resignPlanTextFocus()
-                withAnimation(Motion.layout) {
+                withAnimation(Motion.spring) {
                     projectPlan = store.document
                     syncSelectedPlanStep()
                 }
@@ -327,7 +336,7 @@ extension WorkspaceWindowModel {
             if try store.redo() != nil {
                 resignPlanTextFocus()
                 notePlanUndoSequence()
-                withAnimation(Motion.layout) {
+                withAnimation(Motion.spring) {
                     projectPlan = store.document
                     syncSelectedPlanStep()
                 }

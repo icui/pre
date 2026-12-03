@@ -1,6 +1,6 @@
 import Foundation
 
-/// How a chat transcript is shown: messages in order, with each run of two or more routine
+/// How a chat transcript is shown: messages in order, with each run of routine
 /// activity lines (tool calls, edits) folded into one collapsible group.
 public enum ChatTranscriptItem: Identifiable, Equatable, Sendable {
     case message(ChatMessage)
@@ -32,7 +32,7 @@ public enum ChatTranscript {
         var items: [ChatTranscriptItem] = []
         var run: [ChatMessage] = []
         func flush() {
-            if run.count == 1 { items.append(.message(run[0])) } else if run.count > 1 { items.append(.activity(run)) }
+            if !run.isEmpty { items.append(.activity(run)) }
             run = []
         }
         for message in messages {

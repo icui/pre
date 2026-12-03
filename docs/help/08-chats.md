@@ -52,7 +52,7 @@ While you're at the bottom of a chat, new output keeps it scrolled to the end. S
 
 Press ⌥⌘↑ (**Go → Previous Prompt**) or ⌥⌘↓ (**Go → Next Prompt**) to move between your own messages. Each press puts the prompt at the top of the chat. These work while you're typing in the message field. You can also click the **Chat Outline** button (list icon) in the chat header to jump straight to any unresolved approval, question, plan proposal, unreviewed change card, or user prompt, filter prompts in a long chat, or jump to **Top**, **Latest**, or **Find**. A dot on the button marks unresolved items in that chat.
 
-Runs of tool calls and edits fold into one line, such as **5 tool calls, 1 edit**. Click it to show the calls, and click again to hide them. While a reply is running, the folded line also shows the latest call. Failures, denials, approvals and stops always stay visible.
+Tool calls and edits fold into one line, such as **1 tool call** or **5 tool calls, 1 edit**. Click it to show the calls, and click again to hide them. While a reply is running, the folded line also shows the latest call. Failures, denials, approvals and stops always stay visible.
 
 Press ⌘F in a chat to find text in it. The find bar is the same one as in the editor, with **Match Case**, **Match Whole Word** and **Use Regular Expression**, and it counts every match. Press Return or ⌘G for the next match and ⇧Return or ⇧⌘G for the previous one; the chat scrolls to the message holding it, and a match in folded tool calls unfolds them. Press Escape or click × to close the bar. Text in code blocks isn't highlighted.
 
@@ -174,7 +174,7 @@ While no chat is active, the sidebar shows a pinned **Chat** entry, just like **
 
 A dot beside a chat's title means it has a reply you haven't seen: a reply finished or failed while the chat wasn't open in a pane or popup. Opening the chat clears the dot. The dot is separate from the eye, so seeing a reply doesn't mark its edits as reviewed.
 
-Choose **Finish Chat** from the row's context menu, swipe left on it, or close its pane with ⌘W or ×, to move it to past chats below the separator. Click − (Minimize to Sidebar) to put the pane away and keep the chat active. Its transcript stays readable. If a reply is still running, swiping shows **Stop** and closing the pane asks first; confirm to stop the reply and finish the chat. Swiping left on a past chat removes it.
+Swipe left on a chat, choose **Close** from its context menu, or close its pane with ⌘W or ×, to move it to past chats below the separator and close its pane or popup, like closing a terminal. **Finish Chat** in the context menu moves it to past chats and keeps it open where it is. Click − (Minimize to Sidebar) to put the pane away and keep the chat active. Its transcript stays readable. If a reply is still running, swiping shows **Stop** and closing the pane asks first; confirm to stop the reply and finish the chat. Swiping left on a past chat removes it.
 
 Swiping left on the **Chat** entry shows **Hide**. Choose **File → New Chat** to get a chat again.
 

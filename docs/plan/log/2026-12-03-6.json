@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: plan proposals in a chat were all grouped at the chat's bottom (even accepted/rejected ones from earlier turns); place them where they happened, consistent with change (run review) cards.\nChanges: `PlanProposal.afterMessageID` (EditorCore/PlanProposals.swift). `reloadPlanProposals` (Pre/PlanUI.swift) anchors each newly seen, unsettled proposal after its chat's latest message and saves it to `.pre/plan-local/proposals/<id>.json`. `ChatsUI.swift` renders proposal cards after the transcript item holding the anchor, right after that item's review cards; only proposals with no anchor in the transcript stay in `pendingCards` at the bottom. Like change cards, pending proposals aren't pinned to the bottom; the Chat Outline still jumps to them. Help: docs/help/09-plan.md.\nVerification: `swift build` succeeded. Not exercised in Pre Dev (fixture chats don't call pre-mcp).\nNote: proposals already settled without an anchor stay at the bottom; no migration (zero backward compatibility).",
+  "createdAt" : "2026-12-03T20:36:41.479Z",
+  "date" : "2026-12-03",
+  "id" : "2026-12-03-6",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Plan proposal cards anchored in the chat transcript",
+  "updatedAt" : "2026-12-03T20:36:41.479Z",
+  "updatedBy" : "agent:claude"
+}

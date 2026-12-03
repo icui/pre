@@ -48,9 +48,12 @@ public struct PlanProposal: Equatable, Identifiable, Codable, Sendable {
     /// `updatedAt` written by accepting this proposal's own operations, so a later operation
     /// in the same proposal isn't reported out of date because of an earlier accepted one.
     public var acceptedStamps: [Stamp]
+    /// The chat message the proposal arrived after, set by Pre when it first sees the proposal,
+    /// so the chat shows its card at that point in the transcript (like a run's change card).
+    public var afterMessageID: UUID?
 
     public init(id: String, chatID: String?, agent: String, summary: String, createdAt: Date, items: [Item],
-                acceptedStamps: [Stamp] = []) {
+                acceptedStamps: [Stamp] = [], afterMessageID: UUID? = nil) {
         self.schemaVersion = PlanJSON.schemaVersion
         self.id = id
         self.chatID = chatID
@@ -59,6 +62,7 @@ public struct PlanProposal: Equatable, Identifiable, Codable, Sendable {
         self.createdAt = createdAt
         self.items = items
         self.acceptedStamps = acceptedStamps
+        self.afterMessageID = afterMessageID
     }
 
     public var actor: PlanActor { .agent(agent) }

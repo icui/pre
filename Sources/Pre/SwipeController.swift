@@ -267,7 +267,7 @@ final class SwipeController: ObservableObject {
         swipingID = nil
         leftSwipingID = nil
         syncRowStates()
-        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.layoutDuration + 0.05) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.duration + 0.05) { [weak self] in
             guard let self, self.closingGenerations[id] == generation else { return }
             self.clearClosingRow(id)
         }
@@ -471,7 +471,7 @@ final class SwipeController: ObservableObject {
         guard revealedCloseID == entry.id else { return }
         if saveAndCloseEntry(entry) {
             uninstallRevealMonitors()
-            withAnimation(Motion.layout) { beginClosingRow(entry.id) }
+            withAnimation(Motion.spring) { beginClosingRow(entry.id) }
         } else {
             cancelRevealedClose()
         }
@@ -482,7 +482,7 @@ final class SwipeController: ObservableObject {
         guard revealedCloseID == entry.id else { return }
         uninstallRevealMonitors()
         var closed = false
-        withAnimation(Motion.layout) {
+        withAnimation(Motion.spring) {
             closed = closeEntry(entry)
             if closed { beginClosingRow(entry.id) }
         }
@@ -493,7 +493,7 @@ final class SwipeController: ObservableObject {
         guard revealedCloseID == entry.id else { return }
         discardAndCloseEntry(entry)
         uninstallRevealMonitors()
-        withAnimation(Motion.layout) { beginClosingRow(entry.id) }
+        withAnimation(Motion.spring) { beginClosingRow(entry.id) }
     }
 
     /// Slides a revealed row back to `x = 0` and closes its Save / Discard buttons.
@@ -1271,7 +1271,7 @@ final class SwipeController: ObservableObject {
                 return
             }
             var closed = false
-            withAnimation(Motion.layout) {
+            withAnimation(Motion.spring) {
                 closed = closeEntry(entry)
                 if closed { beginClosingRow(id) }
             }
@@ -1521,7 +1521,7 @@ final class SwipeController: ObservableObject {
     /// Re-evaluates sidebar hover after a pin/unpin layout animation settles so a row sliding
     /// under a stationary pointer updates cleanly.
     func refreshHoverAfterLayout() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.layoutDuration + 0.05) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.duration + 0.05) { [weak self] in
             guard let self, let window = self.window, window.isKeyWindow else { return }
             self.updateSidebarHover(at: window.mouseLocationOutsideOfEventStream, in: window)
         }
@@ -1609,13 +1609,12 @@ enum Motion {
         return value > 0 ? value : 1
     }
 
-    static var duration: Double { 0.42 * scale }
+    /// One duration for popup motion and split layout changes, so no path feels faster than
+    /// another. Only opening an entry straight into a pane (click, Return) is quicker.
+    static var duration: Double { 0.2 * scale }
     /// No bounce anywhere: nothing overshoots its target.
     static var spring: Animation { .spring(duration: duration, bounce: 0) }
-    /// Split layout changes: quicker and without bounce, so panes settle crisply.
-    static var layout: Animation { .spring(duration: layoutDuration, bounce: 0) }
     static let paneInsertionScale: CGFloat = 0.94
-    static var layoutDuration: Double { 0.2 * scale }
     static var paneOpenDuration: Double { 0.14 * scale }
     static var paneOpen: Animation { .spring(duration: paneOpenDuration, bounce: 0) }
 

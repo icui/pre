@@ -98,7 +98,7 @@ extension WorkspaceWindowModel {
     func requestClosePane(_ pane: MainAreaLayout.PaneID? = nil) {
         guard let pane = pane ?? area.layout.focusedPane else { return }
         guard let id = area.layout.entry(in: pane), let entry = entry(id: id) else { return closePane(pane) }
-        let close = { [weak self] in withAnimation(Motion.layout) { self?.closePane(pane) } }
+        let close = { [weak self] in withAnimation(Motion.spring) { self?.closePane(pane) } }
         switch PaneCloseAction.for(entry, paneCloseContext(entry)) {
         case .closePane:
             closePane(pane)
@@ -122,7 +122,7 @@ extension WorkspaceWindowModel {
             closePane(pane)
         case .endTerminal:
             confirmTerminate([id], scope: .pane) { [weak self] in
-                withAnimation(Motion.layout) { self?.closeTerminal(id, rememberingPane: pane) }
+                withAnimation(Motion.spring) { self?.closeTerminal(id, rememberingPane: pane) }
             }
         case .finishChat:
             confirmStopChat(id) { [weak self] in self?.finishChat(id); close() }
@@ -130,7 +130,7 @@ extension WorkspaceWindowModel {
             confirmTerminate([id], scope: .pane) { [weak self] in self?.resetConfiguredTask(id); close() }
         case .endTaskRun:
             confirmTerminate([id], scope: .pane) { [weak self] in
-                withAnimation(Motion.layout) { self?.closeTaskRun(id) }
+                withAnimation(Motion.spring) { self?.closeTaskRun(id) }
             }
         }
     }

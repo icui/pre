@@ -896,7 +896,7 @@ final class WorkspaceWindowModel: ObservableObject {
     func togglePin(_ entry: SmartEntry) {
         guard canTogglePin(entry) else { return }
         let defaultPersistent = rawEntry(id: entry.id)?.isPersistent ?? false
-        withAnimation(Motion.layout) {
+        withAnimation(Motion.spring) {
             sidebarPins.toggle(entry.id, defaultPersistent: defaultPersistent)
         }
     }
@@ -916,7 +916,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// custom persistent order. Entries the user pinned stay pinned (and hidden if hidden).
     func restoreDefaultEntries() {
         let hiddenDefaults = Set(hiddenDefaultEntryIDs)
-        withAnimation(Motion.layout) {
+        withAnimation(Motion.spring) {
             sidebarClose.unhide { hiddenDefaults.contains($0) }
             sidebarPins.resetToDefaults()
         }
@@ -927,7 +927,7 @@ final class WorkspaceWindowModel: ObservableObject {
                            in allPersistentIDs: [SmartEntry.ID]) -> Bool {
         var updated = sidebarPins
         guard updated.reorderPersistent(draggedID, before: targetID, in: allPersistentIDs) else { return false }
-        withAnimation(Motion.layout) {
+        withAnimation(Motion.spring) {
             sidebarPins = updated
         }
         return true

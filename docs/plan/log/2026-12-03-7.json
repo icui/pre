@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: a left swipe on an active chat should close its pane as terminals do; list similar inconsistencies across persistent entries.\nChanges: `closeFromSidebar` (Pre/SidebarCloseUI.swift) now calls the new `finishAndCloseChat`, which finishes the chat and runs `area.remove`, for left swipes and context-menu Close, including after the Stop confirmation. The context-menu item for active chats is now **Close Chat** instead of **Hide** (SmartEntrySidebar.swift). **Finish Chat** still keeps the pane. Help: docs/help/08-chats.md.\nVerification: `swift build` succeeded. Not exercised in Pre Dev.\nOutstanding (reported to human, not fixed): (1) a left swipe on a past chat deletes it and its `.pre/chats` file without confirmation or ⌘Z, while a past terminal only hides (⌘Z undoes); (2) closing a terminal, chat or ad-hoc build doesn't update `sidebarClose.last`, so ⌘Z then undoes an older, unrelated close; (3) a past chat's context menu has both Remove Chat and Close, which do the same thing.",
+  "createdAt" : "2026-12-03T20:41:16.525Z",
+  "date" : "2026-12-03",
+  "id" : "2026-12-03-7",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Sidebar close of an active chat closes its pane, like terminals",
+  "updatedAt" : "2026-12-03T20:41:16.525Z",
+  "updatedBy" : "agent:claude"
+}

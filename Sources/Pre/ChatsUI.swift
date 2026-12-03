@@ -766,7 +766,7 @@ extension WorkspaceWindowModel {
     func finishChat(_ id: SmartEntry.ID) {
         stopChat(id)
         if let session = chats.session(id) { closeAgentSession(for: session) }
-        withAnimation(Motion.layout) { chats.finish(id) }
+        withAnimation(Motion.spring) { chats.finish(id) }
     }
 
     /// Runs `stop` now if the chat is idle; while a reply is running, asks first.
@@ -1077,7 +1077,7 @@ struct ChatView: View {
         // `scrollPosition` holds the top item and would pull the view back to the old one.
         navigator.topItemID = item?.id
         // A match inside collapsed tool calls opens the group first.
-        if let group = item, group.messageIDs.count > 1, !navigator.expandedGroups.contains(group.id) {
+        if case .activity = item, let group = item, !navigator.expandedGroups.contains(group.id) {
             navigator.expandedGroups.insert(group.id)
         }
         // Rows inside a group aren't the lazy stack's own rows, so scroll to the group.
@@ -1105,6 +1105,10 @@ struct ChatView: View {
             ForEach(session.reviews.filter { review in item.messageIDs.contains { $0 == review.afterMessageID } }) { review in
                 RunReviewCard(review: review, chatID: chatID, isLatest: review.id == session.reviews.last?.id, window: window)
                     .id("review:\(review.id.uuidString)")
+            }
+            ForEach(chatProposals.filter { proposal in item.messageIDs.contains { $0 == proposal.afterMessageID } }) { proposal in
+                PlanProposalCard(window: window, proposal: proposal)
+                    .id("proposal:\(proposal.id)")
             }
         }
         if session.isRunning, session.streamingMessageID == nil {
@@ -1202,6 +1206,10 @@ struct ChatView: View {
                                                codexSandbox: codexSandbox)
     }
 
+    private var chatProposals: [PlanProposal] {
+        window.planProposals.filter { $0.chatID == chatID }
+    }
+
     @ViewBuilder
     private func pendingCards(_ session: ChatSession) -> some View {
         ForEach(session.run.pendingApprovals, id: \.id) { request in
@@ -1214,7 +1222,8 @@ struct ChatView: View {
             }
             .id("userInput:\(request.id)")
         }
-        ForEach(window.planProposals.filter { $0.chatID == chatID }) { proposal in
+        // Proposals without an anchor in this transcript (it arrived before the first message).
+        ForEach(chatProposals.filter { proposal in !session.messages.contains { $0.id == proposal.afterMessageID } }) { proposal in
             PlanProposalCard(window: window, proposal: proposal)
                 .id("proposal:\(proposal.id)")
         }

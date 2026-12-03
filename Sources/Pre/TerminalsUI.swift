@@ -75,7 +75,7 @@ extension WorkspaceWindowModel {
             self.terminals.setState(.exited(code), for: id)
             if session.removedOnExit {
                 // A shell the user ends leaves the sidebar (DESIGN.md Terminal lifetime).
-                withAnimation(Motion.layout) { self.closeTerminal(id) }
+                withAnimation(Motion.spring) { self.closeTerminal(id) }
             }
         }
         terminalControllers[id] = controller
