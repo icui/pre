@@ -1256,6 +1256,7 @@ struct GitContent: View {
                         }
                     }
                     CommitBox(model: model, repo: repo)
+                        .listRowSeparator(.hidden, edges: .top)
                     if repo.status.changes.isEmpty { Text("Working tree clean") }
                     ForEach(GitWorkspace.groups, id: \.self) { group in
                         let entries = repo.diffs(group)

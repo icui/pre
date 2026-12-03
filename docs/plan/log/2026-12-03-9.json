@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "GitWorkspace.swift hides the commit row’s top separator. Updated docs/help/05-git.md. swift build succeeded. Visual check pending.",
+  "createdAt" : "2026-12-03T23:36:49.040Z",
+  "id" : "2026-12-03-9",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "7"
+  ],
+  "title" : "Remove divider above commit input",
+  "updatedAt" : "2026-12-03T23:36:49.040Z",
+  "updatedBy" : "agent:codex"
+}
