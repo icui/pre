@@ -396,6 +396,12 @@ final class SwipeController: ObservableObject {
     nonisolated(unsafe) private var monitor: Any?
     nonisolated(unsafe) private var revealMonitor: Any?
     nonisolated(unsafe) private var resignKeyObserver: Any?
+    final class HistoryHint: ObservableObject {
+        @Published var entry: String?
+        @Published var travel: Double = 0
+    }
+    let historyHint = HistoryHint()
+    var historyAction: (String, Bool) -> (() -> Void)? = { _, _ in nil }
     private var tracker: SwipeTracker?
     private var target: CardSwipeTarget?
     /// The pinch in progress and the entry it started over.
@@ -962,12 +968,23 @@ final class SwipeController: ObservableObject {
                 return true
             case .horizontal:
                 clearAllSidebarHover()
+                if case let .paneBody(id) = target, !heldEvents.isEmpty,
+                   canScrollHorizontally(delta: sign * current.travelX)
+                    || historyAction(id, current.travelX < 0) == nil {
+                    heldEvents.append(event)
+                    releaseHeldEvents()
+                    resetTracking()
+                    return true
+                }
                 heldEvents = []
                 switch target {
                 case .popup:
                     trackPopup(current)
                 case let .revealedClose(id):
                     trackRevealedClose(current, id: id)
+                case let .paneBody(id):
+                    historyHint.entry = historyAction(id, current.travelX < 0) == nil ? nil : id
+                    historyHint.travel = current.travelX
                 case let .paneTitle(id):
                     trackPaneTitle(current, id: id)
                 case let .sidebar(id, hasPane, peekMode):
@@ -1007,6 +1024,9 @@ final class SwipeController: ObservableObject {
                     case .cancel:
                         break
                     }
+                case let .paneBody(id):
+                    historyHint.entry = nil
+                    if outcome != .cancel { historyAction(id, outcome == .close)?() }
                 case let .paneTitle(id):
                     if outcome == .close, let entry = entryLookup(id), let pane = paneFrames[id] {
                         gestureOrigin = originForEnd
@@ -1397,7 +1417,21 @@ final class SwipeController: ObservableObject {
         }
     }
 
+    private func canScrollHorizontally(delta: CGFloat) -> Bool {
+        var scroll = heldScrollView
+        while let view = scroll {
+            let clip = view.contentView
+            let document = clip.documentRect
+            if delta > 0 ? clip.bounds.minX > document.minX + 1 : clip.bounds.maxX < document.maxX - 1 {
+                return true
+            }
+            scroll = view.superview?.enclosingScrollView
+        }
+        return false
+    }
+
     private func clearTransientGesture() {
+        if historyHint.entry != nil { historyHint.entry = nil }
         tracker = nil
         target = nil
         gestureOrigin = nil

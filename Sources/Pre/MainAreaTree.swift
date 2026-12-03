@@ -288,6 +288,12 @@ private struct PaneLeaf: View {
                         .opacity(hasKeyFocus(in: proxy.frame(in: .global)) ? 0.65 : 0)
                         .allowsHitTesting(false)
                 }
+                .overlay {
+                    if let entry, !isFloatingPopup {
+                        PaneHistoryHint(entry: entry.id, hint: controller.historyHint)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .contentShape(Rectangle())
                 .overlay { dropHighlight(size: proxy.size) }
                 .onDrop(of: popup == nil ? [.preSmartEntry] : [], delegate: PaneDropDelegate(pane: pane, size: proxy.size, model: model, controller: controller))
@@ -337,6 +343,25 @@ private struct PaneLeaf: View {
                 .frame(width: rect.width, height: rect.height)
                 .position(x: rect.midX, y: rect.midY)
                 .allowsHitTesting(false)
+        }
+    }
+}
+
+private struct PaneHistoryHint: View {
+    let entry: String
+    @ObservedObject var hint: SwipeController.HistoryHint
+
+    var body: some View {
+        if hint.entry == entry {
+            let back = hint.travel > 0
+            Image(systemName: back ? "arrow.left" : "arrow.right")
+                .font(.title3.bold())
+                .padding(11)
+                .background(.regularMaterial, in: Circle())
+                .padding(.horizontal, 10)
+                .opacity(min(1, abs(hint.travel) / 64))
+                .frame(maxWidth: .infinity, alignment: back ? .leading : .trailing)
+                .accessibilityHidden(true)
         }
     }
 }

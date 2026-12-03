@@ -57,3 +57,5 @@ When you quit (⌘Q), Pre asks about unsaved files and running terminal commands
 ## Install a local build
 
 Run `scripts/install.sh` yourself to build and install Pre. It quits Pre, replaces `~/Applications/Pre.app`, and opens it. Installation moves the release app out of `build/`, leaving one release app bundle.
+
+Swipe right with two fingers inside a pane to go back in its history, or left to go forward. An arrow shows the direction before you lift your fingers. Wide content scrolls first. Once you reach its edge, start a fresh swipe to navigate.

@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Implemented pane-body history swipes with a directional arrow in SwipeController, MainAreaTree, WorkspaceWindow and SwipeTracker. Documented in docs/help/01-workspaces.md. swift build and scripts/build-app.sh succeeded. timeout 180 scripts/test.sh --filter SwipeTrackerTests passed all 14 tests. In a scratch Pre Dev split, swift scripts/swipe.swift 925 390 120 0 and its -120 counterpart moved the right pane from Chat to Plan and back, with the folder still visible on the left. Note: when a nested scroll view can move horizontally it owns the gesture until lift.",
+  "createdAt" : "2026-12-03T21:20:01.773Z",
+  "id" : "2026-12-03-8",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "2"
+  ],
+  "title" : "Swipe through pane history",
+  "updatedAt" : "2026-12-03T21:20:01.773Z",
+  "updatedBy" : "agent:codex"
+}

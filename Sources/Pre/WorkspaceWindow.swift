@@ -2179,6 +2179,11 @@ struct WorkspaceWindow: View {
         let unpinnedBuiltIns = raw.filter { $0.isPersistent && !currentlyPersistentIDs.contains($0.id) }
             .compactMap { model.entry(id: $0.id) }
         model.persistentEntries = currentlyPersistent + unpinnedBuiltIns
+        swipe.historyAction = { [weak model] id, forward in
+            guard let model, let pane = model.layout.pane(containing: id),
+                  let destination = model.destinations(in: pane, forward: forward).first else { return nil }
+            return { model.navigate(in: pane, offset: destination.offset) }
+        }
         swipe.entryLookup = { [weak model] in model?.entry(id: $0) }
         swipe.popupOpened = { [weak model] entry, keepsPane in model?.popupOpened(entry, keepsPane: keepsPane) }
         swipe.popupDismissed = { [weak model] in model?.popupDismissed() }
