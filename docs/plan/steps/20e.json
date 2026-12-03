@@ -1,16 +1,18 @@
 {
-  "archived": false,
-  "blockerNote": "",
-  "blockerStepIDs": [],
-  "completionCheck": "Relaunch, reopen the transcript and its run review, and resume the session. Start a second writing run and see it queue (or isolate) with its reason.",
-  "id": "20e",
-  "instruction": "Keep run reviews with their transcripts per workspace across relaunch. One writing run per workspace; decide with the human whether a second run queues (DESIGN.md's default, with a visible reason) or runs isolated in a step 15 worktree, and build that.",
-  "notes": "Record transcript persistence and the parallel-run decision. Next add GitHub.",
-  "order": 36,
-  "priority": "normal",
-  "schemaVersion": 1,
-  "status": "todo",
-  "title": "Transcripts and parallel runs",
-  "updatedAt": "2026-11-30T18:32:46.154Z",
-  "updatedBy": "agent:codex"
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "Relaunch, reopen the transcript and its run review, and resume the session. Start a second writing run and see it queue (or isolate) with its reason.",
+  "id" : "20e",
+  "instruction" : "Keep run reviews with their transcripts per workspace across relaunch. One writing run per workspace; decide with the human whether a second run queues (DESIGN.md's default, with a visible reason) or runs isolated in a step 15 worktree, and build that.",
+  "notes" : "Record transcript persistence and the parallel-run decision. Next add GitHub.",
+  "order" : 36,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "done",
+  "title" : "Transcripts and parallel runs",
+  "updatedAt" : "2026-12-03T04:39:55.581Z",
+  "updatedBy" : "agent:claude"
 }

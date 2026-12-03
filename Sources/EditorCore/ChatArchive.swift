@@ -1,11 +1,11 @@
 import Foundation
 
 /// Chats saved under the main folder's `.pre/chats/`, one JSON file per chat, so active and
-/// past chats survive a relaunch (PLAN step 17). Run state isn't saved: a reply that was still
+/// past chats survive a relaunch (PLAN step 17), with their run reviews (step 20e). Run state isn't saved: a reply that was still
 /// streaming comes back stopped, with a notice saying so.
 public enum ChatArchive {
     public static let folderName = "chats"
-    static let version = 4
+    static let version = 5
 
     public static func folder(main: URL) -> URL {
         PreFolder.url(main: main).appending(path: folderName, directoryHint: .isDirectory)
@@ -32,6 +32,8 @@ public enum ChatArchive {
         var stepID: String?
         var pinnedContext: [PinnedChatContext]
         var messages: [ChatMessage]
+        /// Run reviews, with reverted paths and the last verification.
+        var reviews: [RunReview]
         var finished: Date?
         /// The CLI session to resume.
         var codexSandbox: CodexSandboxMode?
@@ -49,7 +51,7 @@ public enum ChatArchive {
     public static func encode(_ session: ChatSession) throws -> Data {
         let stored = Stored(version: version, id: session.id, title: session.title, provider: session.provider,
                             permission: session.permission, pinnedSkills: session.pinnedSkills, stepID: session.stepID,
-                            pinnedContext: session.pinnedContext, messages: session.messages, finished: session.finished,
+                            pinnedContext: session.pinnedContext, messages: session.messages, reviews: session.reviews, finished: session.finished,
                             codexSandbox: session.codexSandbox, agentSessionID: session.agentSessionID,
                             model: session.model, effort: session.effort, lastUsedAt: session.lastUsedAt, interrupted: session.isRunning)
         let encoder = JSONEncoder()
@@ -69,6 +71,8 @@ public enum ChatArchive {
                                   stepID: stored.stepID)
         session.pinnedContext = stored.pinnedContext
         session.messages = stored.messages
+        session.reviews = stored.reviews
+        session.run.hasUnreviewedEdits = stored.reviews.contains { !$0.isReviewed }
         session.finished = stored.finished
         session.agentSessionID = stored.agentSessionID
         session.codexSandbox = stored.codexSandbox
@@ -126,7 +130,7 @@ public enum ChatArchive {
     static func sameStoredContent(_ a: ChatSession, _ b: ChatSession) -> Bool {
         a.title == b.title && a.provider == b.provider && a.permission == b.permission && a.pinnedSkills == b.pinnedSkills
             && a.stepID == b.stepID && a.lastUsedAt == b.lastUsedAt
-            && a.messages == b.messages && a.pinnedContext == b.pinnedContext && a.finished == b.finished && a.isRunning == b.isRunning
+            && a.messages == b.messages && a.reviews == b.reviews && a.pinnedContext == b.pinnedContext && a.finished == b.finished && a.isRunning == b.isRunning
             && a.codexSandbox == b.codexSandbox && a.agentSessionID == b.agentSessionID && a.model == b.model && a.effort == b.effort
     }
 }

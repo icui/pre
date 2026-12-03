@@ -388,7 +388,10 @@ extension WorkspaceWindowModel {
                               permission: session.permission, skills: session.pinnedSkills)
         composer.text = ""
         composer.attachments = []
-        if let running = chats.session(id), running.isRunning {
+        if session.writeWait != nil {
+            // Held until another chat's writing run ends; this goes after the held message.
+            chats.update(id) { $0.queue.append(draft) }
+        } else if let running = chats.session(id), running.isRunning {
             // A turn that takes messages mid-reply gets it now unless permissions or pinned skills
             // changed or earlier follow-ups are already queued; otherwise it waits in the queue.
             if running.queue.isEmpty,
@@ -413,8 +416,52 @@ extension WorkspaceWindowModel {
             && chatControls[session.id]?.skills == session.pinnedSkills
     }
 
-    private func startChatTurn(_ id: SmartEntry.ID, _ draft: ChatDraft, retryHistory: [ChatMessage]? = nil) {
+    /// The other chat whose running turn edits files without asking, if any.
+    private func writeHolder(excluding id: SmartEntry.ID) -> ChatSession? {
+        chats.sessions.first { other in
+            other.id != id && other.isRunning && chatControls[other.id]?.permission.writesWithoutAsking == true
+        }
+    }
+
+    /// Starts the longest-waiting held writing run once no other chat is writing, and points
+    /// the rest at whichever chat now holds the workspace. Runs whenever a turn ends.
+    private func startWaitingWrites() {
+        let waiting = chats.sessions.filter { $0.writeWait != nil && !$0.isRunning }
+            .sorted { $0.writeWait!.since < $1.writeWait!.since }
+        for session in waiting {
+            if let holder = writeHolder(excluding: session.id) {
+                chats.update(session.id) {
+                    $0.writeWait?.holderID = holder.id
+                    $0.writeWait?.holderTitle = holder.title
+                }
+            } else {
+                startHeldWrite(session.id)
+            }
+        }
+    }
+
+    /// Sends a held message now, without waiting for the other chat (Send Now).
+    func startHeldWrite(_ id: SmartEntry.ID) {
+        guard let session = chats.session(id), session.writeWait != nil, !session.isRunning else { return }
+        chats.update(id) { $0.writeWait = nil }
+        guard let next = chats.session(id).flatMap({ var copy = $0; return copy.dequeue() }) else { return }
+        chats.update(id) { _ = $0.dequeue() }
+        startChatTurn(id, next, waitForWrites: false)
+    }
+
+    private func startChatTurn(_ id: SmartEntry.ID, _ draft: ChatDraft, retryHistory: [ChatMessage]? = nil,
+                               waitForWrites: Bool = true) {
         guard let session = chats.session(id) else { return }
+        // One run that edits without asking per workspace (step 20e): a second waits, with its reason.
+        if waitForWrites, retryHistory == nil, draft.permission.writesWithoutAsking,
+           let holder = writeHolder(excluding: id) {
+            chats.update(id) {
+                if $0.messages.isEmpty, $0.queue.isEmpty { $0.title = ChatSession.title(for: draft.text) }
+                $0.queue.insert(draft, at: 0)
+                $0.writeWait = ChatWriteWait(holderID: holder.id, holderTitle: holder.title)
+            }
+            return
+        }
         let help = helpSelector.passage(for: draft.text)
         let history = retryHistory ?? session.messages
         if retryHistory == nil {
@@ -501,7 +548,10 @@ extension WorkspaceWindowModel {
             await self.finishRun(id)
             let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: provider, since: turnStartedAt)
             self.refreshAgentUsage(for: provider, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))
-            if let next = self.chats.session(id).flatMap({ var copy = $0; return copy.dequeue() }) {
+            // Chats already waiting to write go before this chat's own follow-ups.
+            self.startWaitingWrites()
+            if self.chats.session(id)?.writeWait == nil,
+               let next = self.chats.session(id).flatMap({ var copy = $0; return copy.dequeue() }) {
                 self.chats.update(id) { _ = $0.dequeue() }
                 self.startChatTurn(id, next)
             }
@@ -659,16 +709,27 @@ extension WorkspaceWindowModel {
     }
 
     /// Stops the running turn. The transcript so far stays; queued follow-ups return to the composer.
+    /// A chat waiting to write stops waiting the same way.
     func stopChat(_ id: SmartEntry.ID) {
-        guard let session = chats.session(id), session.isRunning else { return }
-        chatTasks.removeValue(forKey: id)?.cancel()
-        chatControls[id] = nil
+        guard let session = chats.session(id), session.isRunning || session.writeWait != nil else { return }
         let queued = session.queue
-        chats.update(id) { session in
-            session.queue.removeAll()
-            session.apply(.cancelled(message: nil))
+        if session.isRunning {
+            chatTasks.removeValue(forKey: id)?.cancel()
+            chatControls[id] = nil
+            chats.update(id) { session in
+                session.queue.removeAll()
+                session.apply(.cancelled(message: nil))
+            }
+            Task {
+                await finishRun(id)
+                startWaitingWrites()
+            }
+        } else {
+            chats.update(id) {
+                $0.queue.removeAll()
+                $0.writeWait = nil
+            }
         }
-        Task { await finishRun(id) }
         if !queued.isEmpty {
             let composer = chatComposer(for: id)
             let restored = queued.map(\.text) + (composer.text.isEmpty ? [] : [composer.text])
@@ -1021,7 +1082,24 @@ struct ChatView: View {
         }
         pendingCards(session)
         failureActions(session)
-        if !session.queue.isEmpty {
+        if let wait = session.writeWait {
+            HStack(spacing: 8) {
+                Label(wait.reason, systemImage: "hourglass")
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Send Now") { window.startHeldWrite(chatID) }
+                    .help("Start this run now, while “\(wait.holderTitle)” is still editing")
+                Button("Cancel") { window.stopChat(chatID) }
+                    .help("Stop waiting and put the message back in the composer")
+            }
+            .padding(10)
+            .paneCardSurface(cornerRadius: 8)
+            let held = "“\(ChatSession.title(for: session.queue.first?.text ?? "", limit: 60))”"
+            Text(session.queue.count == 1 ? "\(held) sends when it finishes."
+                                          : "\(held) and \(session.queue.count - 1) more send when it finishes.")
+                .font(.callout)
+                .foregroundStyle(.paneSecondary)
+        } else if !session.queue.isEmpty {
             Label(session.queue.count == 1 ? "1 follow-up queued" : "\(session.queue.count) follow-ups queued",
                   systemImage: "text.badge.plus")
                 .font(.callout)
@@ -1435,7 +1513,7 @@ private struct RunReviewCard: View {
     private var verificationRow: some View {
         HStack(spacing: 8) {
             if let verification = review.verification {
-                let run = window.taskRuns.run(verification.runID)
+                let run = verification.isFromThisLaunch ? window.taskRuns.run(verification.runID) : nil
                 let current = run?.generation == verification.generation ? run : nil
                 Label {
                     Text(verificationStatus(verification, run: run, current: current))

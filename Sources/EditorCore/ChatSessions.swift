@@ -230,6 +230,23 @@ public struct ChatDraft: Hashable, Sendable {
     }
 }
 
+/// Why a chat's writing run hasn't started: another chat in the workspace is editing files
+/// without asking, and only one such run goes at a time (step 20e).
+public struct ChatWriteWait: Equatable, Sendable {
+    public var holderID: SmartEntry.ID
+    public var holderTitle: String
+    /// Waiting chats start in this order.
+    public let since: Date
+
+    public init(holderID: SmartEntry.ID, holderTitle: String, since: Date = .now) {
+        self.holderID = holderID
+        self.holderTitle = holderTitle
+        self.since = since
+    }
+
+    public var reason: String { "Waiting for “\(holderTitle)” to finish editing this workspace." }
+}
+
 /// A snapshot kept for later turns in the same chat.
 public struct PinnedChatContext: Identifiable, Equatable, Codable, Sendable {
     public let attachment: ChatAttachment
@@ -259,6 +276,9 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public var run = AgentRunState()
     /// Follow-ups typed while a turn runs, sent in order when it ends.
     public var queue: [ChatDraft] = []
+    /// Set while this chat's next writing run waits for another chat's to end (step 20e); the
+    /// held message is the first in `queue`. Kept in memory only.
+    public var writeWait: ChatWriteWait?
     /// When the person finished the chat; it is a past chat from then on.
     public var finished: Date?
     /// The assistant message receiving streamed text in the current turn.
@@ -330,7 +350,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             && lhs.stepID == rhs.stepID && lhs.lastUsedAt == rhs.lastUsedAt
             && lhs.pinnedContext == rhs.pinnedContext && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
             && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
-            && lhs.isUnread == rhs.isUnread && lhs.reviews == rhs.reviews && lhs.sessionGrants == rhs.sessionGrants
+            && lhs.isUnread == rhs.isUnread && lhs.writeWait == rhs.writeWait && lhs.reviews == rhs.reviews && lhs.sessionGrants == rhs.sessionGrants
             && lhs.codexSandbox == rhs.codexSandbox
             && lhs.agentSessionID == rhs.agentSessionID && lhs.model == rhs.model && lhs.effort == rhs.effort
     }
@@ -360,6 +380,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
 
     /// The row detail: the provider, with the permission level when it differs from Ask.
     public var detail: String {
+        if writeWait != nil { return "Waiting to edit · \(provider.shortName)" }
         guard permission != .ask else { return provider.shortName }
         return "\(permission.shortName) · \(provider.shortName)"
     }

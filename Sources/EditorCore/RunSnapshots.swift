@@ -131,9 +131,10 @@ public struct RunSnapshot: Equatable, Sendable {
     }
 }
 
-/// One file a run changed, with its text before and after when the snapshot kept it.
-public struct RunFileChange: Identifiable, Equatable, Sendable {
-    public enum Kind: String, Equatable, Sendable {
+/// One file a run changed, with its text before and after when the snapshot kept it. Saved
+/// with the chat (step 20e); the hunks are worked out again when it is read.
+public struct RunFileChange: Identifiable, Equatable, Codable, Sendable {
+    public enum Kind: String, Equatable, Codable, Sendable {
         case created, modified, deleted
 
         /// The status letter shown beside the path.
@@ -146,7 +147,7 @@ public struct RunFileChange: Identifiable, Equatable, Sendable {
         }
     }
 
-    public enum Content: Equatable, Sendable {
+    public enum Content: Equatable, Codable, Sendable {
         case text(String)
         /// Binary, or over the snapshot limits.
         case unavailable
@@ -182,6 +183,17 @@ public struct RunFileChange: Identifiable, Equatable, Sendable {
         }
     }
 
+    enum CodingKeys: String, CodingKey { case path, kind, before, after, isReported }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(path: try container.decode(String.self, forKey: .path),
+                  kind: try container.decode(Kind.self, forKey: .kind),
+                  before: try container.decodeIfPresent(Content.self, forKey: .before),
+                  after: try container.decodeIfPresent(Content.self, forKey: .after),
+                  isReported: try container.decode(Bool.self, forKey: .isReported))
+    }
+
     /// A diff can be shown: both sides were kept (a missing side counts as empty).
     public var hasDiff: Bool { before != .unavailable && after != .unavailable }
 
@@ -191,8 +203,8 @@ public struct RunFileChange: Identifiable, Equatable, Sendable {
 
 /// The files one run (one turn, from Send until it ends) changed, kept with the chat. Its
 /// review state is separate from whether a run is going: a stopped or failed run keeps its
-/// changes until the person marks them reviewed.
-public struct RunReview: Identifiable, Equatable, Sendable {
+/// changes until the person marks them reviewed. Saved with the chat (step 20e).
+public struct RunReview: Identifiable, Equatable, Codable, Sendable {
     public let id: UUID
     /// The transcript message the run ended after; the review card shows below it.
     public let afterMessageID: UUID?
@@ -214,17 +226,26 @@ public struct RunReview: Identifiable, Equatable, Sendable {
 }
 
 /// A task run started from a run review to check its changes. `generation` tells the run
-/// apart from later reruns in the same build entry.
-public struct RunVerification: Equatable, Sendable {
+/// apart from later reruns in the same build entry. Task runs aren't saved, so after a relaunch
+/// `isFromThisLaunch` is false and the card shows the task without its output.
+public struct RunVerification: Equatable, Codable, Sendable {
     public let taskLabel: String
     public let runID: SmartEntry.ID
     public let generation: UInt64
+    let launch: UUID
+
+    /// Identifies this app process, so a run ID and generation saved by an earlier launch
+    /// can't match a new run that reuses them.
+    static let thisLaunch = UUID()
 
     public init(taskLabel: String, runID: SmartEntry.ID, generation: UInt64) {
         self.taskLabel = taskLabel
         self.runID = runID
         self.generation = generation
+        launch = Self.thisLaunch
     }
+
+    public var isFromThisLaunch: Bool { launch == Self.thisLaunch }
 }
 
 // MARK: - Line diff

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Request: work on step 20e. Asked the human: a second writing run queues with a visible reason (decision one-writing-run-queues).\n\nChanges: `RunReview`, `RunFileChange` (hunks recomputed on decode), `RunVerification` are Codable (RunSnapshots.swift); `ChatArchive` version 5 stores `reviews` and restores `run.hasUnreviewedEdits`; `RunVerification` carries a per-launch UUID so a saved task run reads “output closed” after relaunch. `AgentPermissionLevel.writesWithoutAsking`; `ChatWriteWait` + `ChatSession.writeWait` (detail “Waiting to edit”); ChatsUI `writeHolder`, `startWaitingWrites`, `startHeldWrite` (Send Now), `stopChat` cancels a wait, waiting card in the transcript. Help: docs/help/08-chats.md (cards saved; One editing chat at a time). DESIGN.md guidance line marked decided; agent-sessions skill updated. New test `runReviewsComeBackWithRevertsAndVerification`.\n\nVerification: `swift build` ok; `timeout 300 scripts/test.sh --filter \"ChatArchive|RunSnapshot|RunRevert\"` 26 passed, ChatArchiveTests 6 passed. Pre Dev via `scripts/open-fixture-app.sh /tmp/pre-queue-check/settings.json` (fake-claude-server.sh, Accept Edits) on scratch git repo /tmp/pre-queue-check/ws: chat “wait for me”, then “edit files please” showed the Waiting card with Send Now/Cancel and nothing was edited; Stop on the first started the second, which edited 3 files; `.pre/chats/2.json` v5 held one review with config.txt, docs/summary.md, notes.txt. After quit and relaunch the chat kept its eye badge and card (Revert Run…, Mark as Reviewed), and a follow-up replied “Reply 1 from 22240 in fake-21678” (resumed session in a new process). Not exercised: Send Now, Cancel, the sidebar “Waiting to edit” detail.\n\nNote: `-PreSettingsPath` must be absolute (the app resolves relative paths from /), otherwise chats fall back to the blocked default binary.",
+  "createdAt" : "2026-12-03T04:39:55.659Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-23",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "20e"
+  ],
+  "title" : "20e: persisted run reviews and the workspace write queue",
+  "updatedAt" : "2026-12-03T04:39:55.659Z",
+  "updatedBy" : "agent:claude"
+}

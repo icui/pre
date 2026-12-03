@@ -16,6 +16,14 @@ public enum AgentPermissionLevel: String, Codable, Hashable, Sendable, CaseItera
 
     public var id: String { rawValue }
 
+    /// Edits files without asking, so only one such run goes at a time per workspace (step 20e).
+    public var writesWithoutAsking: Bool {
+        switch self {
+        case .plan, .ask: false
+        case .acceptEdits, .auto, .fullAccess: true
+        }
+    }
+
     public var displayName: String {
         switch self {
         case .plan: "Plan"

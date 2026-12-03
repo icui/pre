@@ -144,7 +144,16 @@ When an agent that can edit files answers a message, Pre notes the workspace's f
 
 Files the agent changes update in open editors as it works, as with any change on disk. An editor without unsaved edits shows the new text right away, and ⌘Z brings back what it showed before. An editor with unsaved edits keeps them and shows a banner: **Use Disk Version** takes the agent's version (⌘Z brings yours back), and **Keep Mine** keeps your text and saves the agent's version in Pre's Recovered folder. Until you review a run, unreverted files the agent reported editing rank higher among the sidebar's recent entries.
 
-Pre leaves out `.git`, `.pre` and anything your `.gitignore` files ignore. Binary files and files over 1 MB are listed without a diff. Only the first 20,000 files are checked. The cards last until Pre quits.
+Pre leaves out `.git`, `.pre` and anything your `.gitignore` files ignore. Binary files and files over 1 MB are listed without a diff. Only the first 20,000 files are checked. Cards are saved with the chat, so after Pre restarts each card is still there with its diffs, reverted files and reviewed state. A task result from before the restart shows **output closed**; use **Verify Again** to run it again.
+
+## One editing chat at a time
+
+Only one chat at a time edits a workspace without asking (Accept Edits, Auto or Full Access), so two agents don't change the same files at once and each run's card stays its own. If you send such a message while another chat is doing that, the message waits instead: the chat shows **Waiting for “…” to finish editing this workspace** and its sidebar row says **Waiting to edit**. It sends by itself when the other reply ends or is stopped. Messages you send meanwhile go after it.
+
+- **Send Now** sends it right away anyway.
+- **Cancel** stops waiting and puts the message back in the message field.
+
+Plan and Ask chats never wait, because they ask before each edit. A waiting message isn't kept if Pre quits.
 
 ## Revert a run's changes
 

@@ -308,7 +308,7 @@ Design and test every surface with the model off first, so a model regression ca
 
 - Distinguish a run's review from the workspace's Git changes. For example, if a developer had already edited a file before sending a prompt, the run review should start at the pre-run version. Git Changes should still show everything available to stage. Label a change "observed during this run" when its author is uncertain.
 - Narrow the promise that agent changes can always be reverted. Preserve recoverable file versions and make a clean revert one action. If the developer edits the same lines afterward, show the pre-run, post-run and current versions and let them resolve the overlap without losing later work. Spell out which effects file recovery covers.
-- Begin with one writing run per workspace and queue a second one with a visible reason. Revisit isolated parallel runs when users need two independent changes underway. Any worktree design should explain where the result lives and how the developer brings it back, including what happens to pre-existing uncommitted edits.
+- Begin with one writing run per workspace and queue a second one with a visible reason (decided 2026-12-02: a chat that edits without asking waits for the other to finish, with Send Now and Cancel). Revisit isolated parallel runs when users need two independent changes underway. Any worktree design should explain where the result lives and how the developer brings it back, including what happens to pre-existing uncommitted edits.
 
 ### Test the layout before settling it
 

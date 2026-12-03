@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Human, 2026-12-02 (step 20e): when a chat sends at Accept Edits, Auto or Full Access while another chat in the window is running at one of those levels, the message waits (first in the chat's queue, in-memory `ChatSession.writeWait`) with the visible reason “Waiting for “…” to finish editing this workspace.” It starts by itself when the other turn ends or is stopped, longest-waiting first and before the holder's own follow-ups. Send Now starts it anyway; Cancel returns it to the composer. Plan and Ask never wait. Waiting messages aren't saved across quit. Isolated worktree runs are not built; revisit when two independent changes need to run at once.",
+  "id" : "one-writing-run-queues",
+  "schemaVersion" : 1,
+  "status" : "decided",
+  "stepIDs" : [
+    "20e"
+  ],
+  "title" : "One writing run per workspace; a second one queues",
+  "updatedAt" : "2026-12-03T04:39:55.503Z",
+  "updatedBy" : "agent:claude"
+}
