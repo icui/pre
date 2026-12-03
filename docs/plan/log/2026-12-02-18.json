@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human report: the animation moved too fast with the fingers, and a small pinch went well past the popup. Asked for parameters that make sense rather than guesses.\n\nDerivation:\n- Apple documents `NSEvent.magnification` as a per-event change and says to add it to 1.0 to get the scale, so a gesture's scale is Π(1 + m). `PinchTracker` now accumulates `log(1 + m)`.\n- Each stage's length is the log ratio of the card's sizes (√(w·h)) between the frames it moves through, so the card scales 1:1 with the finger spread. It is capped at ln 2 and floored at ln 1.15.\n- Measured with `-PreSwipeDebug` in the minimal fixture: pane 988×830 ↔ popup 760×560 = ln 0.33 (about the old 0.3). Popup ↔ row 168×20 needs ln 2.3 for 1:1 and is capped at ln 0.69. The old fixed 0.3 made that second stage about 8× too fast, which caused the overshoot.\n- Release follows Apple's \"Designing Fluid Interfaces\": project the position with `DecelerationRate.normal` (v·0.998/0.002/1000) and take the nearest resting place. Fingers resting ≥ 0.06 s before lifting count as held, which leaves a popup once past half a stage. The haptic ticks when the nearest resting place changes.\n\nChanges: `Sources/EditorCore/PinchTracker.swift` (rewritten); `SwipeController.setPinchStages` sets stage lengths from `targetFrame`, `rowFrames`, `paneFrames` and `mainAreaFrame` when the card appears; native-editor references.\n\nVerification: `swift build` passes. In Pre Dev (`open -n … -PreSidebarFixture minimal -PreSwipeDebug YES`):\n- A held `-0.15` pinch on the Home pane reached p=0.46 and cancelled.\n- A quick `-0.4` reached p=1.13 at v=-3.3 and went to the sidebar.\n- A held `0.5` spread on the Changes row reached p=0.72 and left a popup.\n- A quick `0.5` reached v=3.5 and went to the pane.\n\nNot tested: real trackpad feel. Physical finger distance (`NSEvent.touches`) isn't logged yet, so the ln 2 cap rests on ergonomics, not measurement.",
+  "createdAt" : "2026-12-02T23:17:05.705Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-18",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Pinch parameters derived from geometry, not guessed",
+  "updatedAt" : "2026-12-02T23:17:05.705Z",
+  "updatedBy" : "agent:claude"
+}

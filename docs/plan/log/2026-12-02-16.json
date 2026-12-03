@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human report: the second pinch threshold was still too easy to trigger. The human chose 'measure from step 1' over pausing during step 1 or raising the value to 0.5.\n\nChanges: `PinchTracker` now has `firstStep` = 0.1, and `secondStep` = 0.35 of further magnification counted from where the first step actually fired (stored per direction). Neither an ordinary pinch nor a fast pinch's overshoot past step 1 counts toward step 2; the second step needs about 0.45 or more in total. The `SwipeController` doc comment and the native-editor reference are updated.\n\nVerification: `swift build` passes. In `open -n \"build/Pre Dev.app\" --args -PreSidebarFixture minimal -PreSwipeDebug YES`:\n- `swift scripts/pinch.swift 62 90 0.4 32` took one step (at m=0.10) and stayed a popup; before this change it would have reached the pane.\n- `0.6 48` stepped at 0.10 and 0.45.\n- A quick `650 450 -0.6 6` stepped at -0.10 and -0.50.\n\nNot tested: trackpad feel.",
+  "createdAt" : "2026-12-02T21:38:54.757Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-16",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Second pinch step measured from the first",
+  "updatedAt" : "2026-12-02T21:38:54.757Z",
+  "updatedBy" : "agent:claude"
+}

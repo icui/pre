@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: replace fixed distance thresholds with iPhone swipe-up behavior (a quick gesture goes straight to the pane, swipe and hold leaves a popup) and bring back animation progress that follows the fingers.\n\nChanges:\n- Restored the finger-following pinch from commit 74c4f3b (`PinchTracker` fractions; `trackPinch`/`endPinch` in `SwipeController`). Kept the fix that handles `.magnify` before `finishPaneOpening`. Removed the now unused `openInPane` callback.\n- `PinchTracker` smooths velocity per event (`move(_:time:)`); fingers resting ≥ 0.06 s before lifting count as held.\n- `end(at:)` rules: below 0.3 of a stage it cancels. A release at ≥ 1.5 magnification/s goes all the way (pane → sidebar, row → pane). Held or < 0.3/s leaves a popup. In between, it goes all the way only past 1.3 stages. Moving back at ≥ 1.5/s cancels.\n- The haptic tick is now only at the commit point.\n- DESIGN.md §2 and Interaction, `docs/help/01-workspaces.md` and the native-editor references are updated.\n\nVerification: `swift build` passes. In `open -n \"build/Pre Dev.app\" --args -PreSidebarFixture minimal -PreSwipeDebug YES`:\n- `swift scripts/pinch.swift 62 90 0.4 6` → `pinch end pane` (v=3.1), and a Changes pane was captured.\n- `650 450 -0.5 6` → `sidebar` (v=-3.6).\n- `62 90 0.6 40 --no-end`, a 0.4 s wait, then `end` → `popup` (held), and the popup was captured.\n- `62 90 0.6 40` released while moving → `pane`.\n- `650 450 -0.15 15` → `popup`.\n\nNot tested: the flick and hold speeds on a real trackpad (1.5/s and 0.3/s are guesses from synthetic events).",
+  "createdAt" : "2026-12-02T22:16:04.653Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-17",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Pinch follows the fingers again, with an iOS-style release",
+  "updatedAt" : "2026-12-02T22:16:04.653Z",
+  "updatedBy" : "agent:claude"
+}

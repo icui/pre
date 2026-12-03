@@ -2047,11 +2047,6 @@ struct WorkspaceWindow: View {
         swipe.popupOpened = { [weak model] entry, keepsPane in model?.popupOpened(entry, keepsPane: keepsPane) }
         swipe.popupDismissed = { [weak model] in model?.popupDismissed(cancelled: $0) }
         swipe.popupExpanded = { [weak model] mode in model?.expandPopup(committingMode: mode) }
-        swipe.openInPane = { [weak model, weak swipe] entry in
-            guard let model else { return }
-            swipe?.preparePaneOpening(entry, in: model)
-            model.open(entry, asConfigured: true)
-        }
         model.openSidebarCommand = { [weak model, weak swipe] entry, edge in
             guard let model else { return }
             if entry.kind == .file {
