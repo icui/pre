@@ -68,10 +68,12 @@ struct ChatArchiveTests {
         restored.restore(loaded)
         #expect(restored.past.map(\.id) == [first.id])
         #expect(restored.active.map(\.id) == [second.id])
-        #expect(restored.add(provider: .claude).id == "chat:3")
+        let third = restored.add(provider: .claude)
+        #expect(third.id.hasPrefix(ChatSessions.idPrefix))
+        #expect(third.id != first.id && third.id != second.id)
     }
 
-    @Test func newChatsAreNumberedAfterRestoredOnesAndRemovedChatsAreDeleted() throws {
+    @Test func newChatsNeverReuseRestoredOrDeletedIDs() throws {
         let main = try scratch()
         defer { try? FileManager.default.removeItem(at: main) }
         var chats = ChatSessions()
@@ -79,7 +81,8 @@ struct ChatArchiveTests {
         session.send(ChatDraft(text: "Old"))
         session.apply(.turnCompleted(summary: nil, usage: nil))
         chats.restore([session])
-        #expect(chats.add(provider: .claude).id == "chat:8")
+        let added = chats.add(provider: .claude)
+        #expect(added.id != "chat:7")
 
         var saved = ChatArchive.sync(chats, saved: [:], main: main)
         #expect(saved.keys.sorted() == ["chat:7"])
@@ -87,6 +90,10 @@ struct ChatArchiveTests {
         saved = ChatArchive.sync(chats, saved: saved, main: main)
         #expect(saved.isEmpty)
         #expect(ChatArchive.load(main: main).isEmpty)
+
+        var fresh = ChatSessions()
+        let next = fresh.add(provider: .claude)
+        #expect(next.id != "chat:7" && next.id != added.id)
     }
 
     @Test func pinsAreSavedBeforeTheFirstMessageAndCanBeRemoved() throws {

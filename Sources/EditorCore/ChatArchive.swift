@@ -5,20 +5,22 @@ import Foundation
 /// streaming comes back stopped, with a notice saying so.
 public enum ChatArchive {
     public static let folderName = "chats"
-    static let version = 6
+    static let version = 7
 
     public static func folder(main: URL) -> URL {
         PreFolder.url(main: main).appending(path: folderName, directoryHint: .isDirectory)
     }
 
-    /// `chat:12` → `.pre/chats/12.json`. Nil for an id that isn't a numbered chat.
+    /// `chat:<key>` → `.pre/chats/<key>.json`. Nil for an id that isn't a valid chat id.
     public static func url(main: URL, id: SmartEntry.ID) -> URL? {
-        number(of: id).map { folder(main: main).appending(path: "\($0).json", directoryHint: .notDirectory) }
+        fileKey(of: id).map { folder(main: main).appending(path: "\($0).json", directoryHint: .notDirectory) }
     }
 
-    static func number(of id: SmartEntry.ID) -> Int? {
+    static func fileKey(of id: SmartEntry.ID) -> String? {
         guard id.hasPrefix(ChatSessions.idPrefix) else { return nil }
-        return Int(id.dropFirst(ChatSessions.idPrefix.count))
+        let key = String(id.dropFirst(ChatSessions.idPrefix.count))
+        guard !key.isEmpty, key.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else { return nil }
+        return key
     }
 
     /// What one file holds.
@@ -41,6 +43,7 @@ public enum ChatArchive {
         /// The chat's model and effort choice.
         var model: String?
         var effort: String?
+        var createdAt: TimeInterval
         var lastUsedAt: TimeInterval?
         /// A reply was streaming when this was written.
         var interrupted: Bool
@@ -53,7 +56,8 @@ public enum ChatArchive {
                             permission: session.permission, pinnedSkills: session.pinnedSkills, stepID: session.stepID,
                             pinnedContext: session.pinnedContext, messages: session.messages, reviews: session.reviews, finished: session.finished,
                             codexSandbox: session.codexSandbox, agentSessionID: session.agentSessionID,
-                            model: session.model, effort: session.effort, lastUsedAt: session.lastUsedAt, interrupted: session.isRunning)
+                            model: session.model, effort: session.effort, createdAt: session.createdAt.timeIntervalSince1970,
+                            lastUsedAt: session.lastUsedAt, interrupted: session.isRunning)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -65,10 +69,10 @@ public enum ChatArchive {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let stored = try? decoder.decode(Stored.self, from: data), stored.version == version,
-              number(of: stored.id) != nil else { return nil }
+              fileKey(of: stored.id) != nil else { return nil }
         var session = ChatSession(id: stored.id, title: stored.title, provider: stored.provider,
                                   permission: stored.permission, pinnedSkills: stored.pinnedSkills,
-                                  stepID: stored.stepID)
+                                  stepID: stored.stepID, createdAt: Date(timeIntervalSince1970: stored.createdAt))
         session.pinnedContext = stored.pinnedContext
         session.messages = stored.messages
         session.reviews = stored.reviews
@@ -91,7 +95,7 @@ public enum ChatArchive {
         let files = (try? fileManager.contentsOfDirectory(at: folder(main: main), includingPropertiesForKeys: nil)) ?? []
         return files.filter { $0.pathExtension == "json" }
             .compactMap { (try? Data(contentsOf: $0)).flatMap(decode) }
-            .sorted { (number(of: $0.id) ?? 0) < (number(of: $1.id) ?? 0) }
+            .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
 
     public static func save(_ session: ChatSession, main: URL, keepOutOfGit: Bool = true,

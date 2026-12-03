@@ -297,6 +297,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// The composer's model and effort for the next message; nil follows settings and CLI defaults.
     public var model: String? { didSet { if model != oldValue { recordUse() } } }
     public var effort: String? { didSet { if effort != oldValue { recordUse() } } }
+    /// When the chat was started, used to keep restored chats in creation order.
+    public var createdAt: Date
     /// User activity only. Streaming replies and archive writes must not affect provider recall.
     public internal(set) var lastUsedAt: TimeInterval?
 
@@ -306,12 +308,13 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
 
     public init(id: SmartEntry.ID, title: String, provider: ChatProvider,
                 permission: AgentPermissionLevel = .ask, pinnedSkills: [String] = [],
-                stepID: String? = nil) {
+                stepID: String? = nil, createdAt: Date = Date()) {
         self.id = id
         self.title = title
         self.provider = provider
         self.permission = permission
         self.stepID = stepID
+        self.createdAt = createdAt
         for skill in pinnedSkills { pinSkill(skill) }
     }
 
@@ -347,7 +350,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public static func == (lhs: ChatSession, rhs: ChatSession) -> Bool {
         lhs.id == rhs.id && lhs.title == rhs.title && lhs.provider == rhs.provider
             && lhs.permission == rhs.permission && lhs.pinnedSkills == rhs.pinnedSkills
-            && lhs.stepID == rhs.stepID && lhs.lastUsedAt == rhs.lastUsedAt
+            && lhs.stepID == rhs.stepID && lhs.createdAt == rhs.createdAt && lhs.lastUsedAt == rhs.lastUsedAt
             && lhs.pinnedContext == rhs.pinnedContext && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
             && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
             && lhs.isUnread == rhs.isUnread && lhs.writeWait == rhs.writeWait && lhs.reviews == rhs.reviews && lhs.sessionGrants == rhs.sessionGrants
@@ -530,7 +533,6 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
 /// The window's chats: active ones first in the order started, then past chats.
 public struct ChatSessions: Equatable, Sendable {
     public private(set) var sessions: [ChatSession] = []
-    private var nextNumber = 1
 
     public init() {}
 
@@ -567,10 +569,9 @@ public struct ChatSessions: Equatable, Sendable {
     public mutating func add(provider: ChatProvider, permission: AgentPermissionLevel = .ask,
                              pinnedSkills: [String] = [], stepID: String? = nil,
                              title: String = "New Chat") -> ChatSession {
-        var session = ChatSession(id: Self.idPrefix + String(nextNumber), title: title, provider: provider,
+        var session = ChatSession(id: Self.idPrefix + UUID().uuidString.lowercased(), title: title, provider: provider,
                                   permission: permission, pinnedSkills: pinnedSkills, stepID: stepID)
         session.recordUse()
-        nextNumber += 1
         sessions.append(session)
         return session
     }
@@ -600,12 +601,10 @@ public struct ChatSessions: Equatable, Sendable {
         sessions.removeAll { $0.id == id }
     }
 
-    /// Adds chats read back from disk (`ChatArchive.load`), skipping ids already here;
-    /// new chats are numbered after them.
+    /// Adds chats read back from disk (`ChatArchive.load`), skipping ids already here.
     public mutating func restore(_ saved: [ChatSession]) {
         for session in saved where self.session(session.id) == nil {
             sessions.append(session)
-            if let number = ChatArchive.number(of: session.id) { nextNumber = max(nextNumber, number + 1) }
         }
     }
 }
