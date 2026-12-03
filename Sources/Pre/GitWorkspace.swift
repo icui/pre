@@ -1529,9 +1529,8 @@ private struct CommitBox: View {
         .onChange(of: autoGenerateTrigger) { _, _ in
             model.scheduleAutoCommitMessageIfNeeded()
         }
-        .onDisappear {
-            model.cancelAutoCommitMessageGeneration()
-        }
+        // No cancel on disappear: List recycles this row when it scrolls out of view, which
+        // used to drop the draft. The task checks the repo state before storing its result.
     }
 }
 

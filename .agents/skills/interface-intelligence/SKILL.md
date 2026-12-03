@@ -12,6 +12,7 @@ Put every decision behind the interface-intelligence protocol in `EditorCore`, w
 - **Not Just type.** Just type (typing with no text input focused moves focus to the box) uses no model and belongs to the native-editor skill; this skill covers what the box does with the text.
 - **Unavailable is normal.** Apple Intelligence may be off, unsupported, downloading or in low power. Then ranking uses the curated algorithm alone and the intent preview section is omitted, with a short note only when no deterministic result matches. Re-check availability when it changes; don't cache "unavailable" for the session.
 - **Rows don't move under the user.** Defer reordering while the pointer or keyboard focus is in the sidebar.
+- **Don't cancel model work from a view's `onDisappear`.** SwiftUI `List` rows (the Changes commit box) disappear when scrolled out of view or recycled, which silently dropped auto-generated commit messages. Keep the task on the model and guard its result with a context key instead.
 
 ## Framework findings (macOS 27.2 SDK, this Mac, 2026-11-21 / Step 16 verified 2026-11-25)
 

@@ -41,7 +41,7 @@ extension WorkspaceWindowModel {
                          pinned: [PinnedChatContext]) -> [ChatSuggestion] {
         let explicit = pinned.map(\.attachment) + composer.attachments
         let suggestions = area.chatContextEntries.compactMap { source -> ChatSuggestion? in
-            guard source != id, !composer.dismissedSources.contains(source), let entry = entry(id: source),
+            guard source != id, let entry = entry(id: source),
                   entry.id != SmartEntry.chatLauncherID, entry.id != SmartEntry.terminalLauncherID else { return nil }
             let suggestion = chatSuggestion(for: entry)
             let hasPinnedSource = pinned.contains { pin in
@@ -52,12 +52,6 @@ extension WorkspaceWindowModel {
         }
         // Give selected text first use of the model's context budget, keeping layout order otherwise.
         return suggestions.filter { $0.label.kind == .selection } + suggestions.filter { $0.label.kind != .selection }
-    }
-
-    func openContextSource(for attachment: ChatAttachment) -> SmartEntry.ID? {
-        area.chatContextEntries.first { id in
-            entry(id: id).map { chatSuggestion(for: $0).matches(attachment) } == true
-        }
     }
 
     private func chatSuggestion(for entry: SmartEntry) -> ChatSuggestion {

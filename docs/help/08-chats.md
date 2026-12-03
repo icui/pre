@@ -16,7 +16,7 @@ Press Esc in the message field to release keyboard focus and keep your draft. Cl
 
 ## Add context to a draft
 
-Other panes and popups open in your window appear as suggested pills above the message field, with a light fill and dashed outline. Suggested pills are not sent until you click them. Click a dashed pill to include it in the chat (it turns solid and pins its current snapshot for this chat); click it again to exclude it. Click **×** to dismiss a suggestion until you close and reopen the source.
+Other panes and popups open in your window appear as suggested pills above the message field, with a light fill and dashed outline. Suggested pills are not sent until you click them. Click a dashed pill to include it in the chat (it turns solid and pins its current snapshot for this chat); click it again or click **×** to exclude it.
 
 Open editors contribute their selection or current file text, including unsaved edits. Find, Problems, Plan, terminals and builds contribute their current results or output. Select text in a terminal or build to include just that text instead; its pill shows the terminal's or build's name and a short preview, such as `zsh · “swift build…”`. Other panes contribute their names. Selecting different text in the same file adds a new suggestion alongside a pinned excerpt.
 

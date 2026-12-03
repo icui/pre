@@ -9,7 +9,6 @@ final class ChatComposer: ObservableObject {
     @Published var choosingModel = false
     @Published var text = ""
     @Published var attachments: [ChatAttachment] = []
-    @Published var dismissedSources: Set<SmartEntry.ID> = []
     /// Bumped to move keyboard focus into the field.
     @Published var focusRequest = 0
     /// Scroll position, collapsed tool calls and Find in Chat for this chat.
@@ -1205,10 +1204,6 @@ struct ChatView: View {
                             removePin(pin)
                             if pin.source == nil { composer.attachments.append(pin.attachment) }
                         }, remove: {
-                            if let source = pin.source ?? window.openContextSource(for: pin.attachment),
-                               window.area.chatContextEntries.contains(source) {
-                                composer.dismissedSources.insert(source)
-                            }
                             removePin(pin)
                         })
                     }
@@ -1216,17 +1211,12 @@ struct ChatView: View {
                         ChatAttachmentPill(attachment: attachment, style: .included, action: {
                             window.pinChatContext(attachment, to: chatID)
                         }, remove: {
-                            if let source = window.openContextSource(for: attachment) {
-                                composer.dismissedSources.insert(source)
-                            }
                             composer.attachments.removeAll { $0.id == attachment.id }
                         })
                     }
                     ForEach(suggestions) { suggestion in
                         ChatAttachmentPill(attachment: suggestion.label, style: .suggested, action: {
                             window.pinChatContext(suggestion.snapshot(), to: chatID, source: suggestion.id)
-                        }, remove: {
-                            composer.dismissedSources.insert(suggestion.id)
                         })
                     }
                 }
@@ -1640,8 +1630,8 @@ private struct ChatAttachmentPill: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.paneSecondary)
-                .accessibilityLabel(isSuggested ? "Dismiss \(attachment.title)" : "Remove \(attachment.title)")
-                .help(isSuggested ? "Dismiss suggestion" : "Remove from chat context")
+                .accessibilityLabel("Remove \(attachment.title)")
+                .help("Remove from chat context")
             }
         }
         .font(.callout)

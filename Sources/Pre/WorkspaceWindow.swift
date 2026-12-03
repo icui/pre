@@ -359,12 +359,6 @@ final class WorkspaceWindowModel: ObservableObject {
             guard area != oldValue else { return }
             let shown = area.shownEntries
             if chats.sessions.contains(where: { $0.isUnread && shown.contains($0.id) }) { chats.markRead(shown) }
-            if !chatComposers.isEmpty {
-                let closed = Set(oldValue.chatContextEntries).subtracting(area.chatContextEntries)
-                for composer in chatComposers.values where !composer.dismissedSources.isDisjoint(with: closed) {
-                    composer.dismissedSources.subtract(closed)
-                }
-            }
             saveArea()
         }
     }
