@@ -1109,9 +1109,8 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     /// The popup was dismissed: it just closes, and the selection follows the focused pane.
-    /// A popup that never finished opening (`cancelled`) puts an entry back in its pane.
-    func popupDismissed(cancelled: Bool) {
-        if cancelled { area.cancelPopup() } else { area.closePopup() }
+    func popupDismissed() {
+        area.closePopup()
         syncSelection()
     }
 
@@ -2182,7 +2181,7 @@ struct WorkspaceWindow: View {
         model.persistentEntries = currentlyPersistent + unpinnedBuiltIns
         swipe.entryLookup = { [weak model] in model?.entry(id: $0) }
         swipe.popupOpened = { [weak model] entry, keepsPane in model?.popupOpened(entry, keepsPane: keepsPane) }
-        swipe.popupDismissed = { [weak model] in model?.popupDismissed(cancelled: $0) }
+        swipe.popupDismissed = { [weak model] in model?.popupDismissed() }
         swipe.popupExpanded = { [weak model] mode in model?.expandPopup(committingMode: mode) }
         model.openSidebarCommand = { [weak model, weak swipe] entry, edge in
             guard let model else { return }

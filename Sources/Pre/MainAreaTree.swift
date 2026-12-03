@@ -118,7 +118,6 @@ struct MainAreaTree: View {
                     restingFrame: target,
                     visualFrame: visual,
                     fraction: min(max(popup.fraction, 0), 1),
-                    isTracking: popup.isTracking,
                     isDismissing: popup.isDismissing,
                     motion: popup.motion,
                     fadesInPlace: popup.origin != .sidebar
@@ -142,7 +141,7 @@ struct MainAreaTree: View {
                 let start = opening.startFrame(for: target)
                 CoreAnimationCardOpener(entry: opening.entry, presentation: PopupOpenPresentation(
                     isPane: true, popupID: opening.id, sourceFrame: start, restingFrame: target,
-                    visualFrame: target, fraction: 1, isTracking: false, isDismissing: false,
+                    visualFrame: target, fraction: 1, isDismissing: false,
                     motion: .init(id: 1, kind: .paneOpen)
                 ), model: model, controller: controller)
                 .id(opening.id)
@@ -202,10 +201,6 @@ struct MainAreaTree: View {
         let cardID = popup.keepsPane ? "peek:\(popup.entry.id)" : popup.entry.id
         let target = controller.targetFrame(for: popup)
         if reduceMotion {
-            // Under Reduce Motion, avoid teleporting a pane mid-swipe before the gesture commits.
-            if popup.startedFromPane, popup.isTracking, let pane = projectedPaneFrame(in: area) {
-                return Card(id: cardID, entryID: popup.entry.id, pane: nil, frame: pane)
-            }
             return Card(id: cardID, entryID: popup.entry.id, pane: nil, frame: target)
         }
         let source = popup.sourceFrame
@@ -233,11 +228,7 @@ struct MainAreaTree: View {
         return geometry.panes.first(where: { $0.id == pane })?.frame.offsetBy(dx: area.minX, dy: area.minY)
     }
 
-    /// Linear between the two frames; beyond 1 it keeps growing about the target's center.
     private func interpolate(_ a: CGRect, _ b: CGRect, _ t: Double) -> CGRect {
-        if t > 1 {
-            return b.insetBy(dx: -b.width * (t - 1) / 2, dy: -b.height * (t - 1) / 2)
-        }
         func mix(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x + (y - x) * t }
         return CGRect(x: mix(a.minX, b.minX), y: mix(a.minY, b.minY),
                       width: mix(a.width, b.width), height: mix(a.height, b.height))

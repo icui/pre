@@ -47,17 +47,12 @@ final class SwipeController: ObservableObject {
         var sourceFrame: CGRect
         /// True when `sourceFrame` is a visible sidebar row (used for the label handoff).
         var hasRowSource = true
-        /// 0 at the row, 1 fully open. A right swipe sets it directly as the fingers move, so
-        /// the entry itself turns into the popup; releases and buttons animate it.
+        /// 0 at the row, 1 fully open.
         var fraction: Double
-        /// True while the fingers drive the transform.
-        var isTracking = false
         /// Interpolation from the floating card to its actual split destination.
         var paneFraction: Double = 0
         /// 0 at the normal popup size, 1 at the larger popup size.
         var largeFraction: Double = 0
-        /// True when this popup originated from a pane (used under Reduce Motion).
-        var startedFromPane = false
         /// Where it opens: the pointer at the row's or pane header's height. Without one it
         /// opens centered over the main area.
         var anchor: CGPoint?
@@ -93,18 +88,17 @@ final class SwipeController: ObservableObject {
         var peekMode: FileViewMode? = nil
         /// True when peeking over an already-open pane without removing that pane from the layout.
         var keepsPane = false
-        /// Monotonic Core Animation command emitted whenever a spring or release animation starts.
+        /// Monotonic Core Animation command emitted whenever a spring animation starts.
         struct MotionSpec: Equatable {
             enum Kind: Equatable {
                 case none
                 case spring, paneOpen
-                case release(rate: Double, from: Double, to: Double, duration: Double = Motion.releaseDuration)
             }
             var id: Int = 0
             var kind: Kind = .none
         }
         var motion = MotionSpec()
-        var isPresented: Bool { fraction >= 1 && !isTracking && !isDismissing && !isDragging }
+        var isPresented: Bool { fraction >= 1 && !isDismissing && !isDragging }
         /// 0 at the sidebar row or docked in a pane, 1 when floating as a popup.
         var floatFraction: Double {
             guard fixedTarget == nil else { return 0 }
@@ -371,7 +365,7 @@ final class SwipeController: ObservableObject {
     /// it closes it (`false`); a swipe let go before it opened cancels it (`true`), which puts
     /// the entry back. Expanding turns it into a pane.
     var popupOpened: (SmartEntry, _ keepsPane: Bool) -> Void = { _, _ in }
-    var popupDismissed: (_ cancelled: Bool) -> Void = { _ in }
+    var popupDismissed: () -> Void = {}
     var popupExpanded: (_ peekMode: FileViewMode?) -> Void = { _ in }
     /// What a committed left swipe reveals instead of closing immediately: inline Save and
     /// Discard buttons on an edited file, or a Hide (Remove) button on a persistent entry.
@@ -669,12 +663,12 @@ final class SwipeController: ObservableObject {
         let row = frame ?? rowFrames[entry.id]
         let fromPane = peekMode == nil && paneFrames[entry.id] != nil
         let keepsPane = peekMode != nil && paneFrames[entry.id] != nil
-        if let open = popup, !open.isDismissing { popupDismissed(false) }
+        if let open = popup, !open.isDismissing { popupDismissed() }
         popupOpened(entry, keepsPane)
         var next = Popup(entry: entry, sourceFrame: row ?? .zero, hasRowSource: row != nil,
                          fraction: fromPane ? 1 : 0, paneFraction: fromPane ? 1 : 0,
                          largeFraction: large ? 1 : 0,
-                         startedFromPane: fromPane, anchor: anchor ?? row.map(self.anchor(for:)),
+                         anchor: anchor ?? row.map(self.anchor(for:)),
                          anchorEdge: anchorEdge,
                          isOpeningWithCA: !fromPane, peekMode: peekMode, keepsPane: keepsPane)
         if row == nil { next.sourceFrame = targetFrame(for: next) }
@@ -705,7 +699,7 @@ final class SwipeController: ObservableObject {
             presentPopup(entry, peekMode: peekMode)
             return
         }
-        if let open = popup, !open.isDismissing { popupDismissed(false) }
+        if let open = popup, !open.isDismissing { popupDismissed() }
         popupOpened(entry, keepsPane)
         var next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 0,
                          anchor: nil, origin: origin, isOpeningWithCA: true,
@@ -769,15 +763,15 @@ final class SwipeController: ObservableObject {
         cancelRevealedClose()
         let pane = paneFrames[entry.id]
         let row = rowFrames[entry.id]
-        if let open = popup, !open.isDismissing { popupDismissed(false) }
+        if let open = popup, !open.isDismissing { popupDismissed() }
         popupOpened(entry, false)
-        popupDismissed(false)
+        popupDismissed()
         guard let pane, let row else {
             popup = nil
             return
         }
         let next = Popup(entry: entry, sourceFrame: row, hasRowSource: true,
-                         fraction: 1, paneFraction: 0, startedFromPane: true,
+                         fraction: 1, paneFraction: 0,
                          fixedTarget: pane, isDismissing: true)
         let id = next.id
         popup = next
@@ -791,13 +785,10 @@ final class SwipeController: ObservableObject {
         }
     }
 
-    /// Shrinks the popup back into its row. `rate` is the transform's speed in fractions per
-    /// second when a swipe lets go (negative while shrinking), so the spring continues it.
-    func dismissPopup(rate: Double = 0, cancelled: Bool = false) {
-        // Once only: the model ending the popup calls back here, and a second plain spring
-        // would restart the shrink from rest, dropping a flick's speed.
+    /// Shrinks the popup back into its sidebar row.
+    func dismissPopup() {
         guard var current = popup, !current.isDismissing else { return }
-        if SwipeDebug.enabled { SwipeDebug.log("dismiss rate=\(rate) cancelled=\(cancelled)") }
+        if SwipeDebug.enabled { SwipeDebug.log("dismiss") }
         if let frame = rowFrames[current.entry.id] {
             current.sourceFrame = frame
             current.hasRowSource = true
@@ -805,16 +796,13 @@ final class SwipeController: ObservableObject {
             current.sourceFrame = targetFrame(for: current)
             current.hasRowSource = false
         }
-        current.isTracking = false
         current.isDismissing = true
         let id = current.id
         popup = current
-        popupDismissed(cancelled)
+        popupDismissed()
         let duration = Motion.duration
-        let kind: Popup.MotionSpec.Kind = rate == 0 ? .spring : .release(rate: rate, from: current.fraction, to: 0, duration: duration)
-        let animation = rate == 0 ? Motion.spring : Motion.release(rate: rate, from: current.fraction, to: 0, duration: duration)
-        let motion = nextPopupMotion(kind)
-        withAnimation(animation) {
+        let motion = nextPopupMotion(.spring)
+        withAnimation(Motion.spring) {
             popup?.fraction = 0
             popup?.motion = motion
         }
@@ -918,7 +906,7 @@ final class SwipeController: ObservableObject {
             if SwipeDebug.enabled {
                 SwipeDebug.log("began hit=\(String(describing: rowID(at: event.locationInWindow, in: window))) frames=\(rowFrames.sorted { $0.value.minY < $1.value.minY }.map { "\($0.key)@\(Int($0.value.minY))" })")
             }
-            if SwipeDebug.enabled { SwipeDebug.log("began popup=\(popup.map { "\($0.entry.id) f=\($0.fraction) tracking=\($0.isTracking)" } ?? "nil")") }
+            if SwipeDebug.enabled { SwipeDebug.log("began popup=\(popup.map { "\($0.entry.id) f=\($0.fraction)" } ?? "nil")") }
             if let popup, !popup.isPresented { return false }
             let point = windowPoint(event.locationInWindow, in: window)
             // Left of the main area and below the title bar: the sidebar (empty when collapsed).
@@ -959,8 +947,7 @@ final class SwipeController: ObservableObject {
             if didTriggerSwipe { return true }
             // Finger travel: with natural scrolling the deltas already follow the fingers.
             let sign: Double = event.isDirectionInvertedFromDevice ? 1 : -1
-            let axis = current.move(dx: sign * event.scrollingDeltaX, dy: sign * event.scrollingDeltaY,
-                                    time: event.timestamp)
+            let axis = current.move(dx: sign * event.scrollingDeltaX, dy: sign * event.scrollingDeltaY)
             tracker = current
             switch axis {
             case .undecided:
@@ -1080,7 +1067,7 @@ final class SwipeController: ObservableObject {
             if let current = tracker {
                 // A swipe already moving sideways keeps the trackpad; one still deciding its axis
                 // was the start of this pinch, so drop it without replaying its scroll.
-                guard current.axis == .undecided, popup?.isTracking != true else { return false }
+                guard current.axis == .undecided else { return false }
                 clearTransientGesture()
             }
             let point = windowPoint(event.locationInWindow, in: window)
@@ -1632,33 +1619,18 @@ enum Motion {
     static var paneOpenDuration: Double { 0.14 * scale }
     static var paneOpen: Animation { .spring(duration: paneOpenDuration, bounce: 0) }
 
-    /// Settling after a swipe lets go: shorter, and starting at the fingers' speed so a quick
-    /// swipe carries straight through instead of slowing down and restarting.
-    static var releaseDuration: Double { 0.3 * scale }
-    /// Critically damped (no bounce), so it never passes its target.
-    static func release(rate: Double, from: Double, to: Double, duration: Double = releaseDuration) -> Animation {
-        let distance = to - from
-        // SwiftUI's initial velocity is in units of the remaining distance per second.
-        // A critically damped spring still passes its target if it starts faster than its
-        // natural frequency, 2π / duration, so cap the velocity there.
-        let maxVelocity = 2 * .pi / (duration / scale)
-        let velocity = abs(distance) > 0.01 ? min(max(rate / distance, 0), maxVelocity) : 0
-        return .interpolatingSpring(duration: duration, bounce: 0, initialVelocity: velocity / scale)
-    }
-
     /// Critically damped (`bounce = 0`) Core Animation spring matching SwiftUI's `Motion` curves.
     struct SpringParameters: Equatable {
         let duration: Double
         let mass: Double
         let stiffness: Double
         let damping: Double
-        let initialVelocity: Double
 
         /// Closed-form progress in `[0, 1]` at elapsed time `t` for a critically damped spring.
         func progress(at time: Double) -> Double {
             guard time > 0, duration > 0 else { return 0 }
             let omega = 2 * .pi / duration
-            let value = 1 - exp(-omega * time) * (1 + (omega - initialVelocity) * time)
+            let value = 1 - exp(-omega * time) * (1 + omega * time)
             return min(max(value, 0), 1)
         }
 
@@ -1667,31 +1639,20 @@ enum Motion {
             animation.mass = mass
             animation.stiffness = stiffness
             animation.damping = damping
-            animation.initialVelocity = initialVelocity
+            animation.initialVelocity = 0
             animation.duration = animation.settlingDuration * 1.2
             return animation
         }
     }
 
-    static func springParameters(
-        for kind: SwipeController.Popup.MotionSpec.Kind,
-        overrideFrom: Double? = nil
-    ) -> SpringParameters? {
+    static func springParameters(for kind: SwipeController.Popup.MotionSpec.Kind) -> SpringParameters? {
         switch kind {
         case .none:
             return nil
         case .spring, .paneOpen:
             let d = kind == .paneOpen ? paneOpenDuration : duration
             let omega = 2 * .pi / d
-            return SpringParameters(duration: d, mass: 1, stiffness: omega * omega,
-                                    damping: 2 * omega, initialVelocity: 0)
-        case let .release(rate, from, to, d):
-            let omega = 2 * .pi / d
-            let distance = to - (overrideFrom ?? from)
-            let maxVelocity = 2 * .pi / (d / scale)
-            let velocity = abs(distance) > 0.01 ? min(max(rate / distance, 0), maxVelocity) : 0
-            return SpringParameters(duration: d, mass: 1, stiffness: omega * omega,
-                                    damping: 2 * omega, initialVelocity: velocity / scale)
+            return SpringParameters(duration: d, mass: 1, stiffness: omega * omega, damping: 2 * omega)
         }
     }
 }

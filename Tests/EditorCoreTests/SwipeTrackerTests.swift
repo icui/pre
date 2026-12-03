@@ -140,22 +140,6 @@ import Testing
         #expect(tracker.displayOffset == 96 + 100 * 0.3)
     }
 
-    @Test func transformFollowsTravelThenStops() {
-        var tracker = SwipeTracker()
-        tracker.move(dx: 100, dy: 0)
-        #expect(tracker.transformFraction == 0.5)
-        tracker.move(dx: 100, dy: 0)
-        #expect(tracker.transformFraction == 1)
-        tracker.move(dx: 10_000, dy: 0)
-        #expect(tracker.transformFraction == 1)
-    }
-
-    @Test func leftSwipeDoesNotTransform() {
-        var tracker = SwipeTracker()
-        tracker.move(dx: -100, dy: 0)
-        #expect(tracker.transformFraction == 0)
-    }
-
     @Test func pullingBackPastCommitCancels() {
         var tracker = SwipeTracker()
         for _ in 0..<12 { tracker.move(dx: 10, dy: 0) }
@@ -173,30 +157,19 @@ import Testing
         #expect(tracker.end() == .openPopup)
     }
 
-    @Test func releaseSpeedFollowsTimestampsAndExpiresAfterAPause() {
-        var tracker = SwipeTracker()
-        for step in 0..<10 { tracker.move(dx: 10, dy: 0, time: Double(step) / 100) }
-        #expect(abs(tracker.releaseSpeed(at: 0.095) - 1000) < 1)
-        #expect(abs(tracker.transformRate(speed: 1000) - 5) < 0.01)
-        #expect(tracker.releaseSpeed(at: 0.2) == 0)
-    }
+    @Test func triggerThresholdsFireInBothDirections() {
+        var right = SwipeTracker()
+        right.move(dx: 20, dy: 0)
+        #expect(!right.isPastRightTrigger)
+        right.move(dx: 10, dy: 0)
+        #expect(right.isPastRightTrigger)
+        #expect(!right.isPastLeftTrigger)
 
-    @Test func closingRunsTheTransformBackwards() {
-        var tracker = SwipeTracker()
-        tracker.move(dx: 10, dy: 0)
-        #expect(tracker.closingFraction == 1)
-        tracker.move(dx: -110, dy: 0)
-        #expect(tracker.closingFraction == 0.5)
-        #expect(tracker.isPastCloseCommit)
-        tracker.move(dx: -500, dy: 0)
-        #expect(tracker.closingFraction == 0)
-    }
-
-    @Test func closingRateFollowsLeftwardSpeed() {
-        var tracker = SwipeTracker()
-        tracker.move(dx: -50, dy: 0)
-        #expect(tracker.closingRate(speed: -400) == -2)
-        tracker.move(dx: -300, dy: 0)
-        #expect(tracker.closingRate(speed: -400) == 0)
+        var left = SwipeTracker()
+        left.move(dx: -20, dy: 0)
+        #expect(!left.isPastLeftTrigger)
+        left.move(dx: -10, dy: 0)
+        #expect(left.isPastLeftTrigger)
+        #expect(!left.isPastRightTrigger)
     }
 }

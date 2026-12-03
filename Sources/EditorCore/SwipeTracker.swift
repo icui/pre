@@ -15,13 +15,11 @@ public struct SwipeTracker: Sendable, Equatable {
         public var horizontalBias: Double = 1.5
         /// Horizontal travel that triggers a threshold-based popup/pane swipe immediately.
         public var triggerDistance: Double = 28
-        /// Travel needed on release to commit.
+        /// Travel needed on release to commit a sidebar row close.
         public var commitDistance: Double = 64
         /// Beyond this, the row resists (rubber band).
         public var resistanceStart: Double = 96
         public var resistance: Double = 0.3
-        /// Right-swipe travel over which the entry transforms from its row into the popup.
-        public var transformDistance: Double = 200
         /// A release moving at least this fast (points per event, smoothed) commits the
         /// direction it moves in, even short of `commitDistance`.
         public var flickVelocity: Double = 10
@@ -36,9 +34,6 @@ public struct SwipeTracker: Sendable, Equatable {
     public private(set) var travelY: Double = 0
     /// Smoothed horizontal finger velocity, in points per event.
     public private(set) var velocityX: Double = 0
-    /// Smoothed horizontal finger velocity in points per second, when moves carry timestamps.
-    public private(set) var speedX: Double = 0
-    private var lastTime: Double?
 
     public init(configuration: Configuration = .init()) {
         self.configuration = configuration
@@ -46,16 +41,10 @@ public struct SwipeTracker: Sendable, Equatable {
 
     /// Feeds one finger movement and returns the axis after it.
     @discardableResult
-    public mutating func move(dx: Double, dy: Double, time: Double? = nil) -> Axis {
+    public mutating func move(dx: Double, dy: Double) -> Axis {
         travelX += dx
         travelY += dy
         velocityX = velocityX * 0.5 + dx * 0.5
-        if let time {
-            if let lastTime, time > lastTime {
-                speedX = speedX * 0.4 + dx / (time - lastTime) * 0.6
-            }
-            lastTime = time
-        }
         if axis == .undecided, abs(travelX) + abs(travelY) >= configuration.lockDistance {
             axis = abs(travelX) >= abs(travelY) * configuration.horizontalBias ? .horizontal : .vertical
         }
@@ -106,46 +95,11 @@ public struct SwipeTracker: Sendable, Equatable {
         return min(abs(travelX) / configuration.commitDistance, 1)
     }
 
-    /// How far a right swipe has transformed the entry into its popup: 0 at the row, 1 at
-    /// the popup's frame, where it stops (no overshoot) however far the fingers go.
-    public var transformFraction: Double {
-        guard axis == .horizontal, travelX > 0 else { return 0 }
-        return min(travelX / configuration.transformDistance, 1)
-    }
-
-    /// Finger speed in points per second at release. Fingers that paused before lifting have
-    /// no speed left, whatever the last movement was.
-    public func releaseSpeed(at time: Double) -> Double {
-        guard let lastTime, time - lastTime < 0.05 else { return 0 }
-        return speedX
-    }
-
-    /// The transform's rate of change in fractions per second at `speed`.
-    public func transformRate(speed: Double) -> Double {
-        guard axis == .horizontal, travelX > 0, travelX < configuration.transformDistance else { return 0 }
-        return speed / configuration.transformDistance
-    }
-
-    /// Closing an open popup with a left swipe runs the same transform backwards: 1 while
-    /// the fingers rest, 0 after `transformDistance` of travel to the left. Travel to the right
-    /// keeps it open.
-    public var closingFraction: Double {
-        guard axis == .horizontal, travelX < 0 else { return 1 }
-        return max(1 + travelX / configuration.transformDistance, 0)
-    }
-
-    /// The closing transform's rate of change in fractions per second at `speed`.
-    public func closingRate(speed: Double) -> Double {
-        guard axis == .horizontal, travelX < 0, travelX > -configuration.transformDistance else { return 0 }
-        return speed / configuration.transformDistance
-    }
-
     /// True once releasing a left swipe would close, ignoring velocity.
     public var isPastCloseCommit: Bool {
         axis == .horizontal && travelX <= -configuration.commitDistance
     }
 
-    /// True once releasing would open the popup, ignoring velocity; drives the haptic tick.
     /// True once rightward travel has crossed the immediate trigger threshold.
     public var isPastRightTrigger: Bool {
         axis == .horizontal && travelX >= configuration.triggerDistance

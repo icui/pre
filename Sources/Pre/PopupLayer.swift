@@ -508,9 +508,7 @@ struct PopupOpenPresentation: Equatable {
     var visualFrame: CGRect
     /// 0 at the sidebar row, 1 fully open.
     var fraction: Double
-    /// True while fingers actively drive the opening swipe.
-    var isTracking: Bool
-    /// True if the opening popup is cancelled or dismissed mid-flight.
+    /// True if the opening popup is dismissed mid-flight.
     var isDismissing: Bool
     /// Monotonic Core Animation command emitted by `SwipeController`.
     var motion: SwipeController.Popup.MotionSpec
@@ -732,10 +730,7 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
         }
 
         func update(entryID: SmartEntry.ID, rootView: AnyView, presentation: PopupOpenPresentation) {
-            let skipRootUpdate = presentation.isTracking && hasAppliedInitialState && entryID == lastEntryID
-            if !skipRootUpdate {
-                hostingView.rootView = rootView
-            }
+            hostingView.rootView = rootView
             lastEntryID = entryID
 
             let targetState = LayerState.make(for: presentation)
@@ -764,12 +759,11 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
 
             if !hasAppliedInitialState {
                 hasAppliedInitialState = true
-                // A fast trackpad flick (or coalesced `presentPopup`) can finish before SwiftUI
-                // mounts this view. Because nothing has been shown on screen yet, start the zoom
-                // cleanly from `sourceFrame` (`fraction = 0`) instead of popping in at full size.
-                if !presentation.isTracking,
-                   presentation.motion.kind != .none,
-                   let spring = Motion.springParameters(for: presentation.motion.kind, overrideFrom: 0) {
+                // A coalesced `presentPopup` can set `fraction = 1` before SwiftUI mounts this
+                // view. Because nothing has been shown on screen yet, start the zoom cleanly from
+                // `sourceFrame` (`fraction = 0`) instead of popping in at full size.
+                if presentation.motion.kind != .none,
+                   let spring = Motion.springParameters(for: presentation.motion.kind) {
                     let startState = LayerState.make(
                         visualFrame: presentation.sourceFrame,
                         restingFrame: presentation.restingFrame,
@@ -794,7 +788,7 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
                     return
                 }
                 applyImmediate(targetState)
-                if !presentation.isTracking, !presentation.isDismissing, presentation.fraction >= 1 {
+                if !presentation.isDismissing, presentation.fraction >= 1 {
                     let popupID = presentation.popupID
                     DispatchQueue.main.async { [weak self] in
                         self?.onOpenFinished?(popupID)
@@ -805,12 +799,9 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
                 return
             }
 
-            // Explicit animated transition (open release, Open as Popup, mid-open Esc/cancel).
+            // Explicit animated transition (Open as Popup, mid-open Esc/dismiss).
             if presentation.motion.id != lastMotionID,
-               let spring = Motion.springParameters(
-                   for: presentation.motion.kind,
-                   overrideFrom: window == nil ? 0 : nil
-               ) {
+               let spring = Motion.springParameters(for: presentation.motion.kind) {
                 let startState: LayerState
                 let startFraction: Double
                 if window == nil {
@@ -844,10 +835,6 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
                 return
             }
 
-            // Finger-tracking or direct update.
-            if presentation.isTracking && isAnimating {
-                cancelAnimations()
-            }
             if !isAnimating {
                 applyImmediate(targetState)
             }
