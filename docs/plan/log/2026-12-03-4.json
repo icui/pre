@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human noted right swipe had a noticeable initial lag when finger-following and chose to switch right swipe to the same threshold-triggered pattern as pinch.\n\nChanges:\n- `Sources/EditorCore/SwipeTracker.swift`: added `rightTriggerDistance = 28` pt and `isPastRightTrigger`.\n- `Sources/Pre/SwipeController.swift`: switched right swipe on sidebar rows (`presentPopup`) and open popups (`expandPopup`) to fire once on crossing `rightTriggerDistance` (or on a quick flick at release) with `.levelChange` haptic, swallowing remaining travel and momentum; removed finger-following right-swipe tracking (`maxTrackingGrowthRate`, `lastTrackTime`). Left swipes (row close/reveal, popup dismiss, pane header to popup) remain finger-following.\n- Updated `DESIGN.md` and `.agents/skills/native-editor/references/sidebar-swipes-popups.md`.\n\nVerification:\n- `swift build` and `scripts/build-app.sh` succeeded.\n- Verified in `Pre Dev` (`-PreSidebarFixture midTask -PreSwipeDebug YES`) with `scripts/swipe.swift`: 16 pt right swipe on sidebar row did not trigger (`popup=nil`); 40 pt right swipe opened `persistent.changes` popup; 40 pt right swipe on open popup expanded it to a pane (`popup=nil`). Quit `Pre Dev` cleanly afterward.\n\nNote: Threshold feel (`rightTriggerDistance = 28` pt) vs pinch (`0.08`) needs human check on a real trackpad.",
+  "createdAt" : "2026-12-03T20:04:08.511Z",
+  "date" : "2026-12-03",
+  "id" : "2026-12-03-4",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Switch right-swipe to threshold-triggered",
+  "updatedAt" : "2026-12-03T20:04:08.511Z",
+  "updatedBy" : "agent:antigravity"
+}

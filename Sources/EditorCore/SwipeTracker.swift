@@ -13,6 +13,8 @@ public struct SwipeTracker: Sendable, Equatable {
         public var lockDistance: Double = 6
         /// Horizontal travel must exceed vertical travel by this factor to claim the gesture.
         public var horizontalBias: Double = 1.5
+        /// Horizontal travel that triggers a threshold-based popup/pane swipe immediately.
+        public var triggerDistance: Double = 28
         /// Travel needed on release to commit.
         public var commitDistance: Double = 64
         /// Beyond this, the row resists (rubber band).
@@ -144,6 +146,16 @@ public struct SwipeTracker: Sendable, Equatable {
     }
 
     /// True once releasing would open the popup, ignoring velocity; drives the haptic tick.
+    /// True once rightward travel has crossed the immediate trigger threshold.
+    public var isPastRightTrigger: Bool {
+        axis == .horizontal && travelX >= configuration.triggerDistance
+    }
+
+    /// True once leftward travel has crossed the immediate trigger threshold.
+    public var isPastLeftTrigger: Bool {
+        axis == .horizontal && travelX <= -configuration.triggerDistance
+    }
+
     public var isPastCommit: Bool {
         axis == .horizontal && travelX >= configuration.commitDistance
     }

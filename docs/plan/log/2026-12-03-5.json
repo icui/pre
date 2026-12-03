@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Updated the reverse swipe operations (left swipe on pane title bar → popup, left swipe on open popup → minimize to sidebar) to use the same threshold-triggered pattern (`SwipeTracker.Configuration.triggerDistance = 28` pt, or quick flick on lift) as right-swipe.\n\nChanges:\n- `Sources/EditorCore/SwipeTracker.swift`: renamed `rightTriggerDistance` to `triggerDistance = 28` and added `isPastLeftTrigger`.\n- `Sources/Pre/SwipeController.swift`: switched `trackPopup` (left) and `trackPaneTitle` (left) to trigger once past `triggerDistance` (or on a quick flick at release), added optional `anchor` / `anchorEdge` to `presentPopup`, and removed now-unused `reopenPopup` and `cancelPaneSwipe`. Sidebar-row left-swipe (to close or reveal Save/Discard/Hide) remains finger-following.\n- Updated `DESIGN.md` and `.agents/skills/native-editor/references/sidebar-swipes-popups.md`.\n\nVerification:\n- `scripts/build-app.sh` succeeded.\n- Verified in `Pre Dev` (`-PreSidebarFixture midTask -PreSwipeDebug YES`) with `scripts/swipe.swift`: left-swiping the Home pane header (`500, 68`, -40 pt) floated Home as a popup (`popup=home`), and left-swiping outside the popup (`900, 500`, -40 pt) dismissed it (`dismiss rate=0.0 cancelled=false`, `popup=nil`). Quit `Pre Dev` cleanly afterward.",
+  "createdAt" : "2026-12-03T20:13:07.266Z",
+  "date" : "2026-12-03",
+  "id" : "2026-12-03-5",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Make popup and pane left-swipe threshold-triggered",
+  "updatedAt" : "2026-12-03T20:13:07.266Z",
+  "updatedBy" : "agent:antigravity"
+}
