@@ -9,7 +9,7 @@ extension MainAreaState {
     }
 }
 
-/// Shows the label immediately and captures view contents only when pinned or sent.
+/// Shows the label immediately and captures view contents only when included.
 struct ChatSuggestion: Identifiable {
     let id: SmartEntry.ID
     let label: ChatAttachment

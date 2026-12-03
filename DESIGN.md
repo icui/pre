@@ -108,7 +108,7 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 | **Swipe left on the popup title bar or blank area** | The popup minimizes into its sidebar row. Its entry stays available there with its edits and ongoing work. |
 | **Pinch in anywhere over a pane** | A short pinch floats the pane out as a popup; pinching further in the same gesture minimizes that popup into its sidebar row. |
 | **Pinch out on a sidebar entry** | A short spread opens the entry as a popup; spreading further in the same gesture expands it into its pane, using the same placement as Expand. An entry already in a pane ignores it. |
-| **Pinch in or out over the popup** | Pinching in minimizes it into its sidebar row; spreading expands it into its pane. |
+| **Pinch in or out while a popup is open** | Anywhere in the window: pinching in minimizes the popup into its sidebar row; spreading expands it into its pane. |
 | **Swipe left on a sidebar entry** | **Closes** the entry with a sliding animation. Its pane closes, and the entry leaves the sidebar. A persistent entry becomes hidden; a non-persistent entry is dismissed. An entry with live work asks for confirmation first (see below). |
 
 - **Gesture targets.** The starting point determines the action. While a popup is open, “blank area” means anywhere in the window outside the popup, including another pane, the popup’s own sidebar row, or another sidebar entry. The popup body keeps its content gestures.

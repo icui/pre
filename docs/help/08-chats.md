@@ -16,17 +16,17 @@ Press Esc in the message field to release keyboard focus and keep your draft. Cl
 
 ## Add context to a draft
 
-Pre automatically includes the other panes and popups open in your window. The pills above the message field show the sources. Open editors contribute their selection or current file text, including unsaved edits. Find, Problems, Plan, terminals and builds contribute their current results or output. Select text in a terminal or build to send just that text instead; its pill shows the terminal's or build's name and a short preview, such as `zsh · “swift build…”`. Other panes contribute their names.
+Other panes and popups open in your window appear as suggested pills above the message field, with a light fill and dashed outline. Suggested pills are not sent until you click them. Click a dashed pill to include it in the chat (it turns solid and pins its current snapshot for this chat); click it again to exclude it. Click **×** to dismiss a suggestion until you close and reopen the source.
 
-Click a suggestion’s **×** to dismiss it in this chat until you close and reopen the source. Unpinned context has a light fill and dashed outline. Click the pill to keep its current snapshot for future messages, even after the source closes or you reopen the workspace. Click the filled pill to unpin it. Selecting different text in the same file adds a new suggestion alongside the pinned excerpt.
+Open editors contribute their selection or current file text, including unsaved edits. Find, Problems, Plan, terminals and builds contribute their current results or output. Select text in a terminal or build to include just that text instead; its pill shows the terminal's or build's name and a short preview, such as `zsh · “swift build…”`. Other panes contribute their names. Selecting different text in the same file adds a new suggestion alongside a pinned excerpt.
+
+When you press ⌘K with text selected in an editor, terminal, or build—or while Find or Problems is focused—that selection or list starts included (solid) for your first message. Manually added context starts pinned (solid with a pin icon), including items chosen through **+**, **New Chat with File**, **New Chat with Selection**, **Add to Context**, **Add to Chat**, and **Use Again**. Click a pinned manual item to keep it for the next message only.
 
 Right-click a sidebar entry and choose **Add to Context** to pin its current contents (or its name for views without text). This also works when the entry is closed. With several active chats, choose a chat title; with none, Pre opens a new draft.
 
 Right-click in an editor, on a Find match, or on a Problems row and choose **Add to Chat**. Pre pins the item to the active chat. If several chats are active, choose a title. If none are active, Pre opens a new draft.
 
 Click **+** beside the message field to attach a skill, the last editor selection, current Find results, current Problems, a terminal or build, or a workspace file. Type part of a name or path to narrow the list. Choosing a file captures its current text, including unsaved editor changes.
-
-Manually added context starts pinned, including items chosen through **+**, **New Chat with File**, **New Chat with Selection**, and **Use Again**. Unpin a manually added item to keep it for the next message only.
 
 ## Paste images
 

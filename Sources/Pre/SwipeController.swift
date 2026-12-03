@@ -1043,7 +1043,8 @@ final class SwipeController: ObservableObject {
             }
             let point = windowPoint(event.locationInWindow, in: window)
             if let popup {
-                guard popup.isPresented, targetFrame(for: popup).contains(point) else { return false }
+                // While a popup is open, a pinch anywhere in the window moves it.
+                guard popup.isPresented else { return false }
                 pinch = (PinchTracker(), popup.entry.id)
             } else if let pane = paneFrames.first(where: { $0.value.contains(point) }) {
                 pinch = (PinchTracker(), pane.key)

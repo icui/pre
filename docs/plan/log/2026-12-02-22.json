@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: while a popup is open, pinching in or out should work from any region.\n\nChanges: `SwipeController.handlePinch` no longer requires the pinch to start inside the popup's frame. While a popup is presented, any pinch in the window targets it. DESIGN.md §2, `docs/help/01-workspaces.md` and the native-editor reference are updated.\n\nVerification: `swift build` passes. In Pre Dev (`-PreSidebarFixture minimal -PreSwipeDebug YES`), with a Changes popup open:\n- `swift scripts/pinch.swift 1100 800 -0.2` (bottom right, outside the popup) → `pinch step inward popup=true` (minimized).\n- After reopening, `150 600 0.2` (empty sidebar area) → `outward popup=true`; a capture showed Changes in a pane.",
+  "createdAt" : "2026-12-03T01:25:02.884Z",
+  "date" : "2026-12-02",
+  "id" : "2026-12-02-22",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Popup pinch works anywhere in the window",
+  "updatedAt" : "2026-12-03T01:25:02.884Z",
+  "updatedBy" : "agent:claude"
+}

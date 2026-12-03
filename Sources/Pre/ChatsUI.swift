@@ -216,7 +216,9 @@ extension WorkspaceWindowModel {
         runInTerminal(executable: agentExecutable(provider), arguments: Array(agent.signInCommand.dropFirst()))
     }
 
-    /// File › New Chat (⌘K): opens a chat with context from the open panes. `prompt` fills the composer; `send` sends it straight away.
+    /// File › New Chat (⌘K): opens a chat, auto-attaching only explicit focus context (active selection,
+    /// or focused Find/Problems). Other open panes appear as dashed opt-in suggestions.
+    /// `prompt` fills the composer; `send` sends it straight away.
     func newChat(prompt: String = "", attachments: [ChatAttachment]? = nil, permission: AgentPermissionLevel? = nil,
                  skills: [String] = [], stepID: String? = nil, send: Bool = false,
                  splitting edge: MainAreaLayout.Edge? = nil,
@@ -227,9 +229,7 @@ extension WorkspaceWindowModel {
         if model != nil || effort != nil { chats.update(session.id) { $0.model = model; $0.effort = effort } }
         let composer = chatComposer(for: session.id)
         composer.text = prompt
-        // A popup may close as the new chat opens. Keep its explicitly focused context for the first turn.
-        let previousSource = area.activeEntry
-        let previousPopupContext = attachments == nil && area.popup != nil ? activeChatContext() : nil
+        let explicitContext = (attachments == nil && !send) ? explicitNewChatContext() : nil
         for attachment in attachments ?? [] { pinChatContext(attachment, to: session.id) }
         sidebarClose.unhide(session.id)
         if let popup = area.popup, popup.entry != session.id { _ = dismissPopupForEscape() }
@@ -239,18 +239,22 @@ extension WorkspaceWindowModel {
             area.focus(pane)
         }
         open(session.entry, splitting: edge, asConfigured: true)
-        if let previousSource, !area.chatContextEntries.contains(previousSource), let previousPopupContext {
-            composer.attachments.append(previousPopupContext)
+        if let explicitContext {
+            composer.attachments.append(explicitContext)
         }
         if send { sendChat(session.id) } else { composer.focusRequest += 1 }
     }
 
-    /// What New Chat attaches: the focused Find results or Problems list, else the editor's context.
-    func activeChatContext() -> ChatAttachment? {
-        switch area.activeEntry.flatMap(entry(id:))?.kind {
-        case .find: findChatContext()
-        case .problems: problemsChatContext()
-        default: activeEditorContext()
+    /// Context auto-attached on ⌘K: an active text selection (editor, terminal, or build),
+    /// or the focused Find results / Problems list. Open panes without a selection stay opt-in suggestions.
+    func explicitNewChatContext() -> ChatAttachment? {
+        guard let active = area.activeEntry.flatMap(entry(id:)) else { return nil }
+        switch active.kind {
+        case .file: return activeEditorContext(wholeFileWithoutSelection: false)
+        case .terminal, .build: return outputSelectionChatContext(active)
+        case .find: return findChatContext()
+        case .problems: return problemsChatContext()
+        default: return nil
         }
     }
 
@@ -380,14 +384,8 @@ extension WorkspaceWindowModel {
         guard let session = chats.session(id),
               !text.isEmpty || (session.pinnedContext.map(\.attachment) + composer.attachments).contains(where: { $0.kind == .image })
         else { return }
-        let pinned = session.pinnedContext
-        let suggestions = chatSuggestions(for: id, composer: composer, pinned: pinned)
-        let explicit = pinned.map(\.attachment) + composer.attachments
-        let automatic = suggestions.map { $0.snapshot() }.filter { snapshot in
-            !explicit.contains { $0.kind == snapshot.kind && $0.path == snapshot.path
-                && $0.title == snapshot.title && $0.text == snapshot.text }
-        }
-        let draft = ChatDraft(text: text, attachments: explicit + automatic,
+        let attached = session.pinnedContext.map(\.attachment) + composer.attachments
+        let draft = ChatDraft(text: text, attachments: attached,
                               permission: session.permission, skills: session.pinnedSkills)
         composer.text = ""
         composer.attachments = []
@@ -1203,7 +1201,7 @@ struct ChatView: View {
                         }
                     }
                     ForEach(pinned) { pin in
-                        ChatAttachmentPill(attachment: pin.attachment, pinned: true, togglePin: {
+                        ChatAttachmentPill(attachment: pin.attachment, style: .pinned(fromOpenPane: pin.source != nil), action: {
                             removePin(pin)
                             if pin.source == nil { composer.attachments.append(pin.attachment) }
                         }, remove: {
@@ -1215,7 +1213,7 @@ struct ChatView: View {
                         })
                     }
                     ForEach(composer.attachments) { attachment in
-                        ChatAttachmentPill(attachment: attachment, togglePin: {
+                        ChatAttachmentPill(attachment: attachment, style: .included, action: {
                             window.pinChatContext(attachment, to: chatID)
                         }, remove: {
                             if let source = window.openContextSource(for: attachment) {
@@ -1225,7 +1223,7 @@ struct ChatView: View {
                         })
                     }
                     ForEach(suggestions) { suggestion in
-                        ChatAttachmentPill(attachment: suggestion.label, togglePin: {
+                        ChatAttachmentPill(attachment: suggestion.label, style: .suggested, action: {
                             window.pinChatContext(suggestion.snapshot(), to: chatID, source: suggestion.id)
                         }, remove: {
                             composer.dismissedSources.insert(suggestion.id)
@@ -1601,20 +1599,35 @@ private struct RunReviewCard: View {
 }
 
 private struct ChatAttachmentPill: View {
+    enum Style {
+        case suggested
+        case included
+        case pinned(fromOpenPane: Bool)
+        case sent
+    }
+
     let attachment: ChatAttachment
-    var pinned = false
-    var togglePin: (() -> Void)?
+    var style: Style = .sent
+    var action: (() -> Void)?
     var remove: (() -> Void)?
 
-    private var isUnpinnedContext: Bool { togglePin != nil && !pinned }
+    private var isSuggested: Bool {
+        if case .suggested = style { return true }
+        return false
+    }
+
+    private var isPinned: Bool {
+        if case .pinned = style { return true }
+        return false
+    }
 
     var body: some View {
         HStack(spacing: 0) {
-            if let togglePin {
-                Button(action: togglePin) { label.contentShape(Rectangle()) }
+            if let action {
+                Button(action: action) { label.contentShape(Rectangle()) }
                     .buttonStyle(.plain)
-                    .accessibilityLabel((pinned ? "Unpin " : "Pin ") + attachment.title)
-                    .help(pinHelp)
+                    .accessibilityLabel(actionAccessibilityLabel)
+                    .help(actionHelp)
             } else {
                 label.help(attachment.path ?? attachment.title)
             }
@@ -1627,14 +1640,15 @@ private struct ChatAttachmentPill: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.paneSecondary)
-                .accessibilityLabel("Remove \(attachment.title)")
-                .help("Remove from chat context")
+                .accessibilityLabel(isSuggested ? "Dismiss \(attachment.title)" : "Remove \(attachment.title)")
+                .help(isSuggested ? "Dismiss suggestion" : "Remove from chat context")
             }
         }
         .font(.callout)
-        .background(Capsule().fill(Color.secondary.opacity(isUnpinnedContext ? 0.05 : 0.15)))
+        .foregroundStyle(isSuggested ? .secondary : .primary)
+        .background(Capsule().fill(Color.secondary.opacity(isSuggested ? 0.05 : 0.15)))
         .overlay {
-            if isUnpinnedContext {
+            if isSuggested {
                 Capsule()
                     .strokeBorder(Color.secondary.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
                     .allowsHitTesting(false)
@@ -1642,9 +1656,25 @@ private struct ChatAttachmentPill: View {
         }
     }
 
-    private var pinHelp: String {
-        let action = pinned ? "Click to unpin from this chat" : "Click to pin to this chat"
-        return attachment.path.map { action + "\n" + $0 } ?? action
+    private var actionAccessibilityLabel: String {
+        switch style {
+        case .suggested: "Include " + attachment.title
+        case .included: "Pin " + attachment.title
+        case .pinned(let fromOpenPane): (fromOpenPane ? "Exclude " : "Unpin ") + attachment.title
+        case .sent: attachment.title
+        }
+    }
+
+    private var actionHelp: String {
+        let hint: String
+        switch style {
+        case .suggested: hint = "Not included — click to attach to this chat"
+        case .included: hint = "Included in next message — click to pin to this chat"
+        case .pinned(let fromOpenPane):
+            hint = fromOpenPane ? "Included in this chat — click to exclude" : "Pinned to this chat — click to include for next message only"
+        case .sent: hint = attachment.title
+        }
+        return attachment.path.map { hint + "\n" + $0 } ?? hint
     }
 
     private var label: some View {
@@ -1659,6 +1689,11 @@ private struct ChatAttachmentPill: View {
                 Image(systemName: symbol)
             }
             Text(attachment.title).lineLimit(1)
+            if isPinned {
+                Image(systemName: "pin.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.paneSecondary)
+            }
         }
         .padding(.leading, 8)
         .padding(.trailing, remove == nil ? 8 : 4)
