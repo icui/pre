@@ -1479,7 +1479,7 @@ struct CommitBox: View {
             .paneInputSurface(isFocused: isCommitFieldFocused, cornerRadius: 6)
             .contentShape(Rectangle())
             .onTapGesture { isCommitFieldFocused = true }
-            HStack(spacing: 10) {
+            CommitControlsLayout {
                 Menu {
                     Picker("Include", selection: $model.commitOptions.scope) {
                         ForEach(CommitScope.allCases, id: \.self) { scope in
@@ -1489,77 +1489,89 @@ struct CommitBox: View {
                     .pickerStyle(.inline)
                 } label: {
                     Text(options.scope == .automatic ? "Automatic: \(plan.scope == .staged ? "Staged" : "All")" : options.scope.title)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 .menuStyle(.borderlessButton)
-                .fixedSize()
                 .help(options.scope.help)
                 .accessibilityLabel("What to commit")
+
                 Toggle("Amend", isOn: Binding(get: { options.amend }, set: { model.setAmend($0) }))
                     .toggleStyle(.checkbox)
+                    .fixedSize()
                     .disabled(repo.head == nil)
                     .help("Replace the last commit with this message and anything staged")
-                Spacer()
-                if model.intelligenceAvailability.isAvailable {
-                    let canGenerate = GitCommit.plan(message: "x", status: repo.status, options: options,
-                                                     head: repo.head, operation: repo.operation).blocker == nil
-                    let isBusy = model.isGeneratingCommitMessage || model.isAutoGeneratingCommitMessage
-                    Button {
-                        model.generateCommitMessage()
-                        if suggested != nil {
-                            isCommitFieldFocused = true
+
+                HStack(spacing: 10) {
+                    if model.intelligenceAvailability.isAvailable {
+                        let canGenerate = GitCommit.plan(message: "x", status: repo.status, options: options,
+                                                         head: repo.head, operation: repo.operation).blocker == nil
+                        let isBusy = model.isGeneratingCommitMessage || model.isAutoGeneratingCommitMessage
+                        Button {
+                            model.generateCommitMessage()
+                            if suggested != nil {
+                                isCommitFieldFocused = true
+                            }
+                        } label: {
+                            if isBusy {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .scaleEffect(0.7)
+                                    .frame(width: 16, height: 16)
+                            } else {
+                                Image(systemName: "sparkles")
+                            }
                         }
-                    } label: {
-                        if isBusy {
-                            ProgressView()
-                                .controlSize(.small)
-                                .scaleEffect(0.7)
-                                .frame(width: 16, height: 16)
-                        } else {
-                            Image(systemName: "sparkles")
-                        }
+                        .buttonStyle(.borderless)
+                        .disabled(!canGenerate || model.isGeneratingCommitMessage || model.isCommitting)
+                        .help(isBusy ? "Generating commit message…"
+                              : !canGenerate ? "No changes to summarize"
+                              : suggested != nil ? "Insert suggested commit message to edit"
+                              : "Generate commit message with on-device model")
+                        .accessibilityLabel("Generate commit message")
+                        .accessibilityIdentifier("PreGenerateCommitMessageButton")
                     }
-                    .buttonStyle(.borderless)
-                    .disabled(!canGenerate || model.isGeneratingCommitMessage || model.isCommitting)
-                    .help(isBusy ? "Generating commit message…"
-                          : !canGenerate ? "No changes to summarize"
-                          : suggested != nil ? "Insert suggested commit message to edit"
-                          : "Generate commit message with on-device model")
-                    .accessibilityLabel("Generate commit message")
-                    .accessibilityIdentifier("PreGenerateCommitMessageButton")
+                    Menu {
+                        Toggle("Sign Off", isOn: $model.commitOptions.signOff)
+                        Toggle("Skip Hooks", isOn: $model.commitOptions.skipHooks)
+                        Divider()
+                        Button(plan.buttonTitle + " & Push") { model.commit(thenPush: true) }
+                            .disabled(plan.blocker != nil || model.isCommitting || repo.pushArguments == nil
+                                      || model.remoteAction != nil)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Commit options")
+                    .accessibilityLabel("Commit options")
                 }
-                Menu {
-                    Toggle("Sign Off", isOn: $model.commitOptions.signOff)
-                    Toggle("Skip Hooks", isOn: $model.commitOptions.skipHooks)
-                    Divider()
-                    Button(plan.buttonTitle + " & Push") { model.commit(thenPush: true) }
-                        .disabled(plan.blocker != nil || model.isCommitting || repo.pushArguments == nil
-                                  || model.remoteAction != nil)
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
                 .fixedSize()
-                .help("Commit options")
-                .accessibilityLabel("Commit options")
+
                 Button(plan.buttonTitle) { model.commit() }
+                    .fixedSize()
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(plan.blocker != nil || model.isCommitting)
                     .help("\(plan.buttonTitle) (⌘Return)")
             }
-            HStack(spacing: 4) {
+            let optionTags = [options.signOff ? "Signed off" : nil, options.skipHooks ? "Hooks skipped" : nil]
+                .compactMap { $0 }
+                .joined(separator: " · ")
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
                 if let made = model.lastCommit, made.hash == repo.status.oid, !options.amend, repo.operation == nil {
                     Text((made.amended ? "Amended " : "Committed ") + String(made.hash.prefix(7)) + ".")
                     Button("Undo") { model.undoLastCommit() }
                         .buttonStyle(.link)
                         .foregroundStyle(.tint)
                         .help("Move the branch back and keep the changes staged")
+                    if !optionTags.isEmpty {
+                        Text("· " + optionTags)
+                    }
                 } else {
-                    Text(plan.blocker == "Enter a commit message." || plan.blocker == nil ? plan.summary : plan.blocker!)
-                }
-                if options.signOff || options.skipHooks {
-                    Text(["", options.signOff ? "Signed off" : nil, options.skipHooks ? "Hooks skipped" : nil]
-                        .compactMap { $0 }.joined(separator: " · "))
+                    let statusText = plan.blocker == "Enter a commit message." || plan.blocker == nil ? plan.summary : plan.blocker!
+                    Text(optionTags.isEmpty ? statusText : "\(statusText) · \(optionTags)")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .font(.caption)
@@ -1577,6 +1589,61 @@ struct CommitBox: View {
         }
         // No cancel on disappear: List recycles this row when it scrolls out of view, which
         // used to drop the draft. The task checks the repo state before storing its result.
+    }
+}
+
+/// Lays out CommitBox's 4 controls (scope, Amend, tools, Commit) on one row when wide enough
+/// (Changes pane), or splits cleanly into two balanced rows in narrow panes and popovers:
+/// Row 1: scope (leading) + Amend (trailing); Row 2: tools (leading) + Commit (trailing).
+private struct CommitControlsLayout: Layout {
+    var spacing: CGFloat = 10
+    var minGap: CGFloat = 12
+    var rowSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 4 else { return .zero }
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let oneRowWidth = sizes[0].width + spacing + sizes[1].width + minGap + sizes[2].width + spacing + sizes[3].width
+        let available = proposal.width ?? oneRowWidth
+        if oneRowWidth <= available {
+            let height = sizes.map(\.height).max() ?? 0
+            return CGSize(width: proposal.width ?? oneRowWidth, height: height)
+        }
+        let row1Height = max(sizes[0].height, sizes[1].height)
+        let row2Height = max(sizes[2].height, sizes[3].height)
+        return CGSize(width: available, height: row1Height + rowSpacing + row2Height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 4 else { return }
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let oneRowWidth = sizes[0].width + spacing + sizes[1].width + minGap + sizes[2].width + spacing + sizes[3].width
+        if oneRowWidth <= bounds.width {
+            let midY = bounds.midY
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: midY), anchor: .leading,
+                              proposal: ProposedViewSize(sizes[0]))
+            subviews[1].place(at: CGPoint(x: bounds.minX + sizes[0].width + spacing, y: midY), anchor: .leading,
+                              proposal: ProposedViewSize(sizes[1]))
+            subviews[3].place(at: CGPoint(x: bounds.maxX, y: midY), anchor: .trailing,
+                              proposal: ProposedViewSize(sizes[3]))
+            subviews[2].place(at: CGPoint(x: bounds.maxX - sizes[3].width - spacing, y: midY), anchor: .trailing,
+                              proposal: ProposedViewSize(sizes[2]))
+        } else {
+            let row1Height = max(sizes[0].height, sizes[1].height)
+            let row2Height = max(sizes[2].height, sizes[3].height)
+            let row1MidY = bounds.minY + row1Height / 2
+            let row2MidY = bounds.minY + row1Height + rowSpacing + row2Height / 2
+            let maxScopeWidth = max(0, bounds.width - sizes[1].width - spacing)
+            let scopeWidth = min(sizes[0].width, maxScopeWidth)
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: row1MidY), anchor: .leading,
+                              proposal: ProposedViewSize(width: scopeWidth, height: sizes[0].height))
+            subviews[1].place(at: CGPoint(x: bounds.maxX, y: row1MidY), anchor: .trailing,
+                              proposal: ProposedViewSize(sizes[1]))
+            subviews[2].place(at: CGPoint(x: bounds.minX, y: row2MidY), anchor: .leading,
+                              proposal: ProposedViewSize(sizes[2]))
+            subviews[3].place(at: CGPoint(x: bounds.maxX, y: row2MidY), anchor: .trailing,
+                              proposal: ProposedViewSize(sizes[3]))
+        }
     }
 }
 

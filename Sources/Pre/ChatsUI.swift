@@ -1748,7 +1748,7 @@ private struct RunCommitPopover: View {
             CommitBox(model: model, repo: repo, autoFocus: true)
         }
         .padding(12)
-        .frame(width: 380)
+        .frame(width: 360)
     }
 }
 
