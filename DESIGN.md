@@ -106,9 +106,9 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 | **Swipe right on the popup title bar or blank area** | The popup expands smoothly into its pane, using the same placement as the Expand button and ⌘Return. |
 | **Swipe left on a pane title bar** | That pane becomes a popup. Expanding it restores its place in the split if the layout still permits. |
 | **Swipe left on the popup title bar or blank area** | The popup minimizes into its sidebar row. Its entry stays available there with its edits and ongoing work. |
-| **Pinch in anywhere over a pane** | A short pinch floats the pane out as a popup; pinching further in the same gesture minimizes that popup into its sidebar row. |
-| **Pinch out on a sidebar entry** | A short spread opens the entry as a popup; spreading further in the same gesture expands it into its pane, using the same placement as Expand. An entry already in a pane ignores it. |
-| **Pinch in or out while a popup is open** | Anywhere in the window: pinching in minimizes the popup into its sidebar row; spreading expands it into its pane. |
+| **Pinch in anywhere over a pane or popup** | Minimizes the pane or popup into its sidebar row in one step. |
+| **Pinch out on a sidebar entry** | Opens the entry directly as a larger popup. An entry already in a pane ignores it. |
+| **Pinch out while a popup is open** | Anywhere in the window: enlarges the popup to the larger popup size. |
 | **Swipe left on a sidebar entry** | **Closes** the entry with a sliding animation. Its pane closes, and the entry leaves the sidebar. A persistent entry becomes hidden; a non-persistent entry is dismissed. An entry with live work asks for confirmation first (see below). |
 
 - **Gesture targets.** The starting point determines the action. While a popup is open, “blank area” means anywhere in the window outside the popup, including another pane, the popup’s own sidebar row, or another sidebar entry. The popup body keeps its content gestures.
@@ -214,7 +214,7 @@ Rules:
 
 ## Interaction
 
-- Two-finger swipes on sidebar entries, title bars and the popup backdrop follow the rules in §2. Swipes inside a pane body navigate back and forward. Pinches over a pane, the popup or a sidebar entry move it between pane, popup and sidebar row (§2), so pinch never zooms content. Swipe motion follows the fingers and can be cancelled midway. A pinch instead moves in steps: each threshold it crosses plays the full animation of the matching button, so stopping between steps leaves the entry fully at the last one.
+- Two-finger swipes on sidebar entries, title bars and the popup backdrop follow the rules in §2. Swipes inside a pane body navigate back and forward. Pinches over a pane, the popup or a sidebar entry minimize to the sidebar or open/enlarge a popup (§2), so pinch never zooms content. Swipe motion follows the fingers and can be cancelled midway. A pinch instead fires one action once it crosses its threshold and plays the full animation.
 - Gestures respect the system's settings and Reduce Motion.
 - Prefer Core Animation for transitions that zoom in on UI, such as a sidebar row growing into a pane. When practical, lay out the content at its final size and animate the layer transform so text and controls don’t reflow during the zoom.
 - Every gesture also has a mouse, keyboard and menu equivalent.

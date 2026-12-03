@@ -42,7 +42,7 @@ Drag a file or folder from Projects or by its pane title into the sidebar. In th
 
 For a quick look, swipe right on a sidebar entry or choose **Open as Popup**. From the **Projects** context menu, the popup opens right next to the row you right-clicked, on whichever side has more room. From Find or Changes, it opens beside the list so the results stay visible. Press Esc to dismiss the popup or ⌘Return to expand it. Swipe left to close or hide an entry.
 
-To put a pane away, pinch in anywhere over it. A short pinch turns it into a popup; keep pinching to minimize it into its sidebar row. If you stop after the first step, the popup stays open. While a popup is open, pinch in anywhere to minimize it or spread to expand it into its pane. To bring an entry back, spread your fingers on its sidebar row: a short spread opens it as a popup, and spreading further opens it in a pane.
+To put a pane or popup away, pinch in anywhere over it to minimize it into its sidebar row. To open a sidebar entry in a larger popup, spread your fingers on its sidebar row. While a popup is open, spread anywhere in the window to enlarge it to that larger size.
 
 Choose **File → Reopen Last Closed Pane** (⇧⌘T) to reopen a pane closed in this window. Press it again to reopen earlier panes. Pre splits beside the former neighbor if it is still open, or to the right of the focused pane. A closed terminal reopens its saved transcript when terminal history is enabled.
 

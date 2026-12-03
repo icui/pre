@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human found the two-step pinch gestures confusing and laggy, and asked to remap pinch to a single action per gesture: pinch out on a sidebar entry opens it directly as a larger popup, pinch out on an open popup enlarges it to that larger size, and pinch in on a popup or pane minimizes it to its sidebar row.\n\nChanges:\n- `Sources/EditorCore/PinchTracker.swift`: simplified to a single-step trigger (`threshold = 0.08`, fires at most once per gesture).\n- `Sources/Pre/SwipeController.swift`: added `Popup.largeFraction`, `largeTargetFrame(for:)` (centered in popup bounds with 24 pt margin, up to 1120×860), `presentPopup(..., large:)`, and `enlargePopup()` (with mid-CA-open handoff); remapped `pinchStep` so inward minimizes popup/pane and outward opens/enlarges to the large popup; removed two-step takeover code (`lastPinchStep`, `expandMidOpening`).\n- `Sources/Pre/MainAreaTree.swift`: extended `PopupMotion` to interpolate `largeFraction` alongside `fraction` and `paneFraction`.\n- Updated `DESIGN.md`, `docs/help/01-workspaces.md`, and `.agents/skills/native-editor/references/sidebar-swipes-popups.md`.\n\nVerification:\n- `swift build` and `scripts/build-app.sh` succeeded.\n- Verified in `Pre Dev` (`-PreSidebarFixture midTask -PreSwipeDebug YES`) with `scripts/pinch.swift` and `scripts/swipe.swift`: pinch out on sidebar row opened Changes directly as a large popup (confirmed visually via screenshot); pinch in minimized the popup; pinch in over Home pane minimized the pane; right-swiping a sidebar row opened a normal popup and pinch out enlarged it. Quit `Pre Dev` cleanly afterward.\n\nNote: Physical trackpad feel and large popup dimensions still need human check on a real trackpad.",
+  "createdAt" : "2026-12-03T19:30:46.176Z",
+  "date" : "2026-12-03",
+  "id" : "2026-12-03-3",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Remap pinch to single-step large popup and minimize",
+  "updatedAt" : "2026-12-03T19:30:46.176Z",
+  "updatedBy" : "agent:antigravity"
+}

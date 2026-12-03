@@ -54,6 +54,8 @@ final class SwipeController: ObservableObject {
         var isTracking = false
         /// Interpolation from the floating card to its actual split destination.
         var paneFraction: Double = 0
+        /// 0 at the normal popup size, 1 at the larger popup size.
+        var largeFraction: Double = 0
         /// True when this popup originated from a pane (used under Reduce Motion).
         var startedFromPane = false
         /// Where it opens: the pointer at the row's or pane header's height. Without one it
@@ -574,39 +576,60 @@ final class SwipeController: ObservableObject {
 
     // MARK: Popup
 
-    /// The open popup's frame: just right of the pointer when swiping right, or just left of
-    /// the pointer when swiping left, inside the window below the toolbar while leaving the
-    /// sidebar's icon column uncovered.
-    func targetFrame(for popup: Popup) -> CGRect {
-        if let fixedTarget = popup.fixedTarget { return fixedTarget }
+    /// The open popup's resting frame at its normal size: just right of the pointer when swiping
+    /// right, or just left of the pointer when swiping left, inside the window below the toolbar
+    /// while leaving the sidebar's icon column uncovered.
+    private func normalTargetFrame(for popup: Popup) -> CGRect {
         let area = mainAreaFrame
         guard area.width > 0 else { return .zero }
         let size = CGSize(width: min(area.width - 80, 760), height: min(area.height - 80, 560))
         let iconTrailing = (rowFrames.values.first?.minX ?? 16) + PopupMetrics.sidebarIconWidth
+        let bounds = PopupPlacement.bounds(forMainArea: area, sidebarIconTrailingEdge: iconTrailing)
         switch popup.origin {
         case .sidebar: break
         case .command:
-            return PopupPlacement.commandFrame(
-                size: size, bounds: PopupPlacement.bounds(forMainArea: area, sidebarIconTrailingEdge: iconTrailing),
-                centerX: area.midX)
+            return PopupPlacement.commandFrame(size: size, bounds: bounds, centerX: area.midX)
         case let .pointer(source):
             return PopupPlacement.besidePointerFrame(
-                size: size, source: source,
-                bounds: PopupPlacement.bounds(forMainArea: area, sidebarIconTrailingEdge: iconTrailing),
-                headerHeight: PopupMetrics.headerHeight)
+                size: size, source: source, bounds: bounds, headerHeight: PopupMetrics.headerHeight)
         case let .pane(source, avoiding):
             return PopupPlacement.besideFrame(
-                size: size, source: source, avoiding: avoiding,
-                bounds: PopupPlacement.bounds(forMainArea: area, sidebarIconTrailingEdge: iconTrailing),
+                size: size, source: source, avoiding: avoiding, bounds: bounds,
                 headerHeight: PopupMetrics.headerHeight, centerX: area.midX)
         }
         guard let anchor = popup.anchor else {
             return CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2,
                           width: size.width, height: size.height)
         }
-        let bounds = PopupPlacement.bounds(forMainArea: area, sidebarIconTrailingEdge: iconTrailing)
         return PopupPlacement.frame(size: size, pointer: anchor, bounds: bounds,
                                     headerHeight: PopupMetrics.headerHeight, edge: popup.anchorEdge)
+    }
+
+    /// The enlarged popup's resting frame: nearly fills the popup bounds with a comfortable
+    /// margin, centered over the window while leaving the sidebar's icon column uncovered.
+    private func largeTargetFrame(for popup: Popup) -> CGRect {
+        let area = mainAreaFrame
+        guard area.width > 0 else { return .zero }
+        let iconTrailing = (rowFrames.values.first?.minX ?? 16) + PopupMetrics.sidebarIconWidth
+        let bounds = PopupPlacement.bounds(forMainArea: area, sidebarIconTrailingEdge: iconTrailing)
+        let margin: CGFloat = 24
+        let width = max(0, min(bounds.width - 2 * margin, 1120))
+        let height = max(0, min(bounds.height - 2 * margin, 860))
+        return CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2,
+                      width: width, height: height)
+    }
+
+    /// The open popup's frame, interpolated between its normal and enlarged sizes.
+    func targetFrame(for popup: Popup) -> CGRect {
+        if let fixedTarget = popup.fixedTarget { return fixedTarget }
+        let t = min(max(popup.largeFraction, 0), 1)
+        if t <= 0 { return normalTargetFrame(for: popup) }
+        if t >= 1 { return largeTargetFrame(for: popup) }
+        let a = normalTargetFrame(for: popup)
+        let b = largeTargetFrame(for: popup)
+        func mix(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x + (y - x) * t }
+        return CGRect(x: mix(a.minX, b.minX), y: mix(a.minY, b.minY),
+                      width: mix(a.width, b.width), height: mix(a.height, b.height))
     }
 
     private func currentPointerX(fallback: CGFloat) -> CGFloat {
@@ -631,10 +654,13 @@ final class SwipeController: ObservableObject {
     /// sidebar row. When `peekMode` is non-nil, always grows out of the sidebar row as a diff peek
     /// without disturbing an already-open file pane.
     func presentPopup(_ entry: SmartEntry, from frame: CGRect? = nil, peekMode: FileViewMode? = nil,
-                      origin: Popup.Origin = .sidebar) {
+                      origin: Popup.Origin = .sidebar, large: Bool = false) {
         cancelRevealedClose()
         clearAllSidebarHover()
-        if let open = popup, open.entry.id == entry.id, open.peekMode == peekMode, !open.isDismissing { return }
+        if let open = popup, open.entry.id == entry.id, open.peekMode == peekMode, !open.isDismissing {
+            if large, open.largeFraction < 1 { enlargePopup() }
+            return
+        }
         if origin != .sidebar, peekMode == nil || paneFrames[entry.id] == nil {
             presentPopupInPlace(entry, peekMode: peekMode, origin: origin)
             return
@@ -646,6 +672,7 @@ final class SwipeController: ObservableObject {
         popupOpened(entry, keepsPane)
         var next = Popup(entry: entry, sourceFrame: row ?? .zero, hasRowSource: row != nil,
                          fraction: fromPane ? 1 : 0, paneFraction: fromPane ? 1 : 0,
+                         largeFraction: large ? 1 : 0,
                          startedFromPane: fromPane, anchor: row.map(anchor(for:)),
                          isOpeningWithCA: !fromPane, peekMode: peekMode, keepsPane: keepsPane)
         if row == nil { next.sourceFrame = targetFrame(for: next) }
@@ -1025,10 +1052,9 @@ final class SwipeController: ObservableObject {
 
     // MARK: Pinch
 
-    /// A pinch over a pane, the popup or a sidebar row moves that entry one place per step
-    /// (`PinchTracker.firstStep`, then `secondStep` more), each with the same animation as the matching button or menu:
-    /// pinching in floats a pane out as a popup, then minimizes it to its row; spreading opens a
-    /// row as a popup, then expands it into its pane.
+    /// One pinch performs one action once `PinchTracker.threshold` is crossed:
+    /// pinching in over a popup or pane minimizes it to its sidebar row; spreading on a sidebar
+    /// entry opens it directly as a large popup, and spreading over an open popup enlarges it.
     private func handlePinch(_ event: NSEvent) -> Bool {
         guard let window, event.window === window else { return false }
         let phase = event.phase
@@ -1043,7 +1069,7 @@ final class SwipeController: ObservableObject {
             }
             let point = windowPoint(event.locationInWindow, in: window)
             if let popup {
-                // While a popup is open, a pinch anywhere in the window moves it.
+                // While a popup is open, a pinch anywhere in the window targets it.
                 guard popup.isPresented else { return false }
                 pinch = (PinchTracker(), popup.entry.id)
             } else if let pane = paneFrames.first(where: { $0.value.contains(point) }) {
@@ -1069,45 +1095,45 @@ final class SwipeController: ObservableObject {
         return true
     }
 
-    /// When the last pinch step started. A second step within `Motion.duration` takes over
-    /// from the first instead of waiting for it, so a quick pinch plays one short animation.
-    private var lastPinchStep: TimeInterval = 0
-
     /// When `presentPopup` started a popup's Core Animation spring out of its row.
     private var coreAnimationOpenStart: (id: UUID, time: TimeInterval)?
 
-    /// Expands a popup that is still opening, continuing from where it is: the live card takes
-    /// over at the Core Animation spring's current progress (not its resting frame), then grows
-    /// on into the pane with the ordinary expand motion.
-    private func expandMidOpening(_ current: Popup) {
-        var fraction = current.fraction
-        if current.isOpeningWithCA, let start = coreAnimationOpenStart, start.id == current.id,
-           let spring = Motion.springParameters(for: .spring) {
-            fraction = spring.progress(at: ProcessInfo.processInfo.systemUptime - start.time)
+    /// Enlarges the currently open popup to its large size. If it is still opening via Core
+    /// Animation, hands off at the spring's current progress first so it grows smoothly without jumping.
+    func enlargePopup() {
+        guard let current = popup, !current.isDismissing, current.largeFraction < 1 else { return }
+        if current.isOpeningWithCA {
+            var fraction = current.fraction
+            if let start = coreAnimationOpenStart, start.id == current.id,
+               let spring = Motion.springParameters(for: .spring) {
+                fraction = spring.progress(at: ProcessInfo.processInfo.systemUptime - start.time)
+            }
+            if SwipeDebug.enabled { SwipeDebug.log("pinch enlarge mid-opening from fraction=\(fraction)") }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                popup?.isOpeningWithCA = false
+                popup?.fraction = fraction
+            }
+            let id = current.id
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.popup?.id == id, self.popup?.isDismissing == false else { return }
+                withAnimation(Motion.spring) {
+                    self.popup?.fraction = 1
+                    self.popup?.largeFraction = 1
+                }
+            }
+            return
         }
-        if SwipeDebug.enabled { SwipeDebug.log("pinch expand mid-opening from fraction=\(fraction)") }
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            popup?.isOpeningWithCA = false
-            popup?.fraction = fraction
-        }
-        // Let that frame render before expanding, so the expand animates from it.
-        let id = current.id
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let popup = self.popup, popup.id == id, !popup.isDismissing else { return }
-            self.popupExpanded(popup.peekMode)
-            self.popup = nil
+        withAnimation(Motion.spring) {
+            popup?.largeFraction = 1
         }
     }
 
-    /// Moves the entry one place from wherever it is now.
+    /// Performs the single pinch action for `id` based on where it currently is.
     private func pinchStep(_ step: PinchTracker.Step, id: SmartEntry.ID) {
         guard let entry = entryLookup(id) else { return }
         let inPopup = popup.map { $0.entry.id == id && !$0.isDismissing } ?? false
-        let now = ProcessInfo.processInfo.systemUptime
-        let isTakeover = now - lastPinchStep < Motion.duration
-        lastPinchStep = now
         if SwipeDebug.enabled { SwipeDebug.log("pinch step \(step) popup=\(inPopup) pane=\(paneFrames[id] != nil)") }
         switch step {
         case .inward:
@@ -1115,18 +1141,16 @@ final class SwipeController: ObservableObject {
                 if let popup { finishOpeningAnimation(id: popup.id) }
                 dismissPopup()
             } else if paneFrames[id] != nil {
-                presentPopup(entry)
+                minimizePane(entry)
             } else {
                 return
             }
         case .outward:
-            if inPopup, isTakeover, let current = popup {
-                expandMidOpening(current)
-            } else if inPopup {
-                if let popup { finishOpeningAnimation(id: popup.id) }
-                expandPopup()
+            if inPopup {
+                guard popup?.largeFraction ?? 1 < 1 else { return }
+                enlargePopup()
             } else if paneFrames[id] == nil {
-                presentPopup(entry)
+                presentPopup(entry, large: true)
             } else {
                 return
             }

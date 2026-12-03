@@ -82,11 +82,13 @@ struct MainAreaTree: View {
                 // via Core Animation (`openingWithCA`), hold the live SwiftUI card quietly at its
                 // resting target frame so it is pre-warmed for a zero-flash handoff.
                 PopupMotion(fraction: openingWithCA ? 1 : (floating?.fraction ?? 1),
-                            paneFraction: openingWithCA ? 0 : (floating?.paneFraction ?? 1)) { fraction, paneFraction in
+                            paneFraction: openingWithCA ? 0 : (floating?.paneFraction ?? 1),
+                            largeFraction: floating?.largeFraction ?? 0) { fraction, paneFraction, largeFraction in
                     let animated = floating.map { popup -> SwipeController.Popup in
                         var popup = popup
                         popup.fraction = fraction
                         popup.paneFraction = paneFraction
+                        popup.largeFraction = largeFraction
                         return popup
                     }
                     let frame = animated.map { popupCard($0, area: area).frame } ?? card.frame
@@ -247,14 +249,19 @@ struct MainAreaTree: View {
 private struct PopupMotion<Content: View>: View, Animatable {
     var fraction: Double
     var paneFraction: Double
-    @ViewBuilder let content: (Double, Double) -> Content
+    var largeFraction: Double
+    @ViewBuilder let content: (Double, Double, Double) -> Content
 
-    nonisolated var animatableData: AnimatablePair<Double, Double> {
-        get { AnimatablePair(fraction, paneFraction) }
-        set { fraction = newValue.first; paneFraction = newValue.second }
+    nonisolated var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
+        get { AnimatablePair(fraction, AnimatablePair(paneFraction, largeFraction)) }
+        set {
+            fraction = newValue.first
+            paneFraction = newValue.second.first
+            largeFraction = newValue.second.second
+        }
     }
 
-    var body: some View { content(fraction, paneFraction) }
+    var body: some View { content(fraction, paneFraction, largeFraction) }
 }
 
 private struct PaneLeaf: View {
