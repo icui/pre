@@ -1,7 +1,7 @@
 import Foundation
 
 /// Built-in monochrome vector glyphs rendered by `Pre` when an SF Symbol doesn't capture
-/// a language or AI provider's silhouette (Zed-style monochrome icon set).
+/// a language or AI provider's silhouette.
 public enum BuiltInVectorIcon: String, CaseIterable, Hashable, Sendable {
     // Chat / agent providers
     case claude
@@ -9,25 +9,27 @@ public enum BuiltInVectorIcon: String, CaseIterable, Hashable, Sendable {
     case antigravity
 
     // File types
-    case markdown
-    case javascript
-    case typescript
     case react
-    case python
-    case rust
-    case go
-    case cLang
-    case cppLang
-    case headerLang
-    case csharpLang
+}
+
+/// A compact bottom-right corner badge composited over a base entry symbol (`doc` or `bubble.left`).
+public enum IconBadge: Hashable, Sendable {
+    case sfSymbol(String)
+    case vector(BuiltInVectorIcon)
+    /// Short 1–3 char monochrome monogram (e.g. `"JS"`, `"TS"`, `"MD"`, `"PY"`), with no outer box.
+    case monogram(String)
 }
 
 /// What an `IconPack` resolves for a file, folder, or chat provider.
+/// Supports both corner-badged base symbols (Pre's default, keeping entry kinds unmistakable in
+/// the mixed sidebar) and full-replacement glyphs/assets for future user-provided icon packs.
 public enum IconGlyph: Hashable, Sendable {
-    /// A system SF Symbol name (automatically adopts `.symbolVariant(.fill)` when open in a pane).
+    /// A full-replacement SF Symbol (adopts `.symbolVariant(.fill)` when open in a pane).
     case sfSymbol(String)
-    /// A built-in monochrome vector glyph rendered with stroke/fill variants.
+    /// A full-replacement built-in monochrome vector.
     case vector(BuiltInVectorIcon)
+    /// Base SF Symbol (`doc` or `bubble.left`) with a knocked-out bottom-right corner badge.
+    case badged(base: String, badge: IconBadge)
     /// Reserved for future user-provided icon packs (local SVG/PNG asset).
     case asset(URL, isTemplate: Bool)
 }
@@ -276,7 +278,9 @@ public extension IconPack {
     }
 }
 
-/// Pre's default Zed-style monochrome icon pack.
+/// Pre's default monochrome icon pack: keeps `doc` / `bubble.left` as the recognizable base entry
+/// icon and places the file-type or provider glyph in the bottom-right corner (matching macOS
+/// `.badge.*` SF Symbols).
 public struct BuiltInIconPack: IconPack, Equatable, Sendable {
     public static let shared = BuiltInIconPack()
 
@@ -286,57 +290,71 @@ public struct BuiltInIconPack: IconPack, Equatable, Sendable {
     public init() {}
 
     public func fileIcon(for key: FileIconKey, fileName: String) -> IconGlyph {
-        switch key {
-        case .swift: .sfSymbol("swift")
-        case .c: .vector(.cLang)
-        case .cpp: .vector(.cppLang)
-        case .header: .vector(.headerLang)
-        case .csharp: .vector(.csharpLang)
-        case .java: .sfSymbol("cup.and.saucer")
-        case .go: .vector(.go)
-        case .rust: .vector(.rust)
-        case .zig: .sfSymbol("bolt")
-        case .python: .vector(.python)
-        case .ruby: .sfSymbol("diamond")
-        case .lua: .sfSymbol("moon")
-        case .elixir: .sfSymbol("drop")
-        case .javascript: .vector(.javascript)
-        case .typescript: .vector(.typescript)
-        case .react: .vector(.react)
-        case .markdown: .vector(.markdown)
-        case .json: .sfSymbol("curlybraces")
-        case .yaml: .sfSymbol("list.bullet.indent")
-        case .toml, .config: .sfSymbol("gearshape")
-        case .env: .sfSymbol("key")
-        case .shell: .sfSymbol("terminal")
-        case .sql: .sfSymbol("cylinder")
-        case .graphql, .proto: .sfSymbol("hexagon")
-        case .css: .sfSymbol("paintbrush")
-        case .docker: .sfSymbol("shippingbox")
-        case .make, .cmake: .sfSymbol("hammer")
-        case .git: .sfSymbol("arrow.triangle.branch")
-        case .ignore: .sfSymbol("eye.slash")
-        case .lock: .sfSymbol("lock")
-        case .log: .sfSymbol("doc.plaintext")
-        case .text: .sfSymbol("doc.text")
-        case .csv: .sfSymbol("tablecells")
-        case .diff: .sfSymbol("plusminus")
-        case .tex: .sfSymbol("function")
-        case .license: .sfSymbol("checkmark.seal")
-        case .image, .svg: .sfSymbol("photo")
-        case .pdf: .sfSymbol("doc.richtext")
-        case .audio: .sfSymbol("waveform")
-        case .video: .sfSymbol("film")
-        case .archive: .sfSymbol("doc.zipper")
-        case .html, .xml, .vue, .svelte, .astro, .kotlin, .scala, .groovy, .dart,
-             .php, .perl, .r, .julia, .haskell, .clojure:
-            .sfSymbol("chevron.left.forwardslash.chevron.right")
-        case .generic:
-            .sfSymbol("doc")
+        guard let badge = fileBadge(for: key) else {
+            return .sfSymbol("doc")
         }
+        return .badged(base: "doc", badge: badge)
     }
 
     public func chatProviderIcon(for provider: ChatProvider) -> IconGlyph {
         provider.descriptor.iconGlyph
+    }
+
+    private func fileBadge(for key: FileIconKey) -> IconBadge? {
+        switch key {
+        case .swift: .sfSymbol("swift")
+        case .c: .monogram("C")
+        case .cpp: .monogram("C+")
+        case .header: .monogram("H")
+        case .csharp: .monogram("C#")
+        case .java: .sfSymbol("cup.and.saucer.fill")
+        case .kotlin: .monogram("KT")
+        case .scala: .monogram("SC")
+        case .groovy: .monogram("GV")
+        case .go: .monogram("GO")
+        case .rust: .monogram("RS")
+        case .zig: .sfSymbol("bolt.fill")
+        case .dart: .monogram("DT")
+        case .python: .monogram("PY")
+        case .ruby: .sfSymbol("diamond.fill")
+        case .php: .monogram("PHP")
+        case .perl: .monogram("PL")
+        case .lua: .sfSymbol("moon.fill")
+        case .r: .monogram("R")
+        case .julia: .monogram("JL")
+        case .elixir: .sfSymbol("drop.fill")
+        case .haskell: .monogram("HS")
+        case .clojure: .monogram("CLJ")
+        case .javascript: .monogram("JS")
+        case .typescript: .monogram("TS")
+        case .react: .vector(.react)
+        case .html, .xml, .vue, .svelte, .astro: .sfSymbol("chevron.left.forwardslash.chevron.right")
+        case .css: .sfSymbol("paintbrush.fill")
+        case .shell: .sfSymbol("terminal.fill")
+        case .sql: .sfSymbol("cylinder.fill")
+        case .graphql, .proto: .sfSymbol("hexagon.fill")
+        case .json: .sfSymbol("curlybraces")
+        case .yaml: .sfSymbol("list.bullet.indent")
+        case .toml, .config: .sfSymbol("gearshape.fill")
+        case .env: .sfSymbol("key.fill")
+        case .markdown: .monogram("MD")
+        case .text: nil
+        case .csv: .sfSymbol("tablecells.fill")
+        case .diff: .sfSymbol("plusminus")
+        case .tex: .sfSymbol("function")
+        case .docker: .sfSymbol("shippingbox.fill")
+        case .make, .cmake: .sfSymbol("hammer.fill")
+        case .git: .sfSymbol("arrow.triangle.branch")
+        case .ignore: .sfSymbol("eye.slash.fill")
+        case .lock: .sfSymbol("lock.fill")
+        case .log: .sfSymbol("text.alignleft")
+        case .license: .sfSymbol("checkmark.seal.fill")
+        case .image, .svg: .sfSymbol("photo.fill")
+        case .pdf: .monogram("PDF")
+        case .audio: .sfSymbol("waveform")
+        case .video: .sfSymbol("film.fill")
+        case .archive: .sfSymbol("archivebox.fill")
+        case .generic: nil
+        }
     }
 }

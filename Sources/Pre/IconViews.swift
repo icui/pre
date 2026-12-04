@@ -72,7 +72,8 @@ struct FileTypeIconView: View {
     }
 }
 
-/// Renders any `IconGlyph` (system SF Symbol, built-in monochrome vector, or future user pack asset).
+/// Renders any `IconGlyph` (system SF Symbol, corner-badged base symbol, built-in monochrome
+/// vector, or future user pack asset).
 struct IconGlyphView: View {
     let glyph: IconGlyph
     var isFilled: Bool = false
@@ -87,6 +88,8 @@ struct IconGlyphView: View {
                 .font(.system(size: size))
         case .vector(let icon):
             BuiltInVectorIconView(icon: icon, isFilled: isFilled, size: size)
+        case .badged(let base, let badge):
+            BadgedSymbolIconView(baseSymbol: base, badge: badge, isFilled: isFilled, size: size)
         case .asset(let url, let isTemplate):
             if let nsImage = NSImage(contentsOf: url) {
                 let _ = (nsImage.isTemplate = isTemplate)
@@ -104,7 +107,79 @@ struct IconGlyphView: View {
     }
 }
 
-// MARK: - Built-in Zed-style monochrome vector glyphs
+// MARK: - Corner-badged base symbol (macOS .badge.* style)
+
+/// Renders the base entry SF Symbol (`doc` or `bubble.left`) with a bottom-right corner badge
+/// knocked cleanly out of the base glyph via `.destinationOut`, so the badge never collides with
+/// the base outline or filled interior.
+private struct BadgedSymbolIconView: View {
+    let baseSymbol: String
+    let badge: IconBadge
+    let isFilled: Bool
+    let size: CGFloat
+
+    private var badgeSize: CGFloat { size * 0.56 }
+    private var badgeOffset: CGSize {
+        CGSize(width: size * 0.16, height: size * 0.12)
+    }
+
+    var body: some View {
+        let baseWithCutout = Image(systemName: baseSymbol)
+            .symbolVariant(isFilled ? .fill : .none)
+            .contentTransition(.identity)
+            .font(.system(size: size))
+            .overlay(alignment: .bottomTrailing) {
+                cutoutHalo
+                    .offset(badgeOffset)
+                    .blendMode(.destinationOut)
+            }
+            .compositingGroup()
+
+        baseWithCutout
+            .overlay(alignment: .bottomTrailing) {
+                badgeContent
+                    .offset(badgeOffset)
+            }
+    }
+
+    @ViewBuilder
+    private var cutoutHalo: some View {
+        let pad = size * 0.10
+        switch badge {
+        case .monogram(let text):
+            let width = text.count >= 3 ? badgeSize * 1.28 : (text.count == 2 ? badgeSize * 0.96 : badgeSize * 0.62)
+            RoundedRectangle(cornerRadius: size * 0.14)
+                .fill(.black)
+                .frame(width: width + pad, height: badgeSize * 0.58 + pad)
+        case .sfSymbol, .vector:
+            Circle()
+                .fill(.black)
+                .frame(width: badgeSize * 0.96 + pad, height: badgeSize * 0.96 + pad)
+        }
+    }
+
+    @ViewBuilder
+    private var badgeContent: some View {
+        switch badge {
+        case .sfSymbol(let name):
+            Image(systemName: name)
+                .font(.system(size: badgeSize * 0.88, weight: .semibold))
+                .frame(width: badgeSize, height: badgeSize)
+        case .vector(let icon):
+            BuiltInVectorIconView(icon: icon, isFilled: true, size: badgeSize * 1.04)
+        case .monogram(let text):
+            Text(text)
+                .font(.system(size: badgeSize * (text.count >= 3 ? 0.62 : 0.72), weight: .heavy))
+                .fontWidth(.condensed)
+                .tracking(text.count >= 3 ? -0.35 : -0.2)
+                .lineLimit(1)
+                .fixedSize()
+                .frame(height: badgeSize * 0.58)
+        }
+    }
+}
+
+// MARK: - Built-in monochrome vector glyphs
 
 /// Renders `BuiltInVectorIcon` on a normalized 16×16 grid scaled to `size`, adopting the current
 /// SwiftUI foreground style (neutral gray in sidebar/panes, white on emphasized selection).
@@ -117,38 +192,18 @@ struct BuiltInVectorIconView: View {
         switch icon {
         case .claude:
             ClaudeStarburstShape()
-                .stroke(.foreground, style: StrokeStyle(lineWidth: size * (isFilled ? 0.135 : 0.105),
+                .stroke(.foreground, style: StrokeStyle(lineWidth: size * (isFilled ? 0.15 : 0.115),
                                                         lineCap: .round, lineJoin: .round))
                 .frame(width: size, height: size)
         case .codex:
             CodexKnotShape()
-                .stroke(.foreground, style: StrokeStyle(lineWidth: size * (isFilled ? 0.105 : 0.075),
+                .stroke(.foreground, style: StrokeStyle(lineWidth: size * (isFilled ? 0.12 : 0.085),
                                                         lineCap: .round, lineJoin: .round))
                 .frame(width: size, height: size)
         case .antigravity:
             AntigravityMarkView(isFilled: isFilled, size: size)
-        case .markdown:
-            MarkdownBadgeView(isFilled: isFilled, size: size)
-        case .javascript:
-            SquareMonogramBadgeView(text: "JS", isFilled: isFilled, size: size)
-        case .typescript:
-            SquareMonogramBadgeView(text: "TS", isFilled: isFilled, size: size)
         case .react:
             ReactAtomView(isFilled: isFilled, size: size)
-        case .python:
-            PythonMarkView(isFilled: isFilled, size: size)
-        case .rust:
-            RustGearView(isFilled: isFilled, size: size)
-        case .go:
-            GoWordmarkView(isFilled: isFilled, size: size)
-        case .cLang:
-            HexagonMonogramView(text: "C", isFilled: isFilled, size: size)
-        case .cppLang:
-            HexagonMonogramView(text: "C+", isFilled: isFilled, size: size)
-        case .headerLang:
-            HexagonMonogramView(text: "H", isFilled: isFilled, size: size)
-        case .csharpLang:
-            HexagonMonogramView(text: "C#", isFilled: isFilled, size: size)
         }
     }
 }
@@ -163,7 +218,7 @@ private struct ClaudeStarburstShape: Shape {
         var path = Path()
         for i in 0..<rays {
             let angle = CGFloat(i) * (.pi * 2 / CGFloat(rays)) - .pi / 2 + 0.18
-            let outerR = i.isMultiple(of: 2) ? r : r * 0.86
+            let outerR = i.isMultiple(of: 2) ? r : r * 0.84
             path.move(to: center)
             path.addLine(to: CGPoint(x: center.x + cos(angle) * outerR,
                                      y: center.y + sin(angle) * outerR))
@@ -176,7 +231,7 @@ private struct ClaudeStarburstShape: Shape {
 private struct CodexKnotShape: Shape {
     func path(in rect: CGRect) -> Path {
         let center = CGPoint(x: rect.midX, y: rect.midY)
-        let r = min(rect.width, rect.height) * 0.43
+        let r = min(rect.width, rect.height) * 0.42
         let loopRadius = r * 0.56
         let offset = r * 0.44
 
@@ -206,99 +261,28 @@ private struct AntigravityMarkView: View {
         let s = size / 16
         ZStack {
             Path { p in
-                p.move(to: CGPoint(x: 3.0 * s, y: 13.0 * s))
-                p.addQuadCurve(to: CGPoint(x: 8.0 * s, y: 3.4 * s),
-                               control: CGPoint(x: 5.2 * s, y: 6.2 * s))
-                p.addQuadCurve(to: CGPoint(x: 13.0 * s, y: 13.0 * s),
-                               control: CGPoint(x: 10.8 * s, y: 6.2 * s))
+                p.move(to: CGPoint(x: 2.6 * s, y: 13.2 * s))
+                p.addQuadCurve(to: CGPoint(x: 8.0 * s, y: 2.8 * s),
+                               control: CGPoint(x: 5.0 * s, y: 6.0 * s))
+                p.addQuadCurve(to: CGPoint(x: 13.4 * s, y: 13.2 * s),
+                               control: CGPoint(x: 11.0 * s, y: 6.0 * s))
                 if isFilled {
-                    p.addLine(to: CGPoint(x: 10.5 * s, y: 13.0 * s))
-                    p.addQuadCurve(to: CGPoint(x: 8.0 * s, y: 7.4 * s),
+                    p.addLine(to: CGPoint(x: 10.6 * s, y: 13.2 * s))
+                    p.addQuadCurve(to: CGPoint(x: 8.0 * s, y: 7.2 * s),
                                    control: CGPoint(x: 9.2 * s, y: 9.2 * s))
-                    p.addQuadCurve(to: CGPoint(x: 5.5 * s, y: 13.0 * s),
+                    p.addQuadCurve(to: CGPoint(x: 5.4 * s, y: 13.2 * s),
                                    control: CGPoint(x: 6.8 * s, y: 9.2 * s))
                     p.closeSubpath()
                 }
             }
-            .modifier(FillOrStroke(isFilled: isFilled, lineWidth: size * 0.115))
+            .modifier(FillOrStroke(isFilled: isFilled, lineWidth: size * 0.13))
 
             Circle()
                 .fill(.foreground)
-                .frame(width: size * 0.18, height: size * 0.18)
+                .frame(width: size * 0.22, height: size * 0.22)
                 .offset(y: size * 0.14)
         }
         .frame(width: size, height: size)
-    }
-}
-
-/// Zed-style monochrome Markdown `M↓` badge.
-private struct MarkdownBadgeView: View {
-    let isFilled: Bool
-    let size: CGFloat
-
-    var body: some View {
-        let s = size / 16
-        let badge = ZStack {
-            RoundedRectangle(cornerRadius: 2.2 * s)
-                .modifier(FillOrStroke(isFilled: isFilled, lineWidth: 1.25 * s))
-                .frame(width: 14.2 * s, height: 10.2 * s)
-
-            Path { p in
-                // M
-                p.move(to: CGPoint(x: 3.3 * s, y: 10.6 * s))
-                p.addLine(to: CGPoint(x: 3.3 * s, y: 5.4 * s))
-                p.addLine(to: CGPoint(x: 5.5 * s, y: 8.2 * s))
-                p.addLine(to: CGPoint(x: 7.7 * s, y: 5.4 * s))
-                p.addLine(to: CGPoint(x: 7.7 * s, y: 10.6 * s))
-                // Down arrow
-                p.move(to: CGPoint(x: 11.4 * s, y: 5.3 * s))
-                p.addLine(to: CGPoint(x: 11.4 * s, y: 10.4 * s))
-                p.move(to: CGPoint(x: 9.7 * s, y: 8.7 * s))
-                p.addLine(to: CGPoint(x: 11.4 * s, y: 10.5 * s))
-                p.addLine(to: CGPoint(x: 13.1 * s, y: 8.7 * s))
-            }
-            .stroke(.foreground, style: StrokeStyle(lineWidth: 1.3 * s, lineCap: .round, lineJoin: .round))
-            .blendMode(isFilled ? .destinationOut : .normal)
-        }
-        .frame(width: size, height: size)
-
-        if isFilled {
-            badge.compositingGroup()
-        } else {
-            badge
-        }
-    }
-}
-
-/// Zed-style rounded-square emblem for JavaScript (`JS`) and TypeScript (`TS`).
-private struct SquareMonogramBadgeView: View {
-    let text: String
-    let isFilled: Bool
-    let size: CGFloat
-
-    var body: some View {
-        let s = size / 16
-        let badge = ZStack(alignment: .bottomTrailing) {
-            RoundedRectangle(cornerRadius: 2.6 * s)
-                .modifier(FillOrStroke(isFilled: isFilled, lineWidth: 1.25 * s))
-                .frame(width: 13.4 * s, height: 13.4 * s)
-
-            Text(text)
-                .font(.system(size: size * 0.44, weight: .heavy))
-                .fontWidth(.condensed)
-                .tracking(-0.3)
-                .lineLimit(1)
-                .padding(.trailing, 2.2 * s)
-                .padding(.bottom, 1.4 * s)
-                .blendMode(isFilled ? .destinationOut : .normal)
-        }
-        .frame(width: size, height: size)
-
-        if isFilled {
-            badge.compositingGroup()
-        } else {
-            badge
-        }
     }
 }
 
@@ -308,152 +292,19 @@ private struct ReactAtomView: View {
     let size: CGFloat
 
     var body: some View {
-        let stroke = size * (isFilled ? 0.085 : 0.065)
+        let stroke = size * (isFilled ? 0.10 : 0.075)
         ZStack {
             ForEach(0..<3, id: \.self) { index in
                 Ellipse()
                     .stroke(.foreground, lineWidth: stroke)
-                    .frame(width: size * 0.90, height: size * 0.36)
+                    .frame(width: size * 0.92, height: size * 0.38)
                     .rotationEffect(.degrees(Double(index) * 60))
             }
             Circle()
                 .fill(.foreground)
-                .frame(width: size * (isFilled ? 0.22 : 0.16), height: size * (isFilled ? 0.22 : 0.16))
+                .frame(width: size * 0.22, height: size * 0.22)
         }
         .frame(width: size, height: size)
-    }
-}
-
-/// Minimal monochrome Python interlocking twin-block silhouette.
-private struct PythonMarkView: View {
-    let isFilled: Bool
-    let size: CGFloat
-
-    var body: some View {
-        let s = size / 16
-        let mark = ZStack {
-            // Top-left snake block
-            RoundedRectangle(cornerRadius: 2.4 * s)
-                .modifier(FillOrStroke(isFilled: isFilled, lineWidth: 1.2 * s))
-                .frame(width: 7.4 * s, height: 6.2 * s)
-                .offset(x: -1.6 * s, y: -2.8 * s)
-            // Bottom-right snake block
-            RoundedRectangle(cornerRadius: 2.4 * s)
-                .modifier(FillOrStroke(isFilled: isFilled, lineWidth: 1.2 * s))
-                .frame(width: 7.4 * s, height: 6.2 * s)
-                .offset(x: 1.6 * s, y: 2.8 * s)
-
-            // Eyes
-            Circle()
-                .fill(.foreground)
-                .frame(width: 1.6 * s, height: 1.6 * s)
-                .offset(x: -2.8 * s, y: -3.8 * s)
-                .blendMode(isFilled ? .destinationOut : .normal)
-            Circle()
-                .fill(.foreground)
-                .frame(width: 1.6 * s, height: 1.6 * s)
-                .offset(x: 2.8 * s, y: 3.8 * s)
-                .blendMode(isFilled ? .destinationOut : .normal)
-        }
-        .frame(width: size, height: size)
-
-        if isFilled {
-            mark.compositingGroup()
-        } else {
-            mark
-        }
-    }
-}
-
-/// Minimal monochrome Rust gear ring with `R`.
-private struct RustGearView: View {
-    let isFilled: Bool
-    let size: CGFloat
-
-    var body: some View {
-        let s = size / 16
-        let content = ZStack {
-            Circle()
-                .modifier(FillOrStroke(isFilled: isFilled, lineWidth: 1.3 * s))
-                .frame(width: 11.4 * s, height: 11.4 * s)
-            ForEach(0..<8, id: \.self) { i in
-                RoundedRectangle(cornerRadius: 0.6 * s)
-                    .fill(.foreground)
-                    .frame(width: 1.8 * s, height: 2.4 * s)
-                    .offset(y: -6.4 * s)
-                    .rotationEffect(.degrees(Double(i) * 45))
-            }
-            Text("R")
-                .font(.system(size: size * 0.44, weight: .heavy))
-                .blendMode(isFilled ? .destinationOut : .normal)
-        }
-        .frame(width: size, height: size)
-
-        if isFilled {
-            content.compositingGroup()
-        } else {
-            content
-        }
-    }
-}
-
-/// Minimal monochrome Go slanted wordmark.
-private struct GoWordmarkView: View {
-    let isFilled: Bool
-    let size: CGFloat
-
-    var body: some View {
-        Text("GO")
-            .font(.system(size: size * (isFilled ? 0.56 : 0.52), weight: isFilled ? .black : .heavy))
-            .fontWidth(.condensed)
-            .italic()
-            .tracking(-0.4)
-            .frame(width: size, height: size)
-    }
-}
-
-/// Monochrome hexagon emblem for C / C++ / Header / C#.
-private struct HexagonMonogramView: View {
-    let text: String
-    let isFilled: Bool
-    let size: CGFloat
-
-    var body: some View {
-        let s = size / 16
-        let badge = ZStack {
-            HexagonShape()
-                .modifier(FillOrStroke(isFilled: isFilled, lineWidth: 1.25 * s))
-                .frame(width: 13.4 * s, height: 14.4 * s)
-            Text(text)
-                .font(.system(size: size * (text.count == 1 ? 0.46 : 0.37), weight: .heavy))
-                .fontWidth(.condensed)
-                .tracking(-0.3)
-                .lineLimit(1)
-                .blendMode(isFilled ? .destinationOut : .normal)
-        }
-        .frame(width: size, height: size)
-
-        if isFilled {
-            badge.compositingGroup()
-        } else {
-            badge
-        }
-    }
-}
-
-private struct HexagonShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        let rx = rect.width * 0.5
-        let ry = rect.height * 0.5
-        var path = Path()
-        for i in 0..<6 {
-            let angle = CGFloat(i) * (.pi / 3) - .pi / 2
-            let pt = CGPoint(x: center.x + cos(angle) * rx, y: center.y + sin(angle) * ry)
-            if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
-        }
-        path.closeSubpath()
-        return path
     }
 }
 
@@ -508,14 +359,15 @@ enum IconPackRenderer {
         switch glyph {
         case .sfSymbol(let name):
             return symbolImage(name, pointSize: pointSize)
-        case .vector(let icon):
-            let view = BuiltInVectorIconView(icon: icon, isFilled: false, size: pointSize)
+        case .vector, .badged:
+            let canvas = pointSize * 1.4
+            let view = IconGlyphView(glyph: glyph, isFilled: false, size: pointSize)
                 .foregroundStyle(.black)
-                .frame(width: pointSize, height: pointSize)
+                .frame(width: canvas, height: canvas)
             let renderer = ImageRenderer(content: view)
             renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
             guard let cg = renderer.cgImage else { return nil }
-            let image = NSImage(cgImage: cg, size: NSSize(width: pointSize, height: pointSize))
+            let image = NSImage(cgImage: cg, size: NSSize(width: canvas, height: canvas))
             image.isTemplate = true
             return image
         case .asset(let url, let isTemplate):
