@@ -895,6 +895,7 @@ struct ChatView: View {
     @ObservedObject private var environment = AppEnvironmentStore.shared
     @FocusState private var composerFocused: Bool
     @StateObject private var modelAnchor = ModelAnchorState()
+    @StateObject private var transcriptGate = TranscriptGate()
 
     private static let composerSpace = "chatComposer"
 
@@ -920,6 +921,11 @@ struct ChatView: View {
                 size: buttonFrame.size
             )
         }
+    }
+
+    @MainActor
+    private final class TranscriptGate: ObservableObject {
+        @Published var ready = false
     }
 
     private var session: ChatSession? { window.chats.session(chatID) }
@@ -994,7 +1000,7 @@ struct ChatView: View {
     private func transcriptScrollView(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
-                if let session {
+                if transcriptGate.ready, let session {
                     transcriptBody(session)
                 }
             }
@@ -1006,10 +1012,15 @@ struct ChatView: View {
         }
         .scrollPosition(id: Binding(get: { navigator.topItemID }, set: { navigator.topItemID = $0 }), anchor: .top)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
+        // While following, keep the end in view as rows arrive or the pane resizes; the rows
+        // come after the initial offset is set, so that anchor alone would leave the top showing.
+        .defaultScrollAnchor(navigator.following ? .bottom : nil, for: .sizeChanges)
         .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
             ScrollMetrics(offset: geometry.contentOffset.y,
                           toBottom: geometry.contentSize.height - geometry.visibleRect.maxY)
         } action: { old, new in
+            // The empty stack before the rows arrive reads as "at the end"; don't let it resume following.
+            guard transcriptGate.ready else { return }
             // Growing content leaves the offset alone; only scrolling up moves it back.
             if new.toBottom < 24 {
                 if !navigator.following { navigator.following = true }
@@ -1020,9 +1031,14 @@ struct ChatView: View {
         }
         .onDisappear { if navigator.following { navigator.topItemID = nil } }
         .onAppear {
+            // Rows laid out while a restored window is still coming on screen are never drawn,
+            // leaving a long transcript blank until scrolled, so add them one turn later.
+            DispatchQueue.main.async { [gate = transcriptGate] in gate.ready = true }
+        }
+        .onChange(of: transcriptGate.ready) {
             // Back to where this chat was left, unless it was following the newest output.
             guard !navigator.following, let top = navigator.topItemID else { return }
-            DispatchQueue.main.async { proxy.scrollTo(top, anchor: .top) }
+            scrollFar(to: top, proxy)
         }
     }
 
