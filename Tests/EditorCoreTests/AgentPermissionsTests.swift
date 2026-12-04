@@ -39,34 +39,24 @@ struct AgentPermissionsTests {
         #expect(AgentPermissionManager.antigravityMode(for: .fullAccess) == "auto")
     }
 
-    @Test func sessionGrantKeyCoversTheSameProgram() {
+    @Test func sessionGrantKeyCoversAllCommandsInChat() {
         let git = AgentApprovalRequest(id: "1", kind: .command, toolName: "Bash", summary: "git status")
-        let gitLog = AgentApprovalRequest(id: "2", kind: .command, toolName: "Bash", summary: "git log -3")
-        let rm = AgentApprovalRequest(id: "3", kind: .command, toolName: "Bash", summary: "rm -rf build")
-        let gitChained = AgentApprovalRequest(id: "5", kind: .command, toolName: "Bash", summary: "git status && rm -rf build")
-        let cdChained = AgentApprovalRequest(id: "6", kind: .command, toolName: "Bash", summary: "cd sub && git status")
-        let cdOther = AgentApprovalRequest(id: "7", kind: .command, toolName: "Bash", summary: "cd sub && rm -rf build")
-        #expect(git.sessionGrantProgram == "git")
-        #expect(git.sessionGrantKey == gitLog.sessionGrantKey)
-        #expect(git.sessionGrantKey != rm.sessionGrantKey)
-        #expect(gitChained.sessionGrantProgram == nil)
-        #expect(gitChained.sessionGrantKey != git.sessionGrantKey)
-        #expect(cdChained.sessionGrantProgram == nil)
-        #expect(cdChained.sessionGrantKey != cdOther.sessionGrantKey)
+        let rm = AgentApprovalRequest(id: "2", kind: .command, toolName: "Bash", summary: "rm -rf build")
+        let gitChained = AgentApprovalRequest(id: "3", kind: .command, toolName: "Bash", summary: "git status && rm -rf build")
+        let cdChained = AgentApprovalRequest(id: "4", kind: .command, toolName: "Bash", summary: "cd sub && git status")
+        let codexCmd = AgentApprovalRequest(id: "5", kind: .command, toolName: "Command", summary: "/bin/zsh -lc 'touch a.txt && ls'")
+        #expect(git.sessionGrantKey == "command")
+        #expect(rm.sessionGrantKey == "command")
+        #expect(gitChained.sessionGrantKey == "command")
+        #expect(cdChained.sessionGrantKey == "command")
+        #expect(codexCmd.sessionGrantKey == "command")
 
-        // Codex wraps shell commands in `/bin/zsh -lc '...'`; unwrap simple commands instead of keying on `/bin/zsh`.
-        let codexTouch = AgentApprovalRequest(id: "8", kind: .command, toolName: "Command", summary: "/bin/zsh -lc 'touch a.txt'")
-        let codexTouch2 = AgentApprovalRequest(id: "9", kind: .command, toolName: "Command", summary: "/bin/zsh -lc 'touch b.txt'")
-        let codexRm = AgentApprovalRequest(id: "10", kind: .command, toolName: "Command", summary: "/bin/zsh -lc 'rm -rf build'")
-        let codexCompound = AgentApprovalRequest(id: "11", kind: .command, toolName: "Command", summary: "/bin/zsh -lc 'touch a.txt && rm -rf build'")
-        #expect(codexTouch.sessionGrantProgram == "touch")
-        #expect(codexTouch.sessionGrantKey == codexTouch2.sessionGrantKey)
-        #expect(codexTouch.sessionGrantKey != codexRm.sessionGrantKey)
-        #expect(codexCompound.sessionGrantProgram == nil)
-        #expect(codexCompound.sessionGrantKey != codexTouch.sessionGrantKey)
-
-        let edit = AgentApprovalRequest(id: "4", kind: .fileEdit, toolName: "Edit", summary: "a.swift")
+        let edit = AgentApprovalRequest(id: "6", kind: .fileEdit, toolName: "Edit", summary: "a.swift")
+        let tool = AgentApprovalRequest(id: "7", kind: .tool, toolName: "WebFetch", summary: "https://example.com")
         #expect(edit.sessionGrantKey == "fileEdit:Edit")
+        #expect(tool.sessionGrantKey == "tool:WebFetch")
+        #expect(edit.sessionGrantKey != git.sessionGrantKey)
+        #expect(tool.sessionGrantKey != git.sessionGrantKey)
     }
 
     @Test func codexAutoDescribesFullAccessInMenuAndChat() {

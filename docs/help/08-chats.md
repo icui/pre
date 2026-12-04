@@ -75,7 +75,7 @@ Two controls beside the message field decide who answers and what it is allowed 
 | **Auto** | Provider-assessed safe actions (or Codex Sandbox policy) | Irreversible actions (or outside sandbox) |
 | **Full Access** | File edits and commands with no sandbox | Nothing (Claude deny rules still apply; use only in restorable folders) |
 
-When the agent asks for approval, the chat shows **Allow**, **Deny** and **Allow for Session**. Allow for Session uses the provider's own session grant when it offers one. Otherwise Pre allows the request and answers matching requests in that chat itself until Pre quits: the same command program (allowing `git status` also allows `git log`) or the same tool for edits and other tools.
+When the agent asks for approval, the chat shows **Allow**, **Deny** and **Allow for Session**. For commands, **Allow for Session** allows all subsequent commands in that chat until you change its permission level or Pre quits. For edits and other tools, it uses the provider's own session grant when offered, or otherwise allows matching requests for the same tool in that chat until you change permissions or Pre quits.
 
 When an agent asks you a question (multiple choice, checkboxes, or free text), the chat shows a question card and the sidebar row shows a needs-you badge. Choose one or more options or type your own answer and click **Submit**, or click **Cancel** to dismiss it without answering. This works across Claude Code, Codex, and Antigravity, including in Read-only mode.
 

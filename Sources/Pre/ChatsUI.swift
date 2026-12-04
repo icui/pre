@@ -748,7 +748,7 @@ extension WorkspaceWindowModel {
         case .deny, .cancel: "Denied"
         }
         chats.update(id) { session in
-            if decision == .approveForSession, !request.allowsSessionGrant {
+            if decision == .approveForSession, !request.allowsSessionGrant || request.kind == .command {
                 session.sessionGrants.insert(request.sessionGrantKey)
             }
             session.apply(.approvalResolved(id: request.id))
@@ -1335,14 +1335,11 @@ struct ChatView: View {
     }
 
     static func sessionGrantHelp(_ request: AgentApprovalRequest) -> String {
-        if request.allowsSessionGrant { return "Allow this and let the agent's session skip asking again." }
         if request.kind == .command {
-            if let program = request.sessionGrantProgram {
-                return "Allow this, and every simple “\(program)” command in this chat until Pre quits."
-            }
-            return "Allow this exact command in this chat until Pre quits."
+            return "Allow this, and every command in this chat until you change permissions or Pre quits."
         }
-        return "Allow this, and every \(request.toolName) request in this chat until Pre quits."
+        if request.allowsSessionGrant { return "Allow this and let the agent's session skip asking again." }
+        return "Allow this, and every \(request.toolName) request in this chat until you change permissions or Pre quits."
     }
 
     static func approvalTitle(_ request: AgentApprovalRequest) -> String {
