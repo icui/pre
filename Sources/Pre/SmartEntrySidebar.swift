@@ -628,7 +628,7 @@ struct SidebarEntryRow: View {
                         }
                         if let task = configuredTask {
                             Button("Edit Task…") {
-                                window.showTasksEditor(scope: task.source, selectingLabel: task.label, asPopup: true)
+                                window.showTasksEditor(scope: task.source, selectingLabel: task.label)
                             }
                         }
                     }

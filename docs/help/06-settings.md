@@ -27,7 +27,18 @@ The newest commits, terminals, and chats appear first, along with the most recen
 
 ### Where entries open
 
-Under **Settings → Sidebar → Where Entries Open**, choose how each group opens when it isn’t already visible—**Files & Folders**, **Chats & Plans** (defaults to **Right Pane**), **Terminals & Builds** (defaults to **Bottom Pane**), **Git & Review**, and **Tools & App**:
+Under **Settings → Sidebar → Where Entries Open**, choose how each group opens when it isn’t already visible. This applies to sidebar clicks, the Go menu, the unified input box, and menu commands and their shortcuts (such as **⇧⌘F** or **⌘,**).
+
+| Group | Entries | Default |
+| --- | --- | --- |
+| **Files** | Files, folders, explorers | **Current Pane** |
+| **Chats** | Chats and the project plan | **Right Pane** |
+| **Terminal** | Terminals, task output, Tasks, Problems | **Bottom Pane** |
+| **Source Control** | Changes, diffs, commits, Worktrees | **Current Pane** |
+| **Utilities** | Find in Files, Settings, Help | **Popup** |
+| **Navigation** | Home, History, Recently Closed | **Current Pane** |
+
+The placements are:
 
 | Placement | Behavior |
 | --- | --- |

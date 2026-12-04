@@ -164,7 +164,7 @@ extension WorkspaceWindowModel {
         case .clearTerminalScrollback: guard let terminal = focusedTerminal else { return false }; terminal.clearScrollback()
         case .showProblems: showProblems()
         case .showHistory: guard mainFolder != nil else { return false }; showHistory()
-        case .configureTasks: showTasksEditor(asPopup: true)
+        case .configureTasks: showTasksEditor()
         case .editWorkspaceTasks: guard mainFolder != nil else { return false }; editWorkspaceTasks()
         case .editGlobalTasks: editGlobalTasks()
         case .createExampleTasks: guard mainFolder != nil else { return false }; createExampleTasks()

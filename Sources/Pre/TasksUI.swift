@@ -503,7 +503,7 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Tasks › Show Problems (`⇧⌘M`): opens the Problems smart entry as a popup by default,
+    /// Tasks › Show Problems (`⇧⌘M`): opens the Problems smart entry where Terminal entries open,
     /// or focuses it if already docked in the main area.
     func showProblems() {
         markProblemsShown()
@@ -514,15 +514,14 @@ extension WorkspaceWindowModel {
         } else if area.popup?.entry == SmartEntry.problemsID {
             // Already open as a popup; keep presented.
         } else {
-            presentCommandPopup(problemsEntry)
+            open(problemsEntry, asConfigured: true)
         }
     }
 
     /// Opens the GUI `tasks.json` editor (`Configure Build`), optionally targeting a scope and task label.
     func showTasksEditor(
         scope: TaskSource? = nil,
-        selectingLabel: String? = nil,
-        asPopup: Bool = true
+        selectingLabel: String? = nil
     ) {
         let resolvedScope: TaskSource = if let scope {
             (scope == .workspace && mainFolder == nil) ? .global : scope
@@ -542,10 +541,8 @@ extension WorkspaceWindowModel {
             focusPane(pane)
         } else if area.popup?.entry == SmartEntry.configureBuildID {
             // Already open as a popup; keep presented.
-        } else if asPopup {
-            presentCommandPopup(editorEntry)
         } else {
-            open(editorEntry)
+            open(editorEntry, asConfigured: true)
         }
     }
 

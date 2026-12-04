@@ -89,11 +89,12 @@ import Testing
             #expect(descriptor != nil)
             #expect(descriptor?.defaultValue == .string(group.defaultPlacement.rawValue))
         }
-        #expect(EntryPlacementGroup.chatsAndPlans.defaultPlacement == .rightPane)
-        #expect(EntryPlacementGroup.terminalsAndBuilds.defaultPlacement == .bottomPane)
-        #expect(EntryPlacementGroup.filesAndFolders.defaultPlacement == .currentPane)
-        #expect(EntryPlacementGroup.gitAndReview.defaultPlacement == .currentPane)
-        #expect(EntryPlacementGroup.toolsAndApp.defaultPlacement == .currentPane)
+        #expect(EntryPlacementGroup.chats.defaultPlacement == .rightPane)
+        #expect(EntryPlacementGroup.terminal.defaultPlacement == .bottomPane)
+        #expect(EntryPlacementGroup.files.defaultPlacement == .currentPane)
+        #expect(EntryPlacementGroup.sourceControl.defaultPlacement == .currentPane)
+        #expect(EntryPlacementGroup.utilities.defaultPlacement == .popup)
+        #expect(EntryPlacementGroup.navigation.defaultPlacement == .currentPane)
     }
 
     // MARK: Drop zones

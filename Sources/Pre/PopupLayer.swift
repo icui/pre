@@ -362,7 +362,7 @@ struct EntryCardContent: View {
                         }
                         if let task = configuredTask {
                             Button {
-                                window.showTasksEditor(scope: task.source, selectingLabel: task.label, asPopup: true)
+                                window.showTasksEditor(scope: task.source, selectingLabel: task.label)
                             } label: {
                                 Image(systemName: "slider.horizontal.3")
                             }

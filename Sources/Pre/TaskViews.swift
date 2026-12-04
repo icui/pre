@@ -77,7 +77,7 @@ struct ConfiguredTaskReadyView: View {
                     .accessibilityIdentifier("PreConfiguredTaskRunButton")
 
                     Button {
-                        window.showTasksEditor(scope: task.source, selectingLabel: task.label, asPopup: true)
+                        window.showTasksEditor(scope: task.source, selectingLabel: task.label)
                     } label: {
                         Label("Edit Task…", systemImage: "slider.horizontal.3")
                     }

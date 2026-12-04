@@ -248,41 +248,45 @@ public enum EntryPlacement: String, CaseIterable, Sendable {
     }
 }
 
-/// Groups of entry kinds in Settings › Sidebar › Where Entries Open.
+/// Groups of entry kinds in Settings › Sidebar › Where Entries Open, by what the entries are.
 public enum EntryPlacementGroup: String, CaseIterable, Sendable {
-    case filesAndFolders
-    case chatsAndPlans
-    case terminalsAndBuilds
-    case gitAndReview
-    case toolsAndApp
+    case files
+    case chats
+    case terminal
+    case sourceControl
+    case utilities
+    case navigation
 
     public var key: SettingKey<String> { SettingKey<String>("sidebar.placement.\(rawValue)") }
 
     public var title: String {
         switch self {
-        case .filesAndFolders: "Files & Folders"
-        case .chatsAndPlans: "Chats & Plans"
-        case .terminalsAndBuilds: "Terminals & Builds"
-        case .gitAndReview: "Git & Review"
-        case .toolsAndApp: "Tools & App"
+        case .files: "Files"
+        case .chats: "Chats"
+        case .terminal: "Terminal"
+        case .sourceControl: "Source Control"
+        case .utilities: "Utilities"
+        case .navigation: "Navigation"
         }
     }
 
     public var detail: String {
         switch self {
-        case .filesAndFolders: "Files, folders, and the main and reference folder explorers."
-        case .chatsAndPlans: "New Chat, past chats, and the workspace project plan."
-        case .terminalsAndBuilds: "New Terminal, past terminals, and running or finished task output."
-        case .gitAndReview: "Changes, file diffs, commits, and Worktrees."
-        case .toolsAndApp: "Find in Files, Problems, Tasks, Home, Settings, Help, and Recently Closed."
+        case .files: "Files, folders, and the main and reference folder explorers."
+        case .chats: "New Chat, past chats, and the workspace project plan."
+        case .terminal: "New Terminal, past terminals, task output, Tasks, and Problems."
+        case .sourceControl: "Changes, file diffs, commits, and Worktrees."
+        case .utilities: "Find in Files, Settings, and Help."
+        case .navigation: "Home, History, and Recently Closed."
         }
     }
 
     public var defaultPlacement: EntryPlacement {
         switch self {
-        case .chatsAndPlans: .rightPane
-        case .terminalsAndBuilds: .bottomPane
-        case .filesAndFolders, .gitAndReview, .toolsAndApp: .currentPane
+        case .chats: .rightPane
+        case .terminal: .bottomPane
+        case .utilities: .popup
+        case .files, .sourceControl, .navigation: .currentPane
         }
     }
 }
@@ -290,11 +294,12 @@ public enum EntryPlacementGroup: String, CaseIterable, Sendable {
 public extension SmartEntry.Kind {
     var placementGroup: EntryPlacementGroup {
         switch self {
-        case .file, .folder, .mainFolder, .referenceFolder: .filesAndFolders
-        case .chat, .plan: .chatsAndPlans
-        case .terminal, .build: .terminalsAndBuilds
-        case .changes, .diff, .commit, .worktrees: .gitAndReview
-        case .find, .problems, .history, .tasksEditor, .home, .settings, .help, .recentlyClosed: .toolsAndApp
+        case .file, .folder, .mainFolder, .referenceFolder: .files
+        case .chat, .plan: .chats
+        case .terminal, .build, .tasksEditor, .problems: .terminal
+        case .changes, .diff, .commit, .worktrees: .sourceControl
+        case .find, .settings, .help: .utilities
+        case .home, .history, .recentlyClosed: .navigation
         }
     }
 }

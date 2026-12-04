@@ -458,9 +458,9 @@ struct SettingsTests {
         #expect(!close.hidden.contains(SmartEntry.settingsID))
         #expect(area.popup?.entry == SmartEntry.settingsID)
 
-        // Settings belongs to Tools & App, which defaults to Current Pane.
-        #expect(SmartEntry.Kind.settings.placementGroup == .toolsAndApp)
-        #expect(EntryPlacementGroup.toolsAndApp.defaultPlacement == .currentPane)
+        // Settings belongs to Utilities, which defaults to Popup.
+        #expect(SmartEntry.Kind.settings.placementGroup == .utilities)
+        #expect(EntryPlacementGroup.utilities.defaultPlacement == .popup)
     }
 
     @Test("find.openResultIn defaults to automatic, resolves popup vs pane context, validates values, and supports workspace overrides")

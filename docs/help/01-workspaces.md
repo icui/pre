@@ -51,7 +51,7 @@ The main area is divided into **panes**, each showing one sidebar entry. A **pop
 | Reopen last closed pane | **File → Reopen Last Closed Pane** (`⇧⌘T`); press repeatedly for earlier panes |
 | Close other panes | **File → Close Other Panes** (`⌥⌘W`) |
 
-By default, **Chats & Plans** open in the **Right Pane**, **Terminals & Builds** open in the **Bottom Pane**, and everything else replaces the **Current Pane** (customize under **Settings → Sidebar → Where Entries Open**). Side placements reuse an existing pane on that side; dragging to a pane edge always splits there.
+By default, **Chats** open in the **Right Pane**, **Terminal** entries (terminals, task output, Tasks, Problems) open in the **Bottom Pane**, **Utilities** (Find in Files, Settings, Help) open as a **Popup**, and everything else replaces the **Current Pane** (customize under **Settings → Sidebar → Where Entries Open**). Side placements reuse an existing pane on that side; dragging to a pane edge always splits there.
 
 **× (Close / ⌘W)** ends what the pane shows—a terminal exits, an active chat finishes, a running task stops and clears its output, and utilities (Projects, Changes, Find, Settings, Guide) start fresh next time. Unsaved files and running work ask first. **− (Minimize)** puts the pane away without stopping or resetting anything. Closing a popup only dismisses it.
 
@@ -61,7 +61,7 @@ When you quit (**⌘Q**), Pre asks about unsaved files and running terminal comm
 
 ## Browse history
 
-The sidebar shows only the newest past chats, commits, and closed terminals. Press **⌘Y** (**Go → History**) to open the full list as a popup (expandable or pinnable like any entry).
+The sidebar shows only the newest past chats, commits, and closed terminals. Press **⌘Y** (**Go → History**) to open the full list in the current pane (change this under **Where Entries Open → Navigation**).
 
 1. Choose **Chats**, **Commits**, or **Terminals** at the top.
 2. Type in the filter field to narrow results—every word must match (title, author, commit hash, terminal folder, or output). Click **Load More Commits** at the bottom to load past the initial 200.

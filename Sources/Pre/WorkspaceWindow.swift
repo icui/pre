@@ -1605,12 +1605,12 @@ final class WorkspaceWindowModel: ObservableObject {
         if let pane = area.layout.pane(containing: guide.id) {
             focusPane(pane)
         } else if area.popup?.entry != guide.id {
-            presentCommandPopup(guide)
+            open(guide, asConfigured: true)
         }
     }
 
     /// Pre › Settings… (`⌘,`): opens Settings inside this window as a dynamic smart entry,
-    /// presented as a popup by default (or focusing its existing docked pane if already open).
+    /// opened where Utilities entries open (or focusing its existing docked pane if already open).
     /// Passing `focusKey` scrolls to and highlights that setting (hook for Step 16 AFM3).
     func showSettings(focusKey: String? = nil, scope: SettingsLayerKind? = nil) {
         if let scope {
@@ -1629,7 +1629,7 @@ final class WorkspaceWindowModel: ObservableObject {
         } else if area.popup?.entry == SmartEntry.settingsID {
             // Already open as a popup; keep it presented with updated focus/scope.
         } else {
-            presentCommandPopup(settingsEntry)
+            open(settingsEntry, asConfigured: true)
         }
     }
 
@@ -1643,7 +1643,7 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     /// Edit › Find › Find in Files… (`⇧⌘F`): opens Find inside this window as a dynamic smart
-    /// entry presented as a popup by default (just like Settings), or focuses it if already docked.
+    /// entry opened where Utilities entries open (popup by default), or focuses it if already docked.
     func showFindInFiles(query: String? = nil) {
         guard mainFolder != nil else { NSSound.beep(); return }
         let alreadyFocusedFind = area.activeEntry == SmartEntry.findID
@@ -1664,7 +1664,7 @@ final class WorkspaceWindowModel: ObservableObject {
         } else if area.popup?.entry == SmartEntry.findID {
             // Already open as a popup; keep presented and refocus query field.
         } else {
-            presentCommandPopup(findEntry)
+            open(findEntry, asConfigured: true)
         }
         findViewState.focusRequest += 1
         // Also nudge focus on next run loop in case the popup card mounts asynchronously.

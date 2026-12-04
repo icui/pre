@@ -348,7 +348,7 @@ final class PreTerminalView: LocalProcessTerminalView {
             }
             if let task = model.configuredTask(for: id) {
                 menu.addItem(ActionMenuItem("Edit Task…") {
-                    model.showTasksEditor(scope: task.source, selectingLabel: task.label, asPopup: true)
+                    model.showTasksEditor(scope: task.source, selectingLabel: task.label)
                 })
             }
         } else if let session {

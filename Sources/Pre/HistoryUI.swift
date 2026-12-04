@@ -57,7 +57,7 @@ final class HistoryViewState: ObservableObject {
 }
 
 extension WorkspaceWindowModel {
-    /// Go › History (`⌘Y`): opens History as a popup by default, or focuses it where it is.
+    /// Go › History (`⌘Y`): opens History where Navigation entries open, or focuses it where it is.
     /// `segment` selects that list first (Show in History from a sidebar row).
     func showHistory(_ segment: HistorySegment? = nil) {
         if let segment {
@@ -69,7 +69,7 @@ extension WorkspaceWindowModel {
         if let pane = area.layout.pane(containing: SmartEntry.historyID) {
             focusPane(pane)
         } else if area.popup?.entry != SmartEntry.historyID {
-            presentCommandPopup(entry(id: SmartEntry.historyID) ?? .history())
+            open(entry(id: SmartEntry.historyID) ?? .history(), asConfigured: true)
         }
     }
 

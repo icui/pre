@@ -629,7 +629,7 @@ private struct SettingsContent: View {
             } header: {
                 Text("Where Entries Open")
             } footer: {
-                Text("Choose where an entry opens when it isn't already visible. Applies to sidebar clicks, the Go menu, the unified input box, and new chats, terminals or builds.\n• Current Pane replaces the focused pane.\n• Single Pane closes other panes so this entry fills the window (other entries stay in the sidebar).\n• Left, Right, Top and Bottom Pane reuse an existing pane on that side, or split if none exists.\n• Popup floats over the window.\nTo choose where Find in Files opens matched files, see General › Open Find Results In.")
+                Text("Choose where an entry opens when it isn't already visible. Applies to sidebar clicks, the Go menu, the unified input box, menu commands and their shortcuts, and new chats, terminals or builds.\n• Current Pane replaces the focused pane.\n• Single Pane closes other panes so this entry fills the window (other entries stay in the sidebar).\n• Left, Right, Top and Bottom Pane reuse an existing pane on that side, or split if none exists.\n• Popup floats over the window.\nTo choose where Find in Files opens matched files, see General › Open Find Results In.")
             }
         }
     }

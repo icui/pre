@@ -12,7 +12,7 @@ Run interactive shells, define repeatable build or test tasks, and jump straight
 | Close and end the shell | Click **×** or press `⌘W` (asks first if a command is still running; moves to past terminals) |
 | Hide while keeping the shell alive | Click **−** (Minimize to Sidebar) or pinch in |
 
-Choose where terminals and builds open under **Settings → Sidebar → Where Entries Open → Terminals & Builds** (defaults to **Bottom Pane**).
+Choose where terminals, task output, **Tasks** and **Problems** open under **Settings → Sidebar → Where Entries Open → Terminal** (defaults to **Bottom Pane**).
 
 ## Define a task
 
