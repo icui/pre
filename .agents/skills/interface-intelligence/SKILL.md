@@ -47,6 +47,10 @@ Measured on **AFM 3 Core Advanced (8192 tokens)** with `samplingMode: .greedy`:
   - `"find sidebar swipe close handling"` → regex `swipeClose|SidebarHandler`, include `Sources/**/*.swift` (`1773 ms`)
 - **Find in Files result-file reordering** (`3` matched files): `1628 ms`; promoted implementation `Sources/EditorCore/Tasks.swift` above `README.md` and `Tests/EditorCoreTests/TasksTests.swift` with one-line reasons grounded strictly in matched lines.
 
+## Sidebar row limits and extra entries
+
+`DynamicSidebarOrder.sorted` takes `unlimitedIDs` (unsaved files plus `suggestedExtras`), which are kept like open entries without counting toward `limits`, and `priorityIDs` (build errors or unreviewed agent changes, from `curatedRanking`), which fill limited rows first but still count. `suggestSidebarExtras` runs after the boost in the same background task. It gets up to `SidebarExtrasRequest.perGroup` most recent hidden entries per limited group (computed with `sidebarList(includeSuggestions: false)` so current suggestions don't change the hidden set) plus current-work lines. `SidebarExtrasValidator` keeps at most one listed entry per group with a non-empty reason. Extras are held with the boost while the sidebar is frozen. The switch is `sidebar.suggestExtraEntries`. The `-PreIntelligenceFixture` provider suggests the first hidden entry with the reason "Fixture suggestion".
+
 ## Not a chat provider (step 31)
 
 AFM3 is used only for the intent preview, Find in Files proposals, the sidebar boost, commit messages and chat titles; chats go to the CLI agents (decision `afm3-interface-only`). The on-device chat adapter and its prompt budgeting were removed.

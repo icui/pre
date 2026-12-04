@@ -600,7 +600,7 @@ private struct SettingsContent: View {
     private func sidebarSections(filtering: Bool) -> some View {
         if !filtering || matches(key: .sidebarOrder) || matches(key: .sidebarGroupOrder)
             || matches(key: .sidebarFileLimit) || matches(key: .sidebarFolderLimit) || matches(key: .sidebarHistoryLimit)
-            || matches(key: .sidebarCommitLimit) || matches(key: .sidebarChatLimit) {
+            || matches(key: .sidebarCommitLimit) || matches(key: .sidebarChatLimit) || matches(key: .sidebarSuggestExtras) {
             Section("Sidebar") {
                 SettingEnumPickerRow(key: .sidebarOrder, context: editContext)
                 if editContext.stringValue(for: .sidebarOrder) == DynamicSidebarMode.custom.rawValue {
@@ -616,6 +616,8 @@ private struct SettingsContent: View {
                     range: 0...SettingKey.loadedCommitCount, context: editContext)
                 SettingIntStepperRow(key: .sidebarChatLimit, unitSingular: "chat", unitPlural: "chats",
                     range: -1...100, context: editContext, unlimitedValue: -1)
+                SettingToggleRow(key: .sidebarSuggestExtras, context: editContext)
+                    .disabled(!window.settings.bool(for: .intelligenceEnabled))
             }
         }
         let placementKeys = EntryPlacementGroup.allCases.map(\.key)

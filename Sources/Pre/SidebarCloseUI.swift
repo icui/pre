@@ -6,7 +6,8 @@ import SwiftUI
 /// undoing it with ⌘Z. The state is `SidebarClose`.
 extension WorkspaceWindowModel {
     /// The sidebar's rows for `source` (a `SidebarSource` name), after pin overrides and sidebar closes.
-    func sidebarList(source: String, limitVisibleRows: Bool = true) -> SidebarList {
+    /// Unsaved files never count toward the row limits; `includeSuggestions` adds the model's extra entries.
+    func sidebarList(source: String, limitVisibleRows: Bool = true, includeSuggestions: Bool = true) -> SidebarList {
         var raw = SidebarSource.entries(for: source, folders: folders,
                                         recentFiles: gitFiles, unsaved: unsavedEntries, git: git,
                                         terminals: terminalSidebarEntries,
@@ -32,15 +33,20 @@ extension WorkspaceWindowModel {
             let preferredOrder: [String] = (settings.bool(for: .intelligenceEnabled) ? intelligence.boostedOrder : nil) ?? curated.orderedIDs
             list.setRecent(sidebarActivity.sorted(list.recent, mode: mode,
                 custom: settings.stringArray(for: .sidebarGroupOrder), heldOrder: heldSidebarOrder,
-                limits: limitVisibleRows ? [.files: settings.int(for: .sidebarFileLimit),
-                                            .folders: settings.int(for: .sidebarFolderLimit),
-                                            .history: settings.int(for: .sidebarHistoryLimit),
-                                            .commits: settings.int(for: .sidebarCommitLimit),
-                                            .chats: settings.int(for: .sidebarChatLimit)] : [:],
+                limits: limitVisibleRows ? sidebarRowLimits : [:],
                 preferredOrder: preferredOrder,
-                openIDs: openIDs))
+                openIDs: openIDs,
+                unlimitedIDs: unsavedEntries.union(includeSuggestions ? intelligence.suggestedExtraIDs : []),
+                priorityIDs: intelligence.limitPriorityIDs))
         }
         return list
+    }
+
+    /// Settings › Sidebar row limits per group (negative means unlimited).
+    var sidebarRowLimits: [DynamicSidebarGroup: Int] {
+        [.files: settings.int(for: .sidebarFileLimit), .folders: settings.int(for: .sidebarFolderLimit),
+         .history: settings.int(for: .sidebarHistoryLimit), .commits: settings.int(for: .sidebarCommitLimit),
+         .chats: settings.int(for: .sidebarChatLimit)]
     }
 
     /// What a left swipe on `entryID` reveals instead of closing it straight away.

@@ -368,6 +368,7 @@ public extension SettingKey where Value == Int {
 }
 
 public extension SettingKey where Value == Bool {
+    static let sidebarSuggestExtras = SettingKey<Bool>("sidebar.suggestExtraEntries")
     static let editorInsertSpaces = SettingKey<Bool>("editor.insertSpaces")
     static let editorDetectIndentation = SettingKey<Bool>("editor.detectIndentation")
     static let editorWordWrap = SettingKey<Bool>("editor.wordWrap")
@@ -607,7 +608,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         ),
 
         SettingDescriptor(key: SettingKey.sidebarFileLimit.rawValue, title: "Visible Recent Files",
-            description: "How many closed unpinned files appear in the sidebar (open panes always appear). Other recent files remain searchable.",
+            description: "How many closed unpinned files appear in the sidebar (open panes and unsaved files always appear). Other recent files remain searchable.",
             section: .sidebar, valueType: .int(min: -1, max: 20), defaultValue: .int(8),
             scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarFolderLimit.rawValue, title: "Visible Recent Folders",
@@ -625,6 +626,10 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(key: SettingKey.sidebarChatLimit.rawValue, title: "Visible Past Chats",
             description: "How many closed finished chats appear in the sidebar (open panes always appear). Search all past chats in the unified input.",
             section: .sidebar, valueType: .int(min: -1, max: 100), defaultValue: .int(3),
+            scope: .workspace, agentPolicy: .proposeChange),
+        SettingDescriptor(key: SettingKey.sidebarSuggestExtras.rawValue, title: "Suggest One Extra Entry per Group",
+            description: "Uses the on-device model to show one more entry in a limited group when it relates to your current work. Hover the entry to see why.",
+            section: .sidebar, valueType: .bool, defaultValue: .bool(true),
             scope: .workspace, agentPolicy: .proposeChange),
     ] + EntryPlacementGroup.allCases.map { group in
         SettingDescriptor(key: group.key.rawValue, title: group.title,

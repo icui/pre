@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human asked for AFM to add at most one extra sidebar entry per group (as a Settings › Sidebar switch), unsaved files exempt from limits, and build errors/agent changes ranked first within limits.\n\nChanges: `DynamicSidebarOrder.sorted` gains `unlimitedIDs` (unsaved + suggested extras, exempt like open entries, also for commits/history/chats) and `priorityIDs` (build errors, unreviewed agent changes; fill limited rows first). `SidebarExtrasRequest`/`SidebarExtrasValidator` and `InterfaceIntelligenceProvider.suggestSidebarExtras` (default empty; AFM3 slot-enum prompt in `AFM3Intelligence.swift`; fixture `sidebarExtraReason`). `WorkspaceIntelligenceState` computes hidden entries (up to 4 per limited group, from `sidebarList(includeSuggestions: false)`), runs boost then extras in one background task, holds both while the sidebar is frozen, sets `limitPriorityIDs` in `curatedRanking`; extras also run in Custom Group Order mode (boost still doesn't). Setting `sidebar.suggestExtraEntries` (`SettingsSchema.swift`, `SettingsView.swift`); `sidebarRowLimits` in `SidebarCloseUI.swift`. Docs: `docs/help/06-settings.md`, `docs/help/07-on-device-intelligence.md`; skill `interface-intelligence`.\n\nVerification: `swift build` OK. `timeout 300 scripts/test.sh --filter \"rowLimitExemptionsAndPriority|sidebarExtrasValidation|newlyOpenedEntriesSkipStaleBoost|newCommitTakesGroupPlace|DynamicSidebarOrder|FolderEntry\"`: new and sidebar-order tests pass; `mainAreaStoreRoundTripsAndPrunesRecentFolders` fails (`recentFolders` is `[]`, expected nil), unrelated to this change. Pre Dev with `-PreIntelligenceFixture default` on /tmp/pre-extras-check (6 commits, limit 3): the fixture suggested `Add F3`, held while keyboard focus was in the sidebar, and appeared as a fourth commit row after clicking the main area; no repeat request afterwards. Switch-off path not exercised in the app.\n\nNote: hidden entries are computed without current suggestions so applying them doesn't change the request (no flapping). Hover reason text and real-AFM pick quality are unverified.",
+  "createdAt" : "2026-12-04T21:59:55.727Z",
+  "date" : "2026-12-04",
+  "id" : "2026-12-04-4",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Step 36: sidebar row-limit priorities and AFM extra entries",
+  "updatedAt" : "2026-12-04T21:59:55.727Z",
+  "updatedBy" : "agent:claude"
+}

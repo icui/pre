@@ -436,6 +436,62 @@ public enum CuratedSidebarRanker {
 // MARK: - Surface 2: Unified Input Box Intent Preview
 
 /// Compact command metadata sent to AFM3 (bounded context).
+/// Request sent to `InterfaceIntelligenceProvider.suggestSidebarExtras(_:)`: the most recent
+/// entries each row limit hides, plus what the person is working on now.
+public struct SidebarExtrasRequest: Equatable, Sendable {
+    public struct Hidden: Equatable, Sendable {
+        public let group: DynamicSidebarGroup
+        public let candidate: SidebarRankingCandidate
+
+        public init(group: DynamicSidebarGroup, candidate: SidebarRankingCandidate) {
+            self.group = group
+            self.candidate = candidate
+        }
+    }
+
+    /// Hidden entries offered per group.
+    public static let perGroup = 4
+
+    public let workspaceName: String
+    public let focusedEntryTitle: String?
+    public let activeBuildErrorCount: Int
+    /// Short lines naming the current work (focused pane, files with errors, unsaved or edited files).
+    public let currentWork: [String]
+    public let hidden: [Hidden]
+
+    public init(workspaceName: String, focusedEntryTitle: String? = nil, activeBuildErrorCount: Int = 0,
+                currentWork: [String] = [], hidden: [Hidden]) {
+        self.workspaceName = workspaceName
+        self.focusedEntryTitle = focusedEntryTitle
+        self.activeBuildErrorCount = activeBuildErrorCount
+        self.currentWork = currentWork
+        self.hidden = hidden
+    }
+
+    public var cacheKey: String {
+        ([workspaceName, focusedEntryTitle ?? "-", "\(activeBuildErrorCount)"] + currentWork
+            + hidden.map { "\($0.group.rawValue)|\($0.candidate.id)" }).joined(separator: "\n")
+    }
+}
+
+/// Keeps model picks that name a hidden entry, at most one per group, each with a reason.
+public enum SidebarExtrasValidator {
+    public static func validate(_ picks: [(id: SmartEntry.ID, reason: String)],
+                                for request: SidebarExtrasRequest) -> [SmartEntry.ID: String] {
+        let groupByID = Dictionary(request.hidden.map { ($0.candidate.id, $0.group) }, uniquingKeysWith: { first, _ in first })
+        var usedGroups = Set<DynamicSidebarGroup>()
+        var result: [SmartEntry.ID: String] = [:]
+        for pick in picks {
+            guard let group = groupByID[pick.id], !usedGroups.contains(group) else { continue }
+            let reason = sanitizeSingleLine(pick.reason, maxLength: 64)
+            guard !reason.isEmpty else { continue }
+            usedGroups.insert(group)
+            result[pick.id] = reason
+        }
+        return result
+    }
+}
+
 public struct IntentCandidateCommand: Equatable, Hashable, Sendable, Codable {
     public let id: String
     public let title: String
@@ -1206,6 +1262,10 @@ public protocol InterfaceIntelligenceProvider: Sendable {
     /// Always runs the deterministic curated algorithm first; models may only reorder candidates.
     func rankSidebar(_ request: SidebarRankingRequest) async -> SidebarRankingResult
 
+    /// Picks at most one hidden entry per limited sidebar group worth an extra row, with a reason
+    /// (`SidebarExtrasValidator` applied). Returns an empty map when off, unavailable or nothing relates.
+    func suggestSidebarExtras(_ request: SidebarExtrasRequest) async -> [SmartEntry.ID: String]
+
     /// Optionally prewarms the on-device intent classifier session while the user types in the unified input box.
     func prewarmIntentClassifier(for request: IntentPreviewRequest) async
 
@@ -1238,6 +1298,7 @@ public protocol InterfaceIntelligenceProvider: Sendable {
 }
 
 public extension InterfaceIntelligenceProvider {
+    func suggestSidebarExtras(_ request: SidebarExtrasRequest) async -> [SmartEntry.ID: String] { [:] }
     func prewarmIntentClassifier(for request: IntentPreviewRequest) async {}
     func prewarmSearchProposal(for request: SearchProposalRequest) async {}
 }
@@ -1305,6 +1366,7 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
     private let defaultCommitMessage: String?
     private let helpAnswerByLowercasedQuestion: [String: String]
     private let defaultChatTitle: String?
+    private let sidebarExtraReason: String?
     private let registry: SettingsRegistry
     private let simulatedDelayNanoseconds: UInt64
 
@@ -1319,9 +1381,11 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         defaultCommitMessage: String? = nil,
         helpAnswerByQuestion: [String: String] = [:],
         defaultChatTitle: String? = nil,
+        sidebarExtraReason: String? = nil,
         registry: SettingsRegistry = .builtIn,
         simulatedDelayNanoseconds: UInt64 = 0
     ) {
+        self.sidebarExtraReason = sidebarExtraReason
         self.status = availability
         self.sidebarBoost = sidebarBoost
         var loweredIntents: [String: RawIntentProposal] = [:]
@@ -1369,6 +1433,12 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
             to: curated,
             latencyMilliseconds: Double(simulatedDelayNanoseconds) / 1_000_000.0
         )
+    }
+
+    /// Suggests the first hidden entry of the first group offered, when `sidebarExtraReason` is set.
+    public func suggestSidebarExtras(_ request: SidebarExtrasRequest) async -> [SmartEntry.ID: String] {
+        guard status.isAvailable, let reason = sidebarExtraReason, let first = request.hidden.first else { return [:] }
+        return SidebarExtrasValidator.validate([(first.candidate.id, reason)], for: request)
     }
 
     public func classifyIntent(_ request: IntentPreviewRequest) async -> IntentPreview? {

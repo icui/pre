@@ -11,7 +11,7 @@ Press **⌘,** and start typing—the filter field already has focus, so your te
 
 ## Sidebar
 
-Under **Settings → Sidebar**, choose how many closed dynamic entries appear below the divider. Entries currently open in a pane or popup always appear and never count toward these limits.
+Under **Settings → Sidebar**, choose how many closed dynamic entries appear below the divider. Entries currently open in a pane or popup, and files with unsaved changes, always appear and never count toward these limits. Entries with build errors or unreviewed agent changes fill the limited rows first.
 
 | Entry type | Default visible closed entries |
 | --- | --- |
@@ -22,6 +22,8 @@ Under **Settings → Sidebar**, choose how many closed dynamic entries appear be
 | Past terminals | 1 |
 
 The newest commits, terminals, and chats appear first, along with the most recently used files and folders. The unified input box (**⌘L**) still finds hidden items, including the latest 20 commits.
+
+**Suggest One Extra Entry per Group** (on by default; needs the on-device model) lets AFM show one more entry in a limited group when it relates to your current work. Hover it to see why.
 
 ### Where entries open
 

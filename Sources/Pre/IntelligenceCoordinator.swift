@@ -86,6 +86,7 @@ enum AppIntelligence {
                     "how do i use worktrees in pre?": "Open **Worktrees** and choose **New Worktree**, then pick a branch and a destination. Open the linked checkout in its own window to work there."
                 ],
                 defaultChatTitle: "Fixture chat title",
+                sidebarExtraReason: "Fixture suggestion",
                 registry: SettingsRegistry.builtIn
             )
         }
@@ -113,9 +114,15 @@ final class WorkspaceIntelligenceState: ObservableObject {
     private(set) var curatedReasons: [SmartEntry.ID: String] = [:]
     private(set) var boostedOrder: [SmartEntry.ID]?
     private(set) var boostedReasons: [SmartEntry.ID: String] = [:]
+    /// Hidden entries the model suggests showing beyond their group's row limit, with reasons.
+    private(set) var suggestedExtras: [SmartEntry.ID: String] = [:]
+    var suggestedExtraIDs: Set<SmartEntry.ID> { Set(suggestedExtras.keys) }
+    /// Entries with build errors or unreviewed agent changes; they fill limited rows first.
+    private(set) var limitPriorityIDs: Set<SmartEntry.ID> = []
 
     /// Smart boost result waiting to apply once the pointer and keyboard focus leave the sidebar.
     private var pendingBoost: SidebarRankingResult?
+    private var pendingExtras: [SmartEntry.ID: String]?
 
     private var editClock: Int = 0
     private var editRanks: [SmartEntry.ID: Int] = [:]
@@ -168,7 +175,9 @@ final class WorkspaceIntelligenceState: ObservableObject {
         curatedReasons = [:]
         boostedOrder = nil
         boostedReasons = [:]
+        suggestedExtras = [:]
         pendingBoost = nil
+        pendingExtras = nil
         isUsingSmartBoost = false
         editClock = 0
         editRanks = [:]
@@ -181,16 +190,21 @@ final class WorkspaceIntelligenceState: ObservableObject {
         boostTask?.cancel()
         boostTask = nil
         pendingBoost = nil
+        pendingExtras = nil
         lastBoostContextKey = nil
-        if boostedOrder != nil || !boostedReasons.isEmpty || isUsingSmartBoost {
+        if boostedOrder != nil || !boostedReasons.isEmpty || isUsingSmartBoost || !suggestedExtras.isEmpty {
             boostedOrder = nil
             boostedReasons = [:]
+            suggestedExtras = [:]
             isUsingSmartBoost = false
             boostRevision += 1
         }
     }
 
     func reason(for id: SmartEntry.ID) -> String? {
+        if let extra = suggestedExtras[id] {
+            return "Suggested · " + extra
+        }
         if isUsingSmartBoost, let boosted = boostedReasons[id], !boosted.isEmpty {
             return boosted
         }
@@ -207,6 +221,7 @@ final class WorkspaceIntelligenceState: ObservableObject {
         let request = makeSidebarRankingRequest(for: recentEntries, in: window, mode: mode)
         let result = CuratedSidebarRanker.rank(request)
         curatedReasons = result.reasons
+        limitPriorityIDs = Set(request.candidates.filter { $0.buildErrorCount > 0 || $0.agentChangeChat != nil }.map(\.id))
         return result
     }
 
@@ -289,28 +304,36 @@ final class WorkspaceIntelligenceState: ObservableObject {
         )
     }
 
-    /// Runs optional AFM3 sidebar smart boost in the background. Never blocks clicks/typing and
-    /// defers applying while the pointer or keyboard focus is in the sidebar (`heldSidebarOrder != nil`).
+    /// Runs optional AFM3 sidebar smart boost and extra-entry suggestions in the background. Never
+    /// blocks clicks/typing and defers applying while the pointer or keyboard focus is in the sidebar
+    /// (`heldSidebarOrder != nil`).
     func scheduleSmartBoostIfNeeded(in window: WorkspaceWindowModel) {
         let provider = window.intelligenceProvider
         let mode = DynamicSidebarMode(rawValue: window.settings.string(for: .sidebarOrder)) ?? .groups
         guard window.settings.bool(for: .intelligenceEnabled),
               provider.availability().isAvailable,
-              mode != .custom,
               window.fixture == nil else {
             clearSmartBoost()
             return
         }
 
         let recentEntries = window.sidebarList(source: SidebarSource.workspace, limitVisibleRows: false).recent
-        guard recentEntries.count >= 2 else {
+        let request = makeSidebarRankingRequest(for: recentEntries, in: window, mode: mode)
+        let boosts = mode != .custom && recentEntries.count >= 2
+        let extrasRequest = window.settings.bool(for: .sidebarSuggestExtras)
+            ? makeSidebarExtrasRequest(from: request, recent: recentEntries, in: window) : nil
+        guard boosts || extrasRequest != nil else {
             clearSmartBoost()
             return
         }
-
-        let request = makeSidebarRankingRequest(for: recentEntries, in: window, mode: mode)
-        let contextKey = request.cacheKey
-        if contextKey == lastBoostContextKey && (boostedOrder != nil || pendingBoost != nil) {
+        if !boosts && isUsingSmartBoost {
+            boostedOrder = nil
+            boostedReasons = [:]
+            isUsingSmartBoost = false
+            boostRevision += 1
+        }
+        let contextKey = request.cacheKey + "\n#extras\n" + (extrasRequest?.cacheKey ?? "-")
+        if contextKey == lastBoostContextKey {
             return
         }
 
@@ -323,35 +346,80 @@ final class WorkspaceIntelligenceState: ObservableObject {
                 return
             }
 
-            let result = await Task.detached(priority: .utility) {
-                await provider.rankSidebar(request)
+            let (result, extras) = await Task.detached(priority: .utility) {
+                let result: SidebarRankingResult? = boosts ? await provider.rankSidebar(request) : nil
+                guard let extrasRequest else { return (result, [SmartEntry.ID: String]()) }
+                return (result, await provider.suggestSidebarExtras(extrasRequest))
             }.value
 
             guard !Task.isCancelled else { return }
-            guard window.settings.bool(for: .intelligenceEnabled), result.usedModel else { return }
+            guard window.settings.bool(for: .intelligenceEnabled) else { return }
 
             self.lastBoostContextKey = contextKey
+            let boost = result?.usedModel == true ? result : nil
             if window.heldSidebarOrder != nil {
-                // Defer reordering while pointer or keyboard focus is in the sidebar.
-                self.pendingBoost = result
+                // Defer reordering and extra rows while pointer or keyboard focus is in the sidebar.
+                self.pendingBoost = boost
+                self.pendingExtras = extras
             } else {
-                self.applyBoostResult(result)
+                self.apply(boost: boost, extras: extras)
             }
         }
     }
 
-    /// Applies any deferred smart boost once pointer and keyboard focus have left the sidebar.
-    func flushPendingBoostIfReady(held: Bool) {
-        guard !held, let pending = pendingBoost else { return }
-        pendingBoost = nil
-        applyBoostResult(pending)
+    /// The most recent entries each row limit hides (up to `SidebarExtrasRequest.perGroup` per
+    /// group), or nil when no limited group hides anything.
+    private func makeSidebarExtrasRequest(from request: SidebarRankingRequest, recent: [SmartEntry],
+                                          in window: WorkspaceWindowModel) -> SidebarExtrasRequest? {
+        let limited = Set(window.sidebarRowLimits.filter { $0.value >= 0 }.keys)
+        guard !limited.isEmpty else { return nil }
+        let visible = Set(window.sidebarList(source: SidebarSource.workspace, includeSuggestions: false).recent.map(\.id))
+        let candidateByID = Dictionary(request.candidates.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var perGroup: [DynamicSidebarGroup: Int] = [:]
+        var hidden: [SidebarExtrasRequest.Hidden] = []
+        for entry in recent where !visible.contains(entry.id) {
+            let group = DynamicSidebarGroup(entry)
+            guard limited.contains(group), perGroup[group, default: 0] < SidebarExtrasRequest.perGroup,
+                  let candidate = candidateByID[entry.id] else { continue }
+            perGroup[group, default: 0] += 1
+            hidden.append(.init(group: group, candidate: candidate))
+        }
+        guard !hidden.isEmpty else { return nil }
+        var work: [String] = []
+        for c in request.candidates {
+            var notes: [String] = []
+            if c.isFocusedInMainArea { notes.append("focused") }
+            if c.buildErrorCount > 0 { notes.append("\(c.buildErrorCount) build errors") }
+            if c.isUnsaved { notes.append("unsaved") } else if c.editRecencyRank > 0 { notes.append("edited") }
+            if let chat = c.agentChangeChat { notes.append("changed by agent in “\(chat)”") }
+            guard !notes.isEmpty else { continue }
+            work.append("\(c.title) (\(notes.joined(separator: ", ")))")
+            if work.count == 6 { break }
+        }
+        return SidebarExtrasRequest(workspaceName: request.workspaceName, focusedEntryTitle: request.focusedEntryTitle,
+                                    activeBuildErrorCount: request.activeBuildErrorCount,
+                                    currentWork: work, hidden: hidden)
     }
 
-    private func applyBoostResult(_ result: SidebarRankingResult) {
-        let changed = boostedOrder != result.orderedIDs || boostedReasons != result.reasons || !isUsingSmartBoost
-        boostedOrder = result.orderedIDs
-        boostedReasons = result.reasons
-        isUsingSmartBoost = true
+    /// Applies any deferred smart boost once pointer and keyboard focus have left the sidebar.
+    func flushPendingBoostIfReady(held: Bool) {
+        guard !held, pendingBoost != nil || pendingExtras != nil else { return }
+        let boost = pendingBoost, extras = pendingExtras ?? suggestedExtras
+        pendingBoost = nil
+        pendingExtras = nil
+        apply(boost: boost, extras: extras)
+    }
+
+    /// Applies a smart boost (nil keeps the current one) and replaces the suggested extra entries.
+    private func apply(boost result: SidebarRankingResult?, extras: [SmartEntry.ID: String]) {
+        var changed = suggestedExtras != extras
+        suggestedExtras = extras
+        if let result {
+            changed = changed || boostedOrder != result.orderedIDs || boostedReasons != result.reasons || !isUsingSmartBoost
+            boostedOrder = result.orderedIDs
+            boostedReasons = result.reasons
+            isUsingSmartBoost = true
+        }
         if changed {
             boostRevision += 1
         }
@@ -548,3 +616,4 @@ extension WorkspaceWindowModel {
         )
     }
 }
+

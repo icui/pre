@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "In Pre Dev with -PreIntelligenceFixture default, a scratch repo with 6 commits and Visible Recent Commits = 3 shows a fourth commit row once focus leaves the sidebar; turning the switch off returns to 3 rows; scripts/test.sh --filter rowLimitExemptionsAndPriority|sidebarExtrasValidation passes.",
+  "id" : "36",
+  "instruction" : "Make unsaved files not count toward Settings › Sidebar row limits (like open entries), let entries with build errors or unreviewed agent changes fill limited rows first (still counted), and add Settings › Sidebar › Suggest One Extra Entry per Group (on by default, disabled when the on-device model is off): AFM picks at most one hidden entry per limited group that relates to the current work, shown beyond the limit with a hover reason starting “Suggested”.",
+  "notes" : "",
+  "order" : 37.5,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "done",
+  "title" : "Sidebar row-limit priorities and AFM extra entries",
+  "updatedAt" : "2026-12-04T21:59:55.617Z",
+  "updatedBy" : "agent:claude"
+}

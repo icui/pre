@@ -148,6 +148,34 @@ struct InterfaceIntelligenceTests {
         }
     }
 
+    @Test("Unsaved and suggested entries don't count toward row limits; priority entries fill limited rows first")
+    func rowLimitExemptionsAndPriority() {
+        var order = DynamicSidebarOrder()
+        let files = (1...4).map { SmartEntry(id: "file:\($0)", kind: .file, title: "\($0).swift") }
+        let commits = (1...3).map { SmartEntry(id: "commit:\($0)", kind: .commit, title: "C\($0)") }
+        for file in files.reversed() { order.record(file.id) } // file:1 most recent
+        let ids = order.sorted(files + commits, mode: .entries, custom: [], limits: [.files: 2, .commits: 1],
+                               unlimitedIDs: ["file:4", "commit:3"], priorityIDs: ["file:3"]).map(\.id)
+        // file:3 (priority) and file:1 (most recent) fill the two rows; file:4 (unsaved) is extra.
+        #expect(Set(ids.filter { $0.hasPrefix("file:") }) == ["file:1", "file:3", "file:4"])
+        // Commits keep the newest plus the suggested one.
+        #expect(Set(ids.filter { $0.hasPrefix("commit:") }) == ["commit:1", "commit:3"])
+    }
+
+    @Test("Sidebar extras keep at most one listed hidden entry per group, each with a reason")
+    func sidebarExtrasValidation() {
+        let hidden: [SidebarExtrasRequest.Hidden] = [
+            .init(group: .files, candidate: SidebarRankingCandidate(id: "file:a", kind: .file, title: "A")),
+            .init(group: .files, candidate: SidebarRankingCandidate(id: "file:b", kind: .file, title: "B")),
+            .init(group: .commits, candidate: SidebarRankingCandidate(id: "commit:x", kind: .commit, title: "X"))
+        ]
+        let request = SidebarExtrasRequest(workspaceName: "pre", hidden: hidden)
+        let extras = SidebarExtrasValidator.validate(
+            [("file:b", "Touches the failing parser"), ("file:a", "Also related"), ("commit:x", "  "), ("file:zzz", "Invented")],
+            for: request)
+        #expect(extras == ["file:b": "Touches the failing parser"])
+    }
+
     // MARK: - Unified Input Intent Classification & Validation
 
     private func sampleIntentRequest(

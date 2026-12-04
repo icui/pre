@@ -45,6 +45,12 @@ AFM can lift a dynamic sidebar entry higher when it relates to your recent work�
 - Pre freezes the order while your pointer or keyboard focus is in the sidebar.
 - Commits always stay newest first, and pinned entries keep their place.
 
+### Row limits and extra entries
+
+**Settings → Sidebar** limits how many closed files, folders, past terminals, commits and past chats show. Open entries and files with unsaved changes never count toward these limits. Entries with build errors or unreviewed agent changes take the limited rows first.
+
+With **Suggest One Extra Entry per Group** on (the default, when the on-device model is on), AFM can show one more entry in a limited group when it relates to your current work, such as an older commit that touched a file with errors. Hover it to see a reason starting with “Suggested”. Turn the switch off to keep each group at its exact limit.
+
 ## Chat titles
 
 A new chat starts titled with the first line of your message. After the agent’s first reply finishes (or you stop it), AFM reads your prompt, the start of the reply, and changed files, replacing the title once with a concise name such as “Fix lexer crash on empty file”. Chats started from a plan step keep the step’s name. If focus is in the sidebar, the rename waits until you move away.

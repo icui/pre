@@ -16,7 +16,7 @@ public enum DynamicSidebarGroup: String, CaseIterable, Sendable {
     case builds = "Builds", problems = "Problems", files = "Files", commits = "Commits"
     case chats = "Chats", closed = "Recently Closed", historyPane = "History"
 
-    init(_ entry: SmartEntry) {
+    public init(_ entry: SmartEntry) {
         switch entry.kind {
         case .mainFolder, .referenceFolder, .folder: self = .folders
         case .home: self = .home
@@ -85,34 +85,44 @@ public struct DynamicSidebarOrder: Sendable {
     /// computed, so they show without waiting for a new one: an entry the user opened or created
     /// (it has activity) ranks ahead of the listed ones, by recency; one that just arrived (a new
     /// commit) takes its group's best place. Commits keep newest-first order within their group.
+    ///
+    /// `unlimitedIDs` (unsaved files, suggested extra entries) are shown like open entries without
+    /// counting toward `limits`; `priorityIDs` (build errors, unreviewed agent changes) fill a
+    /// group's limited rows before other entries but still count toward the limit.
     public func sorted(_ entries: [SmartEntry], mode: DynamicSidebarMode, custom: [String],
                        heldOrder: [String]? = nil, limits: [DynamicSidebarGroup: Int] = [:],
                        preferredOrder: [String]? = nil,
-                       openIDs: Set<String> = []) -> [SmartEntry] {
+                       openIDs: Set<String> = [], unlimitedIDs: Set<String> = [],
+                       priorityIDs: Set<String> = []) -> [SmartEntry] {
         var limits = limits
         var entries = entries
+        let exempt = openIDs.union(unlimitedIDs)
         // Past terminals, commits and past chats arrive newest first; their limits cap only
-        // non-open rows, so any currently open pane or popup stays visible in addition.
+        // non-exempt rows, so any currently open pane or popup stays visible in addition.
         for fixed in [DynamicSidebarGroup.history, .commits, .chats] {
             guard let count = limits.removeValue(forKey: fixed), count >= 0 else { continue }
             let groupEntries = entries.filter { DynamicSidebarGroup($0) == fixed }
-            let openInGroup = Set(groupEntries.filter { openIDs.contains($0.id) }.map(\.id))
-            let closedKept = groupEntries.filter { !openInGroup.contains($0.id) }.prefix(count).map(\.id)
-            let kept = openInGroup.union(closedKept)
+            let exemptInGroup = Set(groupEntries.filter { exempt.contains($0.id) }.map(\.id))
+            let rest = groupEntries.filter { !exemptInGroup.contains($0.id) }
+            let closedKept = (rest.filter { priorityIDs.contains($0.id) } + rest.filter { !priorityIDs.contains($0.id) })
+                .prefix(count).map(\.id)
+            let kept = exemptInGroup.union(closedKept)
             entries.removeAll { DynamicSidebarGroup($0) == fixed && !kept.contains($0.id) }
         }
-        // Choose the most recently used non-open members up to each group limit; entries open in
-        // a pane or popup are always shown and do not count toward the limit.
+        // Choose members up to each group limit, priority entries first and then in `candidates`
+        // order; exempt entries are always shown and do not count toward the limit.
         func limited(_ candidates: [SmartEntry]) -> [SmartEntry] {
             var remaining = limits
-            return candidates.filter { entry in
-                if openIDs.contains(entry.id) { return true }
+            var kept = Set<String>()
+            let rest = candidates.filter { !exempt.contains($0.id) }
+            for entry in rest.filter({ priorityIDs.contains($0.id) }) + rest.filter({ !priorityIDs.contains($0.id) }) {
                 let key = DynamicSidebarGroup(entry)
-                guard let count = remaining[key], count >= 0 else { return true }
-                guard count > 0 else { return false }
+                guard let count = remaining[key], count >= 0 else { kept.insert(entry.id); continue }
+                guard count > 0 else { continue }
                 remaining[key] = count - 1
-                return true
+                kept.insert(entry.id)
             }
+            return candidates.filter { exempt.contains($0.id) || kept.contains($0.id) }
         }
         let groups = DynamicSidebarGroup.normalized(custom)
         func group(_ entry: SmartEntry) -> DynamicSidebarGroup {
