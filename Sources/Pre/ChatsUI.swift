@@ -7,7 +7,22 @@ import SwiftUI
 final class ChatComposer: ObservableObject {
     @Published var choosingContext = false
     @Published var choosingModel = false
-    @Published var text = ""
+    @Published var text = "" {
+        didSet {
+            if slashIndex != 0 && text != oldValue { slashIndex = 0 }
+            if slashDismissed && (!slashLine.hasPrefix("/") || text.filter(\.isNewline) != oldValue.filter(\.isNewline)) {
+                slashDismissed = false
+            }
+        }
+    }
+    @Published var slashIndex = 0
+    @Published var slashDismissed = false
+
+    var slashLine: Substring {
+        let draft = text
+        let start = draft.lastIndex(where: { $0.isNewline }).map { draft.index(after: $0) }
+        return draft[(start ?? draft.startIndex)...]
+    }
     @Published var attachments: [ChatAttachment] = []
     /// Bumped to move keyboard focus into the field.
     @Published var focusRequest = 0
@@ -37,6 +52,27 @@ extension WorkspaceWindowModel {
         let composer = ChatComposer()
         chatComposers[id] = composer
         return composer
+    }
+
+    func slashMatches(for chatID: SmartEntry.ID) -> [AgentSkill] {
+        let composer = chatComposer(for: chatID)
+        let line = composer.slashLine
+        guard !composer.slashDismissed, line.first == "/" else { return [] }
+        let query = line.dropFirst()
+        guard !query.contains("/"), !query.contains(where: { $0.isWhitespace }) else { return [] }
+        let pinned = Set((chats.session(chatID)?.pinnedSkills ?? []).map { $0.lowercased() })
+        return skillCatalog.skills.filter { skill in
+            !pinned.contains(skill.id) && (query.isEmpty
+                || skill.name.localizedCaseInsensitiveContains(String(query))
+                || skill.description.localizedCaseInsensitiveContains(String(query)))
+        }
+    }
+
+    func chooseSlashSkill(_ skill: AgentSkill, in chatID: SmartEntry.ID) {
+        let composer = chatComposer(for: chatID)
+        composer.text = String(composer.text.dropLast(composer.slashLine.count))
+        pinChatSkill(skill.name, to: chatID)
+        composer.focusRequest += 1
     }
 
     var defaultChatProvider: ChatProvider {
@@ -1380,6 +1416,33 @@ struct ChatView: View {
     private var composerBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             contextBar
+            let matches = window.slashMatches(for: chatID)
+            let selected = matches.isEmpty ? nil : matches[min(composer.slashIndex, matches.count - 1)]
+            if let selected {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(matches) { skill in
+                                let highlighted = skill.id == selected.id
+                                Button { window.chooseSlashSkill(skill, in: chatID) } label: {
+                                    Label(skill.name, systemImage: "sparkles")
+                                        .padding(.horizontal, 6)
+                                        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                                        .background(highlighted ? Color.accentColor.opacity(0.25) : .clear,
+                                                    in: RoundedRectangle(cornerRadius: 4))
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(highlighted ? .isSelected : [])
+                                .help(skill.description)
+                                .id(skill.id)
+                            }
+                        }
+                    }
+                    .onChange(of: selected.id) { _, id in proxy.scrollTo(id) }
+                }
+                .frame(height: min(CGFloat(matches.count) * 24, 144))
+            }
             ChatComposerLayout(geometry: ChatComposerGeometry(rowHeight: Self.rowHeight)) {
                 addContextButton
                 let willSteer = session.map(window.willSteerChat) == true
@@ -1390,7 +1453,10 @@ struct ChatView: View {
                     // One line centers in the row; longer messages grow and keep the buttons at the bottom.
                     .frame(minHeight: Self.rowHeight)
                     .focused($composerFocused)
-                    .onSubmit { window.sendChat(chatID) }
+                    .onSubmit {
+                        if let selected { window.chooseSlashSkill(selected, in: chatID) }
+                        else { window.sendChat(chatID) }
+                    }
                     .accessibilityLabel("Chat message")
                 composerPickers
                 composerSendActions

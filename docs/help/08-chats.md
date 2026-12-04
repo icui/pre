@@ -107,7 +107,7 @@ description: Review code changes for bugs and regressions.
 Point out bugs and edge cases before style notes.
 ```
 
-Click **+** beside the message field and choose a skill to attach it to the chat. Attached skills appear as pills above the message field. Click a pill’s **×** to remove it for later messages. Claude Code receives host skill folders via `--plugin-dir` alongside attached skill instructions. Codex receives host skill roots on startup and attaches file-backed skills natively on each turn. Antigravity receives attached skill text in the prompt.
+Type `/` at the start of a message or a new line to browse available skills. Keep typing to filter by name or description. The first match is highlighted. Use ↑ or ↓ to move the highlight, then press Tab or Return to attach that skill. You can also click a match. Typing a full name followed by Space (for example, `/plan `) attaches that skill. Press Escape to dismiss the matches and keep the slash text in your message. You can also choose a skill from **+** beside the message field. Attached skills appear as pills above the message field. Click a pill’s **×** to remove it for later messages. Claude Code receives host skill folders via `--plugin-dir` alongside attached skill instructions. Codex receives host skill roots on startup and attaches file-backed skills natively on each turn. Antigravity receives attached skill text in the prompt.
 
 Open **Settings → Agents → Skills** to view loaded skills with their source (`Bundled`, `Global`, `.agents`, or `.pre`), open any non-bundled `SKILL.md` in Pre, reload after editing, or open the Global, `.agents/skills`, or `.pre/skills` folder in Pre. Changes to global skills load automatically and apply from your next message.
 

@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Requested Zed-style slash skill selection. ChatsUI.swift filters unpinned skills and attaches a result. Updated docs/help/08-chats.md. swift build and scripts/build-app.sh passed. In fixture-mode Pre Dev, ⌘K then /pla showed the plan button. Return produced Remove skill plan. Quit verified. Note: slash search starts on the last line of the draft.",
+  "createdAt" : "2026-12-04T06:18:11.881Z",
+  "id" : "2026-12-04-2",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Search and attach skills with /",
+  "updatedAt" : "2026-12-04T06:18:11.881Z",
+  "updatedBy" : "agent:codex"
+}

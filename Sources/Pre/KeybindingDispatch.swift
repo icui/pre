@@ -35,9 +35,32 @@ enum KeybindingDispatch {
     }
 
     private static func handle(_ event: NSEvent) -> Bool {
-        guard !isRecording, let key = shortcut(for: event),
+        guard !isRecording,
               let window = NSApp.keyWindow, window.attachedSheet == nil,
               let model = WorkspaceRegistry.shared.windows.first(where: { $0.window === window }) else { return false }
+        if [48, 49, 53, 125, 126].contains(event.keyCode),
+           event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+           let id = model.imagePasteChat, let editor = window.firstResponder as? NSTextView,
+           !editor.hasMarkedText(), editor.selectedRange() == NSRange(location: editor.string.utf16.count, length: 0) {
+            let composer = model.chatComposer(for: id)
+            let matches = model.slashMatches(for: id)
+            if !matches.isEmpty {
+                let last = matches.count - 1
+                let index = min(composer.slashIndex, last)
+                switch event.keyCode {
+                case 53: composer.slashDismissed = true
+                case 48: model.chooseSlashSkill(matches[index], in: id)
+                case 125: composer.slashIndex = min(index + 1, last)
+                case 126: composer.slashIndex = max(index - 1, 0)
+                default:
+                    let name = composer.slashLine.dropFirst().lowercased()
+                    guard let exact = matches.first(where: { $0.id == name }) else { return false }
+                    model.chooseSlashSkill(exact, in: id)
+                }
+                return true
+            }
+        }
+        guard let key = shortcut(for: event) else { return false }
         // ⌘V with an image on the pasteboard in a focused chat composer attaches the image.
         if key == "cmd+v", model.imagePasteChat != nil, window.firstResponder is NSTextView,
            !(window.firstResponder is CodeEditorTextView), model.pasteChatImages(.general) {
