@@ -18,7 +18,7 @@ To keep a subfolder at hand, open it as a folder entry. It shows its own **Proje
 
 Folder entries are dynamic, like files. The sidebar shows up to 3 closed recent folders, plus any folder currently open in a pane or popup (open entries always show and do not count toward visible-entry limits). Change this with **Visible Recent Folders** (`sidebar.visibleRecentFolders`) in Settings. Pin a folder to keep it. In **Outline** mode, click a folder's row to expand or collapse it.
 
-In the sidebar, the main folder shows a grid icon, reference folders a folder with a gear, and other folders a plain folder. Anything outside the main folder, including reference folders and their files, shows where it lives after its name, like `blender · ~/Documents` or `tasks.json · ~/Library/Application Support/Pre`. Hover to see the full path.
+In the sidebar, the main folder shows a grid icon, reference folders a folder with a gear, and other folders a plain folder. Recognized file types and chat providers show distinct monochrome icons across the sidebar, Projects, pane headers, History, and Find in Files. Anything outside the main folder, including reference folders and their files, shows where it lives after its name, like `blender · ~/Documents` or `tasks.json · ~/Library/Application Support/Pre`. Hover to see the full path.
 
 ## Browse history
 

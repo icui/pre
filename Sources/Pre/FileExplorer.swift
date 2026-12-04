@@ -139,7 +139,12 @@ struct FileExplorer: View {
         })
         return List(nodes, selection: selection) { node in
             HStack {
-                Label(node.name, systemImage: node.isDirectory ? "folder" : "doc").lineLimit(1)
+                Label {
+                    Text(node.name)
+                } icon: {
+                    FileTypeIconView(fileName: node.name, isDirectory: node.isDirectory, size: 14)
+                }
+                .lineLimit(1)
                 Spacer()
                 if let code = badge(node) { GitStatusLabel(code: code, emphasized: false) }
                 if node.isDirectory { Image(systemName: "chevron.right").foregroundStyle(.paneSecondary) }
@@ -180,7 +185,8 @@ struct FileExplorer: View {
                         activate(node)
                     } label: {
                         VStack {
-                            Image(systemName: node.isDirectory ? "folder.fill" : "doc").font(.largeTitle)
+                            FileTypeIconView(fileName: node.name, isDirectory: node.isDirectory,
+                                             isFilled: node.isDirectory, size: 28)
                             Text(node.name).lineLimit(2).truncationMode(.middle)
                             if let code = badge(node) { GitStatusLabel(code: code, emphasized: false) }
                         }
@@ -403,9 +409,13 @@ struct FileExplorerRow: View {
             } else {
                 Color.clear.frame(width: 16, height: 16)
             }
-            Label(row.node.name, systemImage: row.node.isDirectory ? "folder" : "doc")
-                .lineLimit(1)
-                .truncationMode(.middle)
+            Label {
+                Text(row.node.name)
+            } icon: {
+                FileTypeIconView(fileName: row.node.name, isDirectory: row.node.isDirectory, size: 14)
+            }
+            .lineLimit(1)
+            .truncationMode(.middle)
             if let gitStatus {
                 Spacer(minLength: 4)
                 GitStatusLabel(code: gitStatus, emphasized: emphasized)

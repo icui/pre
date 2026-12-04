@@ -39,6 +39,8 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
     public var url: URL?
     /// A chat whose last reply hasn't been seen: the row shows a dot beside its title.
     public var isUnread = false
+    /// The provider behind a `.chat` entry, if it belongs to a session (nil for the launcher).
+    public var chatProvider: ChatProvider? = nil
 
     public init(
         id: String,
@@ -47,7 +49,8 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
         detail: String? = nil,
         badge: Badge? = nil,
         isPersistent: Bool = false,
-        url: URL? = nil
+        url: URL? = nil,
+        chatProvider: ChatProvider? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -56,6 +59,14 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
         self.badge = badge
         self.isPersistent = isPersistent
         self.url = url
+        self.chatProvider = chatProvider
+    }
+
+    /// Filename used to resolve a `.file` entry's icon in an `IconPack`, or `nil` for non-files
+    /// and untitled buffers.
+    public var fileIconName: String? {
+        guard kind == .file, !Self.isUntitledID(id) else { return nil }
+        return url?.lastPathComponent ?? title
     }
 }
 

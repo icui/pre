@@ -19,6 +19,9 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
 
     /// Short label for the sidebar row's detail.
     public var shortName: String { descriptor.shortName }
+
+    /// Default monochrome icon glyph for this chat provider.
+    public var iconGlyph: IconGlyph { descriptor.iconGlyph }
 }
 
 /// Context the person attached to a chat message: shown as a removable pill before Send
@@ -364,7 +367,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public var entry: SmartEntry {
         if let finished {
             var entry = SmartEntry(id: id, kind: .chat, title: title,
-                                   detail: "Finished " + finished.formatted(.relative(presentation: .named)))
+                                   detail: "Finished " + finished.formatted(.relative(presentation: .named)),
+                                   chatProvider: provider)
             entry.isUnread = isUnread
             return entry
         }
@@ -376,7 +380,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         case .idle, .done: nil
         }
         var entry = SmartEntry(id: id, kind: .chat, title: title, detail: detail,
-                               badge: badge, isPersistent: true)
+                               badge: badge, isPersistent: true, chatProvider: provider)
         entry.isUnread = isUnread
         return entry
     }

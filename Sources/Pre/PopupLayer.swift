@@ -421,7 +421,7 @@ struct EntryCardContent: View {
         Label {
             Text(entry?.title ?? "Pane")
         } icon: {
-            Image(systemName: entry?.kind.symbolName ?? "rectangle")
+            EntryIconView(entry: entry, isInPane: false, size: 13)
                 .symbolRenderingMode(.monochrome)
                 .foregroundStyle(Color(nsColor: .paneSecondaryLabel))
         }

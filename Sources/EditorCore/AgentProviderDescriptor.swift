@@ -31,6 +31,8 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
     public var agentProvider: AgentProvider?
     public var displayName: String
     public var shortName: String
+    /// Default monochrome icon glyph for this provider in Pre's built-in icon pack.
+    public var iconGlyph: IconGlyph
     public var supportsSteering: Bool
     public var defaultExecutableName: String?
     public var wireProtocol: AgentLaunchSpec.WireProtocol?
@@ -54,6 +56,7 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         agentProvider: AgentProvider? = nil,
         displayName: String,
         shortName: String,
+        iconGlyph: IconGlyph,
         supportsSteering: Bool = false,
         defaultExecutableName: String? = nil,
         wireProtocol: AgentLaunchSpec.WireProtocol? = nil,
@@ -76,6 +79,7 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         self.agentProvider = agentProvider
         self.displayName = displayName
         self.shortName = shortName
+        self.iconGlyph = iconGlyph
         self.supportsSteering = supportsSteering
         self.defaultExecutableName = defaultExecutableName
         self.wireProtocol = wireProtocol
@@ -181,6 +185,7 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         provider: .fixture,
         displayName: "Fixture Transcript",
         shortName: "Fixture",
+        iconGlyph: .sfSymbol("flask"),
         builtInModels: [
             AgentModelOption(value: AgentModelOption.defaultValue, displayName: "Fixture",
                              description: "Replays a recorded transcript")
@@ -193,6 +198,7 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         agentProvider: .claude,
         displayName: "Claude Code",
         shortName: "Claude",
+        iconGlyph: .vector(.claude),
         supportsSteering: false,
         defaultExecutableName: "claude",
         wireProtocol: .claudeStreamJSON,
@@ -217,6 +223,7 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         agentProvider: .codex,
         displayName: "Codex",
         shortName: "Codex",
+        iconGlyph: .vector(.codex),
         supportsSteering: true,
         defaultExecutableName: "codex",
         wireProtocol: .codexAppServer,
@@ -244,6 +251,7 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
         agentProvider: .antigravity,
         displayName: "Antigravity",
         shortName: "Antigravity",
+        iconGlyph: .vector(.antigravity),
         supportsSteering: true,
         defaultExecutableName: "agy",
         wireProtocol: .acp,

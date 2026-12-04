@@ -1209,14 +1209,11 @@ struct SmartEntryRow: View {
         let emphasized = selected && (selectionIsEmphasized ?? (prominence == .increased))
         HStack(spacing: 5) {
             if let pinInteraction {
-                LeadingEntryIcon(symbolName: entry.kind.symbolName, isInPane: isInPane,
-                                 isPersistent: entry.isPersistent, emphasized: emphasized,
+                LeadingEntryIcon(entry: entry, isInPane: isInPane,
+                                 emphasized: emphasized,
                                  interaction: pinInteraction)
             } else {
-                Image(systemName: entry.kind.symbolName)
-                    .symbolVariant(isInPane ? .fill : .none)
-                    .contentTransition(.identity)
-                    .font(.system(size: 17))
+                EntryIconView(entry: entry, isInPane: isInPane, size: 17)
                     .frame(width: 24)
                     .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
             }
@@ -1317,9 +1314,8 @@ struct SmartEntryRow: View {
 /// Leading sidebar icon that keeps the row's exact intrinsic metrics while swapping to
 /// `pin` / `pin.slash` inside a subtle pill when hovering or pressing the button itself.
 private struct LeadingEntryIcon: View {
-    let symbolName: String
+    let entry: SmartEntry
     let isInPane: Bool
-    let isPersistent: Bool
     let emphasized: Bool
     @ObservedObject var interaction: PinInteractionState
 
@@ -1330,16 +1326,13 @@ private struct LeadingEntryIcon: View {
     var body: some View {
         // Keep the entry's 17 pt kind icon as the layout anchor so swapping to the 14 pt pin
         // glyph never shifts row height or text baseline.
-        Image(systemName: symbolName)
-            .symbolVariant(isInPane ? .fill : .none)
-            .contentTransition(.identity)
-            .font(.system(size: 17))
+        EntryIconView(entry: entry, isInPane: isInPane, size: 17)
             .frame(width: 24)
             .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
             .opacity(showsPin ? 0 : 1)
             .overlay {
                 if showsPin {
-                    Image(systemName: isPersistent ? "pin.slash" : "pin")
+                    Image(systemName: entry.isPersistent ? "pin.slash" : "pin")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
                 }

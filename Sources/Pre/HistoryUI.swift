@@ -250,9 +250,9 @@ private struct HistoryRow: View {
     var body: some View {
         Button(action: open) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: row.symbol)
+                EntryIconView(entry: row.entry, isInPane: false, size: 14)
                     .foregroundStyle(.paneSecondary)
-                    .frame(width: 16)
+                    .frame(width: 18)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.title)
                         .font(.callout)

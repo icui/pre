@@ -195,10 +195,9 @@ struct PaneTitlePathPopup: NSViewRepresentable {
             let currentTitle = canonical.path == "/"
                 ? PanePathMenuHelpers.displayName(for: canonical)
                 : entry.title
-            let currentSymbol = canonical.path == "/" ? "internaldrive" : entry.kind.symbolName
             let currentItem = NSMenuItem(title: currentTitle, action: #selector(MenuTarget.ignoreCurrent(_:)), keyEquivalent: "")
             currentItem.target = target
-            currentItem.image = PanePathMenuHelpers.symbolImage(currentSymbol)
+            currentItem.image = IconPackRenderer.menuImage(for: entry, canonical: canonical)
             currentItem.isEnabled = true
             menu.addItem(currentItem)
 

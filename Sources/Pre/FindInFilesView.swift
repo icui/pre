@@ -1149,8 +1149,7 @@ private struct FindFileGroupHeader: View {
                     .foregroundStyle(.paneSecondary)
                     .frame(width: 12)
 
-                Image(systemName: "doc.text")
-                    .font(.system(size: 12))
+                FileTypeIconView(fileName: file.fileName, size: 13, fallbackFileSymbol: "doc.text")
                     .foregroundStyle(.paneSecondary)
 
                 Text(file.fileName)
