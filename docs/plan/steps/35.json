@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "Open Help → Quick Start (and ⌘L → Quick Start) in Pre Dev: the User Guide opens directly to Quick Start as the first topic with its own icon, clearly explaining Pre's smart-entry model, popups vs. panes, trackpad gestures, ⌘L, and × vs. −. Skim every existing Help topic in the User Guide viewer to confirm each has concrete, illustrative examples or quick-reference tables and renders cleanly without broken formatting. Verify on-device Help Q&A (when available) or Help filter in ⌘L finds Quick Start passages.",
+  "id" : "35",
+  "instruction" : "Add a Quick Start topic (`docs/help/00-quick-start.md`) as the first page of the Pre User Guide covering basic operations and Pre's unconventional designs and gestures (smart entries and single-location placement, popups vs. panes, trackpad gestures—swipe right to open popup, swipe left to close/hide, pinch in to minimize, spread to enlarge, two-finger back/forward in pane bodies—⌘L unified input, × close vs. − minimize, context-sensitive ⌘N, and drag-to-split / drag-to-sidebar). Add a dedicated SF Symbol for Quick Start in `UserGuide.swift` and a **Help → Quick Start** menu item (also reachable from ⌘L) that opens the User Guide directly to Quick Start. Then review and refine the existing topics in `docs/help/` (`01-workspaces.md` through `09-plan.md`) with more illustrative content: concrete examples, brief step-by-step workflows, compact shortcut/gesture tables, and clearer scannable structure while keeping each topic concise and well-suited for `HelpContextSelector`.",
+  "notes" : "",
+  "order" : 37,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "done",
+  "title" : "Quick Start and illustrative Help topics",
+  "updatedAt" : "2026-12-04T04:57:09.049Z",
+  "updatedBy" : "agent:antigravity"
+}

@@ -1,37 +1,54 @@
 # On-device intelligence (AFM)
 
-Pre uses Apple’s Foundation Model (AFM) on your Mac to suggest actions, refine searches, draft commit messages, name chats, and rank sidebar entries. Open **Settings → General → On-Device Intelligence** and use **On-Device Model** to turn these features on or off. When Apple Intelligence is unavailable, you can still open files, run commands, and search by typing directly.
+Pre uses Apple’s Foundation Model (AFM) locally on your Mac to suggest actions, answer Pre questions, refine searches, draft commit messages, name chats, and rank sidebar entries. Toggle it under **Settings → General → On-Device Intelligence → On-Device Model**. When Apple Intelligence is unavailable, all direct commands, file opening, and searches keep working as usual.
+
+| Feature | Where it appears | Example |
+| --- | --- | --- |
+| **Action preview** | `⌘L` + `Tab` | “run the test suite” → runs your test task |
+| **User Guide Q&A** | `⌘L` | “How do I use worktrees in Pre?” → short answer + topic link |
+| **Natural-language search** | `⇧⌘F` + sparkle button | “Where do we parse tasks.json?” → pattern + file filters |
+| **Relevance ranking** | `⇧⌘F` results | Ranks matched files by excerpt relevance |
+| **Sidebar boost** | Sidebar dynamic list | Lifts files tied to your current work (hover for reason) |
+| **Chat titles** | Sidebar chat row | Replaces first-line title with a short summary after turn 1 |
+| **Commit messages** | **Changes** commit box | Pre-drafts a commit message from the current diff |
 
 ## Preview an action
 
-Press ⌘L and describe what you want, such as “run the test suite”. Press Tab to request or select a **Suggested Action**. Read the proposed action and its target, then press Return to confirm. Suggestions can invoke an editor command, run a configured task or terminal command, start a file search, draft a Git commit message, or send a message to a chat.
+Press **⌘L**, describe what you want, and press **Tab** to request or select a **Suggested Action**. Review the proposed action and target, then press **Return** to confirm.
+
+- **Run a command or task**: “run the test suite” or “open terminal”.
+- **Change a setting**: “make font size 15” opens a preview with the current value, proposed value, and scope; choose **Apply** or **Cancel**.
+- **Ask about your code**: “why does the sidebar reorder” suggests **Ask in Chat** (starts a chat with your exact words).
+- **Send to a named chat**: “in the parser chat, ask which case fails” suggests **Send** to that active chat without disturbing anything typed in its field.
 
 ## Ask about Pre
 
-Ask how Pre works, such as “How do I use worktrees in Pre?” Under **Answer from the User Guide**, AFM answers in a sentence or two from the matching Guide section. Press Return on the row below the answer to open that topic. When the Guide doesn't cover the question, you get a suggested action instead, and **Ask in New Chat** is still there for anything longer.
-
-Ask a question about your code, such as “why does the sidebar reorder”, and the suggestion is **Ask in Chat**: Return starts a chat and sends your words as typed. Name an active chat, as in “in the parser chat, ask which case fails”, and the suggestion is **Send** to that chat instead. Anything you had typed in that chat stays in its message field.
-
-For a preference, try “make font size 15”. Open the suggestion to see the current value, proposed value, and scope in Settings. Choose **Apply** to save it or **Cancel** to keep the current value.
+Type a question about Pre in **⌘L**, such as “How do I use worktrees in Pre?” or “What does pinch in do?” Under **Answer from the User Guide**, AFM replies in a sentence or two grounded in the matching guide section. Press **Return** on the row below the answer to open that topic. If the guide doesn’t cover it, Pre offers a suggested action or **Ask in New Chat**.
 
 ## Turn a question into a search
 
-Press ⇧⌘F and ask “Where do we parse tasks.json?” in **Find in Files**. Click the sparkle button to request a search pattern and file filters. Choose **Edit** to adjust the proposal or **Use Search** to run it.
+1. Press **⇧⌘F** to open **Find in Files** and type a question, such as “Where do we parse tasks.json?”.
+2. Click the sparkle button to propose a search pattern and include/exclude filters.
+3. Choose **Edit** to adjust the proposal or **Use Search** to run it.
 
-By default, Pre also proposes actions and searches as you type. Turn off **Auto-Predict Intent While Typing** to request them manually with Tab or the sparkle button.
+By default, Pre also proposes actions and searches as you type. Turn off **Auto-Predict Intent While Typing** in Settings to request them only via **Tab** or the sparkle button.
 
 ## Read matches in relevance order
 
-After a search, AFM can rank the matching files using excerpts from the matched lines. The **Relevance** button appears when Pre has applied that order. Click it to restore path order. Once you open a match, Pre keeps the results in place.
+After a workspace search, AFM can re-order matching files using excerpts from the matched lines. Click **Relevance** to switch back to path order. Once you open a match, Pre holds the result list steady.
 
 ## Understand the sidebar order
 
-AFM can move a suggested sidebar entry higher when it relates to your recent work, such as a file with a build error. Hover over the entry to read its ranking reason. Pre holds the order steady while the pointer or keyboard focus is in the sidebar. Entries show up right away without waiting for AFM to re-rank. A file, folder, terminal, chat or build you open or start goes to the top of the dynamic section. A new commit goes at the top of its group, and a terminal you close becomes a past terminal in the same spot. Commits always stay newest first. AFM may move these entries when it re-ranks. Pinned entries keep their place.
+AFM can lift a dynamic sidebar entry higher when it relates to your recent work—such as a file mentioned in a build error. Hover over the entry to see its ranking reason.
+
+- Entries appear immediately when opened or started, moving to the top of the dynamic section without waiting for AFM.
+- Pre freezes the order while your pointer or keyboard focus is in the sidebar.
+- Commits always stay newest first, and pinned entries keep their place.
 
 ## Chat titles
 
-A new chat is first titled with the first line of your message. When the agent's first reply finishes (or you stop it), AFM reads your message, the start of the reply and the files it changed, and replaces that title with a short name such as “Fix lexer crash on empty file”. This happens once per chat, and the title is saved with the chat. Chats started from a plan step keep the step's name. If the pointer or keyboard focus is in the sidebar, the new title waits until you move away.
+A new chat starts titled with the first line of your message. After the agent’s first reply finishes (or you stop it), AFM reads your prompt, the start of the reply, and changed files, replacing the title once with a concise name such as “Fix lexer crash on empty file”. Chats started from a plan step keep the step’s name. If focus is in the sidebar, the rename waits until you move away.
 
 ## Draft a commit message
 
-In **Changes**, when **Auto-Generate Commit Message** is on (the default in **Settings → General → On-Device Intelligence**), AFM automatically drafts a commit message from the files and diffs in the current commit scope and shows it as gray placeholder text in the commit field. Pre also pre-drafts silently in the background after an agent run finishes editing files, and discards the draft if files or commit options change before you commit. Clicking **Commit** with an empty field uses that suggested message. Click the sparkle button beside the commit options menu to insert the generated message into the field as editable text, or to generate one manually when auto-generation is off. If you start typing while AFM is running, Pre keeps your text instead of overwriting it.
+In **Changes**, when **Auto-Generate Commit Message** is on (the default), AFM drafts a commit message from the files and diffs in the current commit scope and shows it as gray placeholder text. Pre also pre-drafts silently after an agent finishes editing files, discarding the draft if files or commit scope change. Click **Commit** with an empty box to accept it, or click the sparkle button to insert it as editable text (or draft on demand when auto-generation is off). Typing in the box always keeps your text.

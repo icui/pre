@@ -1,15 +1,36 @@
 # Git and worktrees
 
-Open **Changes** in a Git workspace. Each changed file shows its added and removed line counts; select a file to inspect its diff, with old and new line numbers shown beside each hunk line. Stage the file or individual hunks, review the staged changes, then enter a message in the commit box below the branch controls and commit. Use Unstage to move a staged change back to the working tree.
+Inspect diffs, stage individual hunks, commit changes, manage branches, and work in parallel checkouts from the **Changes** and **Worktrees** entries in the sidebar.
 
-The menu beside the commit message chooses what a commit includes: Automatic (staged changes if there are any, otherwise every tracked change), Staged Only, All Tracked Changes, or All Including New Files. Pre remembers your choice for every window and the next launch.
+## Stage and commit changes
 
-When On-Device Intelligence is available and **Auto-Generate Commit Message** is enabled in Settings, Pre drafts a commit message from the included changes and displays it as gray placeholder text in the commit box. Clicking **Commit** without entering text uses that suggested message. Click the sparkle button beside the commit options menu to insert the generated message as editable text (or draft one on demand when auto-generation is off). Pre never commits automatically.
+1. Open **Changes** in a Git workspace. Each modified file lists its added and removed line counts.
+2. Click a file to view its diff with old and new line numbers beside every hunk line.
+3. Stage the whole file or individual hunks (use **Unstage** to move staged changes back to the working tree).
+4. Enter a message in the commit box below the branch controls and click **Commit**.
 
-Use the branch controls in Changes to create or switch branches. Fetch to update remote information, pull to integrate incoming commits, and push to publish local commits.
+Choose what **Commit** includes from the menu beside the commit field (Pre remembers your choice across windows and launches):
+
+| Commit scope | What is committed |
+| --- | --- |
+| **Automatic** | Staged changes if any exist; otherwise every tracked change |
+| **Staged Only** | Only staged changes |
+| **All Tracked Changes** | Every modified or deleted tracked file |
+| **All Including New Files** | Tracked changes plus untracked files |
+
+## Drafted commit messages
+
+When On-Device Intelligence is available and **Auto-Generate Commit Message** is enabled in Settings, Pre drafts a commit message from the included changes and shows it as gray placeholder text. Click **Commit** with an empty field to use that suggestion, or click the sparkle button beside the commit options menu to insert it as editable text (or draft one on demand when auto-generation is off). Pre never commits automatically.
+
+## Branches and remotes
+
+Use the branch controls at the top of **Changes** to create or switch branches, **Fetch** remote updates, **Pull** incoming commits, and **Push** local commits. To bring changes across branches, use **Merge** for a branch or **Cherry-Pick** for a single commit.
 
 ## Work on a separate checkout
 
-Open **Worktrees** and choose **New Worktree**. Pick a new or existing branch and a destination. Open the linked checkout in its own window to edit and run tasks there. Choose **Open Main Checkout** to return.
+Use Git worktrees to work on a second branch without stashing or disturbing your current checkout:
 
-To bring work across branches, use Merge for a branch or Cherry-Pick for an individual commit in Changes.
+1. Open **Worktrees** from the sidebar and choose **New Worktree**.
+2. Pick a new or existing branch and a destination folder.
+3. Open the linked worktree in its own Pre window to edit, chat, and run tasks independently.
+4. Choose **Open Main Checkout** (from **Workspace** or **⌘L**) whenever you want to return.

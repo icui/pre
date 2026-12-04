@@ -3,7 +3,7 @@ import Foundation
 public struct GuideTopic: Identifiable {
     public let id: URL
     public let title: String
-    public let blocks: [Block]
+    public let blocks: [ChatMarkdownBlock]
 
     static let commandPrefix = "help."
     public var commandID: String { Self.commandPrefix + id.deletingPathExtension().lastPathComponent }
@@ -21,11 +21,6 @@ public struct GuideTopic: Identifiable {
         return searchableText.localizedCaseInsensitiveContains(term) ? 50 + bonus : nil
     }
 
-    public struct Block {
-        public let kind: PresentationIntent.Kind
-        public let text: AttributedString
-    }
-
     public init(url: URL) throws {
         let source = try String(contentsOf: url, encoding: .utf8)
         let article = try AttributedString(markdown: source)
@@ -33,9 +28,6 @@ public struct GuideTopic: Identifiable {
         headings = source.components(separatedBy: .newlines).filter { $0.hasPrefix("## ") }.map { String($0.dropFirst(3)) }
         id = url
         title = String(source.prefix(while: { !$0.isNewline }).dropFirst(2))
-        blocks = article.runs[\.presentationIntent].compactMap { intent, range in
-            guard let kind = intent?.components.first?.kind else { return nil }
-            return Block(kind: kind, text: AttributedString(article[range]))
-        }
+        blocks = ChatMarkdownBlock.parse(source, math: false)
     }
 }

@@ -48,27 +48,32 @@ Right-click an equation and choose **Copy LaTeX** to copy its source.
 
 ## Move around a long chat
 
-While you're at the bottom of a chat, new output keeps it scrolled to the end. Scroll up to read, and the chat stays where you are while the reply streams. A round **↓** button floats at the bottom; click it, or scroll back to the end, to follow the output again. A blue dot on it means new messages arrived since you scrolled up, and an orange dot means the agent is waiting for your approval or answer. Sending a message also takes you to the end.
+| Navigation | How |
+| --- | --- |
+| Follow / jump to bottom | Scroll to the end or click the floating **↓** button (blue dot = new messages, orange dot = waiting for your approval or answer) |
+| Previous / Next prompt | `⌥⌘↑` / `⌥⌘↓` (**Go** menu; works even while typing in the message field) |
+| Chat Outline | Click the list icon in the chat header to jump to unresolved approvals, questions, proposals, change cards, or prompts (a dot marks unresolved items) |
+| Find in chat | `⌘F` (next `⌘G` / `Return`, previous `⇧⌘G` / `⇧Return`; unfolds matching tool calls) |
+| Expand / collapse tool calls | Click the folded summary line (e.g. **5 tool calls, 1 edit**); failures, denials, approvals, and stops stay visible |
 
-Press ⌥⌘↑ (**Go → Previous Prompt**) or ⌥⌘↓ (**Go → Next Prompt**) to move between your own messages. Each press puts the prompt at the top of the chat. These work while you're typing in the message field. You can also click the **Chat Outline** button (list icon) in the chat header to jump straight to any unresolved approval, question, plan proposal, unreviewed change card, or user prompt, filter prompts in a long chat, or jump to **Top**, **Latest**, or **Find**. A dot on the button marks unresolved items in that chat.
+While you’re at the bottom of a chat, new output keeps it scrolled to the end; scroll up to read and the view stays put while the reply streams. Sending a message returns to the bottom, and switching away and back restores your scroll position.
 
-Tool calls and edits fold into one line, such as **1 tool call** or **5 tool calls, 1 edit**. Click it to show the calls, and click again to hide them. While a reply is running, the folded line also shows the latest call. Failures, denials, approvals and stops always stay visible.
-
-Press ⌘F in a chat to find text in it. The find bar is the same one as in the editor, with **Match Case**, **Match Whole Word** and **Use Regular Expression**, and it counts every match. Press Return or ⌘G for the next match and ⇧Return or ⇧⌘G for the previous one; the chat scrolls to the message holding it, and a match in folded tool calls unfolds them. Press Escape or click × to close the bar. Text in code blocks isn't highlighted.
-
-When you switch to another entry and come back, the chat returns to where you left it.
+Press **⌘F** in a chat to use the same find bar as the editor (**Match Case**, **Match Whole Word**, **Use Regular Expression**, match count). Press **Esc** or click **×** to close it. Text in code blocks isn’t highlighted.
 
 ## Permissions, skills and providers
 
 Two controls beside the message field decide who answers and what it is allowed to do:
 
-- Use the **model button** to choose a **Claude Code**, **Codex**, or **Antigravity** model. Choose **Fixture** under Prototype to try the chat controls with a scripted reply.
-- The **permission menu** picks what the agent may do on the next message:
-  - **Plan** — reads files and runs inspection commands (such as `git diff` or `ls`) without asking, and asks for your approval before anything else. It is for reviewing and planning, not a guarantee: if you click **Allow**, the agent can run that command or edit.
-  - **Ask** — asks for your approval before editing files or running commands.
-  - **Accept Edits** — applies file edits directly and asks before running commands. On Codex it also runs commands inside the sandbox without asking, and asks only to go outside it.
-  - **Auto** — lets the provider decide which actions run automatically. Claude assesses each action. Antigravity approves edits and safe commands and asks before irreversible actions. Codex skips approval prompts and uses the configured Codex Sandbox. With the **Full Access** Codex Sandbox setting, it can edit files outside the workspace.
-  - **Full Access** — edits files and runs commands without asking, with no sandbox. Claude runs in `bypassPermissions` mode (your Claude settings' deny rules still apply), Codex uses the `danger-full-access` sandbox with no approvals, and Antigravity runs in auto mode while Pre allows everything it asks about. Use it only in folders you can restore.
+- Use the **model button** to choose a **Claude Code**, **Codex**, or **Antigravity** model (or **Fixture** under Prototype to try chat controls with a scripted reply).
+- Use the **permission menu** to set what the agent may do on the next message:
+
+| Permission | Runs without asking | Asks for approval |
+| --- | --- | --- |
+| **Plan** | File reads & inspection commands (`git diff`, `ls`) | File edits and all other commands (for planning/review; clicking **Allow** still runs them) |
+| **Ask** | File reads | File edits and shell commands |
+| **Accept Edits** | File edits (plus in-sandbox commands on Codex) | Shell commands (outside sandbox on Codex) |
+| **Auto** | Provider-assessed safe actions (or Codex Sandbox policy) | Irreversible actions (or outside sandbox) |
+| **Full Access** | File edits and commands with no sandbox | Nothing (Claude deny rules still apply; use only in restorable folders) |
 
 When the agent asks for approval, the chat shows **Allow**, **Deny** and **Allow for Session**. Allow for Session uses the provider's own session grant when it offers one. Otherwise Pre allows the request and answers matching requests in that chat itself until Pre quits: the same command program (allowing `git status` also allows `git log`) or the same tool for edits and other tools.
 
@@ -170,9 +175,14 @@ Revert only restores file contents. It doesn't undo commands the agent ran, comm
 
 ## Status in the sidebar
 
-While no chat is active, the sidebar shows a pinned **Chat** entry, just like **Terminal**. Click it to start a chat, which then takes its place. An active chat stays pinned near the top of the sidebar. Its badge shows a spinner while it runs, an eye when it changed files you haven't reviewed, and a warning when it failed. Click **Mark as Reviewed** in the chat to clear the eye.
+While no chat is active, the sidebar shows a pinned **Chat** entry, just like **Terminal**. Click it to start a chat, which takes its place near the top of the sidebar.
 
-A dot beside a chat's title means it has a reply you haven't seen: a reply finished or failed while the chat wasn't open in a pane or popup. Opening the chat clears the dot. The dot is separate from the eye, so seeing a reply doesn't mark its edits as reviewed.
+| Badge | Meaning |
+| --- | --- |
+| Spinner | Reply is currently running |
+| Unread dot | A reply finished or failed while the chat wasn’t open (opening clears it) |
+| Eye | Run changed files you haven’t reviewed yet (click **Mark as Reviewed** to clear) |
+| Warning | Last run failed or needs attention |
 
 Swipe left on a chat, choose **Close** from its context menu, or close its pane with ⌘W or ×, to move it to past chats below the separator and close its pane or popup, like closing a terminal. **Finish Chat** in the context menu moves it to past chats and keeps it open where it is. Click − (Minimize to Sidebar) to put the pane away and keep the chat active. Its transcript stays readable. If a reply is still running, swiping shows **Stop** and closing the pane asks first; confirm to stop the reply and finish the chat. Swiping left on a past chat removes it.
 

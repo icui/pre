@@ -160,9 +160,11 @@ extension WorkspaceWindowModel {
 
         let findID = CommandInvocation(EditorCommand.find.rawValue)
         let findInFilesID = CommandInvocation(EditorCommand.findInFiles.rawValue)
+        var helpTitles: Set<String> = []
         if !query.isEmpty {
             for topic in guideLibrary.topics {
                 if let score = topic.score(query) {
+                    helpTitles.insert(topic.title)
                     ranked.append((score, UnifiedMatch(id: CommandInvocation(topic.commandID),
                         title: topic.title, category: "Help") { self.showGuide(topic: topic) }))
                 }
@@ -170,6 +172,7 @@ extension WorkspaceWindowModel {
         }
 
         for command in menus {
+            if command.category == "Help", helpTitles.contains(command.title) { continue }
             let bonus = !query.isEmpty && (command.id == findID || command.id == findInFilesID) ? 6 : 0
             add(command, bonus: bonus)
         }

@@ -1,61 +1,74 @@
 # Folders and panes
 
-Choose **File → Open Workspace Folder…** (⇧⌘O) to open a workspace, or drag a folder from Finder onto the Pre app icon. If that workspace is already open, Pre brings its window forward. In **Projects**, click a file once to open it. Use the file’s context menu to rename, duplicate, reveal it in Finder, or move it to the Trash.
+Each Pre window belongs to one **main workspace folder** and any number of **reference folders**. Git commands, `.pre/` settings, and workspace tasks always use the main folder; reference folders are browsed and edited alongside it.
 
-Press ⌘O or choose **File → Open…** to open a file or folder from anywhere on disk in the current window. You can also drag one or more files or folders from Finder or another app onto the window. A highlighted outline around the window shows where releasing will open the items. Files open in the editor and folders open in Projects. The item joins the dynamic sidebar entries. Choosing the main folder, a reference folder, or a pinned item reopens its existing entry. You can also find **Open…** with ⌘L.
+## Open folders and files
 
-Choose **File → Add Reference Folder** to browse and edit another folder in the same window. Git commands and workspace tasks use the main folder.
+| Goal | How |
+| --- | --- |
+| Open a workspace folder | **File → Open Workspace Folder…** (`⇧⌘O`), or drag a folder from Finder onto the Pre app icon |
+| Open any file or folder in this window | **File → Open…** (`⌘O`), or drag items from Finder onto the window (a highlight shows the drop target) |
+| Add a reference folder | **File → Add Reference Folder…** (`⌥⌘O`) |
+| Open a file from **Projects** | Click once; right-click to rename, duplicate, reveal in Finder, or move to Trash |
+
+If a workspace folder is already open in another window, Pre brings that window forward. Opening the main folder, a reference folder, or a pinned item reopens its existing entry.
 
 ## Open a folder as its own entry
 
-To keep a subfolder at hand, open it as a folder entry. It shows its own **Projects** list, like a reference folder:
+To keep a subfolder at hand, open it as its own **Projects** entry:
 
-- Drag the folder from **Projects** onto an edge of a pane (or the middle to replace it).
+- Drag the folder from **Projects** onto a pane edge (or the middle to replace it).
 - Right-click the folder in **Projects** and choose **Open** or **Open as Popup**.
-- Right-click a file in the sidebar, Find in Files, Changes, Problems, or a subfolder of **Projects** (or choose **File → Open Folder** / search **Open Folder** in ⌘L) to open its containing folder in **Projects** with the file selected. Right-click any folder in the sidebar (including the main folder and reference folders) and choose **Open Enclosing Folder** (or **File → Open Enclosing Folder** when a folder entry has no item selected) to open its parent folder with that folder selected. Right-click the main folder in the sidebar to choose **Open .pre Folder**.
-- Right-click a file or folder pane or popup header for **Enclosing Folders**, path copying (**Copy Path** / **Copy Relative Path**), file or folder actions, and pane controls. ⌘-click the pane title for a Finder-style list of enclosing folders; choosing an ancestor opens it with the child on that path selected. In List and Icons, the child stays highlighted in the ancestor folder. Rename, Duplicate, and Move to Trash are unavailable for the main folder and reference folders, even when one is inside another.
-- Press ⌘L and type the folder's path. Folder results end in `/`, like `Sources/Pre/`.
+- Right-click a file in the sidebar, Find in Files, Changes, Problems, or **Projects** and choose **Open Folder** to open its containing folder with that file selected.
+- Right-click any folder in the sidebar and choose **Open Enclosing Folder** to open its parent with that folder selected, or right-click the main folder for **Open .pre Folder**.
+- **⌘-click** a file or folder pane title for a Finder-style list of enclosing folders; right-click the header for **Enclosing Folders**, **Copy Path**, **Copy Relative Path**, and pane controls.
+- Press **⌘L** and type a folder path ending in `/`, such as `Sources/Pre/`.
 
-Folder entries are dynamic, like files. The sidebar shows up to 3 closed recent folders, plus any folder currently open in a pane or popup (open entries always show and do not count toward visible-entry limits). Change this with **Visible Recent Folders** (`sidebar.visibleRecentFolders`) in Settings. Pin a folder to keep it. In **Outline** mode, click a folder's row to expand or collapse it.
+Folder entries are dynamic, like files: the sidebar shows up to 3 closed recent folders (change this under **Settings → Sidebar → Visible Recent Folders**), plus any folder currently open. Pin a folder to keep it. In **Outline** mode, click a folder row to expand or collapse it.
 
-In the sidebar, the main folder shows a grid icon, reference folders a folder with a gear, and other folders a plain folder. Recognized file types and chat providers show distinct monochrome icons across the sidebar, Projects, pane headers, History, and Find in Files. Anything outside the main folder, including reference folders and their files, shows where it lives after its name, like `blender · ~/Documents` or `tasks.json · ~/Library/Application Support/Pre`. Hover to see the full path.
+| Sidebar indicator | Meaning |
+| --- | --- |
+| Grid icon | Main workspace folder |
+| Folder with gear | Reference folder |
+| Plain folder | Other folder entry |
+| `name · ~/path` suffix | Item outside the main folder (hover for full path) |
 
-## Browse history
-
-The sidebar shows only the newest past chats, commits and closed terminals. To see all of them, choose **Go → History** (⌘Y). History opens as a popup, which you can expand into a pane or pin like any other entry.
-
-Pick **Chats**, **Commits** or **Terminals** at the top, and type in the filter field to narrow the list. Every word you type must match, for example a title, an author, a commit hash, or a terminal's folder or output. History loads the latest 200 commits. Click **Load More Commits** at the end of the list for older ones.
-
-Click a row to open it. From a History popup, the item opens in the main area where its kind is set to open. From a History pane, it opens as a popup so the list stays in view. Right-click a row for **Open**, **Open as Popup** and, for a commit, **Copy Commit Hash**.
-
-To clear the filter and jump straight to a list, right-click a past chat, commit or closed terminal in the sidebar and choose **Show All in History**.
+Rename, Duplicate, and Move to Trash are disabled for the main folder and reference folders, even when one lives inside another.
 
 ## Arrange your workspace
 
-The main area to the right of the sidebar is divided into **panes**. Each pane shows one sidebar entry, such as a file, a chat or a terminal. A **popup** shows an entry floating above the panes instead. An entry is in one place at a time: a pane, a popup, or only the sidebar.
+The main area is divided into **panes**, each showing one sidebar entry. A **popup** floats an entry above the panes instead. Every entry lives in one place at a time: a pane, a popup, or only the sidebar.
 
-Click a sidebar entry to open it. To keep two files visible, drag the entry onto an edge of a pane. Drag entries to reorder them, and use the pin button on a row to pin it. The sidebar's right-click menu keeps only actions without a quicker gesture, such as **Open as Popup**, file operations, chat actions, and **Close** or **Hide**. You can also drag a file or folder from **Projects** the same way; it joins the sidebar as it opens. Drop in the middle of a pane to show it there instead. Pin an entry to keep it handy.
+| Action | How |
+| --- | --- |
+| Split a pane | Drag a sidebar entry or **Projects** item onto a pane edge (or drop in the middle to replace) |
+| Pin or reorder in sidebar | Drag a pane title or **Projects** item into the pinned section, or drop in the lower section to put it first in the dynamic list |
+| Peek as a popup | Swipe right on a sidebar row, or right-click → **Open as Popup** (`Esc` dismisses, `⌘Return` expands to a pane) |
+| Minimize to sidebar | Click **−** in the pane header, or pinch in over the pane or popup |
+| Enlarge a popup | Spread on a sidebar row to open larger, or spread anywhere over an open popup |
+| Close or hide | Swipe left on a sidebar row, or click **×** / press `⌘W` (`⌘Z` undoes a sidebar close/hide) |
+| Back / forward in a pane | Two-finger swipe right (back) or left (forward) inside a pane body; wide content scrolls to its edge first |
+| Reopen last closed pane | **File → Reopen Last Closed Pane** (`⇧⌘T`); press repeatedly for earlier panes |
+| Close other panes | **File → Close Other Panes** (`⌥⌘W`) |
 
-To customize where each group of entries opens (current pane, single pane, a side pane, or a popup), see **Settings › Sidebar › Where Entries Open**. By default, **Chats & Plans** open in the **Right Pane**, **Terminals & Builds** open in the **Bottom Pane**, and everything else replaces the **Current Pane**. Side placements reuse an existing pane on that side instead of subdividing. Dragging an entry to a pane edge or using a directional open command always splits there.
+By default, **Chats & Plans** open in the **Right Pane**, **Terminals & Builds** open in the **Bottom Pane**, and everything else replaces the **Current Pane** (customize under **Settings → Sidebar → Where Entries Open**). Side placements reuse an existing pane on that side; dragging to a pane edge always splits there.
 
-Drag a file or folder from Projects or by its pane title into the sidebar. In the pinned section, release at the insertion line to pin it there. Drop anywhere in the lower section, including empty space, to put it first in the dynamic list. Dropping a pinned folder here also unpins it. Later activity can move it down again.
+**× (Close / ⌘W)** ends what the pane shows—a terminal exits, an active chat finishes, a running task stops and clears its output, and utilities (Projects, Changes, Find, Settings, Guide) start fresh next time. Unsaved files and running work ask first. **− (Minimize)** puts the pane away without stopping or resetting anything. Closing a popup only dismisses it.
 
-For a quick look, swipe right on a sidebar entry or choose **Open as Popup**. From the **Projects** context menu, the popup opens right next to the row you right-clicked, on whichever side has more room. From Find or Changes, it opens beside the list so the results stay visible. Press Esc to dismiss the popup or ⌘Return to expand it. Swipe left to close or hide an entry.
+When a file, chat, or terminal pane has focus, **⌘N** opens a new pane of that same type (New File, New Chat, or New Terminal); elsewhere, **⌘N** opens a new window. Choose **Go → Restore Default Entries** to restore built-in pinned entries you hid or unpinned.
 
-To put a pane or popup away, pinch in anywhere over it to minimize it into its sidebar row. To open a sidebar entry in a larger popup, spread your fingers on its sidebar row. While a popup is open, spread anywhere in the window to enlarge it to that larger size.
+When you quit (**⌘Q**), Pre asks about unsaved files and running terminal commands or tasks, then stops chat agents and background commands within a few seconds.
 
-Choose **File → Reopen Last Closed Pane** (⇧⌘T) to reopen a pane closed in this window. Press it again to reopen earlier panes. Pre splits beside the former neighbor if it is still open, or to the right of the focused pane. A closed terminal reopens its saved transcript when terminal history is enabled.
+## Browse history
 
-When a chat, terminal, or file pane has focus, pressing ⌘N opens a new pane of the same type (New Chat, New Terminal, or a blank unsaved New File). Elsewhere, ⌘N opens a new window. Saving an untitled file asks where to save it.
+The sidebar shows only the newest past chats, commits, and closed terminals. Press **⌘Y** (**Go → History**) to open the full list as a popup (expandable or pinnable like any entry).
 
-A pane's × button (or ⌘W) closes what it shows, not just the pane. A terminal ends, an active chat finishes, and a task stops and clears its output. A folder, Changes, Find, Settings or the User Guide starts fresh the next time you open it. Unsaved files and task edits ask first, as do a running command, reply or task. **File → Close Other Panes** (⌥⌘W) closes every pane except the focused one, the same way, asking about each one that needs it. To put a pane away without changing anything, click − (Minimize to Sidebar). Closing a popup only dismisses it. Use ⌘Z to undo that action. Running work asks first: a busy terminal shows **Terminate** and a running chat shows **Stop**. Pinned entries, including **Terminal** and **Chat** before you start one, show **Hide**.
+1. Choose **Chats**, **Commits**, or **Terminals** at the top.
+2. Type in the filter field to narrow results—every word must match (title, author, commit hash, terminal folder, or output). Click **Load More Commits** at the bottom to load past the initial 200.
+3. Click a row to open it (from a History popup it opens in the main area; from a History pane it opens as a popup so the list stays visible). Right-click a row for **Open**, **Open as Popup**, or **Copy Commit Hash**.
 
-To bring back the built-in pinned entries you hid or unpinned, choose **Go → Restore Default Entries**. They return in their default order. Entries you pinned yourself stay pinned and keep any hide.
-
-When you quit (⌘Q), Pre asks about unsaved files and running terminal commands or tasks. It then stops chat agents and background commands and quits within a few seconds without asking again.
+You can also right-click any past chat, commit, or closed terminal in the sidebar and choose **Show All in History**.
 
 ## Install a local build
 
-Run `scripts/install.sh` yourself to build and install Pre. It quits Pre, replaces `~/Applications/Pre.app`, and opens it. Installation moves the release app out of `build/`, leaving one release app bundle.
-
-Swipe right with two fingers inside a pane to go back in its history, or left to go forward. An arrow shows the direction before you lift your fingers. Wide content scrolls first. Once you reach its edge, start a fresh swipe to navigate.
+Run `scripts/install.sh` to build and install Pre locally. It quits Pre, replaces `~/Applications/Pre.app`, and opens it, moving the release app out of `build/`.

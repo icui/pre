@@ -12,11 +12,13 @@ public enum ChatMarkdownBlock: Equatable, Sendable {
     case code(String)
     case rule
 
-    /// Inline math (`$…$`, `\(…\)`) is converted to styled text marked with `MathStyleAttribute`.
-    public static func parse(_ text: String) -> [ChatMarkdownBlock] {
-        var math = MathPlaceholders()
-        let source = math.extract(from: text)
-        return parseMarkdown(source).map { $0.mapText(math.restore) }
+    /// Inline math (`$…$`, `\(…\)`) is converted to styled text marked with `MathStyleAttribute`
+    /// when `math` is true.
+    public static func parse(_ text: String, math: Bool = true) -> [ChatMarkdownBlock] {
+        guard math else { return parseMarkdown(text) }
+        var placeholders = MathPlaceholders()
+        let source = placeholders.extract(from: text)
+        return parseMarkdown(source).map { $0.mapText(placeholders.restore) }
     }
 
     private func mapText(_ transform: (AttributedString) -> AttributedString) -> ChatMarkdownBlock {

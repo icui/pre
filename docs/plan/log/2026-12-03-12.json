@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Milestone: Step 35 — Quick Start and illustrative Help topics.\nRequest: Work on step 35: Quick Start and illustrative Help topics.\nChanges:\n- Added `docs/help/00-quick-start.md` as the first User Guide topic covering smart entries and single-location placement, popups vs. panes, trackpad gestures (swipe right/left, pinch/spread, two-finger back/forward), drag-to-split and drag-to-sidebar, Close (×) vs. Minimize (−), unified input (⌘L) prefixes, context-sensitive ⌘N, and a 4-step first workflow.\n- Refined `docs/help/01-workspaces.md` through `09-plan.md` with compact shortcut/gesture/reference tables, concrete examples, step-by-step workflows, and concise `##` sections for `HelpContextSelector` (also moved the misplaced back/forward swipe note out of `Install a local build` in `01-workspaces.md`).\n- Upgraded `GuideTopic` (`Sources/EditorCore/GuideTopic.swift`) to parse via `ChatMarkdownBlock.parse(source, math: false)` (`Sources/EditorCore/ChatMarkdown.swift`) so tables, bulleted/numbered lists, blockquotes, rules, and `###` subheadings render cleanly in `UserGuide.swift` (with full-width wrapping `Grid` tables).\n- Added dedicated SF Symbols in `Sources/Pre/UserGuide.swift` (`00-quick-start`: `bolt`, `08-chats`: `bubble.left.and.bubble.right`, `09-plan`: `list.bullet.clipboard`).\n- Added `EditorCommand.quickStart` (`CommandRegistry.swift`), **Help → Quick Start** (`GuideCommands` in `UserGuide.swift`), `showQuickStart()` (`WorkspaceWindow.swift`, `CommandRouting.swift`), and Help-title deduplication in `UnifiedMatches.swift` so ⌘L shows one Quick Start row.\nVerification:\n- `swift build` succeeded.\n- Targeted `scripts/test.sh --filter \"guideTopicSearch|taskQuestionGetsTheTasksExampleAndCodingQuestionGetsNothing|instructionThatSharesWordsWithTheGuideGetsNoPassage\"` passed (3/3 tests).\n- Built `build/Pre Dev.app` (`scripts/build-app.sh`), verified **Help → Quick Start**, **⌘L → Quick Start**, and **⌘L → help gestures** open the User Guide directly to Quick Start with the `bolt` icon and cleanly wrapped tables (`build/screenshots/quick-start.png`, `quick-start-tables.png`), then quit Pre Dev cleanly.\nNote: Full skim of all 10 topics and live on-device AFM Help Q&A for Quick Start passages remain for a quick human check.",
+  "createdAt" : "2026-12-04T04:57:09.340Z",
+  "date" : "2026-12-03",
+  "id" : "2026-12-03-12",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "35"
+  ],
+  "title" : "Step 35: Quick Start and illustrative Help topics",
+  "updatedAt" : "2026-12-04T04:57:09.340Z",
+  "updatedBy" : "agent:antigravity"
+}

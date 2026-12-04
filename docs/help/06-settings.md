@@ -1,32 +1,54 @@
 # Settings and highlighting
 
-Press ⌘, and start typing: the filter field has focus, so your text narrows the list right away. Pick **Global** for your defaults or **Workspace** for this folder. Use **Open JSON** to edit the selected settings file. Workspace preferences live in `.pre/settings.json`.
+Press **⌘,** and start typing—the filter field already has focus, so your text narrows settings right away. Switch between **Global** (your defaults) and **Workspace** (stored in `.pre/settings.json`), or click **Open JSON** to edit the underlying file directly.
 
-If a settings file has a mistake, such as an unknown key or a wrong value, Pre ignores that entry and lists it in **Problems** and under **Settings › General › Settings Diagnostics**.
+## General, editor, and shortcuts
 
-Under **Settings › General › Workspace**, configure whether `.pre/` stays out of Git, where Find in Files results open, and the **Plan Folder** (`plan.folder`) if you store the project plan in a committed repository folder such as `docs/plan` instead of local `.pre/plan/`. Use **Move Plan…** there (or in the **Plan** menu) to move an existing plan either way.
-
-Adjust editor font, tab width, line numbers, and wrapping under editor settings. Use **Keyboard Shortcuts** to customize commands. Shortcuts can depend on which pane has focus.
+- **Workspace** (**Settings → General → Workspace**): configure whether `.pre/` stays out of Git, where **Find in Files** opens matches, and the **Plan Folder** (`plan.folder`) for committed plans (such as `docs/plan`). Use **Move Plan…** there or in the **Plan** menu to move an existing plan.
+- **Editor**: adjust font, tab width, line numbers, and word wrap.
+- **Keyboard Shortcuts**: rebind commands; shortcuts can be scoped to which pane has focus.
+- **Diagnostics**: if a settings file contains an unknown key or invalid value, Pre ignores that entry and reports it in **Problems** and under **Settings → General → Settings Diagnostics**.
 
 ## Sidebar
 
-Under **Settings › Sidebar**, choose how many closed dynamic entries appear below the divider. The defaults are 8 recent files, 3 recent folders, 1 past terminal, 3 recent commits and 3 past chats. Entries currently open in a pane or popup always appear and don't count toward these limits. The newest commits, terminals and chats are shown, and the most recently used files and folders. The unified input box (⌘L) still finds the hidden ones, including the latest 20 commits.
+Under **Settings → Sidebar**, choose how many closed dynamic entries appear below the divider. Entries currently open in a pane or popup always appear and never count toward these limits.
 
-Under **Where Entries Open**, choose where each group of entries opens when it isn't already visible: **Files & Folders**, **Chats & Plans** (defaults to **Right Pane**), **Terminals & Builds** (defaults to **Bottom Pane**), **Git & Review**, and **Tools & App**. The choice applies to sidebar clicks, the Go menu, sidebar matches in the unified input box, **New Chat**, **New Terminal**, and running builds. Moving through the sidebar with the arrow keys, opening a file from Projects, and opening a Find match keep their own behavior.
+| Entry type | Default visible closed entries |
+| --- | --- |
+| Recent files | 8 |
+| Recent folders | 3 |
+| Recent commits | 3 |
+| Past chats | 3 |
+| Past terminals | 1 |
 
-- **Current Pane** replaces the focused pane.
-- **Single Pane** closes other panes so this entry fills the window. Other entries stay available in the sidebar.
-- **Left Pane**, **Right Pane**, **Top Pane**, and **Bottom Pane** reuse an existing pane on that side, or split the layout if none exists.
-- **Popup** floats the entry above the panes.
+The newest commits, terminals, and chats appear first, along with the most recently used files and folders. The unified input box (**⌘L**) still finds hidden items, including the latest 20 commits.
 
-An entry that's already in a pane is just focused. Open to the Right and the other directional commands, and dragging to a pane edge, always win. To choose where **Find in Files** opens matched files, see **General › Open Find Results In**.
+### Where entries open
+
+Under **Settings → Sidebar → Where Entries Open**, choose how each group opens when it isn’t already visible—**Files & Folders**, **Chats & Plans** (defaults to **Right Pane**), **Terminals & Builds** (defaults to **Bottom Pane**), **Git & Review**, and **Tools & App**:
+
+| Placement | Behavior |
+| --- | --- |
+| **Current Pane** | Replaces the focused pane |
+| **Single Pane** | Closes other panes so this entry fills the window (others stay in the sidebar) |
+| **Left / Right / Top / Bottom Pane** | Reuses an existing pane on that side, or splits if none exists |
+| **Popup** | Floats the entry above the panes |
+
+An entry that is already open is simply focused. Dragging to a pane edge and directional open commands always split at that edge.
 
 ## Customize syntax highlighting
 
-Save a language definition in `.pre/languages/` for one workspace or in `~/Library/Application Support/Pre/Languages/` for all windows. For example, this definition highlights a keyword in files ending in `.recipe`.
+Add custom language definitions or themes without rebuilding Pre:
+
+| Customization | Workspace path | Global path |
+| --- | --- | --- |
+| Language definition | `.pre/languages/*.json` | `~/Library/Application Support/Pre/Languages/*.json` |
+| Color theme | — | `~/Library/Application Support/Pre/Themes/*.json` |
+
+For example, this definition highlights `mix` as a keyword in `.recipe` files:
 
 ```json
 {"id":"recipe","name":"Recipe","extensions":["recipe"],"words":{"keyword":["mix"]}}
 ```
 
-Save a theme in `~/Library/Application Support/Pre/Themes/` and choose it under **Settings → Syntax Highlighting → Theme**. Editing the selected theme updates open editors.
+Choose a custom theme under **Settings → Syntax Highlighting → Theme**. Editing the active theme file updates open editors immediately.

@@ -72,7 +72,7 @@ extension WorkspaceWindowModel {
         case .previousPrompt, .nextPrompt: return activeChatNavigator != nil
         case .goToLine, .findAndReplace, .findSelection,
              .indent, .outdent, .toggleWordWrap: return activeEditorBuffer != nil
-        case .openItem, .settings, .userGuide, .save, .saveAll, .closeWindow, .home, .unifiedInput,
+        case .openItem, .settings, .userGuide, .quickStart, .save, .saveAll, .closeWindow, .home, .unifiedInput,
              .undo, .redo, .newChat, .showProblems, .configureTasks, .editGlobalTasks: return true
         case .stageAll, .unstageAll, .fetch, .pull, .push, .newBranch, .newWorktree, .openMainCheckout:
             guard let git else { return false }
@@ -153,6 +153,7 @@ extension WorkspaceWindowModel {
         let buffer = activeEditorBuffer
         switch command {
         case .userGuide: showGuide()
+        case .quickStart: showQuickStart()
         case .settings: showSettings()
         case .addReference: WorkspaceRegistry.shared.chooseReferences(for: self)
         case .newTerminal: newTerminal()

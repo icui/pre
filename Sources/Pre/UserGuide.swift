@@ -5,6 +5,7 @@ import SwiftUI
 private extension GuideTopic {
     var symbolName: String {
         switch id.deletingPathExtension().lastPathComponent {
+        case "00-quick-start": "bolt"
         case "01-workspaces": "folder"
         case "02-editing": "pencil"
         case "03-unified-input": "magnifyingglass"
@@ -12,6 +13,8 @@ private extension GuideTopic {
         case "05-git": "arrow.triangle.branch"
         case "06-settings": "gearshape"
         case "07-on-device-intelligence": "sparkles"
+        case "08-chats": "bubble.left.and.bubble.right"
+        case "09-plan": "list.bullet.clipboard"
         default: "book"
         }
     }
@@ -120,7 +123,7 @@ struct UserGuide: View {
     private var article: some View {
         if let topic = selected {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
                     ForEach(topic.blocks.indices, id: \.self) { index in
                         block(topic.blocks[index])
                     }
@@ -137,18 +140,77 @@ struct UserGuide: View {
     }
 
     @ViewBuilder
-    private func block(_ block: GuideTopic.Block) -> some View {
-        switch block.kind {
-        case .header(let level):
-            Text(block.text).font(level == 1 ? .title : .headline)
+    private func block(_ block: ChatMarkdownBlock) -> some View {
+        switch block {
+        case let .heading(text, level):
+            Text(text)
+                .font(level == 1 ? .title : (level == 2 ? .title3.weight(.semibold) : .headline))
+                .padding(.top, level == 1 ? 0 : (level == 2 ? 6 : 2))
                 .accessibilityAddTraits(.isHeader)
-        case .codeBlock:
-            Text(String(block.text.characters).trimmingCharacters(in: .newlines))
-                .font(.system(.body, design: .monospaced))
-                .padding(10)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-        default:
-            Text(block.text)
+        case let .paragraph(text, quoteDepth):
+            quoted(depth: quoteDepth) {
+                Text(text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        case let .listItem(text, marker, depth, quoteDepth):
+            quoted(depth: quoteDepth) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(marker ?? "")
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: marker == "•" ? 10 : 18, alignment: .trailing)
+                    Text(text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.leading, CGFloat(max(depth - 1, 0)) * 16)
+            }
+        case let .table(header, rows):
+            Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 6) {
+                if !header.isEmpty {
+                    GridRow {
+                        ForEach(header.indices, id: \.self) { col in
+                            Text(header[col]).bold()
+                        }
+                    }
+                    Divider()
+                }
+                ForEach(rows.indices, id: \.self) { row in
+                    GridRow {
+                        ForEach(rows[row].indices, id: \.self) { col in
+                            Text(rows[row][col])
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+        case let .code(text):
+            ScrollView(.horizontal, showsIndicators: true) {
+                Text(text)
+                    .font(.system(.body, design: .monospaced))
+                    .padding(10)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+        case .rule:
+            Divider().padding(.vertical, 2)
+        }
+    }
+
+    @ViewBuilder
+    private func quoted<Content: View>(depth: Int, @ViewBuilder content: () -> Content) -> some View {
+        if depth > 0 {
+            HStack(alignment: .top, spacing: 8) {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(.separator)
+                    .frame(width: 3)
+                content()
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.leading, CGFloat(max(depth - 1, 0)) * 12)
+        } else {
+            content()
         }
     }
 }
@@ -159,17 +221,25 @@ struct GuideCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .help) {
+            Button(EditorCommand.quickStart.descriptor.title) {
+                openGuide(quickStart: true)
+            }
+            .commandShortcut(.quickStart, window?.commands ?? CommandRegistry())
             Button(EditorCommand.userGuide.descriptor.title) {
-                let registry = WorkspaceRegistry.shared
-                if let target = window ?? registry.activeWindow ?? registry.windows.first {
-                    target.window?.makeKeyAndOrderFront(nil)
-                    target.showGuide()
-                } else {
-                    registry.pendingUtility = .userGuide
-                    openWindow(id: WorkspaceWindow.sceneID)
-                }
+                openGuide(quickStart: false)
             }
             .commandShortcut(.userGuide, window?.commands ?? CommandRegistry())
+        }
+    }
+
+    private func openGuide(quickStart: Bool) {
+        let registry = WorkspaceRegistry.shared
+        if let target = window ?? registry.activeWindow ?? registry.windows.first {
+            target.window?.makeKeyAndOrderFront(nil)
+            if quickStart { target.showQuickStart() } else { target.showGuide() }
+        } else {
+            registry.pendingUtility = quickStart ? .quickStart : .userGuide
+            openWindow(id: WorkspaceWindow.sceneID)
         }
     }
 }

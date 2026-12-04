@@ -1,9 +1,24 @@
 # Unified input and suggestions
 
-Press ⌘L (or choose **Go → Command Bar**), or start typing when no text field or editor has focus. Enter part of a filename or command name, select a result with the arrow keys, and press Return. Press Esc to return to your work.
+Press **⌘L** (**Go → Command Bar**)—or simply start typing when no editor or text field has focus—to open the unified input box in the title bar. Pick a result with the arrow keys and press **Return**, or press **Esc** to return to your work.
 
-Prefix a query with `/` to search commands available in the current window. For example, with a main folder open, type `/add reference` and press Return to choose a reference folder. With a file open, enter `:42:5` to jump to line 42, column 5. Type `find in files TODO` to start a workspace search. Enter `$ git status` to run a command in a terminal.
+## Query prefixes and examples
 
-Type `help worktrees` to open the Git article directly. Help results match topic titles, headings, and article text. In **Help → Pre User Guide**, use **Filter help** to narrow the topics. Expand the popup to read alongside your work.
+| What you type | What it does |
+| --- | --- |
+| `WorkspaceWindow.swift` | Fuzzy-open a file or sidebar entry |
+| `Sources/Pre/` | Open a subfolder as its own **Projects** entry (trailing `/`) |
+| `/add reference` | Search commands available in the current window |
+| `:42:5` (or `42` with a file open) | Jump to line 42, column 5 in the active file |
+| `find in files TODO` | Start a workspace-wide search for `TODO` |
+| `$ git status` | Run a shell command in a new terminal |
+| `help worktrees` | Jump straight to the matching User Guide topic |
+| `New Chat with Claude` | Start a chat with a specific agent or model |
 
-For natural-language requests and the Tab shortcut, see **On-device intelligence (AFM)** in the guide.
+## Search the User Guide
+
+Type `help` followed by any topic or keyword—such as `help gestures`, `help tasks`, or `help worktrees`—to open that article directly. Help matches topic titles, section headings, and article text. Inside **Help → Pre User Guide**, use **Filter help…** to narrow topics, and press **⌘Return** to expand the guide popup into a side-by-side pane.
+
+## On-device suggestions
+
+With Apple Intelligence enabled, you can also type a plain-English request (such as “run the tests” or “how do I revert an agent run?”) and press **Tab** for a suggested action or a short answer from this guide. See **On-device intelligence (AFM)** for details.
