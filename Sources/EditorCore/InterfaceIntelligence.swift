@@ -1181,6 +1181,10 @@ public protocol InterfaceIntelligenceProvider: Sendable {
     /// Drafts a commit message from bounded Git status and diff excerpts.
     /// Returns `nil` when off, unavailable, or generation fails.
     func generateCommitMessage(_ request: CommitMessageRequest) async -> String?
+
+    /// Answers a question about Pre from the one User Guide section `HelpContextSelector` chose.
+    /// Returns `nil` when off, unavailable, or the section doesn't answer it.
+    func answerHelpQuestion(_ request: HelpAnswerRequest) async -> HelpAnswer?
 }
 
 public extension InterfaceIntelligenceProvider {
@@ -1218,6 +1222,10 @@ public struct CuratedInterfaceIntelligence: InterfaceIntelligenceProvider {
     public func generateCommitMessage(_ request: CommitMessageRequest) async -> String? {
         nil
     }
+
+    public func answerHelpQuestion(_ request: HelpAnswerRequest) async -> HelpAnswer? {
+        nil
+    }
 }
 
 /// Recorded-output fixture implementation for `scripts/test.sh` and scripted UI tests.
@@ -1241,6 +1249,7 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
     private let defaultSearchProposal: SearchQueryProposal?
     private let searchReordering: SearchModelReordering?
     private let defaultCommitMessage: String?
+    private let helpAnswerByLowercasedQuestion: [String: String]
     private let registry: SettingsRegistry
     private let simulatedDelayNanoseconds: UInt64
 
@@ -1253,6 +1262,7 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         defaultSearchProposal: SearchQueryProposal? = nil,
         searchReordering: SearchModelReordering? = nil,
         defaultCommitMessage: String? = nil,
+        helpAnswerByQuestion: [String: String] = [:],
         registry: SettingsRegistry = .builtIn,
         simulatedDelayNanoseconds: UInt64 = 0
     ) {
@@ -1273,6 +1283,9 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         self.defaultSearchProposal = defaultSearchProposal
         self.searchReordering = searchReordering
         self.defaultCommitMessage = defaultCommitMessage
+        self.helpAnswerByLowercasedQuestion = Dictionary(
+            helpAnswerByQuestion.map { ($0.key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), $0.value) },
+            uniquingKeysWith: { first, _ in first })
         self.registry = registry
         self.simulatedDelayNanoseconds = simulatedDelayNanoseconds
     }
@@ -1375,6 +1388,17 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         let subject = String(parts.first ?? "")
         let body = parts.count > 1 ? String(parts[1]) : ""
         return CommitMessageValidator.format(subject: subject, body: body)
+    }
+
+    public func answerHelpQuestion(_ request: HelpAnswerRequest) async -> HelpAnswer? {
+        guard status.isAvailable else { return nil }
+        if simulatedDelayNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: simulatedDelayNanoseconds)
+            if Task.isCancelled { return nil }
+        }
+        let key = request.question.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let raw = helpAnswerByLowercasedQuestion[key] else { return nil }
+        return HelpAnswer.validated(raw, answered: true, for: request)
     }
 }
 

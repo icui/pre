@@ -271,6 +271,9 @@ private struct InputTextField: NSViewRepresentable {
         private var intentInferenceTask: Task<Void, Never>?
         private var currentIntentQuery = ""
         private var currentIntentPreview: IntentPreview?
+        /// An "Ask about Pre" answer, shown instead of a suggested action for questions the Guide covers.
+        private var currentHelpAnswer: HelpAnswer?
+        private var hasIntentResult: Bool { currentIntentPreview != nil || currentHelpAnswer != nil }
         private var isIntentLoading = false
         private var intentRequestedExplicitly = false
         private var intentNoActionQuery: String?
@@ -322,6 +325,7 @@ private struct InputTextField: NSViewRepresentable {
             intentInferenceTask = nil
             currentIntentQuery = ""
             currentIntentPreview = nil
+            currentHelpAnswer = nil
             isIntentLoading = false
             intentRequestedExplicitly = false
             intentNoActionQuery = nil
@@ -340,6 +344,7 @@ private struct InputTextField: NSViewRepresentable {
                 intentInferenceTask?.cancel()
                 intentInferenceTask = nil
                 currentIntentPreview = nil
+            currentHelpAnswer = nil
                 isIntentLoading = false
                 intentRequestedExplicitly = false
                 if query != currentIntentQuery {
@@ -348,7 +353,7 @@ private struct InputTextField: NSViewRepresentable {
             }
 
             let noMatchNote: String? = {
-                guard matches.isEmpty, currentIntentPreview == nil, !isIntentLoading,
+                guard matches.isEmpty, !hasIntentResult, !isIntentLoading,
                       IntentPreviewRequest.isEligibleFreeFormQuery(query) else { return nil }
                 if !availability.isAvailable {
                     if availability == .disabledInSettings {
@@ -369,6 +374,7 @@ private struct InputTextField: NSViewRepresentable {
                 matches,
                 intentPreview: currentIntentPreview,
                 isIntentLoading: isIntentLoading,
+                helpAnswer: currentHelpAnswer.map { ($0, parent.model.helpAnswerActions(for: $0)) },
                 noMatchNote: noMatchNote,
                 at: field,
                 width: parent.fieldWidth,
@@ -397,7 +403,7 @@ private struct InputTextField: NSViewRepresentable {
                 intentDebounceTask != nil
                 || intentInferenceTask != nil
                 || isIntentLoading
-                || currentIntentPreview != nil
+                || hasIntentResult
                 || intentNoActionQuery == query
             ) {
                 return
@@ -407,6 +413,7 @@ private struct InputTextField: NSViewRepresentable {
             intentInferenceTask = nil
             currentIntentQuery = query
             currentIntentPreview = nil
+            currentHelpAnswer = nil
             isIntentLoading = false
             intentRequestedExplicitly = false
             intentNoActionQuery = nil
@@ -423,11 +430,17 @@ private struct InputTextField: NSViewRepresentable {
         private func startIntentInference(for query: String) {
             let provider = parent.model.intelligenceProvider
             let intentRequest = parent.model.makeIntentPreviewRequest(query: query, menus: menus)
+            // A question the User Guide covers gets an answer; anything else, a suggested action.
+            let helpRequest = parent.model.helpSelector.passage(for: query, minimumDistinctWords: 1)
+                .map { HelpAnswerRequest(question: query, passage: $0) }
             intentInferenceTask?.cancel()
             currentIntentQuery = query
             intentInferenceTask = Task { @MainActor [weak self] in
-                let preview = await Task.detached(priority: .userInitiated) {
-                    await provider.classifyIntent(intentRequest)
+                let (answer, preview) = await Task.detached(priority: .userInitiated) { () -> (HelpAnswer?, IntentPreview?) in
+                    if let helpRequest, let answer = await provider.answerHelpQuestion(helpRequest) {
+                        return (answer, nil)
+                    }
+                    return (nil, await provider.classifyIntent(intentRequest))
                 }.value
 
                 guard !Task.isCancelled, let self, self.parent.state.isFocused, !self.dismissed,
@@ -437,7 +450,14 @@ private struct InputTextField: NSViewRepresentable {
                 self.intentRequestedExplicitly = false
                 self.isIntentLoading = false
 
-                if let preview {
+                if let answer {
+                    self.currentHelpAnswer = answer
+                    self.intentNoActionQuery = nil
+                    self.refresh(preserveSelection: true)
+                    if shouldSelectIntent {
+                        _ = self.results.selectIntentPreview()
+                    }
+                } else if let preview {
                     self.currentIntentPreview = preview
                     self.intentNoActionQuery = nil
                     self.refresh(preserveSelection: true)
@@ -463,7 +483,7 @@ private struct InputTextField: NSViewRepresentable {
             }
 
             dismissed = false
-            if currentIntentPreview != nil && currentIntentQuery == query {
+            if hasIntentResult && currentIntentQuery == query {
                 if !results.isShown {
                     refresh(preserveSelection: false)
                 }
@@ -482,6 +502,7 @@ private struct InputTextField: NSViewRepresentable {
             } else {
                 currentIntentQuery = query
                 currentIntentPreview = nil
+            currentHelpAnswer = nil
                 startIntentInference(for: query)
                 refresh(preserveSelection: true)
             }

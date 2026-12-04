@@ -164,6 +164,8 @@ struct ChatSessionsTests {
 
         #expect(selector.passage(for: "Write a Swift function that reverses a linked list") == nil)
         #expect(selector.passage(for: "Why does this loop never terminate?") == nil)
+        // One shared word ("task" in heading and text) isn't enough for a chat.
+        #expect(selector.passage(for: "Why does this async task hang?") == nil)
         #expect(selector.passage(for: "How do I create a worktree?")?.topicID == "05-git")
     }
 

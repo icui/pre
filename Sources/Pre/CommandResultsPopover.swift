@@ -6,15 +6,16 @@ import EditorCore
 final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     private enum Row {
         case match(UnifiedMatch)
-        case intentHeader
+        case intentHeader(String)
         case intentPreview(IntentPreview)
+        case helpAnswer(NSAttributedString, height: CGFloat)
         case intentLoading
         case emptyNote(String)
 
         var isSelectable: Bool {
             switch self {
             case .match, .intentPreview: true
-            case .intentHeader, .intentLoading, .emptyNote: false
+            case .intentHeader, .intentLoading, .emptyNote, .helpAnswer: false
             }
         }
 
@@ -25,6 +26,7 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
             case .intentPreview: 48
             case .intentLoading: 34
             case .emptyNote: 38
+            case .helpAnswer(_, let height): height
             }
         }
 
@@ -32,7 +34,7 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
             switch self {
             case .match(let m): "match:\(m.id.commandID):\(m.title):\(m.category)"
             case .intentPreview(let p): "intent:\(p.title):\(p.subtitle)"
-            case .intentHeader, .intentLoading, .emptyNote: nil
+            case .intentHeader, .intentLoading, .emptyNote, .helpAnswer: nil
             }
         }
     }
@@ -103,6 +105,7 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         _ results: [UnifiedMatch],
         intentPreview: IntentPreview? = nil,
         isIntentLoading: Bool = false,
+        helpAnswer: (answer: HelpAnswer, actions: [IntentPreview])? = nil,
         noMatchNote: String? = nil,
         at field: NSTextField,
         width: CGFloat,
@@ -114,9 +117,15 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         }()
 
         var nextRows: [Row] = results.map(Row.match)
-        if let intentPreview {
+        if let helpAnswer {
+            let text = Self.answerText(helpAnswer.answer.text)
+            let height = Self.answerHeight(text, width: width)
             let insertAt = min(nextRows.count, 4)
-            nextRows.insert(contentsOf: [.intentHeader, .intentPreview(intentPreview)], at: insertAt)
+            nextRows.insert(contentsOf: [.intentHeader("Answer from the User Guide"), .helpAnswer(text, height: height)]
+                + helpAnswer.actions.map(Row.intentPreview), at: insertAt)
+        } else if let intentPreview {
+            let insertAt = min(nextRows.count, 4)
+            nextRows.insert(contentsOf: [.intentHeader("Suggested Action · Confirm to run"), .intentPreview(intentPreview)], at: insertAt)
         } else if isIntentLoading {
             let insertAt = min(nextRows.count, 4)
             nextRows.insert(.intentLoading, at: insertAt)
@@ -148,7 +157,7 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         guard let host = field.window else { return }
         let anchor = host.convertToScreen(field.convert(field.bounds, to: nil))
         let totalHeight = rows.reduce(CGFloat(0)) { $0 + $1.height }
-        let maxHeight: CGFloat = 304
+        let maxHeight: CGFloat = rows.contains { if case .helpAnswer = $0 { true } else { false } } ? 400 : 304
         let height = min(maxHeight, totalHeight) + 8
         panel.setFrame(NSRect(x: (anchor.midX - width / 2).rounded(),
                               y: (anchor.midY - UnifiedInputBox.height / 2 - height - 2).rounded(),
@@ -204,7 +213,7 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
             choose?(match)
         case .intentPreview(let preview):
             chooseIntent?(preview)
-        case .intentHeader, .intentLoading, .emptyNote:
+        case .intentHeader, .intentLoading, .emptyNote, .helpAnswer:
             break
         }
     }
@@ -224,8 +233,10 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         switch rows[row] {
         case .match(let match):
             return makeMatchCell(match)
-        case .intentHeader:
-            return makeIntentHeaderCell(showDivider: row > 0)
+        case .intentHeader(let title):
+            return makeIntentHeaderCell(title, showDivider: row > 0)
+        case .helpAnswer(let text, _):
+            return makeHelpAnswerCell(text)
         case .intentPreview(let preview):
             return makeIntentPreviewCell(preview)
         case .intentLoading:
@@ -339,7 +350,56 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         return cell
     }
 
-    private func makeIntentHeaderCell(showDivider: Bool) -> NSView {
+    private static let answerInset: CGFloat = 10
+    private static let answerFont = NSFont.systemFont(ofSize: 13)
+
+    /// The answer's inline Markdown (bold menu names, `code`) in the popover's font.
+    private static func answerText(_ markdown: String) -> NSAttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        let parsed = (try? AttributedString(markdown: markdown, options: options)) ?? AttributedString(markdown)
+        let result = NSMutableAttributedString(string: String(parsed.characters))
+        let full = NSRange(location: 0, length: result.length)
+        result.addAttributes([.font: answerFont, .foregroundColor: NSColor.labelColor], range: full)
+        let bold = NSFontManager.shared.convert(answerFont, toHaveTrait: .boldFontMask)
+        let mono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        for run in parsed.runs {
+            guard let intent = run.inlinePresentationIntent else { continue }
+            let range = NSRange(run.range, in: parsed)
+            if intent.contains(.stronglyEmphasized) { result.addAttribute(.font, value: bold, range: range) }
+            if intent.contains(.code) { result.addAttribute(.font, value: mono, range: range) }
+        }
+        return result
+    }
+
+    private static func answerHeight(_ text: NSAttributedString, width: CGFloat) -> CGFloat {
+        // The table sits 4 pt inside the panel on each side.
+        let textWidth = max(80, width - 8 - answerInset * 2)
+        let bounds = text.boundingRect(with: NSSize(width: textWidth, height: .greatestFiniteMagnitude),
+                                       options: [.usesLineFragmentOrigin, .usesFontLeading])
+        return ceil(bounds.height) + 12
+    }
+
+    private func makeHelpAnswerCell(_ text: NSAttributedString) -> NSView {
+        let cell = NSTableCellView()
+        cell.identifier = NSUserInterfaceItemIdentifier("HelpAnswerCell")
+        let label = NSTextField(wrappingLabelWithString: "")
+        label.attributedStringValue = text
+        label.isSelectable = false
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        cell.addSubview(label)
+        cell.textField = label
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.answerInset),
+            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -Self.answerInset),
+            label.topAnchor.constraint(equalTo: cell.topAnchor, constant: 4)
+        ])
+        cell.setAccessibilityIdentifier("PreHelpAnswerRow")
+        cell.setAccessibilityLabel("Answer: \(text.string)")
+        return cell
+    }
+
+    private func makeIntentHeaderCell(_ titleText: String, showDivider: Bool) -> NSView {
         let cell = NSTableCellView()
         cell.identifier = NSUserInterfaceItemIdentifier("IntentHeaderCell")
 
@@ -361,7 +421,7 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
         icon.translatesAutoresizingMaskIntoConstraints = false
         icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
 
-        let title = NSTextField(labelWithString: "Suggested Action · Confirm to run")
+        let title = NSTextField(labelWithString: titleText)
         title.font = .systemFont(ofSize: 10.5, weight: .medium)
         title.textColor = .secondaryLabelColor
         title.translatesAutoresizingMaskIntoConstraints = false
@@ -475,7 +535,7 @@ final class CommandResultsPopover: NSObject, NSTableViewDataSource, NSTableViewD
 
     private func symbolName(for action: IntentAction) -> String {
         switch action {
-        case .command: "command"
+        case .command(let id, _): id.hasPrefix("help.") ? "book" : "command"
         case .terminalCommand: "terminal"
         case .task: "hammer"
         case .commitMessage: "plusminus.circle"

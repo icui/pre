@@ -82,6 +82,9 @@ enum AppIntelligence {
                     )
                 ],
                 defaultCommitMessage: "Update workspace changes",
+                helpAnswerByQuestion: [
+                    "how do i use worktrees in pre?": "Open **Worktrees** and choose **New Worktree**, then pick a branch and a destination. Open the linked checkout in its own window to work there."
+                ],
                 registry: SettingsRegistry.builtIn
             )
         }
@@ -405,6 +408,20 @@ extension WorkspaceWindowModel {
             availableSettings: candidateSettings,
             availableChats: chats.active.map { IntentCandidateChat(id: $0.id, title: $0.title) }
         )
+    }
+
+    /// The row under an "Ask about Pre" answer: open the Guide topic it came from. (The box's
+    /// deterministic "Ask in New Chat" row already covers taking the question further.)
+    func helpAnswerActions(for answer: HelpAnswer) -> [IntentPreview] {
+        var actions: [IntentPreview] = []
+        if let topic = guideLibrary.topics.first(where: { $0.commandID == "help." + answer.passage.topicID }) {
+            actions.append(IntentPreview(
+                action: .command(commandID: topic.commandID, title: topic.title),
+                title: "Open “\(topic.title)”",
+                subtitle: answer.passage.heading == topic.title ? "Pre User Guide" : "Pre User Guide · \(answer.passage.heading)",
+                reason: "", confirmLabel: "Open"))
+        }
+        return actions
     }
 
     /// Executes a user-confirmed `IntentPreview` from the unified input box.

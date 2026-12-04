@@ -77,8 +77,12 @@ public struct HelpContextSelector: Sendable {
     /// Longest passage handed over, in characters.
     public static let passageLimit = 2000
 
-    /// The best section for `question`, or nil when it isn't about Pre.
-    public func passage(for question: String) -> HelpPassage? {
+    /// The best section for `question`, or nil when it isn't about Pre. A section needs a question
+    /// word in its heading or topic title and `minimumDistinctWords` different question words in
+    /// all. Chats need 2, so one shared word ("Why does this async task hang?") attaches nothing;
+    /// the input box's answer needs 1, since the model must also confirm the section answers it.
+    /// Among eligible sections, heading words score 3 and every word the text uses scores 1.
+    public func passage(for question: String, minimumDistinctWords: Int = 2) -> HelpPassage? {
         guard Self.asksAboutPre(question) else { return nil }
         let words = Self.words(question)
         guard !words.isEmpty else { return nil }
@@ -86,11 +90,14 @@ public struct HelpContextSelector: Sendable {
         for section in sections {
             let headingHits = words.intersection(section.headingWords)
             guard !headingHits.isEmpty else { continue }
-            let bodyHits = words.intersection(section.bodyWords).subtracting(headingHits)
+            // A heading word the section's text also uses counts again, so the section that
+            // explains it beats a topic introduction that only shares the title.
+            let bodyHits = words.intersection(section.bodyWords)
+            guard headingHits.union(bodyHits).count >= minimumDistinctWords else { continue }
             let score = headingHits.count * 3 + bodyHits.count
             if score > (best?.score ?? 0) { best = (score, section) }
         }
-        guard let best, best.score >= 4 else { return nil }
+        guard let best else { return nil }
         let text = best.section.text.count > Self.passageLimit
             ? String(best.section.text.prefix(Self.passageLimit)) + "\n…"
             : best.section.text
@@ -112,6 +119,7 @@ public struct HelpContextSelector: Sendable {
         "into", "is", "it", "its", "me", "my", "of", "on", "or", "so", "that", "the", "their", "then", "this",
         "to", "use", "using", "want", "what", "when", "where", "which", "why", "with", "you", "your", "should",
         "would", "could", "get", "make", "set", "up", "one", "new", "file", "files", "code", "write", "function",
+        "pre",
     ]
 
     /// Lowercased content words with a plural `s` dropped, so “tasks” matches “task”.
@@ -119,10 +127,69 @@ public struct HelpContextSelector: Sendable {
         var result: Set<String> = []
         for raw in text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
             var word = String(raw)
+            // Check stop words before dropping the `s`, or "this" and "does" become content words.
+            guard !stopWords.contains(word) else { continue }
             if word.count > 3, word.hasSuffix("s"), !word.hasSuffix("ss") { word.removeLast() }
             guard word.count > 1, !stopWords.contains(word) else { continue }
             result.insert(word)
         }
         return result
+    }
+}
+
+/// A question about Pre and the Guide section chosen for it by `HelpContextSelector`.
+public struct HelpAnswerRequest: Equatable, Hashable, Sendable {
+    public var question: String
+    public var passage: HelpPassage
+
+    public init(question: String, passage: HelpPassage) {
+        self.question = question
+        self.passage = passage
+    }
+
+    public var cacheKey: String {
+        question.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            + "|" + passage.topicID + "|" + passage.heading
+    }
+}
+
+extension HelpPassage: Hashable {}
+
+/// A short answer to a question about Pre, grounded in one User Guide section.
+public struct HelpAnswer: Equatable, Hashable, Sendable {
+    public var question: String
+    /// Inline Markdown, a few sentences at most.
+    public var text: String
+    public var passage: HelpPassage
+
+    public init(question: String, text: String, passage: HelpPassage) {
+        self.question = question
+        self.text = text
+        self.passage = passage
+    }
+
+    /// Longest answer shown, in characters.
+    public static let maxLength = 420
+
+    /// Trims a model's answer and drops an empty one, so only something worth reading is shown.
+    public static func validated(_ raw: String, answered: Bool, for request: HelpAnswerRequest) -> HelpAnswer? {
+        guard answered else { return nil }
+        var text = raw
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count >= 8 else { return nil }
+        if text.count > maxLength {
+            let prefix = String(text.prefix(maxLength))
+            // End on the last full sentence when there is one.
+            if let end = prefix.lastIndex(where: { ".!?".contains($0) }), prefix.distance(from: prefix.startIndex, to: end) > maxLength / 2 {
+                text = String(prefix[...end])
+            } else {
+                text = prefix.trimmingCharacters(in: .whitespaces) + "…"
+            }
+        }
+        return HelpAnswer(question: request.question, text: text, passage: request.passage)
     }
 }

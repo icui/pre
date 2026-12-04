@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Follows proposal p-2ee7e73e (step 35, Ask about Pre). Human relayed a review comment: “Why does this async task hang?” in a chat got the “Terminal, tasks and problems › Define a task” passage. Confirmed, with an extra cause: `HelpContextSelector.words` dropped the plural `s` before the stop-word check, so “this”/“does” became “thi”/“doe” and matched almost every section (this question already matched before step 35).\n\nChanges (HelpContext.swift): eligibility is now `minimumDistinctWords` (chats 2, which is the old score-4 rule exactly; ⌘L answer 1), with the 3/1 score used only for ranking; stop words are checked before dropping `s`. UnifiedInputBox passes `minimumDistinctWords: 1`. Added the question to `taskQuestionGetsTheTasksExampleAndCodingQuestionGetsNothing`. Skill note updated.\n\nVerification: `timeout 300 scripts/test.sh --filter \"taskQuestionGetsTheTasksExampleAndCodingQuestionGetsNothing|instructionThatSharesWordsWithTheGuideGetsNoPassage\"` passed (2 tests); `swift build` passed. Not re-checked live in Pre Dev; the ⌘L worktrees question still ranks “Work on a separate checkout” first by the same scores.",
+  "createdAt" : "2026-12-04T03:20:28.254Z",
+  "id" : "2026-12-04-1",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Step 35 review fix: help passages on coding questions",
+  "updatedAt" : "2026-12-04T03:20:28.254Z",
+  "updatedBy" : "agent:claude"
+}

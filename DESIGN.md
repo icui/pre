@@ -15,7 +15,7 @@ In agentic work, a developer spends less time typing and more time **directing**
 - What does the code say?
 - What should happen next, and which tool should do it?
 
-Everything the user can look at is a smart entry in one sidebar. A curated algorithm decides what shows up and in what order. An on-device model helps in three places only: interpreting free-form intent in the unified input box's popover sheet (its intent preview), turning a question into a proposed search in find in files, and optionally boosting the sidebar ranking.
+Everything the user can look at is a smart entry in one sidebar. A curated algorithm decides what shows up and in what order. An on-device model helps in four places only: interpreting free-form intent in the unified input box's popover sheet (its intent preview), answering short questions about Pre there from the User Guide, turning a question into a proposed search in find in files, and optionally boosting the sidebar ranking.
 
 **Native macOS conventions.** When a new UI element has a familiar macOS counterpart, use it as the starting point for placement, appearance, and interaction. For example, the explorer follows Finder by showing the current view’s icon in a toolbar menu and marking the selected view in that menu.
 
@@ -200,6 +200,7 @@ Running terminals appear as terminal-session entries. A shell the user ends leav
 | Non-persistent entries: which turn up, in what order | Curated algorithm | Optional smart boost (reorder only) | Curated algorithm alone |
 | Unified input box matches | Curated algorithm | None | Same |
 | Input box intent preview | AFM3, then user confirmation | Classifies intent and target | Intent preview section is omitted |
+| Input box answer about Pre | Curated pick of one User Guide section | Answers from that section only, or declines | Help topics still match by name |
 | Find in files | Plain search, run by the user | Proposes a search from a question (user edits and runs it); may reorder result files | Plain search only |
 | Where an entry opens | Default per entry type, then remembered location | None | Same |
 
@@ -233,7 +234,7 @@ A focused terminal receives typing and unassigned Control keys. Pre handles its 
 
 Two kinds of AI, kept apart:
 
-- **Interface intelligence**: AFM3 on the device. It powers the unified input box's intent preview and find-in-files search proposals, and can boost sidebar ranking. It never edits files, runs commands or answers approvals; anything it proposes runs only after the user confirms.
+- **Interface intelligence**: AFM3 on the device. It powers the unified input box's intent preview and answers about Pre, find-in-files search proposals, and can boost sidebar ranking. It never edits files, runs commands or answers approvals; anything it proposes runs only after the user confirms.
 - **Coding agents**: installed CLIs (Claude Code, Codex) that do the work.
 
 Agent concepts (**Proposed**):

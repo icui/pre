@@ -60,6 +60,16 @@ actor IntelligenceDecisionCache {
         store(value, for: key, in: &commitMessageCache, order: &commitMessageOrder)
     }
 
+    private var helpAnswerCache: [String: HelpAnswer?] = [:]
+    private var helpAnswerOrder: [String] = []
+    func helpAnswer(for key: String) -> (hit: Bool, value: HelpAnswer?) {
+        guard let value = helpAnswerCache[key] else { return (false, nil) }
+        return (true, value)
+    }
+    func storeHelpAnswer(_ value: HelpAnswer?, for key: String) {
+        store(value, for: key, in: &helpAnswerCache, order: &helpAnswerOrder)
+    }
+
     func clearAll() {
         sidebarCache.removeAll()
         sidebarOrder.removeAll()
@@ -71,6 +81,8 @@ actor IntelligenceDecisionCache {
         reorderOrder.removeAll()
         commitMessageCache.removeAll()
         commitMessageOrder.removeAll()
+        helpAnswerCache.removeAll()
+        helpAnswerOrder.removeAll()
     }
 
     private func store<T>(_ value: T, for key: String, in dict: inout [String: T], order: inout [String]) {
@@ -807,6 +819,72 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             return formatted
         } catch {
             log("generateCommitMessage error=\(error.localizedDescription)")
+            return nil
+        }
+        #else
+        return nil
+        #endif
+    }
+
+    // MARK: - Ask about Pre
+
+    public func answerHelpQuestion(_ request: HelpAnswerRequest) async -> HelpAnswer? {
+        guard availability().isAvailable else { return nil }
+        let cacheKey = request.cacheKey
+        let cached = await cache.helpAnswer(for: cacheKey)
+        if cached.hit { return cached.value }
+
+        #if canImport(FoundationModels)
+        let start = ContinuousClock.now
+        let passage = request.passage
+        // The question goes last, after the stable Guide text (see the skill's prompt layout notes).
+        let prompt = """
+        User Guide: \(passage.topicTitle) › \(passage.heading)
+        \(passage.text)
+
+        Question: "\(sanitizeSingleLine(request.question, maxLength: 300))"
+        """
+        do {
+            let rootSchema = DynamicGenerationSchema(
+                name: "HelpAnswer",
+                description: "An answer to a question about the Pre editor, taken only from the User Guide text",
+                properties: [
+                    // The answer comes first: deciding `answered` before writing made the model
+                    // decline questions the text covers (live check, 2026-12-03).
+                    DynamicGenerationSchema.Property(
+                        name: "answer",
+                        description: "One to three short sentences answering the question from the User Guide text",
+                        schema: DynamicGenerationSchema(type: String.self)
+                    ),
+                    DynamicGenerationSchema.Property(
+                        name: "answered",
+                        description: "true when the answer comes from the User Guide text; false when the text doesn't cover the question",
+                        schema: DynamicGenerationSchema(type: Bool.self)
+                    )
+                ]
+            )
+            let schema = try GenerationSchema(root: rootSchema, dependencies: [])
+            let session = LanguageModelSession(
+                model: SystemLanguageModel.default,
+                instructions: """
+                You answer questions about Pre, a macOS code editor, using only the User Guide text you are given.
+                Answer in one to three short sentences, addressed to the person asking ("Press ⌘L…").
+                Name menu items, settings and keyboard shortcuts exactly as the text writes them, in **bold** where the text bolds them.
+                Never add steps, shortcuts or features the text doesn't mention.
+                If the text doesn't cover the question, set answered to false.
+                """
+            )
+            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 200)
+            let response = try await session.respond(to: prompt, schema: schema, options: options)
+            guard !Task.isCancelled else { return nil }
+            let answered = (try? response.content.value(Bool.self, forProperty: "answered")) ?? false
+            let raw = (try? response.content.value(String.self, forProperty: "answer")) ?? ""
+            let answer = HelpAnswer.validated(raw, answered: answered, for: request)
+            await cache.storeHelpAnswer(answer, for: cacheKey)
+            log("answerHelpQuestion topic=\(passage.topicID) answered=\(answer != nil) ms=\(String(format: "%.1f", elapsedMilliseconds(since: start)))")
+            return answer
+        } catch {
+            log("answerHelpQuestion error=\(error.localizedDescription)")
             return nil
         }
         #else
