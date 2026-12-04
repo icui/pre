@@ -289,6 +289,9 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// A turn ended (done or failed) while the chat wasn't shown; cleared when it is shown.
     /// Separate from `run.hasUnreviewedEdits`: seeing the reply isn't reviewing its edits.
     public var isUnread = false
+    /// Turns started in this session (steering joins the running turn). A restored chat with
+    /// messages counts as one, so AFM names only a chat's first turn. Kept in memory only.
+    public var turnCount = 0
     /// Each finished run's changed files, compared with its pre-run snapshot. Kept in memory only.
     public var reviews: [RunReview] = []
     /// Approvals the person allowed for the session (`AgentApprovalRequest.sessionGrantKey`);
@@ -357,7 +360,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             && lhs.pinnedContext == rhs.pinnedContext && lhs.messages == rhs.messages && lhs.run == rhs.run && lhs.queue == rhs.queue
             && lhs.finished == rhs.finished && lhs.streamingMessageID == rhs.streamingMessageID
             && lhs.isUnread == rhs.isUnread && lhs.writeWait == rhs.writeWait && lhs.reviews == rhs.reviews && lhs.sessionGrants == rhs.sessionGrants
-            && lhs.codexSandbox == rhs.codexSandbox
+            && lhs.codexSandbox == rhs.codexSandbox && lhs.turnCount == rhs.turnCount
             && lhs.agentSessionID == rhs.agentSessionID && lhs.model == rhs.model && lhs.effort == rhs.effort
     }
 
@@ -403,6 +406,25 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         return word.trimmingCharacters(in: .whitespaces) + "…"
     }
 
+    /// What AFM3 needs to name this chat, once its first turn has ended. Nil for a chat linked to a
+    /// plan step (its first line already names the step), after a second turn, or once the title
+    /// is no longer the first-line title, so each chat is named at most once. Messages steered into the
+    /// first turn count as part of it.
+    public var titleRequest: ChatTitleRequest? {
+        guard turnCount == 1, hasFirstLineTitle, !run.isRunning,
+              let first = messages.first(where: { $0.role == .user }) else { return nil }
+        let reply = messages.filter { $0.role == .assistant }.map(\.text).joined(separator: "\n")
+        let edited = reviews.flatMap { $0.changes.map(\.path) }
+        return ChatTitleRequest(firstMessage: first.text, attachmentTitles: first.attachments.map(\.title),
+                                replyExcerpt: reply, editedFiles: edited)
+    }
+
+    /// The title is still the first line of the first message, in a chat not linked to a plan step.
+    public var hasFirstLineTitle: Bool {
+        guard stepID == nil, let first = messages.first(where: { $0.role == .user }) else { return false }
+        return title == Self.title(for: first.text)
+    }
+
     // MARK: Review
 
     /// Adds a finished run's changes below the transcript's current end; a run that changed
@@ -446,6 +468,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             return false
         }
         if messages.isEmpty { title = Self.title(for: draft.text) }
+        turnCount += 1
         finished = nil
         messages.append(ChatMessage(role: .user, text: draft.text, attachments: draft.attachments, helpTopic: helpTopic,
                                     permission: draft.permission, skills: draft.skills))

@@ -892,6 +892,63 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         #endif
     }
 
+    // MARK: - Chat Titles
+
+    /// Not cached: each chat asks once, and greedy decoding gives the same title for the same input.
+    public func generateChatTitle(_ request: ChatTitleRequest) async -> String? {
+        guard !request.firstMessage.isEmpty, availability().isAvailable else { return nil }
+
+        #if canImport(FoundationModels)
+        let start = ContinuousClock.now
+        var lines: [String] = []
+        if !request.attachmentTitles.isEmpty {
+            lines.append("Attached: " + request.attachmentTitles.map { sanitizeSingleLine($0, maxLength: 60) }.joined(separator: ", "))
+        }
+        if !request.editedFiles.isEmpty {
+            lines.append("Files the agent changed: " + request.editedFiles.joined(separator: ", "))
+        }
+        if !request.replyExcerpt.isEmpty {
+            lines.append("Start of the agent's reply:\n\(request.replyExcerpt)")
+        }
+        lines.append("First message: \"\(request.firstMessage)\"")
+        let prompt = lines.joined(separator: "\n\n")
+        do {
+            let rootSchema = DynamicGenerationSchema(
+                name: "ChatTitle",
+                description: "A short title for a coding chat",
+                properties: [
+                    DynamicGenerationSchema.Property(
+                        name: "title",
+                        description: "Two to five words naming the task, in sentence case, no quotes or trailing period",
+                        schema: DynamicGenerationSchema(type: String.self)
+                    )
+                ]
+            )
+            let schema = try GenerationSchema(root: rootSchema, dependencies: [])
+            let session = LanguageModelSession(
+                model: SystemLanguageModel.default,
+                instructions: """
+                You name chats between a programmer and a coding agent, like a sidebar label.
+                Write two to five words that say what the chat is about, for example "Fix sidebar scroll offset" or "Explain chat archive format".
+                Name the concrete subject (a file, feature or error) rather than the kind of request. Never answer the message.
+                """
+            )
+            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 30)
+            let response = try await session.respond(to: prompt, schema: schema, options: options)
+            guard !Task.isCancelled else { return nil }
+            let raw = (try? response.content.value(String.self, forProperty: "title")) ?? ""
+            let title = ChatTitleValidator.format(raw)
+            log("generateChatTitle title=\(title ?? "nil") ms=\(String(format: "%.1f", elapsedMilliseconds(since: start)))")
+            return title
+        } catch {
+            log("generateChatTitle error=\(error.localizedDescription)")
+            return nil
+        }
+        #else
+        return nil
+        #endif
+    }
+
     // MARK: - Bounded Context Selection Helpers
 
     private func selectRelevantCommands(_ commands: [IntentCandidateCommand], for query: String, limit: Int) -> [IntentCandidateCommand] {

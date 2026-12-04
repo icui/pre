@@ -1145,6 +1145,52 @@ public enum CommitMessageValidator {
     }
 }
 
+// MARK: - Surface 5: Chat Titles
+
+/// A chat's first exchange, bounded, sent to AFM3 once to name the chat.
+public struct ChatTitleRequest: Equatable, Hashable, Sendable {
+    public static let messageLimit = 1_200
+    public static let replyLimit = 1_200
+
+    public let firstMessage: String
+    public let attachmentTitles: [String]
+    public let replyExcerpt: String
+    public let editedFiles: [String]
+
+    public init(firstMessage: String, attachmentTitles: [String] = [], replyExcerpt: String = "", editedFiles: [String] = []) {
+        self.firstMessage = String(firstMessage.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.messageLimit))
+        self.attachmentTitles = Array(attachmentTitles.prefix(6))
+        self.replyExcerpt = String(replyExcerpt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.replyLimit))
+        self.editedFiles = Array(editedFiles.prefix(8))
+    }
+
+    public var cacheKey: String {
+        ([firstMessage, replyExcerpt] + attachmentTitles + editedFiles).joined(separator: "\n\u{1F}")
+    }
+}
+
+/// Cleans a model-written chat title: one line, no quotes or trailing period, 2–40 characters.
+public enum ChatTitleValidator {
+    public static let maxLength = 40
+
+    public static func format(_ raw: String) -> String? {
+        var title = sanitizeSingleLine(raw, maxLength: 200)
+        let quotes: [(String, String)] = [("\"", "\""), ("'", "'"), ("`", "`"), ("“", "”"), ("‘", "’"), ("*", "*")]
+        var stripped = true
+        while stripped {
+            stripped = false
+            for (open, close) in quotes where title.count >= 2 && title.hasPrefix(open) && title.hasSuffix(close) {
+                title = String(title.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+                stripped = true
+            }
+        }
+        if title.lowercased().hasPrefix("title:") { title = String(title.dropFirst(6)).trimmingCharacters(in: .whitespaces) }
+        while let last = title.last, ".!:;,".contains(last) { title.removeLast() }
+        guard title.count >= 2, title.lowercased() != "new chat" else { return nil }
+        return title.count > maxLength ? ChatSession.title(for: title, limit: maxLength) : title
+    }
+}
+
 // MARK: - Interface Intelligence Protocol & Non-AFM Implementations
 
 /// Protocol sitting in `EditorCore` behind every interface-intelligence decision.
@@ -1185,6 +1231,10 @@ public protocol InterfaceIntelligenceProvider: Sendable {
     /// Answers a question about Pre from the one User Guide section `HelpContextSelector` chose.
     /// Returns `nil` when off, unavailable, or the section doesn't answer it.
     func answerHelpQuestion(_ request: HelpAnswerRequest) async -> HelpAnswer?
+
+    /// Names a chat from its first exchange (`ChatTitleValidator` applied).
+    /// Returns `nil` when off, unavailable, or generation fails; the first-line title stays.
+    func generateChatTitle(_ request: ChatTitleRequest) async -> String?
 }
 
 public extension InterfaceIntelligenceProvider {
@@ -1226,6 +1276,10 @@ public struct CuratedInterfaceIntelligence: InterfaceIntelligenceProvider {
     public func answerHelpQuestion(_ request: HelpAnswerRequest) async -> HelpAnswer? {
         nil
     }
+
+    public func generateChatTitle(_ request: ChatTitleRequest) async -> String? {
+        nil
+    }
 }
 
 /// Recorded-output fixture implementation for `scripts/test.sh` and scripted UI tests.
@@ -1250,6 +1304,7 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
     private let searchReordering: SearchModelReordering?
     private let defaultCommitMessage: String?
     private let helpAnswerByLowercasedQuestion: [String: String]
+    private let defaultChatTitle: String?
     private let registry: SettingsRegistry
     private let simulatedDelayNanoseconds: UInt64
 
@@ -1263,6 +1318,7 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         searchReordering: SearchModelReordering? = nil,
         defaultCommitMessage: String? = nil,
         helpAnswerByQuestion: [String: String] = [:],
+        defaultChatTitle: String? = nil,
         registry: SettingsRegistry = .builtIn,
         simulatedDelayNanoseconds: UInt64 = 0
     ) {
@@ -1286,6 +1342,7 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         self.helpAnswerByLowercasedQuestion = Dictionary(
             helpAnswerByQuestion.map { ($0.key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), $0.value) },
             uniquingKeysWith: { first, _ in first })
+        self.defaultChatTitle = defaultChatTitle
         self.registry = registry
         self.simulatedDelayNanoseconds = simulatedDelayNanoseconds
     }
@@ -1399,6 +1456,15 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         let key = request.question.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard let raw = helpAnswerByLowercasedQuestion[key] else { return nil }
         return HelpAnswer.validated(raw, answered: true, for: request)
+    }
+
+    public func generateChatTitle(_ request: ChatTitleRequest) async -> String? {
+        guard status.isAvailable, !request.firstMessage.isEmpty else { return nil }
+        if simulatedDelayNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: simulatedDelayNanoseconds)
+            if Task.isCancelled { return nil }
+        }
+        return defaultChatTitle.flatMap(ChatTitleValidator.format)
     }
 }
 

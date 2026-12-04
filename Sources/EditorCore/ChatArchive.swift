@@ -83,6 +83,7 @@ public enum ChatArchive {
         session.model = stored.model
         session.effort = stored.effort
         session.lastUsedAt = stored.lastUsedAt
+        if session.messages.contains(where: { $0.role == .user }) { session.turnCount = 1 }
         if stored.interrupted, session.messages.last?.text != interruptedNotice {
             session.messages.append(ChatMessage(role: .notice, text: interruptedNotice))
         }

@@ -1,6 +1,6 @@
 # On-device intelligence (AFM)
 
-Pre uses Apple’s Foundation Model (AFM) on your Mac to suggest actions, refine searches, draft commit messages, and rank sidebar entries. Open **Settings → General → On-Device Intelligence** and use **On-Device Model** to turn these features on or off. When Apple Intelligence is unavailable, you can still open files, run commands, and search by typing directly.
+Pre uses Apple’s Foundation Model (AFM) on your Mac to suggest actions, refine searches, draft commit messages, name chats, and rank sidebar entries. Open **Settings → General → On-Device Intelligence** and use **On-Device Model** to turn these features on or off. When Apple Intelligence is unavailable, you can still open files, run commands, and search by typing directly.
 
 ## Preview an action
 
@@ -27,6 +27,10 @@ After a search, AFM can rank the matching files using excerpts from the matched 
 ## Understand the sidebar order
 
 AFM can move a suggested sidebar entry higher when it relates to your recent work, such as a file with a build error. Hover over the entry to read its ranking reason. Pre holds the order steady while the pointer or keyboard focus is in the sidebar. Entries show up right away without waiting for AFM to re-rank. A file, folder, terminal, chat or build you open or start goes to the top of the dynamic section. A new commit goes at the top of its group, and a terminal you close becomes a past terminal in the same spot. Commits always stay newest first. AFM may move these entries when it re-ranks. Pinned entries keep their place.
+
+## Chat titles
+
+A new chat is first titled with the first line of your message. When the agent's first reply finishes (or you stop it), AFM reads your message, the start of the reply and the files it changed, and replaces that title with a short name such as “Fix lexer crash on empty file”. This happens once per chat, and the title is saved with the chat. Chats started from a plan step keep the step's name. If the pointer or keyboard focus is in the sidebar, the new title waits until you move away.
 
 ## Draft a commit message
 

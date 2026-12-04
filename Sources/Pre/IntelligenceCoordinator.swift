@@ -85,6 +85,7 @@ enum AppIntelligence {
                 helpAnswerByQuestion: [
                     "how do i use worktrees in pre?": "Open **Worktrees** and choose **New Worktree**, then pick a branch and a destination. Open the linked checkout in its own window to work there."
                 ],
+                defaultChatTitle: "Fixture chat title",
                 registry: SettingsRegistry.builtIn
             )
         }

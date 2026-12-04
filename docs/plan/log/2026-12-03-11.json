@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: name chats with AFM; asked about timing, then 'implement directly'.\nChanges: `ChatTitleRequest`, `ChatTitleValidator` and `generateChatTitle` on `InterfaceIntelligenceProvider` (curated → nil, fixture → `defaultChatTitle`, AFM3 → one greedy `title` field, uncached) in `InterfaceIntelligence.swift`/`AFM3Intelligence.swift`; `ChatSession.titleRequest`/`hasFirstLineTitle` (ChatSessions.swift); `nameChatAfterFirstTurn` + `applyPendingChatTitles` (ChatsUI.swift), called after `finishRun` when a turn ends or is stopped; titles held in `pendingChatTitles` while `heldSidebarOrder` is set (WorkspaceWindow.swift). Fixture title \"Fixture chat title\" (IntelligenceCoordinator.swift). Help: docs/help/07-on-device-intelligence.md › Chat titles.\nVerification: `swift build` ok; `timeout 300 scripts/test.sh --filter ChatTitleTests` 2/2 passed; Pre Dev via `scripts/open-fixture-app.sh <settings> -PreIntelligenceFixture default`, ⌘K, sent a message: the sidebar row and pane title changed to \"Fixture chat title\" once the first turn ended (it failed because no folder was open, so no CLI ran). Live AFM title quality not checked.\nNote: AFM sees the first message, the start of the reply and the edited files. It runs once per chat: only with exactly one user message and the title still equal to the first-line title. Plan-step chats are skipped because \"Work on step …\" already names them. Nothing new is persisted; the title itself is saved as before.",
+  "createdAt" : "2026-12-04T03:37:47.017Z",
+  "date" : "2026-12-03",
+  "id" : "2026-12-03-11",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "AFM chat titles",
+  "updatedAt" : "2026-12-04T03:37:47.017Z",
+  "updatedBy" : "agent:claude"
+}

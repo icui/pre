@@ -179,6 +179,56 @@ struct ChatSessionsTests {
     }
 }
 
+struct ChatTitleTests {
+    @Test func firstTurnIsNamedOnceAndStepChatsAreSkipped() throws {
+        var session = ChatSession(id: "chat:a", title: "New Chat", provider: .fixture)
+        #expect(session.titleRequest == nil)
+        session.send(ChatDraft(text: "why does this crash when the file is empty"))
+        #expect(session.titleRequest == nil) // still running
+        session.apply(.assistantMessage(messageID: nil, text: "The lexer reads past the end."))
+        session.apply(.turnCompleted(summary: nil, usage: nil))
+        let request = session.titleRequest
+        #expect(request?.firstMessage == "why does this crash when the file is empty")
+        #expect(request?.replyExcerpt == "The lexer reads past the end.")
+
+        session.title = "Fix lexer crash on empty file"
+        #expect(session.titleRequest == nil)
+        #expect(!session.hasFirstLineTitle)
+
+        var step = ChatSession(id: "chat:b", title: "New Chat", provider: .fixture, stepID: "19c")
+        step.send(ChatDraft(text: "Work on step 19c: Titles"))
+        step.apply(.turnCompleted(summary: nil, usage: nil))
+        #expect(step.titleRequest == nil)
+
+        var steered = ChatSession(id: "chat:d", title: "New Chat", provider: .fixture)
+        steered.send(ChatDraft(text: "why does this crash"))
+        steered.steer(ChatDraft(text: "only on empty files"))
+        steered.apply(.turnCompleted(summary: nil, usage: nil))
+        #expect(steered.titleRequest?.firstMessage == "why does this crash")
+
+        // A restored chat already had its first turn: its next turn isn't named.
+        var restored = try #require(ChatArchive.decode(try ChatArchive.encode(steered)))
+        restored.send(ChatDraft(text: "and on whitespace-only files"))
+        restored.apply(.turnCompleted(summary: nil, usage: nil))
+        #expect(restored.titleRequest == nil)
+
+        var two = ChatSession(id: "chat:c", title: "New Chat", provider: .fixture)
+        two.send(ChatDraft(text: "one"))
+        two.apply(.turnCompleted(summary: nil, usage: nil))
+        two.send(ChatDraft(text: "two"))
+        two.apply(.turnCompleted(summary: nil, usage: nil))
+        #expect(two.titleRequest == nil)
+    }
+
+    @Test func validatorCleansModelTitles() {
+        #expect(ChatTitleValidator.format("\"Fix lexer crash.\"") == "Fix lexer crash")
+        #expect(ChatTitleValidator.format("Title: Explain chat archive") == "Explain chat archive")
+        #expect(ChatTitleValidator.format("  ") == nil)
+        #expect(ChatTitleValidator.format("New Chat") == nil)
+        #expect((ChatTitleValidator.format(String(repeating: "word ", count: 20)) ?? "").count <= ChatTitleValidator.maxLength + 1)
+    }
+}
+
 struct ChatSegmentTests {
     @Test func splitsProseAndFencedCode() {
         let segments = ChatSegment.parse("Use this:\n\n```swift\nlet a = 1\n\nlet b = 2\n```\nDone.")

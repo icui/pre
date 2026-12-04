@@ -95,6 +95,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var planProposals: [PlanProposal] = []
     var planProposalWatcher: PlanFolderWatcher?
     var chatTasks: [SmartEntry.ID: Task<Void, Never>] = [:]
+    /// AFM chat titles waiting for the pointer and keyboard focus to leave the sidebar.
+    var pendingChatTitles: [SmartEntry.ID: String] = [:]
     /// Where a running chat turn takes approval answers.
     var chatControls: [SmartEntry.ID: ChatTurnControl] = [:]
     /// Each running writable turn's pre-run snapshot and the paths its agent reported editing (step 20b).
@@ -953,6 +955,7 @@ final class WorkspaceWindowModel: ObservableObject {
         } else if heldSidebarOrder != nil {
             heldSidebarOrder = nil
             intelligence.flushPendingBoostIfReady(held: false)
+            applyPendingChatTitles()
         }
     }
 

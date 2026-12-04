@@ -560,6 +560,7 @@ extension WorkspaceWindowModel {
             }
             // Compare before the next queued message runs, so its edits aren't counted here.
             let edited = await self.finishRun(id)
+            self.nameChatAfterFirstTurn(id)
             let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: provider, since: turnStartedAt)
             self.refreshAgentUsage(for: provider, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))
             // Chats already waiting to write go before this chat's own follow-ups.
@@ -572,6 +573,32 @@ extension WorkspaceWindowModel {
             if edited {
                 self.scheduleAutoCommitMessageAfterAgentEdit()
             }
+        }
+    }
+
+    /// Once a chat's first turn ends, asks AFM for a short title in place of the first-line one.
+    /// Never waits: the first-line title stays until AFM answers, and a chat whose title changed
+    /// in the meantime keeps it. The new title waits while the sidebar is held.
+    func nameChatAfterFirstTurn(_ id: SmartEntry.ID) {
+        guard settings.bool(for: .intelligenceEnabled), intelligenceAvailability.isAvailable,
+              let request = chats.session(id)?.titleRequest else { return }
+        let provider = intelligenceProvider
+        Task { [weak self] in
+            let title = await Task.detached(priority: .utility) { await provider.generateChatTitle(request) }.value
+            guard let self, let title, self.chats.session(id)?.hasFirstLineTitle == true else { return }
+            if self.heldSidebarOrder != nil {
+                self.pendingChatTitles[id] = title
+            } else {
+                self.chats.update(id) { $0.title = title }
+            }
+        }
+    }
+
+    func applyPendingChatTitles() {
+        let pending = pendingChatTitles
+        pendingChatTitles = [:]
+        for (id, title) in pending where chats.session(id)?.hasFirstLineTitle == true {
+            chats.update(id) { $0.title = title }
         }
     }
 
@@ -741,6 +768,7 @@ extension WorkspaceWindowModel {
             }
             Task {
                 let edited = await finishRun(id)
+                nameChatAfterFirstTurn(id)
                 startWaitingWrites()
                 if edited {
                     scheduleAutoCommitMessageAfterAgentEdit()
