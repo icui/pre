@@ -135,13 +135,15 @@ public enum CardSwipeTarget: Equatable, Sendable {
     /// A row currently showing trailing Save / Discard swipe actions (swipe right cancels).
     case revealedClose(String)
 
-    public static func at(_ point: CGPoint, popup: CGRect?, panes: [String: CGRect],
+    public static func at(_ point: CGPoint, popup: CGRect?, popupEntry: String? = nil,
+                          panes: [String: CGRect],
                           row: String?, headerHeight: CGFloat,
                           inSidebar: Bool = false,
                           revealedClose: String? = nil,
                           gitBadge: (entry: String, mode: FileViewMode)? = nil) -> Self? {
         if let popup {
-            return !popup.contains(point) || point.y < popup.minY + headerHeight ? .popup : nil
+            if !popup.contains(point) || point.y < popup.minY + headerHeight { return .popup }
+            return popupEntry.map { .paneBody($0) }
         }
         if let revealedClose, inSidebar, row == revealedClose || row == nil {
             return .revealedClose(revealedClose)

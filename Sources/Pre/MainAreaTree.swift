@@ -82,13 +82,11 @@ struct MainAreaTree: View {
                 // via Core Animation (`openingWithCA`), hold the live SwiftUI card quietly at its
                 // resting target frame so it is pre-warmed for a zero-flash handoff.
                 PopupMotion(fraction: openingWithCA ? 1 : (floating?.fraction ?? 1),
-                            paneFraction: openingWithCA ? 0 : (floating?.paneFraction ?? 1),
-                            largeFraction: floating?.largeFraction ?? 0) { fraction, paneFraction, largeFraction in
+                            paneFraction: openingWithCA ? 0 : (floating?.paneFraction ?? 1)) { fraction, paneFraction in
                     let animated = floating.map { popup -> SwipeController.Popup in
                         var popup = popup
                         popup.fraction = fraction
                         popup.paneFraction = paneFraction
-                        popup.largeFraction = largeFraction
                         return popup
                     }
                     let frame = animated.map { popupCard($0, area: area).frame } ?? card.frame
@@ -240,19 +238,17 @@ struct MainAreaTree: View {
 private struct PopupMotion<Content: View>: View, Animatable {
     var fraction: Double
     var paneFraction: Double
-    var largeFraction: Double
-    @ViewBuilder let content: (Double, Double, Double) -> Content
+    @ViewBuilder let content: (Double, Double) -> Content
 
-    nonisolated var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
-        get { AnimatablePair(fraction, AnimatablePair(paneFraction, largeFraction)) }
+    nonisolated var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(fraction, paneFraction) }
         set {
             fraction = newValue.first
-            paneFraction = newValue.second.first
-            largeFraction = newValue.second.second
+            paneFraction = newValue.second
         }
     }
 
-    var body: some View { content(fraction, paneFraction, largeFraction) }
+    var body: some View { content(fraction, paneFraction) }
 }
 
 private struct PaneLeaf: View {
@@ -289,7 +285,7 @@ private struct PaneLeaf: View {
                         .allowsHitTesting(false)
                 }
                 .overlay {
-                    if let entry, !isFloatingPopup {
+                    if let entry {
                         PaneHistoryHint(entry: entry.id, hint: controller.historyHint)
                             .allowsHitTesting(false)
                     }

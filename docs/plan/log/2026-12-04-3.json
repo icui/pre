@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Changed ChatsUI.swift and KeybindingDispatch.swift and updated chat Help. swift build and scripts/build-app.sh passed. In fixture Pre Dev, / then Down and Tab attached the second skill. In a fresh chat Down, Up and Tab attached plan, the first skill. Removed the temporary second skill and verified Pre Dev exited.",
+  "createdAt" : "2026-12-04T14:38:20.921Z",
+  "id" : "2026-12-04-3",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Highlight slash skills during keyboard navigation",
+  "updatedAt" : "2026-12-04T14:38:20.921Z",
+  "updatedBy" : "agent:codex"
+}

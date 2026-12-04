@@ -33,11 +33,11 @@ Every gesture also has a keyboard, menu, or right-click equivalent.
 | Gesture | Where | Result |
 | --- | --- | --- |
 | Swipe right | Sidebar row | Open the entry as a popup |
+| Swipe right / left | Popup title bar or outside popup | Expand popup into a pane / minimize to sidebar |
+| Swipe left | Pane title bar | Float the pane as a popup |
 | Swipe left | Sidebar row | Close or hide the entry (asks on live work; **⌘Z** undoes) |
 | Pinch in | Over a pane or popup | Minimize into its sidebar row |
-| Spread | Sidebar row | Open in a larger popup |
-| Spread | Over an open popup | Enlarge the popup |
-| Two-finger swipe right / left | Inside a pane body | Go back / forward in pane history (scrolls wide content to its edge first) |
+| Two-finger swipe right / left | Inside a pane or popup body | Go back / forward in pane or popup history (scrolls wide content to its edge first) |
 
 ## Drag to split and drag to sidebar
 

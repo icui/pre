@@ -238,7 +238,9 @@ struct EntryCardContent: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                if !isPopup, let entry, let pane = window.layout.pane(containing: entry.id) {
+                if isPopup {
+                    HistoryButtons(window: window, pane: nil).fixedSize()
+                } else if let entry, let pane = window.layout.pane(containing: entry.id) {
                     HistoryButtons(window: window, pane: pane).fixedSize()
                 }
                 title.overlay {

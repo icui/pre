@@ -464,6 +464,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Opens an entry as the popup with its transform (the swipe controller's).
     var openSidebarCommand: (SmartEntry, MainAreaLayout.Edge?) -> Void = { _, _ in }
     var presentPopup: (SmartEntry) -> Void = { _ in }
+    var replacePopupEntry: (SmartEntry) -> Void = { _ in }
     /// Opens a popup from a keyboard shortcut or menu command: centered in the upper third.
     var presentCommandPopup: (SmartEntry) -> Void = { _ in }
     /// Opens a popup from inside a pane (a Find result, a diff peek): beside the clicked item's
@@ -1204,6 +1205,28 @@ final class WorkspaceWindowModel: ObservableObject {
                 intelligence.promoteOpened(id)
             }
             syncSelection()
+        }
+        intelligence.scheduleSmartBoostIfNeeded(in: self)
+    }
+
+    func popupDestinations(forward: Bool) -> [(offset: Int, title: String)] {
+        area.popupDestinations(forward: forward).enumerated().compactMap { index, id in
+            guard layout.pane(containing: id) == nil, !sidebarClose.hidden.contains(id),
+                  let entry = entry(id: id) else { return nil }
+            return ((index + 1) * (forward ? 1 : -1), entry.title)
+        }
+    }
+
+    func navigatePopup(offset: Int) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            guard let id = area.navigatePopup(offset: offset), let entry = entry(id: id) else { return }
+            ensureListedInSidebar(entry)
+            sidebarActivity.record(id)
+            intelligence.recordEntryOpened(id)
+            intelligence.promoteOpened(id)
+            replacePopupEntry(entry)
         }
         intelligence.scheduleSmartBoostIfNeeded(in: self)
     }
@@ -2190,7 +2213,12 @@ struct WorkspaceWindow: View {
             .compactMap { model.entry(id: $0.id) }
         model.persistentEntries = currentlyPersistent + unpinnedBuiltIns
         swipe.historyAction = { [weak model] id, forward in
-            guard let model, let pane = model.layout.pane(containing: id),
+            guard let model else { return nil }
+            if model.area.popup?.entry == id {
+                guard let destination = model.popupDestinations(forward: forward).first else { return nil }
+                return { model.navigatePopup(offset: destination.offset) }
+            }
+            guard let pane = model.layout.pane(containing: id),
                   let destination = model.destinations(in: pane, forward: forward).first else { return nil }
             return { model.navigate(in: pane, offset: destination.offset) }
         }
@@ -2213,6 +2241,7 @@ struct WorkspaceWindow: View {
             model.open(entry, splitting: edge, asConfigured: true)
         }
         model.presentPopup = { [weak swipe] in swipe?.presentPopup($0) }
+        model.replacePopupEntry = { [weak swipe] in swipe?.replacePopupEntry($0) }
         model.presentCommandPopup = { [weak swipe] in swipe?.presentPopup($0, origin: .command) }
         model.presentPanePopup = { [weak swipe] entry, fallback in
             guard let swipe else { return }

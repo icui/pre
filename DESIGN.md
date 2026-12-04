@@ -107,8 +107,6 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 | **Swipe left on a pane title bar** | That pane becomes a popup. Expanding it restores its place in the split if the layout still permits. |
 | **Swipe left on the popup title bar or blank area** | The popup minimizes into its sidebar row. Its entry stays available there with its edits and ongoing work. |
 | **Pinch in anywhere over a pane or popup** | Minimizes the pane or popup into its sidebar row in one step. |
-| **Pinch out on a sidebar entry** | Opens the entry directly as a larger popup. An entry already in a pane ignores it. |
-| **Pinch out while a popup is open** | Anywhere in the window: enlarges the popup to the larger popup size. |
 | **Swipe left on a sidebar entry** | **Closes** the entry with a sliding animation. Its pane closes, and the entry leaves the sidebar. A persistent entry becomes hidden; a non-persistent entry is dismissed. An entry with live work asks for confirmation first (see below). |
 
 - **Gesture targets.** The starting point determines the action. While a popup is open, “blank area” means anywhere in the window outside the popup, including another pane, the popup’s own sidebar row, or another sidebar entry. The popup body keeps its content gestures.
@@ -186,8 +184,8 @@ When adding a new way to view a file, prefer adding a segment to the existing fi
 **User Guide.** Help opens a workspace popup that can expand into a pane. Each window keeps its selected Markdown topic and filter. Wide panes have a topic column; narrow panes use a topic menu. Unified input searches topic titles, headings and article text. Confirming a Help intent opens the selected topic in the same window.
 
 - **Panes and splits.** Panes tile the main area. Dragging an entry onto a pane's drop zones replaces or splits it (see Smart entry interactions).
-- **Popups** share a container with the tiled panes and float one layer above them. The same card moves between its popup frame and pane frame.
-- **Proposed.** Each pane has a small header naming the entry and its state, and keeps its own Back and Forward history for the two-finger swipe inside the pane body.
+- **Popups** share a container with the tiled panes and float one layer above them. The same card moves between its popup frame and pane frame. Opening another popup while one is open replaces its content directly in place with Back and Forward history (cleared when the popup closes).
+- **Proposed.** Each pane and popup has a small header naming the entry and its state, and keeps its own Back and Forward history for the header buttons and two-finger swipe inside the body.
 
 ### Terminal lifetime
 
@@ -215,7 +213,7 @@ Rules:
 
 ## Interaction
 
-- Two-finger swipes on sidebar entries, title bars and the popup backdrop follow the rules in §2. Swipes inside a pane body navigate back and forward. Pinches over a pane, the popup or a sidebar entry minimize to the sidebar or open/enlarge a popup (§2), so pinch never zooms content. Left-swiping a sidebar entry to close or reveal actions follows the fingers and can be cancelled midway. Popup/pane swipes (opening, expanding, floating or dismissing a popup) and pinches instead fire one action once they cross their threshold and play the full animation.
+- Two-finger swipes on sidebar entries, title bars and the popup backdrop follow the rules in §2. Swipes inside a pane body navigate back and forward. Pinching in over a pane or popup minimizes it to the sidebar (§2), so pinch never zooms content. Left-swiping a sidebar entry to close or reveal actions follows the fingers and can be cancelled midway. Popup/pane swipes (opening, expanding, floating or dismissing a popup) and pinches instead fire one action once they cross their threshold and play the full animation.
 - Gestures respect the system's settings and Reduce Motion.
 - Prefer Core Animation for transitions that zoom in on UI, such as a sidebar row growing into a pane. When practical, lay out the content at its final size and animate the layer transform so text and controls don’t reflow during the zoom.
 - Every gesture also has a mouse, keyboard and menu equivalent.

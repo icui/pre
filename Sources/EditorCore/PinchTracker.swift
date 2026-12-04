@@ -1,34 +1,27 @@
 import Foundation
 
-/// Follows one trackpad pinch and reports the single step it crosses. Each pinch fires at most
-/// once (pinching in minimizes a popup or pane to its sidebar row; spreading opens a sidebar
-/// entry as a large popup or enlarges an open popup).
+/// Follows one trackpad pinch-in and reports when it crosses the minimize threshold. Each pinch
+/// fires at most once, minimizing a popup or pane to its sidebar row.
 public struct PinchTracker: Sendable, Equatable {
-    public enum Step: Sendable, Equatable { case inward, outward }
-
-    /// Accumulated magnification: negative while pinching in, positive while spreading.
+    /// Accumulated magnification: negative while pinching in.
     public private(set) var magnification: Double = 0
-    /// True once this gesture has fired its step.
+    /// True once this gesture has fired.
     public private(set) var triggered = false
 
-    /// Magnification required to trigger a pinch in either direction.
+    /// Magnification required to trigger a pinch-in.
     public static let threshold = 0.08
 
     public init() {}
 
-    /// Adds `delta` and returns the step once `threshold` is crossed. Subsequent motion in the
-    /// same gesture returns `nil`.
-    public mutating func move(_ delta: Double) -> Step? {
-        guard !triggered else { return nil }
+    /// Adds `delta` and returns `true` once `-threshold` is crossed. Subsequent motion in the
+    /// same gesture returns `false`.
+    public mutating func move(_ delta: Double) -> Bool {
+        guard !triggered else { return false }
         magnification += delta
         if magnification <= -Self.threshold {
             triggered = true
-            return .inward
+            return true
         }
-        if magnification >= Self.threshold {
-            triggered = true
-            return .outward
-        }
-        return nil
+        return false
     }
 }

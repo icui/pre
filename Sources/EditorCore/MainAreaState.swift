@@ -60,6 +60,8 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         /// True when peeking a read-only representation (such as a Git diff) over an
         /// already-open pane without taking that pane out of the layout.
         public var keepsPane = false
+        var back: [String] = []
+        var forward: [String] = []
         /// It left a pane to become the popup; expanding it goes back there.
         public var cameFromPane: Bool { layoutBefore != nil }
     }
@@ -78,19 +80,49 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     /// What keyboard commands such as Save act on: the popup, else the focused pane's entry.
     public var activeEntry: String? { popup?.entry ?? layout.focusedEntry }
 
-    /// Shows `entry` as the popup, closing any other popup. Unless `keepsPane` is true (a
+    /// Shows `entry` as the popup. When another popup is already open, replaces its entry in place
+    /// and pushes the previous entry onto the popup's back history. Unless `keepsPane` is true (a
     /// read-only peek such as a Git diff), an entry shown in a pane leaves it: the split
     /// collapses and focus moves to its sibling.
     public mutating func openPopup(_ entry: SmartEntry, keepsPane: Bool = false) {
         if popup?.entry == entry.id && popup?.keepsPane == keepsPane { return }
+        var back = popup?.back ?? []
+        if let previous = popup?.entry, previous != entry.id {
+            back.append(previous)
+        }
         popup = nil
-        var next = Popup(entry: entry.id, kind: entry.kind, keepsPane: keepsPane)
+        var next = Popup(entry: entry.id, kind: entry.kind, keepsPane: keepsPane, back: back)
         if !keepsPane, let pane = layout.pane(containing: entry.id) {
             next.layoutBefore = layout
             layout.close(pane)
             next.layoutAfter = layout
         }
         popup = next
+    }
+
+    public func popupDestinations(forward: Bool) -> [String] {
+        guard let popup else { return [] }
+        return (forward ? popup.forward : popup.back).reversed()
+    }
+
+    @discardableResult
+    public mutating func navigatePopup(offset: Int) -> String? {
+        guard offset != 0, var current = popup else { return nil }
+        let forward = offset > 0
+        let stack = forward ? \Popup.forward : \Popup.back
+        let opposite = forward ? \Popup.back : \Popup.forward
+        guard offset.magnitude <= current[keyPath: stack].count else { return nil }
+        let target = current[keyPath: stack][current[keyPath: stack].count - abs(offset)]
+        guard layout.pane(containing: target) == nil else { return nil }
+        for _ in 0..<abs(offset) {
+            current[keyPath: opposite].append(current.entry)
+            current.entry = current[keyPath: stack].removeLast()
+        }
+        current.keepsPane = false
+        current.layoutBefore = nil
+        current.layoutAfter = nil
+        popup = current
+        return current.entry
     }
 
     /// Closes the popup. Its entry stays out of the main area.
@@ -223,15 +255,28 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     public mutating func rename(entry old: String, to new: String) {
         guard old != new else { return }
         layout.rename(entry: old, to: new)
-        if popup?.entry == old { popup?.entry = new }
-        popup?.layoutBefore?.rename(entry: old, to: new)
-        popup?.layoutAfter?.rename(entry: old, to: new)
+        if var current = popup {
+            if current.entry == old { current.entry = new }
+            current.back = current.back.map { $0 == old ? new : $0 }
+            current.forward = current.forward.map { $0 == old ? new : $0 }
+            current.layoutBefore?.rename(entry: old, to: new)
+            current.layoutAfter?.rename(entry: old, to: new)
+            popup = current
+        }
     }
 
     /// Drops every entry for which `isValid` is false from the layout (collapsing its split)
     /// and pane histories.
     public mutating func prune(keeping isValid: (String) -> Bool) {
-        if let popup, !isValid(popup.entry) { self.popup = nil }
+        if var current = popup {
+            if !isValid(current.entry) {
+                self.popup = nil
+            } else {
+                current.back.removeAll { !isValid($0) }
+                current.forward.removeAll { !isValid($0) }
+                self.popup = current
+            }
+        }
         for leaf in layout.leaves where !isValid(leaf.entry) { layout.close(leaf.pane) }
         layout.pruneHistories(keeping: isValid)
     }

@@ -45,9 +45,8 @@ The main area is divided into **panes**, each showing one sidebar entry. A **pop
 | Pin or reorder in sidebar | Drag a pane title or **Projects** item into the pinned section, or drop in the lower section to put it first in the dynamic list |
 | Peek as a popup | Swipe right on a sidebar row, or right-click → **Open as Popup** (`Esc` dismisses, `⌘Return` expands to a pane) |
 | Minimize to sidebar | Click **−** in the pane header, or pinch in over the pane or popup |
-| Enlarge a popup | Spread on a sidebar row to open larger, or spread anywhere over an open popup |
 | Close or hide | Swipe left on a sidebar row, or click **×** / press `⌘W` (`⌘Z` undoes a sidebar close/hide) |
-| Back / forward in a pane | Two-finger swipe right (back) or left (forward) inside a pane body; wide content scrolls to its edge first |
+| Back / forward in a pane or popup | Click **‹** / **›** in the header (press and hold for history), or two-finger swipe right (back) / left (forward) inside the body; popup history resets when closed |
 | Reopen last closed pane | **File → Reopen Last Closed Pane** (`⇧⌘T`); press repeatedly for earlier panes |
 | Close other panes | **File → Close Other Panes** (`⌥⌘W`) |
 
