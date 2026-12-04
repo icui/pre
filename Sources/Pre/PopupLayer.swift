@@ -7,6 +7,7 @@ extension FileViewMode {
     var symbol: String {
         switch self {
         case .file: "doc.text"
+        case .preview: "eye"
         case .unstaged: "square.dashed"
         case .staged: "checkmark.square"
         case .comparison: "rectangle.split.2x1"
@@ -219,6 +220,22 @@ private struct ExplorerModePicker: View {
     }
 }
 
+private struct ExplorerPreviewToggleButton: View {
+    @ObservedObject var explorer: FileExplorerModel
+
+    var body: some View {
+        Button {
+            explorer.showsPreview.toggle()
+        } label: {
+            Image(systemName: "sidebar.right")
+        }
+        .buttonStyle(FlatToolbarButtonStyle(isSelected: explorer.showsPreview))
+        .help(explorer.showsPreview ? "Hide Preview (⇧⌘P)" : "Show Preview (⇧⌘P)")
+        .accessibilityLabel(explorer.showsPreview ? "Hide Preview" : "Show Preview")
+        .accessibilityIdentifier("PreExplorerPreviewToggle")
+    }
+}
+
 /// Shared header, toolbar buttons, divider and `MainArea` used by both `EntryCard` and
 /// `CoreAnimationCardOpener` so every entry kind renders identically during open and at rest.
 struct EntryCardContent: View {
@@ -252,8 +269,17 @@ struct EntryCardContent: View {
                     }
                 }
                 if let entry, entry.kind == .file, peekMode == nil {
+                    let isBinary = entry.url.map {
+                        FilePreviewCatalog.builtIn.isBinaryPreviewFile($0)
+                            || window.existingBuffer(for: entry)?.isUnsupportedTextEncoding == true
+                    } ?? false
+                    let canPreview = !isBinary && (entry.url.map { FilePreviewCatalog.builtIn.canPreviewTextFile($0) } ?? false)
                     let mode = window.fileModes[entry.id] ?? .file
-                    let modes = mode.available(for: window.change(for: entry))
+                    let modes: [FileViewMode] = if isBinary {
+                        mode.available(for: window.change(for: entry), canPreview: false)
+                    } else {
+                        mode.available(for: window.change(for: entry), canPreview: canPreview)
+                    }
                     if modes.count > 1 {
                         FileModePicker(modes: modes, selection: Binding(
                             get: { mode },
@@ -351,6 +377,7 @@ struct EntryCardContent: View {
                     let explorer = window.explorer(for: url)
                     HStack(spacing: 4) {
                         ExplorerModePicker(explorer: explorer)
+                        ExplorerPreviewToggleButton(explorer: explorer)
                         Button {
                             let folder = window.targetFolder(in: explorer, selection: explorer.selection)
                             window.promptNewFile(in: folder)

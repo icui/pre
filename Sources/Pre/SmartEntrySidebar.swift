@@ -1446,7 +1446,7 @@ struct SmartEntryBadge: View {
             Image(systemName: "stop.circle")
                 .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.8)) : AnyShapeStyle(.secondary))
         case .review:
-            Image(systemName: "eye.circle.fill")
+            Image(systemName: "plusminus.circle.fill")
                 .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.tint))
         case .failed:
             Image(systemName: "exclamationmark.triangle.fill")

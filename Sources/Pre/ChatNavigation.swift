@@ -403,7 +403,7 @@ private struct ChatOutlinePopover: View {
                     }
                     ForEach(unreviewedReviews) { review in
                         ChatOutlineAttentionRow(
-                            symbol: "eye",
+                            symbol: "plus.forwardslash.minus",
                             tint: .accentColor,
                             title: review.changes.count == 1 ? "Changed 1 file" : "Changed \(review.changes.count) files",
                             subtitle: Self.reviewSubtitle(review)
@@ -629,7 +629,7 @@ private struct ChatOutlinePromptRow: View {
                             }
                             if prompt.changedFileCount > 0 {
                                 HStack(spacing: 3) {
-                                    Image(systemName: prompt.hasUnreviewedChanges ? "eye" : "checkmark.circle")
+                                    Image(systemName: prompt.hasUnreviewedChanges ? "plus.forwardslash.minus" : "checkmark.circle")
                                     Text(prompt.changedFileCount == 1 ? "1 file" : "\(prompt.changedFileCount) files")
                                 }
                                 .foregroundStyle(prompt.hasUnreviewedChanges ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.paneSecondary))

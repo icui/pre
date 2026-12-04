@@ -1209,7 +1209,7 @@ struct ChatView: View {
         }
         if session.run.badge == .review, session.reviews.allSatisfy(\.isReviewed) {
             HStack {
-                Label("Edited \(session.run.touchedFiles.joined(separator: ", "))", systemImage: "eye")
+                Label("Edited \(session.run.touchedFiles.joined(separator: ", "))", systemImage: "plus.forwardslash.minus")
                     .font(.callout)
                 Spacer()
                 Button("Mark as Reviewed") {
@@ -1609,7 +1609,7 @@ private struct RunReviewCard: View {
             HStack(spacing: 8) {
                 let count = review.changes.count
                 Label("Changed \(count) \(count == 1 ? "file" : "files")",
-                      systemImage: review.isReviewed ? "checkmark.circle" : "eye")
+                      systemImage: review.isReviewed ? "checkmark.circle" : "plus.forwardslash.minus")
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
                 Spacer()
@@ -1966,7 +1966,7 @@ private struct ChatAttachmentPill: View {
         case .selection: "text.cursor"
         case .findResults: "magnifyingglass"
         case .problems: "exclamationmark.triangle"
-        case .changes: "eye"
+        case .changes: "plus.forwardslash.minus"
         case .terminal: "terminal"
         case .build: "hammer"
         case .helpTopic: "book"

@@ -21,7 +21,16 @@ struct MainArea: View {
             FileExplorer(model: explorer, window: model)
                 .id(explorer.root)
         } else if let entry, entry.kind == .file, let mode = fileModeOverride ?? model.fileModes[entry.id], mode != .file {
-            if let change = model.change(for: entry), let url = entry.url {
+            if mode == .preview, let url = entry.url {
+                FilePreviewHostView(
+                    url: url,
+                    buffer: model.existingBuffer(for: entry),
+                    presentation: .pane,
+                    window: model,
+                    deferNativeView: deferNativeEditor
+                )
+                .id("preview:\(entry.id)")
+            } else if let change = model.change(for: entry), let url = entry.url {
                 if mode == .comparison {
                     FileChangesView(url: url, model: model).id(entry.id)
                 } else {
@@ -33,9 +42,30 @@ struct MainArea: View {
             } else {
                 Text(mode.emptyMessage).foregroundStyle(.paneSecondary)
             }
+        } else if let entry, entry.kind == .file, let url = entry.url,
+                  FilePreviewCatalog.builtIn.isBinaryPreviewFile(url) {
+            FilePreviewHostView(
+                url: url,
+                buffer: nil,
+                presentation: .pane,
+                window: model,
+                deferNativeView: deferNativeEditor
+            )
+            .id("binary-preview:\(entry.id)")
         } else if let entry, entry.kind == .file, let buffer = model.buffer(for: entry) {
             if let failure = buffer.failure, let url = entry.url {
-                FileErrorView(url: url, message: failure)
+                if buffer.isUnsupportedTextEncoding, FileManager.default.fileExists(atPath: url.path) {
+                    FilePreviewHostView(
+                        url: url,
+                        buffer: nil,
+                        presentation: .pane,
+                        window: model,
+                        deferNativeView: deferNativeEditor
+                    )
+                    .id("fallback-preview:\(entry.id)")
+                } else {
+                    FileErrorView(url: url, message: failure)
+                }
             } else if deferNativeEditor {
                 Color.clear
             } else {

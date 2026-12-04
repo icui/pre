@@ -2,14 +2,15 @@
 /// side visible until the user switches away, so index actions have a stable result.
 public enum FileViewMode: String, CaseIterable, Sendable {
     case file = "File"
+    case preview = "Preview"
     case unstaged = "Unstaged"
     case staged = "Staged"
     case comparison = "Comparison"
 
-    /// True for Git-backed representations (diffs and comparisons), false for `.file`.
+    /// True for Git-backed representations (diffs and comparisons), false for `.file` and `.preview`.
     public var isGitView: Bool {
         switch self {
-        case .file: false
+        case .file, .preview: false
         case .unstaged, .staged, .comparison: true
         }
     }
@@ -18,6 +19,7 @@ public enum FileViewMode: String, CaseIterable, Sendable {
     public var sidebarLabel: String? {
         switch self {
         case .file: nil
+        case .preview: "Preview"
         case .unstaged: "Unstaged"
         case .staged: "Staged"
         case .comparison: "Compare"
@@ -54,9 +56,10 @@ public enum FileViewMode: String, CaseIterable, Sendable {
         return current ?? .file
     }
 
-    public func available(for change: GitChange?) -> [Self] {
+    public func available(for change: GitChange?, canPreview: Bool = false) -> [Self] {
         Self.allCases.filter { mode in
             if mode == self || mode == .file { return true }
+            if mode == .preview { return canPreview }
             guard let change else { return false }
             switch mode {
             case .unstaged: return change.worktree != "." || change.conflicted

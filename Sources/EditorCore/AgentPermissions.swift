@@ -38,7 +38,7 @@ public enum AgentPermissionLevel: String, Codable, Hashable, Sendable, CaseItera
 
     public var symbolName: String {
         switch self {
-        case .plan: "eye"
+        case .plan: "list.bullet.clipboard"
         case .ask: "hand.raised"
         case .acceptEdits: "pencil"
         case .auto: "bolt"

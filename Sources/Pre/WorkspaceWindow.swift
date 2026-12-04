@@ -472,7 +472,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// the keyboard opened it.
     var presentPanePopup: (SmartEntry, SmartEntry.ID?) -> Void = { _, _ in }
     /// Opens a popup next to the pointer (or the right-click that opened a context menu).
-    var presentPointerPopup: (SmartEntry) -> Void = { _ in }
+    var presentPointerPopup: (SmartEntry, FileViewMode?) -> Void = { _, _ in }
     /// The open popup's resting frame in window coordinates, if one is up.
     var popupFrame: () -> CGRect? = { nil }
     /// Checks whether a responder view belongs to this window's sidebar outline.
@@ -735,6 +735,39 @@ final class WorkspaceWindowModel: ObservableObject {
         if selection == id { selection = area.focusedEntry }
     }
 
+    /// Returns an already-open `FileBuffer` for `entry` without triggering a new disk read.
+    func existingBuffer(for entry: SmartEntry) -> FileBuffer? {
+        if let url = entry.url {
+            return buffers[FileNode.canonical(url)]
+        }
+        return untitledBuffers[entry.id]
+    }
+
+    /// True when the active file pane supports toggling Preview or the active folder pane can toggle its explorer preview.
+    var canTogglePreview: Bool {
+        guard let entry = area.activeEntry.flatMap(entry(id:)) else { return false }
+        if entry.kind.showsExplorer, entry.url != nil { return true }
+        guard entry.kind == .file, let url = entry.url else { return false }
+        if FilePreviewCatalog.builtIn.isBinaryPreviewFile(url) { return false }
+        return FilePreviewCatalog.builtIn.canPreviewTextFile(url) || fileModes[entry.id] == .preview
+    }
+
+    /// Toggles Preview mode on the active previewable file pane or toggles the preview inspector in the active File Explorer.
+    func togglePreview() {
+        guard let entry = area.activeEntry.flatMap(entry(id:)) else { return }
+        if entry.kind.showsExplorer, let url = entry.url {
+            explorer(for: url).showsPreview.toggle()
+            return
+        }
+        guard entry.kind == .file, let url = entry.url,
+              !FilePreviewCatalog.builtIn.isBinaryPreviewFile(url) else { return }
+        if fileModes[entry.id] == .preview {
+            fileModes[entry.id] = nil
+        } else if FilePreviewCatalog.builtIn.canPreviewTextFile(url) {
+            fileModes[entry.id] = .preview
+        }
+    }
+
     /// Stable SwiftUI identity for `MainArea` inside a pane or popup card. Open file editors
     /// key on their `FileBuffer` identity so renaming or saving an untitled file keeps the same
     /// `NSTextView` mounted without a cross-fade teardown or focus loss.
@@ -743,6 +776,9 @@ final class WorkspaceWindowModel: ObservableObject {
         if entry.kind == .file, (fileModeOverride ?? fileModes[entry.id] ?? .file) == .file {
             if let url = entry.url {
                 let canonical = FileNode.canonical(url)
+                if FilePreviewCatalog.builtIn.isBinaryPreviewFile(canonical) {
+                    return AnyHashable("binary-preview:\(entry.id)")
+                }
                 if let existing = buffers[canonical] {
                     return existing.failure == nil ? AnyHashable(ObjectIdentifier(existing)) : AnyHashable(entry.id)
                 }
@@ -2247,9 +2283,9 @@ struct WorkspaceWindow: View {
             guard let swipe else { return }
             swipe.presentPopup(entry, origin: swipe.viewOrigin(fallbackEntry: fallback))
         }
-        model.presentPointerPopup = { [weak swipe] entry in
+        model.presentPointerPopup = { [weak swipe] entry, peekMode in
             guard let swipe else { return }
-            swipe.presentPopup(entry, origin: swipe.viewOrigin(besidePointer: true))
+            swipe.presentPopup(entry, peekMode: peekMode, origin: swipe.viewOrigin(besidePointer: true))
         }
         model.popupFrame = { [weak swipe] in
             guard let swipe, let popup = swipe.popup, !popup.isDismissing else { return nil }

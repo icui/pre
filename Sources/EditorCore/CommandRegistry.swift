@@ -5,7 +5,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     case settings, userGuide, quickStart, openItem, openFolder, addReference, save, saveAll, closeWindow, expandPopup
     case newFile, newFolder, renameFile, duplicateFile, moveToTrash, openContainingFolder, revealInFinder
     case compare, previousCursorPosition, nextCursorPosition, previousPrompt, nextPrompt, home, showHistory, unifiedInput, goToLine, restoreDefaultEntries, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
-    case close, closeOtherPanes, reopenClosedPane, undo, redo, toggleComment, indent, outdent, toggleWordWrap
+    case close, closeOtherPanes, reopenClosedPane, undo, redo, toggleComment, indent, outdent, toggleWordWrap, togglePreview
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
     case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch, newWorktree, openMainCheckout
     case newTerminal, showTerminal, clearTerminal, clearTerminalScrollback, newChat
@@ -59,6 +59,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .indent: ("Indent", "Edit", "cmd+]")
         case .outdent: ("Outdent", "Edit", "cmd+[")
         case .toggleWordWrap: ("Toggle Word Wrap", "View", "cmd+ctrl+w")
+        case .togglePreview: ("Toggle Preview", "View", "cmd+shift+p")
         case .togglePin: ("Toggle Sidebar Pin", "View", nil)
         case .openRight: ("Open to the Right", "Sidebar", nil)
         case .openLeft: ("Open to the Left", "Sidebar", nil)

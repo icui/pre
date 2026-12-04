@@ -10,11 +10,22 @@ Click any file in **Projects** or the sidebar to open it in an editor pane. Reco
 | Toggle line comment | `⌘/` |
 | Indent / Outdent selection | `⌘]` / `⌘[` |
 | Toggle word wrap | `⌃⌘W` |
+| Toggle file or explorer preview | `⇧⌘P` |
 | Jump to line (and column) | `⌘L` then `:42` or `:42:5` |
 | Previous / Next cursor position | `⌃⌘←` / `⌃⌘→` (**Go** menu) |
 | Find / Find and replace in file | `⌘F` / `⌥⌘F` |
 | Next / Previous match | `⌘G` / `⇧⌘G` |
 | Search across files | `⇧⌘F` |
+
+## File previews
+
+Pre previews both text-based documents and binary files:
+
+- **Markdown, HTML, SVG, and CSV/TSV** open in the editor with a **Preview** toggle in the pane header bar (or press **⇧⌘P**). Previews update live as you edit, and clicking relative links in Markdown opens those files in Pre.
+- **Images and PDFs** open directly in a native preview pane with zoom, transparency grid (for images and SVGs), page count, and an **Open in Default App** link.
+- **Other formats (including third-party software files)** open through macOS **Quick Look**, so any format supported by an installed Quick Look extension previews inside a pane or popup.
+
+In **Projects** (or any folder pane), click the preview-pane button in the header bar or press **⇧⌘P** to show a live preview column alongside the file list. Right-click a previewable text file in **Projects** and choose **Preview as Popup** to peek at its rendered preview without leaving the folder.
 
 ## Disk changes and conflicts
 

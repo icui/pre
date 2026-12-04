@@ -72,6 +72,7 @@ extension WorkspaceWindowModel {
         case .previousPrompt, .nextPrompt: return activeChatNavigator != nil
         case .goToLine, .findAndReplace, .findSelection,
              .indent, .outdent, .toggleWordWrap: return activeEditorBuffer != nil
+        case .togglePreview: return canTogglePreview
         case .openItem, .settings, .userGuide, .quickStart, .save, .saveAll, .closeWindow, .home, .unifiedInput,
              .undo, .redo, .newChat, .showProblems, .configureTasks, .editGlobalTasks: return true
         case .stageAll, .unstageAll, .fetch, .pull, .push, .newBranch, .newWorktree, .openMainCheckout:
@@ -217,6 +218,7 @@ extension WorkspaceWindowModel {
         case .indent: guard let buffer else { return false }; buffer.indent()
         case .outdent: guard let buffer else { return false }; buffer.outdent()
         case .toggleWordWrap: guard let buffer else { return false }; buffer.toggleWordWrap()
+        case .togglePreview: guard canTogglePreview else { return false }; togglePreview()
         case .undo, .redo: UndoCommands.perform(undo: command == .undo, window: self)
         case .openItem: WorkspaceRegistry.shared.chooseItem(for: self)
         case .openFolder: chooseMainFolder?()

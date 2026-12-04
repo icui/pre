@@ -127,6 +127,7 @@ struct EditorCommands: Commands {
         CommandGroup(after: .sidebar) {
             Divider()
             windowCommandButton(.toggleWordWrap, window)
+            windowCommandButton(.togglePreview, window)
         }
     }
 }

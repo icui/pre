@@ -13,6 +13,7 @@ final class FileExplorerModel: ObservableObject {
     }
 
     @Published var mode = Mode.columns
+    @Published var showsPreview = false
     @Published var outline: FileOutline
     @Published var selection: URL? {
         didSet { showsSelectionInParent = false }
@@ -71,9 +72,12 @@ struct FileExplorer: View {
             }
             Group {
                 switch model.mode {
-                case .outline: outlineList
-                case .icons: icons
-                case .list: folderList(currentFolder)
+                case .outline:
+                    explorerWithOptionalPreview { outlineList }
+                case .icons:
+                    explorerWithOptionalPreview { icons }
+                case .list:
+                    explorerWithOptionalPreview { folderList(currentFolder) }
                 case .columns:
                     ScrollViewReader { reader in
                         ScrollView(.horizontal) {
@@ -82,10 +86,26 @@ struct FileExplorer: View {
                                     folderList(folder).frame(width: 210).id(folder)
                                     Divider()
                                 }
+                                if model.showsPreview, let selected = model.selection {
+                                    FileExplorerPreviewPane(url: selected, explorer: model, window: window)
+                                        .frame(width: 290)
+                                        .id("preview-column")
+                                    Divider()
+                                }
                             }
                         }
                         .onChange(of: currentFolder, initial: true) { _, folder in
                             reader.scrollTo(folder, anchor: .trailing)
+                        }
+                        .onChange(of: model.selection) { _, selection in
+                            if model.showsPreview, selection != nil {
+                                reader.scrollTo("preview-column", anchor: .trailing)
+                            }
+                        }
+                        .onChange(of: model.showsPreview) { _, shows in
+                            if shows, model.selection != nil {
+                                reader.scrollTo("preview-column", anchor: .trailing)
+                            }
                         }
                     }
                 }
@@ -273,7 +293,7 @@ struct FileExplorer: View {
                     window.sidebarClose.unhide(entry.id)
                     if entry.kind == .folder { window.recordRecent(entry) }
                     window.intelligence.promoteOpened(entry.id)
-                    window.presentPointerPopup(entry)
+                    window.presentPointerPopup(entry, nil)
                 }
             } else {
                 Button("Open as Popup") {
@@ -281,7 +301,16 @@ struct FileExplorer: View {
                     window.sidebarClose.unhide(entry.id)
                     window.recordRecent(entry)
                     window.intelligence.promoteOpened(entry.id)
-                    window.presentPointerPopup(entry)
+                    window.presentPointerPopup(entry, nil)
+                }
+                if FilePreviewCatalog.builtIn.canPreviewTextFile(node.url) {
+                    Button("Preview as Popup") {
+                        let entry = SmartEntry.file(node.url, relativeTo: model.root)
+                        window.sidebarClose.unhide(entry.id)
+                        window.recordRecent(entry)
+                        window.intelligence.promoteOpened(entry.id)
+                        window.presentPointerPopup(entry, .preview)
+                    }
                 }
             }
             Divider()
@@ -321,6 +350,25 @@ struct FileExplorer: View {
             Button(EditorCommand.revealInFinder.descriptor.title) {
                 window.revealInFinder(folder)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func explorerWithOptionalPreview<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        let primary = content()
+        if model.showsPreview {
+            GeometryReader { geometry in
+                let previewWidth = min(320, max(220, geometry.size.width * 0.42))
+                HStack(spacing: 0) {
+                    primary
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Divider()
+                    FileExplorerPreviewPane(url: model.selection, explorer: model, window: window)
+                        .frame(width: previewWidth)
+                }
+            }
+        } else {
+            primary
         }
     }
 
@@ -426,5 +474,140 @@ struct FileExplorerRow: View {
             }
         }
         .padding(.leading, CGFloat(row.depth) * 16)
+    }
+}
+
+/// Trailing preview panel shown in `FileExplorer` when preview is toggled on.
+private struct FileExplorerPreviewPane: View {
+    let url: URL?
+    @ObservedObject var explorer: FileExplorerModel
+    @ObservedObject var window: WorkspaceWindowModel
+
+    var body: some View {
+        if let url {
+            let canonical = FileNode.canonical(url)
+            let isDirectory = Self.isDirectory(canonical)
+            VStack(spacing: 0) {
+                if isDirectory {
+                    folderSummary(canonical)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    let entry = SmartEntry.file(canonical, relativeTo: explorer.root)
+                    FilePreviewHostView(
+                        url: canonical,
+                        buffer: window.existingBuffer(for: entry),
+                        presentation: .explorer,
+                        window: window
+                    )
+                    .id("explorer-preview:\(canonical.path)")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+
+                Divider()
+                metadataFooter(for: canonical, isDirectory: isDirectory)
+            }
+            .background(Color(nsColor: .entryCardBackground))
+        } else {
+            ContentUnavailableView {
+                Label("No Selection", systemImage: "eye")
+            } description: {
+                Text("Select a file or folder to preview.")
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func folderSummary(_ folder: URL) -> some View {
+        let count = explorer.outline.children[folder]?.count
+            ?? (try? FileManager.default.contentsOfDirectory(atPath: folder.path).count)
+        return VStack(spacing: 10) {
+            FileTypeIconView(fileName: folder.lastPathComponent, isDirectory: true, isFilled: true, size: 48)
+            Text(folder.lastPathComponent)
+                .font(.headline)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+            if let count {
+                Text(count == 1 ? "1 item" : "\(count) items")
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+            }
+        }
+        .padding(16)
+    }
+
+    private func metadataFooter(for url: URL, isDirectory: Bool) -> some View {
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .localizedTypeDescriptionKey])
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                FileTypeIconView(fileName: url.lastPathComponent, isDirectory: isDirectory, size: 14)
+                Text(url.lastPathComponent)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 4)
+            }
+
+            HStack(spacing: 6) {
+                if let kind = values?.localizedTypeDescription, !kind.isEmpty {
+                    Text(kind).lineLimit(1)
+                }
+                if !isDirectory, let size = values?.fileSize {
+                    Text("·")
+                    Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.paneSecondary)
+
+            if let modified = values?.contentModificationDate {
+                Text("Modified \(modified.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption2)
+                    .foregroundStyle(.paneTertiary)
+            }
+
+            HStack(spacing: 6) {
+                Button("Open") {
+                    if isDirectory {
+                        window.openFolder(url)
+                    } else {
+                        window.openFile(url, relativeTo: explorer.root)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Button("Popup") {
+                    let entry = isDirectory
+                        ? window.folderEntry(url)
+                        : SmartEntry.file(url, relativeTo: explorer.root)
+                    window.sidebarClose.unhide(entry.id)
+                    if entry.kind == .folder || entry.kind == .file { window.recordRecent(entry) }
+                    window.intelligence.promoteOpened(entry.id)
+                    window.presentPointerPopup(entry, nil)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Spacer(minLength: 0)
+
+                if !isDirectory {
+                    Button {
+                        NSWorkspace.shared.open(url)
+                    } label: {
+                        Image(systemName: "arrow.up.forward.app")
+                    }
+                    .buttonStyle(FlatToolbarButtonStyle())
+                    .help("Open in Default App")
+                    .accessibilityLabel("Open in Default App")
+                }
+            }
+            .padding(.top, 2)
+        }
+        .padding(10)
+    }
+
+    private static func isDirectory(_ url: URL) -> Bool {
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
     }
 }

@@ -15,6 +15,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     var displayName: String { untitledTitle ?? url.lastPathComponent }
     var entryID: SmartEntry.ID { untitledID ?? SmartEntry.file(url, relativeTo: nil).id }
     private(set) var failure: String?
+    private(set) var isUnsupportedTextEncoding = false
     let storage = NSTextStorage()
     private var hasBuiltScrollView = false
     /// Created once and reused by every `TextEditorView` for this buffer, so scroll position,
@@ -108,6 +109,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
             format = disk.format
             knownDigest = disk.digest
         } catch TextFile.ReadError.unsupportedEncoding {
+            isUnsupportedTextEncoding = true
             failure = "This file isn't text in UTF-8, UTF-16 or UTF-32."
         } catch {
             failure = error.localizedDescription
