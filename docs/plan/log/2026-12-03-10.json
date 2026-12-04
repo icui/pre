@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human asked whether tool-call highlighting was worth it; answer: no (tool calls are one-line summaries, output isn't kept), highlight fenced code blocks instead. Change: ChatCodeBlock (Sources/Pre/ChatsUI.swift) looks up the fence's first word with SyntaxRegistry.builtIn.named, colors tokens via SyntaxLanguage.enumerate with SyntaxPreferences.shared.palette(forThemeName: selection), and observes SyntaxPreferences so theme changes recolor; unknown or missing language stays plain. Help: docs/help/08-chats.md. Verified: swift build; scripts/build-app.sh; scripts/open-fixture-app.sh with a scratch workspace, Prototype › Fixture provider, sent \"show code\" — the ```swift block showed `let` in keyword color and `42` in number color. Skill note added: model popover needs absolute-coordinate CGEvent clicks.\n\n**Note:** uses the built-in registry and global editor theme, not user language files or per-language theme overrides.",
+  "createdAt" : "2026-12-04T01:46:12.979Z",
+  "date" : "2026-12-03",
+  "id" : "2026-12-03-10",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Chat code blocks use editor syntax colors",
+  "updatedAt" : "2026-12-04T01:46:12.979Z",
+  "updatedBy" : "agent:claude"
+}

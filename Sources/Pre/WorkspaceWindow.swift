@@ -203,7 +203,7 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     private var watcher: FolderWatcher?
-    private var registry = SyntaxRegistry.builtIn
+    private(set) var registry = SyntaxRegistry.builtIn
     @Published private(set) var languageProblems: [String] = []
     @Published private(set) var workspaceSettingsLayer: SettingsLayer?
     @Published private(set) var settings: ResolvedSettings = SettingsManager.shared.resolved()

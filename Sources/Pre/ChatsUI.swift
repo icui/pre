@@ -938,6 +938,7 @@ struct ChatView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.chatFindHighlight, navigator.highlight)
+            .environment(\.chatSyntax, ChatSyntax(registry: window.registry, settings: window.settings))
         }
         .scrollPosition(id: Binding(get: { navigator.topItemID }, set: { navigator.topItemID = $0 }), anchor: .top)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -2104,9 +2105,43 @@ private extension AttributedString {
     }
 }
 
+/// The window's languages (built-in plus user and workspace definitions) and settings, so chat
+/// code blocks color like the editor.
+struct ChatSyntax {
+    var registry: SyntaxRegistry = .builtIn
+    var settings = ResolvedSettings()
+}
+
+private struct ChatSyntaxKey: EnvironmentKey {
+    static let defaultValue = ChatSyntax()
+}
+
+extension EnvironmentValues {
+    var chatSyntax: ChatSyntax {
+        get { self[ChatSyntaxKey.self] }
+        set { self[ChatSyntaxKey.self] = newValue }
+    }
+}
+
 private struct ChatCodeBlock: View {
     let language: String?
     let code: String
+    /// Re-colors the block when the editor theme changes.
+    @ObservedObject private var syntax = SyntaxPreferences.shared
+
+    @Environment(\.chatSyntax) private var chatSyntax
+
+    /// The code colored like the editor when the fence names a known language (`swift`, `ts`).
+    private var styled: AttributedString {
+        let name = language?.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
+        guard let grammar = chatSyntax.registry.named(name) else { return AttributedString(code) }
+        let palette = syntax.palette(forThemeName: chatSyntax.settings.editorSettings(forLanguage: grammar.id).theme)
+        let colored = NSMutableAttributedString(string: code)
+        grammar.enumerate(code, in: chatSyntax.registry) { kind, range in
+            if let color = palette[kind] { colored.addAttribute(.foregroundColor, value: color, range: range) }
+        }
+        return (try? AttributedString(colored, including: \.appKit)) ?? AttributedString(code)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -2127,7 +2162,7 @@ private struct ChatCodeBlock: View {
             .padding(.vertical, 5)
             Divider()
             ScrollView(.horizontal) {
-                Text(verbatim: code)
+                Text(styled)
                     .font(.system(.body, design: .monospaced))
                     .textSelection(.enabled)
                     .padding(10)
