@@ -1,6 +1,6 @@
 # Settings and highlighting
 
-Press ⌘, and search for a setting. Pick **Global** for your defaults or **Workspace** for this folder. Use **Open JSON** to edit the selected settings file. Workspace preferences live in `.pre/settings.json`.
+Press ⌘, and start typing: the filter field has focus, so your text narrows the list right away. Pick **Global** for your defaults or **Workspace** for this folder. Use **Open JSON** to edit the selected settings file. Workspace preferences live in `.pre/settings.json`.
 
 If a settings file has a mistake, such as an unknown key or a wrong value, Pre ignores that entry and lists it in **Problems** and under **Settings › General › Settings Diagnostics**.
 

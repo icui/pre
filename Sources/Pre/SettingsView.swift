@@ -452,8 +452,7 @@ private struct SettingsContent: View {
     }
 
     private var searchField: some View {
-        PaneSearchField(placeholder: "Filter settings…", text: $state.searchQuery,
-                        accessibilityID: "PreSettingsSearchField")
+        SettingsSearchField(query: $state.searchQuery, onEscape: { window.escape() })
         .padding(.horizontal, 8)
         .padding(.vertical, 2)
         .paneInputSurface(cornerRadius: 6)
@@ -1320,6 +1319,69 @@ private struct SettingsContent: View {
             count += 1
         }
         return count
+    }
+}
+
+/// The Settings filter field. Typing only updates the field; the query, which re-lays out the
+/// whole (non-lazy) grouped form, follows once typing pauses, so each keystroke stays instant.
+private struct SettingsSearchField: View {
+    @MainActor
+    final class Field: ObservableObject {
+        @Published var text = ""
+        /// Bumped when Settings opens, so the field takes the keys.
+        @Published var focusRequest = 0
+    }
+
+    @Binding var query: String
+    let onEscape: () -> Void
+    @StateObject private var field = Field()
+    @Environment(\.isOccludedByPopup) private var isOccluded
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13))
+                .foregroundStyle(.paneSecondary)
+            FindSearchField(
+                text: $field.text,
+                placeholder: "Filter settings…",
+                focusRequest: field.focusRequest,
+                canAutoFocus: !isOccluded,
+                accessibilityID: "PreSettingsSearchField",
+                onTextChanged: {},
+                onSubmit: {},
+                onEscape: onEscape
+            )
+            .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22)
+            if !field.text.isEmpty {
+                Button {
+                    field.text = ""
+                    field.focusRequest += 1
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.paneTertiary)
+                }
+                .buttonStyle(.plain)
+                .help("Clear Filter")
+                .accessibilityLabel("Clear filter")
+            }
+        }
+        .onAppear {
+            field.text = query
+            field.focusRequest += 1
+        }
+        .onChange(of: query) {
+            if query != field.text { field.text = query }
+        }
+        .task(id: field.text) {
+            let text = field.text
+            if !text.isEmpty {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard !Task.isCancelled else { return }
+            }
+            if query != text { query = text }
+        }
     }
 }
 
