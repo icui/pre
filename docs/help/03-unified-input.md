@@ -21,4 +21,4 @@ Type `help` followed by any topic or keyword—such as `help gestures`, `help ta
 
 ## On-device suggestions
 
-With Apple Intelligence enabled, you can also type a plain-English request (such as “run the tests” or “how do I revert an agent run?”) and press **Tab** for a suggested action or a short answer from this guide. See **On-device intelligence (AFM)** for details.
+With Apple Intelligence enabled, you can also type a plain-English request (such as “run the tests” or “how do I revert an agent run?”) to get a suggested action or a short answer from this guide. It appears as you type; press **Tab** to request it right away, or whenever **Auto-Predict Intent While Typing** is off. See **On-device intelligence (AFM)** for details.

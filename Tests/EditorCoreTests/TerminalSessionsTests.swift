@@ -5,6 +5,29 @@ import Testing
 @Suite struct TerminalSessionsTests {
     private let folder = URL(filePath: "/Users/someone/My Project", directoryHint: .isDirectory)
 
+    @Test func shellCommandsFollowPromptAcrossDirectoryChanges() {
+        func commands(_ transcript: String) -> [String] {
+            TerminalHistory(title: "zsh", command: nil, shell: "/bin/zsh", directory: folder, started: Date(),
+                            exitCode: 0, buffer: Data(transcript.utf8)).shellCommands
+        }
+        // Default zsh prompt; the directory changes after cd; progress and df output aren't commands.
+        #expect(commands("""
+            Last login: Sat Dec  5 on ttys001
+            me@mac pre % pwd
+            /Users/me/pre
+            me@mac pre % git clone x
+            Receiving objects: 100% (5/5), done.
+            me@mac pre % cd ..
+            me@mac Documents % df -h
+            /dev/disk3s1   460Gi   11Gi   45%    /
+            me@mac Documents % 
+            """) == ["pwd", "git clone x", "cd ..", "df -h"])
+        // Single-symbol prompts (starship) and bash's default.
+        #expect(commands("~/pre\n❯ ls\nREADME.md\n~/\n❯ cd ..\n~\n❯ ") == ["ls", "cd .."])
+        #expect(commands("bash-3.2$ make\nok 100% \nbash-3.2$ ") == ["make"])
+        #expect(commands("") == [])
+    }
+
     @Test func historyRoundTripsAndPrunesOldestFirst() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

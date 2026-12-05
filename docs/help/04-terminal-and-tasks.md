@@ -12,7 +12,7 @@ Run interactive shells, define repeatable build or test tasks, and jump straight
 | Close and end the shell | Click **×** or press `⌘W` (asks first if a command is still running; moves to past terminals) |
 | Hide while keeping the shell alive | Click **−** (Minimize to Sidebar) or pinch in |
 
-With interface intelligence enabled, a finished or closed terminal can get a short title from its commands. The title appears in Past Terminals and the chat Context picker once you move focus and the pointer out of the sidebar.
+With the on-device model on, a finished command or a closed shell gets a short title from the commands it ran. The title replaces the terminal's name in the sidebar, Past Terminals and the chat Context picker once you move focus and the pointer out of the sidebar.
 
 Choose where terminals, task output, **Tasks** and **Problems** open under **Settings → Sidebar → Where Entries Open → Terminal** (defaults to **Bottom Pane**).
 

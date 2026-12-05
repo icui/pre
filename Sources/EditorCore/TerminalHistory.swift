@@ -31,6 +31,32 @@ public struct TerminalHistory: Codable, Equatable, Identifiable, Sendable {
                    detail: "History · " + closed.formatted(), badge: exitCode.map { .exited(code: $0) })
     }
 
+    /// The last few commands typed in a closed shell, recovered from its transcript.
+    /// The last non-empty line is the idle prompt. An earlier line is a command when it starts with
+    /// that prompt's first word and contains the prompt's last word ("%", "$", "❯") after it, so
+    /// prompts that show a changing directory still match while program output does not.
+    public var shellCommands: [String] {
+        let lines = output.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let promptWords = lines.last?.split(separator: " ", omittingEmptySubsequences: true) ?? []
+        guard let head = promptWords.first.map(String.init), let tail = promptWords.last.map(String.init) else { return [] }
+        let commands = lines.dropLast().compactMap { line -> String? in
+            guard line.hasPrefix(head + " ") else { return nil }
+            let rest = line.dropFirst(head.count)
+            let command: Substring
+            if promptWords.count == 1 {
+                command = rest
+            } else if let marker = rest.range(of: " " + tail + " ") {
+                command = rest[marker.upperBound...]
+            } else {
+                return nil
+            }
+            let trimmed = command.trimmingCharacters(in: .whitespaces)
+            return trimmed.isEmpty ? nil : String(trimmed.prefix(240))
+        }
+        return Array(commands.suffix(5))
+    }
+
     public static func load(main: URL) throws -> [Self] {
         let url = PreFolder.url(main: main).appending(path: "terminal-history.json")
         do { return try JSONDecoder().decode([Self].self, from: Data(contentsOf: url)) }

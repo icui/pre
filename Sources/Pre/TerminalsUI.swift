@@ -167,12 +167,7 @@ extension WorkspaceWindowModel {
             sidebarActivity.transfer(from: id, to: record.id)
             heldSidebarOrder = heldSidebarOrder?.map { $0 == id ? record.id : $0 }
             updateTerminalHistory(adding: record)
-            let commands = session.command ?? record.output.split(whereSeparator: \.isNewline).compactMap { line -> String? in
-                // Common shell prompts end in a percent or dollar sign followed by a space.
-                guard let marker = line.range(of: #"[%$] "#, options: .regularExpression) else { return nil }
-                let command = line[marker.upperBound...].trimmingCharacters(in: .whitespaces)
-                return command.isEmpty ? nil : String(command.prefix(240))
-            }.suffix(5).joined(separator: "\n")
+            let commands = session.command ?? record.shellCommands.joined(separator: "\n")
             nameTerminal(session, commands: commands)
             if let pane, layout.entry(in: pane) == id, terminalHistory.contains(where: { $0.id == record.id }) {
                 rememberClosedPane(pane, reopening: record.id)

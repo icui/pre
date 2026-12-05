@@ -7,6 +7,7 @@ Press **⌘,** and start typing—the filter field already has focus, so your te
 - **Workspace** (**Settings → General → Workspace**): configure whether `.pre/` stays out of Git, where **Find in Files** opens matches, and the **Plan Folder** (`plan.folder`) for committed plans (such as `docs/plan`). Use **Move Plan…** there or in the **Plan** menu to move an existing plan.
 - **Editor**: adjust font, tab width, line numbers, and word wrap.
 - **Keyboard Shortcuts**: rebind commands; shortcuts can be scoped to which pane has focus.
+- **On-Device Intelligence** (**Settings → General**): turn the **On-Device Model** on or off, and choose whether it predicts intent while you type and auto-generates commit messages.
 - **Diagnostics**: if a settings file contains an unknown key or invalid value, Pre ignores that entry and reports it in **Problems** and under **Settings → General → Settings Diagnostics**.
 
 ## Sidebar

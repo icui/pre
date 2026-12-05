@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human asked to review recent AFM commits (e537abb, fa52aa4, 5f3e4d5, 39cca54, 003a397, af0529e) for issues that matter and outdated help, then to fix them.\n\nFinding fixed: when a plain shell was closed, Pre took any output line containing \"% \" or \"$ \" as a command, so progress lines (git clone, curl) and tables (df -h) fed AFM and gave the past terminal a wrong, persisted title, especially with custom prompts (oh-my-zsh, starship). Sources/Pre/TerminalsUI.swift now uses the buffer's last non-empty line (the idle prompt) and takes as commands only earlier lines that start with that exact prompt. If none match, the shell keeps its name.\n\nHelp: 04-terminal-and-tasks (calls the switch On-Device Model; the title also replaces the live row's name), 07-on-device-intelligence (the Ask in Chat example is now \"why does the parser skip empty lines\", because the sidebar question routes to a User Guide answer), 03-unified-input (suggestions appear while typing; Tab only requests them right away), 06-settings (lists the On-Device Intelligence section).\n\nVerification: swift build succeeded. Not checked in Pre Dev.\n\nNote: the prompt match is exact, so commands typed before a cd (a different prompt) are skipped. That's acceptable because a missing title beats a wrong one.",
+  "createdAt" : "2026-12-05T17:37:20.916Z",
+  "date" : "2026-12-05",
+  "id" : "2026-12-05-5",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "AFM commit review: closed-shell terminal titles and help fixes",
+  "updatedAt" : "2026-12-05T17:37:20.916Z",
+  "updatedBy" : "agent:claude"
+}

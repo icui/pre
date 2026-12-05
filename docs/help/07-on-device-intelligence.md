@@ -20,7 +20,7 @@ Press **⌘L**, describe what you want, and press **Tab** to request or select a
 
 - **Run a command or task**: “run the test suite” or “open terminal”.
 - **Change a setting**: “make font size 15” opens a preview with the current value, proposed value, and scope; choose **Apply** or **Cancel**.
-- **Ask about your code**: “why does the sidebar reorder” suggests **Ask in Chat** (starts a chat with your exact words).
+- **Ask about your code**: “why does the parser skip empty lines” suggests **Ask in Chat** (starts a chat with your exact words).
 - **Send to a named chat**: “in the parser chat, ask which case fails” suggests **Send** to that active chat without disturbing anything typed in its field.
 
 ## Ask about Pre
