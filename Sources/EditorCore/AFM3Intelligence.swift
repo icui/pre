@@ -950,7 +950,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         guard !request.firstMessage.isEmpty, availability().isAvailable else { return nil }
 
         #if canImport(FoundationModels)
-        let start = ContinuousClock.now
         var lines: [String] = []
         if !request.attachmentTitles.isEmpty {
             lines.append("Attached: " + request.attachmentTitles.map { sanitizeSingleLine($0, maxLength: 60) }.joined(separator: ", "))
@@ -963,42 +962,50 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         }
         lines.append("First message: \"\(request.firstMessage)\"")
         let prompt = lines.joined(separator: "\n\n")
-        do {
-            let rootSchema = DynamicGenerationSchema(
-                name: "ChatTitle",
-                description: "A short title for a coding chat",
-                properties: [
-                    DynamicGenerationSchema.Property(
-                        name: "title",
-                        description: "Two to five words naming the task, in sentence case, no quotes or trailing period",
-                        schema: DynamicGenerationSchema(type: String.self)
-                    )
-                ]
-            )
-            let schema = try GenerationSchema(root: rootSchema, dependencies: [])
-            let session = LanguageModelSession(
-                model: SystemLanguageModel.default,
-                instructions: """
+        return await generateTitle(prompt: prompt, instructions: """
                 You name chats between a programmer and a coding agent, like a sidebar label.
                 Write two to five words that say what the chat is about, for example "Fix sidebar scroll offset" or "Explain chat archive format".
                 Name the concrete subject (a file, feature or error) rather than the kind of request. Never answer the message.
-                """
-            )
+                """, description: "Two to five words naming the chat task")
+        #else
+        return nil
+        #endif
+    }
+
+    public func generateTerminalTitle(commands: String) async -> String? {
+        #if canImport(FoundationModels)
+        guard !commands.isEmpty, availability().isAvailable else { return nil }
+        let title = await generateTitle(prompt: String(commands.prefix(1200)),
+            instructions: "Name the task performed by these shell commands in two to four words. Use sentence case.",
+            description: "Two to four words naming the terminal task")
+        guard let title, (2...4).contains(title.split(separator: " ").count) else { return nil }
+        return title
+        #else
+        return nil
+        #endif
+    }
+
+    #if canImport(FoundationModels)
+    private func generateTitle(prompt: String, instructions: String, description: String) async -> String? {
+        let start = ContinuousClock.now
+        do {
+            let rootSchema = DynamicGenerationSchema(name: "SidebarTitle", description: "A short sidebar title",
+                properties: [.init(name: "title", description: description, schema: DynamicGenerationSchema(type: String.self))])
+            let schema = try GenerationSchema(root: rootSchema, dependencies: [])
+            let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
             let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 30)
             let response = try await session.respond(to: prompt, schema: schema, options: options)
             guard !Task.isCancelled else { return nil }
             let raw = (try? response.content.value(String.self, forProperty: "title")) ?? ""
             let title = ChatTitleValidator.format(raw)
-            log("generateChatTitle title=\(title ?? "nil") ms=\(String(format: "%.1f", elapsedMilliseconds(since: start)))")
+            log("generateTitle title=\(title ?? "nil") ms=\(String(format: "%.1f", elapsedMilliseconds(since: start)))")
             return title
         } catch {
-            log("generateChatTitle error=\(error.localizedDescription)")
+            log("generateTitle error=\(error.localizedDescription)")
             return nil
         }
-        #else
-        return nil
-        #endif
     }
+    #endif
 
     // MARK: - Surface 6: Chat Context Picker Suggestions
 

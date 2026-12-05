@@ -107,6 +107,8 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
 
     public let id: SmartEntry.ID
     /// The shell's name ("zsh"), numbered when several are open ("zsh 2").
+    public let historyID = TerminalHistory.idPrefix + UUID().uuidString
+    public fileprivate(set) var requestedTitle = false
     public var title: String
     /// The folder the terminal started in, shown as the row's detail.
     public let workingDirectory: URL
@@ -187,6 +189,17 @@ public struct TerminalSessions: Equatable, Sendable {
     static func title(forCommand command: String, limit: Int = 40) -> String {
         let flat = command.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return flat.count > limit ? String(flat.prefix(limit - 1)) + "…" : flat
+    }
+
+    public mutating func markTitleRequested(_ id: SmartEntry.ID) {
+        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        sessions[index].requestedTitle = true
+    }
+
+    public mutating func rename(historyID: String, title: String) -> Bool {
+        guard let index = sessions.firstIndex(where: { $0.historyID == historyID }) else { return false }
+        sessions[index].title = title
+        return true
     }
 
     public mutating func remove(_ id: SmartEntry.ID) {

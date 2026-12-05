@@ -1,5 +1,5 @@
 {
-  "archived" : false,
+  "archived" : true,
   "blockerNote" : "",
   "blockerStepIDs" : [
 
@@ -11,8 +11,8 @@
   "order" : 37.75,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "AFM3 agent run change digest",
-  "updatedAt" : "2026-12-05T02:52:55.767Z",
-  "updatedBy" : "agent:antigravity"
+  "updatedAt" : "2026-12-05T04:47:00.635Z",
+  "updatedBy" : "human"
 }

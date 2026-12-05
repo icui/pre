@@ -73,6 +73,7 @@ extension WorkspaceWindowModel {
             guard let self, let controller, self.terminalControllers[id] === controller,
                   let session = self.terminals.session(id) else { return }
             self.terminals.setState(.exited(code), for: id)
+            if let command = session.command { self.nameTerminal(session, commands: command) }
             if session.removedOnExit {
                 // A shell the user ends leaves the sidebar (DESIGN.md Terminal lifetime).
                 withAnimation(Motion.spring) { self.closeTerminal(id) }
@@ -159,13 +160,20 @@ extension WorkspaceWindowModel {
            settings.int(for: .terminalHistoryLimit) > 0 {
             let exitCode: Int32? = if case .exited(let code) = session.state { code } else { nil }
             controller.refreshDirectory()
-            let record = TerminalHistory(title: session.title, command: session.command,
+            let record = TerminalHistory(id: session.historyID, title: session.title, command: session.command,
                 shell: controller.shell, directory: controller.directory ?? session.workingDirectory,
                 started: controller.started, exitCode: exitCode, buffer: controller.view.getTerminal().getBufferAsData())
             // The archive takes the terminal's rank and held row, so it shows as the latest past terminal.
             sidebarActivity.transfer(from: id, to: record.id)
             heldSidebarOrder = heldSidebarOrder?.map { $0 == id ? record.id : $0 }
             updateTerminalHistory(adding: record)
+            let commands = session.command ?? record.output.split(whereSeparator: \.isNewline).compactMap { line -> String? in
+                // Common shell prompts end in a percent or dollar sign followed by a space.
+                guard let marker = line.range(of: #"[%$] "#, options: .regularExpression) else { return nil }
+                let command = line[marker.upperBound...].trimmingCharacters(in: .whitespaces)
+                return command.isEmpty ? nil : String(command.prefix(240))
+            }.suffix(5).joined(separator: "\n")
+            nameTerminal(session, commands: commands)
             if let pane, layout.entry(in: pane) == id, terminalHistory.contains(where: { $0.id == record.id }) {
                 rememberClosedPane(pane, reopening: record.id)
             }
@@ -181,10 +189,31 @@ extension WorkspaceWindowModel {
         syncSelection()
     }
 
-    func updateTerminalHistory(adding record: TerminalHistory? = nil) {
+    private func nameTerminal(_ session: TerminalSession, commands: String) {
+        guard !session.requestedTitle, !commands.isEmpty, settings.bool(for: .intelligenceEnabled),
+              intelligenceAvailability.isAvailable else { return }
+        terminals.markTitleRequested(session.id)
+        let provider = intelligenceProvider
+        Task { [weak self] in
+            let title = await Task.detached(priority: .utility) { await provider.generateTerminalTitle(commands: commands) }.value
+            guard let self, let title, self.settings.bool(for: .intelligenceEnabled) else { return }
+            self.pendingTerminalTitles[session.historyID] = title
+            if self.heldSidebarOrder == nil { self.applyPendingTerminalTitles() }
+        }
+    }
+
+    func applyPendingTerminalTitles() {
+        let pending = pendingTerminalTitles
+        pendingTerminalTitles.removeAll()
+        guard settings.bool(for: .intelligenceEnabled) else { return }
+        let archived = pending.filter { !terminals.rename(historyID: $0.key, title: $0.value) }
+        if !archived.isEmpty { updateTerminalHistory(titles: archived) }
+    }
+
+    func updateTerminalHistory(adding record: TerminalHistory? = nil, titles: [String: String] = [:]) {
         guard let mainFolder else { return }
         do {
-            let updated = try TerminalHistory.update(main: mainFolder, adding: record,
+            let updated = try TerminalHistory.update(main: mainFolder, adding: record, titles: titles,
                 limit: settings.int(for: .terminalHistoryLimit), keepOutOfGit: keepsDotPreOutOfGit)
             if updated != terminalHistory {
                 let removed = Set(terminalHistory.map(\.id)).subtracting(updated.map(\.id))

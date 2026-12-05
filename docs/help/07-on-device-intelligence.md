@@ -1,6 +1,6 @@
 # On-device intelligence (AFM)
 
-Pre uses Apple’s Foundation Model (AFM) locally on your Mac to suggest actions, answer Pre questions, plan natural-language searches, suggest chat context, draft commit messages, name chats, and surface related hidden sidebar entries. Toggle it under **Settings → General → On-Device Intelligence → On-Device Model**. When Apple Intelligence is unavailable, all direct commands, file opening, and searches keep working as usual.
+Pre uses Apple’s Foundation Model (AFM) locally on your Mac to suggest actions, answer Pre questions, plan natural-language searches, suggest chat context, draft commit messages, name chats and terminals, and surface related hidden sidebar entries. Toggle it under **Settings → General → On-Device Intelligence → On-Device Model**. When Apple Intelligence is unavailable, all direct commands, file opening, and searches keep working as usual.
 
 | Feature | Where it appears | Example |
 | --- | --- | --- |
@@ -11,6 +11,7 @@ Pre uses Apple’s Foundation Model (AFM) locally on your Mac to suggest actions
 | **Context suggestions** | Chat `+` Context picker | Ranks existing files, problems, or results matching your draft |
 | **Extra sidebar entries** | Limited sidebar groups | Surfaces one hidden entry tied to your current work |
 | **Chat titles** | Sidebar chat row | Replaces first-line title with a short summary after turn 1 |
+| **Terminal titles** | Past Terminals and chat Context picker | Labels a finished terminal from its recent commands |
 | **Commit messages** | **Changes** commit box | Pre-drafts a commit message from the current diff |
 
 ## Preview an action

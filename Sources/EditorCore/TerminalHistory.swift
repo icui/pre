@@ -3,7 +3,7 @@ import Foundation
 public struct TerminalHistory: Codable, Equatable, Identifiable, Sendable {
     public static let idPrefix = "terminal-history:"
     public let id: String
-    public let title: String
+    public var title: String
     public let command: String?
     public let shell: String
     public let directory: URL
@@ -12,9 +12,9 @@ public struct TerminalHistory: Codable, Equatable, Identifiable, Sendable {
     public let exitCode: Int32?
     public let output: String
 
-    public init(title: String, command: String?, shell: String, directory: URL, started: Date,
+    public init(id: String = TerminalHistory.idPrefix + UUID().uuidString, title: String, command: String?, shell: String, directory: URL, started: Date,
                 closed: Date = Date(), exitCode: Int32?, buffer: Data) {
-        id = Self.idPrefix + UUID().uuidString
+        self.id = id
         self.title = title
         self.command = command
         self.shell = shell
@@ -37,9 +37,12 @@ public struct TerminalHistory: Codable, Equatable, Identifiable, Sendable {
         catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [] }
     }
 
-    public static func update(main: URL, adding record: Self? = nil, limit: Int, keepOutOfGit: Bool) throws -> [Self] {
+    public static func update(main: URL, adding record: Self? = nil, titles: [String: String] = [:], limit: Int, keepOutOfGit: Bool) throws -> [Self] {
         let existing = try load(main: main)
-        let retained = Array(((record.map { [$0] } ?? []) + existing).prefix(max(0, limit)))
+        var retained = Array(((record.map { [$0] } ?? []) + existing).prefix(max(0, limit)))
+        for i in retained.indices {
+            if let title = titles[retained[i].id] { retained[i].title = title }
+        }
         if retained != existing {
             let folder = try PreFolder.prepare(main: main, keepOutOfGit: keepOutOfGit)
             try JSONEncoder().encode(retained).write(to: folder.appending(path: "terminal-history.json"), options: .atomic)

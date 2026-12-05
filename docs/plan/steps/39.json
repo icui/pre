@@ -11,8 +11,8 @@
   "order" : 37.9375,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "AFM3 past terminal naming",
-  "updatedAt" : "2026-12-05T02:52:55.982Z",
-  "updatedBy" : "agent:antigravity"
+  "updatedAt" : "2026-12-05T05:07:58.103Z",
+  "updatedBy" : "agent:codex"
 }

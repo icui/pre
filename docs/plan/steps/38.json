@@ -1,5 +1,5 @@
 {
-  "archived" : false,
+  "archived" : true,
   "blockerNote" : "",
   "blockerStepIDs" : [
 
@@ -13,6 +13,6 @@
   "schemaVersion" : 1,
   "status" : "todo",
   "title" : "AFM3 build and test failure triage",
-  "updatedAt" : "2026-12-05T02:52:55.899Z",
-  "updatedBy" : "agent:antigravity"
+  "updatedAt" : "2026-12-05T04:48:32.120Z",
+  "updatedBy" : "human"
 }

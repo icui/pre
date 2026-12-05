@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Implemented the requested 2–4 word AFM3 labels in AFM3Intelligence, TerminalsUI, TerminalSessions, TerminalHistory and ChatContextPicker. Updated Settings and Help. swift build and scripts/build-app.sh passed. Launched scripts/open-fixture-app.sh /tmp/pre39-check/settings.json -PreIntelligenceFixture default in a scratch workspace. Ran $ sleep 5, held the pointer in the sidebar through exit, and observed sleep 5 until pointer release, then Fixture terminal title. Closed the pane and verified the label in history and the expanded chat Context picker. With intelligence.enabled false, $ echo model-off kept its command label through archive. Pre Dev exited. Note: interactive shells use recent transcript lines with common % or $ prompts. Live AFM wording was not assessed.",
+  "createdAt" : "2026-12-05T05:07:58.224Z",
+  "id" : "2026-12-05-1",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "39"
+  ],
+  "title" : "Verified past terminal naming",
+  "updatedAt" : "2026-12-05T05:07:58.224Z",
+  "updatedBy" : "agent:codex"
+}

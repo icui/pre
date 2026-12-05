@@ -1,5 +1,5 @@
 {
-  "archived" : false,
+  "archived" : true,
   "blockerNote" : "",
   "blockerStepIDs" : [
 
@@ -13,6 +13,6 @@
   "schemaVersion" : 1,
   "status" : "todo",
   "title" : "AFM3 plan log draft from completed work",
-  "updatedAt" : "2026-12-05T02:52:56.064Z",
-  "updatedBy" : "agent:antigravity"
+  "updatedAt" : "2026-12-05T04:49:42.252Z",
+  "updatedBy" : "human"
 }

@@ -96,6 +96,7 @@ final class WorkspaceWindowModel: ObservableObject {
     var planProposalWatcher: PlanFolderWatcher?
     var chatTasks: [SmartEntry.ID: Task<Void, Never>] = [:]
     /// AFM chat titles waiting for the pointer and keyboard focus to leave the sidebar.
+    var pendingTerminalTitles: [String: String] = [:]
     var pendingChatTitles: [SmartEntry.ID: String] = [:]
     /// Where a running chat turn takes approval answers.
     var chatControls: [SmartEntry.ID: ChatTurnControl] = [:]
@@ -993,6 +994,7 @@ final class WorkspaceWindowModel: ObservableObject {
             heldSidebarOrder = nil
             intelligence.flushPendingExtrasIfReady(held: false)
             applyPendingChatTitles()
+            applyPendingTerminalTitles()
         }
     }
 

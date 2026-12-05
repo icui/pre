@@ -4,7 +4,7 @@ import SwiftUI
 private extension TerminalHistory {
     var contextTitle: String {
         let folder = directory.lastPathComponent
-        let subject = command.map { String($0.prefix(80)) + " · " + folder } ?? folder
+        let subject = title + " · " + folder
         return subject + " · " + closed.formatted(date: .abbreviated, time: .standard)
     }
 }

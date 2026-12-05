@@ -1520,6 +1520,7 @@ public protocol InterfaceIntelligenceProvider: Sendable {
     /// Names a chat from its first exchange (`ChatTitleValidator` applied).
     /// Returns `nil` when off, unavailable, or generation fails; the first-line title stays.
     func generateChatTitle(_ request: ChatTitleRequest) async -> String?
+    func generateTerminalTitle(commands: String) async -> String?
 }
 
 public extension InterfaceIntelligenceProvider {
@@ -1559,6 +1560,8 @@ public struct CuratedInterfaceIntelligence: InterfaceIntelligenceProvider {
     public func answerHelpQuestion(_ request: HelpAnswerRequest) async -> HelpAnswer? {
         nil
     }
+
+    public func generateTerminalTitle(commands: String) async -> String? { nil }
 
     public func generateChatTitle(_ request: ChatTitleRequest) async -> String? {
         nil
@@ -1754,6 +1757,11 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         let key = request.question.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard let raw = helpAnswerByLowercasedQuestion[key] else { return nil }
         return HelpAnswer.validated(raw, answered: true, for: request)
+    }
+
+    public func generateTerminalTitle(commands: String) async -> String? {
+        guard status.isAvailable, !commands.isEmpty else { return nil }
+        return "Fixture terminal title"
     }
 
     public func generateChatTitle(_ request: ChatTitleRequest) async -> String? {

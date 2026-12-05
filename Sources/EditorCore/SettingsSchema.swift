@@ -696,7 +696,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: SettingKey.intelligenceEnabled.rawValue,
             title: "On-Device Model",
-            description: "Use Apple's on-device Foundation Model for intent previews, search plans, chat context, commit messages, chat titles, and extra sidebar entries.",
+            description: "Use Apple's on-device Foundation Model for intent previews, search plans, chat context, commit messages, chat and terminal titles, and extra sidebar entries.",
             section: .intelligence,
             valueType: .bool,
             defaultValue: .bool(true),
