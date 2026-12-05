@@ -236,6 +236,14 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         reload(disk, actionName: "Use Disk Version")
     }
 
+    /// Replaces the text with the file on disk as one undoable edit, even when the disk bytes
+    /// match the last known version (for example after `git checkout --ours` rewrote them).
+    func reloadFromDisk(actionName: String) {
+        guard !isUntitled, failure == nil, case let .text(disk) = DiskSync.read(url) else { return }
+        diskState = .inSync
+        reload(disk, actionName: actionName)
+    }
+
     /// Banner: Keep Mine. The disk version is copied to the Recovered folder now; the next
     /// save writes this buffer's text.
     func keepMine() {

@@ -183,7 +183,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Changes rows: opens the file with its changes showing (as a pane, or as a popup).
     func openChanges(of change: GitChange, group: String, asPopup: Bool = false) -> Bool {
         guard let entry = changedFileEntry(change), let url = entry.url else { return false }
-        fileModes[entry.id] = group == "Staged" ? .staged : .unstaged
+        fileModes[entry.id] = group == "Staged" ? .staged : group == "Conflicts" ? .conflicts : .unstaged
         if asPopup {
             sidebarClose.unhide(entry.id)
             recordRecent(entry)

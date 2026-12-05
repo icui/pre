@@ -11,6 +11,7 @@ extension SmartEntry {
 extension FileViewMode {
     var emptyMessage: String {
         switch self {
+        case .conflicts: "No conflicts."
         case .staged: "No staged changes."
         case .unstaged: "No unstaged changes."
         default: "No differences."
@@ -19,6 +20,7 @@ extension FileViewMode {
 
     var showChangesTitle: String {
         switch self {
+        case .conflicts: "Show Conflicts"
         case .staged: "Show Staged Changes"
         default: "Show Unstaged Changes"
         }
@@ -26,6 +28,7 @@ extension FileViewMode {
 
     var peekChangesTitle: String {
         switch self {
+        case .conflicts: "Peek Conflicts"
         case .staged: "Peek Staged Changes"
         default: "Peek Unstaged Changes"
         }
@@ -1188,6 +1191,10 @@ struct GitContent: View {
     let entry: SmartEntry
     @ObservedObject var model: WorkspaceWindowModel
     var openWindowAction: OpenWindowAction? = nil
+    /// False for a conflicted file's Unstaged view, which shows the combined diff. A Conflicts
+    /// diff entry (only for files outside the main folder, which have no file entry) shows the resolver.
+    var showsConflictResolver = true
+    var deferNativeEditor = false
     @Environment(\.openWindow) private var envOpenWindow
     @StateObject private var patch = PatchContent()
 
@@ -1197,9 +1204,10 @@ struct GitContent: View {
         if let repo = model.git {
             if entry.kind == .changes {
                 changesLayout(repo)
-            } else if entry.detail == "Conflicts",
+            } else if showsConflictResolver, entry.detail == "Conflicts",
                       let change = repo.status.changes.first(where: { $0.path == entry.title && $0.conflicted }) {
-                GitConflictView(model: model, change: change, buffer: model.buffer(for: repo.root.appendingPathComponent(change.path)))
+                GitConflictView(model: model, change: change, buffer: model.buffer(for: repo.root.appendingPathComponent(change.path)),
+                                deferNativeEditor: deferNativeEditor)
                     .id(entry.id)
             } else {
                 Group {

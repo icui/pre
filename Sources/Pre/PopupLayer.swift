@@ -8,6 +8,7 @@ extension FileViewMode {
         switch self {
         case .file: "doc.text"
         case .preview: "eye"
+        case .conflicts: "arrow.triangle.merge"
         case .unstaged: "square.dashed"
         case .staged: "checkmark.square"
         case .comparison: "rectangle.split.2x1"

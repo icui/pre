@@ -51,6 +51,8 @@ struct GitConflictView: View {
     @ObservedObject var model: WorkspaceWindowModel
     let change: GitChange
     @ObservedObject var buffer: FileBuffer
+    /// True while the card opener owns the buffer's shared scroll view (see `MainArea`).
+    var deferNativeEditor = false
     @StateObject private var list = ConflictNavigator()
 
     var body: some View {
@@ -100,7 +102,9 @@ struct GitConflictView: View {
                     }
                 }
             }
-            if buffer.failure == nil {
+            if deferNativeEditor {
+                Color.clear
+            } else if buffer.failure == nil {
                 FileEditor(buffer: buffer, model: model)
             } else if let failure = buffer.failure { Text(failure) }
         }
@@ -148,7 +152,7 @@ struct GitConflictView: View {
             guard alert.runModal() == .alertSecondButtonReturn else { return }
             Task {
                 let args = deleted ? ["rm", "--"] : ["checkout", "--" + name.lowercased(), "--"]
-                if await model.runGitAction(args + [change.path]), !deleted { buffer.diskChanged(); buffer.useDiskVersion(); refresh() }
+                if await model.runGitAction(args + [change.path]), !deleted { buffer.reloadFromDisk(actionName: "Take " + name); refresh() }
             }
         }
     }

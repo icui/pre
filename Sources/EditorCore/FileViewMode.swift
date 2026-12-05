@@ -3,6 +3,7 @@
 public enum FileViewMode: String, CaseIterable, Sendable {
     case file = "File"
     case preview = "Preview"
+    case conflicts = "Conflicts"
     case unstaged = "Unstaged"
     case staged = "Staged"
     case comparison = "Comparison"
@@ -11,7 +12,7 @@ public enum FileViewMode: String, CaseIterable, Sendable {
     public var isGitView: Bool {
         switch self {
         case .file, .preview: false
-        case .unstaged, .staged, .comparison: true
+        case .conflicts, .unstaged, .staged, .comparison: true
         }
     }
 
@@ -20,6 +21,7 @@ public enum FileViewMode: String, CaseIterable, Sendable {
         switch self {
         case .file: nil
         case .preview: "Preview"
+        case .conflicts: "Conflicts"
         case .unstaged: "Unstaged"
         case .staged: "Staged"
         case .comparison: "Compare"
@@ -27,11 +29,12 @@ public enum FileViewMode: String, CaseIterable, Sendable {
     }
 
     /// The single predictable diff mode for jumping straight to a file's changes:
-    /// Unstaged whenever unstaged, untracked or conflicted changes exist (including `MM`),
-    /// otherwise Staged. Nil when the file has no Git changes.
+    /// Conflicts for a conflicted file, else Unstaged whenever unstaged or untracked changes
+    /// exist (including `MM`), otherwise Staged. Nil when the file has no Git changes.
     public static func defaultChanges(for change: GitChange?) -> Self? {
         guard let change else { return nil }
-        if change.worktree != "." || change.conflicted { return .unstaged }
+        if change.conflicted { return .conflicts }
+        if change.worktree != "." { return .unstaged }
         if change.index != "." { return .staged }
         return nil
     }
@@ -62,6 +65,7 @@ public enum FileViewMode: String, CaseIterable, Sendable {
             if mode == .preview { return canPreview }
             guard let change else { return false }
             switch mode {
+            case .conflicts: return change.conflicted
             case .unstaged: return change.worktree != "." || change.conflicted
             case .staged: return change.index != "." && !change.conflicted
             default: return false

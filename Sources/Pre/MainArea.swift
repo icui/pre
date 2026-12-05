@@ -30,6 +30,12 @@ struct MainArea: View {
                     deferNativeView: deferNativeEditor
                 )
                 .id("preview:\(entry.id)")
+            } else if mode == .conflicts {
+                if let change = model.change(for: entry), change.conflicted, let buffer = model.buffer(for: entry) {
+                    GitConflictView(model: model, change: change, buffer: buffer, deferNativeEditor: deferNativeEditor).id(entry.id)
+                } else {
+                    Text(mode.emptyMessage).foregroundStyle(.paneSecondary)
+                }
             } else if let change = model.change(for: entry), let url = entry.url {
                 if mode == .comparison {
                     FileChangesView(url: url, model: model).id(entry.id)
@@ -37,7 +43,7 @@ struct MainArea: View {
                     let group = mode == .staged ? "Staged" :
                         (change.conflicted ? "Conflicts" : change.worktree == "?" ? "Untracked" : "Unstaged")
                     let diff = SmartEntry.gitDiff(group: group, path: change.path)
-                    GitContent(entry: diff, model: model, openWindowAction: openWindowAction).id(diff.id)
+                    GitContent(entry: diff, model: model, openWindowAction: openWindowAction, showsConflictResolver: false).id(diff.id)
                 }
             } else {
                 Text(mode.emptyMessage).foregroundStyle(.paneSecondary)
@@ -73,7 +79,8 @@ struct MainArea: View {
                     .id(ObjectIdentifier(buffer))
             }
         } else if let entry, model.fixture == nil, [.changes, .diff, .commit].contains(entry.kind) {
-            GitContent(entry: entry, model: model, openWindowAction: openWindowAction).id(entry.id)
+            GitContent(entry: entry, model: model, openWindowAction: openWindowAction,
+                       deferNativeEditor: deferNativeEditor).id(entry.id)
         } else if let entry, model.fixture == nil, entry.kind == .worktrees {
             WorktreesView(model: model, openWindowAction: openWindowAction)
         } else if entry?.kind == .help {
