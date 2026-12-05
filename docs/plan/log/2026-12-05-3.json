@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Changed the Changes header toggle in GitWorkspace.swift to an icon-only Label with a state-specific tooltip and updated docs/help/05-git.md. swift build and git diff --check passed. Pre Dev exited. Note: Show/Hide Commit History remains the accessible button name.",
+  "createdAt" : "2026-12-05T06:21:40.571Z",
+  "id" : "2026-12-05-3",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "6"
+  ],
+  "title" : "Icon-only commit history button",
+  "updatedAt" : "2026-12-05T06:21:40.571Z",
+  "updatedBy" : "agent:codex"
+}

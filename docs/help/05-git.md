@@ -20,7 +20,7 @@ Choose what **Commit** includes from the menu beside the commit field (Pre remem
 
 ## Browse commit history
 
-Open **Changes** to see working changes and commit history together. Wide panes show them side by side. Narrow or tall panes stack them. Drag the divider to resize the sections, or click the clock icon in the Working Changes header to hide or show commit history. Filter commits by subject, author or hash, and click a commit to inspect its patch.
+Open **Changes** to see working changes and commit history together. Wide panes show them side by side. Narrow or tall panes stack them. Drag the divider to resize the sections, or click the clock icon in the Working Changes header to hide or show commit history. Pre remembers the divider position separately for each layout, even after you quit. Filter commits by subject, author or hash, and click a commit to inspect its patch.
 
 ## Drafted commit messages
 

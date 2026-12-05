@@ -1227,6 +1227,9 @@ struct GitContent: View {
     @StateObject private var historyFilter = ChangesHistoryFilter()
     @AppStorage("changes.showCommitHistory") private var showsHistory = true
 
+    @AppStorage("changes.sideBySideFraction") private var sideBySideFraction = 0.6
+    @AppStorage("changes.stackedFraction") private var stackedFraction = 0.6
+
     private func changesLayout(_ repo: GitWorkspace) -> some View {
         GeometryReader { geometry in
             let sideBySide = geometry.size.width >= 720 && geometry.size.width > geometry.size.height
@@ -1249,18 +1252,51 @@ struct GitContent: View {
                 Divider()
                 if !showsHistory {
                     workingChanges(repo)
-                } else if sideBySide {
-                    HSplitView {
-                        workingChanges(repo).frame(minWidth: 350, idealWidth: geometry.size.width * 0.6)
-                        commitHistory.frame(minWidth: 220)
-                    }
                 } else {
-                    VSplitView {
-                        workingChanges(repo).frame(minHeight: 60, idealHeight: geometry.size.height * 0.6)
-                        commitHistory.frame(minHeight: 60)
-                    }
+                    historySplit(repo, sideBySide: sideBySide)
                 }
             }
+        }
+    }
+
+    private func historySplit(_ repo: GitWorkspace, sideBySide: Bool) -> some View {
+        GeometryReader { geometry in
+            let handle: CGFloat = 8
+            let extent = sideBySide ? geometry.size.width : geometry.size.height
+            let available = max(0, extent - handle)
+            let fraction = sideBySide ? $sideBySideFraction : $stackedFraction
+            let minimum = min(sideBySide ? 350.0 : 60.0, available / 2)
+            let maximum = available - min(sideBySide ? 220.0 : 60.0, available / 2)
+            let length = min(max(available * fraction.wrappedValue, minimum), maximum)
+            let resize: (CGFloat) -> Void = { position in
+                guard available > 0 else { return }
+                fraction.wrappedValue = min(max(position, minimum), maximum) / available
+            }
+            let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            layout {
+                workingChanges(repo)
+                    .frame(width: sideBySide ? length : nil, height: sideBySide ? nil : length)
+                Color.clear
+                    .overlay {
+                        Rectangle().fill(.separator)
+                            .frame(width: sideBySide ? 1 : nil, height: sideBySide ? nil : 1)
+                    }
+                    .frame(width: sideBySide ? handle : nil, height: sideBySide ? nil : handle)
+                    .contentShape(Rectangle())
+                    .pointerStyle(sideBySide ? .columnResize : .rowResize)
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("changesSplit"))
+                        .onChanged { drag in
+                            resize((sideBySide ? drag.location.x : drag.location.y) - handle / 2)
+                        })
+                    .accessibilityElement()
+                    .accessibilityLabel("Commit history divider")
+                    .accessibilityValue(Text(length / max(available, 1), format: .percent))
+                    .accessibilityAdjustableAction { direction in
+                        resize(length + (direction == .increment ? 0.05 : -0.05) * available)
+                    }
+                commitHistory.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .coordinateSpace(name: "changesSplit")
         }
     }
 
