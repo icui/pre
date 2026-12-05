@@ -385,11 +385,14 @@ final class WorkspaceFindState: ObservableObject {
         let respectGI = respectGitignore
         prewarmTask?.cancel()
         prewarmTask = Task.detached(priority: .utility) {
-            await provider.prewarmSearchProposal(for: baseRequest)
-            // Index declared names now so the first question doesn't wait for it.
-            let env = await AppEnvironmentStore.shared.environment()
-            let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
-            await WorkspaceNameIndex.shared.prewarm(roots: roots, respectGitignore: respectGI, gitExecutable: gitPath, environment: env)
+            async let warmModel: Void = provider.prewarmSearchProposal(for: baseRequest)
+            // Index declared names in parallel so the first question doesn't wait for it.
+            async let warmIndex: Void = {
+                let env = await AppEnvironmentStore.shared.environment()
+                let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
+                await WorkspaceNameIndex.shared.prewarm(roots: roots, respectGitignore: respectGI, gitExecutable: gitPath, environment: env)
+            }()
+            _ = await (warmModel, warmIndex)
         }
     }
 

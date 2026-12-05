@@ -1476,6 +1476,21 @@ struct ChatView: View {
             }
         }
         .padding(12)
+        .task(id: composer.text) {
+            let trimmed = composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.count >= 6, window.mainFolder != nil, window.intelligenceAvailability.isAvailable else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            let roots = window.searchRoots
+            let env = await AppEnvironmentStore.shared.environment()
+            let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
+            _ = await WorkspaceNameIndex.shared.rankedFiles(
+                for: trimmed,
+                roots: roots,
+                gitExecutable: gitPath,
+                environment: env
+            )
+        }
         .coordinateSpace(name: Self.composerSpace)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { modelAnchor.composerSize = $0 }
         .overlay(alignment: .bottomTrailing) {

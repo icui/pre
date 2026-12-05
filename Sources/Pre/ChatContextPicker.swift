@@ -45,6 +45,27 @@ extension WorkspaceWindowModel {
                               title: (isBuild ? "Build · " : "Terminal · ") + title,
                               text: String(output.trimmingCharacters(in: .newlines).suffix(ChatAttachment.textLimit)))
     }
+
+    /// Bounded summary + diff of uncommitted Git working-tree changes, or nil when clean.
+    func gitChangesChatContext() async -> ChatAttachment? {
+        guard let git, !git.status.changes.isEmpty else { return nil }
+        let changes = git.status.changes
+        let summaryLines = changes.prefix(30).map { "[\($0.index)\($0.worktree)] \($0.path)" }
+        let diffArgs = git.head != nil
+            ? ["diff", "HEAD", "--no-ext-diff", "--unified=1"]
+            : ["diff", "--cached", "--no-ext-diff", "--unified=1"]
+        let diffOutput = await gitCommand(diffArgs, at: git.root).stdoutText
+        let budgetedDiff = CommitDiffBudgeter.budget(diffOutput, maxTotalChars: 6000)
+        var text = "Branch: \(git.status.branch)\nChanged files (\(changes.count)):\n" + summaryLines.joined(separator: "\n")
+        if !budgetedDiff.isEmpty {
+            text += "\n\nDiff:\n" + budgetedDiff
+        }
+        return ChatAttachment(
+            kind: .changes,
+            title: "Uncommitted Changes (\(changes.count))",
+            text: ChatAttachment.bounded(text)
+        )
+    }
 }
 
 struct AddToChatAction: View {
@@ -142,6 +163,13 @@ struct ChatContextPicker: View {
                         if window.problemCount > 0 {
                             Button("Current Problems") {
                                 if let attachment = window.problemsChatContext() { pick(attachment) }
+                            }
+                        }
+                        if let git = window.git, !git.status.changes.isEmpty {
+                            Button("Uncommitted Git Changes (\(git.status.changes.count))") {
+                                Task {
+                                    if let attachment = await window.gitChangesChatContext() { pick(attachment) }
+                                }
                             }
                         }
                         ForEach(window.terminals.entries + window.taskRuns.entries) { entry in
@@ -256,8 +284,14 @@ struct ChatContextPicker: View {
 
     private func buildCandidateActions() -> [ContextCandidateAction] {
         var actions: [ContextCandidateAction] = []
+        let existingAttachments = window.chatComposer(for: chatID).attachments
+            + (window.chats.session(chatID)?.pinnedContext.map(\.attachment) ?? [])
+        let attachedKinds = Set(existingAttachments.map(\.kind))
+        let attachedFilePaths = Set(existingAttachments.filter { $0.kind == .file }.compactMap(\.path))
+        let attachedSelectionTitles = Set(existingAttachments.filter { $0.kind == .selection }.map(\.title))
+        let attachedOutputTitles = Set(existingAttachments.filter { $0.kind == .build || $0.kind == .terminal }.map(\.title))
 
-        if let selection = window.lastChatSelection {
+        if let selection = window.lastChatSelection, !attachedSelectionTitles.contains(selection.title) {
             actions.append(ContextCandidateAction(
                 candidate: ChatContextCandidate(
                     id: "selection",
@@ -269,7 +303,7 @@ struct ChatContextPicker: View {
             ))
         }
 
-        if !window.findViewState.results.isEmpty {
+        if !window.findViewState.results.isEmpty, !attachedKinds.contains(.findResults) {
             let paths = window.findViewState.results.prefix(4).map(\.relativePath).joined(separator: ", ")
             actions.append(ContextCandidateAction(
                 candidate: ChatContextCandidate(
@@ -284,7 +318,7 @@ struct ChatContextPicker: View {
             ))
         }
 
-        if window.problemCount > 0 {
+        if window.problemCount > 0, !attachedKinds.contains(.problems) {
             let firstProblem = window.problemsChatContext().map { String($0.text.prefix(100)) } ?? "\(window.problemCount) problems"
             actions.append(ContextCandidateAction(
                 candidate: ChatContextCandidate(
@@ -299,13 +333,32 @@ struct ChatContextPicker: View {
             ))
         }
 
-        func outputAction(_ entry: SmartEntry) -> ContextCandidateAction {
+        if let git = window.git, !git.status.changes.isEmpty, !attachedKinds.contains(.changes) {
+            let paths = git.status.changes.prefix(4).map(\.path).joined(separator: ", ")
+            actions.append(ContextCandidateAction(
+                candidate: ChatContextCandidate(
+                    id: "gitChanges",
+                    kind: .gitChanges,
+                    title: "Uncommitted Git Changes (\(git.status.changes.count))",
+                    detail: paths
+                ),
+                perform: {
+                    Task {
+                        if let attachment = await window.gitChangesChatContext() { pick(attachment) }
+                    }
+                }
+            ))
+        }
+
+        func outputAction(_ entry: SmartEntry) -> ContextCandidateAction? {
             let isBuild = window.taskRuns.run(entry.id) != nil
+            let title = (isBuild ? "Build · " : "Terminal · ") + entry.title
+            guard !attachedOutputTitles.contains(title) else { return nil }
             return ContextCandidateAction(
                 candidate: ChatContextCandidate(
                     id: "output:\(entry.id)",
                     kind: isBuild ? .build : .terminal,
-                    title: (isBuild ? "Build · " : "Terminal · ") + entry.title,
+                    title: title,
                     detail: buildStateDetail(entry)
                 ),
                 perform: {
@@ -319,7 +372,7 @@ struct ChatContextPicker: View {
             if case .exited(let code)? = window.taskRuns.run(entry.id)?.state { return code != 0 }
             return false
         }
-        actions += failedBuilds.prefix(2).map(outputAction)
+        actions += failedBuilds.prefix(2).compactMap(outputAction)
 
         // Files before outputs and skills, so they survive the model's candidate limit: the focused
         // file, then files ranked for the draft (measured: 18/18 drafts had the right file among 10,
@@ -350,6 +403,8 @@ struct ChatContextPicker: View {
         }
         var seenFiles = Set<URL>()
         for url in fileURLs where seenFiles.insert(url).inserted && seenFiles.count <= 10 {
+            let relPath = window.chatPath(for: url)
+            if attachedFilePaths.contains(relPath) || attachedFilePaths.contains(url.path) { continue }
             let displayPath: String
             if let file = filesByURL[url] {
                 displayPath = window.folders.references.isEmpty ? file.path : file.root.lastPathComponent + "/" + file.path
@@ -371,7 +426,7 @@ struct ChatContextPicker: View {
 
         let failedIDs = Set(failedBuilds.prefix(2).map(\.id))
         let outputs = (window.terminals.entries + window.taskRuns.entries).filter { !failedIDs.contains($0.id) }
-        actions += outputs.prefix(4).map(outputAction)
+        actions += outputs.prefix(4).compactMap(outputAction)
 
         for skill in matchingSkills.prefix(4) {
             actions.append(ContextCandidateAction(
@@ -408,6 +463,7 @@ struct ChatContextPicker: View {
         let hasActiveSignal = window.problemCount > 0
             || window.lastChatSelection != nil
             || !window.findViewState.results.isEmpty
+            || (window.git?.status.changes.isEmpty == false)
         guard !trimmedDraft.isEmpty || hasActiveSignal else { return }
 
         let request = ChatContextSuggestionRequest(draft: trimmedDraft, candidates: candidates)

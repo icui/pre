@@ -36,7 +36,7 @@ By default, Pre also proposes actions and searches as you type. Turn off **Auto-
 
 ## Suggested chat context
 
-When you open the chat **+** Context picker, AFM can rank existing workspace candidates—such as current problems, your editor selection, Find results, the file you're editing, files whose names or declarations match your draft, builds (including whether they failed), or skills—against your draft and show up to three under **Suggested** with a one-line reason. Manual choices remain immediately available, and nothing is attached until you click it.
+When you open the chat **+** Context picker, AFM can rank existing workspace candidates—such as current problems, your editor selection, Find results, uncommitted Git changes, the file you're editing, files whose names or declarations match your draft, builds (including whether they failed), or skills—against your draft and show up to three under **Suggested** with a one-line reason. Manual choices remain immediately available, and nothing is attached until you click it. Items already attached to the draft or pinned to the chat aren't suggested again.
 
 ## Read matches in relevance order
 

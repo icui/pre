@@ -406,15 +406,18 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         return word.trimmingCharacters(in: .whitespaces) + "…"
     }
 
-    /// What AFM3 needs to name this chat, once its first turn has ended. Nil for a chat linked to a
-    /// plan step (its first line already names the step), after a second turn, or once the title
-    /// is no longer the first-line title, so each chat is named at most once. Messages steered into the
-    /// first turn count as part of it.
+    /// What AFM3 needs to name this chat, once its first turn has ended without an empty failure.
+    /// Nil for a chat linked to a plan step (its first line already names the step), after a second
+    /// turn, when turn 1 failed before producing any reply or edits, or once the title is no longer
+    /// the first-line title, so each chat is named at most once.
     public var titleRequest: ChatTitleRequest? {
         guard turnCount == 1, hasFirstLineTitle, !run.isRunning,
               let first = messages.first(where: { $0.role == .user }) else { return nil }
         let reply = messages.filter { $0.role == .assistant }.map(\.text).joined(separator: "\n")
         let edited = reviews.flatMap { $0.changes.map(\.path) }
+        if run.lastFailure != nil, reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, edited.isEmpty {
+            return nil
+        }
         return ChatTitleRequest(firstMessage: first.text, attachmentTitles: first.attachments.map(\.title),
                                 replyExcerpt: reply, editedFiles: edited)
     }

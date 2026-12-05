@@ -484,7 +484,9 @@ extension WorkspaceWindowModel {
                 }
             }
             let diffOutput = await gitCommand(["diff"] + cachedFlag + ["--no-ext-diff", "--unified=1", base], at: git.root)
-            if !diffOutput.stdoutText.isEmpty { diffParts.append(String(diffOutput.stdoutText.prefix(diffBudget))) }
+            if !diffOutput.stdoutText.isEmpty {
+                diffParts.append(CommitDiffBudgeter.budget(diffOutput.stdoutText, maxTotalChars: diffBudget))
+            }
         } else {
             files = includedChanges.map { change in
                 let status: String = if change.worktree == "?" {
@@ -520,13 +522,17 @@ extension WorkspaceWindowModel {
 
             if plan.scope == .staged {
                 let output = await gitCommand(["diff", "--cached", "--no-ext-diff", "--unified=1"], at: git.root)
-                if !output.stdoutText.isEmpty { diffParts.append(String(output.stdoutText.prefix(diffBudget))) }
+                if !output.stdoutText.isEmpty {
+                    diffParts.append(CommitDiffBudgeter.budget(output.stdoutText, maxTotalChars: diffBudget))
+                }
             } else {
                 let diffArgs = git.head != nil
                     ? ["diff", "HEAD", "--no-ext-diff", "--unified=1"]
                     : ["diff", "--cached", "--no-ext-diff", "--unified=1"]
                 let output = await gitCommand(diffArgs, at: git.root)
-                if !output.stdoutText.isEmpty { diffParts.append(String(output.stdoutText.prefix(diffBudget))) }
+                if !output.stdoutText.isEmpty {
+                    diffParts.append(CommitDiffBudgeter.budget(output.stdoutText, maxTotalChars: diffBudget))
+                }
             }
         }
 
@@ -545,12 +551,25 @@ extension WorkspaceWindowModel {
         }
 
         let recentSubjects = (amend ? git.commits.dropFirst() : git.commits[...]).prefix(5).map(\.title)
+        let includedPaths = Set(files.map(\.path))
+        let contextHint: String? = {
+            // The most recently used chat that edited these files, not the first one started.
+            let touching = chats.sessions.filter { session in
+                session.reviews.flatMap(\.changes).contains { includedPaths.contains($0.path) }
+            }
+            guard let session = touching.max(by: { ($0.lastUsedAt ?? 0) < ($1.lastUsedAt ?? 0) }) else { return nil }
+            if let stepID = session.stepID, let step = planStore?.document?.step(id: stepID) {
+                return "Plan step \(step.id): \(step.title)"
+            }
+            return "Recent chat: \(session.title)"
+        }()
         return CommitMessageRequest(
             branch: git.status.branch,
             files: files,
             diffExcerpt: diffParts.joined(separator: "\n"),
             recentCommitSubjects: recentSubjects,
-            isAmend: amend
+            isAmend: amend,
+            contextHint: contextHint
         )
     }
 

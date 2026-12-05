@@ -637,4 +637,55 @@ struct InterfaceIntelligenceTests {
         let suggested = await fixture.suggestChatContext(req)
         #expect(suggested.map(\.candidateID) == ["file:/repo/Tasks.swift"])
     }
+
+    @Test("CommitDiffBudgeter skips lockfiles and gives every source file fair diff space")
+    func commitDiffBudgeterBalancesFilesAndSkipsLockfiles() {
+        let lockfileDiff = """
+        diff --git a/Package.resolved b/Package.resolved
+        index 111..222 100644
+        --- a/Package.resolved
+        +++ b/Package.resolved
+        @@ -1,50 +1,50 @@
+        +\(String(repeating: "lockline\n", count: 80))
+        """
+        let firstSource = """
+        diff --git a/Sources/A.swift b/Sources/A.swift
+        index 333..444 100644
+        --- a/Sources/A.swift
+        +++ b/Sources/A.swift
+        @@ -1,3 +1,30 @@
+        +\(String(repeating: "let alpha = 1\n", count: 60))
+        """
+        let secondSource = """
+        diff --git a/Sources/B.swift b/Sources/B.swift
+        index 555..666 100644
+        --- a/Sources/B.swift
+        +++ b/Sources/B.swift
+        @@ -1,2 +1,3 @@
+        +let beta = 2
+        """
+        let budgeted = CommitDiffBudgeter.budget(
+            [lockfileDiff, firstSource, secondSource].joined(separator: "\n"),
+            maxTotalChars: 1400,
+            minPerFileChars: 400
+        )
+        #expect(!budgeted.contains("Package.resolved"))
+        #expect(budgeted.contains("Sources/A.swift"))
+        #expect(budgeted.contains("Sources/B.swift"))
+        #expect(budgeted.contains("let beta = 2"))
+    }
+
+    @Test("HelpContextSelector skips imperative action commands and returns up to 2 ranked sections")
+    func helpContextSelectorSkipsActionsAndReturnsTopTwo() {
+        let selector = HelpContextSelector(topics: [
+            (id: "01-sidebar", markdown: "# Sidebar\n\n## Shortcuts\nPress ⌘1 to focus sidebar entries.\n"),
+            (id: "06-shortcuts", markdown: "# Keyboard Shortcuts\n\n## Sidebar Shortcuts\nUse ⌘B to toggle the sidebar and ⌘L for the input box.\n")
+        ])
+        #expect(selector.passages(for: "open sidebar", limit: 2, minimumDistinctWords: 1).isEmpty)
+        #expect(selector.passages(for: "build pre", limit: 2, minimumDistinctWords: 1).isEmpty)
+        #expect(HelpContextSelector.asksAboutPre("turn off autosave where is that"))
+        #expect(!HelpContextSelector.asksAboutPre("make it so I can search"))
+        let matches = selector.passages(for: "What are the sidebar shortcuts in Pre?", limit: 2, minimumDistinctWords: 1)
+        #expect(matches.count == 2)
+    }
 }

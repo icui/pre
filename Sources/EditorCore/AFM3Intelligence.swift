@@ -219,6 +219,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             if let git = c.gitStatus, !git.isEmpty { tags.append("git:\(git)") }
             if c.buildWarningCount > 0 { tags.append("\(c.buildWarningCount) warnings") }
             if c.closedAt != nil { tags.append("recently-closed") }
+            if let note = hidden.relatedNote, !note.isEmpty { tags.append(note) }
             let detail = c.detail.map { " (\($0))" } ?? ""
             let tagText = tags.isEmpty ? "" : " | " + tags.joined(separator: ", ")
             lines.append("[\(index + 1)] \(hidden.group.rawValue): \(c.title)\(detail)\(tagText)")
@@ -692,7 +693,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                     DynamicGenerationSchema.Property(
                         name: "files",
                         description: "Top matched files in relevance order",
-                        schema: DynamicGenerationSchema(arrayOf: rankedFileSchema, minimumElements: 1, maximumElements: min(8, slots.count))
+                        schema: DynamicGenerationSchema(arrayOf: rankedFileSchema, minimumElements: 1, maximumElements: min(5, slots.count))
                     )
                 ]
             )
@@ -704,7 +705,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                 Base each short one-line reason strictly on the provided path and matched lines. Only use file numbers from the list.
                 """
             )
-            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 260)
+            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 150)
             let response = try await session.respond(to: prompt, schema: schema, options: options)
             guard !Task.isCancelled else { return nil }
 
@@ -766,6 +767,9 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         if request.isAmend {
             promptLines.append("Amending last commit: yes")
         }
+        if let hint = request.contextHint, !hint.isEmpty {
+            promptLines.append("Context: \(sanitizeSingleLine(hint, maxLength: 100))")
+        }
         if !request.recentCommitSubjects.isEmpty {
             promptLines.append("Recent commit subjects (for style reference):")
             for subject in request.recentCommitSubjects.prefix(5) {
@@ -785,20 +789,10 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                 promptLines.append("... and \(request.files.count - maxFiles) more files")
             }
         }
-        let trimmedDiff = request.diffExcerpt.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedDiff.isEmpty {
+        let budgetedDiff = CommitDiffBudgeter.budget(request.diffExcerpt, maxTotalChars: maxDiffChars)
+        if !budgetedDiff.isEmpty {
             promptLines.append("Diff:")
-            if trimmedDiff.count <= maxDiffChars {
-                promptLines.append(trimmedDiff)
-            } else {
-                let prefix = String(trimmedDiff.prefix(maxDiffChars))
-                if let lastNewline = prefix.lastIndex(of: "\n") {
-                    promptLines.append(String(prefix[..<lastNewline]))
-                } else {
-                    promptLines.append(prefix)
-                }
-                promptLines.append("[diff truncated]")
-            }
+            promptLines.append(budgetedDiff)
         }
         let prompt = promptLines.joined(separator: "\n")
 
@@ -855,39 +849,62 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
     // MARK: - Ask about Pre
 
     public func answerHelpQuestion(_ request: HelpAnswerRequest) async -> HelpAnswer? {
-        guard availability().isAvailable else { return nil }
+        let status = availability()
+        guard case let .available(_, contextSize) = status else { return nil }
         let cacheKey = request.cacheKey
         let cached = await cache.helpAnswer(for: cacheKey)
         if cached.hit { return cached.value }
 
         #if canImport(FoundationModels)
         let start = ContinuousClock.now
-        let passage = request.passage
+        let activePassages = contextSize >= 8192 ? Array(request.passages.prefix(2)) : [request.passage]
         // The question goes last, after the stable Guide text (see the skill's prompt layout notes).
-        let prompt = """
-        User Guide: \(passage.topicTitle) › \(passage.heading)
-        \(passage.text)
+        let prompt: String
+        if activePassages.count > 1 {
+            let sectionsText = activePassages.enumerated().map { idx, p in
+                "[\(idx + 1)] User Guide: \(p.topicTitle) › \(p.heading)\n\(p.text)"
+            }.joined(separator: "\n\n")
+            prompt = """
+            \(sectionsText)
 
-        Question: "\(sanitizeSingleLine(request.question, maxLength: 300))"
-        """
+            Question: "\(sanitizeSingleLine(request.question, maxLength: 300))"
+            """
+        } else {
+            let passage = activePassages[0]
+            prompt = """
+            User Guide: \(passage.topicTitle) › \(passage.heading)
+            \(passage.text)
+
+            Question: "\(sanitizeSingleLine(request.question, maxLength: 300))"
+            """
+        }
         do {
+            var properties: [DynamicGenerationSchema.Property] = [
+                // The answer comes first: deciding `answered` before writing made the model
+                // decline questions the text covers (live check, 2026-12-03).
+                DynamicGenerationSchema.Property(
+                    name: "answer",
+                    description: "One to three short sentences answering the question from the User Guide text",
+                    schema: DynamicGenerationSchema(type: String.self)
+                ),
+                DynamicGenerationSchema.Property(
+                    name: "answered",
+                    description: "true when the answer comes from the User Guide text; false when the text doesn't cover the question",
+                    schema: DynamicGenerationSchema(type: Bool.self)
+                )
+            ]
+            if activePassages.count > 1 {
+                let slots = activePassages.indices.map { "\($0 + 1)" }
+                properties.append(DynamicGenerationSchema.Property(
+                    name: "section",
+                    description: "Section number (1 or 2) that answered the question",
+                    schema: DynamicGenerationSchema(name: "HelpSectionSlot", anyOf: slots)
+                ))
+            }
             let rootSchema = DynamicGenerationSchema(
                 name: "HelpAnswer",
                 description: "An answer to a question about the Pre editor, taken only from the User Guide text",
-                properties: [
-                    // The answer comes first: deciding `answered` before writing made the model
-                    // decline questions the text covers (live check, 2026-12-03).
-                    DynamicGenerationSchema.Property(
-                        name: "answer",
-                        description: "One to three short sentences answering the question from the User Guide text",
-                        schema: DynamicGenerationSchema(type: String.self)
-                    ),
-                    DynamicGenerationSchema.Property(
-                        name: "answered",
-                        description: "true when the answer comes from the User Guide text; false when the text doesn't cover the question",
-                        schema: DynamicGenerationSchema(type: Bool.self)
-                    )
-                ]
+                properties: properties
             )
             let schema = try GenerationSchema(root: rootSchema, dependencies: [])
             let session = LanguageModelSession(
@@ -905,9 +922,17 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             guard !Task.isCancelled else { return nil }
             let answered = (try? response.content.value(Bool.self, forProperty: "answered")) ?? false
             let raw = (try? response.content.value(String.self, forProperty: "answer")) ?? ""
-            let answer = HelpAnswer.validated(raw, answered: answered, for: request)
+            let chosenPassage: HelpPassage = {
+                if activePassages.count > 1,
+                   let slot = try? response.content.value(String.self, forProperty: "section"),
+                   let idx = Int(slot), activePassages.indices.contains(idx - 1) {
+                    return activePassages[idx - 1]
+                }
+                return activePassages[0]
+            }()
+            let answer = HelpAnswer.validated(raw, answered: answered, for: request, selectedPassage: chosenPassage)
             await cache.storeHelpAnswer(answer, for: cacheKey)
-            log("answerHelpQuestion topic=\(passage.topicID) answered=\(answer != nil) ms=\(String(format: "%.1f", elapsedMilliseconds(since: start)))")
+            log("answerHelpQuestion topic=\(chosenPassage.topicID) sections=\(activePassages.count) answered=\(answer != nil) ms=\(String(format: "%.1f", elapsedMilliseconds(since: start)))")
             return answer
         } catch {
             log("answerHelpQuestion error=\(error.localizedDescription)")

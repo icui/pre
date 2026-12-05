@@ -378,10 +378,13 @@ public struct SidebarExtrasRequest: Equatable, Sendable {
     public struct Hidden: Equatable, Sendable {
         public let group: DynamicSidebarGroup
         public let candidate: SidebarRankingCandidate
+        /// Optional concrete link to current work (e.g. `"touches: Tasks.swift"` for a hidden commit).
+        public let relatedNote: String?
 
-        public init(group: DynamicSidebarGroup, candidate: SidebarRankingCandidate) {
+        public init(group: DynamicSidebarGroup, candidate: SidebarRankingCandidate, relatedNote: String? = nil) {
             self.group = group
             self.candidate = candidate
+            self.relatedNote = relatedNote
         }
     }
 
@@ -406,7 +409,7 @@ public struct SidebarExtrasRequest: Equatable, Sendable {
 
     public var cacheKey: String {
         ([workspaceName, focusedEntryTitle ?? "-", "\(activeBuildErrorCount)"] + currentWork
-            + hidden.map { "\($0.group.rawValue)|\($0.candidate.id)" }).joined(separator: "\n")
+            + hidden.map { "\($0.group.rawValue)|\($0.candidate.id)|\($0.relatedNote ?? "")" }).joined(separator: "\n")
     }
 }
 
@@ -1148,6 +1151,7 @@ public struct ChatContextCandidate: Equatable, Hashable, Sendable {
         case selection
         case findResults
         case problems
+        case gitChanges
         case terminal
         case build
         case skill
@@ -1271,25 +1275,31 @@ public struct CommitMessageRequest: Equatable, Hashable, Sendable {
     public let diffExcerpt: String
     public let recentCommitSubjects: [String]
     public let isAmend: Bool
+    /// Optional 1-line background hint (e.g. linked plan step or agent chat title that edited these files).
+    public let contextHint: String?
 
     public init(
         branch: String? = nil,
         files: [CommitMessageFileSummary],
         diffExcerpt: String,
         recentCommitSubjects: [String] = [],
-        isAmend: Bool = false
+        isAmend: Bool = false,
+        contextHint: String? = nil
     ) {
         self.branch = branch
         self.files = files
         self.diffExcerpt = diffExcerpt
         self.recentCommitSubjects = recentCommitSubjects
         self.isAmend = isAmend
+        self.contextHint = contextHint?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
+            ? nil : contextHint?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     public var cacheKey: String {
         var parts: [String] = [
             branch ?? "-",
             isAmend ? "amend" : "commit",
+            contextHint ?? "-",
             recentCommitSubjects.prefix(5).joined(separator: ";")
         ]
         for file in files {
@@ -1297,6 +1307,94 @@ public struct CommitMessageRequest: Equatable, Hashable, Sendable {
         }
         parts.append(diffExcerpt)
         return parts.joined(separator: "\n")
+    }
+}
+
+/// Allocates a fair per-file character budget across a unified `git diff` so one large or
+/// generated file cannot crowd out hunks from other changed files.
+public enum CommitDiffBudgeter {
+    private static let noisyFileNames: Set<String> = [
+        "package.resolved", "package-lock.json", "yarn.lock", "pnpm-lock.yaml",
+        "cargo.lock", "podfile.lock", "gemfile.lock", "composer.lock", "poetry.lock"
+    ]
+    private static let noisySuffixes: [String] = [
+        ".min.js", ".min.css", ".svg", ".pbxproj", ".lock"
+    ]
+
+    private static func isNoisyPath(_ path: String) -> Bool {
+        let lower = path.lowercased()
+        let name = (lower as NSString).lastPathComponent
+        if noisyFileNames.contains(name) { return true }
+        return noisySuffixes.contains { lower.hasSuffix($0) }
+    }
+
+    public static func budget(
+        _ rawDiff: String,
+        maxTotalChars: Int = 6000,
+        minPerFileChars: Int = 600
+    ) -> String {
+        let trimmed = rawDiff.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, maxTotalChars > 0 else { return "" }
+
+        // Split into per-file sections starting at `diff --git `.
+        var sections: [(path: String, lines: [Substring])] = []
+        var currentPath = ""
+        var currentLines: [Substring] = []
+        for line in trimmed.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("diff --git ") {
+                if !currentLines.isEmpty {
+                    sections.append((currentPath, currentLines))
+                }
+                currentLines = [line]
+                // Extract `b/<path>` from `diff --git a/... b/...`.
+                if let range = line.range(of: " b/") {
+                    currentPath = String(line[range.upperBound...])
+                } else {
+                    currentPath = String(line)
+                }
+            } else {
+                currentLines.append(line)
+            }
+        }
+        if !currentLines.isEmpty {
+            sections.append((currentPath, currentLines))
+        }
+        guard !sections.isEmpty else { return String(trimmed.prefix(maxTotalChars)) }
+
+        let signalSections = sections.filter { !isNoisyPath($0.path) }
+        let chosen = signalSections.isEmpty ? sections : signalSections
+        let perFileCap = max(minPerFileChars, maxTotalChars / max(1, chosen.count))
+
+        var outputParts: [String] = []
+        var used = 0
+        for section in chosen {
+            let remaining = maxTotalChars - used
+            if remaining < 80 { break }
+            let fileCap = min(perFileCap, remaining)
+            var kept: [Substring] = []
+            var fileLen = 0
+            var truncatedFile = false
+            for line in section.lines {
+                if line.hasPrefix("index ") || line.hasPrefix("--- ") || line.hasPrefix("+++ ") {
+                    continue
+                }
+                let cost = line.count + 1
+                if fileLen + cost > fileCap, !kept.isEmpty {
+                    truncatedFile = true
+                    break
+                }
+                kept.append(line)
+                fileLen += cost
+            }
+            if truncatedFile {
+                kept.append("  [file diff truncated]")
+                fileLen += 24
+            }
+            let block = kept.joined(separator: "\n")
+            outputParts.append(block)
+            used += block.count + 1
+        }
+        return outputParts.joined(separator: "\n")
     }
 }
 

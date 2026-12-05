@@ -297,9 +297,17 @@ final class WorkspaceIntelligenceState: ObservableObject {
             return
         }
 
+        let gitRoot = window.git?.root
+        let activeFileNames: Set<String> = Set(request.candidates.compactMap { c in
+            guard c.kind == .file,
+                  c.isFocusedInMainArea || c.buildErrorCount > 0 || c.isUnsaved || c.editRecencyRank > 0 || c.agentChangeChat != nil
+            else { return nil }
+            return c.title
+        })
+
         extrasTask?.cancel()
         extrasTask = Task { @MainActor [weak self, weak window] in
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await Task.sleep(for: .milliseconds(700))
             guard !Task.isCancelled, let self, let window else { return }
             guard window.settings.bool(for: .intelligenceEnabled),
                   window.settings.bool(for: .sidebarSuggestExtras) else {
@@ -308,7 +316,8 @@ final class WorkspaceIntelligenceState: ObservableObject {
             }
 
             let extras = await Task.detached(priority: .utility) {
-                await provider.suggestSidebarExtras(extrasRequest)
+                let enriched = await Self.enrichHiddenCommits(in: extrasRequest, gitRoot: gitRoot, activeFileNames: activeFileNames)
+                return await provider.suggestSidebarExtras(enriched)
             }.value
 
             guard !Task.isCancelled else { return }
@@ -323,6 +332,65 @@ final class WorkspaceIntelligenceState: ObservableObject {
                 self.apply(extras: extras)
             }
         }
+    }
+
+    /// Annotates hidden commits that touched one of the active work files (`touches: Foo.swift`),
+    /// giving AFM3 concrete evidence rather than commit-subject guesswork.
+    private nonisolated static func enrichHiddenCommits(
+        in request: SidebarExtrasRequest,
+        gitRoot: URL?,
+        activeFileNames: Set<String>
+    ) async -> SidebarExtrasRequest {
+        guard let gitRoot, !activeFileNames.isEmpty else { return request }
+        let shas = request.hidden.compactMap { hidden -> String? in
+            guard hidden.candidate.id.hasPrefix("git-commit/") else { return nil }
+            return String(hidden.candidate.id.dropFirst("git-commit/".count))
+        }
+        guard !shas.isEmpty else { return request }
+
+        let env = await AppEnvironmentStore.shared.environment()
+        let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
+        let spec = ProcessRequest(
+            executable: gitPath,
+            arguments: ["show", "--pretty=format:COMMIT:%H", "--name-only"] + shas,
+            workingDirectory: gitRoot,
+            environment: env
+        )
+        let result = await ProcessRunner.shared.run(spec, timeout: 3)
+        guard result.outcome.isSuccess else { return request }
+
+        var filesBySHA: [String: [String]] = [:]
+        var currentSHA: String?
+        for rawLine in result.stdoutText.split(separator: "\n", omittingEmptySubsequences: true) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.hasPrefix("COMMIT:") {
+                currentSHA = String(line.dropFirst("COMMIT:".count))
+            } else if let sha = currentSHA, !line.isEmpty {
+                let fileName = (line as NSString).lastPathComponent
+                if activeFileNames.contains(fileName), !(filesBySHA[sha]?.contains(fileName) ?? false) {
+                    filesBySHA[sha, default: []].append(fileName)
+                }
+            }
+        }
+        guard !filesBySHA.isEmpty else { return request }
+
+        let updatedHidden = request.hidden.map { hidden -> SidebarExtrasRequest.Hidden in
+            guard hidden.candidate.id.hasPrefix("git-commit/") else { return hidden }
+            let sha = String(hidden.candidate.id.dropFirst("git-commit/".count))
+            guard let matches = filesBySHA[sha], !matches.isEmpty else { return hidden }
+            return SidebarExtrasRequest.Hidden(
+                group: hidden.group,
+                candidate: hidden.candidate,
+                relatedNote: "touches: " + matches.prefix(3).joined(separator: ", ")
+            )
+        }
+        return SidebarExtrasRequest(
+            workspaceName: request.workspaceName,
+            focusedEntryTitle: request.focusedEntryTitle,
+            activeBuildErrorCount: request.activeBuildErrorCount,
+            currentWork: request.currentWork,
+            hidden: updatedHidden
+        )
     }
 
     /// The most recent entries each row limit hides (up to `SidebarExtrasRequest.perGroup` per

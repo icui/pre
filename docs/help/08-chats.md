@@ -26,7 +26,7 @@ Right-click a sidebar entry and choose **Add to Context** to pin its current con
 
 Right-click in an editor, on a Find match, or on a Problems row and choose **Add to Chat**. Pre pins the item to the active chat. If several chats are active, choose a title. If none are active, Pre opens a new draft.
 
-Click **+** beside the message field to attach a skill, the last editor selection, current Find results, current Problems, a terminal or build, or a workspace file. Type part of a name or path to narrow the list. Choosing a file captures its current text, including unsaved editor changes.
+Click **+** beside the message field to attach a skill, the last editor selection, current Find results, current Problems, uncommitted Git changes (the changed files and a shortened diff), a terminal or build, or a workspace file. Type part of a name or path to narrow the list. Choosing a file captures its current text, including unsaved editor changes.
 
 ## Paste images
 
