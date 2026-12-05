@@ -44,3 +44,7 @@ Use Git worktrees to work on a second branch without stashing or disturbing your
 Open a file under **Changes → Conflicts**. Each region shows Ours and Theirs, plus Base when Git includes it. Take either side or take both in order, or edit the result below. During a rebase, Ours is the rebased history and Theirs is the commit being replayed.
 
 **Take Entire File** replaces the working copy with the selected side. Choosing a deleted side removes the file and stages its deletion. **Mark Resolved** saves your edits and stages the result. Pre asks before staging leftover marker lines. Once all files are resolved, use **Commit Merge** or **Continue** in Changes.
+
+Git’s marker labels appear beside Ours, Base, and Theirs when available. Click a conflict heading to select its whole region in the editor. With the text selected, ⌘K includes that region in a new chat draft.
+
+Use **Next Conflict** (⌃⌘↓) or **Previous Conflict** (⌃⌘↑) from the Go menu, command bar, or resolver arrows. Navigation wraps within the file. The counter shows your position among the remaining conflicts.

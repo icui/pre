@@ -7,6 +7,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     case compare, previousCursorPosition, nextCursorPosition, previousPrompt, nextPrompt, home, showHistory, unifiedInput, goToLine, restoreDefaultEntries, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
     case close, closeOtherPanes, reopenClosedPane, undo, redo, toggleComment, indent, outdent, toggleWordWrap, togglePreview
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
+    case previousConflict, nextConflict
     case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch, newWorktree, openMainCheckout
     case newTerminal, showTerminal, clearTerminal, clearTerminalScrollback, newChat
     case showProblems, configureTasks, editWorkspaceTasks, editGlobalTasks, createExampleTasks
@@ -37,6 +38,8 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .compare: ("Compare with Last Commit", "File", nil)
         case .previousCursorPosition: ("Previous Cursor Position", "Go", "cmd+ctrl+left")
         case .nextCursorPosition: ("Next Cursor Position", "Go", "cmd+ctrl+right")
+        case .previousConflict: ("Previous Conflict", "Go", "cmd+ctrl+up")
+        case .nextConflict: ("Next Conflict", "Go", "cmd+ctrl+down")
         case .previousPrompt: ("Previous Prompt", "Go", "cmd+opt+up")
         case .nextPrompt: ("Next Prompt", "Go", "cmd+opt+down")
         case .home: ("Home", "Go", "cmd+shift+h")

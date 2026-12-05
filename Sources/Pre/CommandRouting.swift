@@ -45,6 +45,16 @@ extension WorkspaceWindowModel {
         }
     }
 
+    private var activeConflictNavigator: ConflictNavigator? {
+        guard let id = area.activeEntry, let entry = entry(id: id) else { return nil }
+        if entry.kind == .diff, entry.detail == "Conflicts", let root = git?.root {
+            return existingBuffer(for: .file(root.appendingPathComponent(entry.title), relativeTo: mainFolder))?.conflictNavigator
+        }
+        guard entry.kind == .file, let buffer = existingBuffer(for: entry),
+              buffer.textView?.window != nil else { return nil }
+        return buffer.conflictNavigator
+    }
+
     func available(_ command: EditorCommand, entry: SmartEntry?, terminalFocused: Bool? = nil) -> Bool {
         switch command {
         case .openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow, .closeEntry:
@@ -69,6 +79,7 @@ extension WorkspaceWindowModel {
         case .nextCursorPosition: return canGoToNextCursorPosition
         case .toggleComment: return activeEditorBuffer?.canToggleComment == true
         case .find, .findNext, .findPrevious: return activeEditorBuffer != nil || activeChatNavigator != nil
+        case .previousConflict, .nextConflict: return activeConflictNavigator?.regions.isEmpty == false
         case .previousPrompt, .nextPrompt: return activeChatNavigator != nil
         case .goToLine, .findAndReplace, .findSelection,
              .indent, .outdent, .toggleWordWrap: return activeEditorBuffer != nil
@@ -211,6 +222,7 @@ extension WorkspaceWindowModel {
         case .findAndReplace: guard let buffer else { return false }; buffer.presentFindBar(showReplace: true)
         case .findNext: if let buffer { buffer.findNext() } else { activeChatNavigator?.findNext() }
         case .findPrevious: if let buffer { buffer.findPrevious() } else { activeChatNavigator?.findPrevious() }
+        case .previousConflict, .nextConflict: activeConflictNavigator?.move(forward: command == .nextConflict)
         case .previousPrompt: activeChatNavigator?.jumpToPrompt(forward: false)
         case .nextPrompt: activeChatNavigator?.jumpToPrompt(forward: true)
         case .findSelection: guard let buffer else { return false }; buffer.useSelectionForFind()

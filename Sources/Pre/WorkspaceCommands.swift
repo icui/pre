@@ -144,6 +144,8 @@ struct GoCommands: Commands {
             windowCommandButton(.nextCursorPosition, window)
             windowCommandButton(.previousPrompt, window)
             windowCommandButton(.nextPrompt, window)
+            windowCommandButton(.previousConflict, window)
+            windowCommandButton(.nextConflict, window)
 
             windowCommandButton(.goToLine, window)
 

@@ -18,6 +18,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     private(set) var failure: String?
     private(set) var isUnsupportedTextEncoding = false
     let storage = NSTextStorage()
+    weak var conflictNavigator: ConflictNavigator?
     let charactersChanged = PassthroughSubject<Void, Never>()
     private var hasBuiltScrollView = false
     /// Created once and reused by every `TextEditorView` for this buffer, so scroll position,
