@@ -12,7 +12,7 @@ struct InterfaceIntelligenceTests {
         let candidates: [SidebarRankingCandidate] = [
             SidebarRankingCandidate(id: "commit:1", kind: .commit, title: "Fix typo", sequenceIndex: 1),
             SidebarRankingCandidate(id: "file:closed", kind: .file, title: "Old.swift", closedAt: now.addingTimeInterval(-120)),
-            SidebarRankingCandidate(id: "file:git", kind: .file, title: "Changed.swift", gitStatus: "M"),
+            SidebarRankingCandidate(id: "file:git", kind: .file, title: "Changed.swift", gitStatus: ".M"),
             SidebarRankingCandidate(id: "file:edited", kind: .file, title: "Edited.swift", editRecencyRank: 5),
             SidebarRankingCandidate(id: "file:unsaved", kind: .file, title: "Draft.swift", isUnsaved: true),
             SidebarRankingCandidate(id: "file:broken", kind: .file, title: "Parser.swift", buildErrorCount: 2, buildTaskLabel: "Build Pre")
@@ -41,6 +41,28 @@ struct InterfaceIntelligenceTests {
         #expect(result.reasons["file:git"] == "Modified in Git")
         #expect(result.reasons["file:closed"] == "Closed 2m ago")
         #expect(result.reasons["commit:1"] == "Recent commit")
+    }
+
+    @Test("Curated ranking reads porcelain v2 Git codes and counts only the strongest recency signal")
+    func curatedSidebarGitCodesAndRecencyCap() {
+        let candidates: [SidebarRankingCandidate] = [
+            SidebarRankingCandidate(id: "file:recent", kind: .file, title: "Recent.swift", isOpenInMainArea: true,
+                                    isFocusedInMainArea: true, gitStatus: ".M", activityRank: 9, editRecencyRank: 9),
+            SidebarRankingCandidate(id: "file:broken", kind: .file, title: "Broken.swift", buildErrorCount: 1),
+            SidebarRankingCandidate(id: "file:new", kind: .file, title: "New.swift", gitStatus: ".?"),
+            SidebarRankingCandidate(id: "file:staged", kind: .file, title: "Staged.swift", gitStatus: "A."),
+            SidebarRankingCandidate(id: "file:conflict", kind: .file, title: "Both.swift", gitStatus: "UU")
+        ]
+        let result = CuratedSidebarRanker.rank(SidebarRankingRequest(workspaceName: "pre", mode: .entries, candidates: candidates))
+        #expect(result.orderedIDs.first == "file:broken")
+        #expect(result.reasons["file:recent"] == "Recently edited")
+        #expect(result.reasons["file:new"] == "Untracked in Git")
+        #expect(result.reasons["file:staged"] == "Staged in Git")
+        #expect(result.reasons["file:conflict"] == "Merge conflict")
+        let modified = CuratedSidebarRanker.rank(SidebarRankingRequest(workspaceName: "pre", candidates: [
+            SidebarRankingCandidate(id: "file:m", kind: .file, title: "M.swift", gitStatus: ".M")
+        ]))
+        #expect(modified.reasons["file:m"] == "Modified in Git")
     }
 
     @Test("DynamicSidebarOrder respects preferredOrder when idle and defers completely while heldOrder is active")

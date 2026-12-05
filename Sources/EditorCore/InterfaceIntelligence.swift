@@ -244,9 +244,13 @@ public enum CuratedSidebarRanker {
                 noteReason(90, "Unsaved edits")
             }
 
+            // 3–4. Recency: edited, focused/open and recently used usually describe the same file,
+            // so only the strongest counts; otherwise any recent file would outrank a build error.
+            var recency = 0.0
+
             // 3. Recently edited file
             if let pos = editPosition[c.id] {
-                score += max(12.0, 48.0 - Double(pos) * 5.0)
+                recency = max(recency, max(12.0, 48.0 - Double(pos) * 5.0))
                 noteReason(80, "Recently edited")
             }
 
@@ -258,39 +262,37 @@ public enum CuratedSidebarRanker {
 
             // 4. Focused / open in main area / recent interaction
             if c.isFocusedInMainArea {
-                score += 42.0
+                recency = max(recency, 42.0)
                 noteReason(60, "Focused in main area")
             } else if c.isOpenInMainArea {
-                score += 28.0
+                recency = max(recency, 28.0)
                 noteReason(50, "Open in main area")
             }
 
             if let pos = activityPosition[c.id] {
-                score += max(6.0, 34.0 - Double(pos) * 3.0)
+                recency = max(recency, max(6.0, 34.0 - Double(pos) * 3.0))
                 noteReason(45, "Recently used")
             }
+            score += recency
 
-            // 5. Git working-tree status
-            if let status = c.gitStatus, !status.isEmpty {
-                switch status {
-                case "U", "UU", "AA", "DD":
+            // 5. Git working-tree status: porcelain v2 index+worktree codes such as ".M", "M.",
+            // "A.", "UU", or ".?" for untracked files, where "." means unchanged.
+            if let status = c.gitStatus?.replacingOccurrences(of: ".", with: ""), !status.isEmpty {
+                if status.contains("U") || status == "AA" || status == "DD" {
                     score += 55.0
                     noteReason(88, "Merge conflict")
-                case "M", "MM", "AM":
-                    score += 30.0
-                    noteReason(65, "Modified in Git")
-                case "A":
-                    score += 24.0
-                    noteReason(62, "Staged in Git")
-                case "D", "R":
-                    score += 22.0
-                    noteReason(60, "Changed in Git")
-                case "?":
+                } else if status.contains("?") {
                     score += 16.0
                     noteReason(55, "Untracked in Git")
-                default:
-                    score += 18.0
-                    noteReason(55, "Changed in Git")
+                } else if status.contains("M") {
+                    score += 30.0
+                    noteReason(65, "Modified in Git")
+                } else if status == "A" {
+                    score += 24.0
+                    noteReason(62, "Staged in Git")
+                } else {
+                    score += 22.0
+                    noteReason(60, "Changed in Git")
                 }
             }
 
