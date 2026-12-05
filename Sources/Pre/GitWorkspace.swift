@@ -738,7 +738,25 @@ extension WorkspaceWindowModel {
     }
 
     func stage(_ changes: [GitChange]) {
-        guard !changes.isEmpty else { return }
+        guard !changes.isEmpty, let root = git?.root else { return }
+        var marked: [String] = []
+        for change in changes where change.conflicted {
+            let url = root.appendingPathComponent(change.path)
+            if let buffer = existingBuffer(for: .file(url, relativeTo: mainFolder)), buffer.isDirty {
+                do { try buffer.save() } catch { gitActionError = error.localizedDescription; return }
+            }
+            if let disk = try? TextFile.read(url), GitConflictMarkers(disk.text).hasMarkers {
+                marked.append(change.path)
+            }
+        }
+        if !marked.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = "Stage files with remaining conflict markers?"
+            alert.informativeText = marked.joined(separator: "\n")
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Mark Resolved")
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
         Task { await runGitAction(GitIndexCommand.stage(changes)) }
     }
 
@@ -1179,6 +1197,10 @@ struct GitContent: View {
         if let repo = model.git {
             if entry.kind == .changes {
                 changesLayout(repo)
+            } else if entry.detail == "Conflicts",
+                      let change = repo.status.changes.first(where: { $0.path == entry.title && $0.conflicted }) {
+                GitConflictView(model: model, change: change, buffer: model.buffer(for: repo.root.appendingPathComponent(change.path)))
+                    .id(entry.id)
             } else {
                 Group {
                     if let hunks = patch.hunks {

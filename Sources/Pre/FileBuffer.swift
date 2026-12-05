@@ -1,3 +1,4 @@
+import Combine
 import AppKit
 import EditorCore
 import SwiftUI
@@ -17,6 +18,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     private(set) var failure: String?
     private(set) var isUnsupportedTextEncoding = false
     let storage = NSTextStorage()
+    let charactersChanged = PassthroughSubject<Void, Never>()
     private var hasBuiltScrollView = false
     /// Created once and reused by every `TextEditorView` for this buffer, so scroll position,
     /// selection, undo history and the find bar persist.
@@ -142,6 +144,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         guard editedMask.contains(.editedCharacters) else { return }
         MainActor.assumeIsolated {
             (storage.layoutManagers.first as? SyntaxLayoutManager)?.edited(at: editedRange.location)
+            charactersChanged.send()
             lineIndex.apply(editedRange: editedRange, changeInLength: delta, in: storage.mutableString)
             gutter?.updateThickness()
             gutter?.needsDisplay = true
@@ -514,7 +517,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
 
     /// Applies an atomic `TextEdit` through `NSTextView`'s undo machinery so ⌘Z undoes it in one step.
     @discardableResult
-    private func applyEdit(_ edit: TextEdit, actionName: String) -> Bool {
+    func applyEdit(_ edit: TextEdit, actionName: String) -> Bool {
         guard let textView else { return false }
         textView.breakUndoCoalescing()
         guard textView.shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return false }

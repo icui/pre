@@ -11,8 +11,8 @@
   "order" : 37.96875,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Merge conflict resolution (low priority)",
-  "updatedAt" : "2026-12-05T17:16:16.622Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-05T18:16:02.205Z",
+  "updatedBy" : "agent:codex"
 }

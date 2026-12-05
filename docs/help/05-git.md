@@ -38,3 +38,9 @@ Use Git worktrees to work on a second branch without stashing or disturbing your
 2. Pick a new or existing branch and a destination folder.
 3. Open the linked worktree in its own Pre window to edit, chat, and run tasks independently.
 4. Choose **Open Main Checkout** (from **Workspace** or **⌘L**) whenever you want to return.
+
+## Resolve a conflict
+
+Open a file under **Changes → Conflicts**. Each region shows Ours and Theirs, plus Base when Git includes it. Take either side or take both in order, or edit the result below. During a rebase, Ours is the rebased history and Theirs is the commit being replayed.
+
+**Take Entire File** replaces the working copy with the selected side. Choosing a deleted side removes the file and stages its deletion. **Mark Resolved** saves your edits and stages the result. Pre asks before staging leftover marker lines. Once all files are resolved, use **Commit Merge** or **Continue** in Changes.

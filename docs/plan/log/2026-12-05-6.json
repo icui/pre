@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Implemented GitConflictMarkers and GitConflictView, shared the FileBuffer editor and undo, and guarded single and bulk Mark Resolved. Updated docs/help/05-git.md. swift build and scripts/build-app.sh succeeded. In a local bare-remote scratch fixture, git pull --no-rebase produced three zdiff3 regions, add/add and modify/delete. In Pre Dev cancelled marker confirmation, chose Ours and Theirs, hand-edited the third region, took Both in added, kept deletion's modified side and committed the merge. Repeated during rebase choosing the deleted side and Continue. Cherry-pick exercised whole-file Take Theirs and Continue. All ended Working tree clean. Note: line-start markers of matching width (7+) delimit regions, with an optional base. FileBuffer saves in its original format before git add. Whole-file checkout updates the worktree, git rm stages deletion. Step 20's snapshot overlap calculation is separate.",
+  "createdAt" : "2026-12-05T18:16:02.447Z",
+  "date" : "2026-12-05",
+  "id" : "2026-12-05-6",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "23"
+  ],
+  "title" : "Step 23 verified in Pre Dev",
+  "updatedAt" : "2026-12-05T18:16:02.447Z",
+  "updatedBy" : "agent:codex"
+}
