@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "In Pre Dev with -PreIntelligenceFixture default, a terminal that runs a command and finishes or closes gets a concise 2–4 word sidebar title (deferred while focus is in the sidebar) and appears under that name in Past Terminals and the chat Context picker. Turning the model off keeps the default title.",
+  "id" : "39",
+  "instruction" : "Give finished or closed terminals a concise 2–4 word sidebar label from their recent commands using AFM3 (same once-per-entry, ~30-token background pattern as chat titles), applied once sidebar focus leaves so Past Terminals and the Context picker are scannable.",
+  "notes" : "",
+  "order" : 37.9375,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "AFM3 past terminal naming",
+  "updatedAt" : "2026-12-05T02:52:55.982Z",
+  "updatedBy" : "agent:antigravity"
+}

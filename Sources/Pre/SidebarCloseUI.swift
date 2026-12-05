@@ -30,11 +30,10 @@ extension WorkspaceWindowModel {
         if source == SidebarSource.workspace {
             let mode = DynamicSidebarMode(rawValue: settings.string(for: .sidebarOrder)) ?? .groups
             let curated = intelligence.curatedRanking(for: list.recent, in: self, mode: mode)
-            let preferredOrder: [String] = (settings.bool(for: .intelligenceEnabled) ? intelligence.boostedOrder : nil) ?? curated.orderedIDs
             list.setRecent(sidebarActivity.sorted(list.recent, mode: mode,
                 custom: settings.stringArray(for: .sidebarGroupOrder), heldOrder: heldSidebarOrder,
                 limits: limitVisibleRows ? sidebarRowLimits : [:],
-                preferredOrder: preferredOrder,
+                preferredOrder: curated.orderedIDs,
                 openIDs: openIDs,
                 unlimitedIDs: unsavedEntries.union(includeSuggestions ? intelligence.suggestedExtraIDs : []),
                 priorityIDs: intelligence.limitPriorityIDs))
@@ -234,7 +233,6 @@ extension WorkspaceWindowModel {
         if area.layout.pane(containing: record.entry.id) != nil || area.popup?.entry == record.entry.id {
             sidebarActivity.record(record.entry.id)
             intelligence.recordEntryOpened(record.entry.id)
-            intelligence.promoteOpened(record.entry.id)
         }
         withAnimation(Motion.spring) {
             sidebarClose = close

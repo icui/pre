@@ -114,31 +114,27 @@ struct ProposedSettingChange: Equatable {
     let reason: String
 }
 
-/// Per-window interface-intelligence state: deterministic curated reasons, optional AFM3 smart boost
-/// (deferred while pointer or focus is in the sidebar), and file edit/close signals.
+/// Per-window interface-intelligence state: deterministic curated reasons, optional AFM3 extra
+/// sidebar entries (deferred while pointer or focus is in the sidebar), and file edit/close signals.
 @MainActor
 final class WorkspaceIntelligenceState: ObservableObject {
-    @Published private(set) var boostRevision: Int = 0
-    @Published private(set) var isUsingSmartBoost: Bool = false
+    @Published private(set) var rankingRevision: Int = 0
 
     private(set) var curatedReasons: [SmartEntry.ID: String] = [:]
-    private(set) var boostedOrder: [SmartEntry.ID]?
-    private(set) var boostedReasons: [SmartEntry.ID: String] = [:]
     /// Hidden entries the model suggests showing beyond their group's row limit, with reasons.
     private(set) var suggestedExtras: [SmartEntry.ID: String] = [:]
     var suggestedExtraIDs: Set<SmartEntry.ID> { Set(suggestedExtras.keys) }
     /// Entries with build errors or unreviewed agent changes; they fill limited rows first.
     private(set) var limitPriorityIDs: Set<SmartEntry.ID> = []
 
-    /// Smart boost result waiting to apply once the pointer and keyboard focus leave the sidebar.
-    private var pendingBoost: SidebarRankingResult?
+    /// Extra-entry suggestions waiting to apply once the pointer and keyboard focus leave the sidebar.
     private var pendingExtras: [SmartEntry.ID: String]?
 
     private var editClock: Int = 0
     private var editRanks: [SmartEntry.ID: Int] = [:]
     private var closedPaneDates: [SmartEntry.ID: Date] = [:]
-    private var boostTask: Task<Void, Never>?
-    private var lastBoostContextKey: String?
+    private var extrasTask: Task<Void, Never>?
+    private var lastExtrasContextKey: String?
 
     func recordFileEdited(_ id: SmartEntry.ID) {
         editClock += 1
@@ -153,70 +149,33 @@ final class WorkspaceIntelligenceState: ObservableObject {
         closedPaneDates.removeValue(forKey: id)
     }
 
-    /// A file or folder was just opened: drops it from the smart-boost order so the sidebar shows
-    /// it first by recency now, instead of where (or whether) the last boost placed it.
-    func promoteOpened(_ id: SmartEntry.ID) {
-        if let pending = pendingBoost, pending.orderedIDs.contains(id) {
-            pendingBoost = SidebarRankingResult(orderedIDs: pending.orderedIDs.filter { $0 != id },
-                                                reasons: pending.reasons, usedModel: pending.usedModel,
-                                                latencyMilliseconds: pending.latencyMilliseconds)
-        }
-        guard let order = boostedOrder, order.contains(id) else { return }
-        boostedOrder = order.filter { $0 != id }
-        boostRevision += 1
-    }
-
-    /// An entry was replaced by another (a closed terminal by its past terminal): the new one takes
-    /// the old one's place in the smart-boost order until the next boost.
-    func transferBoost(from old: SmartEntry.ID, to new: SmartEntry.ID) {
-        if let pending = pendingBoost {
-            pendingBoost = SidebarRankingResult(orderedIDs: pending.orderedIDs.map { $0 == old ? new : $0 },
-                                                reasons: pending.reasons, usedModel: pending.usedModel,
-                                                latencyMilliseconds: pending.latencyMilliseconds)
-        }
-        guard let order = boostedOrder, order.contains(old) else { return }
-        boostedOrder = order.map { $0 == old ? new : $0 }
-        boostRevision += 1
-    }
-
     func resetForWorkspaceChange() {
-        boostTask?.cancel()
-        boostTask = nil
+        extrasTask?.cancel()
+        extrasTask = nil
         curatedReasons = [:]
-        boostedOrder = nil
-        boostedReasons = [:]
         suggestedExtras = [:]
-        pendingBoost = nil
         pendingExtras = nil
-        isUsingSmartBoost = false
         editClock = 0
         editRanks = [:]
         closedPaneDates = [:]
-        lastBoostContextKey = nil
-        boostRevision += 1
+        lastExtrasContextKey = nil
+        rankingRevision += 1
     }
 
-    func clearSmartBoost() {
-        boostTask?.cancel()
-        boostTask = nil
-        pendingBoost = nil
+    func clearSidebarExtras() {
+        extrasTask?.cancel()
+        extrasTask = nil
         pendingExtras = nil
-        lastBoostContextKey = nil
-        if boostedOrder != nil || !boostedReasons.isEmpty || isUsingSmartBoost || !suggestedExtras.isEmpty {
-            boostedOrder = nil
-            boostedReasons = [:]
+        lastExtrasContextKey = nil
+        if !suggestedExtras.isEmpty {
             suggestedExtras = [:]
-            isUsingSmartBoost = false
-            boostRevision += 1
+            rankingRevision += 1
         }
     }
 
     func reason(for id: SmartEntry.ID) -> String? {
         if let extra = suggestedExtras[id] {
             return "Suggested · " + extra
-        }
-        if isUsingSmartBoost, let boosted = boostedReasons[id], !boosted.isEmpty {
-            return boosted
         }
         return curatedReasons[id]
     }
@@ -314,65 +273,54 @@ final class WorkspaceIntelligenceState: ObservableObject {
         )
     }
 
-    /// Runs optional AFM3 sidebar smart boost and extra-entry suggestions in the background. Never
-    /// blocks clicks/typing and defers applying while the pointer or keyboard focus is in the sidebar
-    /// (`heldSidebarOrder != nil`).
-    func scheduleSmartBoostIfNeeded(in window: WorkspaceWindowModel) {
+    /// Runs optional AFM3 extra-entry suggestions in the background. Never blocks clicks/typing and
+    /// defers applying while the pointer or keyboard focus is in the sidebar (`heldSidebarOrder != nil`).
+    func scheduleSidebarExtrasIfNeeded(in window: WorkspaceWindowModel) {
         let provider = window.intelligenceProvider
         let mode = DynamicSidebarMode(rawValue: window.settings.string(for: .sidebarOrder)) ?? .groups
         guard window.settings.bool(for: .intelligenceEnabled),
+              window.settings.bool(for: .sidebarSuggestExtras),
               provider.availability().isAvailable,
               window.fixture == nil else {
-            clearSmartBoost()
+            clearSidebarExtras()
             return
         }
 
         let recentEntries = window.sidebarList(source: SidebarSource.workspace, limitVisibleRows: false).recent
         let request = makeSidebarRankingRequest(for: recentEntries, in: window, mode: mode)
-        let boosts = mode != .custom && recentEntries.count >= 2
-        let extrasRequest = window.settings.bool(for: .sidebarSuggestExtras)
-            ? makeSidebarExtrasRequest(from: request, recent: recentEntries, in: window) : nil
-        guard boosts || extrasRequest != nil else {
-            clearSmartBoost()
+        guard let extrasRequest = makeSidebarExtrasRequest(from: request, recent: recentEntries, in: window) else {
+            clearSidebarExtras()
             return
         }
-        if !boosts && isUsingSmartBoost {
-            boostedOrder = nil
-            boostedReasons = [:]
-            isUsingSmartBoost = false
-            boostRevision += 1
-        }
-        let contextKey = request.cacheKey + "\n#extras\n" + (extrasRequest?.cacheKey ?? "-")
-        if contextKey == lastBoostContextKey {
+        let contextKey = extrasRequest.cacheKey
+        if contextKey == lastExtrasContextKey {
             return
         }
 
-        boostTask?.cancel()
-        boostTask = Task { @MainActor [weak self, weak window] in
+        extrasTask?.cancel()
+        extrasTask = Task { @MainActor [weak self, weak window] in
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled, let self, let window else { return }
-            guard window.settings.bool(for: .intelligenceEnabled) else {
-                self.clearSmartBoost()
+            guard window.settings.bool(for: .intelligenceEnabled),
+                  window.settings.bool(for: .sidebarSuggestExtras) else {
+                self.clearSidebarExtras()
                 return
             }
 
-            let (result, extras) = await Task.detached(priority: .utility) {
-                let result: SidebarRankingResult? = boosts ? await provider.rankSidebar(request) : nil
-                guard let extrasRequest else { return (result, [SmartEntry.ID: String]()) }
-                return (result, await provider.suggestSidebarExtras(extrasRequest))
+            let extras = await Task.detached(priority: .utility) {
+                await provider.suggestSidebarExtras(extrasRequest)
             }.value
 
             guard !Task.isCancelled else { return }
-            guard window.settings.bool(for: .intelligenceEnabled) else { return }
+            guard window.settings.bool(for: .intelligenceEnabled),
+                  window.settings.bool(for: .sidebarSuggestExtras) else { return }
 
-            self.lastBoostContextKey = contextKey
-            let boost = result?.usedModel == true ? result : nil
+            self.lastExtrasContextKey = contextKey
             if window.heldSidebarOrder != nil {
-                // Defer reordering and extra rows while pointer or keyboard focus is in the sidebar.
-                self.pendingBoost = boost
+                // Defer extra rows while pointer or keyboard focus is in the sidebar.
                 self.pendingExtras = extras
             } else {
-                self.apply(boost: boost, extras: extras)
+                self.apply(extras: extras)
             }
         }
     }
@@ -411,28 +359,18 @@ final class WorkspaceIntelligenceState: ObservableObject {
                                     currentWork: work, hidden: hidden)
     }
 
-    /// Applies any deferred smart boost once pointer and keyboard focus have left the sidebar.
-    func flushPendingBoostIfReady(held: Bool) {
-        guard !held, pendingBoost != nil || pendingExtras != nil else { return }
-        let boost = pendingBoost, extras = pendingExtras ?? suggestedExtras
-        pendingBoost = nil
+    /// Applies any deferred extra-entry suggestions once pointer and keyboard focus have left the sidebar.
+    func flushPendingExtrasIfReady(held: Bool) {
+        guard !held, let extras = pendingExtras else { return }
         pendingExtras = nil
-        apply(boost: boost, extras: extras)
+        apply(extras: extras)
     }
 
-    /// Applies a smart boost (nil keeps the current one) and replaces the suggested extra entries.
-    private func apply(boost result: SidebarRankingResult?, extras: [SmartEntry.ID: String]) {
-        var changed = suggestedExtras != extras
+    /// Replaces the suggested extra entries.
+    private func apply(extras: [SmartEntry.ID: String]) {
+        guard suggestedExtras != extras else { return }
         suggestedExtras = extras
-        if let result {
-            changed = changed || boostedOrder != result.orderedIDs || boostedReasons != result.reasons || !isUsingSmartBoost
-            boostedOrder = result.orderedIDs
-            boostedReasons = result.reasons
-            isUsingSmartBoost = true
-        }
-        if changed {
-            boostRevision += 1
-        }
+        rankingRevision += 1
     }
 }
 

@@ -50,7 +50,7 @@ public enum InterfaceModelAvailability: Equatable, Hashable, Sendable {
     }
 }
 
-// MARK: - Surface 1: Curated Sidebar Ranking & Optional Smart Boost
+// MARK: - Surface 1: Curated Sidebar Ranking
 
 /// Deterministic signals describing one non-persistent sidebar candidate.
 /// Keeps context strictly bounded (metadata and signals only, never file contents).
@@ -170,27 +170,16 @@ public struct SidebarRankingRequest: Equatable, Hashable, Sendable {
     }
 }
 
-/// Output of curated sidebar ranking and optional AFM3 smart boost.
+/// Output of the deterministic curated sidebar ranking.
 public struct SidebarRankingResult: Equatable, Sendable {
     /// Strict permutation of the input candidate IDs (highest priority first).
     public let orderedIDs: [SmartEntry.ID]
     /// Crisp one-line reason per candidate ID.
     public let reasons: [SmartEntry.ID: String]
-    /// True only when AFM3 actively refined the order.
-    public let usedModel: Bool
-    /// Elapsed wall-clock time in milliseconds (0 for purely deterministic ranking).
-    public let latencyMilliseconds: Double
 
-    public init(
-        orderedIDs: [SmartEntry.ID],
-        reasons: [SmartEntry.ID: String],
-        usedModel: Bool = false,
-        latencyMilliseconds: Double = 0
-    ) {
+    public init(orderedIDs: [SmartEntry.ID], reasons: [SmartEntry.ID: String]) {
         self.orderedIDs = orderedIDs
         self.reasons = reasons
-        self.usedModel = usedModel
-        self.latencyMilliseconds = latencyMilliseconds
     }
 }
 
@@ -199,7 +188,7 @@ public struct SidebarRankingResult: Equatable, Sendable {
 public enum CuratedSidebarRanker {
     public static func rank(_ request: SidebarRankingRequest) -> SidebarRankingResult {
         guard !request.candidates.isEmpty else {
-            return SidebarRankingResult(orderedIDs: [], reasons: [:], usedModel: false, latencyMilliseconds: 0)
+            return SidebarRankingResult(orderedIDs: [], reasons: [:])
         }
 
         // Precompute relative rank positions for activity and edit recency so unbounded clocks
@@ -368,60 +357,7 @@ public enum CuratedSidebarRanker {
         for item in sorted {
             reasons[item.candidate.id] = item.reason
         }
-        return SidebarRankingResult(
-            orderedIDs: sorted.map(\.candidate.id),
-            reasons: reasons,
-            usedModel: false,
-            latencyMilliseconds: 0
-        )
-    }
-
-    /// Safely applies model-suggested ordering and reasons on top of a curated ranking.
-    /// Strictly reorders existing candidate IDs, ignores invented IDs, keeps unmentioned items
-    /// in their curated order, and preserves past-terminal closing order.
-    public static func applyModelBoost(
-        orderedIDs modelOrder: [SmartEntry.ID],
-        reasons modelReasons: [SmartEntry.ID: String],
-        to curated: SidebarRankingResult,
-        latencyMilliseconds: Double = 0
-    ) -> SidebarRankingResult {
-        let validSet = Set(curated.orderedIDs)
-        var seen = Set<SmartEntry.ID>()
-        var mergedOrder: [SmartEntry.ID] = []
-        mergedOrder.reserveCapacity(curated.orderedIDs.count)
-
-        for id in modelOrder where validSet.contains(id) {
-            if seen.insert(id).inserted {
-                mergedOrder.append(id)
-            }
-        }
-        for id in curated.orderedIDs where !seen.contains(id) {
-            mergedOrder.append(id)
-        }
-
-        // Preserve relative closing order among past terminals even if the model swapped them.
-        let historyIndices = mergedOrder.indices.filter { mergedOrder[$0].hasPrefix("terminal-history:") }
-        if historyIndices.count > 1 {
-            let curatedHistoryOrder = curated.orderedIDs.filter { $0.hasPrefix("terminal-history:") }
-            for (slot, historyID) in zip(historyIndices, curatedHistoryOrder) {
-                mergedOrder[slot] = historyID
-            }
-        }
-
-        var mergedReasons = curated.reasons
-        for (id, rawReason) in modelReasons where validSet.contains(id) {
-            let cleaned = sanitizeSingleLine(rawReason, maxLength: 80)
-            if !cleaned.isEmpty {
-                mergedReasons[id] = cleaned
-            }
-        }
-
-        return SidebarRankingResult(
-            orderedIDs: mergedOrder,
-            reasons: mergedReasons,
-            usedModel: true,
-            latencyMilliseconds: latencyMilliseconds
-        )
+        return SidebarRankingResult(orderedIDs: sorted.map(\.candidate.id), reasons: reasons)
     }
 
     private static func closedAgeLabel(_ seconds: TimeInterval) -> String {
@@ -1057,35 +993,6 @@ public struct SearchReorderRequest: Equatable, Sendable {
     }
 }
 
-/// Bounded request for a single read-only refinement pass when a search plan yields zero or weak hits.
-public struct SearchRefinementRequest: Equatable, Hashable, Sendable {
-    public let question: String
-    public let previousClauses: [SearchPlanClause]
-    public let samplePaths: [String]
-    public let respectGitignore: Bool
-
-    public init(
-        question: String,
-        previousClauses: [SearchPlanClause],
-        samplePaths: [String],
-        respectGitignore: Bool = true
-    ) {
-        self.question = question
-        self.previousClauses = Array(previousClauses.prefix(4))
-        self.samplePaths = Array(samplePaths.prefix(60))
-        self.respectGitignore = respectGitignore
-    }
-
-    public var cacheKey: String {
-        let clausesKey = previousClauses.map { "\($0.tool.rawValue):\($0.query)" }.joined(separator: ";")
-        return [
-            question.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-            clausesKey,
-            samplePaths.joined(separator: ",")
-        ].joined(separator: "|")
-    }
-}
-
 /// Validates and cleans search query proposals and multi-clause search plans produced by a model or fixture.
 public enum SearchProposalValidator {
     public static func validate(
@@ -1476,10 +1383,6 @@ public protocol InterfaceIntelligenceProvider: Sendable {
     /// Live availability check (never caches `.unavailable` for the session).
     func availability() -> InterfaceModelAvailability
 
-    /// Orders non-persistent sidebar entries with one-line reasons.
-    /// Always runs the deterministic curated algorithm first; models may only reorder candidates.
-    func rankSidebar(_ request: SidebarRankingRequest) async -> SidebarRankingResult
-
     /// Picks at most one hidden entry per limited sidebar group worth an extra row, with a reason
     /// (`SidebarExtrasValidator` applied). Returns an empty map when off, unavailable or nothing relates.
     func suggestSidebarExtras(_ request: SidebarExtrasRequest) async -> [SmartEntry.ID: String]
@@ -1497,10 +1400,6 @@ public protocol InterfaceIntelligenceProvider: Sendable {
     /// Proposes an editable structured search plan from a natural-language Find in Files question.
     /// Returns `nil` when off or unavailable.
     func proposeSearch(_ request: SearchProposalRequest) async -> SearchQueryProposal?
-
-    /// Refines a search plan once when the initial fan-out returns zero or weak hits, grounded in real paths.
-    /// Returns `nil` when off, unavailable, or no better plan can be proposed.
-    func refineSearch(_ request: SearchRefinementRequest) async -> SearchQueryProposal?
 
     /// Reorders existing Find in Files result files with one-line reasons from bounded matched lines.
     /// Returns `nil` when off, unavailable, or fewer than 2 files matched.
@@ -1527,7 +1426,6 @@ public extension InterfaceIntelligenceProvider {
     func suggestSidebarExtras(_ request: SidebarExtrasRequest) async -> [SmartEntry.ID: String] { [:] }
     func prewarmIntentClassifier(for request: IntentPreviewRequest) async {}
     func prewarmSearchProposal(for request: SearchProposalRequest) async {}
-    func refineSearch(_ request: SearchRefinementRequest) async -> SearchQueryProposal? { nil }
     func suggestChatContext(_ request: ChatContextSuggestionRequest) async -> [ChatContextSuggestion] { [] }
 }
 
@@ -1541,10 +1439,6 @@ public struct CuratedInterfaceIntelligence: InterfaceIntelligenceProvider {
     }
 
     public func availability() -> InterfaceModelAvailability { status }
-
-    public func rankSidebar(_ request: SidebarRankingRequest) async -> SidebarRankingResult {
-        CuratedSidebarRanker.rank(request)
-    }
 
     public func classifyIntent(_ request: IntentPreviewRequest) async -> IntentPreview? {
         nil
@@ -1574,18 +1468,7 @@ public struct CuratedInterfaceIntelligence: InterfaceIntelligenceProvider {
 /// Recorded-output fixture implementation for `scripts/test.sh` and scripted UI tests.
 /// Applies the exact same validation invariants as `AFM3InterfaceIntelligence`.
 public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
-    public struct ScriptedSidebarBoost: Equatable, Sendable {
-        public let orderedIDs: [SmartEntry.ID]
-        public let reasons: [SmartEntry.ID: String]
-
-        public init(orderedIDs: [SmartEntry.ID], reasons: [SmartEntry.ID: String] = [:]) {
-            self.orderedIDs = orderedIDs
-            self.reasons = reasons
-        }
-    }
-
     private let status: InterfaceModelAvailability
-    private let sidebarBoost: ScriptedSidebarBoost?
     private let intentByLowercasedQuery: [String: RawIntentProposal]
     private let defaultIntent: RawIntentProposal?
     private let searchProposalByLowercasedQuestion: [String: SearchQueryProposal]
@@ -1601,7 +1484,6 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
 
     public init(
         availability: InterfaceModelAvailability = .available(variant: "Fixture AFM3", contextSize: 8192),
-        sidebarBoost: ScriptedSidebarBoost? = nil,
         intentByQuery: [String: RawIntentProposal] = [:],
         defaultIntent: RawIntentProposal? = nil,
         searchProposalByQuestion: [String: SearchQueryProposal] = [:],
@@ -1618,7 +1500,6 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         self.sidebarExtraReason = sidebarExtraReason
         self.chatContextSuggestions = chatContextSuggestions
         self.status = availability
-        self.sidebarBoost = sidebarBoost
         var loweredIntents: [String: RawIntentProposal] = [:]
         for (k, v) in intentByQuery {
             loweredIntents[k.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] = v
@@ -1647,24 +1528,6 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
     }
 
     public func availability() -> InterfaceModelAvailability { status }
-
-    public func rankSidebar(_ request: SidebarRankingRequest) async -> SidebarRankingResult {
-        let curated = CuratedSidebarRanker.rank(request)
-        guard status.isAvailable, request.mode != .custom, request.candidates.count >= 2 else {
-            return curated
-        }
-        if simulatedDelayNanoseconds > 0 {
-            try? await Task.sleep(nanoseconds: simulatedDelayNanoseconds)
-            if Task.isCancelled { return curated }
-        }
-        guard let sidebarBoost else { return curated }
-        return CuratedSidebarRanker.applyModelBoost(
-            orderedIDs: sidebarBoost.orderedIDs,
-            reasons: sidebarBoost.reasons,
-            to: curated,
-            latencyMilliseconds: Double(simulatedDelayNanoseconds) / 1_000_000.0
-        )
-    }
 
     /// Suggests the first hidden entry of the first group offered, when `sidebarExtraReason` is set.
     public func suggestSidebarExtras(_ request: SidebarExtrasRequest) async -> [SmartEntry.ID: String] {
@@ -1726,30 +1589,6 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
             includeGlobs: scripted.proposedQuery.includeGlobs,
             excludeGlobs: scripted.proposedQuery.excludeGlobs,
             respectGitignore: scripted.proposedQuery.respectGitignore,
-            explanation: scripted.explanation
-        )
-    }
-
-    public func refineSearch(_ request: SearchRefinementRequest) async -> SearchQueryProposal? {
-        guard status.isAvailable else { return nil }
-        let trimmed = request.question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if simulatedDelayNanoseconds > 0 {
-            try? await Task.sleep(nanoseconds: simulatedDelayNanoseconds)
-            if Task.isCancelled { return nil }
-        }
-        let key = trimmed.lowercased()
-        guard let scripted = searchProposalByLowercasedQuestion[key] ?? defaultSearchProposal else {
-            return nil
-        }
-        return SearchProposalValidator.validatePlan(
-            question: trimmed,
-            clauses: scripted.clauses.isEmpty ? scripted.searchPlan.clauses : scripted.clauses,
-            contentScope: scripted.proposedQuery.contentScope,
-            gitScope: scripted.proposedQuery.gitScope,
-            includeGlobs: scripted.proposedQuery.includeGlobs,
-            excludeGlobs: scripted.proposedQuery.excludeGlobs,
-            respectGitignore: request.respectGitignore,
             explanation: scripted.explanation
         )
     }

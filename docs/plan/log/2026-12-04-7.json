@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Reviewed all AFM3 surfaces, proposed high-value additions (steps 37–40 and step 21 PR draft note), and cleaned up low-value surfaces: removed `refineSearch` (\"Dig Deeper\") and redundant AFM3 `rankSidebar` (keeping synchronous `CuratedSidebarRanker` plus Step 36 `suggestSidebarExtras`), cached `suggestSidebarExtras` in `IntelligenceDecisionCache`, fixed `clearAll()` to clear `chatContextCache` and `sidebarExtrasCache`, and scoped `reorderSearchResults` to natural-language search plans (`activeNaturalQuestion != nil`) rather than plain text/regex searches. Updated `docs/help/07-on-device-intelligence.md`, `DESIGN.md`, and `.agents/skills/interface-intelligence/SKILL.md`. Verified with `swift build` and `scripts/test.sh --filter \"InterfaceIntelligenceTests|sidebarExtrasValidation|rowLimitExemptionsAndPriority\"` (17/17 passed, 1 opt-in live benchmark skipped).",
+  "createdAt" : "2026-12-05T02:58:41.446Z",
+  "date" : "2026-12-04",
+  "id" : "2026-12-04-7",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "AFM3 review and cleanup",
+  "updatedAt" : "2026-12-05T02:58:41.446Z",
+  "updatedBy" : "agent:antigravity"
+}

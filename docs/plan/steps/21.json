@@ -7,12 +7,12 @@
   "completionCheck" : "Exercise authenticated, missing and signed-out paths with fixtures, and one live read-only check. Confirm local Git stays usable in all three and a failed submission keeps the typed title and body.",
   "id" : "21",
   "instruction" : "Detect `gh` and its authentication state for the remote's host. For a GitHub remote, list PRs, inspect details and checks, open a PR in the browser, and submit a reviewed PR draft from the current branch.",
-  "notes" : "Record remote selection and live checks performed. Since this follows End-to-end polish (step 22), verify native polish (keyboard navigation, half-width layout, light/dark appearance, VoiceOver) for the PR UI in this step.",
+  "notes" : "Record remote selection and live checks performed. Since this follows End-to-end polish (step 22), verify native polish (keyboard navigation, half-width layout, light/dark appearance, VoiceOver) for the PR UI in this step. Use AFM3 locally (same bounded pattern as commit messages) to prefill the PR title and bullet summary from branch commit subjects and diff stat before submission.",
   "order" : 39,
   "priority" : "low",
   "schemaVersion" : 1,
   "status" : "todo",
   "title" : "GitHub",
-  "updatedAt" : "2026-12-01T19:32:54.339Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-05T02:52:56.144Z",
+  "updatedBy" : "agent:antigravity"
 }

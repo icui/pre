@@ -27,7 +27,6 @@ struct InterfaceIntelligenceTests {
         )
         let result = CuratedSidebarRanker.rank(request)
 
-        #expect(result.usedModel == false)
         #expect(result.orderedIDs == [
             "file:broken",
             "file:unsaved",
@@ -42,47 +41,6 @@ struct InterfaceIntelligenceTests {
         #expect(result.reasons["file:git"] == "Modified in Git")
         #expect(result.reasons["file:closed"] == "Closed 2m ago")
         #expect(result.reasons["commit:1"] == "Recent commit")
-    }
-
-    @Test("Model smart boost reorders existing candidates, ignores invented IDs, and keeps past terminals in closing order")
-    func modelBoostNeverInventsAndPreservesHistoryOrder() async {
-        let candidates: [SidebarRankingCandidate] = [
-            SidebarRankingCandidate(id: "file:a", kind: .file, title: "A.swift", activityRank: 3),
-            SidebarRankingCandidate(id: "file:b", kind: .file, title: "B.swift", activityRank: 2),
-            SidebarRankingCandidate(id: "file:c", kind: .file, title: "C.swift", activityRank: 1),
-            SidebarRankingCandidate(id: "terminal-history:newest", kind: .terminal, title: "swift test", sequenceIndex: 0),
-            SidebarRankingCandidate(id: "terminal-history:older", kind: .terminal, title: "zsh", sequenceIndex: 1)
-        ]
-
-        let fixture = FixtureInterfaceIntelligence(
-            sidebarBoost: .init(
-                orderedIDs: [
-                    "file:invented-ghost",
-                    "file:c",
-                    "terminal-history:older",
-                    "terminal-history:newest"
-                ],
-                reasons: [
-                    "file:invented-ghost": "Should be discarded",
-                    "file:c": "Directly referenced by active search\nwith newline"
-                ]
-            )
-        )
-
-        let request = SidebarRankingRequest(workspaceName: "pre", mode: .entries, candidates: candidates)
-        let result = await fixture.rankSidebar(request)
-
-        #expect(result.usedModel == true)
-        #expect(result.orderedIDs.count == candidates.count)
-        #expect(!result.orderedIDs.contains("file:invented-ghost"))
-        #expect(result.reasons["file:invented-ghost"] == nil)
-        #expect(result.orderedIDs.first == "file:c")
-        #expect(result.reasons["file:c"] == "Directly referenced by active search with newline")
-
-        // Past terminals stay newest-closed first even though fixture tried to invert them.
-        let newestIdx = result.orderedIDs.firstIndex(of: "terminal-history:newest")!
-        let olderIdx = result.orderedIDs.firstIndex(of: "terminal-history:older")!
-        #expect(newestIdx < olderIdx)
     }
 
     @Test("DynamicSidebarOrder respects preferredOrder when idle and defers completely while heldOrder is active")
@@ -116,7 +74,7 @@ struct InterfaceIntelligenceTests {
     }
 
     @Test("Entries missing from preferredOrder (just opened) rank first and survive visible-row limits")
-    func newlyOpenedEntriesSkipStaleBoost() {
+    func newlyOpenedEntriesSkipStalePreferredOrder() {
         var order = DynamicSidebarOrder()
         let a = SmartEntry(id: "file:a", kind: .file, title: "A.swift")
         let b = SmartEntry(id: "file:b", kind: .file, title: "B.swift")
@@ -133,7 +91,7 @@ struct InterfaceIntelligenceTests {
         }
     }
 
-    @Test("A commit that arrived after the boost takes its group's place, newest first, without moving the group")
+    @Test("A commit that arrived after the preferred order was computed takes its group's place, newest first, without moving the group")
     func newCommitTakesGroupPlace() {
         var order = DynamicSidebarOrder()
         let file = SmartEntry(id: "file:a", kind: .file, title: "A.swift")
@@ -141,7 +99,7 @@ struct InterfaceIntelligenceTests {
         let new = SmartEntry(id: "commit:new", kind: .commit, title: "New")
         order.record(file.id)
         for mode in [DynamicSidebarMode.groups, .entries] {
-            // Commits arrive newest first; the boost listed only the old one, after the file.
+            // Commits arrive newest first; the preferred order listed only the old one, after the file.
             let sorted = order.sorted([file, new, old], mode: mode, custom: [], limits: [.commits: 2],
                                       preferredOrder: ["file:a", "commit:old"])
             #expect(sorted.map(\.id) == ["file:a", "commit:new", "commit:old"])
@@ -441,8 +399,7 @@ struct InterfaceIntelligenceTests {
 
         for provider in [disabled, unavailable] {
             #expect(!provider.availability().isAvailable)
-            let ranked = await provider.rankSidebar(sidebarReq)
-            #expect(ranked.usedModel == false)
+            let ranked = CuratedSidebarRanker.rank(sidebarReq)
             #expect(ranked.orderedIDs == ["file:b", "file:a"])
             #expect(await provider.classifyIntent(intentReq) == nil)
             #expect(await provider.proposeSearch(searchReq) == nil)
@@ -465,35 +422,7 @@ struct InterfaceIntelligenceTests {
         print("[BENCH] availability=\(availability.statusSummary) available=\(availability.isAvailable)")
         guard availability.isAvailable else { return }
 
-        // 1. Sidebar Smart Boost
-        let sidebarReq = SidebarRankingRequest(
-            workspaceName: "pre",
-            focusedEntryID: "file:Tasks.swift",
-            focusedEntryTitle: "Tasks.swift",
-            activeBuildErrorCount: 2,
-            mode: .groups,
-            candidates: [
-                SidebarRankingCandidate(id: "file:README.md", kind: .file, title: "README.md", activityRank: 5),
-                SidebarRankingCandidate(id: "file:Tasks.swift", kind: .file, title: "Tasks.swift", isOpenInMainArea: true, isFocusedInMainArea: true, isUnsaved: true, gitStatus: "M", activityRank: 10, editRecencyRank: 10),
-                SidebarRankingCandidate(id: "file:TasksTests.swift", kind: .file, title: "TasksTests.swift", gitStatus: "M", activityRank: 4, buildErrorCount: 2, buildTaskLabel: "Run Tests"),
-                SidebarRankingCandidate(id: "file:PaneSurfaces.swift", kind: .file, title: "PaneSurfaces.swift", gitStatus: "M", activityRank: 6),
-                SidebarRankingCandidate(id: "file:SettingsView.swift", kind: .file, title: "SettingsView.swift", activityRank: 3, closedAt: Date().addingTimeInterval(-30))
-            ]
-        )
-        let t0 = ContinuousClock.now
-        let ranked1 = await provider.rankSidebar(sidebarReq)
-        let dt1 = t0.duration(to: .now)
-        let t0b = ContinuousClock.now
-        let ranked2 = await provider.rankSidebar(sidebarReq)
-        let dt1b = t0b.duration(to: .now)
-        print("[BENCH] sidebar usedModel=\(ranked1.usedModel) ms=\(ranked1.latencyMilliseconds) wall=\(dt1) cached=\(dt1b) order=\(ranked1.orderedIDs)")
-        for id in ranked1.orderedIDs {
-            print("[BENCH]   sidebar reason \(id): \(ranked1.reasons[id] ?? "-")")
-        }
-        #expect(Set(ranked1.orderedIDs) == Set(sidebarReq.candidates.map { $0.id }))
-        #expect(ranked1.orderedIDs == ranked2.orderedIDs)
-
-        // 2. Intent Preview Scenarios (realistic workspace commands, tasks, and editable settings)
+        // 1. Intent Preview Scenarios (realistic workspace commands, tasks, and editable settings)
         let settingsHelp = IntentCandidateCommand(id: "help.06-settings", title: "Read help: Settings and highlighting", category: "Help")
         let benchCommands: [IntentCandidateCommand] = [
             settingsHelp,
@@ -700,7 +629,6 @@ struct InterfaceIntelligenceTests {
 
         let unavailable = CuratedInterfaceIntelligence(availability: .unavailable(.appleIntelligenceNotEnabled))
         #expect(await unavailable.suggestChatContext(req).isEmpty)
-        #expect(await unavailable.refineSearch(SearchRefinementRequest(question: "where is x", previousClauses: [], samplePaths: [])) == nil)
 
         let fixture = FixtureInterfaceIntelligence(chatContextSuggestions: [
             ChatContextSuggestion(candidateID: "file:/repo/Tasks.swift", reason: "Matches draft"),

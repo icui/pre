@@ -45,8 +45,6 @@ final class WorkspaceFindState: ObservableObject {
     @Published var modelProposal: SearchQueryProposal?
     /// Active multi-clause search plan currently displayed in results (when running a model plan).
     @Published private(set) var activeSearchPlan: SearchPlan?
-    @Published private(set) var isRefiningSearch: Bool = false
-    @Published private(set) var canRefineActivePlan: Bool = false
     /// Optional one-line relevance reasons attached to result files by Step 16's on-device model.
     @Published private(set) var modelReasons: [String: String] = [:]
     @Published private(set) var isProposingSearch: Bool = false
@@ -56,14 +54,12 @@ final class WorkspaceFindState: ObservableObject {
     private var searchTask: Task<Void, Never>?
     private var prewarmTask: Task<Void, Never>?
     private var proposalTask: Task<Void, Never>?
-    private var refineTask: Task<Void, Never>?
     private var reorderTask: Task<Void, Never>?
     private var searchGeneration: Int = 0
     private var lastExecutedQuery: SearchQuery?
     private var originalPathOrderResults: [SearchFileResult] = []
     private var activeNaturalQuestion: String?
     private var hasActedOnCurrentResults: Bool = false
-    private var hasRefinedActivePlan: Bool = false
 
     var totalMatches: Int {
         results.reduce(0) { $0 + $1.matches.count }
@@ -218,7 +214,6 @@ final class WorkspaceFindState: ObservableObject {
         let needsPlanEngine = plan.clauses.count > 1
             || plan.clauses.contains(where: { $0.tool == .path || $0.tool == .coOccurring })
         if needsPlanEngine {
-            hasRefinedActivePlan = false
             executeSearchPlan(plan, question: proposal.question, in: window)
         } else {
             activeSearchPlan = nil
@@ -228,67 +223,7 @@ final class WorkspaceFindState: ObservableObject {
 
     func dismissActiveSearchPlan(in window: WorkspaceWindowModel) {
         activeSearchPlan = nil
-        canRefineActivePlan = false
-        refineTask?.cancel()
-        refineTask = nil
-        isRefiningSearch = false
         scheduleSearch(in: window, immediate: true)
-    }
-
-    func refineActiveSearch(in window: WorkspaceWindowModel) {
-        guard let plan = activeSearchPlan,
-              let question = activeNaturalQuestion, !question.isEmpty,
-              !hasRefinedActivePlan,
-              window.mainFolder != nil,
-              window.intelligenceAvailability.isAvailable else { return }
-
-        let generation = searchGeneration
-        let provider = window.intelligenceProvider
-        let roots = window.searchRoots
-        let respectGI = plan.respectGitignore
-
-        refineTask?.cancel()
-        isRefiningSearch = true
-        refineTask = Task { @MainActor [weak self, weak window] in
-            guard let self, let window else { return }
-            let env = await AppEnvironmentStore.shared.environment()
-            let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
-            // Paths ranked for the question (by name words, declared names and meaning), not the
-            // first files in listing order.
-            let samplePaths = await WorkspaceNameIndex.shared.rankedFiles(
-                for: question,
-                roots: roots,
-                respectGitignore: respectGI,
-                gitExecutable: gitPath,
-                environment: env
-            ).prefix(50).map(\.relativePath)
-            guard !Task.isCancelled, self.searchGeneration == generation else {
-                self.isRefiningSearch = false
-                return
-            }
-
-            let request = SearchRefinementRequest(
-                question: question,
-                previousClauses: plan.clauses,
-                samplePaths: samplePaths,
-                respectGitignore: respectGI
-            )
-            let refined = await Task.detached(priority: .userInitiated) {
-                await provider.refineSearch(request)
-            }.value
-
-            guard !Task.isCancelled, self.searchGeneration == generation else {
-                self.isRefiningSearch = false
-                return
-            }
-            self.isRefiningSearch = false
-            self.refineTask = nil
-            self.hasRefinedActivePlan = true
-            self.canRefineActivePlan = false
-            if let refined {
-                self.executeSearchPlan(refined.searchPlan, question: question, in: window)
-            }
-        }
     }
 
     private func executeSearchPlan(_ plan: SearchPlan, question: String, in window: WorkspaceWindowModel) {
@@ -296,17 +231,14 @@ final class WorkspaceFindState: ObservableObject {
         let generation = searchGeneration
         searchTask?.cancel(); searchTask = nil
         proposalTask?.cancel(); proposalTask = nil
-        refineTask?.cancel(); refineTask = nil
         reorderTask?.cancel(); reorderTask = nil
         isProposingSearch = false
-        isRefiningSearch = false
         isReorderingResults = false
         isModelReordered = false
         hasActedOnCurrentResults = false
         originalPathOrderResults = []
         activeNaturalQuestion = question
         activeSearchPlan = plan
-        canRefineActivePlan = false
         errorMessage = nil
         modelReasons = [:]
 
@@ -361,9 +293,6 @@ final class WorkspaceFindState: ObservableObject {
                     self.filesScanned = summary.filesScanned
                     self.summary = summary
                     self.originalPathOrderResults = self.results
-                    self.canRefineActivePlan = !self.hasRefinedActivePlan
-                        && self.results.count <= 1
-                        && window.intelligenceAvailability.isAvailable
                     if self.results.count >= 2 && !self.hasActedOnCurrentResults {
                         self.scheduleResultReordering(in: window, generation: generation, query: querySnapshot)
                     }
@@ -430,22 +359,17 @@ final class WorkspaceFindState: ObservableObject {
         originalPathOrderResults = []
         activeNaturalQuestion = nil
         hasActedOnCurrentResults = false
-        hasRefinedActivePlan = false
     }
 
     func clearModelState() {
         proposalTask?.cancel()
         proposalTask = nil
-        refineTask?.cancel()
-        refineTask = nil
         reorderTask?.cancel()
         reorderTask = nil
         isProposingSearch = false
-        isRefiningSearch = false
         isReorderingResults = false
         modelProposal = nil
         activeSearchPlan = nil
-        canRefineActivePlan = false
         if isModelReordered && !originalPathOrderResults.isEmpty {
             results = originalPathOrderResults
         }
@@ -602,18 +526,14 @@ final class WorkspaceFindState: ObservableObject {
         searchTask = nil
         proposalTask?.cancel()
         proposalTask = nil
-        refineTask?.cancel()
-        refineTask = nil
         reorderTask?.cancel()
         reorderTask = nil
         isProposingSearch = false
-        isRefiningSearch = false
         isReorderingResults = false
         isModelReordered = false
         hasActedOnCurrentResults = false
         originalPathOrderResults = []
         activeSearchPlan = nil
-        canRefineActivePlan = false
         if !preserveNaturalQuestion { activeNaturalQuestion = nil }
         modelProposal = nil
         errorMessage = nil
@@ -711,7 +631,7 @@ final class WorkspaceFindState: ObservableObject {
                     self.filesScanned = summary.filesScanned
                     self.summary = summary
                     self.originalPathOrderResults = self.results
-                    if self.results.count >= 2 && !self.hasActedOnCurrentResults {
+                    if self.activeNaturalQuestion != nil && self.results.count >= 2 && !self.hasActedOnCurrentResults {
                         self.scheduleResultReordering(in: window, generation: generation, query: query)
                     }
                     if UserDefaults.standard.bool(forKey: "PreFindDebug") {
@@ -1193,22 +1113,6 @@ struct FindInFilesView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            if state.isRefiningSearch {
-                ProgressView()
-                    .controlSize(.small)
-                    .scaleEffect(0.65)
-                    .help("Refining search from workspace paths")
-            } else if state.canRefineActivePlan {
-                Button("Dig Deeper") {
-                    state.refineActiveSearch(in: window)
-                }
-                .controlSize(.small)
-                .buttonStyle(.bordered)
-                .fixedSize()
-                .help("Propose broader search clauses using real workspace file paths")
-                .accessibilityIdentifier("PreFindDigDeeperButton")
-            }
 
             Button {
                 state.dismissActiveSearchPlan(in: window)

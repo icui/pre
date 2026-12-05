@@ -1,5 +1,5 @@
 {
-  "archived" : false,
+  "archived" : true,
   "blockerNote" : "",
   "blockerStepIDs" : [
 
@@ -13,6 +13,6 @@
   "schemaVersion" : 1,
   "status" : "started",
   "title" : "Semantic & tool-assisted code search (future)",
-  "updatedAt" : "2026-12-05T00:27:38.131Z",
-  "updatedBy" : "agent:antigravity"
+  "updatedAt" : "2026-12-05T01:58:46.796Z",
+  "updatedBy" : "human"
 }

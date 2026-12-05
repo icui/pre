@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: fix the 2 review issues, then try ideas 1–4 (ground search in real names, embeddings, auto Dig Deeper, better context candidates) and keep only what measurably helps.\n\nFixes: (1) Run Plan was cancelled by option onChange handlers after applyModelProposal set scope/flags; handlers now call `WorkspaceFindState.optionsChanged(in:)`, which reruns only when `currentQuery != lastExecutedQuery` (Sources/Pre/FindInFilesView.swift). (2) Git scope in a repo subfolder matched nothing: `gitScopedPaths` strips `git rev-parse --show-prefix` (Sources/EditorCore/WorkspaceSearch.swift).\n\nAdded: `Sources/EditorCore/SearchGrounding.swift` (`SearchGrounding` words/stems/declared names, `WorkspaceNameIndex` per-file cached declared-name index, `SearchVocabulary`); `SearchProposalRequest.vocabulary` sent as per-call prompt lines; Find prewarms the index; Dig Deeper uses ranked paths; `validatePlan` keeps a model Git scope only with a Git cue (`asksAboutGitChanges`); Chat Context picker file candidates = focused file + `rankedFiles(for: draft)`, listed before outputs/skills, build detail says failed/running. `WorkspaceSearchEngine.sampleWorkspacePaths` replaced by `listFiles`.\n\nVerification: `PRE_LIVE_AFM3=1 scripts/test.sh --filter groundedSearchBenchmark` (18 questions on this repo): right file top1 3→12/18, top5 6→16/18, +~160 ms lookup, +~300 ms model; `--filter groundedChatContextBenchmark`: in candidates 14→18/18, model suggests 17/18 (was 13). Sentence embeddings measured no gain (16/18 either way, vocab MRR 0.90→0.76; commands 13→14/20) and were removed; auto Dig Deeper not added (refine 0/2 and 1/8 on misses). `scripts/test.sh --filter \"WorkspaceSearchTests|InterfaceIntelligenceTests\"` and `searchGroundingWordsAndDeclaredNames` pass. Pre Dev with `-PreIntelligenceFixture default` on a scratch repo: Run Plan keeps the plan banner and shows Tasks.swift; toggling Case drops the plan and reruns.\n\n**Note:** Chat Context picker change not checked in the app (opening a chat could start a CLI); measured only via the live benchmark. Dig Deeper is weak; consider removing it.",
+  "createdAt" : "2026-12-05T01:59:01.216Z",
+  "date" : "2026-12-04",
+  "id" : "2026-12-04-6",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "25"
+  ],
+  "title" : "Step 25 review fixes + grounded AFM search (measured)",
+  "updatedAt" : "2026-12-05T01:59:01.216Z",
+  "updatedBy" : "agent:claude"
+}

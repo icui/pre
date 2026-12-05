@@ -1,15 +1,15 @@
 # On-device intelligence (AFM)
 
-Pre uses Apple’s Foundation Model (AFM) locally on your Mac to suggest actions, answer Pre questions, refine searches, draft commit messages, name chats, and rank sidebar entries. Toggle it under **Settings → General → On-Device Intelligence → On-Device Model**. When Apple Intelligence is unavailable, all direct commands, file opening, and searches keep working as usual.
+Pre uses Apple’s Foundation Model (AFM) locally on your Mac to suggest actions, answer Pre questions, plan natural-language searches, suggest chat context, draft commit messages, name chats, and surface related hidden sidebar entries. Toggle it under **Settings → General → On-Device Intelligence → On-Device Model**. When Apple Intelligence is unavailable, all direct commands, file opening, and searches keep working as usual.
 
 | Feature | Where it appears | Example |
 | --- | --- | --- |
 | **Action preview** | `⌘L` + `Tab` | “run the test suite” → runs your test task |
 | **User Guide Q&A** | `⌘L` | “How do I use worktrees in Pre?” → short answer + topic link |
 | **Natural-language search** | `⇧⌘F` + sparkle button | “Where do we parse tasks.json?” → multi-filter search plan |
-| **Relevance ranking** | `⇧⌘F` results | Ranks matched files by excerpt relevance |
+| **Relevance ranking** | `⇧⌘F` natural-language results | Ranks matched files by excerpt relevance |
 | **Context suggestions** | Chat `+` Context picker | Ranks existing files, problems, or results matching your draft |
-| **Sidebar boost** | Sidebar dynamic list | Lifts files tied to your current work (hover for reason) |
+| **Extra sidebar entries** | Limited sidebar groups | Surfaces one hidden entry tied to your current work |
 | **Chat titles** | Sidebar chat row | Replaces first-line title with a short summary after turn 1 |
 | **Commit messages** | **Changes** commit box | Pre-drafts a commit message from the current diff |
 
@@ -31,7 +31,6 @@ Type a question about Pre in **⌘L**, such as “How do I use worktrees in Pre?
 1. Press **⇧⌘F** to open **Find in Files** and type a question, such as “Where do we parse tasks.json?”.
 2. Click the sparkle button to propose a structured search plan combining local filters—symbol declarations (`symbol:`), file paths (`path:`), file-level co-occurring terms (`all:`), literal text, or regex—along with content scope (**Code**, **Tests**, **Docs**) and Git scope (**Modified**, **Recent**). Before asking AFM, Pre looks up file names and declared names in your workspace that match words in the question, so the plan uses names that exist rather than guesses. A Git scope is used only when the question mentions Git, commits or your changes.
 3. Choose **Edit** to adjust the primary query and filters, or **Run Plan** (or **Use Search**) to execute all clauses in parallel and merge the real matches.
-4. If a plan returns few or no matches, click **Dig Deeper** in the active plan bar to run one grounded refinement pass using real workspace file paths.
 
 By default, Pre also proposes actions and searches as you type. Turn off **Auto-Predict Intent While Typing** in Settings to request them only via **Tab** or the sparkle button.
 
@@ -41,13 +40,13 @@ When you open the chat **+** Context picker, AFM can rank existing workspace can
 
 ## Read matches in relevance order
 
-After a workspace search, AFM can re-order matching files using excerpts from the matched lines. Click **Relevance** to switch back to path order. Once you open a match, Pre holds the result list steady.
+After a natural-language search plan, AFM can re-order matching files using excerpts from the matched lines. Click **Relevance** to switch back to path order. Plain text and regex searches stay in fast path order. Once you open a match, Pre holds the result list steady.
 
 ## Understand the sidebar order
 
-AFM can lift a dynamic sidebar entry higher when it relates to your recent work—such as a file mentioned in a build error. Hover over the entry to see its ranking reason.
+Pre’s deterministic curated ranker orders dynamic sidebar entries by live signals (build errors, unsaved edits, recent edits, unreviewed agent changes, open panes, Git status, and recency). Hover over an entry to see its ranking reason.
 
-- Entries appear immediately when opened or started, moving to the top of the dynamic section without waiting for AFM.
+- Entries appear immediately when opened or started, moving to the top of the dynamic section.
 - Pre freezes the order while your pointer or keyboard focus is in the sidebar.
 - Commits always stay newest first, and pinned entries keep their place.
 

@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "In Pre Dev with -PreIntelligenceFixture default and a failing build task, the failed build entry and Problems header show a 1-sentence root-cause summary and entry-point file; passing builds and disabled model show nothing extra. Live check on a real Swift compiler failure confirms it identifies the root error rather than cascading ones.",
+  "id" : "38",
+  "instruction" : "When a build or test task exits non-zero, run AFM3 once in the background over the bounded error output (first ~3–4 KB of diagnostics/failures) to generate a one-sentence root-cause summary and likely starting file, displayed on the failed build smart entry and Problems header. Never blocks opening output or Problems.",
+  "notes" : "",
+  "order" : 37.875,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "AFM3 build and test failure triage",
+  "updatedAt" : "2026-12-05T02:52:55.899Z",
+  "updatedBy" : "agent:antigravity"
+}

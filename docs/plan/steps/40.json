@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "In Pre Dev with -PreIntelligenceFixture default, completing a chat run or commit linked to a plan step offers a prefilled editable Plan log draft; confirming submits it through the normal plan flow and cancelling leaves the plan untouched.",
+  "id" : "40",
+  "instruction" : "When a chat run or commit finishes for a linked plan step, let AFM3 draft a concise editable Plan log entry from the step title, changed files, and build/verification outcome (always confirmed by the human before applying).",
+  "notes" : "",
+  "order" : 37.96875,
+  "priority" : "low",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "AFM3 plan log draft from completed work",
+  "updatedAt" : "2026-12-05T02:52:56.064Z",
+  "updatedBy" : "agent:antigravity"
+}

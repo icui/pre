@@ -7,8 +7,8 @@ import FoundationModels
 /// Bounded LRU-style cache for greedy AFM3 decisions so identical context yields identical output
 /// without re-running on-device inference (DESIGN.md §Intelligence: "Same action, same result").
 actor IntelligenceDecisionCache {
-    private var sidebarCache: [String: SidebarRankingResult] = [:]
-    private var sidebarOrder: [String] = []
+    private var sidebarExtrasCache: [String: [SmartEntry.ID: String]] = [:]
+    private var sidebarExtrasOrder: [String] = []
     private var intentCache: [String: IntentPreview?] = [:]
     private var intentOrder: [String] = []
     private var proposalCache: [String: SearchQueryProposal?] = [:]
@@ -23,9 +23,9 @@ actor IntelligenceDecisionCache {
         self.limit = max(8, limit)
     }
 
-    func sidebar(for key: String) -> SidebarRankingResult? { sidebarCache[key] }
-    func storeSidebar(_ value: SidebarRankingResult, for key: String) {
-        store(value, for: key, in: &sidebarCache, order: &sidebarOrder)
+    func sidebarExtras(for key: String) -> [SmartEntry.ID: String]? { sidebarExtrasCache[key] }
+    func storeSidebarExtras(_ value: [SmartEntry.ID: String], for key: String) {
+        store(value, for: key, in: &sidebarExtrasCache, order: &sidebarExtrasOrder)
     }
 
     func intent(for key: String) -> (hit: Bool, value: IntentPreview?) {
@@ -77,8 +77,8 @@ actor IntelligenceDecisionCache {
     }
 
     func clearAll() {
-        sidebarCache.removeAll()
-        sidebarOrder.removeAll()
+        sidebarExtrasCache.removeAll()
+        sidebarExtrasOrder.removeAll()
         intentCache.removeAll()
         intentOrder.removeAll()
         proposalCache.removeAll()
@@ -89,6 +89,8 @@ actor IntelligenceDecisionCache {
         commitMessageOrder.removeAll()
         helpAnswerCache.removeAll()
         helpAnswerOrder.removeAll()
+        chatContextCache.removeAll()
+        chatContextOrder.removeAll()
     }
 
     private func store<T>(_ value: T, for key: String, in dict: inout [String: T], order: inout [String]) {
@@ -192,136 +194,14 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         #endif
     }
 
-    // MARK: - Surface 1: Sidebar Smart Boost
-
-    public func rankSidebar(_ request: SidebarRankingRequest) async -> SidebarRankingResult {
-        let curated = CuratedSidebarRanker.rank(request)
-        guard request.mode != .custom, request.candidates.count >= 2 else {
-            return curated
-        }
-        let status = availability()
-        guard case let .available(_, contextSize) = status else {
-            return curated
-        }
-
-        let cacheKey = request.cacheKey
-        if let cached = await cache.sidebar(for: cacheKey) {
-            return cached
-        }
-
-        #if canImport(FoundationModels)
-        let start = ContinuousClock.now
-        let maxCandidates = contextSize >= 8192 ? 18 : 12
-        let candidateByID = Dictionary(uniqueKeysWithValues: request.candidates.map { ($0.id, $0) })
-        let topIDs = Array(curated.orderedIDs.prefix(maxCandidates))
-        guard topIDs.count >= 2 else { return curated }
-
-        // Map compact numeric keys ("1"..."N") to entry IDs so the guided schema's enum stays small
-        // and immune to special characters or long file paths.
-        let slotToID = Dictionary(uniqueKeysWithValues: topIDs.enumerated().map { ("\($0.offset + 1)", $0.element) })
-        let slots = topIDs.indices.map { "\($0 + 1)" }
-
-        var lines: [String] = []
-        lines.append("Workspace: \(request.workspaceName)")
-        if let focused = request.focusedEntryTitle {
-            lines.append("Focused pane: \(focused)")
-        }
-        if request.activeBuildErrorCount > 0 {
-            lines.append("Active build errors: \(request.activeBuildErrorCount)")
-        }
-        lines.append("Candidates (current curated order):")
-        for (idx, id) in topIDs.enumerated() {
-            guard let c = candidateByID[id] else { continue }
-            var tags: [String] = [c.kind.rawValue]
-            if c.isFocusedInMainArea { tags.append("focused") }
-            else if c.isOpenInMainArea { tags.append("open") }
-            if c.isUnsaved { tags.append("unsaved") }
-            if let git = c.gitStatus, !git.isEmpty { tags.append("git:\(git)") }
-            if c.buildErrorCount > 0 { tags.append("\(c.buildErrorCount) errors") }
-            if c.buildWarningCount > 0 { tags.append("\(c.buildWarningCount) warnings") }
-            if c.closedAt != nil { tags.append("recently-closed") }
-            if c.editRecencyRank > 0 { tags.append("edited") }
-            if c.agentChangeChat != nil { tags.append("changed by agent, unreviewed") }
-            let detail = c.detail.map { " (\($0))" } ?? ""
-            let curatedReason = curated.reasons[id] ?? ""
-            lines.append("[\(idx + 1)] \(c.title)\(detail) | \(tags.joined(separator: ", ")) | \(curatedReason)")
-        }
-        let prompt = lines.joined(separator: "\n")
-
-        do {
-            let slotSchema = DynamicGenerationSchema(
-                name: "CandidateSlot",
-                description: "Candidate number from the list",
-                anyOf: slots
-            )
-            let itemSchema = DynamicGenerationSchema(
-                name: "RankedItem",
-                properties: [
-                    DynamicGenerationSchema.Property(name: "slot", description: "Candidate number", schema: slotSchema),
-                    DynamicGenerationSchema.Property(name: "reason", description: "Short 2 to 6 word reason", schema: DynamicGenerationSchema(type: String.self))
-                ]
-            )
-            let rootSchema = DynamicGenerationSchema(
-                name: "SidebarBoost",
-                description: "Reordered top sidebar entries for immediate developer relevance",
-                properties: [
-                    DynamicGenerationSchema.Property(
-                        name: "items",
-                        description: "Up to 6 most relevant candidates in priority order",
-                        schema: DynamicGenerationSchema(arrayOf: itemSchema, minimumElements: 1, maximumElements: min(6, slots.count))
-                    )
-                ]
-            )
-            let schema = try GenerationSchema(root: rootSchema, dependencies: [])
-            let session = LanguageModelSession(
-                model: SystemLanguageModel.default,
-                instructions: """
-                You rank non-persistent sidebar entries for a macOS code editor.
-                Return the most relevant items first (build errors, unsaved files, focused pane, modified files, recently closed panes).
-                Only pick candidate numbers from the provided list.
-                Base each item's reason strictly on that item's own tags (never say "Focused pane" unless that item has the "focused" tag). Keep each reason under 6 words.
-                """
-            )
-            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 220)
-            let response = try await session.respond(to: prompt, schema: schema, options: options)
-            guard !Task.isCancelled else { return curated }
-
-            let rawItems = try response.content.value([GeneratedContent].self, forProperty: "items")
-            var orderedIDs: [SmartEntry.ID] = []
-            var reasons: [SmartEntry.ID: String] = [:]
-            for item in rawItems {
-                if let slot = try? item.value(String.self, forProperty: "slot"),
-                   let id = slotToID[slot] {
-                    orderedIDs.append(id)
-                    if let reason = try? item.value(String.self, forProperty: "reason") {
-                        let cleaned = sanitizeSingleLine(reason, maxLength: 64)
-                        if !cleaned.isEmpty { reasons[id] = cleaned }
-                    }
-                }
-            }
-            let elapsedMs = elapsedMilliseconds(since: start)
-            let boosted = CuratedSidebarRanker.applyModelBoost(
-                orderedIDs: orderedIDs,
-                reasons: reasons,
-                to: curated,
-                latencyMilliseconds: elapsedMs
-            )
-            await cache.storeSidebar(boosted, for: cacheKey)
-            log("sidebarBoost candidates=\(topIDs.count) reordered=\(orderedIDs.count) ms=\(String(format: "%.1f", elapsedMs))")
-            return boosted
-        } catch {
-            log("sidebarBoost fallback error=\(error.localizedDescription)")
-            return curated
-        }
-        #else
-        return curated
-        #endif
-    }
-
-    // MARK: - Surface 1b: Sidebar Extra Entries
+    // MARK: - Surface 1: Sidebar Extra Entries
 
     public func suggestSidebarExtras(_ request: SidebarExtrasRequest) async -> [SmartEntry.ID: String] {
         guard !request.hidden.isEmpty, availability().isAvailable else { return [:] }
+        let cacheKey = request.cacheKey
+        if let cached = await cache.sidebarExtras(for: cacheKey) {
+            return cached
+        }
         #if canImport(FoundationModels)
         let start = ContinuousClock.now
         let slots = request.hidden.indices.map { "\($0 + 1)" }
@@ -386,6 +266,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                 picks.append((request.hidden[index - 1].candidate.id, (try? item.value(String.self, forProperty: "reason")) ?? ""))
             }
             let extras = SidebarExtrasValidator.validate(picks, for: request)
+            await cache.storeSidebarExtras(extras, for: cacheKey)
             log("sidebarExtras hidden=\(request.hidden.count) picked=\(extras.count) ms=\(String(format: "%.1f", elapsedMilliseconds(since: start)))")
             return extras
         } catch {
@@ -750,65 +631,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             return proposal
         } catch {
             log("proposeSearch error=\(error.localizedDescription)")
-            return nil
-        }
-        #else
-        return nil
-        #endif
-    }
-
-    public func refineSearch(_ request: SearchRefinementRequest) async -> SearchQueryProposal? {
-        let trimmed = request.question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        let status = availability()
-        guard case let .available(_, contextSize) = status else { return nil }
-
-        let cacheKey = "refine|\(request.cacheKey)"
-        let cached = await cache.proposal(for: cacheKey)
-        if cached.hit { return cached.value }
-
-        #if canImport(FoundationModels)
-        let start = ContinuousClock.now
-        let maxPaths = contextSize >= 8192 ? 40 : 22
-        let pathList = request.samplePaths.prefix(maxPaths)
-        var lines: [String] = []
-        if !pathList.isEmpty {
-            lines.append("Workspace file paths (real files):")
-            for path in pathList {
-                lines.append("  \(path)")
-            }
-        }
-        if !request.previousClauses.isEmpty {
-            let prev = request.previousClauses.map { "\($0.tool.rawValue):\($0.query)" }.joined(separator: ", ")
-            lines.append("Previous clauses returned too few hits: \(prev)")
-        }
-        lines.append("Question: \(trimmed)")
-        let prompt = lines.joined(separator: "\n")
-
-        do {
-            let schema = try Self.buildSearchPlanSchema()
-            let session = LanguageModelSession(
-                model: SystemLanguageModel.default,
-                instructions: """
-                The previous search clauses missed. Use the real workspace file paths below to propose 2 to 4 broader, grounded search clauses using vocabulary that actually matches this repository (preferring "path", "coOccurring", "symbol", and simple "text" terms). Never repeat failed clauses unchanged.
-                """
-            )
-            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 220)
-            let response = try await session.respond(to: prompt, schema: schema, options: options)
-            guard !Task.isCancelled else { return nil }
-
-            let elapsedMs = elapsedMilliseconds(since: start)
-            let proposal = Self.decodeSearchPlan(
-                from: response.content,
-                question: trimmed,
-                respectGitignore: request.respectGitignore
-            )
-            await cache.storeProposal(proposal, for: cacheKey)
-            let clauseSummary = proposal?.clauses.map(\.badgeLabel).joined(separator: " | ") ?? "nil"
-            log("refineSearch question=\"\(trimmed)\" clauses=[\(clauseSummary)] ms=\(String(format: "%.1f", elapsedMs))")
-            return proposal
-        } catch {
-            log("refineSearch error=\(error.localizedDescription)")
             return nil
         }
         #else

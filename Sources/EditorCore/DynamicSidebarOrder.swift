@@ -79,7 +79,7 @@ public struct DynamicSidebarOrder: Sendable {
     /// and while held, an unheld open entry is placed immediately in its group (or at the top in
     /// `.entries` mode) without reshuffling held rows.
     ///
-    /// When `preferredOrder` (from `CuratedSidebarRanker` + optional AFM3 smart boost) is supplied
+    /// When `preferredOrder` (from `CuratedSidebarRanker`) is supplied
     /// and `heldOrder` is nil, it refines entry ordering while preserving `limits`, `.custom` group
     /// positions, and past-terminal closing order. Entries it doesn't list appeared since it was
     /// computed, so they show without waiting for a new one: an entry the user opened or created

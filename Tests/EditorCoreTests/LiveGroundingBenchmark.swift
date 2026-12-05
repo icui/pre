@@ -123,25 +123,6 @@ struct LiveGroundingBenchmark {
             print("[GROUND] SUMMARY \(condition): top1=\(hits1[ci])/\(n) top5=\(hits5[ci])/\(n) found=\(found[ci])/\(n) avgModelMs=\(Int(totalMs[ci] / Double(n)))")
         }
         print("[GROUND] SUMMARY vocabulary contains expected file: \(vocabHits)/\(n) MRR=\(String(format: "%.2f", vocabRR / Double(n))) avgVocabMs=\(Int(vocabMs / Double(n)))")
-
-        // Refinement: first files in listing order (old behavior) versus files ranked for the question.
-        let listed = await WorkspaceSearchEngine.listFiles(roots: roots).map(\.relativePath)
-        var refineOld = 0, refineNew = 0
-        for miss in misses {
-            let previous = miss.proposal?.clauses ?? []
-            let oldRequest = SearchRefinementRequest(question: miss.question, previousClauses: previous, samplePaths: Array(listed.prefix(50)))
-            let ranked = await index.rankedFiles(for: miss.question, roots: roots).prefix(50).map(\.relativePath)
-            let newRequest = SearchRefinementRequest(question: miss.question, previousClauses: previous, samplePaths: Array(ranked))
-            let oldProposal = await provider.refineSearch(oldRequest)
-            let newProposal = await provider.refineSearch(newRequest)
-            let oldRank = Self.rank(of: miss.expected, in: await Self.runPlan(oldProposal, roots: roots))
-            let newRank = Self.rank(of: miss.expected, in: await Self.runPlan(newProposal, roots: roots))
-            print("[GROUND]   refine ranked clauses: \(newProposal?.clauses.map(\.badgeLabel).joined(separator: " | ") ?? "nil") scope=\(newProposal?.proposedQuery.contentScope.rawValue ?? "-")")
-            if let r = oldRank, r <= 5 { refineOld += 1 }
-            if let r = newRank, r <= 5 { refineNew += 1 }
-            print("[GROUND] refine \(miss.question): listing-order rank=\(Self.fmt(oldRank)) ranked rank=\(Self.fmt(newRank))")
-        }
-        print("[GROUND] SUMMARY refine top5 on \(misses.count) misses: listing-order=\(refineOld) ranked=\(refineNew)")
     }
 
     /// The picker's original file ranking: draft words (3+ letters) found in the path, then by path.

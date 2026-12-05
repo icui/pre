@@ -13,7 +13,7 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var git: GitWorkspace? {
         didSet {
             gitRevision += 1
-            intelligence.scheduleSmartBoostIfNeeded(in: self)
+            intelligence.scheduleSidebarExtrasIfNeeded(in: self)
             guard oldValue?.root != git?.root else {
                 reconcileAutoCommitMessage()
                 return
@@ -130,7 +130,7 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var taskRuns = TaskRuns()
     /// Detected `path:line[:column]` problems collected from task runs.
     @Published var problems = WindowProblems() {
-        didSet { intelligence.scheduleSmartBoostIfNeeded(in: self) }
+        didSet { intelligence.scheduleSidebarExtrasIfNeeded(in: self) }
     }
     /// Each task run's SwiftTerm view and PTY, kept while the build entry stays open.
     var taskControllers: [SmartEntry.ID: TerminalController] = [:]
@@ -218,7 +218,7 @@ final class WorkspaceWindowModel: ObservableObject {
     let historyViewState = HistoryViewState()
     /// Per-window UI state for the GUI `tasks.json` editor (`Configure Build`).
     let tasksEditorState = TasksEditorState()
-    /// Per-window interface intelligence state (PLAN step 16: curated reasons & deferred AFM3 boost).
+    /// Per-window interface intelligence state (PLAN step 16: curated reasons & deferred AFM3 extra entries).
     let intelligence = WorkspaceIntelligenceState()
     private var subscriptions = Set<AnyCancellable>()
     private var workspaceLanguages: URL? { mainFolder?.appending(path: ".pre/languages") }
@@ -247,7 +247,7 @@ final class WorkspaceWindowModel: ObservableObject {
         $chats.dropFirst().debounce(for: .seconds(1), scheduler: RunLoop.main).sink { [weak self] _ in
             self?.saveChats()
         }.store(in: &subscriptions)
-        intelligence.$boostRevision.dropFirst().sink { [weak self] _ in
+        intelligence.$rankingRevision.dropFirst().sink { [weak self] _ in
             self?.objectWillChange.send()
         }.store(in: &subscriptions)
         reloadLanguages()
@@ -294,12 +294,12 @@ final class WorkspaceWindowModel: ObservableObject {
         for controller in taskControllers.values { controller.view.optionAsMetaKey = optionAsMeta }
         applyThemeAndEditorSettingsToBuffers()
         if resolved.bool(for: .intelligenceEnabled) {
-            intelligence.scheduleSmartBoostIfNeeded(in: self)
+            intelligence.scheduleSidebarExtrasIfNeeded(in: self)
             if !resolved.bool(for: .intelligenceAutoGenerateCommitMessage) {
                 clearAutoCommitMessage()
             }
         } else {
-            intelligence.clearSmartBoost()
+            intelligence.clearSidebarExtras()
             findViewState.clearModelState()
             clearAutoCommitMessage()
         }
@@ -804,7 +804,7 @@ final class WorkspaceWindowModel: ObservableObject {
             unsavedEntries.remove(id)
         }
         window?.isDocumentEdited = !unsavedEntries.isEmpty
-        intelligence.scheduleSmartBoostIfNeeded(in: self)
+        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     func openItem(_ selected: URL) {
@@ -991,7 +991,7 @@ final class WorkspaceWindowModel: ObservableObject {
             }
         } else if heldSidebarOrder != nil {
             heldSidebarOrder = nil
-            intelligence.flushPendingBoostIfReady(held: false)
+            intelligence.flushPendingExtrasIfReady(held: false)
             applyPendingChatTitles()
         }
     }
@@ -1007,10 +1007,9 @@ final class WorkspaceWindowModel: ObservableObject {
         ensureListedInSidebar(entry)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
-        intelligence.promoteOpened(entry.id)
         area.open(entry)
         syncSelection()
-        intelligence.scheduleSmartBoostIfNeeded(in: self)
+        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     /// Clicking in a pane focuses it; the sidebar selection follows.
@@ -1020,10 +1019,9 @@ final class WorkspaceWindowModel: ObservableObject {
         if let id = area.layout.entry(in: pane) {
             sidebarActivity.record(id)
             intelligence.recordEntryOpened(id)
-            intelligence.promoteOpened(id)
         }
         syncSelection()
-        intelligence.scheduleSmartBoostIfNeeded(in: self)
+        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     /// The Settings › Sidebar › Where Entries Open choice for an entry's group.
@@ -1065,7 +1063,6 @@ final class WorkspaceWindowModel: ObservableObject {
         ensureListedInSidebar(entry)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
-        intelligence.promoteOpened(entry.id)
         let placement = asConfigured && edge == nil ? configuredPlacement(for: entry) : .currentPane
         if placement == .popup, isUnshown(entry) {
             presentCommandPopup(entry)
@@ -1083,7 +1080,7 @@ final class WorkspaceWindowModel: ObservableObject {
             area.open(entry)
         }
         syncSelection()
-        intelligence.scheduleSmartBoostIfNeeded(in: self)
+        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     func drop(entryID: SmartEntry.ID, on pane: MainAreaLayout.PaneID?, zone: DropZone,
@@ -1092,13 +1089,12 @@ final class WorkspaceWindowModel: ObservableObject {
         ensureListedInSidebar(entry)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
-        intelligence.promoteOpened(entry.id)
         if let mode = committingMode {
             fileModes[entryID] = mode == .file ? nil : mode
         }
         area.open(entry, at: pane.map { zone.location(in: $0) })
         syncSelection()
-        intelligence.scheduleSmartBoostIfNeeded(in: self)
+        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     /// A file or folder dragged from an explorer that the sidebar doesn't list yet: lists it, as opening
@@ -1108,7 +1104,6 @@ final class WorkspaceWindowModel: ObservableObject {
             let entry = folderEntry(URL(filePath: String(id.dropFirst(7))))
             sidebarClose.unhide(entry.id)
             intelligence.recordEntryOpened(entry.id)
-            intelligence.promoteOpened(entry.id)
             if entry.kind == .folder { recordRecent(entry) }
             return self.entry(id: entry.id)
         }
@@ -1119,7 +1114,6 @@ final class WorkspaceWindowModel: ObservableObject {
         let entry = SmartEntry.file(url, relativeTo: folder)
         sidebarClose.unhide(entry.id)
         intelligence.recordEntryOpened(entry.id)
-        intelligence.promoteOpened(entry.id)
         recordRecent(entry)
         return self.entry(id: entry.id)
     }
@@ -1143,9 +1137,8 @@ final class WorkspaceWindowModel: ObservableObject {
         ensureListedInSidebar(entry)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
-        intelligence.promoteOpened(entry.id)
         area.openPopup(entry, keepsPane: keepsPane)
-        intelligence.scheduleSmartBoostIfNeeded(in: self)
+        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     /// The popup was dismissed: it just closes, and the selection follows the focused pane.
@@ -1161,10 +1154,9 @@ final class WorkspaceWindowModel: ObservableObject {
             if let mode = committingMode {
                 fileModes[entryID] = mode == .file ? nil : mode
             }
-            intelligence.promoteOpened(entryID)
         }
         syncSelection()
-        intelligence.scheduleSmartBoostIfNeeded(in: self)
+        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     private struct ClosedPane {
@@ -1217,7 +1209,7 @@ final class WorkspaceWindowModel: ObservableObject {
             discardUntitledFile(id)
         }
         syncSelection()
-        intelligence.scheduleSmartBoostIfNeeded(in: self)
+        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     func destinations(in pane: Int, forward: Bool) -> [(offset: Int, title: String)] {
@@ -1238,11 +1230,10 @@ final class WorkspaceWindowModel: ObservableObject {
                 if let entry = entry(id: id) { ensureListedInSidebar(entry) }
                 sidebarActivity.record(id)
                 intelligence.recordEntryOpened(id)
-                intelligence.promoteOpened(id)
             }
             syncSelection()
         }
-        intelligence.scheduleSmartBoostIfNeeded(in: self)
+        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     func popupDestinations(forward: Bool) -> [(offset: Int, title: String)] {
@@ -1261,10 +1252,9 @@ final class WorkspaceWindowModel: ObservableObject {
             ensureListedInSidebar(entry)
             sidebarActivity.record(id)
             intelligence.recordEntryOpened(id)
-            intelligence.promoteOpened(id)
             replacePopupEntry(entry)
         }
-        intelligence.scheduleSmartBoostIfNeeded(in: self)
+        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
 
     func syncSelection() {

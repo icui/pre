@@ -292,7 +292,6 @@ struct FileExplorer: View {
                     let entry = window.folderEntry(node.url)
                     window.sidebarClose.unhide(entry.id)
                     if entry.kind == .folder { window.recordRecent(entry) }
-                    window.intelligence.promoteOpened(entry.id)
                     window.presentPointerPopup(entry, nil)
                 }
             } else {
@@ -300,7 +299,6 @@ struct FileExplorer: View {
                     let entry = SmartEntry.file(node.url, relativeTo: model.root)
                     window.sidebarClose.unhide(entry.id)
                     window.recordRecent(entry)
-                    window.intelligence.promoteOpened(entry.id)
                     window.presentPointerPopup(entry, nil)
                 }
                 if FilePreviewCatalog.builtIn.canPreviewTextFile(node.url) {
@@ -308,7 +306,6 @@ struct FileExplorer: View {
                         let entry = SmartEntry.file(node.url, relativeTo: model.root)
                         window.sidebarClose.unhide(entry.id)
                         window.recordRecent(entry)
-                        window.intelligence.promoteOpened(entry.id)
                         window.presentPointerPopup(entry, .preview)
                     }
                 }
@@ -582,7 +579,6 @@ private struct FileExplorerPreviewPane: View {
                         : SmartEntry.file(url, relativeTo: explorer.root)
                     window.sidebarClose.unhide(entry.id)
                     if entry.kind == .folder || entry.kind == .file { window.recordRecent(entry) }
-                    window.intelligence.promoteOpened(entry.id)
                     window.presentPointerPopup(entry, nil)
                 }
                 .buttonStyle(.bordered)

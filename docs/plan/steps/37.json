@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "In Pre Dev with -PreIntelligenceFixture default and a multi-file agent run, Run Review shows the 2–3 bullet summary once the run finishes without blocking review; turning the on-device model off hides the summary cleanly. Live check on a real multi-file diff confirms concise, grounded bullets.",
+  "id" : "37",
+  "instruction" : "When an agent run finishes with reported file changes, run AFM3 once in the background over the bounded file list and diff excerpt (same budget as commit messages) to produce a 2–3 bullet plain-English digest of what changed, shown in Run Review above the file list. Cache per run snapshot and omit when the model is off or unavailable.",
+  "notes" : "",
+  "order" : 37.75,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "AFM3 agent run change digest",
+  "updatedAt" : "2026-12-05T02:52:55.767Z",
+  "updatedBy" : "agent:antigravity"
+}
