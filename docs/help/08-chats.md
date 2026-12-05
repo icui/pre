@@ -87,7 +87,7 @@ Permissions are enforced per provider:
 - **Codex** runs **Plan** in the `read-only` sandbox with `on-request` approvals (so commands inside the sandbox run without asking, while edits or actions outside the sandbox ask for your approval). Writable levels use **Settings → Agents → Codex Sandbox** (default `workspace-write`) with `untrusted` (**Ask**), `on-request` (**Accept Edits**, so commands inside the sandbox run without asking), or `never` (**Auto**).
 - **Antigravity** runs **Plan** only after confirming Plan mode; reading, searching, thinking and inspection commands run automatically while other commands or edits ask for your approval. Writable levels set Antigravity's `default` (**Ask**), `accept-edits` (**Accept Edits**), or `auto` (**Auto**) mode.
 
-You can change permissions on any message. You can change the provider only before the first message, because the chat keeps that provider's session. A new chat starts with **Settings → Agents → Default Provider** and **Settings → Agents → Default Permission** (`Claude Code` and `Ask` by default). If Pre can’t find the CLI, the chat shows which tool to install and links to its binary setting.
+You can change permissions on any message. You can change the provider only before the first message, because the chat keeps that provider's session. A new chat starts with **Settings → Agents → Default Provider**, **Default Model** and **Default Permission** (`Claude Code`, the CLI's default model and `Ask` by default). Default Model lists the models the chosen provider's CLI last reported and sets that provider's model setting, so switching the provider shows its own model. If Pre can’t find the CLI, the chat shows which tool to install and links to its binary setting.
 
 ### Skills
 

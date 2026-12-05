@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: the default provider setting should select both provider and model.\n\nChanges: Settings › Agents › Default now has a Default Model picker under Default Provider (`SettingDefaultModelRow` in Sources/Pre/SettingsView.swift). It lists the chosen provider's models from `AgentModelStore` (shown models plus the current value; a typed ID not in the catalog still appears), and writes that provider's model setting (`agent.claude.model` / `agent.codex.model` / `agent.antigravity.model`); choosing the CLI default clears it. docs/help/08-chats.md updated.\n\nVerification: `swift build` and `scripts/build-app.sh` succeeded; in Pre Dev (minimal fixture) Settings filtered by \"default\" shows Default Provider = Claude Code and Default Model = Default (recommended) with the caption. Not checked: switching provider/model through the pickers.\n\nNote: there's no new setting key. The default model is the default provider's own model setting, so the provider section's Model text field and this picker edit the same value.",
+  "createdAt" : "2026-12-05T17:22:03.057Z",
+  "date" : "2026-12-05",
+  "id" : "2026-12-05-4",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Default Model picker beside Default Provider",
+  "updatedAt" : "2026-12-05T17:22:03.057Z",
+  "updatedBy" : "agent:claude"
+}

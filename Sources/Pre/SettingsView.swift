@@ -1116,6 +1116,7 @@ private struct SettingsContent: View {
         if !filtering || matches(key: .agentDefaultProvider) {
             Section("Default") {
                 SettingEnumPickerRow(key: .agentDefaultProvider, context: editContext)
+                SettingDefaultModelRow(context: editContext)
             }
         }
         if !filtering || matchesKeywords(Self.usageSearchKeywords) {
@@ -1693,6 +1694,64 @@ private struct SettingEnumPickerRow: View {
                     }
                 }
                 SettingCaptionRow(descriptor: descriptor, context: context)
+            }
+            .settingRowHighlight(key: key.rawValue, highlightedKey: context.highlightedKey)
+        }
+    }
+}
+
+/// Settings › Agents › Default › Model: the default provider's model, from the models its CLI last
+/// reported. Writes that provider's model setting (`agent.claude.model`, …), so it matches the
+/// provider section's text field, which still takes any model ID.
+private struct SettingDefaultModelRow: View {
+    let context: SettingsEditContext
+    @ObservedObject private var store = AgentModelStore.shared
+
+    var body: some View {
+        let provider = ChatProvider(rawValue: context.stringValue(for: .agentDefaultProvider)) ?? .claude
+        if let key = provider.descriptor.modelSettingKey,
+           let descriptor = context.settings.registry.descriptor(forKey: key.rawValue) {
+            let resolved = context.effective.resolve(descriptor: descriptor)
+            let stored = context.stringValue(for: key).trimmingCharacters(in: .whitespaces)
+            let current = stored.isEmpty ? AgentModelOption.defaultValue : stored
+            let catalog = store.models(for: provider)
+            let options = catalog.filter { store.shows($0, for: provider) || $0.value == current }
+            let isReadOnly = context.isReadOnly(descriptor)
+            let binding = Binding<String>(
+                get: { current },
+                set: { context.set(.string($0 == AgentModelOption.defaultValue ? "" : $0), forKey: key.rawValue) }
+            )
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Picker("Default Model", selection: binding) {
+                        if !options.contains(where: { $0.value == AgentModelOption.defaultValue }) {
+                            Text("CLI Default").tag(AgentModelOption.defaultValue)
+                        }
+                        ForEach(options) { option in
+                            Text(option.displayName).tag(option.value)
+                        }
+                        if !options.contains(where: { $0.value == current }), current != AgentModelOption.defaultValue {
+                            Text(current).tag(current)
+                        }
+                    }
+                    .disabled(isReadOnly)
+                    SettingScopePill(
+                        descriptor: descriptor,
+                        resolved: resolved,
+                        context: context,
+                        onOpenWorkspace: { context.window.settingsViewState.scope = .workspace }
+                    )
+                    if context.hasExplicitValue(forKey: key.rawValue) && !isReadOnly {
+                        Button("Reset") {
+                            context.reset(key: key.rawValue)
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                Text("The model new \(provider.shortName) chats start with. Change it per chat in the composer.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             .settingRowHighlight(key: key.rawValue, highlightedKey: context.highlightedKey)
         }
