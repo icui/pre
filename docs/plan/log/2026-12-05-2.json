@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Requested two resizable sections and a history visibility button. GitWorkspace.swift lays out working changes and HistoryUI.swift’s searchable commit list by pane size. Updated docs/help/05-git.md. scripts/build-app.sh succeeded. In Pre Dev with a scratch clone, resizing the window to 1300×620 placed history on the right and 800×800 placed it below. Pressing Hide Commit History removed the internal splitter and pressing Show Commit History restored it. Quit Pre Dev and verified exit. Note: the separate History entry remains available.",
+  "createdAt" : "2026-12-05T05:18:05.906Z",
+  "id" : "2026-12-05-2",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "6"
+  ],
+  "title" : "Responsive commit history in Changes",
+  "updatedAt" : "2026-12-05T05:18:05.906Z",
+  "updatedBy" : "agent:codex"
+}

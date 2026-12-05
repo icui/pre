@@ -18,6 +18,10 @@ Choose what **Commit** includes from the menu beside the commit field (Pre remem
 | **All Tracked Changes** | Every modified or deleted tracked file |
 | **All Including New Files** | Tracked changes plus untracked files |
 
+## Browse commit history
+
+Open **Changes** to see working changes and commit history together. Wide panes show them side by side. Narrow or tall panes stack them. Drag the divider to resize the sections, or click the clock icon in the Working Changes header to hide or show commit history. Filter commits by subject, author or hash, and click a commit to inspect its patch.
+
 ## Drafted commit messages
 
 When On-Device Intelligence is available and **Auto-Generate Commit Message** is enabled in Settings, Pre drafts a commit message from the included changes and shows it as gray placeholder text. Click **Commit** with an empty field to use that suggestion, or click the sparkle button beside the commit options menu to insert it as editable text (or draft one on demand when auto-generation is off). Pre never commits automatically.

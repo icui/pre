@@ -1162,6 +1162,10 @@ private final class PatchContent: ObservableObject {
     @Published var hunkLineNumberWidth = 0
 }
 
+private final class ChangesHistoryFilter: ObservableObject {
+    @Published var query = ""
+}
+
 struct GitContent: View {
     let entry: SmartEntry
     @ObservedObject var model: WorkspaceWindowModel
@@ -1174,189 +1178,7 @@ struct GitContent: View {
     var body: some View {
         if let repo = model.git {
             if entry.kind == .changes {
-                List {
-                    HStack {
-                        Menu {
-                            ForEach(repo.branches, id: \.self) { name in
-                                Toggle(name, isOn: Binding(get: { name == repo.status.branch },
-                                                           set: { _ in model.switchBranch(name) }))
-                            }
-                            if !repo.branches.isEmpty { Divider() }
-                            Button("New Branch…") { model.newBranch() }
-                            let others = repo.branches.filter { $0 != repo.status.branch }
-                            if !others.isEmpty {
-                                Menu("Merge Branch") {
-                                    ForEach(others, id: \.self) { name in
-                                        Button("Merge “\(name)” into “\(repo.status.branch)”") {
-                                            model.mergeBranch(name)
-                                        }
-                                        .disabled(repo.operation != nil)
-                                    }
-                                }
-                                Menu("Cherry-Pick Branch Tip") {
-                                    ForEach(others, id: \.self) { name in
-                                        Button(name) { model.cherryPick(name) }
-                                            .disabled(repo.operation != nil)
-                                    }
-                                }
-                            }
-                            Button("Cherry-Pick Commit…") { model.promptCherryPick() }
-                                .disabled(repo.operation != nil)
-                            if !others.isEmpty {
-                                Divider()
-                                Menu("Delete Branch") {
-                                    ForEach(others, id: \.self) { name in
-                                        Button(name + "…") { model.deleteBranch(name) }
-                                    }
-                                }
-                            }
-                        } label: {
-                            Label([repo.status.branch, repo.status.branch == "(detached)" ? String(repo.status.oid.prefix(8)) : ""]
-                                    .filter { !$0.isEmpty }.joined(separator: " "),
-                                  systemImage: "arrow.triangle.branch")
-                        }
-                        .menuStyle(.borderlessButton)
-                        .fixedSize()
-                        .help("Switch, create, merge, cherry-pick or delete a branch")
-                        Spacer()
-                        RemoteButtons(model: model, repo: repo)
-                    }
-                    if let mainCheckout = repo.mainCheckout {
-                        HStack(spacing: 8) {
-                            Image(systemName: "square.stack.3d.up")
-                                .foregroundStyle(.paneSecondary)
-                            Text("Worktree of \(mainCheckout.name)")
-                                .font(.caption)
-                                .foregroundStyle(.paneSecondary)
-                            Spacer()
-                            Button("Open Main Checkout") {
-                                model.openMainCheckout(openWindow: openWindow)
-                            }
-                            .buttonStyle(.link)
-                            .font(.caption)
-                            .accessibilityIdentifier("PreChangesOpenMainCheckoutButton")
-                        }
-                    }
-                    if let operation = repo.operation {
-                        HStack {
-                            let labelTitle = switch operation {
-                            case .merge: "Merging"
-                            case .rebase: "Rebasing"
-                            case .cherryPick: "Cherry-picking"
-                            }
-                            let nextStep = switch operation {
-                            case .merge: "Commit to finish the merge."
-                            case .rebase: "Continue to the next commit."
-                            case .cherryPick: "Continue to finish the cherry-pick."
-                            }
-                            Label(labelTitle, systemImage: "arrow.triangle.merge")
-                            Text(repo.status.changes.contains(where: \.conflicted)
-                                 ? "Resolve conflicts, then \(operation == .merge ? "commit" : "continue")."
-                                 : nextStep)
-                                .foregroundStyle(.paneSecondary)
-                            Spacer()
-                            if operation.continueArguments != nil {
-                                Button("Continue") { model.continueOperation() }
-                                    .disabled(repo.status.changes.contains(where: \.conflicted))
-                                    .help(operation == .cherryPick ? "Commit the resolved cherry-pick" : "Commit the resolved changes and go on with the rebase")
-                            }
-                            Button("Abort…") { model.abortOperation() }
-                                .help("Go back to before the \(operation == .merge ? "merge" : operation == .rebase ? "rebase" : "cherry-pick")")
-                        }
-                    }
-                    if let error = model.gitActionError {
-                        HStack(alignment: .firstTextBaseline) {
-                            Label(error, systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(.red)
-                                .popupSafeTextSelection()
-                            Spacer()
-                            Button("Dismiss") { model.gitActionError = nil }
-                                .buttonStyle(.borderless)
-                        }
-                    }
-                    CommitBox(model: model, repo: repo)
-                        .listRowSeparator(.hidden, edges: .top)
-                    if repo.status.changes.isEmpty { Text("Working tree clean") }
-                    ForEach(GitWorkspace.groups, id: \.self) { group in
-                        let entries = repo.diffs(group)
-                        if !entries.isEmpty {
-                            let action = GitIndexAction(group: group)
-                            Section {
-                                ForEach(entries) { diff in
-                                    let change = repo.status.changes.first { $0.path == diff.title }
-                                    HStack {
-                                        Button { if change.map({ !model.openChanges(of: $0, group: group) }) ?? true { model.open(diff) } } label: {
-                                            HStack(spacing: 6) {
-                                                GitStatusLabel(code: repo.code(for: diff), compact: true)
-                                                Text(diff.title)
-                                            }
-                                        }
-                                        Spacer(minLength: 8)
-                                        if let stat = repo.lineStat(for: diff), stat.isNonZero {
-                                            GitLineStatLabel(stat: stat)
-                                        }
-                                        if let change {
-                                            Button { action.run(on: [change], model: model) } label: {
-                                                Image(systemName: action.symbol)
-                                            }
-                                            .buttonStyle(.borderless)
-                                            .help(action.title)
-                                            .accessibilityLabel("\(action.title) \(diff.title)")
-                                            if GitIndexAction.discardable(group) {
-                                                Button { model.discard([change]) } label: {
-                                                    Image(systemName: "arrow.uturn.backward.circle")
-                                                }
-                                                .buttonStyle(.borderless)
-                                                .help("Discard Changes…")
-                                                .accessibilityLabel("Discard Changes to \(diff.title)")
-                                            }
-                                        }
-                                    }
-                                        .contextMenu {
-                                            if let change {
-                                                ForEach(GitFileCommand.available(in: group), id: \.self) { command in
-                                                    Button(command == .discard ? "Discard Changes…" : command.title) {
-                                                        model.run(command, path: change.path, group: group)
-                                                    }
-                                                }
-                                                Divider()
-                                            }
-                                            Button("Open as Popup") {
-                                                if change.map({ !model.openChanges(of: $0, group: group, asPopup: true) }) ?? true { model.presentPanePopup(diff, nil) }
-                                            }
-                                            if let change {
-                                                let fileURL = repo.root.appending(path: change.path)
-                                                Button(EditorCommand.openContainingFolder.descriptor.title) {
-                                                    model.openContainingFolder(fileURL)
-                                                }
-                                                .disabled(!model.canOpenContainingFolder(fileURL))
-                                            }
-                                        }
-                                }
-                            } header: {
-                                HStack(spacing: 6) {
-                                    Text(group)
-                                    Text("\(entries.count)")
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.paneSecondary)
-                                    if let total = repo.totalLineStat(for: group) {
-                                        GitLineStatLabel(stat: total)
-                                    }
-                                    Spacer()
-                                    if GitIndexAction.discardable(group) {
-                                        Button("Discard All…") { model.discard(repo.changes(in: group)) }
-                                            .buttonStyle(.borderless)
-                                            .font(.caption)
-                                    }
-                                    Button(action.allTitle) { action.run(on: repo.changes(in: group), model: model) }
-                                        .buttonStyle(.borderless)
-                                        .font(.caption)
-                                }
-                            }
-                        }
-                    }
-                }
-                .scrollContentBackground(.hidden)
+                changesLayout(repo)
             } else {
                 Group {
                     if let hunks = patch.hunks {
@@ -1401,6 +1223,241 @@ struct GitContent: View {
             }
         }
     }
+
+    @StateObject private var historyFilter = ChangesHistoryFilter()
+    @AppStorage("changes.showCommitHistory") private var showsHistory = true
+
+    private func changesLayout(_ repo: GitWorkspace) -> some View {
+        GeometryReader { geometry in
+            let sideBySide = geometry.size.width >= 720 && geometry.size.width > geometry.size.height
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Working Changes").font(.headline)
+                    Spacer()
+                    let historyAction = showsHistory ? "Hide Commit History" : "Show Commit History"
+                    Button {
+                        showsHistory.toggle()
+                    } label: {
+                        Label(historyAction, systemImage: "clock.arrow.circlepath")
+                            .labelStyle(.iconOnly)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(historyAction)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                Divider()
+                if !showsHistory {
+                    workingChanges(repo)
+                } else if sideBySide {
+                    HSplitView {
+                        workingChanges(repo).frame(minWidth: 350, idealWidth: geometry.size.width * 0.6)
+                        commitHistory.frame(minWidth: 220)
+                    }
+                } else {
+                    VSplitView {
+                        workingChanges(repo).frame(minHeight: 60, idealHeight: geometry.size.height * 0.6)
+                        commitHistory.frame(minHeight: 60)
+                    }
+                }
+            }
+        }
+    }
+
+    private var commitHistory: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Commit History").font(.headline).padding(.horizontal, 12).padding(.top, 6)
+            HistoryView(window: model, state: model.historyViewState,
+                        commitFilter: $historyFilter.query, sourceID: entry.id)
+        }
+    }
+
+    private func workingChanges(_ repo: GitWorkspace) -> some View {
+        List {
+            HStack {
+                Menu {
+                    ForEach(repo.branches, id: \.self) { name in
+                        Toggle(name, isOn: Binding(get: { name == repo.status.branch },
+                                                   set: { _ in model.switchBranch(name) }))
+                    }
+                    if !repo.branches.isEmpty { Divider() }
+                    Button("New Branch…") { model.newBranch() }
+                    let others = repo.branches.filter { $0 != repo.status.branch }
+                    if !others.isEmpty {
+                        Menu("Merge Branch") {
+                            ForEach(others, id: \.self) { name in
+                                Button("Merge “\(name)” into “\(repo.status.branch)”") {
+                                    model.mergeBranch(name)
+                                }
+                                .disabled(repo.operation != nil)
+                            }
+                        }
+                        Menu("Cherry-Pick Branch Tip") {
+                            ForEach(others, id: \.self) { name in
+                                Button(name) { model.cherryPick(name) }
+                                    .disabled(repo.operation != nil)
+                            }
+                        }
+                    }
+                    Button("Cherry-Pick Commit…") { model.promptCherryPick() }
+                        .disabled(repo.operation != nil)
+                    if !others.isEmpty {
+                        Divider()
+                        Menu("Delete Branch") {
+                            ForEach(others, id: \.self) { name in
+                                Button(name + "…") { model.deleteBranch(name) }
+                            }
+                        }
+                    }
+                } label: {
+                    Label([repo.status.branch, repo.status.branch == "(detached)" ? String(repo.status.oid.prefix(8)) : ""]
+                            .filter { !$0.isEmpty }.joined(separator: " "),
+                          systemImage: "arrow.triangle.branch")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Switch, create, merge, cherry-pick or delete a branch")
+                Spacer()
+                RemoteButtons(model: model, repo: repo)
+            }
+            if let mainCheckout = repo.mainCheckout {
+                HStack(spacing: 8) {
+                    Image(systemName: "square.stack.3d.up")
+                        .foregroundStyle(.paneSecondary)
+                    Text("Worktree of \(mainCheckout.name)")
+                        .font(.caption)
+                        .foregroundStyle(.paneSecondary)
+                    Spacer()
+                    Button("Open Main Checkout") {
+                        model.openMainCheckout(openWindow: openWindow)
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    .accessibilityIdentifier("PreChangesOpenMainCheckoutButton")
+                }
+            }
+            if let operation = repo.operation {
+                HStack {
+                    let labelTitle = switch operation {
+                    case .merge: "Merging"
+                    case .rebase: "Rebasing"
+                    case .cherryPick: "Cherry-picking"
+                    }
+                    let nextStep = switch operation {
+                    case .merge: "Commit to finish the merge."
+                    case .rebase: "Continue to the next commit."
+                    case .cherryPick: "Continue to finish the cherry-pick."
+                    }
+                    Label(labelTitle, systemImage: "arrow.triangle.merge")
+                    Text(repo.status.changes.contains(where: \.conflicted)
+                         ? "Resolve conflicts, then \(operation == .merge ? "commit" : "continue")."
+                         : nextStep)
+                        .foregroundStyle(.paneSecondary)
+                    Spacer()
+                    if operation.continueArguments != nil {
+                        Button("Continue") { model.continueOperation() }
+                            .disabled(repo.status.changes.contains(where: \.conflicted))
+                            .help(operation == .cherryPick ? "Commit the resolved cherry-pick" : "Commit the resolved changes and go on with the rebase")
+                    }
+                    Button("Abort…") { model.abortOperation() }
+                        .help("Go back to before the \(operation == .merge ? "merge" : operation == .rebase ? "rebase" : "cherry-pick")")
+                }
+            }
+            if let error = model.gitActionError {
+                HStack(alignment: .firstTextBaseline) {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                        .popupSafeTextSelection()
+                    Spacer()
+                    Button("Dismiss") { model.gitActionError = nil }
+                        .buttonStyle(.borderless)
+                }
+            }
+            CommitBox(model: model, repo: repo)
+                .listRowSeparator(.hidden, edges: .top)
+            if repo.status.changes.isEmpty { Text("Working tree clean") }
+            ForEach(GitWorkspace.groups, id: \.self) { group in
+                let entries = repo.diffs(group)
+                if !entries.isEmpty {
+                    let action = GitIndexAction(group: group)
+                    Section {
+                        ForEach(entries) { diff in
+                            let change = repo.status.changes.first { $0.path == diff.title }
+                            HStack {
+                                Button { if change.map({ !model.openChanges(of: $0, group: group) }) ?? true { model.open(diff) } } label: {
+                                    HStack(spacing: 6) {
+                                        GitStatusLabel(code: repo.code(for: diff), compact: true)
+                                        Text(diff.title)
+                                    }
+                                }
+                                Spacer(minLength: 8)
+                                if let stat = repo.lineStat(for: diff), stat.isNonZero {
+                                    GitLineStatLabel(stat: stat)
+                                }
+                                if let change {
+                                    Button { action.run(on: [change], model: model) } label: {
+                                        Image(systemName: action.symbol)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .help(action.title)
+                                    .accessibilityLabel("\(action.title) \(diff.title)")
+                                    if GitIndexAction.discardable(group) {
+                                        Button { model.discard([change]) } label: {
+                                            Image(systemName: "arrow.uturn.backward.circle")
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .help("Discard Changes…")
+                                        .accessibilityLabel("Discard Changes to \(diff.title)")
+                                    }
+                                }
+                            }
+                                .contextMenu {
+                                    if let change {
+                                        ForEach(GitFileCommand.available(in: group), id: \.self) { command in
+                                            Button(command == .discard ? "Discard Changes…" : command.title) {
+                                                model.run(command, path: change.path, group: group)
+                                            }
+                                        }
+                                        Divider()
+                                    }
+                                    Button("Open as Popup") {
+                                        if change.map({ !model.openChanges(of: $0, group: group, asPopup: true) }) ?? true { model.presentPanePopup(diff, nil) }
+                                    }
+                                    if let change {
+                                        let fileURL = repo.root.appending(path: change.path)
+                                        Button(EditorCommand.openContainingFolder.descriptor.title) {
+                                            model.openContainingFolder(fileURL)
+                                        }
+                                        .disabled(!model.canOpenContainingFolder(fileURL))
+                                    }
+                                }
+                        }
+                    } header: {
+                        HStack(spacing: 6) {
+                            Text(group)
+                            Text("\(entries.count)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.paneSecondary)
+                            if let total = repo.totalLineStat(for: group) {
+                                GitLineStatLabel(stat: total)
+                            }
+                            Spacer()
+                            if GitIndexAction.discardable(group) {
+                                Button("Discard All…") { model.discard(repo.changes(in: group)) }
+                                    .buttonStyle(.borderless)
+                                    .font(.caption)
+                            }
+                            Button(action.allTitle) { action.run(on: repo.changes(in: group), model: model) }
+                                .buttonStyle(.borderless)
+                                .font(.caption)
+                        }
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+    }
+
 }
 
 /// Fetch, Pull and Push beside the branch menu. Pull and Push carry the behind and ahead

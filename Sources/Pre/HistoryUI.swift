@@ -87,8 +87,8 @@ extension WorkspaceWindowModel {
 
     /// Opens an item chosen in History. Like Find's automatic mode: from a History popup the item
     /// opens in the main area where its kind is configured to go; from a History pane it opens as a popup.
-    func openFromHistory(_ entry: SmartEntry) {
-        if area.popup?.entry == SmartEntry.historyID {
+    func openFromHistory(_ entry: SmartEntry, sourceID: SmartEntry.ID = SmartEntry.historyID) {
+        if area.popup?.entry == sourceID {
             open(entry, asConfigured: true)
         } else if area.layout.pane(containing: entry.id) != nil {
             open(entry)
@@ -102,17 +102,25 @@ struct HistoryView: View {
     @ObservedObject var window: WorkspaceWindowModel
     @ObservedObject var state: HistoryViewState
 
+    var commitFilter: Binding<String>?
+    var sourceID: SmartEntry.ID = SmartEntry.historyID
+
+    private var segment: HistorySegment { commitFilter == nil ? state.segment : .commits }
+    private var query: Binding<String> { commitFilter ?? $state.query }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                PaneSearchField(placeholder: "Filter \(state.segment.title.lowercased())…", text: $state.query,
+                PaneSearchField(placeholder: "Filter \(segment.title.lowercased())…", text: query,
                                 accessibilityID: "PreHistoryFilter")
 
-                CardHeaderCapsule(accessibilityLabel: "History") {
-                    ForEach(HistorySegment.allCases) { segment in
-                        ToolbarTextSegment(title: segment.title, isSelected: state.segment == segment,
-                                           helpText: "Show past " + segment.title.lowercased()) {
-                            state.segment = segment
+                if commitFilter == nil {
+                    CardHeaderCapsule(accessibilityLabel: "History") {
+                        ForEach(HistorySegment.allCases) { segment in
+                            ToolbarTextSegment(title: segment.title, isSelected: state.segment == segment,
+                                               helpText: "Show past " + segment.title.lowercased()) {
+                                state.segment = segment
+                            }
                         }
                     }
                 }
@@ -133,7 +141,7 @@ struct HistoryView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         ForEach(rows) { row in
-                            HistoryRow(row: row) { window.openFromHistory(row.entry) }
+                            HistoryRow(row: row) { window.openFromHistory(row.entry, sourceID: sourceID) }
                                 .contextMenu {
                                     Button(EditorCommand.openEntry.descriptor.title) { window.open(row.entry, asConfigured: true) }
                                     Button(EditorCommand.peekEntry.descriptor.title) { window.presentPopup(row.entry) }
@@ -146,7 +154,7 @@ struct HistoryView: View {
                                     }
                                 }
                         }
-                        if state.segment == .commits, state.canLoadMoreCommits, state.query.isEmpty {
+                        if segment == .commits, state.canLoadMoreCommits, query.wrappedValue.isEmpty {
                             Button(state.isLoadingCommits ? "Loading…" : "Load More Commits") {
                                 state.loadCommits(in: window, more: true)
                             }
@@ -169,7 +177,7 @@ struct HistoryView: View {
     }
 
     private var allRows: [HistoryRowModel] {
-        switch state.segment {
+        switch segment {
         case .chats:
             return window.pastChats.map { chat in
                 HistoryRowModel(entry: chat.entry, symbol: SmartEntry.Kind.chat.symbolName, title: chat.title,
@@ -194,7 +202,7 @@ struct HistoryView: View {
     }
 
     private var rows: [HistoryRowModel] {
-        allRows.filter { HistoryFilter.matches(state.query, $0.searchText, prefixes: $0.prefixes) }
+        allRows.filter { HistoryFilter.matches(query.wrappedValue, $0.searchText, prefixes: $0.prefixes) }
     }
 
     private var summary: String {
@@ -204,10 +212,10 @@ struct HistoryView: View {
     }
 
     @ViewBuilder private var emptyView: some View {
-        if !state.query.isEmpty {
-            ContentUnavailableView.search(text: state.query)
+        if !query.wrappedValue.isEmpty {
+            ContentUnavailableView.search(text: query.wrappedValue)
         } else {
-            switch state.segment {
+            switch segment {
             case .chats:
                 ContentUnavailableView("No Past Chats", systemImage: SmartEntry.Kind.chat.symbolName,
                                        description: Text("Finished chats appear here."))
