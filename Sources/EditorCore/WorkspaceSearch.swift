@@ -1824,7 +1824,10 @@ public enum WorkspaceSearchEngine {
         gitExecutable: String?,
         environment: [String: String]?
     ) async -> Set<String>? {
-        guard scope != .all, let gitPath = gitExecutable, !gitPath.isEmpty else { return nil }
+        guard scope != .all else { return nil }
+        // A Git filter admits only files Git reports; a root without Git (or where Git fails)
+        // contributes nothing rather than every file.
+        guard let gitPath = gitExecutable, !gitPath.isEmpty else { return [] }
 
         let statusRequest = ProcessRequest(
             executable: gitPath,
@@ -1833,7 +1836,7 @@ public enum WorkspaceSearchEngine {
             environment: environment
         )
         let statusOutput = await ProcessRunner.shared.run(statusRequest, timeout: 10)
-        guard !Task.isCancelled, statusOutput.outcome.isSuccess else { return nil }
+        guard !Task.isCancelled, statusOutput.outcome.isSuccess else { return [] }
 
         var paths = Set<String>()
         let chunks = statusOutput.stdout.split(separator: 0, omittingEmptySubsequences: true)
@@ -1854,16 +1857,15 @@ public enum WorkspaceSearchEngine {
         if scope == .recent {
             let logRequest = ProcessRequest(
                 executable: gitPath,
-                arguments: ["-C", root.path, "log", "-n", "20", "--name-only", "--pretty=format:"],
+                // `-z` prints raw, NUL-separated paths; without it Git quotes and escapes non-ASCII names.
+                arguments: ["-C", root.path, "log", "-z", "-n", "20", "--name-only", "--pretty=format:"],
                 workingDirectory: root,
                 environment: environment
             )
             let logOutput = await ProcessRunner.shared.run(logRequest, timeout: 10)
-            if !Task.isCancelled, logOutput.outcome.isSuccess,
-               let stdoutText = String(data: logOutput.stdout, encoding: .utf8) {
-                for line in stdoutText.split(whereSeparator: \.isNewline) {
-                    let rel = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !rel.isEmpty { paths.insert(rel) }
+            if !Task.isCancelled, logOutput.outcome.isSuccess {
+                for chunk in logOutput.stdout.split(separator: 0, omittingEmptySubsequences: true) {
+                    if let rel = String(data: chunk, encoding: .utf8), !rel.isEmpty { paths.insert(rel) }
                 }
             }
         }

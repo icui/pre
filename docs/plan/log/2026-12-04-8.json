@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human asked to clean up references left after removing AFM3 `rankSidebar` and `refineSearch`. Changes: On-Device Model setting description (`SettingsSchema.swift`) now lists the real uses; `DESIGN.md` Ordering paragraph, decision table row and Interface intelligence line no longer describe a smart boost; `interface-intelligence` skill drops the boost benchmark and Dig Deeper bullet (measurements kept in the Removed note as the reason not to re-add), and its afm3-interface-only line is updated; `agent-sessions` skill and `native-editor/references/driving-and-capture.md` mentions fixed. Code: dead `SidebarRankingResult.usedModel`/`latencyMilliseconds` removed; renamed `scheduleSmartBoostIfNeeded`→`scheduleSidebarExtrasIfNeeded`, `clearSmartBoost`→`clearSidebarExtras`, `flushPendingBoostIfReady`→`flushPendingExtrasIfReady`, `boostRevision`→`rankingRevision`; comments and test wording updated. Verified: `swift build` succeeded; `timeout 300 scripts/test.sh --filter InterfaceIntelligenceTests` 17/17 passed; grep for boost/Dig Deeper/refineSearch/usedModel in Sources, docs/help, .agents and DESIGN.md hits only the skill's Removed note and an unrelated fixture intent string.",
+  "createdAt" : "2026-12-05T04:25:09.462Z",
+  "date" : "2026-12-04",
+  "id" : "2026-12-04-8",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Stale references to removed AFM3 surfaces cleaned up",
+  "updatedAt" : "2026-12-05T04:25:09.462Z",
+  "updatedBy" : "agent:claude"
+}

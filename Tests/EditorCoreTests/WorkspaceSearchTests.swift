@@ -200,6 +200,40 @@ struct WorkspaceSearchTests {
         #expect(res.files.map(\.relativePath) == ["a.swift"])
     }
 
+    @Test("Git filters skip a non-Git root instead of returning all its files")
+    func gitScopeSkipsNonGitRoot() async throws {
+        let dir = try makeTempDir("plain")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try write("needle\n", to: dir.appending(path: "a.swift"))
+
+        for scope in [SearchGitScope.modified, .recent] {
+            let res = await collect(
+                query: SearchQuery(pattern: "needle", gitScope: scope),
+                roots: [SearchRoot(url: dir, isMainFolder: true)]
+            )
+            #expect(res.files.isEmpty)
+        }
+    }
+
+    @Test("Recently Changed includes committed files with non-ASCII names")
+    func recentScopeNonASCIIName() async throws {
+        let repo = try makeTempDir("git-recent")
+        defer { try? FileManager.default.removeItem(at: repo) }
+        func git(_ args: [String]) async {
+            _ = await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: args, workingDirectory: repo))
+        }
+        await git(["init", "-q"])
+        try write("needle\n", to: repo.appending(path: "Résumé.swift"))
+        await git(["add", "."])
+        await git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"])
+
+        let res = await collect(
+            query: SearchQuery(pattern: "needle", gitScope: .recent),
+            roots: [SearchRoot(url: repo, isMainFolder: true)]
+        )
+        #expect(res.files.map(\.relativePath) == ["Résumé.swift"])
+    }
+
     @Test("Filtered walk in non-Git folder honors .gitignore and negation")
     func nonGitFilteredWalk() async throws {
         let dir = try makeTempDir("non-git")
