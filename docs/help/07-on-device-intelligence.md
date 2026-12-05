@@ -29,7 +29,7 @@ Type a question about Pre in **⌘L**, such as “How do I use worktrees in Pre?
 ## Turn a question into a search
 
 1. Press **⇧⌘F** to open **Find in Files** and type a question, such as “Where do we parse tasks.json?”.
-2. Click the sparkle button to propose a structured search plan combining local filters—symbol declarations (`symbol:`), file paths (`path:`), file-level co-occurring terms (`all:`), literal text, or regex—along with content scope (**Code**, **Tests**, **Docs**) and Git scope (**Modified**, **Recent**).
+2. Click the sparkle button to propose a structured search plan combining local filters—symbol declarations (`symbol:`), file paths (`path:`), file-level co-occurring terms (`all:`), literal text, or regex—along with content scope (**Code**, **Tests**, **Docs**) and Git scope (**Modified**, **Recent**). Before asking AFM, Pre looks up file names and declared names in your workspace that match words in the question, so the plan uses names that exist rather than guesses. A Git scope is used only when the question mentions Git, commits or your changes.
 3. Choose **Edit** to adjust the primary query and filters, or **Run Plan** (or **Use Search**) to execute all clauses in parallel and merge the real matches.
 4. If a plan returns few or no matches, click **Dig Deeper** in the active plan bar to run one grounded refinement pass using real workspace file paths.
 
@@ -37,7 +37,7 @@ By default, Pre also proposes actions and searches as you type. Turn off **Auto-
 
 ## Suggested chat context
 
-When you open the chat **+** Context picker, AFM can rank existing workspace candidates—such as current problems, your editor selection, Find results, open files, or skills—against your draft and show up to three under **Suggested** with a one-line reason. Manual choices remain immediately available, and nothing is attached until you click it.
+When you open the chat **+** Context picker, AFM can rank existing workspace candidates—such as current problems, your editor selection, Find results, the file you're editing, files whose names or declarations match your draft, builds (including whether they failed), or skills—against your draft and show up to three under **Suggested** with a one-line reason. Manual choices remain immediately available, and nothing is attached until you click it.
 
 ## Read matches in relevance order
 

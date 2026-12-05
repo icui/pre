@@ -253,15 +253,15 @@ final class WorkspaceFindState: ObservableObject {
             guard let self, let window else { return }
             let env = await AppEnvironmentStore.shared.environment()
             let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
-            let samplePaths = await Task.detached(priority: .userInitiated) {
-                await WorkspaceSearchEngine.sampleWorkspacePaths(
-                    roots: roots,
-                    respectGitignore: respectGI,
-                    gitExecutable: gitPath,
-                    environment: env,
-                    limit: 50
-                )
-            }.value
+            // Paths ranked for the question (by name words, declared names and meaning), not the
+            // first files in listing order.
+            let samplePaths = await WorkspaceNameIndex.shared.rankedFiles(
+                for: question,
+                roots: roots,
+                respectGitignore: respectGI,
+                gitExecutable: gitPath,
+                environment: env
+            ).prefix(50).map(\.relativePath)
             guard !Task.isCancelled, self.searchGeneration == generation else {
                 self.isRefiningSearch = false
                 return
@@ -457,9 +457,15 @@ final class WorkspaceFindState: ObservableObject {
         guard window.mainFolder != nil, window.intelligenceAvailability.isAvailable else { return }
         let provider = window.intelligenceProvider
         let baseRequest = window.makeSearchProposalRequest(question: "", respectGitignore: respectGitignore)
+        let roots = window.searchRoots
+        let respectGI = respectGitignore
         prewarmTask?.cancel()
         prewarmTask = Task.detached(priority: .utility) {
             await provider.prewarmSearchProposal(for: baseRequest)
+            // Index declared names now so the first question doesn't wait for it.
+            let env = await AppEnvironmentStore.shared.environment()
+            let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
+            await WorkspaceNameIndex.shared.prewarm(roots: roots, respectGitignore: respectGI, gitExecutable: gitPath, environment: env)
         }
     }
 
@@ -474,6 +480,8 @@ final class WorkspaceFindState: ObservableObject {
         let generation = searchGeneration
         let provider = window.intelligenceProvider
         let proposalRequest = window.makeSearchProposalRequest(question: question, respectGitignore: respectGitignore)
+        let roots = window.searchRoots
+        let respectGI = respectGitignore
 
         proposalTask?.cancel()
         isProposingSearch = true
@@ -489,8 +497,23 @@ final class WorkspaceFindState: ObservableObject {
                 return
             }
 
+            // Ground the model in real names from the workspace instead of letting it guess them.
+            let env = await AppEnvironmentStore.shared.environment()
+            let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
+            let vocabulary = await WorkspaceNameIndex.shared.vocabulary(
+                for: question,
+                roots: roots,
+                respectGitignore: respectGI,
+                gitExecutable: gitPath,
+                environment: env
+            )
+            guard !Task.isCancelled, self.searchGeneration == generation else {
+                self.isProposingSearch = false
+                return
+            }
+            let groundedRequest = proposalRequest.with(vocabulary: vocabulary)
             let proposal = await Task.detached(priority: .userInitiated) {
-                await provider.proposeSearch(proposalRequest)
+                await provider.proposeSearch(groundedRequest)
             }.value
 
             guard !Task.isCancelled,
@@ -714,6 +737,13 @@ final class WorkspaceFindState: ObservableObject {
         }
     }
 
+    /// Reruns after a search option changes. Skips changes made programmatically while applying
+    /// a model proposal (that query already ran), so they don't cancel an active search plan.
+    func optionsChanged(in window: WorkspaceWindowModel) {
+        guard currentQuery != lastExecutedQuery else { return }
+        scheduleSearch(in: window, immediate: true)
+    }
+
     func refreshIfNeeded(in window: WorkspaceWindowModel) {
         if !queryText.isEmpty && (lastExecutedQuery != currentQuery || (results.isEmpty && !isSearching && errorMessage == nil && summary == nil)) {
             scheduleSearch(in: window, immediate: true)
@@ -851,13 +881,13 @@ struct FindInFilesView: View {
             state.prewarmSearchProposal(in: window)
         }
         .onExitCommand { window.escape() }
-        .onChange(of: state.isCaseSensitive) { state.scheduleSearch(in: window, immediate: true) }
-        .onChange(of: state.isWholeWord) { state.scheduleSearch(in: window, immediate: true) }
-        .onChange(of: state.isRegex) { state.scheduleSearch(in: window, immediate: true) }
-        .onChange(of: state.symbolsOnly) { state.scheduleSearch(in: window, immediate: true) }
-        .onChange(of: state.contentScope) { state.scheduleSearch(in: window, immediate: true) }
-        .onChange(of: state.gitScope) { state.scheduleSearch(in: window, immediate: true) }
-        .onChange(of: state.respectGitignore) { state.scheduleSearch(in: window, immediate: true) }
+        .onChange(of: state.isCaseSensitive) { state.optionsChanged(in: window) }
+        .onChange(of: state.isWholeWord) { state.optionsChanged(in: window) }
+        .onChange(of: state.isRegex) { state.optionsChanged(in: window) }
+        .onChange(of: state.symbolsOnly) { state.optionsChanged(in: window) }
+        .onChange(of: state.contentScope) { state.optionsChanged(in: window) }
+        .onChange(of: state.gitScope) { state.optionsChanged(in: window) }
+        .onChange(of: state.respectGitignore) { state.optionsChanged(in: window) }
     }
 
     // MARK: - Search Controls

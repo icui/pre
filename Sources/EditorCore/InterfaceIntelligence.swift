@@ -995,19 +995,34 @@ public struct SearchProposalRequest: Equatable, Hashable, Sendable {
     public let topLevelEntries: [String]
     public let commonExtensions: [String]
     public let respectGitignore: Bool
+    /// Real names and files from the workspace that look relevant to the question (per call, not prewarmed).
+    public let vocabulary: SearchVocabulary
 
     public init(
         question: String,
         workspaceName: String,
         topLevelEntries: [String] = [],
         commonExtensions: [String] = [],
-        respectGitignore: Bool = true
+        respectGitignore: Bool = true,
+        vocabulary: SearchVocabulary = .empty
     ) {
         self.question = question
         self.workspaceName = workspaceName
         self.topLevelEntries = Array(topLevelEntries.prefix(24))
         self.commonExtensions = Array(commonExtensions.prefix(16))
         self.respectGitignore = respectGitignore
+        self.vocabulary = vocabulary
+    }
+
+    public func with(vocabulary: SearchVocabulary) -> SearchProposalRequest {
+        SearchProposalRequest(
+            question: question,
+            workspaceName: workspaceName,
+            topLevelEntries: topLevelEntries,
+            commonExtensions: commonExtensions,
+            respectGitignore: respectGitignore,
+            vocabulary: vocabulary
+        )
     }
 
     public var cacheKey: String {
@@ -1015,7 +1030,8 @@ public struct SearchProposalRequest: Equatable, Hashable, Sendable {
             question.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
             workspaceName,
             topLevelEntries.joined(separator: ","),
-            respectGitignore ? "gi" : "nogi"
+            respectGitignore ? "gi" : "nogi",
+            vocabulary.cacheKey
         ].joined(separator: "|")
     }
 }
@@ -1065,7 +1081,7 @@ public struct SearchRefinementRequest: Equatable, Hashable, Sendable {
         return [
             question.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
             clausesKey,
-            String(samplePaths.count)
+            samplePaths.joined(separator: ",")
         ].joined(separator: "|")
     }
 }
@@ -1192,7 +1208,7 @@ public enum SearchProposalValidator {
             isWholeWord: primary.isWholeWord,
             symbolsOnly: primary.tool == .symbol,
             contentScope: contentScope,
-            gitScope: gitScope,
+            gitScope: asksAboutGitChanges(question) ? gitScope : .all,
             includeGlobs: includeGlobs,
             excludeGlobs: excludeGlobs,
             respectGitignore: respectGitignore
@@ -1205,6 +1221,15 @@ public enum SearchProposalValidator {
             explanation: explanation.isEmpty ? "Suggested multi-filter search plan" : explanation
         )
     }
+}
+
+/// Whether a question is about Git changes, so a model-chosen Git filter is allowed. The model reads
+/// "files changed on disk" as "modified in Git" and then finds nothing (live check, 2026-12-04).
+func asksAboutGitChanges(_ question: String) -> Bool {
+    let words = Set(question.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
+    let cues: Set<String> = ["git", "uncommitted", "committed", "commit", "commits", "staged", "unstaged",
+                             "modified", "recent", "recently", "diff", "branch", "touched", "my"]
+    return !words.isDisjoint(with: cues)
 }
 
 // MARK: - Surface 6: Chat Context Picker Suggestions

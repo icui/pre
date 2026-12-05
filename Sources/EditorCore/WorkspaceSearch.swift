@@ -882,29 +882,30 @@ public enum WorkspaceSearchEngine {
         return output
     }
 
-    /// Returns a bounded list of workspace-relative file paths (for grounded search refinement).
-    public static func sampleWorkspacePaths(
+    /// One searchable workspace file (same discovery and ignore rules as Find in Files).
+    public struct ListedFile: Equatable, Hashable, Sendable {
+        public let rootURL: URL
+        public let fileURL: URL
+        public let relativePath: String
+    }
+
+    /// Lists the files Find in Files would search, for grounding model prompts in real names.
+    public static func listFiles(
         roots: [SearchRoot],
         respectGitignore: Bool = true,
         gitExecutable: String? = "/usr/bin/git",
-        environment: [String: String]? = nil,
-        limit: Int = 80
-    ) async -> [String] {
-        var collected: [String] = []
-        for root in roots {
-            if Task.isCancelled || collected.count >= limit { break }
-            let paths = await discoverFiles(
-                in: root,
-                respectGitignore: respectGitignore,
-                gitExecutable: gitExecutable,
-                environment: environment
-            )
-            for path in paths {
-                collected.append(path)
-                if collected.count >= limit { break }
-            }
-        }
-        return collected
+        environment: [String: String]? = nil
+    ) async -> [ListedFile] {
+        await discoverCandidates(
+            roots: roots,
+            includeGlobs: [],
+            excludeGlobs: [],
+            contentScope: .all,
+            gitScope: .all,
+            respectGitignore: respectGitignore,
+            gitExecutable: gitExecutable,
+            environment: environment
+        ).map { ListedFile(rootURL: $0.root.url, fileURL: $0.fileURL, relativePath: $0.relativePath) }
     }
 
     /// Lightweight, language-agnostic check for whether a line declares a symbol/type/function.
@@ -1867,7 +1868,19 @@ public enum WorkspaceSearchEngine {
             }
         }
 
-        return paths
+        // Status and log print paths from the repository root, while file discovery (`ls-files`)
+        // lists them from `root`. When `root` is a subfolder of the repo, keep only its paths.
+        let prefixRequest = ProcessRequest(
+            executable: gitPath,
+            arguments: ["-C", root.path, "rev-parse", "--show-prefix"],
+            workingDirectory: root,
+            environment: environment
+        )
+        let prefixOutput = await ProcessRunner.shared.run(prefixRequest, timeout: 10)
+        let prefix = String(data: prefixOutput.stdout, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard prefixOutput.outcome.isSuccess, !prefix.isEmpty else { return paths }
+        return Set(paths.compactMap { $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : nil })
     }
 
     private static func discoverFiles(

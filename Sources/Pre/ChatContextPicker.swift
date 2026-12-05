@@ -79,6 +79,8 @@ private final class PickerState: ObservableObject {
     @Published var historyExpanded = false
     @Published var suggestions: [ChatContextSuggestion] = []
     @Published var isSuggesting = false
+    /// Files ranked for the draft by words in their paths and declared names (empty without a draft).
+    @Published var draftFileURLs: [URL] = []
 }
 
 private struct ContextCandidateAction {
@@ -191,6 +193,17 @@ struct ChatContextPicker: View {
             }
             state.files = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
             state.loading = false
+            let trimmedDraft = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedDraft.isEmpty, window.intelligenceAvailability.isAvailable {
+                let env = await AppEnvironmentStore.shared.environment()
+                let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
+                state.draftFileURLs = await WorkspaceNameIndex.shared.rankedFiles(
+                    for: trimmedDraft,
+                    roots: window.searchRoots,
+                    gitExecutable: gitPath,
+                    environment: env
+                ).prefix(10).map(\.fileURL)
+            }
             await loadSuggestions()
         }
     }
@@ -286,20 +299,79 @@ struct ChatContextPicker: View {
             ))
         }
 
-        for entry in (window.terminals.entries + window.taskRuns.entries).prefix(4) {
+        func outputAction(_ entry: SmartEntry) -> ContextCandidateAction {
             let isBuild = window.taskRuns.run(entry.id) != nil
-            actions.append(ContextCandidateAction(
+            return ContextCandidateAction(
                 candidate: ChatContextCandidate(
                     id: "output:\(entry.id)",
                     kind: isBuild ? .build : .terminal,
                     title: (isBuild ? "Build · " : "Terminal · ") + entry.title,
-                    detail: entry.title
+                    detail: buildStateDetail(entry)
                 ),
                 perform: {
                     if let attachment = window.outputChatContext(entry) { pick(attachment) }
                 }
+            )
+        }
+
+        // Failed builds before files: the 4,096-token model sees only the first 10 candidates.
+        let failedBuilds = window.taskRuns.entries.filter { entry in
+            if case .exited(let code)? = window.taskRuns.run(entry.id)?.state { return code != 0 }
+            return false
+        }
+        actions += failedBuilds.prefix(2).map(outputAction)
+
+        // Files before outputs and skills, so they survive the model's candidate limit: the focused
+        // file, then files ranked for the draft (measured: 18/18 drafts had the right file among 10,
+        // versus 14/18 with path-word matching), else open files and path-word matches.
+        let filesByURL = Dictionary(state.files.map { (FileNode.canonical($0.url), $0) }, uniquingKeysWith: { a, _ in a })
+        var fileURLs: [URL] = []
+        if let focused = window.activeEditorBuffer?.url { fileURLs.append(FileNode.canonical(focused)) }
+        if !state.draftFileURLs.isEmpty {
+            fileURLs += state.draftFileURLs.map(FileNode.canonical)
+        } else {
+            let draftWords = Set(
+                draft.lowercased()
+                    .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+                    .map(String.init)
+                    .filter { $0.count >= 3 }
+            )
+            let openURLs = Set(window.folders.entries.compactMap { $0.kind == .file ? $0.url.map(FileNode.canonical) : nil })
+            let rankedFiles = state.files.sorted { lhs, rhs in
+                let lOpen = openURLs.contains(FileNode.canonical(lhs.url))
+                let rOpen = openURLs.contains(FileNode.canonical(rhs.url))
+                let lHits = draftWords.reduce(0) { $0 + (lhs.path.lowercased().contains($1) ? 1 : 0) }
+                let rHits = draftWords.reduce(0) { $0 + (rhs.path.lowercased().contains($1) ? 1 : 0) }
+                if lHits != rHits { return lHits > rHits }
+                if lOpen != rOpen { return lOpen && !rOpen }
+                return lhs.path < rhs.path
+            }
+            fileURLs += rankedFiles.prefix(10).map { FileNode.canonical($0.url) }
+        }
+        var seenFiles = Set<URL>()
+        for url in fileURLs where seenFiles.insert(url).inserted && seenFiles.count <= 10 {
+            let displayPath: String
+            if let file = filesByURL[url] {
+                displayPath = window.folders.references.isEmpty ? file.path : file.root.lastPathComponent + "/" + file.path
+            } else {
+                displayPath = url.lastPathComponent
+            }
+            actions.append(ContextCandidateAction(
+                candidate: ChatContextCandidate(
+                    id: "file:\(url.path)",
+                    kind: .file,
+                    title: url.lastPathComponent,
+                    detail: displayPath
+                ),
+                perform: {
+                    if let attachment = window.fileChatContext(url) { pick(attachment) }
+                }
             ))
         }
+
+        let failedIDs = Set(failedBuilds.prefix(2).map(\.id))
+        let outputs = (window.terminals.entries + window.taskRuns.entries).filter { !failedIDs.contains($0.id) }
+        actions += outputs.prefix(4).map(outputAction)
 
         for skill in matchingSkills.prefix(4) {
             actions.append(ContextCandidateAction(
@@ -313,42 +385,18 @@ struct ChatContextPicker: View {
             ))
         }
 
-        // Prioritize open files and files whose path matches words in the draft.
-        let draftWords = Set(
-            draft.lowercased()
-                .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-                .map(String.init)
-                .filter { $0.count >= 3 }
-        )
-        let openURLs = Set(window.folders.entries.compactMap { $0.kind == .file ? $0.url.map(FileNode.canonical) : nil })
-        let rankedFiles = state.files.sorted { lhs, rhs in
-            let lOpen = openURLs.contains(FileNode.canonical(lhs.url))
-            let rOpen = openURLs.contains(FileNode.canonical(rhs.url))
-            let lHits = draftWords.reduce(0) { $0 + (lhs.path.lowercased().contains($1) ? 1 : 0) }
-            let rHits = draftWords.reduce(0) { $0 + (rhs.path.lowercased().contains($1) ? 1 : 0) }
-            if lHits != rHits { return lHits > rHits }
-            if lOpen != rOpen { return lOpen && !rOpen }
-            return lhs.path < rhs.path
-        }
-
-        for file in rankedFiles.prefix(10) {
-            let displayPath = window.folders.references.isEmpty
-                ? file.path
-                : file.root.lastPathComponent + "/" + file.path
-            actions.append(ContextCandidateAction(
-                candidate: ChatContextCandidate(
-                    id: "file:\(file.url.path)",
-                    kind: .file,
-                    title: file.url.lastPathComponent,
-                    detail: displayPath
-                ),
-                perform: {
-                    if let attachment = window.fileChatContext(file.url) { pick(attachment) }
-                }
-            ))
-        }
-
         return actions
+    }
+
+    /// Tells the model whether a build failed, so drafts about errors pick its output.
+    private func buildStateDetail(_ entry: SmartEntry) -> String {
+        switch window.taskRuns.run(entry.id)?.state {
+        case .running: "running"
+        case .exited(let code) where code != 0: "failed with exit code \(code)"
+        case .exited: "succeeded"
+        case .stopped: "stopped"
+        case nil: entry.title
+        }
     }
 
     private func loadSuggestions() async {

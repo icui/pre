@@ -177,6 +177,29 @@ struct WorkspaceSearchTests {
         #expect(unrespected.files.map(\.relativePath) == ["debug.log", "ignored_dir/secret.swift", "tracked.swift", "untracked.swift"])
     }
 
+    @Test("Modified-in-Git scope works when the workspace is a subfolder of the repo")
+    func gitScopeInRepoSubfolder() async throws {
+        let repo = try makeTempDir("git-sub")
+        defer { try? FileManager.default.removeItem(at: repo) }
+        func git(_ args: [String]) async {
+            _ = await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: args, workingDirectory: repo))
+        }
+        await git(["init", "-q"])
+        try write("needle a\n", to: repo.appending(path: "app/a.swift"))
+        try write("needle b\n", to: repo.appending(path: "app/b.swift"))
+        try write("needle c\n", to: repo.appending(path: "other/c.swift"))
+        await git(["add", "."])
+        await git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"])
+        try write("needle a changed\n", to: repo.appending(path: "app/a.swift"))
+        try write("needle c changed\n", to: repo.appending(path: "other/c.swift"))
+
+        let res = await collect(
+            query: SearchQuery(pattern: "needle", gitScope: .modified),
+            roots: [SearchRoot(url: repo.appending(path: "app", directoryHint: .isDirectory), isMainFolder: true)]
+        )
+        #expect(res.files.map(\.relativePath) == ["a.swift"])
+    }
+
     @Test("Filtered walk in non-Git folder honors .gitignore and negation")
     func nonGitFilteredWalk() async throws {
         let dir = try makeTempDir("non-git")
@@ -462,4 +485,47 @@ struct WorkspaceSearchTests {
         let totalChars = slice.reduce(0) { $0 + $1.count + 1 }
         #expect(totalChars <= 360)
     }
+}
+
+@Test func searchGroundingWordsAndDeclaredNames() async throws {
+    #expect(SearchGrounding.identifierWords("ClaudeEventParser.swift") == ["Claude", "Event", "Parser", "swift"])
+    #expect(SearchGrounding.identifierWords("JSONDecoder afm3") == ["JSON", "Decoder", "afm", "3"])
+    #expect(SearchGrounding.stem("parsing") == SearchGrounding.stem("parser"))
+    #expect(SearchGrounding.terms(in: "where do we parse tasks.json").map(\.word) == ["parse", "tasks", "json"])
+
+    #expect(SearchGrounding.declaredName(in: "public struct TaskDefinition: Codable {") == "TaskDefinition")
+    #expect(SearchGrounding.declaredName(in: "    @MainActor func refineActiveSearch(in window: W) {") == "refineActiveSearch")
+    #expect(SearchGrounding.declaredName(in: "    static let maxFiles = 4") == "maxFiles")
+    #expect(SearchGrounding.declaredName(in: "        let trimmed = text") == nil)  // local variable
+    #expect(SearchGrounding.declaredName(in: "        case .fileMatched(let file):") == nil)
+
+    let dir = FileManager.default.temporaryDirectory.appending(path: "pre-ground-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir.appending(path: "Sources"), withIntermediateDirectories: true)
+    try Data("struct TaskDefinition {}\nfunc loadTasksFile() {}\n".utf8).write(to: dir.appending(path: "Sources/Tasks.swift"))
+    try Data("struct SidebarRow {}\n".utf8).write(to: dir.appending(path: "Sources/Sidebar.swift"))
+    try Data([0x00, 0x01]).write(to: dir.appending(path: "Sources/font.woff2"))
+
+    let roots = [SearchRoot(url: FileNode.canonical(dir), isMainFolder: true)]
+    let vocabulary = await WorkspaceNameIndex().vocabulary(for: "where do we load tasks", roots: roots, gitExecutable: nil)
+    #expect(vocabulary.paths == ["Sources/Tasks.swift"])
+    #expect(vocabulary.symbols.map(\.name).contains("loadTasksFile"))
+    #expect(!vocabulary.symbols.map(\.name).contains("SidebarRow"))
+}
+
+@Test func groundingSkipsFilesDeletedButStillInGitIndex() async throws {
+    let repo = FileNode.canonical(FileManager.default.temporaryDirectory.appending(path: "pre-ground-del-\(UUID().uuidString)", directoryHint: .isDirectory))
+    defer { try? FileManager.default.removeItem(at: repo) }
+    try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+    func git(_ args: [String]) async {
+        _ = await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: args, workingDirectory: repo))
+    }
+    await git(["init", "-q"])
+    try Data("struct TaskParser {}\n".utf8).write(to: repo.appending(path: "TaskParser.swift"))
+    try Data("struct TaskRunner {}\n".utf8).write(to: repo.appending(path: "TaskRunner.swift"))
+    await git(["add", "."])
+    try FileManager.default.removeItem(at: repo.appending(path: "TaskParser.swift"))
+
+    let ranked = await WorkspaceNameIndex().rankedFiles(for: "task parser", roots: [SearchRoot(url: repo, isMainFolder: true)])
+    #expect(ranked.map(\.relativePath) == ["TaskRunner.swift"])
 }

@@ -606,6 +606,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
     Prefer combining 2–3 complementary clauses (such as a "symbol" or "coOccurring" clause plus a "path" clause) instead of one fragile regex.
     Set contentScope to "code", "tests", or "docs" when the question targets one area; otherwise "all".
     Set gitScope to "modified" or "recent" only when the user asks about uncommitted or recent changes; otherwise "all".
+    When the prompt lists declared names or files from the workspace, they are real: use the ones that fit the question for "symbol" and "path" clauses instead of guessing names, and ignore the ones that don't fit.
     Leave includeGlobs and excludeGlobs empty unless clearly helpful. Keep explanation to one short sentence.
     """
 
@@ -722,7 +723,10 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         #if canImport(FoundationModels)
         let start = ContinuousClock.now
         let stablePrefix = stableSearchProposalPrefix(for: request)
-        let prompt = "\(stablePrefix)\n\nQuestion: \(trimmed)"
+        var promptLines = [stablePrefix, ""]
+        promptLines.append(contentsOf: request.vocabulary.promptLines)
+        promptLines.append("Question: \(trimmed)")
+        let prompt = promptLines.joined(separator: "\n")
 
         do {
             let schema = try Self.buildSearchPlanSchema()

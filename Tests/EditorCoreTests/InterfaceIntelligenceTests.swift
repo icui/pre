@@ -671,7 +671,16 @@ struct InterfaceIntelligenceTests {
         #expect(proposal?.clauses[0].tool == .symbol)
         #expect(proposal?.clauses[1].tool == .text)
         #expect(proposal?.proposedQuery.contentScope == .code)
-        #expect(proposal?.proposedQuery.gitScope == .modified)
+        // The question doesn't mention Git, so the model's Git filter is dropped.
+        #expect(proposal?.proposedQuery.gitScope == .all)
+
+        let gitQuestion = SearchProposalValidator.validatePlan(
+            question: "where did I touch swipe in my uncommitted changes",
+            clauses: [SearchPlanClause(tool: .text, query: "swipe")],
+            gitScope: .modified,
+            explanation: ""
+        )
+        #expect(gitQuestion?.proposedQuery.gitScope == .modified)
     }
 
     @Test func chatContextSuggestionsRejectInventedCandidatesAndUnavailableFallsBack() async {
