@@ -9,27 +9,26 @@ import Testing
     @Test func openingThePopupTakesTheEntryOutOfItsPane() {
         var state = MainAreaState()
         let a = state.open(file("a"))
-        state.open(file("b"), at: .split(a, .right))
+        let b = state.open(file("b"), at: .split(a, .right))
         state.openPopup(file("b"))
         #expect(state.popup?.entry == "b")
-        #expect(state.layout.root == .leaf(a, entry: "a"))
-        #expect(state.layout.focusedPane == a)
+        #expect(state.layout.entry(in: a) == "a")
+        #expect(state.layout.isBlank(b))
         #expect(state.activeEntry == "b")
     }
 
-    @Test func closingThePopupLeavesTheEntryOut() {
+    @Test func closingThePopupLeavesTheSlotBlank() {
         var state = MainAreaState()
         let a = state.open(file("a"))
         let b = state.open(file("b"), at: .split(a, .right))
         state.openPopup(file("b"))
         state.closePopup()
         #expect(state.popup == nil)
-        #expect(state.layout.root == .leaf(a, entry: "a"))
-        #expect(state.activeEntry == "a")
-        // Reopening replaces the focused pane instead of re-splitting.
+        #expect(state.layout.entry(in: a) == "a")
+        #expect(state.layout.isBlank(b))
+        // Reopening fills the blank slot instead of replacing a.
         state.open(file("b"))
-        #expect(state.layout.leaves.map(\.entry) == ["b"])
-        _ = b
+        #expect(state.layout.leaves.map(\.entry) == ["a", "b"])
     }
 
     @Test func cancellingReturnsOnlyAnEntryThatCameFromAPane() {
@@ -48,13 +47,13 @@ import Testing
         #expect(state.layout.pane(containing: "x") == nil)
     }
 
-    @Test func expandingAnEntryNotInAPaneUsesItsPlacement() {
+    @Test func expandingAnEntryNotInAPaneOpensItInFixedLayout() {
         var state = MainAreaState()
         let a = state.open(file("a"))
         state.openPopup(SmartEntry(id: "chat", kind: .chat, title: "Chat"))
-        let pane = state.expandPopup(placement: .rightPane)
-        #expect(state.layout.leaves.map(\.entry) == ["a", "chat"])
-        #expect(pane != a)
+        let pane = state.expandPopup()
+        #expect(state.layout.leaves.map(\.entry) == ["chat"])
+        #expect(pane == a)
         #expect(state.layout.focusedPane == pane)
     }
 
@@ -88,20 +87,20 @@ import Testing
         var state = MainAreaState()
         let a = state.open(file("a"))
         state.openPopup(file("a"))
-        #expect(state.layout.isEmpty)
+        #expect(state.layout.isBlank(a))
         #expect(state.expandPopup() == a)
         #expect(state.layout.root == .leaf(a, entry: "a"))
     }
 
-    @Test func aLayoutChangedMeanwhileOpensInFocusedPane() {
+    @Test func aLayoutChangedMeanwhileFillsBlankSlot() {
         var state = MainAreaState()
         let a = state.open(file("a"))
-        state.open(file("b"), at: .split(a, .right))
+        let b = state.open(file("b"), at: .split(a, .right))
         state.openPopup(file("b"))
-        let c = state.open(file("c"), at: .split(a, .bottom))
+        _ = state.open(file("c"), at: .split(a, .bottom))
         let pane = state.expandPopup()
-        #expect(pane == c)
-        #expect(state.layout.leaves.map(\.entry) == ["a", "b"])
+        #expect(pane == b)
+        #expect(state.layout.leaves.map(\.entry) == ["a", "c", "b"])
         #expect(state.layout.focusedEntry == "b")
     }
 
@@ -153,7 +152,7 @@ import Testing
         state.openPopup(file("b"))
         state.open(file("b"))
         #expect(state.popup == nil)
-        #expect(state.layout.leaves.map(\.entry) == ["b"])
+        #expect(state.layout.leaves.map(\.entry) == ["a", "b"])
         #expect(state.layout.focusedEntry == "b")
 
         let b = state.layout.pane(containing: "b")!
@@ -170,8 +169,8 @@ import Testing
         state.openPopup(file("b"))
         state.openPopup(file("a"))
         #expect(state.popup?.entry == "a")
-        #expect(state.layout.isEmpty)
-        // Expanding goes back to the layout it left, which had only b's sibling gone.
+        #expect(state.layout.leaves.isEmpty)
+        // Expanding goes back to the layout it left, with b's slot still blank.
         state.expandPopup()
         #expect(state.layout.leaves.map(\.entry) == ["a"])
     }

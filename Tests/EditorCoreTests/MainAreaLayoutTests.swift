@@ -13,75 +13,38 @@ import Testing
         #expect(layout.navigate(in: pane, offset: -2) == "a")
         #expect(layout.destinations(in: pane, forward: true) == ["b", "c"])
         #expect(layout.navigate(in: pane, offset: 1) == "b")
-        layout.open("e")
+        layout.open("e", at: .replace(pane))
         #expect(layout.destinations(in: pane, forward: true).isEmpty)
         #expect(layout.destinations(in: pane, forward: false) == ["b", "a"])
         #expect(layout.entry(in: other) == "d")
     }
 
-    @Test func closingNestedFocusedPaneFocusesItsSibling() {
+    @Test func removingNestedFocusedSlotFocusesItsSibling() {
         var layout = MainAreaLayout()
         let first = layout.open("editor")
         let second = layout.open("changes", at: .split(first, .right))
         let third = layout.open("terminal", at: .split(second, .bottom))
-        layout.close(third)
+        layout.removeSlot(third)
         #expect(layout.focusedPane == second)
-    }
-
-    @Test func openOnSideSplitsOnceAndReusesExistingSidePane() {
-        var layout = MainAreaLayout()
-        let editor = layout.open("file:/p/A.swift")
-        let chat = layout.openOnSide("chat:1", edge: .right)
-        #expect(chat != editor)
-        #expect(layout.entry(in: editor) == "file:/p/A.swift")
-        layout.focus(editor)
-        // Reuses the right pane instead of creating a third column.
-        let second = layout.openOnSide("chat:2", edge: .right)
-        #expect(second == chat)
-        #expect(layout.leaves.count == 2)
-    }
-
-    @Test func openOnSidePrefersFocusedPaneInsideSideSubtree() {
-        var layout = MainAreaLayout()
-        let left = layout.open("a")
-        let rightTop = layout.open("b", at: .split(left, .right))
-        let rightBottom = layout.open("c", at: .split(rightTop, .bottom))
-        layout.focus(rightTop)
-        let replaced = layout.openOnSide("d", edge: .right)
-        #expect(replaced == rightTop)
-        #expect(layout.entry(in: rightBottom) == "c")
-    }
-
-    @Test func openOnSideInTwoByTwoGridPrefersFocusedRow() {
-        var layout = MainAreaLayout()
-        let topLeft = layout.open("tl")
-        let bottomLeft = layout.open("bl", at: .split(topLeft, .bottom))
-        let topRight = layout.open("tr", at: .split(topLeft, .right))
-        let bottomRight = layout.open("br", at: .split(bottomLeft, .right))
-        layout.focus(bottomRight)
-        let replaced = layout.openOnSide("chat:1", edge: .right)
-        #expect(replaced == bottomRight)
-        #expect(layout.entry(in: topRight) == "tr")
-        #expect(layout.entry(in: bottomRight) == "chat:1")
     }
 
     @Test func emptyLayoutGetsOnePane() {
         var layout = MainAreaLayout()
-        let id = layout.openOnSide("a", edge: .right)
+        let id = layout.open("a")
         #expect(layout.leaves.count == 1)
         #expect(layout.focusedPane == id)
         #expect(layout.leadingPane == id)
     }
 
-    @Test func openWithoutLocationReplacesFocusedPane() {
+    @Test func openWithoutLocationReplacesLeastRecentlyUsedPane() {
         var layout = MainAreaLayout()
         let first = layout.open("a")
         let second = layout.open("b", at: .split(first, .right))
         #expect(layout.focusedPane == second)
         layout.open("f")
-        #expect(layout.entry(in: first) == "a")
-        #expect(layout.entry(in: second) == "f")
-        #expect(layout.focusedPane == second)
+        #expect(layout.entry(in: first) == "f")
+        #expect(layout.entry(in: second) == "b")
+        #expect(layout.focusedPane == first)
     }
 
     @Test func replaceKeepsPaneCount() {
@@ -108,19 +71,23 @@ import Testing
         #expect(layout.focusedEntry == "b")
     }
 
-    @Test func closeCollapsesSplit() {
+    @Test func closeEmptiesThenRemovesSlot() {
         var layout = MainAreaLayout()
         let a = layout.open("a")
         let b = layout.open("b", at: .split(a, .right))
         let c = layout.open("c", at: .split(b, .bottom))
         layout.close(c)
+        #expect(layout.isBlank(c))
+        #expect(layout.slots.count == 3)
+        layout.close(c)
+        #expect(layout.slots.count == 2)
         #expect(layout.leaves.map(\.entry) == ["a", "b"])
-        layout.close(b)
+        layout.removeSlot(b)
         #expect(layout.root == .leaf(a, entry: "a"))
         #expect(layout.focusedPane == a)
         layout.close(a)
-        #expect(layout.isEmpty)
-        #expect(layout.focusedPane == nil)
+        #expect(layout.isBlank(a))
+        #expect(layout.slots.count == 1)
     }
 
     @Test func reopeningFocusesExistingPane() {
@@ -183,7 +150,6 @@ import Testing
 
     @Test func fixedLayoutReplacesLRUAndLeavesBlankSlotsOnClose() {
         var area = MainAreaState()
-        area.fixedLayout = true
 
         let a = SmartEntry(id: "a", kind: .file, title: "A")
         let b = SmartEntry(id: "b", kind: .file, title: "B")
@@ -194,8 +160,7 @@ import Testing
         let p2 = area.open(b, at: .split(p1, .right))
         // Focus p1 so p2 becomes least recently used.
         area.focus(p1)
-        // Non-popup placements (even rightPane/bottomPane) use fixed layout and replace LRU (p2).
-        area.open(c, placement: .rightPane)
+        area.open(c, placement: .pane)
         #expect(area.layout.slots.count == 2)
         #expect(area.layout.entry(in: p1) == "a")
         #expect(area.layout.entry(in: p2) == "c")
@@ -208,7 +173,7 @@ import Testing
         #expect(area.layout.entry(in: p2) == "c")
 
         // Next non-popup open fills the blank slot rather than evicting p2.
-        area.open(d, placement: .bottomPane)
+        area.open(d, placement: .pane)
         #expect(area.layout.slots.count == 2)
         #expect(area.layout.entry(in: p1) == "d")
         #expect(area.layout.entry(in: p2) == "c")
@@ -223,13 +188,12 @@ import Testing
 
     @Test func fixedLayoutKeepsPopupsAndExplicitBlankSplits() {
         var area = MainAreaState()
-        area.fixedLayout = true
 
         let a = SmartEntry(id: "a", kind: .file, title: "A")
         let settings = SmartEntry(id: "settings", kind: .settings, title: "Settings")
         let p1 = area.open(a)
 
-        // Popups still float in Fixed Layout mode.
+        // Popups still float.
         area.open(settings, placement: .popup)
         #expect(area.popup?.entry == "settings")
         #expect(area.layout.slots.count == 1)
@@ -241,9 +205,8 @@ import Testing
         #expect(area.layout.isBlank(blank))
         #expect(area.layout.focusedPane == blank)
 
-        // Turning Fixed Layout off collapses remaining blank slots.
-        area.fixedLayout = false
-        area.collapseBlankSlots()
+        // Collapsing a blank slot explicitly removes it.
+        area.close(blank, collapseSlot: true)
         #expect(area.layout.slots.count == 1)
         #expect(area.layout.entry(in: p1) == "a")
     }

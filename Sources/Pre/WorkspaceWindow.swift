@@ -268,19 +268,7 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
-    var isFixedLayout: Bool { settings.bool(for: .sidebarFixedLayout) }
-
-    func toggleFixedLayout() {
-        let next = !isFixedLayout
-        if mainFolder != nil {
-            SettingsManager.shared.setWorkspace(.bool(next), forKey: SettingKey.sidebarFixedLayout.rawValue, in: self)
-        } else {
-            SettingsManager.shared.setGlobal(.bool(next), forKey: SettingKey.sidebarFixedLayout.rawValue)
-        }
-    }
-
     func splitBlank(_ edge: MainAreaLayout.Edge, from pane: MainAreaLayout.PaneID? = nil) {
-        guard isFixedLayout else { return }
         withAnimation(Motion.spring) {
             _ = area.splitBlank(from: pane, edge: edge)
         }
@@ -318,14 +306,6 @@ final class WorkspaceWindowModel: ObservableObject {
             settingsViewState.workspaceWriteError = nil
         }
         settings = resolved
-        let fixed = resolved.bool(for: .sidebarFixedLayout)
-        if area.fixedLayout != fixed {
-            area.fixedLayout = fixed
-            if !fixed {
-                area.collapseBlankSlots()
-                syncSelection()
-            }
-        }
         updateTerminalHistory()
         commandRegistry = CommandRegistry(overrides: resolved.resolve(key: "commands.keybindings")?.value)
         reloadSkills()
@@ -905,7 +885,7 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     /// Ensures `entry` is present in the sidebar's source list and unhidden before opening it.
-    private func ensureListedInSidebar(_ entry: SmartEntry) {
+    func ensureListedInSidebar(_ entry: SmartEntry) {
         sidebarClose.unhide(entry.id)
         guard fixture == nil else { return }
         switch entry.kind {
@@ -1075,12 +1055,6 @@ final class WorkspaceWindowModel: ObservableObject {
         return EntryPlacement(rawValue: settings.string(for: group.key)) ?? group.defaultPlacement
     }
 
-    /// Where the popup's entry goes when expanded, if it didn't come from a pane: its group's
-    /// placement, as a click on its row would.
-    var popupExpandPlacement: EntryPlacement {
-        area.popup.flatMap { entry(id: $0.entry) }.map(configuredPlacement(for:)) ?? .currentPane
-    }
-
     /// True when `entry` isn't in a pane or the popup yet, so a configured placement applies.
     /// The Chat and Terminal entries start a session instead.
     private func isUnshown(_ entry: SmartEntry) -> Bool {
@@ -1108,7 +1082,7 @@ final class WorkspaceWindowModel: ObservableObject {
         ensureListedInSidebar(entry)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
-        let placement = asConfigured && edge == nil ? configuredPlacement(for: entry) : .currentPane
+        let placement = asConfigured && edge == nil ? configuredPlacement(for: entry) : .pane
         if placement == .popup, isUnshown(entry) {
             presentCommandPopup(entry)
             syncSelection()
@@ -1194,7 +1168,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func expandPopup(committingMode: FileViewMode? = nil) {
         let entryID = area.popup?.entry
-        guard area.expandPopup(placement: popupExpandPlacement) != nil else { return }
+        guard area.expandPopup() != nil else { return }
         if let entryID {
             if let mode = committingMode {
                 fileModes[entryID] = mode == .file ? nil : mode
@@ -1231,16 +1205,7 @@ final class WorkspaceWindowModel: ObservableObject {
         let closed = closedPanes.remove(at: index)
         closedPanes.removeSubrange(index...)
         fileModes[entry.id] = closed.fileMode
-        if isFixedLayout {
-            open(entry)
-            return
-        }
-        var edge = MainAreaLayout.Edge.right
-        if case let .split(neighbor, originalEdge) = closed.location, layout.contains(pane: neighbor) {
-            area.focus(neighbor)
-            edge = originalEdge
-        }
-        open(entry, splitting: edge)
+        open(entry)
     }
 
     func closePane(_ pane: MainAreaLayout.PaneID? = nil, collapseSlot: Bool = false) {
@@ -1480,14 +1445,10 @@ final class WorkspaceWindowModel: ObservableObject {
         // Whatever showed before the folder (Home) gives way to its saved layout, or to nothing.
         guard let file = MainAreaStore.load(main: main) else {
             sidebarPins = SidebarPins()
-            var fresh = MainAreaState()
-            fresh.fixedLayout = isFixedLayout
-            area = fresh
+            area = MainAreaState()
             return
         }
         var state = file.state
-        state.fixedLayout = isFixedLayout
-        if !isFixedLayout { state.collapseBlankSlots() }
         // A reference removed since the layout was saved, or an entry kind Pre no longer has
         // (the old Workspaces entry), leaves nothing to show. Keep Git entries while `refreshGit()`
         // finishes probing; non-repo folders prune them once `refreshGit()` resolves.
@@ -1759,12 +1720,6 @@ final class WorkspaceWindowModel: ObservableObject {
                 }
             case .mainArea, .automatic:
                 open(fileEntry)
-            case .split:
-                if alreadyOpenInMainArea || isFixedLayout {
-                    open(fileEntry)
-                } else {
-                    open(fileEntry, splitting: .right)
-                }
             }
         case .mainArea:
             open(fileEntry)

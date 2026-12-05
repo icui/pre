@@ -42,18 +42,19 @@ The main area is divided into **panes**, each showing one sidebar entry. A **pop
 
 | Action | How |
 | --- | --- |
-| Split a pane | Drag a sidebar entry or **Projects** item onto a pane edge (or drop in the middle to replace) |
+| Split a pane | Drag a sidebar entry or **Projects** item onto a pane edge (or drop in the middle to replace), or choose **View → Layout → Split Left / Right / Above / Below** (`⌥⇧⌘←/→/↑/↓`) |
 | Pin or reorder in sidebar | Drag a pane title or **Projects** item into the pinned section, or drop in the lower section to put it first in the dynamic list |
 | Peek as a popup | Swipe right on a sidebar row, or right-click → **Open as Popup** (`Esc` dismisses, `⌘Return` expands to a pane) |
 | Minimize to sidebar | Click **−** in the pane header, or pinch in over the pane or popup |
-| Close or hide | Swipe left on a sidebar row, or click **×** / press `⌘W` (`⌘Z` undoes a sidebar close/hide) |
+| Close or hide | Swipe left on a sidebar row, or click **×** / press `⌘W` (`⌘Z` undoes a sidebar close/hide); click **×** or press `⌘W` again on an empty slot to remove it |
 | Back / forward in a pane or popup | Click **‹** / **›** in the header (press and hold for history), or two-finger swipe right (back) / left (forward) inside the body; popup history resets when closed |
 | Reopen last closed pane | **File → Reopen Last Closed Pane** (`⇧⌘T`); press repeatedly for earlier panes |
 | Close other panes | **File → Close Other Panes** (`⌥⌘W`) |
+| Reset split sizes | **View → Layout → Reset Split Sizes** |
 
-By default, **Chats** open in the **Right Pane**, **Terminal** entries (terminals, task output, Tasks, Problems) open in the **Bottom Pane**, **Utilities** (Find in Files, Settings, Help) open as a **Popup**, and everything else replaces the **Current Pane** (customize under **Settings → Sidebar → Where Entries Open**). Side placements reuse an existing pane on that side; dragging to a pane edge always splits there.
+Pre uses a **fixed layout**: your pane splits never change unless you drag to a pane edge or use an explicit layout command (**View → Layout → Split Left / Right / Above / Below**, **Reset Split Sizes**, or **Close Other Panes**). Opening a non-popup entry fills a blank slot (if one is open) or replaces the least recently used pane—press **‹** in the header to step back if needed. Closing or minimizing an occupied pane leaves its slot blank with a dashed border for the next entry to fill; click its **×** or press **⌘W** a second time to remove an empty slot.
 
-Turn on **Fixed Layout** under **View → Layout → Fixed Layout** (or **Settings → Sidebar → Where Entries Open**) to keep your pane grid locked unless you drag to a pane edge or use explicit layout commands (**View → Layout → Split Left / Right / Above / Below**, **Reset Split Sizes**, or **Close Other Panes**). In Fixed Layout mode, every non-popup open fills a blank slot or replaces the least recently used pane (with Back **‹** to recover it), and closing or minimizing a pane leaves its slot blank with a dashed border—click its **×** or press **⌘W** a second time to remove an empty slot.
+By default, **Utilities** (Find in Files, Settings, Help) open as a **Popup** and everything else opens in a **Pane** (customize under **Settings → Sidebar → Where Entries Open**).
 
 **× (Close / ⌘W)** ends what the pane shows—a terminal exits, an active chat finishes, a running task stops and clears its output, and utilities (Projects, Changes, Find, Settings, Guide) start fresh next time. Unsaved files and running work ask first. **− (Minimize)** puts the pane away without stopping or resetting anything. Closing a popup only dismisses it.
 

@@ -1182,11 +1182,9 @@ struct FindInFilesView: View {
                 : "\(window.mainFolder?.lastPathComponent ?? "workspace") and \(refCount) reference \(refCount == 1 ? "folder" : "folders")"
             let openHint: String = switch window.effectiveFindResultOpenMode {
             case .popup:
-                "Press Return to open a match as a popup, or Option-click to open in the main area."
+                "Press Return to open a match as a popup, or Option-click to open in a pane."
             case .mainArea, .automatic:
-                "Press Return to open a match in the main area, or Option-click to open as a popup."
-            case .split:
-                "Press Return to open a match in a split, or Option-click to open as a popup."
+                "Press Return to open a match in a pane, or Option-click to open as a popup."
             }
             ContentUnavailableView(
                 "Find in Files",
@@ -1321,7 +1319,7 @@ private func placementFromCurrentModifiers(defaultMode: FindResultOpenMode) -> S
         return defaultMode == .popup ? .mainArea : .popup
     }
     if flags.contains(.command) {
-        return defaultMode == .split ? .mainArea : .split(.right)
+        return .split(.right)
     }
     return .configuredDefault
 }
@@ -1514,14 +1512,12 @@ private struct FindMatchRow: View {
                             placement: .mainArea
                         )
                     }
-                    if defaultOpenMode != .split {
-                        quickOpenButton(
-                            symbol: "rectangle.split.2x1",
-                            help: "Open Match to the Right (⌘-Click)",
-                            label: "Open Match to the Right",
-                            placement: .split(.right)
-                        )
-                    }
+                    quickOpenButton(
+                        symbol: "rectangle.split.2x1",
+                        help: "Open Match to the Right (⌘-Click)",
+                        label: "Open Match to the Right",
+                        placement: .split(.right)
+                    )
                 }
             }
         }

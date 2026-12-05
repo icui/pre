@@ -233,16 +233,11 @@ public struct SettingKey<Value: Sendable>: Hashable, Sendable {
 /// Where an entry that isn't shown yet opens from the sidebar, the Go menu, the input box,
 /// or New Chat / New Terminal / running builds.
 public enum EntryPlacement: String, CaseIterable, Sendable {
-    case currentPane, fullArea, leftPane, rightPane, topPane, bottomPane, popup
+    case pane, popup
 
     public var label: String {
         switch self {
-        case .currentPane: "Current Pane"
-        case .fullArea: "Single Pane"
-        case .leftPane: "Left Pane"
-        case .rightPane: "Right Pane"
-        case .topPane: "Top Pane"
-        case .bottomPane: "Bottom Pane"
+        case .pane: "Pane"
         case .popup: "Popup"
         }
     }
@@ -283,10 +278,8 @@ public enum EntryPlacementGroup: String, CaseIterable, Sendable {
 
     public var defaultPlacement: EntryPlacement {
         switch self {
-        case .chats: .rightPane
-        case .terminal: .bottomPane
         case .utilities: .popup
-        case .files, .sourceControl, .navigation: .currentPane
+        case .files, .chats, .terminal, .sourceControl, .navigation: .pane
         }
     }
 }
@@ -306,14 +299,12 @@ public extension SmartEntry.Kind {
 
 /// Where clicking or activating a match in Find in Files opens the target file by default.
 public enum FindResultOpenMode: String, CaseIterable, Equatable, Hashable, Sendable {
-    /// Opens matches in the main area when Find is a popup, and as a popup when Find is a pane.
+    /// Opens matches in a pane when Find is a popup, and as a popup when Find is a pane.
     case automatic
     /// Opens the matched file as a popup (already-open panes focus in place).
     case popup
-    /// Opens the matched file in the main area.
+    /// Opens the matched file in a pane.
     case mainArea
-    /// Opens the matched file in a split beside the focused pane.
-    case split
 
     /// Resolves `.automatic` into a concrete placement (`.mainArea` when Find is a popup,
     /// `.popup` when Find is a docked pane); explicit modes return themselves unchanged.
@@ -321,7 +312,7 @@ public enum FindResultOpenMode: String, CaseIterable, Equatable, Hashable, Senda
         switch self {
         case .automatic:
             return findIsPopup ? .mainArea : .popup
-        case .popup, .mainArea, .split:
+        case .popup, .mainArea:
             return self
         }
     }
@@ -374,7 +365,6 @@ public extension SettingKey where Value == Int {
 
 public extension SettingKey where Value == Bool {
     static let sidebarSuggestExtras = SettingKey<Bool>("sidebar.suggestExtraEntries")
-    static let sidebarFixedLayout = SettingKey<Bool>("sidebar.fixedLayout")
     static let editorInsertSpaces = SettingKey<Bool>("editor.insertSpaces")
     static let editorDetectIndentation = SettingKey<Bool>("editor.detectIndentation")
     static let editorWordWrap = SettingKey<Bool>("editor.wordWrap")
@@ -637,10 +627,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             description: "Uses the on-device model to show one more entry in a limited group when it relates to your current work. Hover the entry to see why.",
             section: .sidebar, valueType: .bool, defaultValue: .bool(true),
             scope: .workspace, agentPolicy: .proposeChange),
-        SettingDescriptor(key: SettingKey.sidebarFixedLayout.rawValue, title: "Fixed Layout",
-            description: "Keep pane splits fixed unless changed by dragging or layout commands. New non-popup entries fill a blank slot or replace the least recently used pane, and closing a pane leaves its slot blank.",
-            section: .sidebar, valueType: .bool, defaultValue: .bool(false),
-            scope: .workspace, agentPolicy: .proposeChange),
     ] + EntryPlacementGroup.allCases.map { group in
         SettingDescriptor(key: group.key.rawValue, title: group.title,
             description: group.detail,
@@ -678,8 +664,7 @@ public struct SettingsRegistry: Equatable, Sendable {
             valueType: .enumeration([
                 SettingEnumOption(value: FindResultOpenMode.automatic.rawValue, label: "Automatic"),
                 SettingEnumOption(value: FindResultOpenMode.popup.rawValue, label: "Popup"),
-                SettingEnumOption(value: FindResultOpenMode.mainArea.rawValue, label: "Main Area"),
-                SettingEnumOption(value: FindResultOpenMode.split.rawValue, label: "Split")
+                SettingEnumOption(value: FindResultOpenMode.mainArea.rawValue, label: "Pane")
             ]),
             defaultValue: .string(FindResultOpenMode.automatic.rawValue),
             scope: .workspace,

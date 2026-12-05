@@ -116,12 +116,18 @@ extension WorkspaceWindowModel {
     private func show(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false) {
         guard let session = terminals.session(id) else { return }
         if let popup = area.popup, popup.entry != id { _ = dismissPopupForEscape() }
-        // A pane showing the Terminal entry becomes this terminal.
+        // A pane showing the Terminal entry becomes this terminal in place.
         if let pane = area.layout.pane(containing: SmartEntry.terminalLauncherID), edge == nil,
-           !asConfigured || configuredPlacement(for: session.entry) == .currentPane {
-            area.focus(pane)
+           !asConfigured || configuredPlacement(for: session.entry) == .pane {
+            ensureListedInSidebar(session.entry)
+            sidebarActivity.record(session.entry.id)
+            intelligence.recordEntryOpened(session.entry.id)
+            area.open(session.entry, at: .replace(pane))
+            syncSelection()
+            intelligence.scheduleSidebarExtrasIfNeeded(in: self)
+        } else {
+            open(session.entry, splitting: edge, asConfigured: asConfigured)
         }
-        open(session.entry, splitting: edge, asConfigured: asConfigured)
         focusTerminal(id)
     }
 

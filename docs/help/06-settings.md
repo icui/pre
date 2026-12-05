@@ -28,29 +28,21 @@ The newest commits, terminals, and chats appear first, along with the most recen
 
 ### Where entries open
 
-Under **Settings → Sidebar → Where Entries Open**, choose how each group opens when it isn’t already visible. This applies to sidebar clicks, the Go menu, the unified input box, and menu commands and their shortcuts (such as **⇧⌘F** or **⌘,**).
+Under **Settings → Sidebar → Where Entries Open**, choose whether each group opens in a **Pane** or as a **Popup** when it isn’t already visible. This applies to sidebar clicks, the Go menu, the unified input box, and menu commands and their shortcuts (such as **⇧⌘F** or **⌘,**).
 
 | Group | Entries | Default |
 | --- | --- | --- |
-| **Files** | Files, folders, explorers | **Current Pane** |
-| **Chats** | Chats and the project plan | **Right Pane** |
-| **Terminal** | Terminals, task output, Tasks, Problems | **Bottom Pane** |
-| **Source Control** | Changes, diffs, commits, Worktrees | **Current Pane** |
+| **Files** | Files, folders, explorers | **Pane** |
+| **Chats** | Chats and the project plan | **Pane** |
+| **Terminal** | Terminals, task output, Tasks, Problems | **Pane** |
+| **Source Control** | Changes, diffs, commits, Worktrees | **Pane** |
 | **Utilities** | Find in Files, Settings, Help | **Popup** |
-| **Navigation** | Home, History, Recently Closed | **Current Pane** |
+| **Navigation** | Home, History, Recently Closed | **Pane** |
 
-The placements are:
+- **Pane** fills a blank slot or replaces the least recently used pane without changing your split layout.
+- **Popup** floats the entry above the panes.
 
-| Placement | Behavior |
-| --- | --- |
-| **Current Pane** | Replaces the focused pane |
-| **Single Pane** | Closes other panes so this entry fills the window (others stay in the sidebar) |
-| **Left / Right / Top / Bottom Pane** | Reuses an existing pane on that side, or splits if none exists |
-| **Popup** | Floats the entry above the panes |
-
-An entry that is already open is simply focused. Dragging to a pane edge and directional open commands always split at that edge.
-
-Turn on **Fixed Layout** (`sidebar.fixedLayout`) to keep splits fixed unless changed by dragging or **View → Layout** commands. Fixed Layout overrides all non-popup placements—new entries fill a blank slot or replace the least recently used pane, and closing a pane leaves its slot blank until filled or removed. Only entries set to **Popup** still float.
+An entry that is already open is simply focused. Dragging to a pane edge and **View → Layout** split commands explicitly add or remove splits.
 
 ## Customize syntax highlighting
 

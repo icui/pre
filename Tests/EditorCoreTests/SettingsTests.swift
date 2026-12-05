@@ -476,8 +476,6 @@ struct SettingsTests {
         #expect(FindResultOpenMode.popup.resolved(findIsPopup: false) == .popup)
         #expect(FindResultOpenMode.mainArea.resolved(findIsPopup: true) == .mainArea)
         #expect(FindResultOpenMode.mainArea.resolved(findIsPopup: false) == .mainArea)
-        #expect(FindResultOpenMode.split.resolved(findIsPopup: true) == .split)
-        #expect(FindResultOpenMode.split.resolved(findIsPopup: false) == .split)
 
         let globalLayer = SettingsLayer.parse(
             raw: ["find.openResultIn": .string("popup")],
@@ -485,7 +483,7 @@ struct SettingsTests {
             registry: .builtIn
         )
         let workspaceLayer = SettingsLayer.parse(
-            raw: ["find.openResultIn": .string("split")],
+            raw: ["find.openResultIn": .string("mainArea")],
             kind: .workspace,
             registry: .builtIn
         )
@@ -496,7 +494,7 @@ struct SettingsTests {
         #expect(globalOnly.string(for: .findOpenResultIn) == FindResultOpenMode.popup.rawValue)
 
         let overridden = ResolvedSettings(registry: .builtIn, global: globalLayer, workspace: workspaceLayer)
-        #expect(overridden.string(for: .findOpenResultIn) == FindResultOpenMode.split.rawValue)
+        #expect(overridden.string(for: .findOpenResultIn) == FindResultOpenMode.mainArea.rawValue)
 
         let invalid = SettingsLayer.parse(
             raw: ["find.openResultIn": .string("floating")],

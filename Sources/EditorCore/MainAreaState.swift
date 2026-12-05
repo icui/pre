@@ -49,9 +49,6 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     public private(set) var layout = MainAreaLayout()
     /// The entry shown as the popup. Not saved: a restored window has no popup.
     public private(set) var popup: Popup?
-    /// When true, non-popup opens fill blank slots or replace the least recently used pane,
-    /// and closing an occupied pane leaves its slot blank. Not saved (controlled by settings).
-    public var fixedLayout = false
 
     public struct Popup: Equatable, Sendable {
         public var entry: String
@@ -97,7 +94,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         var next = Popup(entry: entry.id, kind: entry.kind, keepsPane: keepsPane, back: back)
         if !keepsPane, let pane = layout.pane(containing: entry.id) {
             next.layoutBefore = layout
-            layout.close(pane, fixedLayout: fixedLayout)
+            layout.close(pane)
             next.layoutAfter = layout
         }
         popup = next
@@ -133,9 +130,9 @@ public struct MainAreaState: Equatable, Sendable, Codable {
 
     /// Expands the popup into a pane, which is focused and returned. An entry that came from a
     /// pane goes back exactly where it was if the layout hasn't changed meanwhile; otherwise
-    /// (or for an entry that wasn't in a pane) it opens at `placement`, as a click on its row would.
+    /// it opens in the fixed layout (blank slot or least recently used pane).
     @discardableResult
-    public mutating func expandPopup(placement: EntryPlacement = .currentPane) -> MainAreaLayout.PaneID? {
+    public mutating func expandPopup() -> MainAreaLayout.PaneID? {
         guard let current = popup else { return nil }
         popup = nil
         if let before = current.layoutBefore, layout == current.layoutAfter,
@@ -148,7 +145,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
             layout.focus(existing)
             return existing
         }
-        return fixedLayout ? layout.openFixed(current.entry) : place(current.entry, placement: placement)
+        return layout.open(current.entry)
     }
 
     /// A popup that never finished opening (a swipe let go early): an entry that came from a
@@ -178,57 +175,33 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         layout.resetAllSplitFractions()
     }
 
-    public mutating func collapseBlankSlots() {
-        layout.collapseBlankSlots()
-    }
-
     @discardableResult
     public mutating func splitBlank(from pane: MainAreaLayout.PaneID? = nil, edge: MainAreaLayout.Edge) -> MainAreaLayout.PaneID {
         layout.splitBlank(from: pane, edge: edge)
     }
 
-    /// Opens an entry in the focused pane (or via fixed layout when enabled).
+    /// Opens an entry in the fixed layout (blank slot or least recently used pane).
     @discardableResult
     public mutating func open(_ entry: SmartEntry) -> MainAreaLayout.PaneID {
         if popup?.entry == entry.id { popup = nil }
-        return fixedLayout ? layout.openFixed(entry.id) : layout.open(entry.id)
+        return layout.open(entry.id)
     }
 
-    /// Opens an entry according to its group's configured placement. An entry already in a pane
-    /// is focused; an entry already in the popup expands into a pane. In fixed layout mode,
-    /// all non-popup placements use the fixed layout.
+    /// Opens an entry according to its group's configured placement (`pane` or `popup`).
+    /// An entry already in a pane is focused; an entry already in the popup expands into a pane.
     public mutating func open(_ entry: SmartEntry, placement: EntryPlacement) {
         if let existing = layout.pane(containing: entry.id) {
             layout.focus(existing)
             return
         }
         if popup?.entry == entry.id {
-            expandPopup(placement: placement)
+            expandPopup()
             return
         }
         if placement == .popup {
             openPopup(entry)
-        } else if fixedLayout {
-            layout.openFixed(entry.id)
         } else {
-            place(entry.id, placement: placement)
-        }
-    }
-
-    /// Opens an entry in the layout at a placement (`.popup` counts as the current pane).
-    @discardableResult
-    private mutating func place(_ entry: String, placement: EntryPlacement) -> MainAreaLayout.PaneID {
-        switch placement {
-        case .currentPane, .popup:
-            return layout.open(entry)
-        case .fullArea:
-            let focused = layout.focusedPane
-            for leaf in layout.leaves where leaf.pane != focused { layout.close(leaf.pane) }
-            return layout.open(entry)
-        case .leftPane: return layout.openOnSide(entry, edge: .left)
-        case .rightPane: return layout.openOnSide(entry, edge: .right)
-        case .topPane: return layout.openOnSide(entry, edge: .top)
-        case .bottomPane: return layout.openOnSide(entry, edge: .bottom)
+            layout.open(entry.id)
         }
     }
 
@@ -242,7 +215,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
                 layout.focus(existing)
                 return existing
             }
-            if fixedLayout, case .replace = location {
+            if case .replace = location {
                 layout.empty(existing)
             } else {
                 layout.removeSlot(existing)
@@ -261,7 +234,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         if collapseSlot {
             layout.removeSlot(pane)
         } else {
-            layout.close(pane, fixedLayout: fixedLayout)
+            layout.close(pane)
         }
     }
 
@@ -269,7 +242,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     /// sidebar close).
     public mutating func remove(_ entry: String) {
         if popup?.entry == entry { popup = nil }
-        layout.close(entry: entry, fixedLayout: fixedLayout)
+        layout.close(entry: entry)
     }
 
     /// Puts back the state from before a `remove`, given the state right after it: exactly
@@ -310,7 +283,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
                 self.popup = current
             }
         }
-        for leaf in layout.leaves where !isValid(leaf.entry) { layout.close(leaf.pane, fixedLayout: fixedLayout) }
+        for leaf in layout.leaves where !isValid(leaf.entry) { layout.close(leaf.pane) }
         layout.pruneHistories(keeping: isValid)
     }
 }

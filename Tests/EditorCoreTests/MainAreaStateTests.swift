@@ -7,42 +7,6 @@ import Testing
     private func folder(_ name: String) -> SmartEntry { SmartEntry(id: name, kind: .mainFolder, title: name) }
     private let size = CGSize(width: 400, height: 200)
 
-    @Test func sidePlacementSplitsRootWhenAxisMissingAndReusesSideWhenPresent() {
-        var state = MainAreaState()
-        let filePane = state.open(file("file:Parser.swift"))
-        let chat1 = SmartEntry(id: "chat:1", kind: .chat, title: "Chat 1")
-        let chat2 = SmartEntry(id: "chat:2", kind: .chat, title: "Chat 2")
-        let term = SmartEntry(id: "terminal:1", kind: .terminal, title: "Terminal")
-        let build = SmartEntry(id: "build:1", kind: .build, title: "Build")
-
-        // Single pane + rightPane → splits right
-        state.open(chat1, placement: .rightPane)
-        let chatPane = state.layout.pane(containing: chat1.id)!
-        #expect(state.layout.root == .split(.horizontal, first: .leaf(filePane, entry: "file:Parser.swift"),
-                                            second: .leaf(chatPane, entry: chat1.id)))
-
-        // Horizontal split + bottomPane → splits root at bottom
-        state.open(term, placement: .bottomPane)
-        let termPane = state.layout.pane(containing: term.id)!
-        #expect(state.layout.root == .split(.vertical,
-                                            first: .split(.horizontal,
-                                                          first: .leaf(filePane, entry: "file:Parser.swift"),
-                                                          second: .leaf(chatPane, entry: chat1.id)),
-                                            second: .leaf(termPane, entry: term.id)))
-
-        // Another bottomPane entry reuses the bottom pane instead of subdividing
-        state.focus(filePane)
-        state.open(build, placement: .bottomPane)
-        #expect(state.layout.pane(containing: build.id) == termPane)
-        #expect(state.layout.leaves.count == 3)
-
-        // Another rightPane entry reuses the right pane instead of subdividing
-        state.focus(filePane)
-        state.open(chat2, placement: .rightPane)
-        #expect(state.layout.pane(containing: chat2.id) == chatPane)
-        #expect(state.layout.leaves.count == 3)
-    }
-
     @Test func configuredPlacementAppliesGroupSetting() {
         let terminal = SmartEntry(id: "terminal:1", kind: .terminal, title: "Terminal")
         let newTerminal = SmartEntry(id: "terminal:2", kind: .terminal, title: "Terminal")
@@ -54,28 +18,14 @@ import Testing
             var state = original
             state.open(newTerminal, placement: placement)
             switch placement {
-            case .currentPane:
-                #expect(state.layout.entry(in: editor) == newTerminal.id)
-                #expect(state.layout.entry(in: previous) == terminal.id)
-            case .fullArea:
-                #expect(state.layout.leaves.map(\.entry) == [newTerminal.id])
+            case .pane:
+                // Replaces the least recently used pane (`previous`), keeping `editor`.
+                #expect(state.layout.entry(in: editor) == "notes")
+                #expect(state.layout.entry(in: previous) == newTerminal.id)
+                #expect(state.layout.slots.count == 2)
             case .popup:
                 #expect(state.layout == original.layout)
                 #expect(state.popup?.entry == newTerminal.id)
-            case .leftPane:
-                #expect(state.layout.root == .split(.horizontal,
-                                                    first: .leaf(state.layout.pane(containing: newTerminal.id)!, entry: newTerminal.id),
-                                                    second: original.layout.root!))
-            case .rightPane:
-                #expect(state.layout.root == .split(.horizontal,
-                                                    first: original.layout.root!,
-                                                    second: .leaf(state.layout.pane(containing: newTerminal.id)!, entry: newTerminal.id)))
-            case .topPane:
-                #expect(state.layout.entry(in: editor) == newTerminal.id)
-                #expect(state.layout.leaves.count == 2)
-            case .bottomPane:
-                #expect(state.layout.entry(in: previous) == newTerminal.id)
-                #expect(state.layout.leaves.count == 2)
             }
             // An entry already in a pane is only focused, whatever the setting.
             var shown = original
@@ -89,12 +39,12 @@ import Testing
             #expect(descriptor != nil)
             #expect(descriptor?.defaultValue == .string(group.defaultPlacement.rawValue))
         }
-        #expect(EntryPlacementGroup.chats.defaultPlacement == .rightPane)
-        #expect(EntryPlacementGroup.terminal.defaultPlacement == .bottomPane)
-        #expect(EntryPlacementGroup.files.defaultPlacement == .currentPane)
-        #expect(EntryPlacementGroup.sourceControl.defaultPlacement == .currentPane)
+        #expect(EntryPlacementGroup.chats.defaultPlacement == .pane)
+        #expect(EntryPlacementGroup.terminal.defaultPlacement == .pane)
+        #expect(EntryPlacementGroup.files.defaultPlacement == .pane)
+        #expect(EntryPlacementGroup.sourceControl.defaultPlacement == .pane)
         #expect(EntryPlacementGroup.utilities.defaultPlacement == .popup)
-        #expect(EntryPlacementGroup.navigation.defaultPlacement == .currentPane)
+        #expect(EntryPlacementGroup.navigation.defaultPlacement == .pane)
     }
 
     // MARK: Drop zones
@@ -173,16 +123,17 @@ import Testing
 
     // MARK: Default open
 
-    @Test func defaultOpenReplacesFocusedPaneWithoutHiddenSplitMemory() {
+    @Test func defaultOpenFillsBlankSlotAfterClose() {
         var state = MainAreaState()
         let lexer = state.open(file("lexer"))
         let tokens = state.open(file("tokens"), at: .split(lexer, .bottom))
         state.close(tokens)
         #expect(state.layout.leaves.map(\.entry) == ["lexer"])
-        // Reopening replaces the focused pane instead of unexpectedly re-splitting.
+        #expect(state.layout.isBlank(tokens))
+        // Reopening fills the blank slot instead of replacing lexer or re-splitting.
         state.open(file("tokens"))
-        #expect(state.layout.leaves.map(\.entry) == ["tokens"])
-        #expect(state.layout.focusedPane == lexer)
+        #expect(state.layout.leaves.map(\.entry) == ["lexer", "tokens"])
+        #expect(state.layout.focusedPane == tokens)
     }
 
     @Test func openAlreadyShownEntryJustFocuses() {
@@ -232,7 +183,7 @@ import Testing
         #expect(restored.layout.splitFraction(for: divider) == 0.72)
     }
 
-    @Test func missingFileIsPrunedAndOuterSplitFractionSurvivesInnerCollapse() throws {
+    @Test func missingFileIsPrunedAndSlotBecomesBlankKeepingSplitFractions() throws {
         let main = try tempFolder()
         defer { try? FileManager.default.removeItem(at: main) }
         let a = main.appending(path: "a.txt")
@@ -251,12 +202,14 @@ import Testing
         state.setSplitFraction(0.68, for: SplitGeometry.Divider.ID(first: va, second: vb))
         state.setSplitFraction(0.35, for: SplitGeometry.Divider.ID(first: vb, second: vc))
         try MainAreaStore.save(.init(state: state, recentFiles: [c.path, b.path, a.path]), main: main)
-        // Delete b: the inner split (vb, vc) collapses to vc, and the outer split migrates from (va, vb) to (va, vc).
+        // Delete b: vb becomes a blank slot, preserving the fixed grid and both split fractions.
         try FileManager.default.removeItem(at: b)
         let loaded = try #require(MainAreaStore.load(main: main))
-        #expect(loaded.state.layout.root == .split(.horizontal, first: .leaf(va, entry: ida.id), second: .leaf(vc, entry: idc.id)))
-        #expect(loaded.state.layout.splitFraction(for: SplitGeometry.Divider.ID(first: va, second: vc)) == 0.68)
-        #expect(loaded.state.layout.splitFractions.count == 1)
+        #expect(loaded.state.layout.isBlank(vb))
+        #expect(loaded.state.layout.entry(in: va) == ida.id)
+        #expect(loaded.state.layout.entry(in: vc) == idc.id)
+        #expect(loaded.state.layout.splitFraction(for: SplitGeometry.Divider.ID(first: va, second: vb)) == 0.68)
+        #expect(loaded.state.layout.splitFraction(for: SplitGeometry.Divider.ID(first: vb, second: vc)) == 0.35)
         #expect(loaded.recentFiles == [c.path, a.path])
     }
 
@@ -271,17 +224,18 @@ import Testing
         let ida = SmartEntry(id: "file:" + a.path, kind: .file, title: "a")
         let idb = SmartEntry(id: "file:" + b.path, kind: .file, title: "b")
         let va = state.open(ida)
-        state.open(idb, at: .split(va, .right))
+        let vb = state.open(idb, at: .split(va, .right))
         try MainAreaStore.save(.init(state: state, recentFiles: [b.path, a.path]), main: main)
-        // Replace b.txt with a directory of the same name: file: entry must be pruned cleanly.
+        // Replace b.txt with a directory of the same name: file: entry is pruned, leaving its slot blank.
         try FileManager.default.removeItem(at: b)
         try FileManager.default.createDirectory(at: b, withIntermediateDirectories: true)
         let loaded = try #require(MainAreaStore.load(main: main))
-        #expect(loaded.state.layout.root == .leaf(va, entry: ida.id))
+        #expect(loaded.state.layout.entry(in: va) == ida.id)
+        #expect(loaded.state.layout.isBlank(vb))
         #expect(loaded.recentFiles == [a.path])
     }
 
-    @Test func missingFileIsPrunedAndItsSplitCollapses() throws {
+    @Test func missingFileIsPrunedToBlankSlot() throws {
         let main = try tempFolder()
         defer { try? FileManager.default.removeItem(at: main) }
         let a = main.appending(path: "a.txt"), b = main.appending(path: "b.txt")
@@ -291,12 +245,12 @@ import Testing
         let ida = SmartEntry(id: "file:" + a.path, kind: .file, title: "a")
         let idb = SmartEntry(id: "file:" + b.path, kind: .file, title: "b")
         let va = state.open(ida)
-        state.open(idb, at: .split(va, .right))
+        let vb = state.open(idb, at: .split(va, .right))
         try MainAreaStore.save(.init(state: state, recentFiles: [b.path, a.path]), main: main)
         try FileManager.default.removeItem(at: b)
         let loaded = try #require(MainAreaStore.load(main: main))
-        #expect(loaded.state.layout.root == .leaf(va, entry: ida.id))
-        #expect(loaded.state.layout.focusedPane == va)
+        #expect(loaded.state.layout.entry(in: va) == ida.id)
+        #expect(loaded.state.layout.isBlank(vb))
         #expect(loaded.recentFiles == [a.path])
     }
 

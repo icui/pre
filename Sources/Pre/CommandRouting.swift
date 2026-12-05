@@ -60,8 +60,7 @@ extension WorkspaceWindowModel {
         case .openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow, .closeEntry:
             return entry != nil
         case .togglePin: return entry.map(canTogglePin) ?? false
-        case .toggleFixedLayout: return true
-        case .splitRight, .splitLeft, .splitAbove, .splitBelow: return isFixedLayout
+        case .splitRight, .splitLeft, .splitAbove, .splitBelow: return true
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
         case .newFile: return true
         case .newFolder: return canCreateNewItem
@@ -234,7 +233,6 @@ extension WorkspaceWindowModel {
         case .outdent: guard let buffer else { return false }; buffer.outdent()
         case .toggleWordWrap: guard let buffer else { return false }; buffer.toggleWordWrap()
         case .togglePreview: guard canTogglePreview else { return false }; togglePreview()
-        case .toggleFixedLayout: toggleFixedLayout()
         case .splitRight: splitBlank(.right)
         case .splitLeft: splitBlank(.left)
         case .splitAbove: splitBlank(.top)

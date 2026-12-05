@@ -268,12 +268,18 @@ extension WorkspaceWindowModel {
         for attachment in attachments ?? [] { pinChatContext(attachment, to: session.id) }
         sidebarClose.unhide(session.id)
         if let popup = area.popup, popup.entry != session.id { _ = dismissPopupForEscape() }
-        // A pane showing the Chat entry becomes this chat.
-        if edge == nil, configuredPlacement(for: session.entry) == .currentPane,
+        // A pane showing the Chat entry becomes this chat in place.
+        if edge == nil, configuredPlacement(for: session.entry) == .pane,
            let pane = area.layout.pane(containing: SmartEntry.chatLauncherID) {
-            area.focus(pane)
+            ensureListedInSidebar(session.entry)
+            sidebarActivity.record(session.entry.id)
+            intelligence.recordEntryOpened(session.entry.id)
+            area.open(session.entry, at: .replace(pane))
+            syncSelection()
+            intelligence.scheduleSidebarExtrasIfNeeded(in: self)
+        } else {
+            open(session.entry, splitting: edge, asConfigured: true)
         }
-        open(session.entry, splitting: edge, asConfigured: true)
         if let explicitContext {
             composer.attachments.append(explicitContext)
         }

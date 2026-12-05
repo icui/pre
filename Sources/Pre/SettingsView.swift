@@ -621,24 +621,15 @@ private struct SettingsContent: View {
             }
         }
         let placementKeys = EntryPlacementGroup.allCases.map(\.key)
-        let showFixedLayout = !filtering || matches(key: .sidebarFixedLayout)
-        if showFixedLayout || placementKeys.contains(where: { matches(key: $0) }) {
+        if !filtering || placementKeys.contains(where: { matches(key: $0) }) {
             Section {
-                if showFixedLayout {
-                    SettingToggleRow(key: .sidebarFixedLayout, context: editContext)
-                }
-                if editContext.boolValue(for: .sidebarFixedLayout) {
-                    Text("Fixed Layout is on: non-popup placements fill a blank slot or replace the least recently used pane. Only Popup still floats.")
-                        .font(.caption)
-                        .foregroundStyle(.paneSecondary)
-                }
                 ForEach(placementKeys.filter { !filtering || matches(key: $0) }, id: \.rawValue) { key in
                     SettingEnumPickerRow(key: key, context: editContext)
                 }
             } header: {
                 Text("Where Entries Open")
             } footer: {
-                Text("Choose where an entry opens when it isn't already visible. Applies to sidebar clicks, the Go menu, the unified input box, menu commands and their shortcuts, and new chats, terminals or builds.\n• Current Pane replaces the focused pane.\n• Single Pane closes other panes so this entry fills the window (other entries stay in the sidebar).\n• Left, Right, Top and Bottom Pane reuse an existing pane on that side, or split if none exists.\n• Popup floats over the window.\nTo choose where Find in Files opens matched files, see General › Open Find Results In.")
+                Text("Choose whether an entry opens in a pane or as a popup when it isn't already visible. Applies to sidebar clicks, the Go menu, the unified input box, menu commands and their shortcuts, and new chats, terminals or builds.\n• Pane fills a blank slot or replaces the least recently used pane without changing your split layout.\n• Popup floats over the window.\nTo choose where Find in Files opens matched files, see General › Open Find Results In.")
             }
         }
     }

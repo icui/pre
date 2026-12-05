@@ -127,13 +127,6 @@ struct EditorCommands: Commands {
         CommandGroup(after: .sidebar) {
             Divider()
             Menu("Layout") {
-                Toggle(EditorCommand.toggleFixedLayout.descriptor.title, isOn: Binding(
-                    get: { window?.isFixedLayout ?? false },
-                    set: { _ in window?.toggleFixedLayout() }
-                ))
-                .commandShortcut(.toggleFixedLayout, window?.commands ?? CommandRegistry())
-                .disabled(window == nil)
-                Divider()
                 windowCommandButton(.splitLeft, window)
                 windowCommandButton(.splitRight, window)
                 windowCommandButton(.splitAbove, window)
