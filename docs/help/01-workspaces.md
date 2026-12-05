@@ -53,6 +53,8 @@ The main area is divided into **panes**, each showing one sidebar entry. A **pop
 
 By default, **Chats** open in the **Right Pane**, **Terminal** entries (terminals, task output, Tasks, Problems) open in the **Bottom Pane**, **Utilities** (Find in Files, Settings, Help) open as a **Popup**, and everything else replaces the **Current Pane** (customize under **Settings → Sidebar → Where Entries Open**). Side placements reuse an existing pane on that side; dragging to a pane edge always splits there.
 
+Turn on **Fixed Layout** under **View → Layout → Fixed Layout** (or **Settings → Sidebar → Where Entries Open**) to keep your pane grid locked unless you drag to a pane edge or use explicit layout commands (**View → Layout → Split Left / Right / Above / Below**, **Reset Split Sizes**, or **Close Other Panes**). In Fixed Layout mode, every non-popup open fills a blank slot or replaces the least recently used pane (with Back **‹** to recover it), and closing or minimizing a pane leaves its slot blank with a dashed border—click its **×** or press **⌘W** a second time to remove an empty slot.
+
 **× (Close / ⌘W)** ends what the pane shows—a terminal exits, an active chat finishes, a running task stops and clears its output, and utilities (Projects, Changes, Find, Settings, Guide) start fresh next time. Unsaved files and running work ask first. **− (Minimize)** puts the pane away without stopping or resetting anything. Closing a popup only dismisses it.
 
 When a file, chat, or terminal pane has focus, **⌘N** opens a new pane of that same type (New File, New Chat, or New Terminal); elsewhere, **⌘N** opens a new window. Choose **Go → Restore Default Entries** to restore built-in pinned entries you hid or unpinned.

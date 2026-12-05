@@ -621,8 +621,17 @@ private struct SettingsContent: View {
             }
         }
         let placementKeys = EntryPlacementGroup.allCases.map(\.key)
-        if !filtering || placementKeys.contains(where: { matches(key: $0) }) {
+        let showFixedLayout = !filtering || matches(key: .sidebarFixedLayout)
+        if showFixedLayout || placementKeys.contains(where: { matches(key: $0) }) {
             Section {
+                if showFixedLayout {
+                    SettingToggleRow(key: .sidebarFixedLayout, context: editContext)
+                }
+                if editContext.boolValue(for: .sidebarFixedLayout) {
+                    Text("Fixed Layout is on: non-popup placements fill a blank slot or replace the least recently used pane. Only Popup still floats.")
+                        .font(.caption)
+                        .foregroundStyle(.paneSecondary)
+                }
                 ForEach(placementKeys.filter { !filtering || matches(key: $0) }, id: \.rawValue) { key in
                     SettingEnumPickerRow(key: key, context: editContext)
                 }

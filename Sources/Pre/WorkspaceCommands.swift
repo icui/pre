@@ -126,6 +126,22 @@ struct EditorCommands: Commands {
 
         CommandGroup(after: .sidebar) {
             Divider()
+            Menu("Layout") {
+                Toggle(EditorCommand.toggleFixedLayout.descriptor.title, isOn: Binding(
+                    get: { window?.isFixedLayout ?? false },
+                    set: { _ in window?.toggleFixedLayout() }
+                ))
+                .commandShortcut(.toggleFixedLayout, window?.commands ?? CommandRegistry())
+                .disabled(window == nil)
+                Divider()
+                windowCommandButton(.splitLeft, window)
+                windowCommandButton(.splitRight, window)
+                windowCommandButton(.splitAbove, window)
+                windowCommandButton(.splitBelow, window)
+                Divider()
+                windowCommandButton(.resetSplitSizes, window)
+            }
+            Divider()
             windowCommandButton(.toggleWordWrap, window)
             windowCommandButton(.togglePreview, window)
         }
@@ -236,7 +252,12 @@ struct CloseAndSaveCommands: Commands {
 
     private var closeTitle: String {
         if swipeCommands?.isPopupPresented == true { return "Close Popup" }
-        if window?.layout.focusedPane != nil { return "Close Pane" }
+        if let pane = window?.layout.focusedPane {
+            if window?.layout.isBlank(pane) == true {
+                return (window?.layout.slots.count ?? 0) > 1 ? "Remove Empty Pane" : "Close Window"
+            }
+            return "Close Pane"
+        }
         return "Close Window"
     }
 
@@ -248,8 +269,12 @@ struct CloseAndSaveCommands: Commands {
         }
         if let swipe = swipeCommands?.controller, swipe.popup?.isPresented == true {
             swipe.dismissPopup()
-        } else if window.layout.focusedPane != nil {
-            window.requestClosePane()
+        } else if let pane = window.layout.focusedPane {
+            if window.layout.isBlank(pane), window.layout.slots.count <= 1 {
+                key.performClose(nil)
+            } else {
+                window.requestClosePane(pane)
+            }
         } else {
             key.performClose(nil)
         }

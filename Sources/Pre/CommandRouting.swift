@@ -60,6 +60,9 @@ extension WorkspaceWindowModel {
         case .openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow, .closeEntry:
             return entry != nil
         case .togglePin: return entry.map(canTogglePin) ?? false
+        case .toggleFixedLayout: return true
+        case .splitRight, .splitLeft, .splitAbove, .splitBelow: return isFixedLayout
+        case .resetSplitSizes: return !layout.splitFractions.isEmpty
         case .newFile: return true
         case .newFolder: return canCreateNewItem
         case .renameFile, .duplicateFile, .moveToTrash: return canMutateTargetFileItem
@@ -72,9 +75,9 @@ extension WorkspaceWindowModel {
         case .compare: return comparisonEntry != nil
         case .restoreDefaultEntries: return canRestoreDefaultEntries
         case .expandPopup: return area.popup != nil
-        case .close: return area.popup != nil || layout.focusedPane != nil
+        case .close: return area.popup != nil || layout.focusedPane.map { !layout.isBlank($0) || layout.slots.count > 1 } == true
         case .reopenClosedPane: return canReopenClosedPane
-        case .closeOtherPanes: return layout.focusedPane != nil && layout.leaves.count > 1
+        case .closeOtherPanes: return layout.focusedPane != nil && layout.slots.count > 1
         case .previousCursorPosition: return canGoToPreviousCursorPosition
         case .nextCursorPosition: return canGoToNextCursorPosition
         case .toggleComment: return activeEditorBuffer?.canToggleComment == true
@@ -231,6 +234,12 @@ extension WorkspaceWindowModel {
         case .outdent: guard let buffer else { return false }; buffer.outdent()
         case .toggleWordWrap: guard let buffer else { return false }; buffer.toggleWordWrap()
         case .togglePreview: guard canTogglePreview else { return false }; togglePreview()
+        case .toggleFixedLayout: toggleFixedLayout()
+        case .splitRight: splitBlank(.right)
+        case .splitLeft: splitBlank(.left)
+        case .splitAbove: splitBlank(.top)
+        case .splitBelow: splitBlank(.bottom)
+        case .resetSplitSizes: resetSplitSizes()
         case .undo, .redo: UndoCommands.perform(undo: command == .undo, window: self)
         case .openItem: WorkspaceRegistry.shared.chooseItem(for: self)
         case .openFolder: chooseMainFolder?()

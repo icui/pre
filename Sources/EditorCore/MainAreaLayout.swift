@@ -33,16 +33,21 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     }
 
     public indirect enum Node: Equatable, Sendable, Codable {
-        case leaf(PaneID, entry: String)
+        case leaf(PaneID, entry: String?)
         /// `first` is the leading (left or top) child.
         case split(Axis, first: Node, second: Node)
 
-        /// Leaves, depth first, leading child first.
-        public var leaves: [(pane: PaneID, entry: String)] {
+        /// All panes in the split tree, including blank slots, depth first, leading child first.
+        public var slots: [(pane: PaneID, entry: String?)] {
             switch self {
             case let .leaf(pane, entry): [(pane, entry)]
-            case let .split(_, first, second): first.leaves + second.leaves
+            case let .split(_, first, second): first.slots + second.slots
             }
+        }
+
+        /// Occupied leaves, depth first, leading child first.
+        public var leaves: [(pane: PaneID, entry: String)] {
+            slots.compactMap { slot in slot.entry.map { (slot.pane, $0) } }
         }
     }
 
@@ -57,6 +62,10 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     private var histories: [PaneID: History] = [:]
     // Persisted split proportions keyed by `Divider.ID.key` ("first:second").
     private var fractions: [String: Double] = [:]
+    /// Occupied panes ordered from least recently used to most recently used.
+    private var recency: [PaneID] = []
+    /// Blank slots ordered from oldest emptied to most recently emptied.
+    private var blankOrder: [PaneID] = []
 
     public func destinations(in pane: PaneID, forward: Bool) -> [String] {
         guard let history = histories[pane] else { return [] }
@@ -79,12 +88,14 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         histories[pane] = history
         self.root = Self.replacing(root, pane: pane, entry: current)
         focusedPane = pane
+        touch(pane)
         return current
     }
 
     public init() {}
 
     public var isEmpty: Bool { root == nil }
+    public var slots: [(pane: PaneID, entry: String?)] { root?.slots ?? [] }
     public var leaves: [(pane: PaneID, entry: String)] { root?.leaves ?? [] }
 
     /// Saved custom split proportions for live dividers in `root`.
@@ -120,6 +131,11 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         fractions[divider.key] = nil
     }
 
+    /// Resets every divider back to the default 50/50 split.
+    public mutating func resetAllSplitFractions() {
+        fractions.removeAll()
+    }
+
     /// Drops any history references to entries that fail `isValid`.
     public mutating func pruneHistories(keeping isValid: (String) -> Bool) {
         var current = histories
@@ -136,14 +152,22 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     }
 
     /// The first pane, depth first: the one next to the sidebar.
-    public var leadingPane: PaneID? { leaves.first?.pane }
+    public var leadingPane: PaneID? { slots.first?.pane }
+
+    public func contains(pane: PaneID) -> Bool {
+        slots.contains { $0.pane == pane }
+    }
+
+    public func isBlank(_ pane: PaneID) -> Bool {
+        slots.first { $0.pane == pane }.map { $0.entry == nil } ?? false
+    }
 
     public func pane(containing entry: String) -> PaneID? {
         leaves.first { $0.entry == entry }?.pane
     }
 
     public func entry(in pane: PaneID) -> String? {
-        leaves.first { $0.pane == pane }?.entry
+        slots.first { $0.pane == pane }?.entry
     }
 
     public var focusedEntry: String? { focusedPane.flatMap(entry(in:)) }
@@ -164,7 +188,9 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     }
 
     public mutating func focus(_ pane: PaneID) {
-        if entry(in: pane) != nil { focusedPane = pane }
+        guard contains(pane: pane) else { return }
+        focusedPane = pane
+        if entry(in: pane) != nil { touch(pane) }
     }
 
     /// Opens `entry` and focuses its pane, which is returned. An entry that already has a pane
@@ -174,6 +200,7 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     public mutating func open(_ entry: String, at location: Location? = nil) -> PaneID {
         if let existing = pane(containing: entry) {
             focusedPane = existing
+            touch(existing)
             return existing
         }
         guard let root else {
@@ -182,14 +209,15 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         let target: PaneID
         switch location {
         case let .replace(pane)?, let .split(pane, _)? :
-            target = self.entry(in: pane) != nil ? pane : (focusedPane ?? leadingPane!)
+            target = contains(pane: pane) ? pane : (focusedPane ?? leadingPane!)
         case nil:
             target = focusedPane ?? leadingPane!
         }
-        if case let .split(_, edge)? = location, self.entry(in: location!.pane) != nil {
+        if case let .split(_, edge)? = location, contains(pane: location!.pane) {
             let id = allocate()
             self.root = Self.splitting(root, pane: target, edge: edge, newLeaf: .leaf(id, entry: entry))
             focusedPane = id
+            touch(id)
             return id
         }
         if let previous = self.entry(in: target) {
@@ -200,7 +228,60 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         }
         self.root = Self.replacing(root, pane: target, entry: entry)
         focusedPane = target
+        touch(target)
         return target
+    }
+
+    /// Opens `entry` without changing the split grid: focuses it if already visible, else fills
+    /// the focused blank slot, else the most recently emptied blank slot, else replaces the least
+    /// recently used occupied pane (keeping its Back/Forward history).
+    @discardableResult
+    public mutating func openFixed(_ entry: String) -> PaneID {
+        if let existing = pane(containing: entry) {
+            focusedPane = existing
+            touch(existing)
+            return existing
+        }
+        guard root != nil else {
+            return createRoot(entry)
+        }
+        if let focusedPane, isBlank(focusedPane) {
+            return open(entry, at: .replace(focusedPane))
+        }
+        if let blank = blankOrder.last(where: { isBlank($0) }) ?? slots.first(where: { $0.entry == nil })?.pane {
+            return open(entry, at: .replace(blank))
+        }
+        let occupied = leaves.map(\.pane)
+        let candidates = occupied.count > 1 ? occupied.filter { $0 != focusedPane } : occupied
+        let target = candidates.min { a, b in
+            let ia = recency.firstIndex(of: a) ?? -1
+            let ib = recency.firstIndex(of: b) ?? -1
+            return ia < ib
+        } ?? focusedPane ?? leadingPane!
+        return open(entry, at: .replace(target))
+    }
+
+    /// Splits `pane` (or the focused pane) on `edge` with a new blank slot and focuses it.
+    @discardableResult
+    public mutating func splitBlank(from pane: PaneID? = nil, edge: Edge) -> PaneID {
+        guard let root else {
+            let first = allocate()
+            let second = allocate()
+            let firstLeaf = Node.leaf(first, entry: nil)
+            let secondLeaf = Node.leaf(second, entry: nil)
+            self.root = edge.isLeading
+                ? .split(edge.axis, first: secondLeaf, second: firstLeaf)
+                : .split(edge.axis, first: firstLeaf, second: secondLeaf)
+            blankOrder = [first, second]
+            focusedPane = second
+            return second
+        }
+        let target = pane.flatMap { contains(pane: $0) ? $0 : nil } ?? focusedPane ?? leadingPane!
+        let id = allocate()
+        self.root = Self.splitting(root, pane: target, edge: edge, newLeaf: .leaf(id, entry: nil))
+        blankOrder.append(id)
+        focusedPane = id
+        return id
     }
 
     /// Opens `entry` on `edge` of the main area: if a split along `edge.axis` already exists,
@@ -210,18 +291,19 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     public mutating func openOnSide(_ entry: String, edge: Edge) -> PaneID {
         if let existing = pane(containing: entry) {
             focusedPane = existing
+            touch(existing)
             return existing
         }
         guard let root else {
             return createRoot(entry)
         }
         if let sideNode = Self.sideSubtree(in: root, edge: edge, focused: focusedPane) {
-            let sideLeaves = sideNode.leaves
+            let sideSlots = sideNode.slots
             let target: PaneID
-            if let focusedPane, sideLeaves.contains(where: { $0.pane == focusedPane }) {
+            if let focusedPane, sideSlots.contains(where: { $0.pane == focusedPane }) {
                 target = focusedPane
             } else {
-                target = (edge.isLeading ? sideLeaves.first : sideLeaves.last)!.pane
+                target = (edge.isLeading ? sideSlots.first : sideSlots.last)!.pane
             }
             return open(entry, at: .replace(target))
         }
@@ -231,6 +313,7 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
             ? .split(edge.axis, first: newLeaf, second: root)
             : .split(edge.axis, first: root, second: newLeaf)
         focusedPane = id
+        touch(id)
         return id
     }
 
@@ -257,8 +340,8 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
 
     private static func sideSubtreeOnPath(in node: Node, edge: Edge, focused: PaneID) -> Node? {
         guard case let .split(axis, first, second) = node else { return nil }
-        let inFirst = first.leaves.contains { $0.pane == focused }
-        let inSecond = !inFirst && second.leaves.contains { $0.pane == focused }
+        let inFirst = first.slots.contains { $0.pane == focused }
+        let inSecond = !inFirst && second.slots.contains { $0.pane == focused }
         guard inFirst || inSecond else { return nil }
         if axis == edge.axis {
             return edge.isLeading ? first : second
@@ -270,10 +353,10 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     public func reopeningLocation(for pane: PaneID) -> Location? {
         func location(in node: Node) -> Location? {
             guard case let .split(axis, first, second) = node else { return nil }
-            if case let .leaf(id, _) = first, id == pane, let neighbor = second.leaves.first {
+            if case let .leaf(id, _) = first, id == pane, let neighbor = second.slots.first {
                 return .split(neighbor.pane, axis == .horizontal ? .left : .top)
             }
-            if case let .leaf(id, _) = second, id == pane, let neighbor = first.leaves.first {
+            if case let .leaf(id, _) = second, id == pane, let neighbor = first.slots.first {
                 return .split(neighbor.pane, axis == .horizontal ? .right : .bottom)
             }
             return location(in: first) ?? location(in: second)
@@ -281,11 +364,39 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         return root.flatMap(location(in:))
     }
 
-    /// Closes a pane; its sibling takes the parent split's place while surviving ancestor splits
-    /// keep their saved proportions. Focus moves to the sibling's leading pane if the closed pane had it.
-    public mutating func close(_ pane: PaneID) {
+    /// Empties an occupied pane into a blank slot without changing the split tree.
+    public mutating func empty(_ pane: PaneID) {
         guard let root, entry(in: pane) != nil else { return }
         histories[pane] = nil
+        recency.removeAll { $0 == pane }
+        blankOrder.removeAll { $0 == pane }
+        blankOrder.append(pane)
+        self.root = Self.replacing(root, pane: pane, entry: nil)
+    }
+
+    /// Closes a pane. In normal mode (`fixedLayout == false`), removes the slot and collapses its
+    /// parent split. In fixed layout mode, closing an occupied pane leaves a blank slot; closing
+    /// an already-blank slot removes it when other slots remain.
+    public mutating func close(_ pane: PaneID, fixedLayout: Bool = false) {
+        if fixedLayout {
+            if entry(in: pane) != nil {
+                empty(pane)
+            } else if isBlank(pane), slots.count > 1 {
+                removeSlot(pane)
+            }
+            return
+        }
+        removeSlot(pane)
+    }
+
+    /// Removes a slot from the split tree; its sibling takes the parent split's place while
+    /// surviving ancestor splits keep their saved proportions. Focus moves to the sibling's
+    /// leading pane if the removed pane had it.
+    public mutating func removeSlot(_ pane: PaneID) {
+        guard let root, contains(pane: pane) else { return }
+        histories[pane] = nil
+        recency.removeAll { $0 == pane }
+        blankOrder.removeAll { $0 == pane }
         let wasFocused = focusedPane == pane
         var neighbor: PaneID?
         var survivingFractions: [String: Double] = [:]
@@ -298,17 +409,31 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         }
     }
 
+    /// Collapses every blank slot in the layout (used when leaving Fixed Layout mode).
+    public mutating func collapseBlankSlots() {
+        for slot in slots where slot.entry == nil {
+            removeSlot(slot.pane)
+        }
+    }
+
     /// Closes the pane holding `entry`, if any.
-    public mutating func close(entry: String) {
-        if let pane = pane(containing: entry) { close(pane) }
+    public mutating func close(entry: String, fixedLayout: Bool = false) {
+        if let pane = pane(containing: entry) { close(pane, fixedLayout: fixedLayout) }
     }
 
     // MARK: - Tree edits
+
+    private mutating func touch(_ pane: PaneID) {
+        recency.removeAll { $0 == pane }
+        recency.append(pane)
+        blankOrder.removeAll { $0 == pane }
+    }
 
     private mutating func createRoot(_ entry: String) -> PaneID {
         let id = allocate()
         root = .leaf(id, entry: entry)
         focusedPane = id
+        touch(id)
         return id
     }
 
@@ -317,7 +442,7 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         return nextPaneID
     }
 
-    private static func replacing(_ node: Node, pane: PaneID, entry: String) -> Node {
+    private static func replacing(_ node: Node, pane: PaneID, entry: String?) -> Node {
         switch node {
         case let .leaf(id, _): id == pane ? .leaf(id, entry: entry) : node
         case let .split(axis, first, second):
@@ -360,10 +485,10 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
                 }
                 return .split(axis, first: a, second: b)
             case let (a?, nil):
-                neighbor = a.leaves.first?.pane
+                neighbor = a.slots.first?.pane
                 return a
             case let (nil, b?):
-                neighbor = b.leaves.first?.pane
+                neighbor = b.slots.first?.pane
                 return b
             case (nil, nil): return nil
             }

@@ -49,6 +49,9 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     public private(set) var layout = MainAreaLayout()
     /// The entry shown as the popup. Not saved: a restored window has no popup.
     public private(set) var popup: Popup?
+    /// When true, non-popup opens fill blank slots or replace the least recently used pane,
+    /// and closing an occupied pane leaves its slot blank. Not saved (controlled by settings).
+    public var fixedLayout = false
 
     public struct Popup: Equatable, Sendable {
         public var entry: String
@@ -94,7 +97,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         var next = Popup(entry: entry.id, kind: entry.kind, keepsPane: keepsPane, back: back)
         if !keepsPane, let pane = layout.pane(containing: entry.id) {
             next.layoutBefore = layout
-            layout.close(pane)
+            layout.close(pane, fixedLayout: fixedLayout)
             next.layoutAfter = layout
         }
         popup = next
@@ -145,7 +148,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
             layout.focus(existing)
             return existing
         }
-        return place(current.entry, placement: placement)
+        return fixedLayout ? layout.openFixed(current.entry) : place(current.entry, placement: placement)
     }
 
     /// A popup that never finished opening (a swipe let go early): an entry that came from a
@@ -171,15 +174,29 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         layout.resetSplitFraction(for: divider)
     }
 
-    /// Opens an entry in the focused pane (or focuses it if already in a pane).
+    public mutating func resetAllSplitFractions() {
+        layout.resetAllSplitFractions()
+    }
+
+    public mutating func collapseBlankSlots() {
+        layout.collapseBlankSlots()
+    }
+
+    @discardableResult
+    public mutating func splitBlank(from pane: MainAreaLayout.PaneID? = nil, edge: MainAreaLayout.Edge) -> MainAreaLayout.PaneID {
+        layout.splitBlank(from: pane, edge: edge)
+    }
+
+    /// Opens an entry in the focused pane (or via fixed layout when enabled).
     @discardableResult
     public mutating func open(_ entry: SmartEntry) -> MainAreaLayout.PaneID {
         if popup?.entry == entry.id { popup = nil }
-        return layout.open(entry.id)
+        return fixedLayout ? layout.openFixed(entry.id) : layout.open(entry.id)
     }
 
     /// Opens an entry according to its group's configured placement. An entry already in a pane
-    /// is focused; an entry already in the popup expands into a pane.
+    /// is focused; an entry already in the popup expands into a pane. In fixed layout mode,
+    /// all non-popup placements use the fixed layout.
     public mutating func open(_ entry: SmartEntry, placement: EntryPlacement) {
         if let existing = layout.pane(containing: entry.id) {
             layout.focus(existing)
@@ -189,7 +206,13 @@ public struct MainAreaState: Equatable, Sendable, Codable {
             expandPopup(placement: placement)
             return
         }
-        if placement == .popup { openPopup(entry) } else { place(entry.id, placement: placement) }
+        if placement == .popup {
+            openPopup(entry)
+        } else if fixedLayout {
+            layout.openFixed(entry.id)
+        } else {
+            place(entry.id, placement: placement)
+        }
     }
 
     /// Opens an entry in the layout at a placement (`.popup` counts as the current pane).
@@ -215,11 +238,15 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     public mutating func open(_ entry: SmartEntry, at location: MainAreaLayout.Location?) -> MainAreaLayout.PaneID {
         if popup?.entry == entry.id { popup = nil }
         if let existing = layout.pane(containing: entry.id) {
-            guard let location, existing != location.pane, layout.entry(in: location.pane) != nil else {
+            guard let location, existing != location.pane, layout.contains(pane: location.pane) else {
                 layout.focus(existing)
                 return existing
             }
-            layout.close(existing)
+            if fixedLayout, case .replace = location {
+                layout.empty(existing)
+            } else {
+                layout.removeSlot(existing)
+            }
         }
         return layout.open(entry.id, at: location)
     }
@@ -229,14 +256,20 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         _ = layout.navigate(in: pane, offset: offset)
     }
 
-    /// Closes a pane.
-    public mutating func close(_ pane: MainAreaLayout.PaneID) { layout.close(pane) }
+    /// Closes a pane. Pass `collapseSlot: true` for explicit layout-collapsing actions.
+    public mutating func close(_ pane: MainAreaLayout.PaneID, collapseSlot: Bool = false) {
+        if collapseSlot {
+            layout.removeSlot(pane)
+        } else {
+            layout.close(pane, fixedLayout: fixedLayout)
+        }
+    }
 
     /// Takes an entry out of the main area wherever it shows, as a pane or the popup (a
     /// sidebar close).
     public mutating func remove(_ entry: String) {
         if popup?.entry == entry { popup = nil }
-        layout.close(entry: entry)
+        layout.close(entry: entry, fixedLayout: fixedLayout)
     }
 
     /// Puts back the state from before a `remove`, given the state right after it: exactly
@@ -277,7 +310,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
                 self.popup = current
             }
         }
-        for leaf in layout.leaves where !isValid(leaf.entry) { layout.close(leaf.pane) }
+        for leaf in layout.leaves where !isValid(leaf.entry) { layout.close(leaf.pane, fixedLayout: fixedLayout) }
         layout.pruneHistories(keeping: isValid)
     }
 }
@@ -290,7 +323,7 @@ public enum MainAreaStore {
         PreFolder.url(main: main).appending(path: "main-area.json", directoryHint: .notDirectory)
     }
 
-    public static let currentVersion = 1
+    public static let currentVersion = 2
 
     public struct File: Equatable, Codable, Sendable {
         public var version = MainAreaStore.currentVersion

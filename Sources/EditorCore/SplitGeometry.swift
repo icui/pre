@@ -5,7 +5,7 @@ import Foundation
 public struct SplitGeometry {
     public struct Pane: Identifiable {
         public let id: MainAreaLayout.PaneID
-        public let entry: String
+        public let entry: String?
         public let frame: CGRect
     }
 

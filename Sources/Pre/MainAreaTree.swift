@@ -36,11 +36,17 @@ struct MainAreaTree: View {
         let geometry = SplitGeometry(root: model.layout.root, size: area.size,
                                      fractions: model.layout.splitFractionsCGFloat)
         let popup = popupState.popup
-        let panes = geometry.panes.map {
-            Card(id: $0.entry, entryID: $0.entry, pane: $0.id, frame: $0.frame.offsetBy(dx: area.minX, dy: area.minY))
+        let panes = geometry.panes.compactMap { pane -> Card? in
+            guard let entryID = pane.entry else { return nil }
+            return Card(id: entryID, entryID: entryID, pane: pane.id, frame: pane.frame.offsetBy(dx: area.minX, dy: area.minY))
+        }
+        let blankSlots = geometry.panes.compactMap { pane -> BlankSlot? in
+            guard pane.entry == nil else { return nil }
+            return BlankSlot(id: pane.id, frame: pane.frame.offsetBy(dx: area.minX, dy: area.minY))
         }
         let opening = reduceMotion || popup != nil ? nil : popupState.paneOpening
         let cards = panes.filter { popup?.keepsPane == true || $0.entryID != popup?.entry.id } + (popup.map { [popupCard($0, area: area)] } ?? [])
+        let allowBackgroundHits = popup == nil || popup?.isDismissing == true || popup?.isDragging == true
         ZStack(alignment: .topLeading) {
             let main = layoutState.mainAreaFrame
             Color.clear
@@ -71,12 +77,24 @@ struct MainAreaTree: View {
                     .onTapGesture { model.escape() }
                     .zIndex(popup.isDragging ? -2 : 1)
             }
+            ForEach(blankSlots) { slot in
+                BlankSlotLeaf(
+                    pane: slot.id,
+                    canRemove: geometry.panes.count > 1,
+                    model: model,
+                    controller: controller
+                )
+                .frame(width: slot.frame.width, height: slot.frame.height)
+                .position(x: slot.frame.midX, y: slot.frame.midY)
+                .allowsHitTesting(allowBackgroundHits)
+                .transition(reduceMotion ? .opacity : .scale(scale: Motion.paneInsertionScale).combined(with: .opacity))
+                .zIndex(slot.id == model.layout.focusedPane ? 0.25 : 0)
+            }
             ForEach(cards) { card in
                 let floating = card.pane == nil ? popup : nil
                 let openingWithCA = !reduceMotion && floating?.isOpeningWithCA == true
                 let openingPane = opening?.entry.id == card.entryID
                 let draggingThisPopup = floating?.isDragging == true
-                let allowBackgroundHits = popup == nil || popup?.isDismissing == true || popup?.isDragging == true
                 // Standard SwiftUI card motion drives docked panes, expanding a popup to a pane,
                 // pane-to-popup transitions, and settled popups. While opening from a sidebar row
                 // via Core Animation (`openingWithCA`), hold the live SwiftUI card quietly at its
@@ -192,6 +210,11 @@ struct MainAreaTree: View {
         let id: String
         let entryID: SmartEntry.ID
         let pane: MainAreaLayout.PaneID?
+        let frame: CGRect
+    }
+
+    private struct BlankSlot: Identifiable {
+        let id: MainAreaLayout.PaneID
         let frame: CGRect
     }
 
@@ -315,6 +338,76 @@ private struct PaneLeaf: View {
 
     @ViewBuilder
     private func dropHighlight(size: CGSize) -> some View {
+        PaneDropHighlight(pane: pane, size: size, model: model)
+    }
+}
+
+private struct BlankSlotLeaf: View {
+    let pane: MainAreaLayout.PaneID
+    let canRemove: Bool
+    @ObservedObject var model: WorkspaceWindowModel
+    let controller: SwipeController
+
+    var body: some View {
+        let isFocused = model.layout.focusedPane == pane
+        let borderColor: Color = isFocused
+            ? Color.accentColor.opacity(0.55)
+            : Color(nsColor: .separatorColor).opacity(0.85)
+        GeometryReader { proxy in
+            ZStack(alignment: .topTrailing) {
+                RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
+                    .strokeBorder(
+                        borderColor,
+                        style: StrokeStyle(lineWidth: 1, dash: [5, 4])
+                    )
+                    .background(
+                        RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
+                            .fill(Color(nsColor: .quaternaryLabelColor).opacity(isFocused ? 0.08 : 0.04))
+                    )
+                if canRemove {
+                    Button {
+                        model.removeBlankSlot(pane)
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .buttonStyle(FlatToolbarButtonStyle())
+                    .help("Remove Empty Pane")
+                    .accessibilityLabel("Remove Empty Pane")
+                    .padding(.trailing, PopupMetrics.titleInset)
+                    .frame(height: PopupMetrics.headerHeight)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius))
+            .overlay { PaneDropHighlight(pane: pane, size: proxy.size, model: model) }
+            .onDrop(of: [.preSmartEntry], delegate: PaneDropDelegate(pane: pane, size: proxy.size, model: model, controller: controller))
+        }
+        .background(FocusOnClick {
+            guard controller.popup == nil || controller.popup?.isDismissing == true else { return false }
+            model.focusPane(pane)
+            return true
+        } escape: { model.escape() })
+        .contextMenu {
+            Button("Split Left") { model.splitBlank(.left, from: pane) }
+            Button("Split Right") { model.splitBlank(.right, from: pane) }
+            Button("Split Above") { model.splitBlank(.top, from: pane) }
+            Button("Split Below") { model.splitBlank(.bottom, from: pane) }
+            if canRemove {
+                Divider()
+                Button("Remove Empty Pane") { model.removeBlankSlot(pane) }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Empty pane")
+        .accessibilityHint("Choose an entry to open here, or close to remove this slot.")
+    }
+}
+
+private struct PaneDropHighlight: View {
+    let pane: MainAreaLayout.PaneID?
+    let size: CGSize
+    @ObservedObject var model: WorkspaceWindowModel
+
+    var body: some View {
         if let pane, let target = model.dropTarget, target.pane == pane {
             let bounds = CGRect(origin: .zero, size: size)
             let rect: CGRect = switch target.zone {
@@ -334,7 +427,7 @@ private struct PaneLeaf: View {
             case .split(.bottom): UnevenRoundedRectangle(cornerRadii: .init(bottomLeading: r, bottomTrailing: r))
             }
             shape
-                .fill(Self.dropFill)
+                .fill(PaneLeaf.dropFill)
                 .overlay { shape.strokeBorder(Color.accentColor, lineWidth: 2) }
                 .frame(width: rect.width, height: rect.height)
                 .position(x: rect.midX, y: rect.midY)

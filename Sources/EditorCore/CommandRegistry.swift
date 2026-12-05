@@ -7,6 +7,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     case compare, previousCursorPosition, nextCursorPosition, previousPrompt, nextPrompt, home, showHistory, unifiedInput, goToLine, restoreDefaultEntries, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
     case close, closeOtherPanes, reopenClosedPane, undo, redo, toggleComment, indent, outdent, toggleWordWrap, togglePreview
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
+    case toggleFixedLayout, splitRight, splitLeft, splitAbove, splitBelow, resetSplitSizes
     case previousConflict, nextConflict
     case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch, newWorktree, openMainCheckout
     case newTerminal, showTerminal, clearTerminal, clearTerminalScrollback, newChat
@@ -64,6 +65,12 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .toggleWordWrap: ("Toggle Word Wrap", "View", "cmd+ctrl+w")
         case .togglePreview: ("Toggle Preview", "View", "cmd+shift+p")
         case .togglePin: ("Toggle Sidebar Pin", "View", nil)
+        case .toggleFixedLayout: ("Fixed Layout", "View", nil)
+        case .splitRight: ("Split Right", "View", nil)
+        case .splitLeft: ("Split Left", "View", nil)
+        case .splitAbove: ("Split Above", "View", nil)
+        case .splitBelow: ("Split Below", "View", nil)
+        case .resetSplitSizes: ("Reset Split Sizes", "View", nil)
         case .openRight: ("Open to the Right", "Sidebar", nil)
         case .openLeft: ("Open to the Left", "Sidebar", nil)
         case .openAbove: ("Open Above", "Sidebar", nil)

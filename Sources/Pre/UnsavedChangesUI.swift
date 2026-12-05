@@ -89,40 +89,45 @@ extension WorkspaceWindowModel {
     /// the window queues their sheets; Cancel keeps just that pane.
     func requestCloseOtherPanes() {
         guard let kept = area.layout.focusedPane else { return }
-        for pane in area.layout.leaves.map(\.pane) where pane != kept { requestClosePane(pane) }
+        for pane in area.layout.slots.map(\.pane) where pane != kept { requestClosePane(pane, collapseSlot: true) }
     }
 
     /// Closes a pane (× or ⌘W) and ends or resets what it shows (`PaneCloseAction`): a terminal
     /// or chat ends, a task stops and clears, a persistent pane starts fresh next time, and
     /// unsaved work asks first. − (Minimize to Sidebar) is the way to keep things as they are.
-    func requestClosePane(_ pane: MainAreaLayout.PaneID? = nil) {
+    func requestClosePane(_ pane: MainAreaLayout.PaneID? = nil, collapseSlot: Bool = false) {
         guard let pane = pane ?? area.layout.focusedPane else { return }
-        guard let id = area.layout.entry(in: pane), let entry = entry(id: id) else { return closePane(pane) }
-        let close = { [weak self] in withAnimation(Motion.spring) { self?.closePane(pane) } }
+        guard let id = area.layout.entry(in: pane), let entry = entry(id: id) else {
+            return closePane(pane, collapseSlot: collapseSlot)
+        }
+        let close = { [weak self] in withAnimation(Motion.spring) { self?.closePane(pane, collapseSlot: collapseSlot) } }
         switch PaneCloseAction.for(entry, paneCloseContext(entry)) {
         case .closePane:
-            closePane(pane)
+            closePane(pane, collapseSlot: collapseSlot)
         case .saveOrDiscard:
             if entry.kind == .tasksEditor {
                 askAboutTaskDrafts { [weak self] in self?.resetViewState(entry); close() }
                 return
             }
             guard let buffer = unsavedBuffers.first(where: { $0.entryID == id })
-            else { return closePane(pane) }
+            else { return closePane(pane, collapseSlot: collapseSlot) }
             ask(about: [buffer], scope: .pane) { [weak self] decision in
                 guard let self else { return }
                 switch decision {
-                case .save: if self.save([buffer]) { self.closePane(pane) }
-                case .discard: buffer.revert(); self.closePane(pane)
+                case .save: if self.save([buffer]) { self.closePane(pane, collapseSlot: collapseSlot) }
+                case .discard: buffer.revert(); self.closePane(pane, collapseSlot: collapseSlot)
                 case .cancel: break
                 }
             }
         case .reset:
             resetViewState(entry)
-            closePane(pane)
+            closePane(pane, collapseSlot: collapseSlot)
         case .endTerminal:
             confirmTerminate([id], scope: .pane) { [weak self] in
-                withAnimation(Motion.spring) { self?.closeTerminal(id, rememberingPane: pane) }
+                withAnimation(Motion.spring) {
+                    self?.closeTerminal(id, rememberingPane: pane)
+                    if collapseSlot { self?.area.close(pane, collapseSlot: true) }
+                }
             }
         case .finishChat:
             confirmStopChat(id) { [weak self] in self?.finishChat(id); close() }
@@ -130,7 +135,10 @@ extension WorkspaceWindowModel {
             confirmTerminate([id], scope: .pane) { [weak self] in self?.resetConfiguredTask(id); close() }
         case .endTaskRun:
             confirmTerminate([id], scope: .pane) { [weak self] in
-                withAnimation(Motion.spring) { self?.closeTaskRun(id) }
+                withAnimation(Motion.spring) {
+                    self?.closeTaskRun(id)
+                    if collapseSlot { self?.area.close(pane, collapseSlot: true) }
+                }
             }
         }
     }

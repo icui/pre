@@ -268,6 +268,41 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
+    var isFixedLayout: Bool { settings.bool(for: .sidebarFixedLayout) }
+
+    func toggleFixedLayout() {
+        let next = !isFixedLayout
+        if mainFolder != nil {
+            SettingsManager.shared.setWorkspace(.bool(next), forKey: SettingKey.sidebarFixedLayout.rawValue, in: self)
+        } else {
+            SettingsManager.shared.setGlobal(.bool(next), forKey: SettingKey.sidebarFixedLayout.rawValue)
+        }
+    }
+
+    func splitBlank(_ edge: MainAreaLayout.Edge, from pane: MainAreaLayout.PaneID? = nil) {
+        guard isFixedLayout else { return }
+        withAnimation(Motion.spring) {
+            _ = area.splitBlank(from: pane, edge: edge)
+        }
+        syncSelection()
+    }
+
+    func removeBlankSlot(_ pane: MainAreaLayout.PaneID) {
+        guard area.layout.isBlank(pane), area.layout.slots.count > 1 else { return }
+        withAnimation(Motion.spring) {
+            area.close(pane, collapseSlot: true)
+        }
+        syncSelection()
+    }
+
+    func resetSplitSizes() {
+        guard !area.layout.splitFractions.isEmpty else { return }
+        withAnimation(Motion.spring) {
+            area.resetAllSplitFractions()
+        }
+        saveArea()
+    }
+
     func reloadSettings() {
         let previousKeepOut = settings.bool(for: .workspaceKeepPreOutOfGit)
         let previousPlanFolder = settings.string(for: .planFolder)
@@ -283,6 +318,14 @@ final class WorkspaceWindowModel: ObservableObject {
             settingsViewState.workspaceWriteError = nil
         }
         settings = resolved
+        let fixed = resolved.bool(for: .sidebarFixedLayout)
+        if area.fixedLayout != fixed {
+            area.fixedLayout = fixed
+            if !fixed {
+                area.collapseBlankSlots()
+                syncSelection()
+            }
+        }
         updateTerminalHistory()
         commandRegistry = CommandRegistry(overrides: resolved.resolve(key: "commands.keybindings")?.value)
         reloadSkills()
@@ -1188,15 +1231,19 @@ final class WorkspaceWindowModel: ObservableObject {
         let closed = closedPanes.remove(at: index)
         closedPanes.removeSubrange(index...)
         fileModes[entry.id] = closed.fileMode
+        if isFixedLayout {
+            open(entry)
+            return
+        }
         var edge = MainAreaLayout.Edge.right
-        if case let .split(neighbor, originalEdge) = closed.location, layout.entry(in: neighbor) != nil {
+        if case let .split(neighbor, originalEdge) = closed.location, layout.contains(pane: neighbor) {
             area.focus(neighbor)
             edge = originalEdge
         }
         open(entry, splitting: edge)
     }
 
-    func closePane(_ pane: MainAreaLayout.PaneID? = nil) {
+    func closePane(_ pane: MainAreaLayout.PaneID? = nil, collapseSlot: Bool = false) {
         guard let pane = pane ?? area.layout.focusedPane else { return }
         let closedID = area.layout.entry(in: pane)
         if let id = closedID {
@@ -1206,7 +1253,7 @@ final class WorkspaceWindowModel: ObservableObject {
             fileModes.removeValue(forKey: id)
             intelligence.recordPaneClosed(id)
         }
-        area.close(pane)
+        area.close(pane, collapseSlot: collapseSlot)
         if let id = closedID, SmartEntry.isUntitledID(id) {
             discardUntitledFile(id)
         }
@@ -1433,10 +1480,14 @@ final class WorkspaceWindowModel: ObservableObject {
         // Whatever showed before the folder (Home) gives way to its saved layout, or to nothing.
         guard let file = MainAreaStore.load(main: main) else {
             sidebarPins = SidebarPins()
-            area = MainAreaState()
+            var fresh = MainAreaState()
+            fresh.fixedLayout = isFixedLayout
+            area = fresh
             return
         }
         var state = file.state
+        state.fixedLayout = isFixedLayout
+        if !isFixedLayout { state.collapseBlankSlots() }
         // A reference removed since the layout was saved, or an entry kind Pre no longer has
         // (the old Workspaces entry), leaves nothing to show. Keep Git entries while `refreshGit()`
         // finishes probing; non-repo folders prune them once `refreshGit()` resolves.
@@ -1709,7 +1760,7 @@ final class WorkspaceWindowModel: ObservableObject {
             case .mainArea, .automatic:
                 open(fileEntry)
             case .split:
-                if alreadyOpenInMainArea {
+                if alreadyOpenInMainArea || isFixedLayout {
                     open(fileEntry)
                 } else {
                     open(fileEntry, splitting: .right)

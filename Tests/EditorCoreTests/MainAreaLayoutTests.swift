@@ -180,4 +180,71 @@ import Testing
         let top = SmartEntry.file(URL(filePath: "/p/Alpha/a.txt"), relativeTo: URL(filePath: "/p/Alpha"))
         #expect(top.detail == nil)
     }
+
+    @Test func fixedLayoutReplacesLRUAndLeavesBlankSlotsOnClose() {
+        var area = MainAreaState()
+        area.fixedLayout = true
+
+        let a = SmartEntry(id: "a", kind: .file, title: "A")
+        let b = SmartEntry(id: "b", kind: .file, title: "B")
+        let c = SmartEntry(id: "c", kind: .chat, title: "C")
+        let d = SmartEntry(id: "d", kind: .terminal, title: "D")
+
+        let p1 = area.open(a)
+        let p2 = area.open(b, at: .split(p1, .right))
+        // Focus p1 so p2 becomes least recently used.
+        area.focus(p1)
+        // Non-popup placements (even rightPane/bottomPane) use fixed layout and replace LRU (p2).
+        area.open(c, placement: .rightPane)
+        #expect(area.layout.slots.count == 2)
+        #expect(area.layout.entry(in: p1) == "a")
+        #expect(area.layout.entry(in: p2) == "c")
+        #expect(area.layout.destinations(in: p2, forward: false) == ["b"])
+
+        // Closing an occupied pane leaves a blank slot in place.
+        area.close(p1)
+        #expect(area.layout.slots.count == 2)
+        #expect(area.layout.isBlank(p1))
+        #expect(area.layout.entry(in: p2) == "c")
+
+        // Next non-popup open fills the blank slot rather than evicting p2.
+        area.open(d, placement: .bottomPane)
+        #expect(area.layout.slots.count == 2)
+        #expect(area.layout.entry(in: p1) == "d")
+        #expect(area.layout.entry(in: p2) == "c")
+
+        // Closing a second time on a blank slot removes the slot.
+        area.close(p1)
+        #expect(area.layout.isBlank(p1))
+        area.close(p1)
+        #expect(area.layout.slots.count == 1)
+        #expect(area.layout.entry(in: p2) == "c")
+    }
+
+    @Test func fixedLayoutKeepsPopupsAndExplicitBlankSplits() {
+        var area = MainAreaState()
+        area.fixedLayout = true
+
+        let a = SmartEntry(id: "a", kind: .file, title: "A")
+        let settings = SmartEntry(id: "settings", kind: .settings, title: "Settings")
+        let p1 = area.open(a)
+
+        // Popups still float in Fixed Layout mode.
+        area.open(settings, placement: .popup)
+        #expect(area.popup?.entry == "settings")
+        #expect(area.layout.slots.count == 1)
+        area.closePopup()
+
+        // Explicit blank split adds a blank slot and focuses it.
+        let blank = area.splitBlank(from: p1, edge: .right)
+        #expect(area.layout.slots.count == 2)
+        #expect(area.layout.isBlank(blank))
+        #expect(area.layout.focusedPane == blank)
+
+        // Turning Fixed Layout off collapses remaining blank slots.
+        area.fixedLayout = false
+        area.collapseBlankSlots()
+        #expect(area.layout.slots.count == 1)
+        #expect(area.layout.entry(in: p1) == "a")
+    }
 }

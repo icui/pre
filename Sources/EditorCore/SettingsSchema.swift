@@ -374,6 +374,7 @@ public extension SettingKey where Value == Int {
 
 public extension SettingKey where Value == Bool {
     static let sidebarSuggestExtras = SettingKey<Bool>("sidebar.suggestExtraEntries")
+    static let sidebarFixedLayout = SettingKey<Bool>("sidebar.fixedLayout")
     static let editorInsertSpaces = SettingKey<Bool>("editor.insertSpaces")
     static let editorDetectIndentation = SettingKey<Bool>("editor.detectIndentation")
     static let editorWordWrap = SettingKey<Bool>("editor.wordWrap")
@@ -635,6 +636,10 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(key: SettingKey.sidebarSuggestExtras.rawValue, title: "Suggest One Extra Entry per Group",
             description: "Uses the on-device model to show one more entry in a limited group when it relates to your current work. Hover the entry to see why.",
             section: .sidebar, valueType: .bool, defaultValue: .bool(true),
+            scope: .workspace, agentPolicy: .proposeChange),
+        SettingDescriptor(key: SettingKey.sidebarFixedLayout.rawValue, title: "Fixed Layout",
+            description: "Keep pane splits fixed unless changed by dragging or layout commands. New non-popup entries fill a blank slot or replace the least recently used pane, and closing a pane leaves its slot blank.",
+            section: .sidebar, valueType: .bool, defaultValue: .bool(false),
             scope: .workspace, agentPolicy: .proposeChange),
     ] + EntryPlacementGroup.allCases.map { group in
         SettingDescriptor(key: group.key.rawValue, title: group.title,

@@ -50,6 +50,8 @@ The placements are:
 
 An entry that is already open is simply focused. Dragging to a pane edge and directional open commands always split at that edge.
 
+Turn on **Fixed Layout** (`sidebar.fixedLayout`) to keep splits fixed unless changed by dragging or **View → Layout** commands. Fixed Layout overrides all non-popup placements—new entries fill a blank slot or replace the least recently used pane, and closing a pane leaves its slot blank until filled or removed. Only entries set to **Popup** still float.
+
 ## Customize syntax highlighting
 
 Add custom language definitions or themes without rebuilding Pre:
