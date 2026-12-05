@@ -22,6 +22,9 @@ final class WorkspaceFindState: ObservableObject {
     @Published var isCaseSensitive: Bool = false
     @Published var isWholeWord: Bool = false
     @Published var isRegex: Bool = false
+    @Published var symbolsOnly: Bool = false
+    @Published var contentScope: SearchContentScope = .all
+    @Published var gitScope: SearchGitScope = .all
     @Published var includeGlobsText: String = ""
     @Published var excludeGlobsText: String = ""
     @Published var respectGitignore: Bool = true
@@ -37,9 +40,13 @@ final class WorkspaceFindState: ObservableObject {
     /// Bumped by `⇧⌘F` so `FindSearchField` takes focus and selects its text.
     @Published var focusRequest: Int = 0
 
-    // MARK: - Step 16 AFM3 Hooks (omitted in UI when nil/empty)
-    /// Optional structured search proposed by Step 16's on-device model; user edits/confirms before running.
+    // MARK: - Step 16/25 AFM3 Hooks (omitted in UI when nil/empty)
+    /// Optional structured search plan proposed by AFM3; user edits/confirms before running.
     @Published var modelProposal: SearchQueryProposal?
+    /// Active multi-clause search plan currently displayed in results (when running a model plan).
+    @Published private(set) var activeSearchPlan: SearchPlan?
+    @Published private(set) var isRefiningSearch: Bool = false
+    @Published private(set) var canRefineActivePlan: Bool = false
     /// Optional one-line relevance reasons attached to result files by Step 16's on-device model.
     @Published private(set) var modelReasons: [String: String] = [:]
     @Published private(set) var isProposingSearch: Bool = false
@@ -49,12 +56,14 @@ final class WorkspaceFindState: ObservableObject {
     private var searchTask: Task<Void, Never>?
     private var prewarmTask: Task<Void, Never>?
     private var proposalTask: Task<Void, Never>?
+    private var refineTask: Task<Void, Never>?
     private var reorderTask: Task<Void, Never>?
     private var searchGeneration: Int = 0
     private var lastExecutedQuery: SearchQuery?
     private var originalPathOrderResults: [SearchFileResult] = []
     private var activeNaturalQuestion: String?
     private var hasActedOnCurrentResults: Bool = false
+    private var hasRefinedActivePlan: Bool = false
 
     var totalMatches: Int {
         results.reduce(0) { $0 + $1.matches.count }
@@ -64,6 +73,9 @@ final class WorkspaceFindState: ObservableObject {
         !includeGlobsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !excludeGlobsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !respectGitignore
+            || symbolsOnly
+            || contentScope != .all
+            || gitScope != .all
     }
 
     var currentQuery: SearchQuery {
@@ -72,6 +84,9 @@ final class WorkspaceFindState: ObservableObject {
             isRegex: isRegex,
             isCaseSensitive: isCaseSensitive,
             isWholeWord: isWholeWord,
+            symbolsOnly: symbolsOnly,
+            contentScope: contentScope,
+            gitScope: gitScope,
             includeGlobs: SearchQuery.parseGlobs(includeGlobsText),
             excludeGlobs: SearchQuery.parseGlobs(excludeGlobsText),
             respectGitignore: respectGitignore
@@ -140,51 +155,226 @@ final class WorkspaceFindState: ObservableObject {
         includeGlobsText = ""
         excludeGlobsText = ""
         respectGitignore = true
+        symbolsOnly = false
+        contentScope = .all
+        gitScope = .all
+        activeSearchPlan = nil
         scheduleSearch(in: window, immediate: true)
     }
 
-    /// Hook for Step 16 (AFM3): populates an editable search proposal banner.
+    /// Hook for Step 16/25 (AFM3): populates an editable search proposal banner.
     func presentModelProposal(_ proposal: SearchQueryProposal) {
         modelProposal = proposal
     }
 
-    /// Copies the model's proposed structured search into the editable controls without running it yet,
-    /// so the user can tweak pattern, flags, or globs first.
+    /// Copies the model's proposed primary search into the editable controls without running it yet,
+    /// so the user can tweak pattern, flags, or filters first.
     func editModelProposal() {
         guard let proposal = modelProposal else { return }
         let q = proposal.proposedQuery
         activeNaturalQuestion = proposal.question
+        activeSearchPlan = nil
         queryText = q.pattern
         isRegex = q.isRegex
         isCaseSensitive = q.isCaseSensitive
         isWholeWord = q.isWholeWord
+        symbolsOnly = q.symbolsOnly
+        contentScope = q.contentScope
+        gitScope = q.gitScope
         includeGlobsText = q.includeGlobs.joined(separator: ", ")
         excludeGlobsText = q.excludeGlobs.joined(separator: ", ")
         respectGitignore = q.respectGitignore
-        if !q.includeGlobs.isEmpty || !q.excludeGlobs.isEmpty || !q.respectGitignore {
+        if !q.includeGlobs.isEmpty || !q.excludeGlobs.isEmpty || !q.respectGitignore
+            || q.contentScope != .all || q.gitScope != .all {
             showFilters = true
         }
         modelProposal = nil
         focusRequest += 1
     }
 
-    /// Applies the model's proposed structured search into the editable controls and runs it.
+    /// Applies the model's proposed search plan and runs it (multi-clause fan-out when multiple
+    /// clauses or path/co-occurrence tools are present).
     func applyModelProposal(in window: WorkspaceWindowModel) {
         guard let proposal = modelProposal else { return }
         let q = proposal.proposedQuery
+        let plan = proposal.searchPlan
         activeNaturalQuestion = proposal.question
         queryText = q.pattern
         isRegex = q.isRegex
         isCaseSensitive = q.isCaseSensitive
         isWholeWord = q.isWholeWord
+        symbolsOnly = q.symbolsOnly
+        contentScope = q.contentScope
+        gitScope = q.gitScope
         includeGlobsText = q.includeGlobs.joined(separator: ", ")
         excludeGlobsText = q.excludeGlobs.joined(separator: ", ")
         respectGitignore = q.respectGitignore
-        if !q.includeGlobs.isEmpty || !q.excludeGlobs.isEmpty || !q.respectGitignore {
+        if !q.includeGlobs.isEmpty || !q.excludeGlobs.isEmpty || !q.respectGitignore
+            || q.contentScope != .all || q.gitScope != .all {
             showFilters = true
         }
         modelProposal = nil
-        scheduleSearch(in: window, immediate: true, preserveNaturalQuestion: true)
+
+        let needsPlanEngine = plan.clauses.count > 1
+            || plan.clauses.contains(where: { $0.tool == .path || $0.tool == .coOccurring })
+        if needsPlanEngine {
+            hasRefinedActivePlan = false
+            executeSearchPlan(plan, question: proposal.question, in: window)
+        } else {
+            activeSearchPlan = nil
+            scheduleSearch(in: window, immediate: true, preserveNaturalQuestion: true)
+        }
+    }
+
+    func dismissActiveSearchPlan(in window: WorkspaceWindowModel) {
+        activeSearchPlan = nil
+        canRefineActivePlan = false
+        refineTask?.cancel()
+        refineTask = nil
+        isRefiningSearch = false
+        scheduleSearch(in: window, immediate: true)
+    }
+
+    func refineActiveSearch(in window: WorkspaceWindowModel) {
+        guard let plan = activeSearchPlan,
+              let question = activeNaturalQuestion, !question.isEmpty,
+              !hasRefinedActivePlan,
+              window.mainFolder != nil,
+              window.intelligenceAvailability.isAvailable else { return }
+
+        let generation = searchGeneration
+        let provider = window.intelligenceProvider
+        let roots = window.searchRoots
+        let respectGI = plan.respectGitignore
+
+        refineTask?.cancel()
+        isRefiningSearch = true
+        refineTask = Task { @MainActor [weak self, weak window] in
+            guard let self, let window else { return }
+            let env = await AppEnvironmentStore.shared.environment()
+            let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
+            let samplePaths = await Task.detached(priority: .userInitiated) {
+                await WorkspaceSearchEngine.sampleWorkspacePaths(
+                    roots: roots,
+                    respectGitignore: respectGI,
+                    gitExecutable: gitPath,
+                    environment: env,
+                    limit: 50
+                )
+            }.value
+            guard !Task.isCancelled, self.searchGeneration == generation else {
+                self.isRefiningSearch = false
+                return
+            }
+
+            let request = SearchRefinementRequest(
+                question: question,
+                previousClauses: plan.clauses,
+                samplePaths: samplePaths,
+                respectGitignore: respectGI
+            )
+            let refined = await Task.detached(priority: .userInitiated) {
+                await provider.refineSearch(request)
+            }.value
+
+            guard !Task.isCancelled, self.searchGeneration == generation else {
+                self.isRefiningSearch = false
+                return
+            }
+            self.isRefiningSearch = false
+            self.refineTask = nil
+            self.hasRefinedActivePlan = true
+            self.canRefineActivePlan = false
+            if let refined {
+                self.executeSearchPlan(refined.searchPlan, question: question, in: window)
+            }
+        }
+    }
+
+    private func executeSearchPlan(_ plan: SearchPlan, question: String, in window: WorkspaceWindowModel) {
+        searchGeneration += 1
+        let generation = searchGeneration
+        searchTask?.cancel(); searchTask = nil
+        proposalTask?.cancel(); proposalTask = nil
+        refineTask?.cancel(); refineTask = nil
+        reorderTask?.cancel(); reorderTask = nil
+        isProposingSearch = false
+        isRefiningSearch = false
+        isReorderingResults = false
+        isModelReordered = false
+        hasActedOnCurrentResults = false
+        originalPathOrderResults = []
+        activeNaturalQuestion = question
+        activeSearchPlan = plan
+        canRefineActivePlan = false
+        errorMessage = nil
+        modelReasons = [:]
+
+        let roots = window.searchRoots
+        guard !roots.isEmpty else {
+            results = []
+            summary = nil
+            isSearching = false
+            filesScanned = 0
+            selectedMatchID = nil
+            return
+        }
+
+        let openOverrides = window.dirtyBufferTexts
+        let querySnapshot = currentQuery
+        lastExecutedQuery = querySnapshot
+
+        searchTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.isSearching = true
+            self.results = []
+            self.summary = nil
+            self.filesScanned = 0
+            self.collapsedFiles = []
+            self.selectedMatchID = nil
+
+            let env = await AppEnvironmentStore.shared.environment()
+            guard !Task.isCancelled, self.searchGeneration == generation else { return }
+            let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
+
+            let stream = WorkspaceSearchEngine.searchPlan(
+                plan: plan,
+                roots: roots,
+                openFileOverrides: openOverrides,
+                gitExecutable: gitPath,
+                environment: env
+            )
+
+            for await event in stream {
+                guard !Task.isCancelled, self.searchGeneration == generation else { return }
+                switch event {
+                case .fileMatched(let file):
+                    self.results.append(file)
+                    if self.selectedMatchID == nil,
+                       let firstMatch = file.matches.first {
+                        self.selectedMatchID = self.matchRowID(file: file, match: firstMatch)
+                    }
+                case .progress(let scanned):
+                    self.filesScanned = scanned
+                case .finished(let summary):
+                    self.isSearching = false
+                    self.filesScanned = summary.filesScanned
+                    self.summary = summary
+                    self.originalPathOrderResults = self.results
+                    self.canRefineActivePlan = !self.hasRefinedActivePlan
+                        && self.results.count <= 1
+                        && window.intelligenceAvailability.isAvailable
+                    if self.results.count >= 2 && !self.hasActedOnCurrentResults {
+                        self.scheduleResultReordering(in: window, generation: generation, query: querySnapshot)
+                    }
+                case .failed(let error):
+                    self.isSearching = false
+                    self.results = []
+                    self.summary = nil
+                    self.errorMessage = error.message
+                }
+            }
+        }
     }
 
     func dismissModelProposal() {
@@ -222,6 +412,9 @@ final class WorkspaceFindState: ObservableObject {
         isCaseSensitive = false
         isWholeWord = false
         isRegex = false
+        symbolsOnly = false
+        contentScope = .all
+        gitScope = .all
         includeGlobsText = ""
         excludeGlobsText = ""
         respectGitignore = true
@@ -237,16 +430,22 @@ final class WorkspaceFindState: ObservableObject {
         originalPathOrderResults = []
         activeNaturalQuestion = nil
         hasActedOnCurrentResults = false
+        hasRefinedActivePlan = false
     }
 
     func clearModelState() {
         proposalTask?.cancel()
         proposalTask = nil
+        refineTask?.cancel()
+        refineTask = nil
         reorderTask?.cancel()
         reorderTask = nil
         isProposingSearch = false
+        isRefiningSearch = false
         isReorderingResults = false
         modelProposal = nil
+        activeSearchPlan = nil
+        canRefineActivePlan = false
         if isModelReordered && !originalPathOrderResults.isEmpty {
             results = originalPathOrderResults
         }
@@ -380,13 +579,18 @@ final class WorkspaceFindState: ObservableObject {
         searchTask = nil
         proposalTask?.cancel()
         proposalTask = nil
+        refineTask?.cancel()
+        refineTask = nil
         reorderTask?.cancel()
         reorderTask = nil
         isProposingSearch = false
+        isRefiningSearch = false
         isReorderingResults = false
         isModelReordered = false
         hasActedOnCurrentResults = false
         originalPathOrderResults = []
+        activeSearchPlan = nil
+        canRefineActivePlan = false
         if !preserveNaturalQuestion { activeNaturalQuestion = nil }
         modelProposal = nil
         errorMessage = nil
@@ -627,6 +831,10 @@ struct FindInFilesView: View {
                 Divider()
                 proposalBanner(proposal)
             }
+            if let plan = state.activeSearchPlan {
+                Divider()
+                activePlanBanner(plan)
+            }
             if let errorMessage = state.errorMessage {
                 Divider()
                 errorBanner(errorMessage)
@@ -646,6 +854,9 @@ struct FindInFilesView: View {
         .onChange(of: state.isCaseSensitive) { state.scheduleSearch(in: window, immediate: true) }
         .onChange(of: state.isWholeWord) { state.scheduleSearch(in: window, immediate: true) }
         .onChange(of: state.isRegex) { state.scheduleSearch(in: window, immediate: true) }
+        .onChange(of: state.symbolsOnly) { state.scheduleSearch(in: window, immediate: true) }
+        .onChange(of: state.contentScope) { state.scheduleSearch(in: window, immediate: true) }
+        .onChange(of: state.gitScope) { state.scheduleSearch(in: window, immediate: true) }
         .onChange(of: state.respectGitignore) { state.scheduleSearch(in: window, immediate: true) }
     }
 
@@ -731,6 +942,12 @@ struct FindInFilesView: View {
                     isOn: $state.isRegex,
                     accessibilityID: "PreFindRegexToggle"
                 )
+                FindOptionButton(
+                    label: "ƒ",
+                    help: "Match Symbol Declarations Only",
+                    isOn: $state.symbolsOnly,
+                    accessibilityID: "PreFindSymbolsToggle"
+                )
             }
             .padding(2)
             .background(Capsule().fill(.fill.quaternary))
@@ -794,9 +1011,35 @@ struct FindInFilesView: View {
             }
 
             HStack(spacing: 12) {
+                Picker("Scope", selection: $state.contentScope) {
+                    ForEach(SearchContentScope.allCases, id: \.self) { scope in
+                        Text(scope.displayName).tag(scope)
+                    }
+                }
+                .pickerStyle(.menu)
+                .controlSize(.small)
+                .labelsHidden()
+                .frame(width: 96)
+                .help("Filter by file category (All, Code, Tests, Docs)")
+                .accessibilityLabel("Content Scope")
+                .accessibilityIdentifier("PreFindContentScopePicker")
+
+                Picker("Git", selection: $state.gitScope) {
+                    ForEach(SearchGitScope.allCases, id: \.self) { scope in
+                        Text(scope.displayName).tag(scope)
+                    }
+                }
+                .pickerStyle(.menu)
+                .controlSize(.small)
+                .labelsHidden()
+                .frame(width: 132)
+                .help("Filter by Git status or recent commits")
+                .accessibilityLabel("Git Scope")
+                .accessibilityIdentifier("PreFindGitScopePicker")
+
                 Toggle("Respect .gitignore", isOn: $state.respectGitignore)
-                    .toggleStyle(.checkbox)
-                    .controlSize(.small)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
                     .font(.caption)
                     .accessibilityIdentifier("PreFindGitignoreToggle")
 
@@ -844,17 +1087,23 @@ struct FindInFilesView: View {
             }
 
             ProposalChipFlow(spacing: 5, lineSpacing: 4) {
-                Text(q.pattern)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(.fill.quaternary))
-                    .help(q.pattern)
-                if q.isRegex {
-                    proposalChip("Regex")
+                let clauses = proposal.searchPlan.clauses
+                ForEach(Array(clauses.enumerated()), id: \.offset) { _, clause in
+                    Text(clause.badgeLabel)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(.fill.quaternary))
+                        .help(clause.badgeLabel)
+                }
+                if q.contentScope != .all {
+                    proposalChip(q.contentScope.displayName)
+                }
+                if q.gitScope != .all {
+                    proposalChip(q.gitScope.displayName)
                 }
                 if q.isCaseSensitive {
                     proposalChip("Case")
@@ -880,7 +1129,7 @@ struct FindInFilesView: View {
                 .buttonStyle(.bordered)
                 .fixedSize()
                 .accessibilityIdentifier("PreFindEditProposalButton")
-                Button("Use Search") {
+                Button(proposal.searchPlan.clauses.count > 1 ? "Run Plan" : "Use Search") {
                     state.applyModelProposal(in: window)
                 }
                 .controlSize(.small)
@@ -894,6 +1143,59 @@ struct FindInFilesView: View {
         .background(.background.secondary)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("PreFindProposalBanner")
+    }
+
+    private func activePlanBanner(_ plan: SearchPlan) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 11))
+                .foregroundStyle(.paneSecondary)
+
+            ProposalChipFlow(spacing: 5, lineSpacing: 4) {
+                ForEach(Array(plan.clauses.enumerated()), id: \.offset) { _, clause in
+                    proposalChip(clause.badgeLabel)
+                }
+                if plan.contentScope != .all {
+                    proposalChip(plan.contentScope.displayName)
+                }
+                if plan.gitScope != .all {
+                    proposalChip(plan.gitScope.displayName)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if state.isRefiningSearch {
+                ProgressView()
+                    .controlSize(.small)
+                    .scaleEffect(0.65)
+                    .help("Refining search from workspace paths")
+            } else if state.canRefineActivePlan {
+                Button("Dig Deeper") {
+                    state.refineActiveSearch(in: window)
+                }
+                .controlSize(.small)
+                .buttonStyle(.bordered)
+                .fixedSize()
+                .help("Propose broader search clauses using real workspace file paths")
+                .accessibilityIdentifier("PreFindDigDeeperButton")
+            }
+
+            Button {
+                state.dismissActiveSearchPlan(in: window)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption)
+                    .frame(width: 16, height: 16)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.paneSecondary)
+            .help("Return to single-query search")
+            .accessibilityLabel("Clear Multi-Filter Search Plan")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.background.secondary)
+        .accessibilityIdentifier("PreFindActivePlanBanner")
     }
 
     private func proposalChip(_ text: String) -> some View {

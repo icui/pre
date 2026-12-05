@@ -6,8 +6,9 @@ Pre uses Apple’s Foundation Model (AFM) locally on your Mac to suggest actions
 | --- | --- | --- |
 | **Action preview** | `⌘L` + `Tab` | “run the test suite” → runs your test task |
 | **User Guide Q&A** | `⌘L` | “How do I use worktrees in Pre?” → short answer + topic link |
-| **Natural-language search** | `⇧⌘F` + sparkle button | “Where do we parse tasks.json?” → pattern + file filters |
+| **Natural-language search** | `⇧⌘F` + sparkle button | “Where do we parse tasks.json?” → multi-filter search plan |
 | **Relevance ranking** | `⇧⌘F` results | Ranks matched files by excerpt relevance |
+| **Context suggestions** | Chat `+` Context picker | Ranks existing files, problems, or results matching your draft |
 | **Sidebar boost** | Sidebar dynamic list | Lifts files tied to your current work (hover for reason) |
 | **Chat titles** | Sidebar chat row | Replaces first-line title with a short summary after turn 1 |
 | **Commit messages** | **Changes** commit box | Pre-drafts a commit message from the current diff |
@@ -28,10 +29,15 @@ Type a question about Pre in **⌘L**, such as “How do I use worktrees in Pre?
 ## Turn a question into a search
 
 1. Press **⇧⌘F** to open **Find in Files** and type a question, such as “Where do we parse tasks.json?”.
-2. Click the sparkle button to propose a search pattern and include/exclude filters.
-3. Choose **Edit** to adjust the proposal or **Use Search** to run it.
+2. Click the sparkle button to propose a structured search plan combining local filters—symbol declarations (`symbol:`), file paths (`path:`), file-level co-occurring terms (`all:`), literal text, or regex—along with content scope (**Code**, **Tests**, **Docs**) and Git scope (**Modified**, **Recent**).
+3. Choose **Edit** to adjust the primary query and filters, or **Run Plan** (or **Use Search**) to execute all clauses in parallel and merge the real matches.
+4. If a plan returns few or no matches, click **Dig Deeper** in the active plan bar to run one grounded refinement pass using real workspace file paths.
 
 By default, Pre also proposes actions and searches as you type. Turn off **Auto-Predict Intent While Typing** in Settings to request them only via **Tab** or the sparkle button.
+
+## Suggested chat context
+
+When you open the chat **+** Context picker, AFM can rank existing workspace candidates—such as current problems, your editor selection, Find results, open files, or skills—against your draft and show up to three under **Suggested** with a one-line reason. Manual choices remain immediately available, and nothing is attached until you click it.
 
 ## Read matches in relevance order
 

@@ -14,12 +14,179 @@ public struct SearchRoot: Equatable, Hashable, Sendable, Codable {
     }
 }
 
+/// Content category filter for Find in Files and AFM3 search plans.
+public enum SearchContentScope: String, Equatable, Hashable, Sendable, Codable, CaseIterable {
+    case all
+    case code
+    case tests
+    case docs
+
+    public var displayName: String {
+        switch self {
+        case .all: return "All Files"
+        case .code: return "Code"
+        case .tests: return "Tests"
+        case .docs: return "Docs"
+        }
+    }
+
+    public func matches(relativePath: String) -> Bool {
+        switch self {
+        case .all:
+            return true
+        case .docs:
+            return Self.isDocPath(relativePath)
+        case .tests:
+            return Self.isTestPath(relativePath)
+        case .code:
+            return !Self.isDocPath(relativePath) && !Self.isTestPath(relativePath)
+        }
+    }
+
+    private static let docExtensions: Set<String> = ["md", "markdown", "txt", "rst", "adoc"]
+    private static let docBasenamePrefixes = ["readme", "changelog", "license", "contributing", "agents"]
+
+    private static func isDocPath(_ relativePath: String) -> Bool {
+        let lower = relativePath.lowercased()
+        let components = lower.split(separator: "/")
+        if components.contains("docs") || components.contains("doc") {
+            return true
+        }
+        guard let last = components.last else { return false }
+        let name = String(last)
+        if let dot = name.lastIndex(of: ".") {
+            let ext = String(name[name.index(after: dot)...])
+            if docExtensions.contains(ext) { return true }
+        }
+        return docBasenamePrefixes.contains { name.hasPrefix($0) }
+    }
+
+    private static func isTestPath(_ relativePath: String) -> Bool {
+        let lower = relativePath.lowercased()
+        let components = lower.split(separator: "/")
+        if components.dropLast().contains(where: { $0 == "tests" || $0 == "test" || $0 == "__tests__" || $0 == "specs" }) {
+            return true
+        }
+        guard let last = components.last else { return false }
+        let name = String(last)
+        let stem: String
+        if let dot = name.lastIndex(of: ".") {
+            stem = String(name[..<dot])
+        } else {
+            stem = name
+        }
+        return stem.hasSuffix("tests")
+            || stem.hasSuffix("test")
+            || stem.hasSuffix("_test")
+            || stem.hasSuffix(".test")
+            || stem.hasSuffix("spec")
+            || stem.hasSuffix(".spec")
+            || stem.hasPrefix("test_")
+    }
+}
+
+/// Git-based file scope filter for Find in Files and AFM3 search plans.
+public enum SearchGitScope: String, Equatable, Hashable, Sendable, Codable, CaseIterable {
+    case all
+    case modified
+    case recent
+
+    public var displayName: String {
+        switch self {
+        case .all: return "All Files"
+        case .modified: return "Modified in Git"
+        case .recent: return "Recently Changed"
+        }
+    }
+}
+
+/// One structured search clause inside a multi-clause search plan.
+public struct SearchPlanClause: Equatable, Hashable, Sendable, Codable {
+    public enum ToolKind: String, Equatable, Hashable, Sendable, Codable, CaseIterable {
+        /// Plain literal text search.
+        case text
+        /// Regular expression search.
+        case regex
+        /// Symbol or declaration definition search.
+        case symbol
+        /// File path / filename keyword search.
+        case path
+        /// File-level AND: all whitespace-separated terms must appear in the same file.
+        case coOccurring
+    }
+
+    public let tool: ToolKind
+    public let query: String
+    public let isCaseSensitive: Bool
+    public let isWholeWord: Bool
+
+    public init(
+        tool: ToolKind,
+        query: String,
+        isCaseSensitive: Bool = false,
+        isWholeWord: Bool = false
+    ) {
+        self.tool = tool
+        self.query = query
+        self.isCaseSensitive = isCaseSensitive
+        self.isWholeWord = isWholeWord
+    }
+
+    public var badgeLabel: String {
+        switch tool {
+        case .text: return query
+        case .regex: return "/\(query)/"
+        case .symbol: return "symbol: \(query)"
+        case .path: return "path: \(query)"
+        case .coOccurring: return "all: \(query)"
+        }
+    }
+}
+
+/// A multi-clause local search plan executed in parallel and merged by file.
+public struct SearchPlan: Equatable, Hashable, Sendable, Codable {
+    public var clauses: [SearchPlanClause]
+    public var includeGlobs: [String]
+    public var excludeGlobs: [String]
+    public var contentScope: SearchContentScope
+    public var gitScope: SearchGitScope
+    public var respectGitignore: Bool
+    public var maxFileSizeBytes: Int
+    public var maxMatchesPerFile: Int
+    public var maxTotalMatches: Int
+
+    public init(
+        clauses: [SearchPlanClause],
+        includeGlobs: [String] = [],
+        excludeGlobs: [String] = [],
+        contentScope: SearchContentScope = .all,
+        gitScope: SearchGitScope = .all,
+        respectGitignore: Bool = true,
+        maxFileSizeBytes: Int = SearchQuery.defaultMaxFileSizeBytes,
+        maxMatchesPerFile: Int = SearchQuery.defaultMaxMatchesPerFile,
+        maxTotalMatches: Int = SearchQuery.defaultMaxTotalMatches
+    ) {
+        self.clauses = clauses
+        self.includeGlobs = includeGlobs
+        self.excludeGlobs = excludeGlobs
+        self.contentScope = contentScope
+        self.gitScope = gitScope
+        self.respectGitignore = respectGitignore
+        self.maxFileSizeBytes = max(1, maxFileSizeBytes)
+        self.maxMatchesPerFile = max(1, maxMatchesPerFile)
+        self.maxTotalMatches = max(1, maxTotalMatches)
+    }
+}
+
 /// User-edited query and options for workspace-wide Find in Files.
 public struct SearchQuery: Equatable, Hashable, Sendable, Codable {
     public var pattern: String
     public var isRegex: Bool
     public var isCaseSensitive: Bool
     public var isWholeWord: Bool
+    public var symbolsOnly: Bool
+    public var contentScope: SearchContentScope
+    public var gitScope: SearchGitScope
     public var includeGlobs: [String]
     public var excludeGlobs: [String]
     public var respectGitignore: Bool
@@ -36,6 +203,9 @@ public struct SearchQuery: Equatable, Hashable, Sendable, Codable {
         isRegex: Bool = false,
         isCaseSensitive: Bool = false,
         isWholeWord: Bool = false,
+        symbolsOnly: Bool = false,
+        contentScope: SearchContentScope = .all,
+        gitScope: SearchGitScope = .all,
         includeGlobs: [String] = [],
         excludeGlobs: [String] = [],
         respectGitignore: Bool = true,
@@ -47,6 +217,9 @@ public struct SearchQuery: Equatable, Hashable, Sendable, Codable {
         self.isRegex = isRegex
         self.isCaseSensitive = isCaseSensitive
         self.isWholeWord = isWholeWord
+        self.symbolsOnly = symbolsOnly
+        self.contentScope = contentScope
+        self.gitScope = gitScope
         self.includeGlobs = includeGlobs
         self.excludeGlobs = excludeGlobs
         self.respectGitignore = respectGitignore
@@ -210,17 +383,55 @@ public enum SearchStreamEvent: Equatable, Sendable {
 
 // MARK: - Step 16 AFM3 Hooks (bounded context, proposals, result reordering)
 
-/// Hook for Step 16 (AFM3): a structured search proposed from a natural-language question,
-/// displayed in Find so the user can edit and run it before anything executes.
+/// Hook for Step 16/25 (AFM3): a structured search plan proposed from a natural-language question,
+/// displayed in Find so the user can edit or run it before anything executes.
 public struct SearchQueryProposal: Equatable, Sendable, Codable {
     public let question: String
     public let proposedQuery: SearchQuery
+    public let clauses: [SearchPlanClause]
     public let explanation: String
 
-    public init(question: String, proposedQuery: SearchQuery, explanation: String) {
+    public init(
+        question: String,
+        proposedQuery: SearchQuery,
+        clauses: [SearchPlanClause] = [],
+        explanation: String
+    ) {
         self.question = question
         self.proposedQuery = proposedQuery
+        self.clauses = clauses
         self.explanation = explanation
+    }
+
+    /// Executable multi-clause plan derived from `clauses` (or a single clause from `proposedQuery`).
+    public var searchPlan: SearchPlan {
+        let effectiveClauses: [SearchPlanClause]
+        if !clauses.isEmpty {
+            effectiveClauses = clauses
+        } else {
+            let tool: SearchPlanClause.ToolKind = proposedQuery.symbolsOnly
+                ? .symbol
+                : (proposedQuery.isRegex ? .regex : .text)
+            effectiveClauses = [
+                SearchPlanClause(
+                    tool: tool,
+                    query: proposedQuery.pattern,
+                    isCaseSensitive: proposedQuery.isCaseSensitive,
+                    isWholeWord: proposedQuery.isWholeWord
+                )
+            ]
+        }
+        return SearchPlan(
+            clauses: effectiveClauses,
+            includeGlobs: proposedQuery.includeGlobs,
+            excludeGlobs: proposedQuery.excludeGlobs,
+            contentScope: proposedQuery.contentScope,
+            gitScope: proposedQuery.gitScope,
+            respectGitignore: proposedQuery.respectGitignore,
+            maxFileSizeBytes: proposedQuery.maxFileSizeBytes,
+            maxMatchesPerFile: proposedQuery.maxMatchesPerFile,
+            maxTotalMatches: proposedQuery.maxTotalMatches
+        )
     }
 }
 
@@ -595,6 +806,157 @@ public enum WorkspaceSearchEngine {
         }
     }
 
+    /// Streams results of a multi-clause `SearchPlan`, executing all clauses across the workspace's
+    /// candidate files, merging and deduplicating hits per file, and ordering stronger multi-clause
+    /// or symbol/path hits first.
+    public static func searchPlan(
+        plan: SearchPlan,
+        roots: [SearchRoot],
+        openFileOverrides: [URL: String] = [:],
+        gitExecutable: String? = "/usr/bin/git",
+        environment: [String: String]? = nil
+    ) -> AsyncStream<SearchStreamEvent> {
+        let canonicalOverrides = Dictionary(uniqueKeysWithValues: openFileOverrides.map {
+            (FileNode.canonical($0.key), $0.value)
+        })
+        return AsyncStream { continuation in
+            let worker = Task.detached(priority: .userInitiated) {
+                await runSearchPlan(
+                    plan: plan,
+                    roots: roots,
+                    openFileOverrides: canonicalOverrides,
+                    gitExecutable: gitExecutable,
+                    environment: environment,
+                    yield: { continuation.yield($0) }
+                )
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in
+                worker.cancel()
+            }
+        }
+    }
+
+    /// Reads a strictly bounded slice of real lines from a workspace file (for read-only inspection
+    /// or search refinement without blowing on-device context budgets).
+    public static func readBoundedLines(
+        fileURL: URL,
+        startLine: Int = 1,
+        maxLines: Int = 40,
+        maxCharacters: Int = 2000,
+        overrideText: String? = nil
+    ) -> [String] {
+        let text: String
+        if let overrideText {
+            text = overrideText
+        } else {
+            let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .isPackageKey, .fileSizeKey])
+            guard values?.isRegularFile == true, values?.isPackage != true else { return [] }
+            if let size = values?.fileSize, size > SearchQuery.defaultMaxFileSizeBytes { return [] }
+            guard let data = try? Data(contentsOf: fileURL, options: .mappedIfSafe),
+                  data.count <= SearchQuery.defaultMaxFileSizeBytes,
+                  let decoded = TextFile.decodeForSearch(data) else {
+                return []
+            }
+            text = decoded
+        }
+
+        let nsText = text as NSString
+        let ranges = computeLineRanges(in: nsText)
+        guard !ranges.isEmpty else { return [] }
+        let clampedStart = max(1, min(startLine, ranges.count)) - 1
+        let clampedEnd = min(ranges.count, clampedStart + max(1, maxLines))
+
+        var output: [String] = []
+        var usedChars = 0
+        for idx in clampedStart..<clampedEnd {
+            let raw = nsText.substring(with: ranges[idx])
+            let trimmed = raw.count > 160 ? String(raw.prefix(160)) + "…" : raw
+            let formatted = "L\(idx + 1): \(trimmed)"
+            if usedChars + formatted.count > maxCharacters && !output.isEmpty {
+                break
+            }
+            output.append(formatted)
+            usedChars += formatted.count + 1
+        }
+        return output
+    }
+
+    /// Returns a bounded list of workspace-relative file paths (for grounded search refinement).
+    public static func sampleWorkspacePaths(
+        roots: [SearchRoot],
+        respectGitignore: Bool = true,
+        gitExecutable: String? = "/usr/bin/git",
+        environment: [String: String]? = nil,
+        limit: Int = 80
+    ) async -> [String] {
+        var collected: [String] = []
+        for root in roots {
+            if Task.isCancelled || collected.count >= limit { break }
+            let paths = await discoverFiles(
+                in: root,
+                respectGitignore: respectGitignore,
+                gitExecutable: gitExecutable,
+                environment: environment
+            )
+            for path in paths {
+                collected.append(path)
+                if collected.count >= limit { break }
+            }
+        }
+        return collected
+    }
+
+    /// Lightweight, language-agnostic check for whether a line declares a symbol/type/function.
+    public static func isSymbolDeclarationLine(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if trimmed.hasPrefix("//") || trimmed.hasPrefix("/*") || trimmed.hasPrefix("*")
+            || trimmed.hasPrefix("#") || trimmed.hasPrefix("--") || trimmed.hasPrefix("<!--") {
+            return false
+        }
+        // Strip leading attributes like `@MainActor`, `@Published`, `@objc`, etc.
+        var rest = trimmed[...]
+        while rest.hasPrefix("@") {
+            guard let space = rest.firstIndex(where: { $0.isWhitespace }) else { return false }
+            rest = rest[space...].drop(while: { $0.isWhitespace })
+        }
+        let tokens = rest.split(whereSeparator: { $0.isWhitespace || $0 == "(" || $0 == "<" || $0 == ":" })
+        guard !tokens.isEmpty else { return false }
+
+        let modifiers: Set<Substring> = [
+            "public", "private", "fileprivate", "internal", "open", "package",
+            "static", "class", "final", "override", "mutating", "nonmutating",
+            "async", "indirect", "nonisolated", "isolated", "convenience", "required",
+            "export", "default", "declare", "abstract", "readonly", "const", "virtual",
+            "inline", "extern", "pub", "unsafe", "sealed", "data", "suspend", "lazy", "weak", "unowned"
+        ]
+        let keywords: Set<Substring> = [
+            "func", "struct", "class", "enum", "protocol", "actor", "extension",
+            "typealias", "associatedtype", "macro", "init", "subscript",
+            "def", "fn", "trait", "impl", "mod",
+            "function", "interface", "type", "namespace", "module",
+            "var", "let", "const", "case"
+        ]
+
+        var idx = 0
+        while idx < tokens.count && idx < 5 {
+            let tok = tokens[idx]
+            if keywords.contains(tok) {
+                // Avoid matching `class func` twice on `class` if `class` is a modifier,
+                // or standalone `let x = ...` when it's clearly a local call? Keep `var`/`let`/`const`
+                // since top-level/property definitions are legitimate symbol hits.
+                return true
+            }
+            if modifiers.contains(tok) {
+                idx += 1
+                continue
+            }
+            break
+        }
+        return false
+    }
+
     /// Synchronous single-file search helper (also used directly in unit tests).
     public static func searchText(
         _ text: String,
@@ -620,6 +982,7 @@ public enum WorkspaceSearchEngine {
             guard !rawMatches.isEmpty else { continue }
 
             let lineText = nsText.substring(with: lineRange)
+            if matcher.symbolsOnly && !isSymbolDeclarationLine(lineText) { continue }
             let beforeText: String? = index > 0 ? trimmedContextLine(nsText.substring(with: lineRanges[index - 1])) : nil
             let afterText: String? = index + 1 < lineRanges.count ? trimmedContextLine(nsText.substring(with: lineRanges[index + 1])) : nil
 
@@ -652,6 +1015,7 @@ public enum WorkspaceSearchEngine {
         private let isRegex: Bool
         private let isCaseSensitive: Bool
         private let isWholeWord: Bool
+        public let symbolsOnly: Bool
         private let regex: NSRegularExpression?
 
         public init(query: SearchQuery) throws {
@@ -659,6 +1023,7 @@ public enum WorkspaceSearchEngine {
             self.isRegex = query.isRegex
             self.isCaseSensitive = query.isCaseSensitive
             self.isWholeWord = query.isWholeWord
+            self.symbolsOnly = query.symbolsOnly
 
             if query.isRegex {
                 let effectivePattern = query.isWholeWord ? "(?:\\b(?:\(query.pattern))\\b)" : query.pattern
@@ -776,34 +1141,16 @@ public enum WorkspaceSearchEngine {
             return
         }
 
-        let includeMatchers = query.includeGlobs.compactMap { GlobMatcher(pattern: $0) }
-        let excludeMatchers = query.excludeGlobs.compactMap { GlobMatcher(pattern: $0) }
-
-        var candidates: [CandidateFile] = []
-        var seenFiles = Set<URL>()
-
-        for root in roots {
-            if Task.isCancelled { return }
-            let discovered = await discoverFiles(
-                in: root,
-                respectGitignore: query.respectGitignore,
-                gitExecutable: gitExecutable,
-                environment: environment
-            )
-            if Task.isCancelled { return }
-            for rel in discovered {
-                if !includeMatchers.isEmpty && !includeMatchers.contains(where: { $0.matches(rel) }) {
-                    continue
-                }
-                if excludeMatchers.contains(where: { $0.matches(rel) }) {
-                    continue
-                }
-                let fileURL = FileNode.canonical(root.url.appending(path: rel, directoryHint: .notDirectory))
-                if seenFiles.insert(fileURL).inserted {
-                    candidates.append(CandidateFile(root: root, fileURL: fileURL, relativePath: rel))
-                }
-            }
-        }
+        let candidates = await discoverCandidates(
+            roots: roots,
+            includeGlobs: query.includeGlobs,
+            excludeGlobs: query.excludeGlobs,
+            contentScope: query.contentScope,
+            gitScope: query.gitScope,
+            respectGitignore: query.respectGitignore,
+            gitExecutable: gitExecutable,
+            environment: environment
+        )
 
         if Task.isCancelled { return }
 
@@ -943,7 +1290,585 @@ public enum WorkspaceSearchEngine {
         ))
     }
 
+    // MARK: - Multi-Clause Search Plan Execution
+
+    private enum CompiledClause: Sendable {
+        case textOrRegex(CompiledMatcher)
+        case symbol(CompiledMatcher)
+        case path(tokens: [String], glob: GlobMatcher?)
+        case coOccurring(terms: [String], isCaseSensitive: Bool)
+    }
+
+    private struct PlanFileHit: Sendable {
+        let result: SearchFileResult
+        let matchedClauseCount: Int
+        let hasSymbolMatch: Bool
+        let hasPathMatch: Bool
+    }
+
+    private enum PlanScanOutcome: Sendable {
+        case matched(PlanFileHit)
+        case noMatch
+        case skippedBinary
+        case skippedLarge
+        case unreadable
+    }
+
+    private static func compileClauses(_ clauses: [SearchPlanClause]) -> [CompiledClause] {
+        var compiled: [CompiledClause] = []
+        for clause in clauses {
+            let trimmed = clause.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            switch clause.tool {
+            case .text:
+                let q = SearchQuery(pattern: trimmed, isRegex: false, isCaseSensitive: clause.isCaseSensitive, isWholeWord: clause.isWholeWord)
+                if let m = try? CompiledMatcher(query: q) { compiled.append(.textOrRegex(m)) }
+            case .regex:
+                let q = SearchQuery(pattern: trimmed, isRegex: true, isCaseSensitive: clause.isCaseSensitive, isWholeWord: clause.isWholeWord)
+                if let m = try? CompiledMatcher(query: q) {
+                    compiled.append(.textOrRegex(m))
+                } else {
+                    let fallback = SearchQuery(pattern: trimmed, isRegex: false, isCaseSensitive: clause.isCaseSensitive, isWholeWord: clause.isWholeWord)
+                    if let m = try? CompiledMatcher(query: fallback) { compiled.append(.textOrRegex(m)) }
+                }
+            case .symbol:
+                let isRegex = trimmed.contains("|") || trimmed.contains(".*")
+                let q = SearchQuery(pattern: trimmed, isRegex: isRegex, isCaseSensitive: clause.isCaseSensitive, isWholeWord: !isRegex && clause.isWholeWord, symbolsOnly: true)
+                if let m = try? CompiledMatcher(query: q) {
+                    compiled.append(.symbol(m))
+                } else {
+                    let fallback = SearchQuery(pattern: trimmed, isRegex: false, isCaseSensitive: clause.isCaseSensitive, isWholeWord: clause.isWholeWord, symbolsOnly: true)
+                    if let m = try? CompiledMatcher(query: fallback) { compiled.append(.symbol(m)) }
+                }
+            case .path:
+                let hasGlobChars = trimmed.contains("*") || trimmed.contains("?") || trimmed.contains("{")
+                let glob = hasGlobChars ? GlobMatcher(pattern: trimmed, caseSensitive: false) : nil
+                let tokens = trimmed
+                    .lowercased()
+                    .split(whereSeparator: { $0.isWhitespace || $0 == "/" || $0 == "," })
+                    .map(String.init)
+                    .filter { !$0.isEmpty }
+                if glob != nil || !tokens.isEmpty {
+                    compiled.append(.path(tokens: tokens, glob: glob))
+                }
+            case .coOccurring:
+                let terms = trimmed
+                    .split(whereSeparator: { $0.isWhitespace || $0 == "," })
+                    .map(String.init)
+                    .filter { $0.count >= 2 }
+                var seen = Set<String>()
+                let unique = terms.filter { seen.insert($0.lowercased()).inserted }
+                if unique.count >= 2 {
+                    compiled.append(.coOccurring(terms: Array(unique.prefix(5)), isCaseSensitive: clause.isCaseSensitive))
+                } else if let single = unique.first {
+                    let q = SearchQuery(pattern: single, isRegex: false, isCaseSensitive: clause.isCaseSensitive, isWholeWord: clause.isWholeWord)
+                    if let m = try? CompiledMatcher(query: q) { compiled.append(.textOrRegex(m)) }
+                }
+            }
+        }
+        return compiled
+    }
+
+    private static func runSearchPlan(
+        plan: SearchPlan,
+        roots: [SearchRoot],
+        openFileOverrides: [URL: String],
+        gitExecutable: String?,
+        environment: [String: String]?,
+        yield: @Sendable (SearchStreamEvent) -> Void
+    ) async {
+        let clock = ContinuousClock()
+        let startInstant = clock.now
+        let compiled = compileClauses(plan.clauses)
+
+        guard !compiled.isEmpty, !roots.isEmpty else {
+            yield(.finished(SearchSummary(
+                filesMatched: 0, totalMatches: 0, filesScanned: 0,
+                skippedBinaryFiles: 0, skippedLargeFiles: 0,
+                wasTruncated: false, durationMilliseconds: 0,
+                timeToFirstResultMilliseconds: nil
+            )))
+            return
+        }
+
+        let candidates = await discoverCandidates(
+            roots: roots,
+            includeGlobs: plan.includeGlobs,
+            excludeGlobs: plan.excludeGlobs,
+            contentScope: plan.contentScope,
+            gitScope: plan.gitScope,
+            respectGitignore: plan.respectGitignore,
+            gitExecutable: gitExecutable,
+            environment: environment
+        )
+        if Task.isCancelled { return }
+
+        var hits: [PlanFileHit] = []
+        var filesScanned = 0
+        var skippedBinary = 0
+        var skippedLarge = 0
+
+        let concurrency = max(2, min(ProcessInfo.processInfo.activeProcessorCount, 8))
+        var nextIndex = 0
+
+        await withTaskGroup(of: PlanScanOutcome.self) { group in
+            func enqueueNext() {
+                guard !Task.isCancelled, nextIndex < candidates.count else { return }
+                let candidate = candidates[nextIndex]
+                nextIndex += 1
+                let overrideText = openFileOverrides[candidate.fileURL]
+                group.addTask {
+                    scanFileForPlan(
+                        candidate: candidate,
+                        clauses: compiled,
+                        maxFileSizeBytes: plan.maxFileSizeBytes,
+                        maxMatchesPerFile: plan.maxMatchesPerFile,
+                        overrideText: overrideText
+                    )
+                }
+            }
+
+            for _ in 0..<min(concurrency, candidates.count) {
+                enqueueNext()
+            }
+
+            while let outcome = await group.next() {
+                if Task.isCancelled {
+                    group.cancelAll()
+                    return
+                }
+                filesScanned += 1
+                switch outcome {
+                case .matched(let hit):
+                    hits.append(hit)
+                case .skippedBinary:
+                    skippedBinary += 1
+                case .skippedLarge:
+                    skippedLarge += 1
+                case .noMatch, .unreadable:
+                    break
+                }
+                if filesScanned.isMultiple(of: 100) {
+                    yield(.progress(filesScanned: filesScanned))
+                }
+                enqueueNext()
+            }
+        }
+
+        if Task.isCancelled { return }
+
+        // Deterministic relevance order: multi-clause hits and symbol/path hits first.
+        hits.sort { lhs, rhs in
+            if lhs.matchedClauseCount != rhs.matchedClauseCount {
+                return lhs.matchedClauseCount > rhs.matchedClauseCount
+            }
+            if lhs.hasSymbolMatch != rhs.hasSymbolMatch {
+                return lhs.hasSymbolMatch && !rhs.hasSymbolMatch
+            }
+            if lhs.hasPathMatch != rhs.hasPathMatch {
+                return lhs.hasPathMatch && !rhs.hasPathMatch
+            }
+            let lhsScore = min(lhs.result.matches.count, 10)
+            let rhsScore = min(rhs.result.matches.count, 10)
+            if lhsScore != rhsScore {
+                return lhsScore > rhsScore
+            }
+            return lhs.result.relativePath.localizedStandardCompare(rhs.result.relativePath) == .orderedAscending
+        }
+
+        var filesMatched = 0
+        var totalMatches = 0
+        var wasTruncated = false
+        var firstResultMs: Double?
+
+        for hit in hits {
+            if Task.isCancelled { return }
+            var result = hit.result
+            if totalMatches + result.matches.count > plan.maxTotalMatches {
+                let allowed = max(0, plan.maxTotalMatches - totalMatches)
+                if allowed > 0 {
+                    result = SearchFileResult(
+                        rootURL: result.rootURL,
+                        rootLabel: result.rootLabel,
+                        fileURL: result.fileURL,
+                        relativePath: result.relativePath,
+                        matches: Array(result.matches.prefix(allowed)),
+                        wasTruncated: true
+                    )
+                    filesMatched += 1
+                    totalMatches += result.matches.count
+                    if firstResultMs == nil { firstResultMs = elapsedMilliseconds(since: startInstant, clock: clock) }
+                    yield(.fileMatched(result))
+                }
+                wasTruncated = true
+                break
+            }
+            filesMatched += 1
+            totalMatches += result.matches.count
+            if firstResultMs == nil { firstResultMs = elapsedMilliseconds(since: startInstant, clock: clock) }
+            yield(.fileMatched(result))
+        }
+
+        let elapsedMs = elapsedMilliseconds(since: startInstant, clock: clock)
+        yield(.finished(SearchSummary(
+            filesMatched: filesMatched,
+            totalMatches: totalMatches,
+            filesScanned: filesScanned,
+            skippedBinaryFiles: skippedBinary,
+            skippedLargeFiles: skippedLarge,
+            wasTruncated: wasTruncated,
+            durationMilliseconds: elapsedMs,
+            timeToFirstResultMilliseconds: firstResultMs
+        )))
+    }
+
+    private static func scanFileForPlan(
+        candidate: CandidateFile,
+        clauses: [CompiledClause],
+        maxFileSizeBytes: Int,
+        maxMatchesPerFile: Int,
+        overrideText: String?
+    ) -> PlanScanOutcome {
+        if Task.isCancelled { return .noMatch }
+
+        let loweredPath = candidate.relativePath.lowercased()
+        var pathClauseHits = 0
+        var needsContentScan = false
+        for clause in clauses {
+            switch clause {
+            case .path(let tokens, let glob):
+                let matchesGlob = glob?.matches(candidate.relativePath) ?? false
+                let matchesTokens = !tokens.isEmpty && tokens.allSatisfy { loweredPath.contains($0) }
+                if matchesGlob || matchesTokens {
+                    pathClauseHits += 1
+                }
+            case .textOrRegex, .symbol, .coOccurring:
+                needsContentScan = true
+            }
+        }
+
+        if pathClauseHits == 0 && !needsContentScan {
+            return .noMatch
+        }
+
+        let text: String
+        if let overrideText {
+            text = overrideText
+        } else {
+            let values = try? candidate.fileURL.resourceValues(forKeys: [.isRegularFileKey, .isPackageKey, .fileSizeKey])
+            guard values?.isRegularFile == true, values?.isPackage != true else { return .unreadable }
+            if let size = values?.fileSize, size > maxFileSizeBytes {
+                return .skippedLarge
+            }
+            guard let data = try? Data(contentsOf: candidate.fileURL, options: .mappedIfSafe) else {
+                return .unreadable
+            }
+            if data.count > maxFileSizeBytes {
+                return .skippedLarge
+            }
+            guard let decoded = TextFile.decodeForSearch(data) else {
+                return .skippedBinary
+            }
+            text = decoded
+        }
+
+        if Task.isCancelled { return .noMatch }
+
+        var matchedClauseCount = pathClauseHits
+        var hasSymbolMatch = false
+        let hasPathMatch = pathClauseHits > 0
+        var mergedMatches: [SearchMatch] = []
+        var seenPositions = Set<String>()
+        var wasTruncated = false
+
+        func appendUnique(_ newMatches: [SearchMatch], truncated: Bool) {
+            if truncated { wasTruncated = true }
+            for match in newMatches {
+                let key = "\(match.line):\(match.column)"
+                if seenPositions.insert(key).inserted {
+                    mergedMatches.append(match)
+                }
+            }
+        }
+
+        for clause in clauses {
+            if Task.isCancelled { return .noMatch }
+            switch clause {
+            case .path:
+                continue
+            case .textOrRegex(let matcher):
+                let (m, trunc) = searchText(text, matcher: matcher, maxMatches: maxMatchesPerFile)
+                if !m.isEmpty {
+                    matchedClauseCount += 1
+                    appendUnique(m, truncated: trunc)
+                }
+            case .symbol(let matcher):
+                let (m, trunc) = searchText(text, matcher: matcher, maxMatches: maxMatchesPerFile)
+                if !m.isEmpty {
+                    matchedClauseCount += 1
+                    hasSymbolMatch = true
+                    appendUnique(m, truncated: trunc)
+                }
+            case .coOccurring(let terms, let isCaseSensitive):
+                let (m, trunc) = searchCoOccurring(text, terms: terms, isCaseSensitive: isCaseSensitive, maxMatches: maxMatchesPerFile)
+                if !m.isEmpty {
+                    matchedClauseCount += 1
+                    appendUnique(m, truncated: trunc)
+                }
+            }
+        }
+
+        // If a path clause matched but no content clause matched, anchor to the first real declaration
+        // or first non-empty line in the file so the user can jump directly to a verified line.
+        if hasPathMatch && mergedMatches.isEmpty {
+            if let anchor = firstAnchoredLineMatch(in: text) {
+                mergedMatches.append(anchor)
+            }
+        }
+
+        guard !mergedMatches.isEmpty else { return .noMatch }
+        mergedMatches.sort { lhs, rhs in
+            if lhs.line != rhs.line { return lhs.line < rhs.line }
+            return lhs.column < rhs.column
+        }
+        if mergedMatches.count > maxMatchesPerFile {
+            mergedMatches = Array(mergedMatches.prefix(maxMatchesPerFile))
+            wasTruncated = true
+        }
+
+        let fileResult = SearchFileResult(
+            rootURL: candidate.root.url,
+            rootLabel: candidate.root.label,
+            fileURL: candidate.fileURL,
+            relativePath: candidate.relativePath,
+            matches: mergedMatches,
+            wasTruncated: wasTruncated
+        )
+        return .matched(PlanFileHit(
+            result: fileResult,
+            matchedClauseCount: matchedClauseCount,
+            hasSymbolMatch: hasSymbolMatch,
+            hasPathMatch: hasPathMatch
+        ))
+    }
+
+    private static func searchCoOccurring(
+        _ text: String,
+        terms: [String],
+        isCaseSensitive: Bool,
+        maxMatches: Int
+    ) -> (matches: [SearchMatch], wasTruncated: Bool) {
+        let nsText = text as NSString
+        guard nsText.length > 0, terms.count >= 2 else { return ([], false) }
+        let compareOptions: NSString.CompareOptions = isCaseSensitive ? [] : [.caseInsensitive]
+
+        // Fast whole-file prefilter: every term must occur at least once in the file.
+        for term in terms {
+            if nsText.range(of: term, options: compareOptions).location == NSNotFound {
+                return ([], false)
+            }
+        }
+
+        let lineRanges = computeLineRanges(in: nsText)
+        var multiTermLineMatches: [SearchMatch] = []
+        var singleTermLineMatches: [SearchMatch] = []
+
+        for (index, lineRange) in lineRanges.enumerated() {
+            guard lineRange.length > 0 else { continue }
+            var firstHit: NSRange?
+            var distinctTermsOnLine = 0
+            for term in terms {
+                let found = nsText.range(of: term, options: compareOptions, range: lineRange)
+                if found.location != NSNotFound && found.length > 0 {
+                    distinctTermsOnLine += 1
+                    if firstHit == nil || found.location < firstHit!.location {
+                        firstHit = found
+                    }
+                }
+            }
+            guard let hit = firstHit else { continue }
+            let lineText = nsText.substring(with: lineRange)
+            let beforeText: String? = index > 0 ? trimmedContextLine(nsText.substring(with: lineRanges[index - 1])) : nil
+            let afterText: String? = index + 1 < lineRanges.count ? trimmedContextLine(nsText.substring(with: lineRanges[index + 1])) : nil
+            let localStart = hit.location - lineRange.location
+            let preview = buildPreview(line: lineText, matchStart: localStart, matchLength: hit.length)
+            let match = SearchMatch(
+                line: index + 1,
+                column: localStart + 1,
+                utf16Length: hit.length,
+                previewText: preview.text,
+                previewMatchStart: preview.matchStart,
+                previewMatchLength: preview.matchLength,
+                contextBefore: beforeText,
+                contextAfter: afterText
+            )
+            if distinctTermsOnLine >= 2 {
+                multiTermLineMatches.append(match)
+            } else if singleTermLineMatches.count < maxMatches {
+                singleTermLineMatches.append(match)
+            }
+        }
+
+        // Prefer lines where multiple terms appear together, then top up with single-term lines.
+        var combined = multiTermLineMatches
+        let remaining = max(0, maxMatches - combined.count)
+        if remaining > 0 {
+            combined.append(contentsOf: singleTermLineMatches.prefix(remaining))
+        }
+        let truncated = (multiTermLineMatches.count + singleTermLineMatches.count) > maxMatches
+        if combined.count > maxMatches {
+            combined = Array(combined.prefix(maxMatches))
+        }
+        return (combined, truncated)
+    }
+
+    private static func firstAnchoredLineMatch(in text: String) -> SearchMatch? {
+        let nsText = text as NSString
+        guard nsText.length > 0 else { return nil }
+        let lineRanges = computeLineRanges(in: nsText)
+        var firstNonEmpty: (index: Int, line: String)?
+        for (index, range) in lineRanges.prefix(80).enumerated() {
+            guard range.length > 0 else { continue }
+            let lineText = nsText.substring(with: range)
+            let trimmed = lineText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if firstNonEmpty == nil { firstNonEmpty = (index, lineText) }
+            if isSymbolDeclarationLine(lineText) {
+                let preview = buildPreview(line: lineText, matchStart: 0, matchLength: 0)
+                return SearchMatch(
+                    line: index + 1,
+                    column: 1,
+                    utf16Length: 0,
+                    previewText: preview.text,
+                    previewMatchStart: 0,
+                    previewMatchLength: 0
+                )
+            }
+        }
+        guard let fallback = firstNonEmpty else { return nil }
+        let preview = buildPreview(line: fallback.line, matchStart: 0, matchLength: 0)
+        return SearchMatch(
+            line: fallback.index + 1,
+            column: 1,
+            utf16Length: 0,
+            previewText: preview.text,
+            previewMatchStart: 0,
+            previewMatchLength: 0
+        )
+    }
+
     // MARK: - File Discovery
+
+    private static func discoverCandidates(
+        roots: [SearchRoot],
+        includeGlobs: [String],
+        excludeGlobs: [String],
+        contentScope: SearchContentScope,
+        gitScope: SearchGitScope,
+        respectGitignore: Bool,
+        gitExecutable: String?,
+        environment: [String: String]?
+    ) async -> [CandidateFile] {
+        let includeMatchers = includeGlobs.compactMap { GlobMatcher(pattern: $0) }
+        let excludeMatchers = excludeGlobs.compactMap { GlobMatcher(pattern: $0) }
+
+        var candidates: [CandidateFile] = []
+        var seenFiles = Set<URL>()
+
+        for root in roots {
+            if Task.isCancelled { return [] }
+            let gitAllowed: Set<String>? = await gitScopedPaths(
+                in: root.url,
+                scope: gitScope,
+                gitExecutable: gitExecutable,
+                environment: environment
+            )
+            if Task.isCancelled { return [] }
+            if let gitAllowed, gitAllowed.isEmpty {
+                continue
+            }
+
+            let discovered = await discoverFiles(
+                in: root,
+                respectGitignore: respectGitignore,
+                gitExecutable: gitExecutable,
+                environment: environment
+            )
+            if Task.isCancelled { return [] }
+            for rel in discovered {
+                if let gitAllowed, !gitAllowed.contains(rel) {
+                    continue
+                }
+                if !contentScope.matches(relativePath: rel) {
+                    continue
+                }
+                if !includeMatchers.isEmpty && !includeMatchers.contains(where: { $0.matches(rel) }) {
+                    continue
+                }
+                if excludeMatchers.contains(where: { $0.matches(rel) }) {
+                    continue
+                }
+                let fileURL = FileNode.canonical(root.url.appending(path: rel, directoryHint: .notDirectory))
+                if seenFiles.insert(fileURL).inserted {
+                    candidates.append(CandidateFile(root: root, fileURL: fileURL, relativePath: rel))
+                }
+            }
+        }
+        return candidates
+    }
+
+    private static func gitScopedPaths(
+        in root: URL,
+        scope: SearchGitScope,
+        gitExecutable: String?,
+        environment: [String: String]?
+    ) async -> Set<String>? {
+        guard scope != .all, let gitPath = gitExecutable, !gitPath.isEmpty else { return nil }
+
+        let statusRequest = ProcessRequest(
+            executable: gitPath,
+            arguments: ["-C", root.path, "status", "--porcelain", "-z", "-uall"],
+            workingDirectory: root,
+            environment: environment
+        )
+        let statusOutput = await ProcessRunner.shared.run(statusRequest, timeout: 10)
+        guard !Task.isCancelled, statusOutput.outcome.isSuccess else { return nil }
+
+        var paths = Set<String>()
+        let chunks = statusOutput.stdout.split(separator: 0, omittingEmptySubsequences: true)
+        var idx = 0
+        while idx < chunks.count {
+            if let entry = String(data: chunks[idx], encoding: .utf8), entry.count > 3 {
+                let statusCode = entry.prefix(2)
+                let rel = String(entry.dropFirst(3))
+                if !rel.isEmpty { paths.insert(rel) }
+                // Renamed/copied entries emit a second NUL-delimited path (the original path); skip it.
+                if statusCode.contains("R") || statusCode.contains("C") {
+                    idx += 1
+                }
+            }
+            idx += 1
+        }
+
+        if scope == .recent {
+            let logRequest = ProcessRequest(
+                executable: gitPath,
+                arguments: ["-C", root.path, "log", "-n", "20", "--name-only", "--pretty=format:"],
+                workingDirectory: root,
+                environment: environment
+            )
+            let logOutput = await ProcessRunner.shared.run(logRequest, timeout: 10)
+            if !Task.isCancelled, logOutput.outcome.isSuccess,
+               let stdoutText = String(data: logOutput.stdout, encoding: .utf8) {
+                for line in stdoutText.split(whereSeparator: \.isNewline) {
+                    let rel = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !rel.isEmpty { paths.insert(rel) }
+                }
+            }
+        }
+
+        return paths
+    }
 
     private static func discoverFiles(
         in root: SearchRoot,

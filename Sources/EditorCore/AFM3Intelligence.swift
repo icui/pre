@@ -62,6 +62,12 @@ actor IntelligenceDecisionCache {
 
     private var helpAnswerCache: [String: HelpAnswer?] = [:]
     private var helpAnswerOrder: [String] = []
+    private var chatContextCache: [String: [ChatContextSuggestion]] = [:]
+    private var chatContextOrder: [String] = []
+    func chatContext(for key: String) -> [ChatContextSuggestion]? { chatContextCache[key] }
+    func storeChatContext(_ value: [ChatContextSuggestion], for key: String) {
+        store(value, for: key, in: &chatContextCache, order: &chatContextOrder)
+    }
     func helpAnswer(for key: String) -> (hit: Bool, value: HelpAnswer?) {
         guard let value = helpAnswerCache[key] else { return (false, nil) }
         return (true, value)
@@ -586,14 +592,97 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         #endif
     }
 
-    // MARK: - Surface 3a: Find in Files Search Proposal
+    // MARK: - Surface 3a: Find in Files Multi-Filter Search Plan
 
     private static let searchProposalInstructions = """
-    Convert a developer's natural-language question about a codebase into an editable Find in Files search.
-    Never return the English question verbatim as a literal phrase. Instead produce a short code identifier, filename, or concise alternation regex (e.g. "tasks\\.json|TasksFile" or "swipeClose|SwipeController").
-    Leave includeGlobs and excludeGlobs empty unless clearly helpful; when filtering to source files, use the workspace's primary source extension (e.g. *.swift) or Sources/**, never unrelated folders.
-    Keep explanation concise (one short sentence).
+    Convert a developer's natural-language question about a codebase into a fast, grounded local search plan with 1 to 4 clauses.
+    Never return the English question verbatim as a literal phrase.
+    Choose the best tool for each clause:
+    - "symbol": declaration/definition name or short alternation (e.g. "SwipeTracker" or "parseTasks|TasksFile")
+    - "path": specific filename or feature keywords (e.g. "sidebar swipe" or "Tasks.swift"), never a bare top-level folder like "Sources/"
+    - "coOccurring": 2 or 3 space-separated terms that must all appear in the same file (e.g. "swipe close sidebar")
+    - "text": exact literal identifier, string, or filename (e.g. "tasks.json")
+    - "regex": concise regular expression only when alternation or pattern matching genuinely helps
+    Prefer combining 2–3 complementary clauses (such as a "symbol" or "coOccurring" clause plus a "path" clause) instead of one fragile regex.
+    Set contentScope to "code", "tests", or "docs" when the question targets one area; otherwise "all".
+    Set gitScope to "modified" or "recent" only when the user asks about uncommitted or recent changes; otherwise "all".
+    Leave includeGlobs and excludeGlobs empty unless clearly helpful. Keep explanation to one short sentence.
     """
+
+    #if canImport(FoundationModels)
+    private static func buildSearchPlanSchema() throws -> GenerationSchema {
+        let toolSchema = DynamicGenerationSchema(
+            name: "SearchClauseTool",
+            description: "Local search filter tool",
+            anyOf: SearchPlanClause.ToolKind.allCases.map(\.rawValue)
+        )
+        let clauseSchema = DynamicGenerationSchema(
+            name: "SearchClause",
+            properties: [
+                DynamicGenerationSchema.Property(name: "tool", description: "Filter tool: symbol, path, coOccurring, text, or regex", schema: toolSchema),
+                DynamicGenerationSchema.Property(name: "query", description: "Concise identifier, space-separated terms, path keywords, or short regex", schema: DynamicGenerationSchema(type: String.self))
+            ]
+        )
+        let contentScopeSchema = DynamicGenerationSchema(
+            name: "SearchContentScope",
+            description: "File category filter",
+            anyOf: SearchContentScope.allCases.map(\.rawValue)
+        )
+        let gitScopeSchema = DynamicGenerationSchema(
+            name: "SearchGitScope",
+            description: "Git recency filter",
+            anyOf: SearchGitScope.allCases.map(\.rawValue)
+        )
+        let rootSchema = DynamicGenerationSchema(
+            name: "SearchPlanProposal",
+            description: "Multi-clause workspace search plan proposed from a natural-language question",
+            properties: [
+                DynamicGenerationSchema.Property(
+                    name: "clauses",
+                    description: "1 to 4 complementary local search clauses",
+                    schema: DynamicGenerationSchema(arrayOf: clauseSchema, minimumElements: 1, maximumElements: 4)
+                ),
+                DynamicGenerationSchema.Property(name: "contentScope", description: "all, code, tests, or docs", schema: contentScopeSchema),
+                DynamicGenerationSchema.Property(name: "gitScope", description: "all, modified, or recent", schema: gitScopeSchema),
+                DynamicGenerationSchema.Property(name: "includeGlobs", description: "Comma-separated include globs or empty string", schema: DynamicGenerationSchema(type: String.self)),
+                DynamicGenerationSchema.Property(name: "excludeGlobs", description: "Comma-separated exclude globs or empty string", schema: DynamicGenerationSchema(type: String.self)),
+                DynamicGenerationSchema.Property(name: "explanation", description: "Short one-line explanation of what this search finds", schema: DynamicGenerationSchema(type: String.self))
+            ]
+        )
+        return try GenerationSchema(root: rootSchema, dependencies: [])
+    }
+
+    private static func decodeSearchPlan(
+        from content: GeneratedContent,
+        question: String,
+        respectGitignore: Bool
+    ) -> SearchQueryProposal? {
+        let rawClauses = (try? content.value([GeneratedContent].self, forProperty: "clauses")) ?? []
+        var clauses: [SearchPlanClause] = []
+        for item in rawClauses {
+            let toolRaw = (try? item.value(String.self, forProperty: "tool")) ?? "text"
+            let query = (try? item.value(String.self, forProperty: "query")) ?? ""
+            let tool = SearchPlanClause.ToolKind(rawValue: toolRaw) ?? .text
+            clauses.append(SearchPlanClause(tool: tool, query: query))
+        }
+        let scopeRaw = (try? content.value(String.self, forProperty: "contentScope")) ?? "all"
+        let gitRaw = (try? content.value(String.self, forProperty: "gitScope")) ?? "all"
+        let includeRaw = (try? content.value(String.self, forProperty: "includeGlobs")) ?? ""
+        let excludeRaw = (try? content.value(String.self, forProperty: "excludeGlobs")) ?? ""
+        let explanation = (try? content.value(String.self, forProperty: "explanation")) ?? ""
+
+        return SearchProposalValidator.validatePlan(
+            question: question,
+            clauses: clauses,
+            contentScope: SearchContentScope(rawValue: scopeRaw) ?? .all,
+            gitScope: SearchGitScope(rawValue: gitRaw) ?? .all,
+            includeGlobs: includeRaw.isEmpty ? [] : [includeRaw],
+            excludeGlobs: excludeRaw.isEmpty ? [] : [excludeRaw],
+            respectGitignore: respectGitignore,
+            explanation: explanation
+        )
+    }
+    #endif
 
     private func stableSearchProposalPrefix(for request: SearchProposalRequest) -> String {
         var lines: [String] = [
@@ -636,54 +725,86 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         let prompt = "\(stablePrefix)\n\nQuestion: \(trimmed)"
 
         do {
-            let rootSchema = DynamicGenerationSchema(
-                name: "SearchProposal",
-                description: "Structured workspace search proposed from a natural-language question",
-                properties: [
-                    DynamicGenerationSchema.Property(name: "pattern", description: "Concise literal search term or regex likely to appear in code", schema: DynamicGenerationSchema(type: String.self)),
-                    DynamicGenerationSchema.Property(name: "isRegex", description: "True if pattern uses regular expression syntax", schema: DynamicGenerationSchema(type: Bool.self)),
-                    DynamicGenerationSchema.Property(name: "isCaseSensitive", description: "True only if case matters", schema: DynamicGenerationSchema(type: Bool.self)),
-                    DynamicGenerationSchema.Property(name: "isWholeWord", description: "True if matching whole identifier words helps", schema: DynamicGenerationSchema(type: Bool.self)),
-                    DynamicGenerationSchema.Property(name: "includeGlobs", description: "Comma-separated include globs like *.swift or Sources/**, or empty string", schema: DynamicGenerationSchema(type: String.self)),
-                    DynamicGenerationSchema.Property(name: "excludeGlobs", description: "Comma-separated exclude globs like Tests/**, or empty string", schema: DynamicGenerationSchema(type: String.self)),
-                    DynamicGenerationSchema.Property(name: "explanation", description: "Short one-line explanation of what this search finds", schema: DynamicGenerationSchema(type: String.self))
-                ]
-            )
-            let schema = try GenerationSchema(root: rootSchema, dependencies: [])
+            let schema = try Self.buildSearchPlanSchema()
             let (session, wasWarm) = await searchProposalWarmPool.take(
                 prefixKey: stablePrefix,
                 instructions: Self.searchProposalInstructions
             )
-            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 160)
+            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 220)
             let response = try await session.respond(to: prompt, schema: schema, options: options)
             guard !Task.isCancelled else { return nil }
 
-            let content = response.content
-            let pattern = (try? content.value(String.self, forProperty: "pattern")) ?? ""
-            let isRegex = (try? content.value(Bool.self, forProperty: "isRegex")) ?? false
-            let isCaseSensitive = (try? content.value(Bool.self, forProperty: "isCaseSensitive")) ?? false
-            let isWholeWord = (try? content.value(Bool.self, forProperty: "isWholeWord")) ?? false
-            let includeRaw = (try? content.value(String.self, forProperty: "includeGlobs")) ?? ""
-            let excludeRaw = (try? content.value(String.self, forProperty: "excludeGlobs")) ?? ""
-            let explanation = (try? content.value(String.self, forProperty: "explanation")) ?? ""
-
             let elapsedMs = elapsedMilliseconds(since: start)
-            let proposal = SearchProposalValidator.validate(
+            let proposal = Self.decodeSearchPlan(
+                from: response.content,
                 question: trimmed,
-                pattern: pattern,
-                isRegex: isRegex,
-                isCaseSensitive: isCaseSensitive,
-                isWholeWord: isWholeWord,
-                includeGlobs: includeRaw.isEmpty ? [] : [includeRaw],
-                excludeGlobs: excludeRaw.isEmpty ? [] : [excludeRaw],
-                respectGitignore: request.respectGitignore,
-                explanation: explanation
+                respectGitignore: request.respectGitignore
             )
             await cache.storeProposal(proposal, for: cacheKey)
-            log("proposeSearch question=\"\(trimmed)\" warm=\(wasWarm) pattern=\"\(proposal?.proposedQuery.pattern ?? "nil")\" ms=\(String(format: "%.1f", elapsedMs))")
+            let clauseSummary = proposal?.clauses.map(\.badgeLabel).joined(separator: " | ") ?? "nil"
+            log("proposeSearch question=\"\(trimmed)\" warm=\(wasWarm) clauses=[\(clauseSummary)] ms=\(String(format: "%.1f", elapsedMs))")
             return proposal
         } catch {
             log("proposeSearch error=\(error.localizedDescription)")
+            return nil
+        }
+        #else
+        return nil
+        #endif
+    }
+
+    public func refineSearch(_ request: SearchRefinementRequest) async -> SearchQueryProposal? {
+        let trimmed = request.question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let status = availability()
+        guard case let .available(_, contextSize) = status else { return nil }
+
+        let cacheKey = "refine|\(request.cacheKey)"
+        let cached = await cache.proposal(for: cacheKey)
+        if cached.hit { return cached.value }
+
+        #if canImport(FoundationModels)
+        let start = ContinuousClock.now
+        let maxPaths = contextSize >= 8192 ? 40 : 22
+        let pathList = request.samplePaths.prefix(maxPaths)
+        var lines: [String] = []
+        if !pathList.isEmpty {
+            lines.append("Workspace file paths (real files):")
+            for path in pathList {
+                lines.append("  \(path)")
+            }
+        }
+        if !request.previousClauses.isEmpty {
+            let prev = request.previousClauses.map { "\($0.tool.rawValue):\($0.query)" }.joined(separator: ", ")
+            lines.append("Previous clauses returned too few hits: \(prev)")
+        }
+        lines.append("Question: \(trimmed)")
+        let prompt = lines.joined(separator: "\n")
+
+        do {
+            let schema = try Self.buildSearchPlanSchema()
+            let session = LanguageModelSession(
+                model: SystemLanguageModel.default,
+                instructions: """
+                The previous search clauses missed. Use the real workspace file paths below to propose 2 to 4 broader, grounded search clauses using vocabulary that actually matches this repository (preferring "path", "coOccurring", "symbol", and simple "text" terms). Never repeat failed clauses unchanged.
+                """
+            )
+            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 220)
+            let response = try await session.respond(to: prompt, schema: schema, options: options)
+            guard !Task.isCancelled else { return nil }
+
+            let elapsedMs = elapsedMilliseconds(since: start)
+            let proposal = Self.decodeSearchPlan(
+                from: response.content,
+                question: trimmed,
+                respectGitignore: request.respectGitignore
+            )
+            await cache.storeProposal(proposal, for: cacheKey)
+            let clauseSummary = proposal?.clauses.map(\.badgeLabel).joined(separator: " | ") ?? "nil"
+            log("refineSearch question=\"\(trimmed)\" clauses=[\(clauseSummary)] ms=\(String(format: "%.1f", elapsedMs))")
+            return proposal
+        } catch {
+            log("refineSearch error=\(error.localizedDescription)")
             return nil
         }
         #else
@@ -1025,6 +1146,96 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         }
         #else
         return nil
+        #endif
+    }
+
+    // MARK: - Surface 6: Chat Context Picker Suggestions
+
+    public func suggestChatContext(_ request: ChatContextSuggestionRequest) async -> [ChatContextSuggestion] {
+        guard !request.candidates.isEmpty else { return [] }
+        let status = availability()
+        guard case let .available(_, contextSize) = status else { return [] }
+
+        let cacheKey = request.cacheKey
+        if let cached = await cache.chatContext(for: cacheKey) {
+            return cached
+        }
+
+        #if canImport(FoundationModels)
+        let start = ContinuousClock.now
+        let maxCandidates = contextSize >= 8192 ? 18 : 10
+        let bounded = Array(request.candidates.prefix(maxCandidates))
+        let slotToCandidate = Dictionary(uniqueKeysWithValues: bounded.enumerated().map { ("\($0.offset + 1)", $0.element) })
+        let slots = bounded.indices.map { "\($0 + 1)" }
+
+        var lines: [String] = ["Available context candidates:"]
+        for (idx, candidate) in bounded.enumerated() {
+            let detailSuffix = candidate.detail.isEmpty ? "" : " — \(candidate.detail)"
+            lines.append("[\(idx + 1)] (\(candidate.kind.rawValue)) \(candidate.title)\(detailSuffix)")
+        }
+        if !request.draft.isEmpty {
+            lines.append("Chat draft: \"\(request.draft)\"")
+        } else {
+            lines.append("Chat draft: (empty — suggest the most directly useful active context such as problems, selection, or recent find results)")
+        }
+        let prompt = lines.joined(separator: "\n")
+
+        do {
+            let slotSchema = DynamicGenerationSchema(
+                name: "ContextSlot",
+                description: "Candidate number from the list",
+                anyOf: slots
+            )
+            let itemSchema = DynamicGenerationSchema(
+                name: "SuggestedContextItem",
+                properties: [
+                    DynamicGenerationSchema.Property(name: "slot", description: "Candidate number", schema: slotSchema),
+                    DynamicGenerationSchema.Property(name: "reason", description: "Short 3 to 8 word reason grounded in the draft and candidate", schema: DynamicGenerationSchema(type: String.self))
+                ]
+            )
+            let rootSchema = DynamicGenerationSchema(
+                name: "ChatContextSuggestions",
+                description: "Up to 3 most relevant existing context candidates to attach",
+                properties: [
+                    DynamicGenerationSchema.Property(
+                        name: "suggestions",
+                        description: "Top 1 to 3 relevant candidates (empty if none relate)",
+                        schema: DynamicGenerationSchema(arrayOf: itemSchema, minimumElements: 0, maximumElements: min(3, slots.count))
+                    )
+                ]
+            )
+            let schema = try GenerationSchema(root: rootSchema, dependencies: [])
+            let session = LanguageModelSession(
+                model: SystemLanguageModel.default,
+                instructions: """
+                Pick up to 3 existing context candidates that would most help answer the developer's chat draft.
+                Only pick candidate numbers from the provided list. Skip unrelated items and return an empty array if nothing clearly matches.
+                Keep each reason concise (3 to 8 words) and grounded strictly in the candidate's title, detail, and draft.
+                """
+            )
+            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 180)
+            let response = try await session.respond(to: prompt, schema: schema, options: options)
+            guard !Task.isCancelled else { return [] }
+
+            let rawItems = (try? response.content.value([GeneratedContent].self, forProperty: "suggestions")) ?? []
+            var pairs: [(candidateID: String, reason: String)] = []
+            for item in rawItems {
+                if let slot = try? item.value(String.self, forProperty: "slot"),
+                   let candidate = slotToCandidate[slot],
+                   let reason = try? item.value(String.self, forProperty: "reason") {
+                    pairs.append((candidate.id, reason))
+                }
+            }
+            let validated = ChatContextSuggestionValidator.validate(pairs, for: request)
+            await cache.storeChatContext(validated, for: cacheKey)
+            log("suggestChatContext candidates=\(bounded.count) suggested=\(validated.count) ms=\(String(format: "%.1f", elapsedMilliseconds(since: start)))")
+            return validated
+        } catch {
+            log("suggestChatContext error=\(error.localizedDescription)")
+            return []
+        }
+        #else
+        return []
         #endif
     }
 

@@ -356,4 +356,110 @@ struct WorkspaceSearchTests {
         folders.isFindShown = true
         #expect(folders.entries.contains(where: { $0.id == SmartEntry.findID && $0.kind == .find && !$0.isPersistent }))
     }
+
+    @Test func contentScopeAndSymbolDeclarationFiltering() async throws {
+        let dir = try makeTempDir("scope-symbols")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let codeURL = dir.appending(path: "Sources/Parser.swift")
+        let testURL = dir.appending(path: "Tests/ParserTests.swift")
+        let docURL = dir.appending(path: "docs/Parser.md")
+        try FileManager.default.createDirectory(at: codeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: testURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: docURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        try """
+        // parseTasks helper comment
+        public struct TasksParser {
+            func parseTasks() -> Int {
+                return runParseTasks()
+            }
+        }
+        """.write(to: codeURL, atomically: true, encoding: .utf8)
+        try """
+        func testParseTasks() {
+            let p = TasksParser()
+            _ = p.parseTasks()
+        }
+        """.write(to: testURL, atomically: true, encoding: .utf8)
+        try "# parseTasks documentation\n".write(to: docURL, atomically: true, encoding: .utf8)
+
+        let root = SearchRoot(url: dir, label: "ws", isMainFolder: true)
+
+        // Code-only + symbols-only should match only the declaration line in Sources/Parser.swift.
+        let query = SearchQuery(pattern: "parseTasks", symbolsOnly: true, contentScope: .code)
+        var results: [SearchFileResult] = []
+        for await event in WorkspaceSearchEngine.search(query: query, roots: [root], gitExecutable: nil) {
+            if case .fileMatched(let file) = event { results.append(file) }
+        }
+        #expect(results.count == 1)
+        #expect(results[0].relativePath == "Sources/Parser.swift")
+        #expect(results[0].matches.map(\.line) == [3])
+
+        // Docs-only scope matches only docs/Parser.md.
+        var docResults: [SearchFileResult] = []
+        for await event in WorkspaceSearchEngine.search(query: SearchQuery(pattern: "parseTasks", contentScope: .docs), roots: [root], gitExecutable: nil) {
+            if case .fileMatched(let file) = event { docResults.append(file) }
+        }
+        #expect(docResults.map(\.relativePath) == ["docs/Parser.md"])
+    }
+
+    @Test func multiClauseSearchPlanFanOutDeduplicationAndRanking() async throws {
+        let dir = try makeTempDir("multi-clause-plan")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let primaryURL = dir.appending(path: "Sources/SidebarSwipeHandler.swift")
+        let secondaryURL = dir.appending(path: "Sources/Notes.swift")
+        try FileManager.default.createDirectory(at: primaryURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        try """
+        public struct SidebarSwipeHandler {
+            func handleSwipeClose(in sidebar: String) {
+                print("closing sidebar on swipe")
+            }
+        }
+        """.write(to: primaryURL, atomically: true, encoding: .utf8)
+        try """
+        // mentions swipe once without sidebar or close
+        let swipeCount = 1
+        """.write(to: secondaryURL, atomically: true, encoding: .utf8)
+
+        let plan = SearchPlan(
+            clauses: [
+                SearchPlanClause(tool: .symbol, query: "handleSwipeClose"),
+                SearchPlanClause(tool: .coOccurring, query: "swipe close sidebar"),
+                SearchPlanClause(tool: .path, query: "Sidebar Swipe"),
+                SearchPlanClause(tool: .text, query: "swipe")
+            ],
+            contentScope: .code
+        )
+        let root = SearchRoot(url: dir, label: "ws", isMainFolder: true)
+        var results: [SearchFileResult] = []
+        for await event in WorkspaceSearchEngine.searchPlan(plan: plan, roots: [root], gitExecutable: nil) {
+            if case .fileMatched(let file) = event { results.append(file) }
+        }
+
+        // Primary file matches all 4 clauses + symbol + path, so it must rank first.
+        #expect(results.count == 2)
+        #expect(results[0].relativePath == "Sources/SidebarSwipeHandler.swift")
+        // Deduplication: line 2 shouldn't have duplicate (line, column) entries from overlapping clauses.
+        let lineCols = results[0].matches.map { "\($0.line):\($0.column)" }
+        #expect(Set(lineCols).count == lineCols.count)
+    }
+
+    @Test func readBoundedLinesRespectsLineAndCharacterLimits() throws {
+        let dir = try makeTempDir("bounded-lines")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileURL = dir.appending(path: "Long.swift")
+        let content = (1...100).map { "let line\($0) = \"\(String(repeating: "x", count: 40))\"" }.joined(separator: "\n")
+        try content.write(to: fileURL, atomically: true, encoding: .utf8)
+
+        let slice = WorkspaceSearchEngine.readBoundedLines(fileURL: fileURL, startLine: 10, maxLines: 20, maxCharacters: 300)
+        #expect(!slice.isEmpty)
+        #expect(slice.count <= 20)
+        #expect(slice.first?.hasPrefix("L10:") == true)
+        let totalChars = slice.reduce(0) { $0 + $1.count + 1 }
+        #expect(totalChars <= 360)
+    }
 }

@@ -1041,7 +1041,36 @@ public struct SearchReorderRequest: Equatable, Sendable {
     }
 }
 
-/// Validates and cleans search query proposals produced by a model or fixture.
+/// Bounded request for a single read-only refinement pass when a search plan yields zero or weak hits.
+public struct SearchRefinementRequest: Equatable, Hashable, Sendable {
+    public let question: String
+    public let previousClauses: [SearchPlanClause]
+    public let samplePaths: [String]
+    public let respectGitignore: Bool
+
+    public init(
+        question: String,
+        previousClauses: [SearchPlanClause],
+        samplePaths: [String],
+        respectGitignore: Bool = true
+    ) {
+        self.question = question
+        self.previousClauses = Array(previousClauses.prefix(4))
+        self.samplePaths = Array(samplePaths.prefix(60))
+        self.respectGitignore = respectGitignore
+    }
+
+    public var cacheKey: String {
+        let clausesKey = previousClauses.map { "\($0.tool.rawValue):\($0.query)" }.joined(separator: ";")
+        return [
+            question.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+            clausesKey,
+            String(samplePaths.count)
+        ].joined(separator: "|")
+    }
+}
+
+/// Validates and cleans search query proposals and multi-clause search plans produced by a model or fixture.
 public enum SearchProposalValidator {
     public static func validate(
         question: String,
@@ -1049,6 +1078,9 @@ public enum SearchProposalValidator {
         isRegex rawRegex: Bool,
         isCaseSensitive: Bool,
         isWholeWord: Bool,
+        symbolsOnly: Bool = false,
+        contentScope: SearchContentScope = .all,
+        gitScope: SearchGitScope = .all,
         includeGlobs rawInclude: [String],
         excludeGlobs rawExclude: [String],
         respectGitignore: Bool,
@@ -1078,15 +1110,176 @@ public enum SearchProposalValidator {
             isRegex: isRegex,
             isCaseSensitive: isCaseSensitive,
             isWholeWord: isWholeWord,
+            symbolsOnly: symbolsOnly,
+            contentScope: contentScope,
+            gitScope: gitScope,
             includeGlobs: includeGlobs,
             excludeGlobs: excludeGlobs,
             respectGitignore: respectGitignore
         )
+        let clauseTool: SearchPlanClause.ToolKind = symbolsOnly ? .symbol : (isRegex ? .regex : .text)
+        let clause = SearchPlanClause(
+            tool: clauseTool,
+            query: pattern,
+            isCaseSensitive: isCaseSensitive,
+            isWholeWord: isWholeWord
+        )
         return SearchQueryProposal(
             question: question,
             proposedQuery: query,
+            clauses: [clause],
             explanation: explanation.isEmpty ? "Suggested structured search" : explanation
         )
+    }
+
+    /// Validates a multi-clause search plan (1–4 clauses, deduplicated, regex-checked, bounded).
+    public static func validatePlan(
+        question: String,
+        clauses rawClauses: [SearchPlanClause],
+        contentScope: SearchContentScope = .all,
+        gitScope: SearchGitScope = .all,
+        includeGlobs rawInclude: [String] = [],
+        excludeGlobs rawExclude: [String] = [],
+        respectGitignore: Bool = true,
+        explanation rawExplanation: String
+    ) -> SearchQueryProposal? {
+        var cleanedClauses: [SearchPlanClause] = []
+        var extraIncludeGlobs: [String] = []
+        var seen = Set<String>()
+        let genericDirs: Set<String> = ["sources", "src", "tests", "test", "docs", "doc", "scripts", "lib", "app"]
+
+        for clause in rawClauses {
+            let trimmed = clause.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !trimmed.contains("\n") else { continue }
+            if clause.tool == .path {
+                let bare = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+                if genericDirs.contains(bare) {
+                    extraIncludeGlobs.append("\(trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")))/**")
+                    continue
+                }
+            }
+            var effectiveTool = clause.tool
+            if effectiveTool == .regex, (try? NSRegularExpression(pattern: trimmed)) == nil {
+                effectiveTool = .text
+            }
+            let dedupKey = "\(effectiveTool.rawValue):\(trimmed.lowercased())"
+            guard seen.insert(dedupKey).inserted else { continue }
+            cleanedClauses.append(SearchPlanClause(
+                tool: effectiveTool,
+                query: trimmed,
+                isCaseSensitive: clause.isCaseSensitive,
+                isWholeWord: clause.isWholeWord
+            ))
+            if cleanedClauses.count >= 4 { break }
+        }
+
+        guard !cleanedClauses.isEmpty else { return nil }
+
+        let includeGlobs = (rawInclude + extraIncludeGlobs)
+            .flatMap(SearchQuery.parseGlobs)
+            .filter { !$0.isEmpty }
+        let excludeGlobs = rawExclude
+            .flatMap(SearchQuery.parseGlobs)
+            .filter { !$0.isEmpty }
+
+        // Choose the most representative primary clause for the editable single-query bar.
+        let primary = cleanedClauses.first(where: { $0.tool == .symbol || $0.tool == .regex || $0.tool == .text })
+            ?? cleanedClauses[0]
+        let primaryQuery = SearchQuery(
+            pattern: primary.query,
+            isRegex: primary.tool == .regex,
+            isCaseSensitive: primary.isCaseSensitive,
+            isWholeWord: primary.isWholeWord,
+            symbolsOnly: primary.tool == .symbol,
+            contentScope: contentScope,
+            gitScope: gitScope,
+            includeGlobs: includeGlobs,
+            excludeGlobs: excludeGlobs,
+            respectGitignore: respectGitignore
+        )
+        let explanation = sanitizeSingleLine(rawExplanation, maxLength: 120)
+        return SearchQueryProposal(
+            question: question,
+            proposedQuery: primaryQuery,
+            clauses: cleanedClauses,
+            explanation: explanation.isEmpty ? "Suggested multi-filter search plan" : explanation
+        )
+    }
+}
+
+// MARK: - Surface 6: Chat Context Picker Suggestions
+
+/// One real candidate attachment offered to AFM3 for ranking in the chat Context picker.
+public struct ChatContextCandidate: Equatable, Hashable, Sendable {
+    public enum Kind: String, Equatable, Hashable, Sendable, CaseIterable {
+        case file
+        case selection
+        case findResults
+        case problems
+        case terminal
+        case build
+        case skill
+    }
+
+    public let id: String
+    public let kind: Kind
+    public let title: String
+    public let detail: String
+
+    public init(id: String, kind: Kind, title: String, detail: String = "") {
+        self.id = id
+        self.kind = kind
+        self.title = sanitizeSingleLine(title, maxLength: 80)
+        self.detail = sanitizeSingleLine(detail, maxLength: 110)
+    }
+}
+
+/// Bounded request sent to AFM3 to rank existing chat context candidates against the user's draft.
+public struct ChatContextSuggestionRequest: Equatable, Hashable, Sendable {
+    public let draft: String
+    public let candidates: [ChatContextCandidate]
+
+    public init(draft: String, candidates: [ChatContextCandidate]) {
+        self.draft = sanitizeSingleLine(draft, maxLength: 320)
+        self.candidates = Array(candidates.prefix(24))
+    }
+
+    public var cacheKey: String {
+        let candidateKey = candidates.map { "\($0.id):\($0.title)" }.joined(separator: ",")
+        return "\(draft.lowercased())|\(candidateKey)"
+    }
+}
+
+/// One validated on-device suggestion for the chat Context picker.
+public struct ChatContextSuggestion: Equatable, Hashable, Sendable, Identifiable {
+    public var id: String { candidateID }
+    public let candidateID: String
+    public let reason: String
+
+    public init(candidateID: String, reason: String) {
+        self.candidateID = candidateID
+        self.reason = reason
+    }
+}
+
+/// Strict validator ensuring chat context suggestions only reference real candidates and have concise reasons.
+public enum ChatContextSuggestionValidator {
+    public static func validate(
+        _ raw: [(candidateID: String, reason: String)],
+        for request: ChatContextSuggestionRequest,
+        limit: Int = 3
+    ) -> [ChatContextSuggestion] {
+        let validIDs = Set(request.candidates.map(\.id))
+        var seen = Set<String>()
+        var output: [ChatContextSuggestion] = []
+        for item in raw {
+            guard validIDs.contains(item.candidateID), seen.insert(item.candidateID).inserted else { continue }
+            let cleanedReason = sanitizeSingleLine(item.reason, maxLength: 72)
+            guard !cleanedReason.isEmpty else { continue }
+            output.append(ChatContextSuggestion(candidateID: item.candidateID, reason: cleanedReason))
+            if output.count >= limit { break }
+        }
+        return output
     }
 }
 
@@ -1276,13 +1469,21 @@ public protocol InterfaceIntelligenceProvider: Sendable {
     /// Optionally prewarms the on-device search-proposal session when Find in Files opens.
     func prewarmSearchProposal(for request: SearchProposalRequest) async
 
-    /// Proposes an editable structured search from a natural-language Find in Files question.
+    /// Proposes an editable structured search plan from a natural-language Find in Files question.
     /// Returns `nil` when off or unavailable.
     func proposeSearch(_ request: SearchProposalRequest) async -> SearchQueryProposal?
+
+    /// Refines a search plan once when the initial fan-out returns zero or weak hits, grounded in real paths.
+    /// Returns `nil` when off, unavailable, or no better plan can be proposed.
+    func refineSearch(_ request: SearchRefinementRequest) async -> SearchQueryProposal?
 
     /// Reorders existing Find in Files result files with one-line reasons from bounded matched lines.
     /// Returns `nil` when off, unavailable, or fewer than 2 files matched.
     func reorderSearchResults(_ request: SearchReorderRequest) async -> SearchModelReordering?
+
+    /// Ranks existing chat Context picker candidates against the user's draft with short reasons.
+    /// Strictly limited to `request.candidates`; returns empty when off or unavailable.
+    func suggestChatContext(_ request: ChatContextSuggestionRequest) async -> [ChatContextSuggestion]
 
     /// Drafts a commit message from bounded Git status and diff excerpts.
     /// Returns `nil` when off, unavailable, or generation fails.
@@ -1301,6 +1502,8 @@ public extension InterfaceIntelligenceProvider {
     func suggestSidebarExtras(_ request: SidebarExtrasRequest) async -> [SmartEntry.ID: String] { [:] }
     func prewarmIntentClassifier(for request: IntentPreviewRequest) async {}
     func prewarmSearchProposal(for request: SearchProposalRequest) async {}
+    func refineSearch(_ request: SearchRefinementRequest) async -> SearchQueryProposal? { nil }
+    func suggestChatContext(_ request: ChatContextSuggestionRequest) async -> [ChatContextSuggestion] { [] }
 }
 
 /// Deterministic curated-only implementation used when on-device intelligence is turned off
@@ -1367,6 +1570,7 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
     private let helpAnswerByLowercasedQuestion: [String: String]
     private let defaultChatTitle: String?
     private let sidebarExtraReason: String?
+    private let chatContextSuggestions: [ChatContextSuggestion]
     private let registry: SettingsRegistry
     private let simulatedDelayNanoseconds: UInt64
 
@@ -1382,10 +1586,12 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         helpAnswerByQuestion: [String: String] = [:],
         defaultChatTitle: String? = nil,
         sidebarExtraReason: String? = nil,
+        chatContextSuggestions: [ChatContextSuggestion] = [],
         registry: SettingsRegistry = .builtIn,
         simulatedDelayNanoseconds: UInt64 = 0
     ) {
         self.sidebarExtraReason = sidebarExtraReason
+        self.chatContextSuggestions = chatContextSuggestions
         self.status = availability
         self.sidebarBoost = sidebarBoost
         var loweredIntents: [String: RawIntentProposal] = [:]
@@ -1471,16 +1677,74 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         guard let scripted = searchProposalByLowercasedQuestion[key] ?? defaultSearchProposal else {
             return nil
         }
+        if !scripted.clauses.isEmpty {
+            return SearchProposalValidator.validatePlan(
+                question: trimmed,
+                clauses: scripted.clauses,
+                contentScope: scripted.proposedQuery.contentScope,
+                gitScope: scripted.proposedQuery.gitScope,
+                includeGlobs: scripted.proposedQuery.includeGlobs,
+                excludeGlobs: scripted.proposedQuery.excludeGlobs,
+                respectGitignore: scripted.proposedQuery.respectGitignore,
+                explanation: scripted.explanation
+            )
+        }
         return SearchProposalValidator.validate(
             question: trimmed,
             pattern: scripted.proposedQuery.pattern,
             isRegex: scripted.proposedQuery.isRegex,
             isCaseSensitive: scripted.proposedQuery.isCaseSensitive,
             isWholeWord: scripted.proposedQuery.isWholeWord,
+            symbolsOnly: scripted.proposedQuery.symbolsOnly,
+            contentScope: scripted.proposedQuery.contentScope,
+            gitScope: scripted.proposedQuery.gitScope,
             includeGlobs: scripted.proposedQuery.includeGlobs,
             excludeGlobs: scripted.proposedQuery.excludeGlobs,
             respectGitignore: scripted.proposedQuery.respectGitignore,
             explanation: scripted.explanation
+        )
+    }
+
+    public func refineSearch(_ request: SearchRefinementRequest) async -> SearchQueryProposal? {
+        guard status.isAvailable else { return nil }
+        let trimmed = request.question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if simulatedDelayNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: simulatedDelayNanoseconds)
+            if Task.isCancelled { return nil }
+        }
+        let key = trimmed.lowercased()
+        guard let scripted = searchProposalByLowercasedQuestion[key] ?? defaultSearchProposal else {
+            return nil
+        }
+        return SearchProposalValidator.validatePlan(
+            question: trimmed,
+            clauses: scripted.clauses.isEmpty ? scripted.searchPlan.clauses : scripted.clauses,
+            contentScope: scripted.proposedQuery.contentScope,
+            gitScope: scripted.proposedQuery.gitScope,
+            includeGlobs: scripted.proposedQuery.includeGlobs,
+            excludeGlobs: scripted.proposedQuery.excludeGlobs,
+            respectGitignore: request.respectGitignore,
+            explanation: scripted.explanation
+        )
+    }
+
+    public func suggestChatContext(_ request: ChatContextSuggestionRequest) async -> [ChatContextSuggestion] {
+        guard status.isAvailable, !request.candidates.isEmpty else { return [] }
+        if simulatedDelayNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: simulatedDelayNanoseconds)
+            if Task.isCancelled { return [] }
+        }
+        if !chatContextSuggestions.isEmpty {
+            return ChatContextSuggestionValidator.validate(
+                chatContextSuggestions.map { ($0.candidateID, $0.reason) },
+                for: request
+            )
+        }
+        guard let first = request.candidates.first else { return [] }
+        return ChatContextSuggestionValidator.validate(
+            [(first.id, "Matches your current draft")],
+            for: request
         )
     }
 

@@ -77,8 +77,18 @@ enum AppIntelligence {
                 searchProposalByQuestion: [
                     "where do we parse tasks.json": SearchQueryProposal(
                         question: "where do we parse tasks.json",
-                        proposedQuery: SearchQuery(pattern: "tasks\\.json|TaskDefinition", isRegex: true, includeGlobs: ["*.swift"]),
-                        explanation: "Finds tasks.json loading and TaskDefinition parsing in Swift sources"
+                        proposedQuery: SearchQuery(
+                            pattern: "tasks\\.json|TaskDefinition",
+                            isRegex: true,
+                            contentScope: .code,
+                            includeGlobs: ["*.swift"]
+                        ),
+                        clauses: [
+                            SearchPlanClause(tool: .text, query: "tasks.json"),
+                            SearchPlanClause(tool: .symbol, query: "TaskDefinition"),
+                            SearchPlanClause(tool: .path, query: "Tasks")
+                        ],
+                        explanation: "Combines tasks.json text, TaskDefinition symbols, and Tasks paths in code"
                     )
                 ],
                 defaultCommitMessage: "Update workspace changes",

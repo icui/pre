@@ -1503,7 +1503,7 @@ struct ChatView: View {
         .accessibilityLabel("Add Context or Skill")
         .help("Add Context or Skill")
         .popover(isPresented: $composer.choosingContext) {
-            ChatContextPicker(window: window, chatID: chatID, pick: { attachment in
+            ChatContextPicker(window: window, chatID: chatID, draft: composer.text, pick: { attachment in
                 composer.choosingContext = false
                 window.addChatContext(attachment, to: chatID)
             }, pickSkill: { skill in

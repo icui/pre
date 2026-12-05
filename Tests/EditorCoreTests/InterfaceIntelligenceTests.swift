@@ -572,7 +572,8 @@ struct InterfaceIntelligenceTests {
             let proposal = await provider.proposeSearch(req)
             let elapsed = start.duration(to: .now)
             if let proposal {
-                print("[BENCH] searchProposal \"\(q)\" -> pattern=\"\(proposal.proposedQuery.pattern)\" regex=\(proposal.proposedQuery.isRegex) globs=\(proposal.proposedQuery.includeGlobs) | \(proposal.explanation) | wall=\(elapsed)")
+                let clauses = proposal.clauses.map(\.badgeLabel).joined(separator: " | ")
+                print("[BENCH] searchProposal \"\(q)\" -> clauses=[\(clauses)] scope=\(proposal.proposedQuery.contentScope.rawValue) git=\(proposal.proposedQuery.gitScope.rawValue) globs=\(proposal.proposedQuery.includeGlobs) | \(proposal.explanation) | wall=\(elapsed)")
             } else {
                 print("[BENCH] searchProposal \"\(q)\" -> nil | wall=\(elapsed)")
             }
@@ -648,5 +649,55 @@ struct InterfaceIntelligenceTests {
             value: .bool(false),
             scope: .global
         ))
+    }
+
+    @Test func searchPlanValidatorDeduplicatesAndFallsBackInvalidRegex() {
+        let proposal = SearchProposalValidator.validatePlan(
+            question: "find sidebar swipe",
+            clauses: [
+                SearchPlanClause(tool: .symbol, query: "SwipeTracker"),
+                SearchPlanClause(tool: .symbol, query: "swipetracker"),
+                SearchPlanClause(tool: .regex, query: "[invalid("),
+                SearchPlanClause(tool: .path, query: "Sidebar"),
+                SearchPlanClause(tool: .coOccurring, query: "swipe close"),
+                SearchPlanClause(tool: .text, query: "extraFifthClause")
+            ],
+            contentScope: .code,
+            gitScope: .modified,
+            explanation: "Finds sidebar swipe handling"
+        )
+        #expect(proposal != nil)
+        #expect(proposal?.clauses.count == 4)
+        #expect(proposal?.clauses[0].tool == .symbol)
+        #expect(proposal?.clauses[1].tool == .text)
+        #expect(proposal?.proposedQuery.contentScope == .code)
+        #expect(proposal?.proposedQuery.gitScope == .modified)
+    }
+
+    @Test func chatContextSuggestionsRejectInventedCandidatesAndUnavailableFallsBack() async {
+        let candidates = [
+            ChatContextCandidate(id: "problems", kind: .problems, title: "Current Problems (2)", detail: "Tasks.swift:42 error"),
+            ChatContextCandidate(id: "file:/repo/Tasks.swift", kind: .file, title: "Tasks.swift", detail: "Sources/Tasks.swift")
+        ]
+        let req = ChatContextSuggestionRequest(draft: "fix the build error in Tasks.swift", candidates: candidates)
+
+        let validated = ChatContextSuggestionValidator.validate([
+            ("invented:file", "Hallucinated file"),
+            ("problems", "Contains the current build error"),
+            ("problems", "Duplicate entry"),
+            ("file:/repo/Tasks.swift", "Mentioned directly in your draft")
+        ], for: req)
+        #expect(validated.map(\.candidateID) == ["problems", "file:/repo/Tasks.swift"])
+
+        let unavailable = CuratedInterfaceIntelligence(availability: .unavailable(.appleIntelligenceNotEnabled))
+        #expect(await unavailable.suggestChatContext(req).isEmpty)
+        #expect(await unavailable.refineSearch(SearchRefinementRequest(question: "where is x", previousClauses: [], samplePaths: [])) == nil)
+
+        let fixture = FixtureInterfaceIntelligence(chatContextSuggestions: [
+            ChatContextSuggestion(candidateID: "file:/repo/Tasks.swift", reason: "Matches draft"),
+            ChatContextSuggestion(candidateID: "nonexistent", reason: "Should be dropped")
+        ])
+        let suggested = await fixture.suggestChatContext(req)
+        #expect(suggested.map(\.candidateID) == ["file:/repo/Tasks.swift"])
     }
 }

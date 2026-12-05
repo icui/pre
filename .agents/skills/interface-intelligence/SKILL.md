@@ -42,10 +42,14 @@ Measured on **AFM 3 Core Advanced (8192 tokens)** with `samplingMode: .greedy`:
   - `"set claude cli path to /usr/local/bin/claude"` → `nil` (`readOnly` setting blocked, `1640 ms`)
   - `"hello there"` → `nil` (ambiguous rejected, `1673 ms`)
 - **Chat message target (Step 17)**: rule 7 `chatMessage` (questions or requests for explanation no other rule performs), `targetID` = exact title from a `Chats:` list of up to 6 active chats (in the per-call prompt, not the warm prefix), else new chat. The validator always sends the typed text (the model once shortened "what does ChatPromptBuilder reserve for history" to "ChatPromptBuilder") and an unknown title falls back to a new chat. Live on this repo all 10 scenarios above kept their kinds; "explain how chat profiles are stored" → new chat, "in the explain how chat profiles are stored chat, ask which scope wins" → that chat. "run the test suite" picks "Build Pre" when the test task is named "Test EditorCore" (pre-existing). `PreIntelligenceDebug` NSLog lines didn't show in `log show` this time; read the suggestion row through the AX tree instead (row value starts with "Suggested action:").
-- **Find in Files natural-language search proposal**:
-  - `"where do we parse tasks.json"` → regex `tasks\.json`, include `Sources/**` (`1439 ms`)
-  - `"find sidebar swipe close handling"` → regex `swipeClose|SidebarHandler`, include `Sources/**/*.swift` (`1773 ms`)
-- **Find in Files result-file reordering** (`3` matched files): `1628 ms`; promoted implementation `Sources/EditorCore/Tasks.swift` above `README.md` and `Tests/EditorCoreTests/TasksTests.swift` with one-line reasons grounded strictly in matched lines.
+- **Find in Files multi-filter search plan (Step 25)**:
+  - Prewarmed single-shot guided generation (`SearchPlanProposal`, `maximumResponseTokens: 220`) selecting 1–4 clauses from `symbol`, `path`, `coOccurring`, `text`, `regex` plus `contentScope` (`all`/`code`/`tests`/`docs`) and `gitScope` (`all`/`modified`/`recent`), executed in parallel locally and merged/deduplicated by `WorkspaceSearchEngine.searchPlan`.
+  - `"where do we parse tasks.json"` → `[symbol: parseTasks|TasksFile | path: Tasks.json]`, `scope=code` (`2351 ms` warm)
+  - `"find sidebar swipe close handling"` → `[all: sidebar swipe close | symbol: SidebarHandler]`, `scope=code` (`2791 ms` warm); `coOccurring` (`all:`) catches real files even when the guessed symbol name doesn't exist verbatim.
+  - **Generic-folder `path` guard**: AFM3 occasionally puts a bare top-level folder like `Sources/` into a `path` clause; `SearchProposalValidator.validatePlan` converts bare top-level directory names (`sources`, `src`, `tests`, `docs`, etc.) into `includeGlobs` (`Sources/**`) instead of letting them match every file as a path hit.
+  - **Refinement (`refineSearch`)**: bounded single-shot fallback (40 paths on 8192 tokens, 22 on 4096) offered via **Dig Deeper** only when an active plan returns ≤1 file.
+- **Find in Files result-file reordering** (`3` matched files): `1628–1754 ms`; promoted implementation `Sources/EditorCore/Tasks.swift` above `README.md` and `Tests/EditorCoreTests/TasksTests.swift` with one-line reasons grounded strictly in matched lines.
+- **Chat Context Picker suggestions (Step 25)**: `suggestChatContext` uses slot-number enums (`"1"..."N"`, bounded to 18 candidates on 8192 tokens / 10 on 4096, `maximumResponseTokens: 180`), validated by `ChatContextSuggestionValidator` (up to 3 real candidates, never invents files, attaches only on click).
 
 ## Sidebar row limits and extra entries
 

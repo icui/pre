@@ -77,11 +77,19 @@ private final class PickerState: ObservableObject {
     @Published var query = ""
     @Published var loading = true
     @Published var historyExpanded = false
+    @Published var suggestions: [ChatContextSuggestion] = []
+    @Published var isSuggesting = false
+}
+
+private struct ContextCandidateAction {
+    let candidate: ChatContextCandidate
+    let perform: () -> Void
 }
 
 struct ChatContextPicker: View {
     let window: WorkspaceWindowModel
     let chatID: SmartEntry.ID
+    let draft: String
     let pick: (ChatAttachment) -> Void
     let pickSkill: (AgentSkill) -> Void
     @StateObject private var state = PickerState()
@@ -102,6 +110,9 @@ struct ChatContextPicker: View {
                 .paneTextField()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 7) {
+                    if state.query.isEmpty {
+                        suggestedSection
+                    }
                     let skills = matchingSkills
                     if !skills.isEmpty {
                         Text("Skills")
@@ -180,6 +191,188 @@ struct ChatContextPicker: View {
             }
             state.files = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
             state.loading = false
+            await loadSuggestions()
         }
+    }
+
+    @ViewBuilder
+    private var suggestedSection: some View {
+        let actionsByID = Dictionary(uniqueKeysWithValues: buildCandidateActions().map { ($0.candidate.id, $0) })
+        let resolved = state.suggestions.compactMap { suggestion -> (ChatContextSuggestion, ContextCandidateAction)? in
+            guard let action = actionsByID[suggestion.candidateID] else { return nil }
+            return (suggestion, action)
+        }
+        if state.isSuggesting && resolved.isEmpty {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Text("Suggested")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                ProgressView()
+                    .controlSize(.mini)
+                    .scaleEffect(0.7)
+            }
+        } else if !resolved.isEmpty {
+            HStack(spacing: 4) {
+                Image(systemName: "sparkles")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Text("Suggested")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(resolved, id: \.0.id) { suggestion, action in
+                Button {
+                    action.perform()
+                } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(action.candidate.title)
+                            .lineLimit(1)
+                        Text(suggestion.reason)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            Divider()
+        }
+    }
+
+    private func buildCandidateActions() -> [ContextCandidateAction] {
+        var actions: [ContextCandidateAction] = []
+
+        if let selection = window.lastChatSelection {
+            actions.append(ContextCandidateAction(
+                candidate: ChatContextCandidate(
+                    id: "selection",
+                    kind: .selection,
+                    title: "Selection · " + selection.title,
+                    detail: String(selection.text.prefix(100))
+                ),
+                perform: { pick(selection) }
+            ))
+        }
+
+        if !window.findViewState.results.isEmpty {
+            let paths = window.findViewState.results.prefix(4).map(\.relativePath).joined(separator: ", ")
+            actions.append(ContextCandidateAction(
+                candidate: ChatContextCandidate(
+                    id: "findResults",
+                    kind: .findResults,
+                    title: "Current Find Results",
+                    detail: "\(window.findViewState.queryText): \(paths)"
+                ),
+                perform: {
+                    if let attachment = window.findChatContext() { pick(attachment) }
+                }
+            ))
+        }
+
+        if window.problemCount > 0 {
+            let firstProblem = window.problemsChatContext().map { String($0.text.prefix(100)) } ?? "\(window.problemCount) problems"
+            actions.append(ContextCandidateAction(
+                candidate: ChatContextCandidate(
+                    id: "problems",
+                    kind: .problems,
+                    title: "Current Problems (\(window.problemCount))",
+                    detail: firstProblem
+                ),
+                perform: {
+                    if let attachment = window.problemsChatContext() { pick(attachment) }
+                }
+            ))
+        }
+
+        for entry in (window.terminals.entries + window.taskRuns.entries).prefix(4) {
+            let isBuild = window.taskRuns.run(entry.id) != nil
+            actions.append(ContextCandidateAction(
+                candidate: ChatContextCandidate(
+                    id: "output:\(entry.id)",
+                    kind: isBuild ? .build : .terminal,
+                    title: (isBuild ? "Build · " : "Terminal · ") + entry.title,
+                    detail: entry.title
+                ),
+                perform: {
+                    if let attachment = window.outputChatContext(entry) { pick(attachment) }
+                }
+            ))
+        }
+
+        for skill in matchingSkills.prefix(4) {
+            actions.append(ContextCandidateAction(
+                candidate: ChatContextCandidate(
+                    id: "skill:\(skill.id)",
+                    kind: .skill,
+                    title: "Skill · " + skill.name,
+                    detail: skill.description
+                ),
+                perform: { pickSkill(skill) }
+            ))
+        }
+
+        // Prioritize open files and files whose path matches words in the draft.
+        let draftWords = Set(
+            draft.lowercased()
+                .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+                .map(String.init)
+                .filter { $0.count >= 3 }
+        )
+        let openURLs = Set(window.folders.entries.compactMap { $0.kind == .file ? $0.url.map(FileNode.canonical) : nil })
+        let rankedFiles = state.files.sorted { lhs, rhs in
+            let lOpen = openURLs.contains(FileNode.canonical(lhs.url))
+            let rOpen = openURLs.contains(FileNode.canonical(rhs.url))
+            let lHits = draftWords.reduce(0) { $0 + (lhs.path.lowercased().contains($1) ? 1 : 0) }
+            let rHits = draftWords.reduce(0) { $0 + (rhs.path.lowercased().contains($1) ? 1 : 0) }
+            if lHits != rHits { return lHits > rHits }
+            if lOpen != rOpen { return lOpen && !rOpen }
+            return lhs.path < rhs.path
+        }
+
+        for file in rankedFiles.prefix(10) {
+            let displayPath = window.folders.references.isEmpty
+                ? file.path
+                : file.root.lastPathComponent + "/" + file.path
+            actions.append(ContextCandidateAction(
+                candidate: ChatContextCandidate(
+                    id: "file:\(file.url.path)",
+                    kind: .file,
+                    title: file.url.lastPathComponent,
+                    detail: displayPath
+                ),
+                perform: {
+                    if let attachment = window.fileChatContext(file.url) { pick(attachment) }
+                }
+            ))
+        }
+
+        return actions
+    }
+
+    private func loadSuggestions() async {
+        guard window.intelligenceAvailability.isAvailable else { return }
+        let candidates = buildCandidateActions().map(\.candidate)
+        guard !candidates.isEmpty else { return }
+        // Only run suggestions when there is a draft or active workspace signal (problems/selection/find).
+        let trimmedDraft = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasActiveSignal = window.problemCount > 0
+            || window.lastChatSelection != nil
+            || !window.findViewState.results.isEmpty
+        guard !trimmedDraft.isEmpty || hasActiveSignal else { return }
+
+        let request = ChatContextSuggestionRequest(draft: trimmedDraft, candidates: candidates)
+        let provider = window.intelligenceProvider
+        state.isSuggesting = true
+        let suggested = await Task.detached(priority: .utility) {
+            await provider.suggestChatContext(request)
+        }.value
+        guard !Task.isCancelled else {
+            state.isSuggesting = false
+            return
+        }
+        state.isSuggesting = false
+        state.suggestions = suggested
     }
 }

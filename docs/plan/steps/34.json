@@ -1,5 +1,5 @@
 {
-  "archived" : false,
+  "archived" : true,
   "blockerNote" : "",
   "blockerStepIDs" : [
 
@@ -13,6 +13,6 @@
   "schemaVersion" : 1,
   "status" : "todo",
   "title" : "Overview marks beside the scrollbar (future)",
-  "updatedAt" : "2026-12-02T05:20:31.432Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-04T23:11:54.444Z",
+  "updatedBy" : "human"
 }
