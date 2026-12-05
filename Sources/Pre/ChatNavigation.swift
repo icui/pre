@@ -12,6 +12,8 @@ final class ChatNavigator: ObservableObject, FindBarController {
     @Published var following = true
     /// Conversation messages when `following` turned off, to tell whether anything new arrived.
     var seenCount = 0
+    /// True while a trackpad or mouse scroll is under way, so streaming output doesn't fight it.
+    var userScrolling = false
     /// The transcript item at the top of the view, for prompt jumps and restoring the position.
     var topItemID: UUID?
     /// Expanded groups of tool calls, by the group's id.

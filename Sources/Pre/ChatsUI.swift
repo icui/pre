@@ -1021,13 +1021,21 @@ struct ChatView: View {
         } action: { old, new in
             // The empty stack before the rows arrive reads as "at the end"; don't let it resume following.
             guard transcriptGate.ready else { return }
-            // Growing content leaves the offset alone; only scrolling up moves it back.
-            if new.toBottom < 24 {
+            // Growing content leaves the offset alone; only scrolling up moves it back. A scroll
+            // up by the person stops following even near the end (the bounce back from
+            // overscrolling past the end, where `toBottom` is negative, doesn't count).
+            let movedUp = new.offset < old.offset - 1 && new.toBottom > 1
+            if movedUp, navigator.userScrolling || new.toBottom >= 24 {
+                if navigator.following {
+                    navigator.following = false
+                    navigator.seenCount = conversationCount
+                }
+            } else if new.toBottom < 24 {
                 if !navigator.following { navigator.following = true }
-            } else if new.offset < old.offset - 1, navigator.following {
-                navigator.following = false
-                navigator.seenCount = conversationCount
             }
+        }
+        .onScrollPhaseChange { _, phase in
+            navigator.userScrolling = phase == .interacting || phase == .decelerating || phase == .tracking
         }
         .onDisappear { if navigator.following { navigator.topItemID = nil } }
         .onAppear {
@@ -1052,7 +1060,8 @@ struct ChatView: View {
     }
 
     private func followOutput(_ proxy: ScrollViewProxy) {
-        guard navigator.following else { return }
+        // A programmatic scroll mid-gesture would cut the gesture off.
+        guard navigator.following, !navigator.userScrolling else { return }
         proxy.scrollTo("bottom", anchor: .bottom)
     }
 
