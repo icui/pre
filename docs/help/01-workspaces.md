@@ -64,7 +64,7 @@ When you quit (**⌘Q**), Pre asks about unsaved files and running terminal comm
 
 ## Browse history
 
-The sidebar shows only the newest past chats, commits, and closed terminals. Press **⌘Y** (**Go → History**) to open the full list in the current pane (change this under **Where Entries Open → Navigation**).
+The sidebar shows only the newest past chats, commits, and closed terminals. Press **⌘Y** (**Go → History**) to open the full list in a pane (change this under **Where Entries Open → Navigation**).
 
 1. Choose **Chats**, **Commits**, or **Terminals** at the top.
 2. Type in the filter field to narrow results—every word must match (title, author, commit hash, terminal folder, or output). Click **Load More Commits** at the bottom to load past the initial 200.

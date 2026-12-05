@@ -1032,7 +1032,11 @@ final class WorkspaceWindowModel: ObservableObject {
         ensureListedInSidebar(entry)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
-        area.open(entry)
+        if let existing = area.layout.pane(containing: entry.id) {
+            area.focus(existing)
+        } else {
+            area.open(entry, at: area.layout.focusedPane.map { .replace($0) })
+        }
         syncSelection()
         intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }

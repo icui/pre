@@ -116,8 +116,9 @@ extension WorkspaceWindowModel {
     private func show(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false) {
         guard let session = terminals.session(id) else { return }
         if let popup = area.popup, popup.entry != id { _ = dismissPopupForEscape() }
-        // A pane showing the Terminal entry becomes this terminal in place.
-        if let pane = area.layout.pane(containing: SmartEntry.terminalLauncherID), edge == nil,
+        // A pane showing the Terminal entry becomes this terminal in place (unless already open).
+        if area.layout.pane(containing: id) == nil,
+           let pane = area.layout.pane(containing: SmartEntry.terminalLauncherID), edge == nil,
            !asConfigured || configuredPlacement(for: session.entry) == .pane {
             ensureListedInSidebar(session.entry)
             sidebarActivity.record(session.entry.id)

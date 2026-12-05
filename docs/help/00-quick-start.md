@@ -16,7 +16,7 @@ Clicking an entry that is already visible focuses it rather than opening a dupli
 
 ## Popups vs. panes
 
-**Panes** tile the main area for side-by-side work. By default, chats open in a right pane, terminals, tasks and problems open in a bottom pane, Find in Files, Settings and Help open as a popup, and files replace the current pane (customize this under **Settings → Sidebar → Where Entries Open**).
+**Panes** tile the main area in a fixed layout that only changes when you drag to a pane edge or use **View → Layout** split commands. By default, **Utilities** (Find in Files, Settings, Help) open as a **Popup**, and everything else opens in a **Pane**—filling a blank slot or replacing the least recently used pane (customize this under **Settings → Sidebar → Where Entries Open**).
 
 **Popups** float over your panes for a quick look—Settings (**⌘,**), History (**⌘Y**), the User Guide, or any entry you peek at—without disturbing your splits.
 
