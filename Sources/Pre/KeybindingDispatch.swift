@@ -85,7 +85,8 @@ enum KeybindingDispatch {
     /// active control owns Escape itself (terminal, input box, IME composition, Find bar, inline form).
     private static func handleEscape(in window: NSWindow, model: WorkspaceWindowModel) -> Bool {
         let responder = window.firstResponder
-        if responder is PreTerminalView { return false }
+        // The editor's own cancelOperation closes its Find bar first, then unfocuses the pane.
+        if responder is PreTerminalView || responder is CodeEditorTextView { return false }
         if let textView = responder as? NSTextView, textView.hasMarkedText() { return false }
         let owner: NSResponder? = if let editor = responder as? NSTextView, editor.isFieldEditor,
                                      let delegate = editor.delegate as? NSResponder {
@@ -96,7 +97,7 @@ enum KeybindingDispatch {
         if owner is UnifiedInputField { return false }
         if let field = owner as? OccludableTextField, field.handlesEscape { return false }
         if let buffer = model.activeEditorBuffer, buffer.findState.isPresented,
-           let view = owner as? NSView, !(view is CodeEditorTextView),
+           let view = owner as? NSView,
            let findField = buffer.findState.findField,
            let bar = findField.superview?.superview,
            view.isDescendant(of: bar) {

@@ -59,9 +59,7 @@ Everything the user can look at is a smart entry in one sidebar. A deterministic
 
 **Decided.** Two parts fill the window: one **sidebar** on the left and the **main area** for the rest. There are no tabs and no sidebar pages.
 
-**Decided (2026-11-22).** The main area's title bar holds the unified input box in the center, so it stays in view when the sidebar is collapsed. Like VS Code's command center, the idle box shows the window title, so the title isn't repeated beside it. Clicking outside it ends editing and keeps the text; Esc clears it.
-
-**Deferred.** Whether there is a status bar, and what else the title bar holds.
+**Decided (2026-11-22).** The main area's title bar holds the unified input box in the center, so it stays in view when the sidebar is collapsed. Like VS Code's command center, the idle box shows the window title, so the title isn't repeated beside it. Clicking outside it ends editing and keeps the text; Esc clears it. Additional window-level controls (such as layout actions) can sit at the trailing edge of the title bar.
 
 ```
 ┌─────────────────────────┬──────────────────────────────────────────┐
@@ -126,7 +124,7 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 
 - **Folders**: the window's **main folder**, named after the folder, then one entry per **reference folder**. Click one to open its file explorer.
 - **Changes**: the workspace's Git changes.
-- **Worktrees** (Proposed): the Git worktrees of the main folder's repository, so separate lines of work (a branch, an isolated agent run) are listed in one place. Opening one opens its own window with the worktree as main folder (decided 2026-11-23).
+- **Worktrees**: the Git worktrees of the main folder's repository, so separate lines of work (a branch, an isolated agent run) are listed in one place. Opening one opens its own window with the worktree as main folder (decided 2026-11-23).
 - **Active chats**: agent conversations in progress.
 - **Terminal sessions**: running terminals. While none runs, a persistent **Terminal** entry stands in their place (like Home without a folder); opening it starts a shell in the main folder, whose entry replaces it (decided 2026-11-24).
 - **Configured tasks and running builds**: workspace tasks defined in `.pre/tasks.json` (builds, tests, scripts) appear as persistent entries by default (clicking opens a ready-to-run view; a trailing quick action runs or stops in place, reusing the entry while running or finished). When `.pre/tasks.json` is absent or has no tasks, a persistent **Configure Task** entry takes their place and opens the GUI `tasks.json` editor (with direct raw JSON editing). Ad-hoc runs (global tasks or concurrent runs) also appear as persistent running-build entries until closed.
@@ -138,7 +136,7 @@ Rules:
 - **Home.** With no folder open, the folders' place is taken by **Home**: open a folder, or pick a recent one. Once a folder is open, Home is no longer pinned but stays reachable from the menu bar and the unified input box.
 - **Hide with a left swipe.** Any persistent entry can be hidden. A hidden entry is brought back from the unified input box (search for it).
 - **Always in the menu bar.** Every persistent entry (including user-pinned entries) and every built-in persistent entry (even if unpinned or hidden) stays reachable from the menu bar, so the menu is a stable map of the app.
-- **One list, persistent entries first.** Persistent entries keep a stable order at the top; only the non-persistent entries below reorder with activity. **Negotiable:** whether a divider separates the two.
+- **One list, persistent entries first.** Persistent entries keep a stable order at the top, separated by a divider from the non-persistent entries below that reorder with activity.
 
 ### 4. Non-persistent smart entries
 
@@ -155,10 +153,8 @@ Rules:
 
 **Ordering.** Whether an entry turns up, and in what order, is decided by a **curated algorithm**: deterministic, explainable signals such as recency, frequency, Git status, agent activity and errors in output. AFM3 doesn't reorder entries. It can optionally surface one related hidden entry per limited group beyond its row limit, never invents entries, and can be turned off.
 
-**Proposed** (carried over, to settle in the prototype):
-
 - **Rows don't move under the user.** Reordering waits until the pointer and keyboard are outside the sidebar, and is animated (a crossfade with Reduce Motion).
-- **Why is this here?** Each non-persistent entry can show a one-line reason ("edited by Fix parser 2 min ago").
+- **Why is this here?** (Proposed) Each non-persistent entry can show a one-line reason ("edited by Fix parser 2 min ago").
 
 ### 5. Unified input box
 
@@ -175,7 +171,7 @@ Everything that can be looked at: code editor, diff, chat, terminal, file explor
 
 **Decided (2026-11-29): terminology.** Each tile of the main area is a **pane**, which shows one smart entry; a **popup** floats the entry over the panes instead; a **split** divides panes. Use these words in UI text, help, docs and code (`MainAreaLayout.PaneID`, `focusedPane`, Close Pane). Reserve "view" for SwiftUI and AppKit views, the View menu and view modes (File, Unstaged, Staged).
 
-When adding a new way to view a file, prefer adding a segment to the existing file pane. Unstaged and Staged changes follow this pattern, and a future Markdown preview should follow it too. A compact, symbol-only chooser on the trailing side of the pane header offers File and the available Unstaged and Staged modes. It follows Xcode's toolbar groups but stays mostly flat: a light capsule with a hairline edge and a faint shadow, with the selected symbol on a gray pill. Each segment has a tooltip and an accessibility label. Opening a Changes row selects the corresponding segment in the same file card, including in a popup. If the selected side becomes empty, keep it visible until the user leaves it. File › Compare with Last Commit opens the combined patch as a temporary Comparison segment.
+When adding a new way to view a file, prefer adding a segment to the existing file pane. Unstaged changes, Staged changes, and Preview follow this pattern. A compact, symbol-only chooser on the trailing side of the pane header offers File and the available Unstaged, Staged, and Preview modes. It follows Xcode's toolbar groups but stays mostly flat: a light capsule with a hairline edge and a faint shadow, with the selected symbol on a gray pill. Each segment has a tooltip and an accessibility label. Opening a Changes row selects the corresponding segment in the same file card, including in a popup. If the selected side becomes empty, keep it visible until the user leaves it. File › Compare with Last Commit opens the combined patch as a temporary Comparison segment.
 
 **Committing.** One commit button whose title and caption always say what it will do: what goes in, and what is left out. A scope menu defaults to Automatic: staged changes if any, otherwise every tracked change. Amend reuses the last message and warns when that commit is already pushed. Less common options (sign off, skip hooks) sit in a menu, and a commit made in Pre can be undone at once, keeping its changes staged.
 
@@ -185,7 +181,8 @@ When adding a new way to view a file, prefer adding a segment to the existing fi
 
 - **Panes and splits.** Panes tile the main area. Dragging an entry onto a pane's drop zones replaces or splits it (see Smart entry interactions).
 - **Popups** share a container with the tiled panes and float one layer above them. The same card moves between its popup frame and pane frame. Opening another popup while one is open replaces its content directly in place with Back and Forward history (cleared when the popup closes).
-- **Proposed.** Each pane and popup has a small header naming the entry and its state, and keeps its own Back and Forward history for the header buttons and two-finger swipe inside the body.
+- **Pane headers and history.** Each pane and popup has a small header naming the entry and its state, and keeps its own Back and Forward history for the header buttons and two-finger swipe inside the body.
+- **Pane focus.** The active pane shows a consistent accent-colored border across all pane kinds (including empty pane slots). Clicking a pane focuses it; pressing Escape (or clicking blank space in the sidebar, main canvas, or title bar) clears pane focus without changing the layout.
 
 ### Terminal lifetime
 
@@ -235,7 +232,7 @@ Two kinds of AI, kept apart:
 - **Interface intelligence**: AFM3 on the device. It powers the unified input box's intent preview and answers about Pre, find-in-files search plans, chat context suggestions, commit messages, chat titles, and optional extra sidebar entries. It never edits files, runs commands or answers approvals; anything it proposes runs only after the user confirms.
 - **Coding agents**: installed CLIs (Claude Code, Codex) that do the work.
 
-Agent concepts (**Proposed**):
+Agent concepts:
 
 - **Providers**: installed agent CLIs.
 - **Modes**: what the agent may do and how it works (Ask, Plan, Code), independent of provider, so any mode runs on any provider that can honor it. A mode sets autonomy and may suggest a model; its know-how comes from skills.
@@ -283,15 +280,9 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 
 ## Open questions
 
-1. **Status bar and the rest of the title bar.** Deferred by the human. The title bar holds the unified input box, which shows the window title while idle (2026-11-22).
-2. **Opening.** The default first-open location for each entry type, what a click does when the entry is already open (focus it?), and what happens when the remembered location no longer exists.
-3. **Closing live work.** What the confirmation offers for each kind (for an unsaved file: save, discard, cancel; for a running build: stop or keep running in the background?).
-4. **Sidebar order.** Whether a divider separates persistent and non-persistent entries and how many non-persistent entries show (pinning and drag-sorting persistent entries are implemented).
-5. **Worktrees.** A worktree opens in its own window (decided 2026-11-23). Still open: whether an agent's isolated run uses one, how its result comes back (see Guidance from the version 1 review), and what happens to uncommitted edits.
-6. **Unified input popover, intent preview and Just type.** How the popover sheet lays out deterministic matches alongside the intent preview, how confirmation works, and how it picks a target chat. Whether typing in the sidebar goes to the box (replacing the list's type-select) or stays with the list.
-7. **Menu bar.** Which menu holds the persistent entries and how hidden ones are marked.
-8. **Narrow windows.** How splits give way in a half-width or tiled window, and whether remembered locations fall back when space runs out.
-9. Default autonomy and built-in profiles; parallel-agent isolation; terminal scope (plan step 13; SwiftTerm embedding agreed 2026-11-23).
+1. **Isolated agent runs in worktrees.** A worktree opens in its own window (decided 2026-11-23). Still open: whether an agent's isolated run uses one, how its result comes back (see Guidance from the version 1 review), and what happens to uncommitted edits.
+2. **Narrow windows.** How splits give way in a half-width or tiled window, and whether remembered locations fall back when space runs out.
+3. **Default autonomy and built-in profiles.** Parallel-agent isolation and built-in permission presets beyond the default supervised mode.
 
 ## Guidance from the version 1 review
 

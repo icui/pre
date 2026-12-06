@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Reviewed 5908813 at human request. Home blank clicks had lost their escape handler, contrary to AGENTS/native-editor behavior. Restored it in MainArea.swift and moved FocusOnClick fallback before mouse dispatch in MainAreaTree.swift so no deferred focus callback can undo a blank-click reset. Documented pane focus in docs/help/01-workspaces.md. Verification: swift build passed; git diff --check passed. No tests run for routine UI wiring. Pre Dev was not running (pgrep -x 'Pre Dev' returned no PID). Needs human check: click Home blank area, then compare click/Escape in occupied and empty split panes, Settings, Plan, Find and editor. Note: control-owned Escape (terminal, composition, Find/inline forms) remains handled by the control.",
+  "createdAt" : "2026-12-06T04:40:28.814Z",
+  "id" : "2026-12-06-1",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "22"
+  ],
+  "title" : "Review pane focus consistency",
+  "updatedAt" : "2026-12-06T04:40:28.814Z",
+  "updatedBy" : "agent:codex"
+}
