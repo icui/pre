@@ -272,6 +272,7 @@ final class WorkspaceWindowModel: ObservableObject {
         withAnimation(Motion.spring) {
             _ = area.splitBlank(from: pane, edge: edge)
         }
+        activatePaneFocus(resignResponder: true)
         syncSelection()
     }
 
@@ -281,6 +282,7 @@ final class WorkspaceWindowModel: ObservableObject {
         withAnimation(Motion.spring) {
             area.close(pane, collapseSlot: true)
         }
+        if area.layout.focusedPane == nil, isPaneFocused { isPaneFocused = false }
         syncSelection()
     }
 
@@ -385,7 +387,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// or cleared via Escape), expose its focus scope so scoped shortcuts like ⌘N work anywhere
     /// inside that pane.
     private func paneKeyFocusScope(for kind: SmartEntry.Kind?) -> KeyScope? {
-        guard keyResponderFrame != nil, !isSidebarFocused else { return nil }
+        guard isPaneFocused, !isSidebarFocused, keyFocusScope != .inputBox else { return nil }
         switch kind {
         case .chat: return .chat
         case .file: return .editor
@@ -536,11 +538,40 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     /// Escape anywhere in the sidebar or main area: revealed swipe-close actions cancel first,
-    /// then an open popup closes; otherwise the keys go back to the window, so nothing holds them.
+    /// then an open popup closes; otherwise focus leaves the active pane and goes back to the window.
     func escape() {
         if dismissRevealedClose() { return }
         if dismissPopupForEscape() { return }
+        if isPaneFocused { isPaneFocused = false }
         window?.makeFirstResponder(nil)
+    }
+
+    /// True while the main area's `layout.focusedPane` owns active focus and should display its
+    /// focus border. Set explicitly on pane click/open/split and cleared by Escape or sidebar focus,
+    /// so SwiftUI panes (Plan, Settings, Changes, Empty Pane) keep a consistent border even when
+    /// internal clicks or view updates reset AppKit's `firstResponder`.
+    @Published private(set) var isPaneFocused = false
+
+    func activatePaneFocus(resignResponder: Bool = false) {
+        guard area.layout.focusedPane != nil else {
+            if isPaneFocused { isPaneFocused = false }
+            return
+        }
+        if resignResponder {
+            window?.makeFirstResponder(nil)
+        }
+        if !isPaneFocused { isPaneFocused = true }
+    }
+
+    /// Consistent focus-border predicate shared by occupied panes and empty pane slots.
+    func hasFocusBorder(pane: MainAreaLayout.PaneID?, controller: SwipeController) -> Bool {
+        guard let pane,
+              layout.focusedPane == pane,
+              isPaneFocused,
+              !isSidebarFocused,
+              keyFocusScope != .inputBox else { return false }
+        if let popup = controller.popup, !popup.isDismissing { return false }
+        return true
     }
     /// Where the keyboard focus is, in SwiftUI's global (top-left) coordinates: the visible
     /// part of the first responder, or nil when the window itself has it (after Escape). A
@@ -584,6 +615,11 @@ final class WorkspaceWindowModel: ObservableObject {
         if keyResponderFrame != rect { keyResponderFrame = rect }
         let sidebarFocused = isSidebarResponder(view)
         if isSidebarFocused != sidebarFocused { isSidebarFocused = sidebarFocused }
+        if sidebarFocused {
+            if isPaneFocused { isPaneFocused = false }
+        } else if scope != .inputBox, area.popup == nil, area.layout.focusedPane != nil {
+            if !isPaneFocused { isPaneFocused = true }
+        }
     }
     var closeGuard: WindowCloseGuard?
     /// Processes owned by this window; its main folder is their default working directory.
@@ -1044,14 +1080,17 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Clicking in a pane focuses it; the sidebar selection follows.
     func focusPane(_ pane: MainAreaLayout.PaneID) {
-        guard area.layout.focusedPane != pane else { return }
-        area.focus(pane)
-        if let id = area.layout.entry(in: pane) {
-            sidebarActivity.record(id)
-            intelligence.recordEntryOpened(id)
+        let changed = area.layout.focusedPane != pane
+        if changed {
+            area.focus(pane)
+            if let id = area.layout.entry(in: pane) {
+                sidebarActivity.record(id)
+                intelligence.recordEntryOpened(id)
+            }
+            syncSelection()
+            intelligence.scheduleSidebarExtrasIfNeeded(in: self)
         }
-        syncSelection()
-        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
+        activatePaneFocus()
     }
 
     /// The Settings › Sidebar › Where Entries Open choice for an entry's group.
@@ -1094,6 +1133,8 @@ final class WorkspaceWindowModel: ObservableObject {
             return
         }
         if let popup = area.popup, popup.entry != entry.id { area.closePopup() }
+        let previousPane = area.layout.focusedPane
+        let previousEntry = area.focusedEntry
         if let edge, let focused = area.layout.focusedPane {
             area.open(entry, at: .split(focused, edge))
         } else if asConfigured {
@@ -1103,6 +1144,8 @@ final class WorkspaceWindowModel: ObservableObject {
         } else {
             area.open(entry)
         }
+        let switchedTarget = area.layout.focusedPane != previousPane || area.focusedEntry != previousEntry
+        activatePaneFocus(resignResponder: isSidebarFocused || switchedTarget)
         syncSelection()
         intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
@@ -1117,6 +1160,7 @@ final class WorkspaceWindowModel: ObservableObject {
             fileModes[entryID] = mode == .file ? nil : mode
         }
         area.open(entry, at: pane.map { zone.location(in: $0) })
+        activatePaneFocus(resignResponder: true)
         syncSelection()
         intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
@@ -1184,6 +1228,7 @@ final class WorkspaceWindowModel: ObservableObject {
                 fileModes[entryID] = mode == .file ? nil : mode
             }
         }
+        activatePaneFocus(resignResponder: true)
         syncSelection()
         intelligence.scheduleSidebarExtrasIfNeeded(in: self)
     }
@@ -1346,6 +1391,7 @@ final class WorkspaceWindowModel: ObservableObject {
             intelligence.recordPaneClosed(id)
         }
         area.close(pane, collapseSlot: collapseSlot)
+        if area.layout.focusedPane == nil, isPaneFocused { isPaneFocused = false }
         if let id = closedID, SmartEntry.isUntitledID(id) {
             discardUntitledFile(id)
         }

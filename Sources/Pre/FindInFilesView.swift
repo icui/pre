@@ -1592,6 +1592,8 @@ private struct FindMatchRow: View {
 // MARK: - AppKit NSTextField Wrapper (instant focus, select-all, Esc & arrow handling)
 
 final class OccludableTextField: NSTextField, PopupOccludableView {
+    /// True when the field's delegate handles Escape itself (e.g. closing an inline Find bar or form).
+    var handlesEscape = false
     var isOccludedByPopup: Bool = false {
         didSet {
             guard oldValue != isOccludedByPopup else { return }
@@ -1650,6 +1652,7 @@ struct FindSearchField: NSViewRepresentable {
     func makeNSView(context: Context) -> NSTextField {
         let field = OccludableTextField()
         field.isOccludedByPopup = isOccluded
+        field.handlesEscape = true
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none

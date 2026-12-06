@@ -60,6 +60,11 @@ enum KeybindingDispatch {
                 return true
             }
         }
+        if event.keyCode == 53,
+           event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+           handleEscape(in: window, model: model) {
+            return true
+        }
         guard let key = shortcut(for: event) else { return false }
         // ⌘V with an image on the pasteboard in a focused chat composer attaches the image.
         if key == "cmd+v", model.imagePasteChat != nil, window.firstResponder is NSTextView,
@@ -73,6 +78,31 @@ enum KeybindingDispatch {
             return false
         }
         if !model.perform(binding.command) { NSSound.beep() }
+        return true
+    }
+
+    /// Plain Escape unfocuses any pane (or closes revealed swipe actions / popups) unless the
+    /// active control owns Escape itself (terminal, input box, IME composition, Find bar, inline form).
+    private static func handleEscape(in window: NSWindow, model: WorkspaceWindowModel) -> Bool {
+        let responder = window.firstResponder
+        if responder is PreTerminalView { return false }
+        if let textView = responder as? NSTextView, textView.hasMarkedText() { return false }
+        let owner: NSResponder? = if let editor = responder as? NSTextView, editor.isFieldEditor,
+                                     let delegate = editor.delegate as? NSResponder {
+            delegate
+        } else {
+            responder
+        }
+        if owner is UnifiedInputField { return false }
+        if let field = owner as? OccludableTextField, field.handlesEscape { return false }
+        if let buffer = model.activeEditorBuffer, buffer.findState.isPresented,
+           let view = owner as? NSView, !(view is CodeEditorTextView),
+           let findField = buffer.findState.findField,
+           let bar = findField.superview?.superview,
+           view.isDescendant(of: bar) {
+            return false
+        }
+        model.escape()
         return true
     }
 

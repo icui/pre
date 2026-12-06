@@ -304,7 +304,7 @@ private struct PaneLeaf: View {
                 .overlay {
                     RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
                         .strokeBorder(Color.accentColor, lineWidth: 1)
-                        .opacity(hasKeyFocus(in: proxy.frame(in: .global)) ? 0.65 : 0)
+                        .opacity(model.hasFocusBorder(pane: pane, controller: controller) ? 0.65 : 0)
                         .allowsHitTesting(false)
                 }
                 .overlay {
@@ -318,22 +318,11 @@ private struct PaneLeaf: View {
                 .onDrop(of: popup == nil ? [.preSmartEntry] : [], delegate: PaneDropDelegate(pane: pane, size: proxy.size, model: model, controller: controller))
         }
         .background(FocusOnClick {
-            guard let pane, entry?.kind != .home,
+            guard let pane,
                   controller.popup == nil || controller.popup?.isDismissing == true else { return false }
             model.focusPane(pane)
             return true
         } escape: { model.escape() })
-    }
-
-    /// The focused pane shows its ring only while it takes the keys, so the ring shows with a
-    /// single pane too, and goes when Escape (or a click in the sidebar or the input box)
-    /// moves the keys elsewhere.
-    private func hasKeyFocus(in frame: CGRect) -> Bool {
-        guard let pane, model.layout.focusedPane == pane, let key = model.keyResponderFrame else { return false }
-        // The popup floats over the panes and takes the keys while it is up; its editor can
-        // sit inside the focused pane's frame, which would otherwise light that pane's ring.
-        if let popup = controller.popup, !popup.isDismissing { return false }
-        return frame.contains(CGPoint(x: key.midX, y: key.midY))
     }
 
     @ViewBuilder
@@ -349,10 +338,8 @@ private struct BlankSlotLeaf: View {
     let controller: SwipeController
 
     var body: some View {
-        let isFocused = model.layout.focusedPane == pane
-        let borderColor: Color = isFocused
-            ? Color.accentColor.opacity(0.55)
-            : Color(nsColor: .separatorColor).opacity(0.85)
+        let isFocused = model.hasFocusBorder(pane: pane, controller: controller)
+        let borderColor: Color = Color(nsColor: .separatorColor).opacity(0.85)
         let restore = model.restorableEntry(for: pane)
         let recent = model.blankSlotRecentEntries(restorableID: restore?.entry.id, limit: 8)
         let canResetSplits = !model.layout.splitFractions.isEmpty
@@ -370,10 +357,17 @@ private struct BlankSlotLeaf: View {
                         borderColor,
                         style: StrokeStyle(lineWidth: 1, dash: [5, 4])
                     )
+                    .opacity(isFocused ? 0 : 1)
                     .background(
                         RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
                             .fill(Color(nsColor: .quaternaryLabelColor).opacity(isFocused ? 0.08 : 0.04))
                     )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
+                            .strokeBorder(Color.accentColor, lineWidth: 1)
+                            .opacity(isFocused ? 0.65 : 0)
+                            .allowsHitTesting(false)
+                    }
 
                 VStack(spacing: 0) {
                     // Zone A: Top utility bar (per-slot restore + layout controls + remove)
@@ -883,9 +877,10 @@ private struct FocusOnClick: NSViewRepresentable {
             if let editor = responder as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSView {
                 responder = field
             }
-            if let view = responder as? NSView, view !== self, view !== window.contentView {
+            if let view = responder as? NSView, view !== self, view !== window.contentView,
+               !self.isDescendant(of: view) {
                 let rect = convert(view.convert(view.visibleRect, to: nil), from: nil)
-                if bounds.contains(CGPoint(x: rect.midX, y: rect.midY)) { return }
+                if !rect.isEmpty, bounds.contains(CGPoint(x: rect.midX, y: rect.midY)) { return }
             }
             window.makeFirstResponder(self)
         }

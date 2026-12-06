@@ -161,6 +161,7 @@ private struct PaneAppKitTextField: NSViewRepresentable {
     func makeNSView(context: Context) -> OccludableTextField {
         let field = OccludableTextField()
         field.isOccludedByPopup = isOccluded
+        field.handlesEscape = onEscape != nil
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -181,6 +182,7 @@ private struct PaneAppKitTextField: NSViewRepresentable {
 
     func updateNSView(_ field: OccludableTextField, context: Context) {
         field.isOccludedByPopup = isOccluded
+        field.handlesEscape = onEscape != nil
         field.onFocusChange = onFocusChange
         onRegisterField(field)
         context.coordinator.parent = self
