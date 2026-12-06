@@ -64,6 +64,10 @@ When a file, chat, or terminal pane has focus, **⌘N** opens a new pane of that
 
 When you quit (**⌘Q**), Pre asks about unsaved files and running terminal commands or tasks, then stops chat agents and background commands within a few seconds.
 
+## Choose title bar and header buttons
+
+Right-click the title bar to show or hide its buttons (Sidebar Toggle, Split Right, Split Below). Right-click a pane or popup header to show or hide the controls that pane can show, such as **Back and Forward**, the file view modes, an explorer's **New File**, or **Minimize to Sidebar**. Checked items show. **Close** always shows, and hidden actions stay available from the menus and their shortcuts. The same switches are under **Settings → General → Title Bar** and **Pane Headers**.
+
 ## Browse history
 
 The sidebar shows only the newest past chats, commits, and closed terminals. Press **⌘Y** (**Go → History**) to open the full list in a pane (change this under **Where Entries Open → Navigation**).

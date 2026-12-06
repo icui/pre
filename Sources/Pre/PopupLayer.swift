@@ -256,7 +256,9 @@ struct EntryCardContent: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                if isPopup {
+                if !window.showsPaneHeaderItem(.backForward) {
+                    EmptyView()
+                } else if isPopup {
                     HistoryButtons(window: window, pane: nil).fixedSize()
                 } else if let entry, let pane = window.layout.pane(containing: entry.id) {
                     HistoryButtons(window: window, pane: pane).fixedSize()
@@ -281,29 +283,33 @@ struct EntryCardContent: View {
                     } else {
                         mode.available(for: window.change(for: entry), canPreview: canPreview)
                     }
-                    if modes.count > 1 {
+                    if modes.count > 1, window.showsPaneHeaderItem(.fileModes) {
                         FileModePicker(modes: modes, selection: Binding(
                             get: { mode },
                             set: { window.fileModes[entry.id] = $0 }
                         )).fixedSize()
                     }
-                } else if let entry, entry.kind == .settings {
+                } else if let entry, entry.kind == .settings, window.showsPaneHeaderItem(.settingsControls) {
                     SettingsHeaderControls(window: window, state: window.settingsViewState)
                         .fixedSize()
-                } else if let entry, entry.kind == .tasksEditor {
+                } else if let entry, entry.kind == .tasksEditor, window.showsPaneHeaderItem(.tasksEditorControls) {
                     TasksEditorHeaderControls(window: window, state: window.tasksEditorState)
                         .fixedSize()
-                } else if let entry, entry.kind == .find {
+                } else if let entry, entry.kind == .find, window.showsPaneHeaderItem(.findControls) {
                     FindHeaderControls(window: window, state: window.findViewState)
                         .fixedSize()
                 } else if let entry, entry.kind == .chat, let session = window.chats.session(entry.id) {
                     HStack(spacing: 4) {
-                        ChatUsageBadge(window: window, session: session)
-                        ChatOutlineButton(window: window, session: session)
+                        if window.showsPaneHeaderItem(.chatUsage) {
+                            ChatUsageBadge(window: window, session: session)
+                        }
+                        if window.showsPaneHeaderItem(.chatOutline) {
+                            ChatOutlineButton(window: window, session: session)
+                        }
                     }
                     .fixedSize()
                 } else if let entry, entry.kind == .terminal, let session = window.terminals.session(entry.id),
-                          session.command != nil {
+                          session.command != nil, window.showsPaneHeaderItem(.terminalRerun) {
                     Button {
                         window.rerunTerminal(entry.id)
                     } label: {
@@ -319,7 +325,9 @@ struct EntryCardContent: View {
                     let configuredTask = window.configuredTask(for: entry.id)
                     HStack(spacing: 4) {
                         if let run {
-                            if run.isRunning {
+                            if !window.showsPaneHeaderItem(.taskRun) {
+                                EmptyView()
+                            } else if run.isRunning {
                                 Button {
                                     window.stopTaskRun(entry.id)
                                 } label: {
@@ -340,7 +348,7 @@ struct EntryCardContent: View {
                                 .accessibilityLabel("Rerun Task")
                                 .accessibilityIdentifier("PreTaskRerunButton")
                             }
-                            if run.problemCount > 0 {
+                            if run.problemCount > 0, window.showsPaneHeaderItem(.taskProblems) {
                                 Button {
                                     window.showProblems()
                                 } label: {
@@ -350,7 +358,7 @@ struct EntryCardContent: View {
                                 .help("Show Problems (\(run.problemCount))")
                                 .accessibilityLabel("Show Problems")
                             }
-                        } else if let task = configuredTask {
+                        } else if let task = configuredTask, window.showsPaneHeaderItem(.taskRun) {
                             Button {
                                 window.runTask(task)
                             } label: {
@@ -361,7 +369,7 @@ struct EntryCardContent: View {
                             .accessibilityLabel("Run Task")
                             .accessibilityIdentifier("PreTaskRunButton")
                         }
-                        if let task = configuredTask {
+                        if let task = configuredTask, window.showsPaneHeaderItem(.taskEdit) {
                             Button {
                                 window.showTasksEditor(scope: task.source, selectingLabel: task.label)
                             } label: {
@@ -377,31 +385,39 @@ struct EntryCardContent: View {
                 } else if let entry, entry.kind.showsExplorer, let url = entry.url {
                     let explorer = window.explorer(for: url)
                     HStack(spacing: 4) {
-                        ExplorerModePicker(explorer: explorer)
-                        ExplorerPreviewToggleButton(explorer: explorer)
-                        Button {
-                            let folder = window.targetFolder(in: explorer, selection: explorer.selection)
-                            window.promptNewFile(in: folder)
-                        } label: {
-                            Image(systemName: "doc.badge.plus")
+                        if window.showsPaneHeaderItem(.explorerView) {
+                            ExplorerModePicker(explorer: explorer)
                         }
-                        .buttonStyle(FlatToolbarButtonStyle())
-                        .help("New File…")
-                        .accessibilityLabel("New File")
+                        if window.showsPaneHeaderItem(.explorerPreview) {
+                            ExplorerPreviewToggleButton(explorer: explorer)
+                        }
+                        if window.showsPaneHeaderItem(.newFile) {
+                            Button {
+                                let folder = window.targetFolder(in: explorer, selection: explorer.selection)
+                                window.promptNewFile(in: folder)
+                            } label: {
+                                Image(systemName: "doc.badge.plus")
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle())
+                            .help("New File…")
+                            .accessibilityLabel("New File")
+                        }
 
-                        Button {
-                            let folder = window.targetFolder(in: explorer, selection: explorer.selection)
-                            window.promptNewFolder(in: folder)
-                        } label: {
-                            Image(systemName: "folder.badge.plus")
+                        if window.showsPaneHeaderItem(.newFolder) {
+                            Button {
+                                let folder = window.targetFolder(in: explorer, selection: explorer.selection)
+                                window.promptNewFolder(in: folder)
+                            } label: {
+                                Image(systemName: "folder.badge.plus")
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle())
+                            .help("New Folder…")
+                            .accessibilityLabel("New Folder")
                         }
-                        .buttonStyle(FlatToolbarButtonStyle())
-                        .help("New Folder…")
-                        .accessibilityLabel("New Folder")
                     }
                     .fixedSize()
                 }
-                if let minimize {
+                if let minimize, window.showsPaneHeaderItem(.minimize) {
                     Button(action: minimize) {
                         Image(systemName: "minus")
                     }
@@ -409,7 +425,7 @@ struct EntryCardContent: View {
                     .help("Minimize to Sidebar")
                     .accessibilityLabel("Minimize to Sidebar")
                 }
-                if let expand {
+                if let expand, window.showsPaneHeaderItem(.expand) {
                     Button(action: expand) {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                     }

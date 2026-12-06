@@ -666,6 +666,36 @@ private struct SettingsContent: View {
         }
     }
 
+    /// One switch per item, saved as the list of hidden items under `key`.
+    @ViewBuilder
+    private func hiddenItemsSection<Item>(_ type: Item.Type, key: SettingKey<[String]>, header: String, footer: String) -> some View
+        where Item: RawRepresentable & CaseIterable & Hashable & HeaderItemTitled, Item.RawValue == String, Item.AllCases: RandomAccessCollection {
+        let context = editContext
+        let hidden: Set<Item> = HiddenHeaderItems.resolved(settings.globalResolved().stringArray(for: key))
+        if let descriptor = settings.registry.descriptor(forKey: key.rawValue) {
+            Section {
+                ForEach(Array(Item.allCases), id: \.self) { item in
+                    Toggle(item.title, isOn: Binding(
+                        get: { !hidden.contains(item) },
+                        set: { _ in
+                            let updated = HiddenHeaderItems.toggled(item, in: hidden)
+                            context.set(.array(updated.map(SettingValue.string)), forKey: key.rawValue)
+                        }
+                    ))
+                    .toggleStyle(.switch)
+                }
+                if context.hasExplicitValue(forKey: key.rawValue) {
+                    Button("Show All") { context.reset(key: key.rawValue) }
+                }
+            } header: {
+                Text(header)
+            } footer: {
+                Text(footer)
+            }
+            .disabled(context.isReadOnly(descriptor))
+        }
+    }
+
     @ViewBuilder
     private func generalSections(filtering: Bool) -> some View {
         let showKeepPreOutOfGit = !filtering || matches(key: .workspaceKeepPreOutOfGit)
@@ -721,6 +751,14 @@ private struct SettingsContent: View {
 
         if !filtering || matches(key: .emptyPaneShortcuts) {
             emptyPaneShortcutsSection
+        }
+        if !filtering || matches(key: .titlebarHiddenItems) {
+            hiddenItemsSection(TitlebarItem.self, key: .titlebarHiddenItems, header: "Title Bar",
+                               footer: "Buttons shown in the title bar. You can also right-click the title bar.")
+        }
+        if !filtering || matches(key: .paneHeaderHiddenItems) {
+            hiddenItemsSection(PaneHeaderItem.self, key: .paneHeaderHiddenItems, header: "Pane Headers",
+                               footer: "Controls shown in pane and popup headers when the entry has them. You can also right-click a pane header. Close always shows.")
         }
 
 

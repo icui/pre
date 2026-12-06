@@ -321,6 +321,8 @@ public enum FindResultOpenMode: String, CaseIterable, Equatable, Hashable, Senda
 public extension SettingKey where Value == [String] {
     static let sidebarGroupOrder = SettingKey<[String]>("sidebar.groupOrder")
     static let emptyPaneShortcuts = SettingKey<[String]>("mainArea.emptyPaneShortcuts")
+    static let titlebarHiddenItems = SettingKey<[String]>("titlebar.hiddenItems")
+    static let paneHeaderHiddenItems = SettingKey<[String]>("paneHeader.hiddenItems")
 }
 
 public extension SettingKey where Value == String {
@@ -651,6 +653,14 @@ public struct SettingsRegistry: Equatable, Sendable {
             description: "Buttons shown in an empty pane slot: \(EmptyPaneShortcut.allCases.map(\.rawValue).joined(separator: ", ")).",
             section: .workspace, valueType: .stringArray,
             defaultValue: .array(EmptyPaneShortcut.defaults.map { .string($0.rawValue) }),
+            scope: .global, agentPolicy: .proposeChange),
+        SettingDescriptor(key: SettingKey.titlebarHiddenItems.rawValue, title: "Hidden Title Bar Items",
+            description: "Title bar buttons to hide: \(TitlebarItem.allCases.map(\.rawValue).joined(separator: ", ")). Right-click the title bar to change.",
+            section: .workspace, valueType: .stringArray, defaultValue: .array([]),
+            scope: .global, agentPolicy: .proposeChange),
+        SettingDescriptor(key: SettingKey.paneHeaderHiddenItems.rawValue, title: "Hidden Pane Header Items",
+            description: "Pane and popup header controls to hide: \(PaneHeaderItem.allCases.map(\.rawValue).joined(separator: ", ")). Right-click a pane header to change.",
+            section: .workspace, valueType: .stringArray, defaultValue: .array([]),
             scope: .global, agentPolicy: .proposeChange),
         SettingDescriptor(
             key: SettingKey.workspaceKeepPreOutOfGit.rawValue,

@@ -1335,6 +1335,28 @@ final class WorkspaceWindowModel: ObservableObject {
         SettingsManager.shared.setGlobal(.array(updated.map(SettingValue.string)), forKey: SettingKey.emptyPaneShortcuts.rawValue)
     }
 
+    func showsTitlebarItem(_ item: TitlebarItem) -> Bool {
+        let hidden: Set<TitlebarItem> = HiddenHeaderItems.resolved(settings.stringArray(for: .titlebarHiddenItems))
+        return !hidden.contains(item)
+    }
+
+    func toggleTitlebarItem(_ item: TitlebarItem) {
+        let hidden: Set<TitlebarItem> = HiddenHeaderItems.resolved(settings.stringArray(for: .titlebarHiddenItems))
+        SettingsManager.shared.setGlobal(.array(HiddenHeaderItems.toggled(item, in: hidden).map(SettingValue.string)),
+                                         forKey: SettingKey.titlebarHiddenItems.rawValue)
+    }
+
+    func showsPaneHeaderItem(_ item: PaneHeaderItem) -> Bool {
+        let hidden: Set<PaneHeaderItem> = HiddenHeaderItems.resolved(settings.stringArray(for: .paneHeaderHiddenItems))
+        return !hidden.contains(item)
+    }
+
+    func togglePaneHeaderItem(_ item: PaneHeaderItem) {
+        let hidden: Set<PaneHeaderItem> = HiddenHeaderItems.resolved(settings.stringArray(for: .paneHeaderHiddenItems))
+        SettingsManager.shared.setGlobal(.array(HiddenHeaderItems.toggled(item, in: hidden).map(SettingValue.string)),
+                                         forKey: SettingKey.paneHeaderHiddenItems.rawValue)
+    }
+
     /// Runs an empty pane shortcut targeting a specific blank slot.
     func runBlankSlotAction(_ shortcut: EmptyPaneShortcut, pane: MainAreaLayout.PaneID) {
         dismissedSlots.removeValue(forKey: pane)
@@ -2257,7 +2279,10 @@ struct WorkspaceWindow: View {
                 .toolbar {
                     ToolbarSpacer(.flexible, placement: .primaryAction)
                     ToolbarItem(placement: .primaryAction) {
-                        SidebarToggleButton(columnVisibility: $model.columnVisibility)
+                        if model.showsTitlebarItem(.sidebarToggle) {
+                            SidebarToggleButton(columnVisibility: $model.columnVisibility)
+                                .contextMenu { TitlebarItemsMenu(window: model) }
+                        }
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }

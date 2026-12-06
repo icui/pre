@@ -105,8 +105,11 @@ struct PaneHeaderContextMenu: View {
             }
 
             Divider()
+        }
+        if let entry {
             paneControls(for: entry)
         }
+        PaneHeaderItemsMenu(kind: entry?.kind, isPopup: isPopup, window: window)
     }
 
     @ViewBuilder

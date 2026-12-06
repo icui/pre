@@ -16,14 +16,19 @@ struct TitlebarContent: View {
             let height = proxy.safeAreaInsets.top
             let main = layoutState.mainAreaFrame
             ZStack(alignment: .topLeading) {
-                DragStrip(clearFocus: model.escape)
+                DragStrip(clearFocus: model.escape, menu: { [weak model] in
+                    model.map(TitlebarItemsMenu.nsMenu(for:))
+                })
                     .frame(maxWidth: .infinity)
                     .frame(height: height)
                 if main.width > 0 {
-                    let controlsWidth: CGFloat = 66 // two 32pt toolbar buttons + 2pt spacing
+                    let showsSplitRight = model.showsTitlebarItem(.splitRight)
+                    let showsSplitBelow = model.showsTitlebarItem(.splitBelow)
+                    let buttonCount = CGFloat([showsSplitRight, showsSplitBelow].filter { $0 }.count)
+                    let controlsWidth: CGFloat = max(0, buttonCount * 32 + (buttonCount - 1) * 2) // 32pt buttons, 2pt spacing
                     let trailingMargin: CGFloat = 12
                     let controlsGap: CGFloat = 10
-                    let trailingReserve = controlsWidth + trailingMargin + controlsGap
+                    let trailingReserve = buttonCount > 0 ? controlsWidth + trailingMargin + controlsGap : 0
                     let boxWidth = max(1, min(480, main.width - 12 - trailingReserve))
                     let centeredLeft = main.minX + (main.width - boxWidth) / 2
                     let maxLeft = main.maxX - trailingReserve - boxWidth
@@ -35,26 +40,31 @@ struct TitlebarContent: View {
                         .offset(x: boxLeft, y: (height - UnifiedInputBox.height) / 2)
 
                     HStack(spacing: 2) {
-                        Button {
-                            model.splitBlank(.right)
-                        } label: {
-                            Image(systemName: "rectangle.split.2x1")
-                                .font(.system(size: 15, weight: .regular))
+                        if showsSplitRight {
+                            Button {
+                                model.splitBlank(.right)
+                            } label: {
+                                Image(systemName: "rectangle.split.2x1")
+                                    .font(.system(size: 15, weight: .regular))
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle())
+                            .help("Split Right (⌘D)")
+                            .accessibilityLabel("Split Right")
                         }
-                        .buttonStyle(FlatToolbarButtonStyle())
-                        .help("Split Right (⌘D)")
-                        .accessibilityLabel("Split Right")
 
-                        Button {
-                            model.splitBlank(.bottom)
-                        } label: {
-                            Image(systemName: "rectangle.split.1x2")
-                                .font(.system(size: 15, weight: .regular))
+                        if showsSplitBelow {
+                            Button {
+                                model.splitBlank(.bottom)
+                            } label: {
+                                Image(systemName: "rectangle.split.1x2")
+                                    .font(.system(size: 15, weight: .regular))
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle())
+                            .help("Split Below (⇧⌘D)")
+                            .accessibilityLabel("Split Below")
                         }
-                        .buttonStyle(FlatToolbarButtonStyle())
-                        .help("Split Below (⇧⌘D)")
-                        .accessibilityLabel("Split Below")
                     }
+                    .contextMenu { TitlebarItemsMenu(window: model) }
                     .frame(width: controlsWidth, height: 28)
                     .offset(x: main.maxX - trailingMargin - controlsWidth, y: (height - 28) / 2)
                 }
@@ -67,13 +77,20 @@ struct TitlebarContent: View {
 
 private struct DragStrip: NSViewRepresentable {
     let clearFocus: () -> Void
+    /// The right-click menu that shows or hides title bar items.
+    let menu: () -> NSMenu?
 
     func makeNSView(context: Context) -> StripView { StripView() }
-    func updateNSView(_ view: StripView, context: Context) { view.clearFocus = clearFocus }
+    func updateNSView(_ view: StripView, context: Context) {
+        view.clearFocus = clearFocus
+        view.makeMenu = menu
+    }
 
     /// Drags the window; a double-click zooms or minimizes as set in System Settings.
     final class StripView: NSView {
         var clearFocus: (() -> Void)?
+        var makeMenu: (() -> NSMenu?)?
+        override func menu(for event: NSEvent) -> NSMenu? { makeMenu?() }
         override var mouseDownCanMoveWindow: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
