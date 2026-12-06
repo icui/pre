@@ -349,7 +349,6 @@ private struct BlankSlotLeaf: View {
             let size = proxy.size
             let showQuickCreate = size.width >= 180 && size.height >= 150
             let showRecent = !recent.isEmpty && size.width >= 240 && size.height >= 230
-            let showHint = size.width >= 180 && size.height >= 90
             let compactTiles = size.width < 220
             let tileSpacing: CGFloat = 8
             let activeColumns = min(configuredColumns, max(1, shortcuts.count))
@@ -474,13 +473,6 @@ private struct BlankSlotLeaf: View {
                                     }
                                 }
                             }
-                        }
-
-                        if showHint {
-                            Text("Drop an entry or press ⌘L")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
-                                .lineLimit(1)
                         }
                     }
                     .frame(maxWidth: launcherMaxWidth)
