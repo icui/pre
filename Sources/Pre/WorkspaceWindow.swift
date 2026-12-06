@@ -1335,6 +1335,16 @@ final class WorkspaceWindowModel: ObservableObject {
         SettingsManager.shared.setGlobal(.array(updated.map(SettingValue.string)), forKey: SettingKey.emptyPaneShortcuts.rawValue)
     }
 
+    /// Maximum number of icon tile columns shown in an empty pane.
+    var emptyPaneShortcutColumns: Int {
+        EmptyPaneShortcut.clampedColumns(settings.int(for: .emptyPaneShortcutColumns))
+    }
+
+    func setEmptyPaneShortcutColumns(_ columns: Int) {
+        let clamped = EmptyPaneShortcut.clampedColumns(columns)
+        SettingsManager.shared.setGlobal(.int(clamped), forKey: SettingKey.emptyPaneShortcutColumns.rawValue)
+    }
+
     func showsTitlebarItem(_ item: TitlebarItem) -> Bool {
         let hidden: Set<TitlebarItem> = HiddenHeaderItems.resolved(settings.stringArray(for: .titlebarHiddenItems))
         return !hidden.contains(item)

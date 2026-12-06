@@ -17,6 +17,12 @@ public enum EmptyPaneShortcut: String, CaseIterable, Hashable, Sendable {
     case history
 
     public static let defaults: [EmptyPaneShortcut] = [.newFile, .newChat, .newTerminal]
+    public static let defaultColumns: Int = 4
+    public static let columnRange: ClosedRange<Int> = 2...6
+
+    public static func clampedColumns(_ value: Int) -> Int {
+        min(max(value, columnRange.lowerBound), columnRange.upperBound)
+    }
 
     /// Known shortcuts from the setting, in the canonical order, without duplicates.
     public static func resolved(_ names: [String]) -> [EmptyPaneShortcut] {

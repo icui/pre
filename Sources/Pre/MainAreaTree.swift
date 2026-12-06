@@ -344,11 +344,20 @@ private struct BlankSlotLeaf: View {
         let recent = model.blankSlotRecentEntries(restorableID: restore?.entry.id, limit: 8)
         let canResetSplits = !model.layout.splitFractions.isEmpty
         let shortcuts = model.emptyPaneShortcuts
+        let configuredColumns = model.emptyPaneShortcutColumns
         GeometryReader { proxy in
             let size = proxy.size
-            let showQuickCreate = size.width >= 200 && size.height >= 150
+            let showQuickCreate = size.width >= 180 && size.height >= 150
             let showRecent = !recent.isEmpty && size.width >= 240 && size.height >= 230
             let showHint = size.width >= 180 && size.height >= 90
+            let compactTiles = size.width < 220
+            let tileSpacing: CGFloat = 8
+            let activeColumns = min(configuredColumns, max(1, shortcuts.count))
+            let launcherMaxWidth = max(340, CGFloat(activeColumns) * 79 + CGFloat(max(0, activeColumns - 1)) * tileSpacing)
+            let availableWidth = min(launcherMaxWidth, max(0, size.width - 40))
+            let minTileWidth: CGFloat = compactTiles ? 44 : 68
+            let maxFittingColumns = max(1, Int((availableWidth + tileSpacing) / (minTileWidth + tileSpacing)))
+            let gridColumns = min(activeColumns, maxFittingColumns)
 
             ZStack {
                 RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
@@ -440,9 +449,13 @@ private struct BlankSlotLeaf: View {
                     Spacer(minLength: 8)
                     VStack(spacing: 16) {
                         if showQuickCreate, !shortcuts.isEmpty {
-                            CenteredFlowLayout(spacing: 8, lineSpacing: 8) {
+                            let columns = Array(
+                                repeating: GridItem(.flexible(minimum: minTileWidth), spacing: tileSpacing),
+                                count: gridColumns
+                            )
+                            LazyVGrid(columns: columns, alignment: .leading, spacing: tileSpacing) {
                                 ForEach(shortcuts, id: \.self) { shortcut in
-                                    BlankSlotQuickButton(shortcut: shortcut, compact: size.width < 300) {
+                                    BlankSlotQuickButton(shortcut: shortcut, compact: compactTiles) {
                                         model.runBlankSlotAction(shortcut, pane: pane)
                                     }
                                 }
@@ -470,7 +483,7 @@ private struct BlankSlotLeaf: View {
                                 .lineLimit(1)
                         }
                     }
-                    .frame(maxWidth: 340)
+                    .frame(maxWidth: launcherMaxWidth)
                     .padding(.horizontal, 20)
                     Spacer(minLength: 12)
                 }
@@ -508,15 +521,25 @@ private struct BlankSlotLeaf: View {
         .accessibilityHint("Restore the previous pane, choose a recent entry, or adjust the layout.")
     }
 
-    /// Checkable list of the quick-create buttons, saved to Settings › General › Empty Pane.
+    /// Checkable list of the quick-create buttons and column count, saved to Settings › General › Empty Pane.
     private var shortcutsMenu: some View {
         let chosen = Set(EmptyPaneShortcut.resolved(model.settings.stringArray(for: .emptyPaneShortcuts)))
+        let currentColumns = model.emptyPaneShortcutColumns
         return Menu("Shortcuts") {
             ForEach(EmptyPaneShortcut.allCases, id: \.self) { shortcut in
                 Toggle(shortcut.title, isOn: Binding(
                     get: { chosen.contains(shortcut) },
                     set: { _ in model.toggleEmptyPaneShortcut(shortcut) }
                 ))
+            }
+            Divider()
+            Menu("Columns") {
+                ForEach(Array(EmptyPaneShortcut.columnRange), id: \.self) { count in
+                    Toggle("\(count) Columns", isOn: Binding(
+                        get: { currentColumns == count },
+                        set: { isOn in if isOn { model.setEmptyPaneShortcutColumns(count) } }
+                    ))
+                }
             }
         }
     }
@@ -557,27 +580,29 @@ private struct BlankSlotQuickButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                IconGlyphView(glyph: glyph, size: 12)
-                    .foregroundStyle(.secondary)
+            VStack(spacing: 5) {
+                IconGlyphView(glyph: glyph, size: compact ? 15 : 17)
+                    .foregroundStyle(hover.isHovering ? .primary : .secondary)
                 if !compact {
                     Text(shortcut.buttonTitle)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                 }
             }
-            .padding(.horizontal, compact ? 10 : 11)
-            .frame(height: 28)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity)
+            .frame(height: compact ? 42 : 58)
             .background {
-                RoundedRectangle(cornerRadius: 7)
+                RoundedRectangle(cornerRadius: 9)
                     .fill(hover.isHovering ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.fill.quaternary))
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 7)
-                    .strokeBorder(Color(nsColor: .separatorColor).opacity(hover.isHovering ? 0.6 : 0.35), lineWidth: 0.5)
+                RoundedRectangle(cornerRadius: 9)
+                    .strokeBorder(Color(nsColor: .separatorColor).opacity(hover.isHovering ? 0.55 : 0.3), lineWidth: 0.5)
             }
-            .contentShape(RoundedRectangle(cornerRadius: 7))
+            .contentShape(RoundedRectangle(cornerRadius: 9))
         }
         .buttonStyle(.plain)
         .onHover { hover.isHovering = $0 }
@@ -600,52 +625,6 @@ private struct BlankSlotQuickButton: View {
         case .newClaudeChat, .newCodexChat, .newAntigravityChat: SmartEntry.Kind.chat.symbolName
         }
         return .sfSymbol(symbol)
-    }
-}
-
-/// Wraps its children onto centered rows, for the empty pane's shortcut buttons.
-private struct CenteredFlowLayout: Layout {
-    var spacing: CGFloat
-    var lineSpacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = rows(maxWidth: proposal.width ?? .greatestFiniteMagnitude, subviews: subviews)
-        let height = rows.map(\.height).reduce(0, +) + CGFloat(max(0, rows.count - 1)) * lineSpacing
-        return CGSize(width: proposal.width ?? rows.map(\.width).max() ?? 0, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in rows(maxWidth: bounds.width, subviews: subviews) {
-            var x = bounds.minX + (bounds.width - row.width) / 2
-            for index in row.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
-                subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: ProposedViewSize(size))
-                x += size.width + spacing
-            }
-            y += row.height + lineSpacing
-        }
-    }
-
-    private struct Row { var indices: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
-
-    private func rows(maxWidth: CGFloat, subviews: Subviews) -> [Row] {
-        var rows: [Row] = []
-        var current = Row()
-        for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
-            let added = current.indices.isEmpty ? size.width : current.width + spacing + size.width
-            if !current.indices.isEmpty, added > maxWidth {
-                rows.append(current)
-                current = Row(indices: [index], width: size.width, height: size.height)
-            } else {
-                current.indices.append(index)
-                current.width = added
-                current.height = max(current.height, size.height)
-            }
-        }
-        if !current.indices.isEmpty { rows.append(current) }
-        return rows
     }
 }
 

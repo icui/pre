@@ -636,7 +636,7 @@ private struct SettingsContent: View {
 
     // MARK: - General Category
 
-    /// One switch per empty pane shortcut, saved as the ordered `mainArea.emptyPaneShortcuts` list.
+    /// Column count stepper plus one switch per empty pane shortcut, saved globally.
     @ViewBuilder
     private var emptyPaneShortcutsSection: some View {
         let context = editContext
@@ -644,25 +644,34 @@ private struct SettingsContent: View {
         let chosen = EmptyPaneShortcut.resolved(settings.globalResolved().stringArray(for: .emptyPaneShortcuts))
         if let descriptor = settings.registry.descriptor(forKey: key) {
             Section {
-                ForEach(EmptyPaneShortcut.allCases, id: \.self) { shortcut in
-                    Toggle(shortcut.title, isOn: Binding(
-                        get: { chosen.contains(shortcut) },
-                        set: { _ in
-                            let updated = EmptyPaneShortcut.toggled(shortcut, in: chosen)
-                            context.set(.array(updated.map(SettingValue.string)), forKey: key)
-                        }
-                    ))
-                    .toggleStyle(.switch)
+                SettingIntStepperRow(
+                    key: .emptyPaneShortcutColumns,
+                    unitSingular: "column",
+                    unitPlural: "columns",
+                    range: EmptyPaneShortcut.columnRange,
+                    context: context
+                )
+                Group {
+                    ForEach(EmptyPaneShortcut.allCases, id: \.self) { shortcut in
+                        Toggle(shortcut.title, isOn: Binding(
+                            get: { chosen.contains(shortcut) },
+                            set: { _ in
+                                let updated = EmptyPaneShortcut.toggled(shortcut, in: chosen)
+                                context.set(.array(updated.map(SettingValue.string)), forKey: key)
+                            }
+                        ))
+                        .toggleStyle(.switch)
+                    }
+                    if context.hasExplicitValue(forKey: key) {
+                        Button("Reset Shortcuts") { context.reset(key: key) }
+                    }
                 }
-                if context.hasExplicitValue(forKey: key) {
-                    Button("Reset Shortcuts") { context.reset(key: key) }
-                }
+                .disabled(context.isReadOnly(descriptor))
             } header: {
                 Text("Empty Pane")
             } footer: {
-                Text("Buttons shown in an empty pane slot. Shortcuts that need a folder or a Git repository hide when they can't run.")
+                Text("Icon tiles shown in an empty pane slot. Shortcuts that need a folder or a Git repository hide when they can't run.")
             }
-            .disabled(context.isReadOnly(descriptor))
         }
     }
 
@@ -749,7 +758,7 @@ private struct SettingsContent: View {
             }
         }
 
-        if !filtering || matches(key: .emptyPaneShortcuts) {
+        if !filtering || matches(key: .emptyPaneShortcuts) || matches(key: .emptyPaneShortcutColumns) {
             emptyPaneShortcutsSection
         }
         if !filtering || matches(key: .titlebarHiddenItems) {

@@ -361,6 +361,7 @@ public extension SettingKey where Value == Int {
     /// How many recent commits Git loads; the sidebar shows up to `sidebarCommitLimit` of them.
     static let loadedCommitCount = 20
     static let editorTabSize = SettingKey<Int>("editor.tabSize")
+    static let emptyPaneShortcutColumns = SettingKey<Int>("mainArea.emptyPaneShortcutColumns")
     static let agentClaudeIdleTimeoutMinutes = SettingKey<Int>("agent.claude.idleTimeoutMinutes")
     static let agentCodexIdleTimeoutMinutes = SettingKey<Int>("agent.codex.idleTimeoutMinutes")
     static let agentAntigravityIdleTimeoutMinutes = SettingKey<Int>("agent.antigravity.idleTimeoutMinutes")
@@ -653,6 +654,11 @@ public struct SettingsRegistry: Equatable, Sendable {
             description: "Buttons shown in an empty pane slot: \(EmptyPaneShortcut.allCases.map(\.rawValue).joined(separator: ", ")).",
             section: .workspace, valueType: .stringArray,
             defaultValue: .array(EmptyPaneShortcut.defaults.map { .string($0.rawValue) }),
+            scope: .global, agentPolicy: .proposeChange),
+        SettingDescriptor(key: SettingKey.emptyPaneShortcutColumns.rawValue, title: "Shortcut Columns",
+            description: "Maximum number of icon tile columns shown in an empty pane (\(EmptyPaneShortcut.columnRange.lowerBound)–\(EmptyPaneShortcut.columnRange.upperBound)).",
+            section: .workspace, valueType: .int(min: EmptyPaneShortcut.columnRange.lowerBound, max: EmptyPaneShortcut.columnRange.upperBound),
+            defaultValue: .int(EmptyPaneShortcut.defaultColumns),
             scope: .global, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.titlebarHiddenItems.rawValue, title: "Hidden Title Bar Items",
             description: "Title bar buttons to hide: \(TitlebarItem.allCases.map(\.rawValue).joined(separator: ", ")). Right-click the title bar to change.",
