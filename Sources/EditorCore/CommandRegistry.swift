@@ -65,10 +65,10 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .toggleWordWrap: ("Toggle Word Wrap", "View", "cmd+ctrl+w")
         case .togglePreview: ("Toggle Preview", "View", "cmd+shift+p")
         case .togglePin: ("Toggle Sidebar Pin", "View", nil)
-        case .splitRight: ("Split Right", "View", "cmd+shift+opt+right")
+        case .splitRight: ("Split Right", "View", "cmd+d")
         case .splitLeft: ("Split Left", "View", "cmd+shift+opt+left")
         case .splitAbove: ("Split Above", "View", "cmd+shift+opt+up")
-        case .splitBelow: ("Split Below", "View", "cmd+shift+opt+down")
+        case .splitBelow: ("Split Below", "View", "cmd+shift+d")
         case .resetSplitSizes: ("Reset Split Sizes", "View", nil)
         case .openRight: ("Open to the Right", "Sidebar", nil)
         case .openLeft: ("Open to the Left", "Sidebar", nil)
@@ -123,6 +123,8 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     public var additionalShortcuts: [String] {
         switch self {
         case .showTerminal: ["ctrl+`"] // VS Code's and Zed's terminal toggle; ⌘J is their panel toggle.
+        case .splitRight: ["cmd+shift+opt+right"]
+        case .splitBelow: ["cmd+shift+opt+down"]
         default: []
         }
     }

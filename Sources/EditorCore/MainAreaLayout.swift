@@ -251,8 +251,9 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     }
 
     /// Splits `pane` (or the focused pane) on `edge` with a new blank slot and focuses it.
+    /// When `splitRoot` is true, wraps the entire layout root so the new blank slot spans the full window.
     @discardableResult
-    public mutating func splitBlank(from pane: PaneID? = nil, edge: Edge) -> PaneID {
+    public mutating func splitBlank(from pane: PaneID? = nil, edge: Edge, splitRoot: Bool = false) -> PaneID {
         guard let root else {
             let first = allocate()
             let second = allocate()
@@ -265,9 +266,16 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
             focusedPane = second
             return second
         }
-        let target = pane.flatMap { contains(pane: $0) ? $0 : nil } ?? focusedPane ?? leadingPane!
         let id = allocate()
-        self.root = Self.splitting(root, pane: target, edge: edge, newLeaf: .leaf(id, entry: nil))
+        if splitRoot {
+            let newLeaf = Node.leaf(id, entry: nil)
+            self.root = edge.isLeading
+                ? .split(edge.axis, first: newLeaf, second: root)
+                : .split(edge.axis, first: root, second: newLeaf)
+        } else {
+            let target = pane.flatMap { contains(pane: $0) ? $0 : nil } ?? focusedPane ?? leadingPane!
+            self.root = Self.splitting(root, pane: target, edge: edge, newLeaf: .leaf(id, entry: nil))
+        }
         blankOrder.append(id)
         focusedPane = id
         return id

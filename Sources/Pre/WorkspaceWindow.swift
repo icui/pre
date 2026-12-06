@@ -269,8 +269,9 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     func splitBlank(_ edge: MainAreaLayout.Edge, from pane: MainAreaLayout.PaneID? = nil) {
+        let splitRoot = pane == nil && (!isPaneFocused || area.layout.focusedPane == nil)
         withAnimation(Motion.spring) {
-            _ = area.splitBlank(from: pane, edge: edge)
+            _ = area.splitBlank(from: pane, edge: edge, splitRoot: splitRoot)
         }
         activatePaneFocus(resignResponder: true)
         syncSelection()

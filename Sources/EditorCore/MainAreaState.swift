@@ -176,8 +176,8 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     }
 
     @discardableResult
-    public mutating func splitBlank(from pane: MainAreaLayout.PaneID? = nil, edge: MainAreaLayout.Edge) -> MainAreaLayout.PaneID {
-        layout.splitBlank(from: pane, edge: edge)
+    public mutating func splitBlank(from pane: MainAreaLayout.PaneID? = nil, edge: MainAreaLayout.Edge, splitRoot: Bool = false) -> MainAreaLayout.PaneID {
+        layout.splitBlank(from: pane, edge: edge, splitRoot: splitRoot)
     }
 
     /// Opens an entry in the fixed layout (blank slot or least recently used pane).

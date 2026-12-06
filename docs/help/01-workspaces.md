@@ -42,7 +42,7 @@ The main area is divided into **panes**, each showing one sidebar entry. A **pop
 
 | Action | How |
 | --- | --- |
-| Split or swap panes | Drag a sidebar entry, pane header, or **Projects** item onto a pane edge to split, or drop in the middle to replace (dropping an already-open pane onto another occupied pane swaps them); or choose **View → Layout → Split Left / Right / Above / Below** (`⌥⇧⌘←/→/↑/↓`) |
+| Split or swap panes | Click **Split Right** (`⌘D`) or **Split Below** (`⇧⌘D`) in the title bar—splits the focused pane if one has focus, or the full window otherwise; drag a sidebar entry, pane header, or **Projects** item onto a pane edge to split, or drop in the middle to replace (dropping an already-open pane onto another occupied pane swaps them); or choose **View → Layout → Split Left / Right / Above / Below** (`⌥⇧⌘←/→/↑/↓`) |
 | Pin or reorder in sidebar | Drag a pane title or **Projects** item into the pinned section, or drop in the lower section to put it first in the dynamic list |
 | Peek as a popup | Swipe right on a sidebar row, or right-click → **Open as Popup** (`Esc` dismisses, `⌘Return` expands to a pane) |
 | Minimize to sidebar | Click **−** in the pane header, or pinch in over the pane or popup |

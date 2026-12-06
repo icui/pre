@@ -346,7 +346,6 @@ private struct BlankSlotLeaf: View {
         let shortcuts = model.emptyPaneShortcuts
         GeometryReader { proxy in
             let size = proxy.size
-            let showDirectSplits = size.width >= 290
             let showQuickCreate = size.width >= 200 && size.height >= 150
             let showRecent = !recent.isEmpty && size.width >= 240 && size.height >= 230
             let showHint = size.width >= 180 && size.height >= 90
@@ -389,7 +388,7 @@ private struct BlankSlotLeaf: View {
                                             .font(.system(size: 12, weight: .medium))
                                     }
                                 }
-                                .frame(maxWidth: max(80, size.width - (showDirectSplits ? 170 : 100)), alignment: .leading)
+                                .frame(maxWidth: max(80, size.width - 100), alignment: .leading)
                             }
                             .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true))
                             .help(restoreTooltip(restore))
@@ -397,28 +396,6 @@ private struct BlankSlotLeaf: View {
                         }
 
                         Spacer(minLength: 4)
-
-                        if showDirectSplits {
-                            Button {
-                                model.splitBlank(.right, from: pane)
-                            } label: {
-                                Image(systemName: "rectangle.split.2x1")
-                                    .font(.system(size: 12))
-                            }
-                            .buttonStyle(FlatToolbarButtonStyle())
-                            .help("Split Right")
-                            .accessibilityLabel("Split Right")
-
-                            Button {
-                                model.splitBlank(.bottom, from: pane)
-                            } label: {
-                                Image(systemName: "rectangle.split.1x2")
-                                    .font(.system(size: 12))
-                            }
-                            .buttonStyle(FlatToolbarButtonStyle())
-                            .help("Split Below")
-                            .accessibilityLabel("Split Below")
-                        }
 
                         Menu {
                             Button("Split Left") { model.splitBlank(.left, from: pane) }
