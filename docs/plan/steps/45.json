@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "In Pre Dev with a scratch repo whose feature branch has several commits on top of main (including an added, a deleted and a renamed file) plus uncommitted edits, Branch Changes lists exactly the branch's files with correct counts and excludes the uncommitted edits; clicking a file shows its combined diff; switching the base updates the list; with the fake-gh fixture reporting a PR, the base defaults to the PR's base; with gh missing it falls back to the default branch. Check half-width layout and light/dark.",
+  "id" : "45",
+  "instruction" : "In Changes, add a Branch Changes view that shows everything the current branch changes against a base: the PR's base when the branch has a PR, otherwise the repository's default branch (origin/HEAD or main), with a picker to choose another local or remote branch. Use the merge base (`git diff base...HEAD`), list changed files with added/removed counts, and open each file in the existing diff view with old/new line numbers (read-only, no staging). Include committed work only; working changes stay in the existing view. Works without gh. Document it in docs/help/05-git.md.",
+  "notes" : "",
+  "order" : 40,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Branch diff against base",
+  "updatedAt" : "2026-12-06T21:27:13.812Z",
+  "updatedBy" : "agent:claude"
+}

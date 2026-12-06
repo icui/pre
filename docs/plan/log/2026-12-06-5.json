@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: in the Create PR popup, show which model generated the title and summary.\n\nChanges: `GitHubPullRequestDraft.draftedBy` (in memory, per branch) is set to `pullRequestDrafterLabel` when a draft fills the title or summary (\"On-Device Model\", \"Claude Code\", or with the Agents model setting \"Claude Code (sonnet)\"). The popover header shows \"Drafting with ……\" while running and \"Drafted by …\" afterwards, as a caption before the sparkle button. Paths: Sources/EditorCore/GitHub.swift, Sources/Pre/GitHubWorkspace.swift, docs/help/05-git.md.\n\nVerification: `swift build` ok. Pre Dev via `scripts/open-fixture-app.sh` with a fake-claude (3 s delay) and `agent.claude.model: sonnet` on a scratch worktree: AX read \"Drafting with Claude Code (sonnet)…\" during the run and \"Drafted by Claude Code (sonnet)\" after; a `screencapture -R` showed the caption fits the 460 pt popover header.\n\nNote: the label stays after the person edits the text; it records the last draft applied, not authorship of every character.",
+  "createdAt" : "2026-12-06T20:41:59.611Z",
+  "date" : "2026-12-06",
+  "id" : "2026-12-06-5",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Create Pull Request shows who drafted the text",
+  "updatedAt" : "2026-12-06T20:41:59.611Z",
+  "updatedBy" : "agent:claude"
+}

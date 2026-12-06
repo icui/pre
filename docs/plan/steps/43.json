@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "",
+  "id" : "43",
+  "instruction" : "",
+  "notes" : "",
+  "order" : 50,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "started",
+  "title" : "Show current branch/worktree in titlebar",
+  "updatedAt" : "2026-12-06T20:08:40.414Z",
+  "updatedBy" : "human"
+}

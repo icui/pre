@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: add an option to draft PR title and summary with an agent CLI, with the on-device model still the default.\n\nChanges: new setting `intelligence.pullRequestDrafter` (onDevice default, claude, codex; global, agentPolicy readOnly) shown as Settings › Intelligence › Pull Requests › Draft Pull Requests With. `Sources/EditorCore/PullRequestCLIDraft.swift` builds the stdin prompt (commit subjects, diff stat, `git diff base...HEAD` cut at 60 KB), the arguments (Claude: `-p --output-format text --tools \"\" --no-session-persistence [--model]`; Codex: `exec --ephemeral --skip-git-repo-check --sandbox read-only --color never --output-last-message <tmp> [--model] -`) and parses the reply. `GitHubWorkspace.draftPullRequestText` runs the chosen CLI through `agentExecutable` (fixture-guarded) with a 180 s timeout and shows CLI failures in the popover; the sparkle button appears for CLI drafters even when AFM is unavailable. Help: docs/help/05-git.md. Skill: source-control.\n\nVerification: `swift build` ok; `timeout 300 scripts/test.sh --filter PullRequestCLIDraftTests` 4/4 passed. In Pre Dev via `scripts/open-fixture-app.sh` with a `fake-claude` script and a scratch worktree: Create Pull Request… ran it with the expected args and prompt, title \"Add fixture greeting file\" and body filled in; with the fake exiting 1, the popover showed \"Claude Code couldn’t draft the title and summary: Invalid API key…\" and kept the title.\n\nNote: no real `claude`/`codex` run was made (needs confirmation); the flags come from `--help`. Antigravity isn't offered because its one-shot output shape hasn't been observed. Drafting with a CLI starts automatically when the popover opens with empty fields, as with AFM.",
+  "createdAt" : "2026-12-06T20:16:30.410Z",
+  "date" : "2026-12-06",
+  "id" : "2026-12-06-4",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Pull request drafts can use Claude Code or Codex",
+  "updatedAt" : "2026-12-06T20:16:30.410Z",
+  "updatedBy" : "agent:claude"
+}

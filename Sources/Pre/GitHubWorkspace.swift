@@ -184,7 +184,7 @@ extension WorkspaceWindowModel {
     }
 
     /// Opens the Create Pull Request popover, filling in the base and, when the fields are
-    /// empty, an on-device draft of the title and summary.
+    /// empty, a drafted title and summary.
     func beginPullRequest() {
         guard gitHub.canCreatePullRequest else { return }
         let branch = gitHub.branch
@@ -198,17 +198,39 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Asks the on-device model for a title and summary from the branch's commits and diff stat.
-    /// Fills only fields the user hasn't changed while it ran; does nothing when the model is off.
+    /// Who drafts the title and summary (Settings › Intelligence › Pull Requests).
+    var pullRequestDrafter: PullRequestDrafter {
+        PullRequestDrafter(rawValue: settings.string(for: .intelligencePullRequestDrafter)) ?? .onDevice
+    }
+
+    /// The drafter as the popover names it, with the CLI model when one is set: "Claude Code (sonnet)".
+    var pullRequestDrafterLabel: String {
+        let drafter = pullRequestDrafter
+        guard let key = drafter.chatProvider?.descriptor.modelSettingKey else { return drafter.label }
+        let model = settings.string(for: key).trimmingCharacters(in: .whitespacesAndNewlines)
+        return model.isEmpty || model == AgentModelOption.defaultValue ? drafter.label : "\(drafter.label) (\(model))"
+    }
+
+    /// Whether the Create Pull Request popover offers a draft: a CLI drafter always, the
+    /// on-device model only while it's available.
+    var canDraftPullRequest: Bool {
+        pullRequestDrafter != .onDevice || intelligenceAvailability.isAvailable
+    }
+
+    /// Drafts a title and summary from the branch's commits and diff, with the on-device model or
+    /// the agent CLI chosen in Settings. Fills only fields the user hasn't changed while it ran.
     func draftPullRequestText() {
         guard let git, let repository = gitHub.repository, !isDraftingPullRequest else { return }
+        let drafter = pullRequestDrafter
+        let drafterLabel = pullRequestDrafterLabel
         let provider = intelligenceProvider
-        guard provider.availability().isAvailable else { return }
+        guard drafter != .onDevice || provider.availability().isAvailable else { return }
         let branch = gitHub.branch
         let starting = pullRequestDrafts[branch] ?? GitHubPullRequestDraft()
         let base = starting.trimmedBase.isEmpty ? (gitHub.defaultBranch ?? "") : starting.trimmedBase
         guard !base.isEmpty else { return }
         isDraftingPullRequest = true
+        if drafter != .onDevice { pullRequestError = nil }
         Task {
             defer { isDraftingPullRequest = false }
             // Prefer the remote's base so local commits on base don't count as the branch's.
@@ -227,12 +249,59 @@ extension WorkspaceWindowModel {
             }
             let request = PullRequestDraftRequest(branch: branch, base: base, commitSubjects: subjects,
                                                   files: files, contextHint: hint)
-            guard let text = await provider.draftPullRequest(request) else { return }
+            let text: PullRequestDraftText?
+            if drafter == .onDevice {
+                text = await provider.draftPullRequest(request)
+            } else {
+                let diff = await gitCommand(["diff", "--no-color", "--no-ext-diff", baseRef + "...HEAD", "--"], at: git.root)
+                text = await draftPullRequestWithCLI(drafter, request: request, diff: diff.stdoutText, folder: git.root)
+            }
+            guard let text else { return }
             var current = pullRequestDrafts[branch] ?? GitHubPullRequestDraft()
-            if current.title == starting.title { current.title = text.title }
-            if current.body == starting.body { current.body = text.body }
+            let fillsTitle = current.title == starting.title, fillsBody = current.body == starting.body
+            if fillsTitle { current.title = text.title }
+            if fillsBody { current.body = text.body }
+            if fillsTitle || fillsBody { current.draftedBy = drafterLabel }
             pullRequestDrafts[branch] = current
         }
+    }
+
+    /// Runs `claude -p` (no tools), `codex exec` (read-only sandbox) or `agy -p=<prompt>` (plan
+    /// mode, sandboxed) once with the branch's commits and diff. On failure, shows the CLI's
+    /// message in the popover.
+    private func draftPullRequestWithCLI(_ drafter: PullRequestDrafter, request: PullRequestDraftRequest,
+                                         diff: String, folder: URL) async -> PullRequestDraftText? {
+        guard let chatProvider = drafter.chatProvider else { return nil }
+        let model = chatProvider.descriptor.modelSettingKey.map { settings.string(for: $0) }
+        let outputFile = FileManager.default.temporaryDirectory
+            .appending(path: "pre-pr-draft-\(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: outputFile) }
+        let promptText = PullRequestCLIDraft.prompt(for: request, diff: diff)
+        let output = await runProcess(agentExecutable(chatProvider),
+                                      arguments: PullRequestCLIDraft.arguments(for: drafter, model: model,
+                                                                               outputFile: outputFile, prompt: promptText),
+                                      workingDirectory: folder,
+                                      stdin: drafter == .antigravity ? nil : Data(promptText.utf8),
+                                      refreshStatus: false, timeout: 180)
+        let name = chatProvider.descriptor.displayName
+        guard output.outcome.isSuccess else {
+            pullRequestError = switch output.outcome {
+            case .failedToLaunch: "\(name) isn’t installed. Set its binary in Settings › Agents."
+            case .cancelled: "\(name) took too long to draft the title and summary."
+            default: [output.stderrText, output.stdoutText]
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+                .map { "\(name) couldn’t draft the title and summary: \(String($0.prefix(300)))" }
+                ?? "\(name) couldn’t draft the title and summary."
+            }
+            return nil
+        }
+        let reply = drafter == .codex ? ((try? String(contentsOf: outputFile, encoding: .utf8)) ?? "") : output.stdoutText
+        guard let text = PullRequestCLIDraft.parse(reply) else {
+            pullRequestError = "\(name) didn’t return a title and summary."
+            return nil
+        }
+        return text
     }
 
     /// Pushes the branch if GitHub doesn't have all of it yet, then runs `gh pr create`.
@@ -434,8 +503,17 @@ struct CreatePullRequestView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Text("Create Pull Request").font(.headline)
-                Spacer()
-                if model.intelligenceAvailability.isAvailable {
+                Spacer(minLength: 8)
+                if let source = model.isDraftingPullRequest ? "Drafting with \(model.pullRequestDrafterLabel)…"
+                    : draft.draftedBy.map({ "Drafted by \($0)" }) {
+                    Text(source)
+                        .font(.caption)
+                        .foregroundStyle(.paneSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(source)
+                }
+                if model.canDraftPullRequest {
                     Button { model.draftPullRequestText() } label: {
                         if model.isDraftingPullRequest {
                             ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 16, height: 16)
@@ -446,7 +524,9 @@ struct CreatePullRequestView: View {
                     .buttonStyle(.borderless)
                     .disabled(model.isDraftingPullRequest)
                     .help(model.isDraftingPullRequest ? "Drafting title and summary…"
-                          : "Replace the title and summary with an on-device draft")
+                          : model.pullRequestDrafter == .onDevice
+                              ? "Replace the title and summary with an on-device draft"
+                              : "Replace the title and summary with a draft from \(model.pullRequestDrafter.label)")
                     .accessibilityLabel("Draft title and summary")
                 }
             }

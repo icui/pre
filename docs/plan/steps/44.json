@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "",
+  "id" : "44",
+  "instruction" : "",
+  "notes" : "",
+  "order" : 64,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Make the icons of opened panes blue to be clearer?",
+  "updatedAt" : "2026-12-06T20:09:29.207Z",
+  "updatedBy" : "human"
+}
