@@ -203,6 +203,14 @@ extension WorkspaceWindowModel {
         PullRequestDrafter(rawValue: settings.string(for: .intelligencePullRequestDrafter)) ?? .onDevice
     }
 
+    /// The drafter as the popover names it, with the CLI model when one is set: "Claude Code (sonnet)".
+    var pullRequestDrafterLabel: String {
+        let drafter = pullRequestDrafter
+        guard let key = drafter.chatProvider?.descriptor.modelSettingKey else { return drafter.label }
+        let model = settings.string(for: key).trimmingCharacters(in: .whitespacesAndNewlines)
+        return model.isEmpty || model == AgentModelOption.defaultValue ? drafter.label : "\(drafter.label) (\(model))"
+    }
+
     /// Whether the Create Pull Request popover offers a draft: a CLI drafter always, the
     /// on-device model only while it's available.
     var canDraftPullRequest: Bool {
@@ -214,6 +222,7 @@ extension WorkspaceWindowModel {
     func draftPullRequestText() {
         guard let git, let repository = gitHub.repository, !isDraftingPullRequest else { return }
         let drafter = pullRequestDrafter
+        let drafterLabel = pullRequestDrafterLabel
         let provider = intelligenceProvider
         guard drafter != .onDevice || provider.availability().isAvailable else { return }
         let branch = gitHub.branch
@@ -249,8 +258,10 @@ extension WorkspaceWindowModel {
             }
             guard let text else { return }
             var current = pullRequestDrafts[branch] ?? GitHubPullRequestDraft()
-            if current.title == starting.title { current.title = text.title }
-            if current.body == starting.body { current.body = text.body }
+            let fillsTitle = current.title == starting.title, fillsBody = current.body == starting.body
+            if fillsTitle { current.title = text.title }
+            if fillsBody { current.body = text.body }
+            if fillsTitle || fillsBody { current.draftedBy = drafterLabel }
             pullRequestDrafts[branch] = current
         }
     }
@@ -489,7 +500,16 @@ struct CreatePullRequestView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Text("Create Pull Request").font(.headline)
-                Spacer()
+                Spacer(minLength: 8)
+                if let source = model.isDraftingPullRequest ? "Drafting with \(model.pullRequestDrafterLabel)…"
+                    : draft.draftedBy.map({ "Drafted by \($0)" }) {
+                    Text(source)
+                        .font(.caption)
+                        .foregroundStyle(.paneSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(source)
+                }
                 if model.canDraftPullRequest {
                     Button { model.draftPullRequestText() } label: {
                         if model.isDraftingPullRequest {

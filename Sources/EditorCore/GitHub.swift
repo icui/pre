@@ -253,12 +253,16 @@ public struct GitHubPullRequestDraft: Equatable, Sendable {
     public var body: String
     public var base: String
     public var isDraft: Bool
+    /// Who wrote the title or summary in place, such as "Claude Code (sonnet)"; nil when typed.
+    public var draftedBy: String?
 
-    public init(title: String = "", body: String = "", base: String = "", isDraft: Bool = false) {
+    public init(title: String = "", body: String = "", base: String = "", isDraft: Bool = false,
+                draftedBy: String? = nil) {
         self.title = title
         self.body = body
         self.base = base
         self.isDraft = isDraft
+        self.draftedBy = draftedBy
     }
 
     public var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
