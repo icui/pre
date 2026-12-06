@@ -447,6 +447,30 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         if id == nil || reviews.allSatisfy(\.isReviewed) { run.markEditsReviewed() }
     }
 
+    /// Marks any unreviewed run whose non-reverted files were included in a user commit and have
+    /// no remaining uncommitted changes. Returns true if at least one run changed state.
+    @discardableResult
+    public mutating func markReviewedForCommit(
+        committedPaths: Set<String>,
+        dirtyPaths: Set<String>,
+        normalize: (String) -> String = { $0 }
+    ) -> Bool {
+        guard !committedPaths.isEmpty else { return false }
+        var changed = false
+        for index in reviews.indices where !reviews[index].isReviewed {
+            let active = reviews[index].changes
+                .filter { !reviews[index].revertedPaths.contains($0.path) }
+                .map { normalize($0.path) }
+            guard !active.isEmpty else { continue }
+            guard active.contains(where: committedPaths.contains),
+                  active.allSatisfy({ !dirtyPaths.contains($0) }) else { continue }
+            reviews[index].isReviewed = true
+            changed = true
+        }
+        if changed && reviews.allSatisfy(\.isReviewed) { run.markEditsReviewed() }
+        return changed
+    }
+
     /// Records files reverted from one run's card.
     public mutating func markReverted(_ paths: some Sequence<String>, in reviewID: UUID) {
         guard let index = reviews.firstIndex(where: { $0.id == reviewID }) else { return }
@@ -616,6 +640,27 @@ public struct ChatSessions: Equatable, Sendable {
         for index in sessions.indices where sessions[index].isUnread && shown.contains(sessions[index].id) {
             sessions[index].isUnread = false
         }
+    }
+
+    /// Marks matching unreviewed runs across all chats as reviewed after a user commit.
+    /// Returns the number of chats updated.
+    @discardableResult
+    public mutating func markReviewedForCommit(
+        committedPaths: Set<String>,
+        dirtyPaths: Set<String>,
+        normalize: (String) -> String = { $0 }
+    ) -> Int {
+        var count = 0
+        for index in sessions.indices {
+            if sessions[index].markReviewedForCommit(
+                committedPaths: committedPaths,
+                dirtyPaths: dirtyPaths,
+                normalize: normalize
+            ) {
+                count += 1
+            }
+        }
+        return count
     }
 
     /// Finishing an active chat makes it a past chat; its transcript stays readable.

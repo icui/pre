@@ -617,7 +617,57 @@ extension WorkspaceWindowModel {
             commitOptions.amend = false
             amendPrefill = nil
             mergePrefill = nil
+            await markCommittedChatReviews(in: git.root, amendedFrom: options.amend ? previous : nil)
             if thenPush { await pushNow() }
+        }
+    }
+
+    /// Marks unreviewed agent runs as reviewed when their non-reverted files were included in
+    /// the commit just made and have no remaining uncommitted changes.
+    private func markCommittedChatReviews(in root: URL, amendedFrom: String?) async {
+        guard let mainFolder,
+              chats.sessions.contains(where: { $0.reviews.contains(where: { !$0.isReviewed }) }) else { return }
+        let diffArgs: [String] = if let amendedFrom, !amendedFrom.isEmpty {
+            ["diff-tree", "--no-commit-id", "--name-only", "-r", "-z", amendedFrom, "HEAD"]
+        } else {
+            ["diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "-m", "--first-parent", "-z", "HEAD"]
+        }
+        let committedOutput = await gitCommand(diffArgs, at: root)
+        guard committedOutput.outcome.isSuccess else { return }
+        let statusOutput = await gitCommand(["status", "--porcelain=v2", "-z", "-uall"], at: root)
+        guard statusOutput.outcome.isSuccess else { return }
+
+        let resolvedRoot = root.resolvingSymlinksInPath()
+        let resolvedMain = mainFolder.resolvingSymlinksInPath()
+        let canonical = { (base: URL, relative: String) in
+            base.appending(path: relative, directoryHint: .notDirectory).standardizedFileURL.path
+        }
+
+        let committedPaths = Set(
+            committedOutput.stdout
+                .split(separator: 0)
+                .map { String(decoding: $0, as: UTF8.self) }
+                .filter { !$0.isEmpty }
+                .map { canonical(resolvedRoot, $0) }
+        )
+        guard !committedPaths.isEmpty else { return }
+
+        let status = GitStatus(porcelain: statusOutput.stdout)
+        var dirtyPaths: Set<String> = []
+        for change in status.changes {
+            dirtyPaths.insert(canonical(resolvedRoot, change.path))
+            if let original = change.original {
+                dirtyPaths.insert(canonical(resolvedRoot, original))
+            }
+        }
+
+        var updated = chats
+        if updated.markReviewedForCommit(
+            committedPaths: committedPaths,
+            dirtyPaths: dirtyPaths,
+            normalize: { canonical(resolvedMain, $0) }
+        ) > 0 {
+            chats = updated
         }
     }
 

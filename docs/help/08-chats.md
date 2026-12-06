@@ -146,7 +146,7 @@ When an agent that can edit files answers a message, Pre notes the workspace's f
 - **Review in…** chooses a model and opens a Plan chat with this run’s changed files and diffs attached, ready to send for code review.
 - **Verify with Task** runs one of your tasks (for example a build or tests) to check the changes. The card then shows the task's result, such as **Build: Succeeded** or **Exited (1) · 2 problems**, and **Show Output** reopens its output after it exits. **Verify Again** runs a task again.
 - **Commit…** (on the latest card in a Git workspace with uncommitted changes) opens an inline commit popover with the pre-drafted commit message, scope controls, and **Open Changes** if you want to stage individual files or hunks first.
-- **Mark as Reviewed** marks that run's changes as reviewed. The review badge in the sidebar clears once every run has been reviewed.
+- **Mark as Reviewed** marks that run's changes as reviewed. The review badge in the sidebar clears once every run has been reviewed. Committing a run's changed files in Pre also marks it reviewed once none of its unreverted files have uncommitted changes left.
 
 Files the agent changes update in open editors as it works, as with any change on disk. An editor without unsaved edits shows the new text right away, and ⌘Z brings back what it showed before. An editor with unsaved edits keeps them and shows a banner: **Use Disk Version** takes the agent's version (⌘Z brings yours back), and **Keep Mine** keeps your text and saves the agent's version in Pre's Recovered folder. Until you review a run, unreverted files the agent reported editing rank higher among the sidebar's recent entries.
 
@@ -181,7 +181,7 @@ While no chat is active, the sidebar shows a pinned **Chat** entry, just like **
 | --- | --- |
 | Spinner | Reply is currently running |
 | Unread dot | A reply finished or failed while the chat wasn’t open (opening clears it) |
-| Eye | Run changed files you haven’t reviewed yet (click **Mark as Reviewed** to clear) |
+| Eye | Run changed files you haven’t reviewed yet (click **Mark as Reviewed** or commit them in Pre to clear) |
 | Warning | Last run failed or needs attention |
 
 Swipe left on a chat, choose **Close** from its context menu, or close its pane with ⌘W or ×, to move it to past chats below the separator and close its pane or popup, like closing a terminal. **Finish Chat** in the context menu moves it to past chats and keeps it open where it is. Click − (Minimize to Sidebar) to put the pane away and keep the chat active. Its transcript stays readable. If a reply is still running, swiping shows **Stop** and closing the pane asks first; confirm to stop the reply and finish the chat. Swiping left on a past chat removes it.
