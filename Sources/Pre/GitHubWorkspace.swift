@@ -378,11 +378,12 @@ struct GitHubPullRequestRow: View {
         case .signedIn:
             if let pr = state.pullRequest {
                 Button { model.openOnGitHub(pr.url) } label: {
-                    Text("#\(pr.number) ").monospacedDigit() + Text(pr.title)
+                    Text("#\(pr.number) \(pr.title)")
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 .buttonStyle(.link)
-                .lineLimit(1)
-                .truncationMode(.tail)
                 .help("Open pull request #\(pr.number) on GitHub")
                 PullRequestStateBadge(pr: pr)
                 if pr.state == .open, pr.checks.total > 0 {
@@ -539,6 +540,11 @@ struct CreatePullRequestView: View {
                     .font(.body)
                     .scrollContentBackground(.hidden)
                     .focused($focus, equals: .body)
+                    .onKeyPress(keys: [.tab]) { press in
+                        guard press.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
+                        focus = press.modifiers.contains(.shift) ? .title : .base
+                        return .handled
+                    }
                     .accessibilityLabel("Pull request summary")
                 if draft.body.isEmpty {
                     Text("Summary (Markdown)")

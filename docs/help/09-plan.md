@@ -41,6 +41,8 @@ Click a step to edit its **Title**, **Instruction**, **Completion Check**, and *
 
 Click **Start in Chat** (or **Plan → Start Step in Chat**) to open a CLI-agent chat linked to that step; the agent reads the step’s full details and current state through `pre-mcp`. Use the arrow beside **Start in Chat** to pick a specific model for that chat.
 
+When a **Next** handoff note or **Needs Your Check** items exist, a **Current State** card appears at the top of the **Steps** list. Check off items inline with their checkboxes, or click **Done** to clear **Next** (**⌘Z** undoes either). Click **Handoff Log ›** to edit the full **Summary** or add dated log entries.
+
 ## Docs, Decisions, Log and Archive
 
 Switch sections using the bar at the top of the Plan pane:

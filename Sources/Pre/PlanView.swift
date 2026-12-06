@@ -662,41 +662,87 @@ private struct PlanStepListColumn: View {
     @ViewBuilder
     private var currentStateBanner: some View {
         let nextText = plan.currentState.next.trimmingCharacters(in: .whitespacesAndNewlines)
-        let checksCount = plan.currentState.needsHumanCheck.count
-        if !nextText.isEmpty || checksCount > 0 {
-            Button {
-                window.selectedPlanSection = .log
-            } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text("Current State")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.paneSecondary)
-                        if checksCount > 0 {
-                            Text("\(checksCount) needs check")
-                                .font(.caption2.weight(.medium))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1)
-                                .background(Color.orange.opacity(0.16), in: Capsule())
-                                .foregroundStyle(.orange)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption2)
-                            .foregroundStyle(.paneSecondary)
+        let checks = plan.currentState.needsHumanCheck
+        if !nextText.isEmpty || !checks.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text("Current State")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.paneSecondary)
+                    if !checks.isEmpty {
+                        Text("\(checks.count) to check")
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Color.orange.opacity(0.16), in: Capsule())
+                            .foregroundStyle(.orange)
                     }
-                    if !nextText.isEmpty {
-                        Text("Next: \(nextText)")
-                            .font(.callout)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
+                    Spacer()
+                    Button {
+                        window.selectedPlanSection = .log
+                    } label: {
+                        HStack(spacing: 2) {
+                            Text("Handoff Log")
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.paneSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Open Current State summary and Handoff Log")
+                }
+
+                if !nextText.isEmpty {
+                    HStack(alignment: .top, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Next")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.paneSecondary)
+                            Text(nextText)
+                                .font(.callout)
+                                .lineLimit(3)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 4)
+                        Button {
+                            window.clearPlanNext()
+                        } label: {
+                            Label("Done", systemImage: "checkmark")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .help("Clear this Next handoff note (⌘Z to undo)")
+                        .accessibilityIdentifier("PlanClearNextButton")
                     }
                 }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .paneCardSurface(cornerRadius: 8)
+
+                if !checks.isEmpty {
+                    if !nextText.isEmpty { Divider() }
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Needs Your Check")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.orange)
+                        ForEach(Array(checks.enumerated()), id: \.offset) { index, item in
+                            Toggle(isOn: Binding(
+                                get: { false },
+                                set: { if $0 { window.completePlanHumanCheck(at: index) } }
+                            )) {
+                                Text(item)
+                                    .font(.callout)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .toggleStyle(.checkbox)
+                            .help("Mark checked and remove (⌘Z to undo)")
+                            .accessibilityLabel("Check off: \(item)")
+                        }
+                    }
+                }
             }
-            .buttonStyle(.plain)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .paneCardSurface(cornerRadius: 8)
         }
     }
 
@@ -1790,7 +1836,18 @@ private struct PlanLogSection: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Next").font(.caption.weight(.semibold)).foregroundStyle(.paneSecondary)
+                HStack {
+                    Text("Next").font(.caption.weight(.semibold)).foregroundStyle(.paneSecondary)
+                    Spacer()
+                    if !plan.currentState.next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button("Clear") {
+                            window.clearPlanNext()
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                        .help("Clear Next handoff note (⌘Z to undo)")
+                    }
+                }
                 PlanInlineTextEditor(
                     value: plan.currentState.next,
                     placeholder: "Next concrete action to pick up…",
@@ -1804,10 +1861,15 @@ private struct PlanLogSection: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Needs Human Check").font(.caption.weight(.semibold)).foregroundStyle(.paneSecondary)
                 ForEach(Array(plan.currentState.needsHumanCheck.enumerated()), id: \.offset) { index, item in
-                    HStack(spacing: 6) {
-                        Image(systemName: "person.fill.checkmark")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Toggle("", isOn: Binding(
+                            get: { false },
+                            set: { if $0 { window.completePlanHumanCheck(at: index) } }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.checkbox)
+                        .help("Mark checked and remove (⌘Z to undo)")
+                        .accessibilityLabel("Check off: \(item)")
                         PlanInlineTextField(value: item, placeholder: "Item needing check", font: .callout) { updated in
                             let trimmed = updated.trimmingCharacters(in: .whitespacesAndNewlines)
                             var list = plan.currentState.needsHumanCheck
@@ -1821,18 +1883,6 @@ private struct PlanLogSection: View {
                             }
                             _ = window.applyPlanOperation(.setCurrentState(needsHumanCheck: list))
                         }
-                        Button {
-                            var list = plan.currentState.needsHumanCheck
-                            guard index < list.count else { return }
-                            list.remove(at: index)
-                            _ = window.applyPlanOperation(.setCurrentState(needsHumanCheck: list), resignTextFocus: true)
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption2)
-                                .foregroundStyle(.paneSecondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Remove item")
                     }
                 }
 

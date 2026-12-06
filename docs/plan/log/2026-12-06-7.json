@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: finish the rest of step 21.\n\nChanges (`Sources/Pre/GitHubWorkspace.swift`):\n- Fixed long PR titles wrapping onto two centered lines in narrow/half-width splits by moving `.lineLimit(1)` and `.truncationMode(.tail)` onto the `Text` inside `GitHubPullRequestRow`'s link `Button`, and replaced deprecated `Text + Text` with `Text(\"#\\(pr.number) \\(pr.title)\").monospacedDigit()`.\n- Fixed `Tab` getting trapped inside `CreatePullRequestView`'s `TextEditor` summary box by adding `.onKeyPress(keys: [.tab])` so `Tab` advances focus to the base branch field and `Shift+Tab` returns to Title (leaving `Option+Tab` unaffected).\n\nVerification:\n- `scripts/build-app.sh` succeeded with zero warnings in `GitHubWorkspace.swift`.\n- `timeout 300 scripts/test.sh --filter GitHubTests`: 8/8 passed.\n- Pre Dev in light mode (`-NSRequiresAquaSystemAppearance YES`) with `-PreGHExecutable .../fake-gh.sh`, `-PreIntelligenceFixture available`, `-PreAgentFixturesOnly YES` on `/tmp/pre-gh-scratch`:\n  - Half-width and narrow splits: PR row (`No pull request` / `Create Pull Request…` and long-title `#42` Draft + failing check) and Create Pull Request popover fit cleanly with single-line tail truncation and no clipping or gaps.\n  - Popover keyboard navigation via AX: `Tab` moves Title → Summary → Base (and cycles cleanly; `Shift+Tab` reverses); `Escape` dismisses the popover.\n  - Open on GitHub menus verified in `GitHub actions` (`Open Pull Request on GitHub`, `Copy Pull Request URL`, `Open Repository on GitHub`, `Open Last Commit on GitHub`, `Refresh`) and `hello.txt` pane header context menu (`Open on GitHub`).\n- Pre Dev quit and verified exited.\n\nOutstanding (needs human check): VoiceOver pass, observing a live PR with CI checks, and live PR drafting with real Claude Code, Codex and Antigravity.\n\n**Note:** Avoid back-to-back `screencapture -x -R` calls (Cortex XDR `pmd` killed the process on the second region capture).",
+  "createdAt" : "2026-12-06T22:46:17.081Z",
+  "date" : "2026-12-06",
+  "id" : "2026-12-06-7",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "21"
+  ],
+  "title" : "Step 21 polish: PR row truncation, popover Tab navigation, light/half-width checks",
+  "updatedAt" : "2026-12-06T22:46:17.081Z",
+  "updatedBy" : "agent:antigravity"
+}

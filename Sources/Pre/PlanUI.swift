@@ -413,6 +413,20 @@ extension WorkspaceWindowModel {
         _ = applyPlanOperation(.setStepStatus(id: stepID, status: status), resignTextFocus: true)
     }
 
+    func clearPlanNext() {
+        guard let plan = projectPlan,
+              !plan.currentState.next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        _ = applyPlanOperation(.setCurrentState(next: ""), resignTextFocus: true)
+    }
+
+    func completePlanHumanCheck(at index: Int) {
+        guard let plan = projectPlan,
+              index >= 0, index < plan.currentState.needsHumanCheck.count else { return }
+        var list = plan.currentState.needsHumanCheck
+        list.remove(at: index)
+        _ = applyPlanOperation(.setCurrentState(needsHumanCheck: list), resignTextFocus: true)
+    }
+
     func archiveDonePlanSteps() {
         guard projectPlan?.steps(in: .done).isEmpty == false else { return }
         _ = applyPlanOperation(.archiveDoneSteps, resignTextFocus: true)

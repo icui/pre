@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Reviewed the PR CLI drafting changes (no issues that matter) and added Antigravity (`agy -p`) as a `PullRequestDrafter` option.\n\n- Changes: `Sources/EditorCore/PullRequestCLIDraft.swift` (`PullRequestDrafter.antigravity`, arguments `-p --output-format text --mode plan --sandbox --disable-slash-commands [--model <m>]`), `Sources/EditorCore/SettingsSchema.swift` (updated `intelligence.pullRequestDrafter` description), `Sources/Pre/GitHubWorkspace.swift` (doc comment), `Tests/EditorCoreTests/PullRequestCLIDraftTests.swift`, `docs/help/05-git.md`, `.agents/skills/source-control/SKILL.md`.\n- Verified: `swift build` succeeded and `scripts/test.sh --filter PullRequestCLIDraftTests` passed (4/4 tests in 1 suite).\n- Note: `agy` 1.5.25 flags come from `agy --help` and haven't been run live; `agy` has no ephemeral/no-persistence flag, so draft runs may appear in Antigravity's conversation history.",
+  "createdAt" : "2026-12-06T21:51:21.142Z",
+  "date" : "2026-12-06",
+  "id" : "2026-12-06-6",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Add Antigravity support for PR description drafting",
+  "updatedAt" : "2026-12-06T21:51:21.142Z",
+  "updatedBy" : "agent:antigravity"
+}
