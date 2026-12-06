@@ -266,8 +266,9 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Runs `claude -p` (no tools) or `codex exec` (read-only sandbox) once with the branch's
-    /// commits and diff on stdin. On failure, shows the CLI's message in the popover.
+    /// Runs `claude -p` (no tools), `codex exec` (read-only sandbox) or `agy -p=<prompt>` (plan
+    /// mode, sandboxed) once with the branch's commits and diff. On failure, shows the CLI's
+    /// message in the popover.
     private func draftPullRequestWithCLI(_ drafter: PullRequestDrafter, request: PullRequestDraftRequest,
                                          diff: String, folder: URL) async -> PullRequestDraftText? {
         guard let chatProvider = drafter.chatProvider else { return nil }
@@ -275,10 +276,12 @@ extension WorkspaceWindowModel {
         let outputFile = FileManager.default.temporaryDirectory
             .appending(path: "pre-pr-draft-\(UUID().uuidString).txt")
         defer { try? FileManager.default.removeItem(at: outputFile) }
+        let promptText = PullRequestCLIDraft.prompt(for: request, diff: diff)
         let output = await runProcess(agentExecutable(chatProvider),
-                                      arguments: PullRequestCLIDraft.arguments(for: drafter, model: model, outputFile: outputFile),
+                                      arguments: PullRequestCLIDraft.arguments(for: drafter, model: model,
+                                                                               outputFile: outputFile, prompt: promptText),
                                       workingDirectory: folder,
-                                      stdin: Data(PullRequestCLIDraft.prompt(for: request, diff: diff).utf8),
+                                      stdin: drafter == .antigravity ? nil : Data(promptText.utf8),
                                       refreshStatus: false, timeout: 180)
         let name = chatProvider.descriptor.displayName
         guard output.outcome.isSuccess else {

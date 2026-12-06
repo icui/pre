@@ -739,7 +739,7 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(
             key: SettingKey.intelligencePullRequestDrafter.rawValue,
             title: "Draft Pull Requests With",
-            description: "Who writes the title and summary in Create Pull Request. Claude Code and Codex read the branch’s commits and diff, run with the model set under Agents, and use your account.",
+            description: "Who writes the title and summary in Create Pull Request. Claude Code, Codex and Antigravity read the branch’s commits and diff, run with the model set under Agents, and use your account.",
             section: .intelligence,
             valueType: .enumeration(PullRequestDrafter.allCases.map {
                 SettingEnumOption(value: $0.rawValue, label: $0.label)

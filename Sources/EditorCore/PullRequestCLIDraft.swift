@@ -8,12 +8,15 @@ public enum PullRequestDrafter: String, CaseIterable, Sendable {
     case claude
     /// `codex exec` in a read-only sandbox, from commit subjects and the branch diff.
     case codex
+    /// `agy -p` in plan mode with sandbox, from commit subjects and the branch diff.
+    case antigravity
 
     public var label: String {
         switch self {
         case .onDevice: "On-Device Model"
         case .claude: "Claude Code"
         case .codex: "Codex"
+        case .antigravity: "Antigravity"
         }
     }
 
@@ -23,6 +26,7 @@ public enum PullRequestDrafter: String, CaseIterable, Sendable {
         case .onDevice: nil
         case .claude: .claude
         case .codex: .codex
+        case .antigravity: .antigravity
         }
     }
 }
@@ -34,9 +38,11 @@ public enum PullRequestCLIDraft {
     public static let maxCommits = 50
     public static let maxFiles = 80
 
-    /// Arguments for a run that reads the prompt from stdin. Codex writes its final message to
-    /// `outputFile`; Claude prints it to stdout.
-    public static func arguments(for drafter: PullRequestDrafter, model: String?, outputFile: URL) -> [String] {
+    /// Arguments for a one-shot draft run. Claude and Codex read the prompt from stdin; Antigravity
+    /// takes it in `-p=<prompt>`. Codex writes its final message to `outputFile`; Claude and
+    /// Antigravity print it to stdout.
+    public static func arguments(for drafter: PullRequestDrafter, model: String?, outputFile: URL,
+                                 prompt: String = "") -> [String] {
         let model = model?.trimmingCharacters(in: .whitespacesAndNewlines)
         let chosen = (model?.isEmpty == false && model != AgentModelOption.defaultValue) ? model : nil
         switch drafter {
@@ -51,6 +57,10 @@ public enum PullRequestCLIDraft {
                         "--color", "never", "--output-last-message", outputFile.path]
             if let chosen { args += ["--model", chosen] }
             return args + ["-"]
+        case .antigravity:
+            var args = ["--output-format", "text", "--mode", "plan", "--sandbox", "--disable-slash-commands"]
+            if let chosen { args += ["--model", chosen] }
+            return args + ["-p=\(prompt)"]
         }
     }
 

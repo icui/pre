@@ -28,6 +28,11 @@ import Testing
         #expect(PullRequestCLIDraft.arguments(for: .codex, model: "gpt-5", outputFile: out)
             == ["exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never",
                 "--output-last-message", "/tmp/out.txt", "--model", "gpt-5", "-"])
+        #expect(PullRequestCLIDraft.arguments(for: .antigravity, model: "default", outputFile: out, prompt: "Draft PR")
+            == ["--output-format", "text", "--mode", "plan", "--sandbox", "--disable-slash-commands", "-p=Draft PR"])
+        #expect(PullRequestCLIDraft.arguments(for: .antigravity, model: "gemini-4-neon", outputFile: out, prompt: "Draft PR")
+            == ["--output-format", "text", "--mode", "plan", "--sandbox", "--disable-slash-commands",
+                "--model", "gemini-4-neon", "-p=Draft PR"])
         let diff = String(repeating: "+line of text\n", count: 10_000)
         let cut = PullRequestCLIDraft.truncatedDiff(diff)
         #expect(cut.utf8.count <= PullRequestCLIDraft.maxDiffBytes + 20)
