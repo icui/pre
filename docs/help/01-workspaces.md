@@ -42,7 +42,7 @@ The main area is divided into **panes**, each showing one sidebar entry. A **pop
 
 | Action | How |
 | --- | --- |
-| Split a pane | Drag a sidebar entry or **Projects** item onto a pane edge (or drop in the middle to replace), or choose **View → Layout → Split Left / Right / Above / Below** (`⌥⇧⌘←/→/↑/↓`) |
+| Split or swap panes | Drag a sidebar entry, pane header, or **Projects** item onto a pane edge to split, or drop in the middle to replace (dropping an already-open pane onto another occupied pane swaps them); or choose **View → Layout → Split Left / Right / Above / Below** (`⌥⇧⌘←/→/↑/↓`) |
 | Pin or reorder in sidebar | Drag a pane title or **Projects** item into the pinned section, or drop in the lower section to put it first in the dynamic list |
 | Peek as a popup | Swipe right on a sidebar row, or right-click → **Open as Popup** (`Esc` dismisses, `⌘Return` expands to a pane) |
 | Minimize to sidebar | Click **−** in the pane header, or pinch in over the pane or popup |
@@ -52,7 +52,9 @@ The main area is divided into **panes**, each showing one sidebar entry. A **pop
 | Close other panes | **File → Close Other Panes** (`⌥⌘W`) |
 | Reset split sizes | **View → Layout → Reset Split Sizes** |
 
-Pre uses a **fixed layout**: your pane splits never change unless you drag to a pane edge or use an explicit layout command (**View → Layout → Split Left / Right / Above / Below**, **Reset Split Sizes**, or **Close Other Panes**). Opening a non-popup entry fills a blank slot (if one is open) or replaces the least recently used pane—press **‹** in the header to step back if needed. Closing or minimizing an occupied pane leaves its slot blank with a dashed border for the next entry to fill; click its **×** or press **⌘W** a second time to remove an empty slot.
+Pre uses a **fixed layout**: your pane splits never change unless you drag to a pane edge or use an explicit layout command (**View → Layout → Split Left / Right / Above / Below**, **Reset Split Sizes**, or **Close Other Panes**). Opening a non-popup entry fills a blank slot (if one is open) or replaces the least recently used pane—press **‹** in the header to step back if needed. Closing or minimizing an occupied pane leaves its slot blank with a dashed border; from an empty slot you can restore the previous pane (closed or minimized), use its shortcut buttons (New File, New Chat and Terminal by default), open a recent entry directly in that slot, split or reset split sizes, or click **×** (or press **⌘W** a second time) to remove the slot.
+
+To choose the empty pane's shortcut buttons, open its **⋯** menu (or right-click it) and pick **Shortcuts**, or go to **Settings → General → Empty Pane**. Besides the defaults you can add New Claude Chat, New Codex Chat, New Antigravity Chat, Changes, Worktrees, Plan, Home, Find in Files and History. Buttons that need a folder or a Git repository stay hidden where they can't run.
 
 By default, **Utilities** (Find in Files, Settings, Help) open as a **Popup** and everything else opens in a **Pane** (customize under **Settings → Sidebar → Where Entries Open**).
 

@@ -320,6 +320,7 @@ public enum FindResultOpenMode: String, CaseIterable, Equatable, Hashable, Senda
 
 public extension SettingKey where Value == [String] {
     static let sidebarGroupOrder = SettingKey<[String]>("sidebar.groupOrder")
+    static let emptyPaneShortcuts = SettingKey<[String]>("mainArea.emptyPaneShortcuts")
 }
 
 public extension SettingKey where Value == String {
@@ -646,6 +647,11 @@ public struct SettingsRegistry: Equatable, Sendable {
             scope: .workspace, agentPolicy: .proposeChange),
 
         // MARK: Workspace
+        SettingDescriptor(key: SettingKey.emptyPaneShortcuts.rawValue, title: "Empty Pane Shortcuts",
+            description: "Buttons shown in an empty pane slot: \(EmptyPaneShortcut.allCases.map(\.rawValue).joined(separator: ", ")).",
+            section: .workspace, valueType: .stringArray,
+            defaultValue: .array(EmptyPaneShortcut.defaults.map { .string($0.rawValue) }),
+            scope: .global, agentPolicy: .proposeChange),
         SettingDescriptor(
             key: SettingKey.workspaceKeepPreOutOfGit.rawValue,
             title: "Keep .pre/ out of Git",

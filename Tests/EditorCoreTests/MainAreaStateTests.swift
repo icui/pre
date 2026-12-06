@@ -121,6 +121,31 @@ import Testing
         #expect(state.layout.focusedPane == own)
     }
 
+    @Test func droppingAnOpenEntryOnOccupiedCenterSwapsPanes() {
+        var state = MainAreaState()
+        let a = state.open(file("x"))
+        let b = state.open(file("b"), at: .split(a, .right))
+        // Replace `x` with `a` so `a` has Back history `["x"]`, verifying history travels with the swap.
+        state.open(file("a"), at: .replace(a))
+        #expect(state.layout.destinations(in: a, forward: false) == ["x"])
+
+        let landed = state.open(file("a"), at: .replace(b))
+        #expect(landed == b)
+        #expect(state.layout.entry(in: a) == "b")
+        #expect(state.layout.entry(in: b) == "a")
+        #expect(state.layout.focusedPane == b)
+        #expect(state.layout.destinations(in: b, forward: false) == ["x"])
+        #expect(state.layout.destinations(in: a, forward: false).isEmpty)
+
+        // Dropping an open entry onto a blank slot still moves it and leaves the old slot blank.
+        state.close(a)
+        #expect(state.layout.isBlank(a))
+        let moved = state.open(file("a"), at: .replace(a))
+        #expect(moved == a)
+        #expect(state.layout.entry(in: a) == "a")
+        #expect(state.layout.isBlank(b))
+    }
+
     // MARK: Default open
 
     @Test func defaultOpenFillsBlankSlotAfterClose() {

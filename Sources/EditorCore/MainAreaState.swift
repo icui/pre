@@ -206,7 +206,8 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     }
 
     /// Opens an entry at an explicit location (a drop or a directional menu command). An entry
-    /// already in another pane moves there; dropped on its own pane it is only focused.
+    /// already in another pane swaps when dropped onto the center of an occupied pane, moves when
+    /// dropped onto a blank slot or split edge, and is only focused when dropped on its own pane.
     @discardableResult
     public mutating func open(_ entry: SmartEntry, at location: MainAreaLayout.Location?) -> MainAreaLayout.PaneID {
         if popup?.entry == entry.id { popup = nil }
@@ -215,7 +216,11 @@ public struct MainAreaState: Equatable, Sendable, Codable {
                 layout.focus(existing)
                 return existing
             }
-            if case .replace = location {
+            if case let .replace(target) = location {
+                if !layout.isBlank(target) {
+                    layout.swap(existing, target)
+                    return target
+                }
                 layout.empty(existing)
             } else {
                 layout.removeSlot(existing)

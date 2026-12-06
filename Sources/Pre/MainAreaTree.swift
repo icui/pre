@@ -353,8 +353,18 @@ private struct BlankSlotLeaf: View {
         let borderColor: Color = isFocused
             ? Color.accentColor.opacity(0.55)
             : Color(nsColor: .separatorColor).opacity(0.85)
+        let restore = model.restorableEntry(for: pane)
+        let recent = model.blankSlotRecentEntries(restorableID: restore?.entry.id, limit: 8)
+        let canResetSplits = !model.layout.splitFractions.isEmpty
+        let shortcuts = model.emptyPaneShortcuts
         GeometryReader { proxy in
-            ZStack(alignment: .topTrailing) {
+            let size = proxy.size
+            let showDirectSplits = size.width >= 290
+            let showQuickCreate = size.width >= 200 && size.height >= 150
+            let showRecent = !recent.isEmpty && size.width >= 240 && size.height >= 230
+            let showHint = size.width >= 180 && size.height >= 90
+
+            ZStack {
                 RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
                     .strokeBorder(
                         borderColor,
@@ -364,17 +374,134 @@ private struct BlankSlotLeaf: View {
                         RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
                             .fill(Color(nsColor: .quaternaryLabelColor).opacity(isFocused ? 0.08 : 0.04))
                     )
-                if canRemove {
-                    Button {
-                        model.removeBlankSlot(pane)
-                    } label: {
-                        Image(systemName: "xmark")
+
+                VStack(spacing: 0) {
+                    // Zone A: Top utility bar (per-slot restore + layout controls + remove)
+                    HStack(spacing: 4) {
+                        if let restore {
+                            Button {
+                                model.restoreBlankSlot(pane)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "arrow.uturn.backward")
+                                        .font(.system(size: 11, weight: .medium))
+                                    if size.width >= 230 {
+                                        Text(restore.entry.title)
+                                            .font(.system(size: 12, weight: .medium))
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                    } else if size.width >= 170 {
+                                        Text("Restore")
+                                            .font(.system(size: 12, weight: .medium))
+                                    }
+                                }
+                                .frame(maxWidth: max(80, size.width - (showDirectSplits ? 170 : 100)), alignment: .leading)
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true))
+                            .help(restoreTooltip(restore))
+                            .accessibilityLabel("Restore \(restore.entry.title)")
+                        }
+
+                        Spacer(minLength: 4)
+
+                        if showDirectSplits {
+                            Button {
+                                model.splitBlank(.right, from: pane)
+                            } label: {
+                                Image(systemName: "rectangle.split.2x1")
+                                    .font(.system(size: 12))
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle())
+                            .help("Split Right")
+                            .accessibilityLabel("Split Right")
+
+                            Button {
+                                model.splitBlank(.bottom, from: pane)
+                            } label: {
+                                Image(systemName: "rectangle.split.1x2")
+                                    .font(.system(size: 12))
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle())
+                            .help("Split Below")
+                            .accessibilityLabel("Split Below")
+                        }
+
+                        Menu {
+                            Button("Split Left") { model.splitBlank(.left, from: pane) }
+                            Button("Split Right") { model.splitBlank(.right, from: pane) }
+                            Button("Split Above") { model.splitBlank(.top, from: pane) }
+                            Button("Split Below") { model.splitBlank(.bottom, from: pane) }
+                            Divider()
+                            Button("Reset Split Sizes") { model.resetSplitSizes() }
+                                .disabled(!canResetSplits)
+                            Divider()
+                            shortcutsMenu
+                            if canRemove {
+                                Divider()
+                                Button("Remove Empty Pane") { model.removeBlankSlot(pane) }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 12))
+                        }
+                        .menuStyle(.button)
+                        .menuIndicator(.hidden)
+                        .buttonStyle(FlatToolbarButtonStyle())
+                        .fixedSize()
+                        .help("Layout Options")
+                        .accessibilityLabel("Layout Options")
+
+                        if canRemove {
+                            Button {
+                                model.removeBlankSlot(pane)
+                            } label: {
+                                Image(systemName: "xmark")
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle())
+                            .help("Remove Empty Pane")
+                            .accessibilityLabel("Remove Empty Pane")
+                        }
                     }
-                    .buttonStyle(FlatToolbarButtonStyle())
-                    .help("Remove Empty Pane")
-                    .accessibilityLabel("Remove Empty Pane")
-                    .padding(.trailing, PopupMetrics.titleInset)
+                    .padding(.horizontal, PopupMetrics.titleInset)
                     .frame(height: PopupMetrics.headerHeight)
+
+                    // Zone B: Centered launcher (Quick Create + Recent)
+                    Spacer(minLength: 8)
+                    VStack(spacing: 16) {
+                        if showQuickCreate, !shortcuts.isEmpty {
+                            CenteredFlowLayout(spacing: 8, lineSpacing: 8) {
+                                ForEach(shortcuts, id: \.self) { shortcut in
+                                    BlankSlotQuickButton(shortcut: shortcut, compact: size.width < 300) {
+                                        model.runBlankSlotAction(shortcut, pane: pane)
+                                    }
+                                }
+                            }
+                        }
+
+                        if showRecent {
+                            BlankSlotSection(title: "Recent") {
+                                let maxCount = size.height >= 420 ? 8 : (size.height >= 320 ? 5 : 3)
+                                let visibleRecent = Array(recent.prefix(maxCount))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    ForEach(visibleRecent) { entry in
+                                        BlankSlotEntryRow(entry: entry) {
+                                            model.openInBlankSlot(entry, pane: pane)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if showHint {
+                            Text("Drop an entry or press ⌘L")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: 340)
+                    .padding(.horizontal, 20)
+                    Spacer(minLength: 12)
                 }
             }
             .contentShape(RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius))
@@ -387,10 +514,19 @@ private struct BlankSlotLeaf: View {
             return true
         } escape: { model.escape() })
         .contextMenu {
+            if let restore {
+                Button("Restore \(restore.entry.title)") { model.restoreBlankSlot(pane) }
+                Divider()
+            }
             Button("Split Left") { model.splitBlank(.left, from: pane) }
             Button("Split Right") { model.splitBlank(.right, from: pane) }
             Button("Split Above") { model.splitBlank(.top, from: pane) }
             Button("Split Below") { model.splitBlank(.bottom, from: pane) }
+            Divider()
+            Button("Reset Split Sizes") { model.resetSplitSizes() }
+                .disabled(!canResetSplits)
+            Divider()
+            shortcutsMenu
             if canRemove {
                 Divider()
                 Button("Remove Empty Pane") { model.removeBlankSlot(pane) }
@@ -398,7 +534,180 @@ private struct BlankSlotLeaf: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Empty pane")
-        .accessibilityHint("Choose an entry to open here, or close to remove this slot.")
+        .accessibilityHint("Restore the previous pane, choose a recent entry, or adjust the layout.")
+    }
+
+    /// Checkable list of the quick-create buttons, saved to Settings › General › Empty Pane.
+    private var shortcutsMenu: some View {
+        let chosen = Set(EmptyPaneShortcut.resolved(model.settings.stringArray(for: .emptyPaneShortcuts)))
+        return Menu("Shortcuts") {
+            ForEach(EmptyPaneShortcut.allCases, id: \.self) { shortcut in
+                Toggle(shortcut.title, isOn: Binding(
+                    get: { chosen.contains(shortcut) },
+                    set: { _ in model.toggleEmptyPaneShortcut(shortcut) }
+                ))
+            }
+        }
+    }
+
+    private func restoreTooltip(_ restore: WorkspaceWindowModel.BlankSlotRestoreTarget) -> String {
+        if restore.wasMinimized {
+            return "Restore minimized \(restore.entry.title)"
+        }
+        if restore.isLastClosedPane {
+            return "Reopen \(restore.entry.title) (⇧⌘T)"
+        }
+        return "Reopen \(restore.entry.title)"
+    }
+}
+
+private struct BlankSlotSection<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.tertiary)
+                .padding(.horizontal, 6)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct BlankSlotQuickButton: View {
+    @Environment(\.iconPack) private var iconPack
+    let shortcut: EmptyPaneShortcut
+    let compact: Bool
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                IconGlyphView(glyph: glyph, size: 12)
+                    .foregroundStyle(.secondary)
+                if !compact {
+                    Text(shortcut.buttonTitle)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, compact ? 10 : 11)
+            .frame(height: 28)
+            .background {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(hover.isHovering ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.fill.quaternary))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 7)
+                    .strokeBorder(Color(nsColor: .separatorColor).opacity(hover.isHovering ? 0.6 : 0.35), lineWidth: 0.5)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.isHovering = $0 }
+        .help(shortcut.title)
+        .accessibilityLabel(shortcut.title)
+    }
+
+    private var glyph: IconGlyph {
+        if let provider = shortcut.chatProvider { return iconPack.chatProviderIcon(for: provider) }
+        let symbol: String = switch shortcut {
+        case .newFile: "doc.badge.plus"
+        case .newChat: SmartEntry.Kind.chat.symbolName
+        case .newTerminal: SmartEntry.Kind.terminal.symbolName
+        case .changes: SmartEntry.Kind.changes.symbolName
+        case .worktrees: SmartEntry.Kind.worktrees.symbolName
+        case .plan: SmartEntry.Kind.plan.symbolName
+        case .home: SmartEntry.Kind.home.symbolName
+        case .find: SmartEntry.Kind.find.symbolName
+        case .history: SmartEntry.Kind.history.symbolName
+        case .newClaudeChat, .newCodexChat, .newAntigravityChat: SmartEntry.Kind.chat.symbolName
+        }
+        return .sfSymbol(symbol)
+    }
+}
+
+/// Wraps its children onto centered rows, for the empty pane's shortcut buttons.
+private struct CenteredFlowLayout: Layout {
+    var spacing: CGFloat
+    var lineSpacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = rows(maxWidth: proposal.width ?? .greatestFiniteMagnitude, subviews: subviews)
+        let height = rows.map(\.height).reduce(0, +) + CGFloat(max(0, rows.count - 1)) * lineSpacing
+        return CGSize(width: proposal.width ?? rows.map(\.width).max() ?? 0, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(maxWidth: bounds.width, subviews: subviews) {
+            var x = bounds.minX + (bounds.width - row.width) / 2
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + lineSpacing
+        }
+    }
+
+    private struct Row { var indices: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func rows(maxWidth: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var current = Row()
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let added = current.indices.isEmpty ? size.width : current.width + spacing + size.width
+            if !current.indices.isEmpty, added > maxWidth {
+                rows.append(current)
+                current = Row(indices: [index], width: size.width, height: size.height)
+            } else {
+                current.indices.append(index)
+                current.width = added
+                current.height = max(current.height, size.height)
+            }
+        }
+        if !current.indices.isEmpty { rows.append(current) }
+        return rows
+    }
+}
+
+private struct BlankSlotEntryRow: View {
+    let entry: SmartEntry
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Image(systemName: entry.kind.symbolName)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, alignment: .center)
+                Text(entry.title)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 7)
+            .frame(height: 26)
+            .background {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(hover.isHovering ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear))
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.isHovering = $0 }
+        .help(entry.title)
     }
 }
 

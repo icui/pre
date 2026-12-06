@@ -277,6 +277,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func removeBlankSlot(_ pane: MainAreaLayout.PaneID) {
         guard area.layout.isBlank(pane), area.layout.slots.count > 1 else { return }
+        dismissedSlots.removeValue(forKey: pane)
         withAnimation(Motion.spring) {
             area.close(pane, collapseSlot: true)
         }
@@ -1157,6 +1158,11 @@ final class WorkspaceWindowModel: ObservableObject {
     /// A popup opened: the entry leaves its pane unless `keepsPane` is true (a read-only Git
     /// diff peek over an open file). The sidebar selection stays on it as the row becomes the popup.
     func popupOpened(_ entry: SmartEntry, keepsPane: Bool = false) {
+        if !keepsPane, let pane = area.layout.pane(containing: entry.id) {
+            dismissedSlots[pane] = DismissedSlotEntry(entryID: entry.id,
+                                                      fileMode: fileModes[entry.id],
+                                                      wasMinimized: true)
+        }
         ensureListedInSidebar(entry)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
@@ -1188,7 +1194,20 @@ final class WorkspaceWindowModel: ObservableObject {
         let fileMode: FileViewMode?
     }
 
+    private struct DismissedSlotEntry {
+        let entryID: SmartEntry.ID
+        let fileMode: FileViewMode?
+        let wasMinimized: Bool
+    }
+
+    struct BlankSlotRestoreTarget {
+        let entry: SmartEntry
+        let wasMinimized: Bool
+        let isLastClosedPane: Bool
+    }
+
     @Published private var closedPanes: [ClosedPane] = []
+    @Published private var dismissedSlots: [MainAreaLayout.PaneID: DismissedSlotEntry] = [:]
 
     private var lastReopenablePane: Int? {
         closedPanes.lastIndex { closed in
@@ -1199,9 +1218,11 @@ final class WorkspaceWindowModel: ObservableObject {
     var canReopenClosedPane: Bool { lastReopenablePane != nil }
 
     func rememberClosedPane(_ pane: MainAreaLayout.PaneID, reopening entryID: SmartEntry.ID) {
+        let mode = fileModes[entryID]
         closedPanes.removeAll { $0.entryID == entryID }
         closedPanes.append(ClosedPane(entryID: entryID, location: layout.reopeningLocation(for: pane),
-                                      fileMode: fileModes[entryID]))
+                                      fileMode: mode))
+        dismissedSlots[pane] = DismissedSlotEntry(entryID: entryID, fileMode: mode, wasMinimized: false)
     }
 
     func reopenClosedPane() {
@@ -1210,6 +1231,108 @@ final class WorkspaceWindowModel: ObservableObject {
         closedPanes.removeSubrange(index...)
         fileModes[entry.id] = closed.fileMode
         open(entry)
+    }
+
+    /// The exact previous entry that left `pane` (closed or minimized), when it can still be restored here.
+    func restorableEntry(for pane: MainAreaLayout.PaneID) -> BlankSlotRestoreTarget? {
+        guard area.layout.isBlank(pane),
+              let record = dismissedSlots[pane],
+              !area.shownEntries.contains(record.entryID),
+              let entry = entry(id: record.entryID) else { return nil }
+        let isLastClosed = !record.wasMinimized
+            && lastReopenablePane.map { closedPanes[$0].entryID == record.entryID } == true
+        return BlankSlotRestoreTarget(entry: entry, wasMinimized: record.wasMinimized, isLastClosedPane: isLastClosed)
+    }
+
+    /// Restores the previous closed or minimized entry directly into `pane`.
+    func restoreBlankSlot(_ pane: MainAreaLayout.PaneID) {
+        guard area.layout.isBlank(pane),
+              let record = dismissedSlots.removeValue(forKey: pane),
+              !area.shownEntries.contains(record.entryID),
+              let entry = entry(id: record.entryID) else { return }
+        if !record.wasMinimized {
+            closedPanes.removeAll { $0.entryID == record.entryID }
+            if let mode = record.fileMode {
+                fileModes[entry.id] = mode
+            }
+        }
+        openInBlankSlot(entry, pane: pane)
+    }
+
+    /// Opens an entry directly into a specific blank slot.
+    func openInBlankSlot(_ entry: SmartEntry, pane: MainAreaLayout.PaneID) {
+        dismissedSlots.removeValue(forKey: pane)
+        if area.layout.isBlank(pane) {
+            area.focus(pane)
+        }
+        open(entry)
+    }
+
+    /// The empty pane's quick-create buttons chosen in Settings, minus those this window can't run.
+    var emptyPaneShortcuts: [EmptyPaneShortcut] {
+        EmptyPaneShortcut.resolved(settings.stringArray(for: .emptyPaneShortcuts)).filter(canRunEmptyPaneShortcut)
+    }
+
+    func canRunEmptyPaneShortcut(_ shortcut: EmptyPaneShortcut) -> Bool {
+        if shortcut.needsFolder, folders.main == nil { return false }
+        switch shortcut {
+        case .changes: return entry(id: "persistent.changes") != nil
+        case .worktrees: return entry(id: SmartEntry.worktreesID) != nil
+        default: return true
+        }
+    }
+
+    /// Turns an empty pane shortcut on or off in the global settings.
+    func toggleEmptyPaneShortcut(_ shortcut: EmptyPaneShortcut) {
+        let current = EmptyPaneShortcut.resolved(settings.stringArray(for: .emptyPaneShortcuts))
+        let updated = EmptyPaneShortcut.toggled(shortcut, in: current)
+        SettingsManager.shared.setGlobal(.array(updated.map(SettingValue.string)), forKey: SettingKey.emptyPaneShortcuts.rawValue)
+    }
+
+    /// Runs an empty pane shortcut targeting a specific blank slot.
+    func runBlankSlotAction(_ shortcut: EmptyPaneShortcut, pane: MainAreaLayout.PaneID) {
+        dismissedSlots.removeValue(forKey: pane)
+        if area.layout.isBlank(pane) {
+            area.focus(pane)
+        }
+        switch shortcut {
+        case .newFile: newUntitledFile()
+        case .newChat: newChat()
+        case .newClaudeChat, .newCodexChat, .newAntigravityChat: newChat(provider: shortcut.chatProvider)
+        case .newTerminal: newTerminal()
+        case .changes, .worktrees:
+            let id = shortcut == .changes ? "persistent.changes" : SmartEntry.worktreesID
+            guard let entry = entry(id: id) else { return }
+            sidebarClose.unhide(id)
+            open(entry, asConfigured: true)
+        case .plan: showPlan()
+        case .home: showHome()
+        case .find: showFindInFiles()
+        case .history: showHistory()
+        }
+    }
+
+    /// Recent entries (recently closed panes first, then recent sidebar entries) not currently shown.
+    func blankSlotRecentEntries(restorableID: SmartEntry.ID?, limit: Int = 8) -> [SmartEntry] {
+        let list = sidebarList(source: SidebarSource.workspace, limitVisibleRows: true, includeSuggestions: false)
+        var seen = area.shownEntries
+        if let restorableID { seen.insert(restorableID) }
+        seen.formUnion([SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID, SmartEntry.homeID])
+
+        var result: [SmartEntry] = []
+        for closed in closedPanes.reversed() where !seen.contains(closed.entryID) {
+            if let entry = entry(id: closed.entryID) {
+                seen.insert(entry.id)
+                result.append(entry)
+                if result.count >= limit { return result }
+            }
+        }
+        for entry in list.recent where !seen.contains(entry.id) {
+            seen.insert(entry.id)
+            result.append(entry)
+            if result.count >= limit { return result }
+        }
+        return result
     }
 
     func closePane(_ pane: MainAreaLayout.PaneID? = nil, collapseSlot: Bool = false) {

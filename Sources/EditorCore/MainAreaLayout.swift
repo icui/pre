@@ -288,6 +288,31 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         return root.flatMap(location(in:))
     }
 
+    /// Swaps the entries (and pane histories) of two slots without changing the split tree,
+    /// focusing `second` (the destination slot of a drag-swap).
+    public mutating func swap(_ first: PaneID, _ second: PaneID) {
+        guard first != second, contains(pane: first), contains(pane: second), let root else { return }
+        let firstEntry = entry(in: first)
+        let secondEntry = entry(in: second)
+        var updated = Self.replacing(root, pane: first, entry: secondEntry)
+        updated = Self.replacing(updated, pane: second, entry: firstEntry)
+        self.root = updated
+
+        let firstHistory = histories[first]
+        let secondHistory = histories[second]
+        histories[first] = secondHistory
+        histories[second] = firstHistory
+
+        blankOrder.removeAll { $0 == first || $0 == second }
+        if secondEntry == nil { blankOrder.append(first) }
+        if firstEntry == nil { blankOrder.append(second) }
+
+        focusedPane = second
+        if firstEntry != nil { touch(second) }
+        if secondEntry != nil { touch(first) }
+        if firstEntry != nil { touch(second) }
+    }
+
     /// Empties an occupied pane into a blank slot without changing the split tree.
     public mutating func empty(_ pane: PaneID) {
         guard let root, entry(in: pane) != nil else { return }
