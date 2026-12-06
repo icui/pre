@@ -805,6 +805,11 @@ private struct SettingsContent: View {
                 }
             }
         }
+        if !filtering || matches(key: .intelligencePullRequestDrafter) {
+            Section("Pull Requests") {
+                SettingEnumPickerRow(key: .intelligencePullRequestDrafter, context: editContext)
+            }
+        }
 
         if !filtering {
             Section("Settings Files") {
