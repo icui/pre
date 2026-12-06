@@ -27,7 +27,7 @@ import Testing
 
     @Test func segmentsForPastItems() {
         #expect(HistorySegment(SmartEntry(id: "c", kind: .chat, title: "Chat")) == .chats)
-        #expect(HistorySegment(SmartEntry(id: "git-commit/x", kind: .commit, title: "x")) == .commits)
+        #expect(HistorySegment(SmartEntry(id: "git-commit/x", kind: .commit, title: "x")) == nil)
         #expect(HistorySegment(SmartEntry(id: TerminalHistory.idPrefix + "1", kind: .terminal, title: "zsh")) == .terminals)
         #expect(HistorySegment(SmartEntry(id: "terminal-1", kind: .terminal, title: "zsh")) == nil)
         #expect(HistorySegment(SmartEntry(id: "file:/a", kind: .file, title: "a")) == nil)

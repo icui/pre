@@ -70,13 +70,13 @@ Right-click the title bar to show or hide its buttons (Sidebar Toggle, Split Rig
 
 ## Browse history
 
-The sidebar shows only the newest past chats, commits, and closed terminals. Press **⌘Y** (**Go → History**) to open the full list in a pane (change this under **Where Entries Open → Navigation**).
+The sidebar shows only the newest past chats and closed terminals. Press **⌘Y** (**Go → History**) to open the full list in a pane (change this under **Where Entries Open → Navigation**).
 
-1. Choose **Chats**, **Commits**, or **Terminals** at the top.
-2. Type in the filter field to narrow results—every word must match (title, author, commit hash, terminal folder, or output). Click **Load More Commits** at the bottom to load past the initial 200.
-3. Click a row to open it (from a History popup it opens in the main area; from a History pane it opens as a popup so the list stays visible). Right-click a row for **Open**, **Open as Popup**, or **Copy Commit Hash**.
+1. Choose **Chats** or **Terminals** at the top.
+2. Type in the filter field to narrow results—every word must match (title, provider, terminal folder, command, or output).
+3. Click a row to open it (from a History popup it opens in the main area; from a History pane it opens as a popup so the list stays visible). Right-click a row for **Open** or **Open as Popup**.
 
-You can also right-click any past chat, commit, or closed terminal in the sidebar and choose **Show All in History**.
+You can also right-click any past chat or closed terminal in the sidebar and choose **Show All in History**. For commit history, open **Changes** (or right-click a commit in the sidebar and choose **Show Commit History in Changes**).
 
 ## Install a local build
 

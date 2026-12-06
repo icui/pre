@@ -603,6 +603,8 @@ struct SidebarEntryRow: View {
                 }
                 if let segment = window.historySegment(for: entry) {
                     Button("Show All in History") { window.showHistory(segment) }
+                } else if entry.kind == .commit {
+                    Button("Show Commit History in Changes") { window.showCommitHistory() }
                 }
                 if entry.kind == .terminal, let session = window.terminals.session(entry.id),
                    session.command != nil, !session.isRunning {

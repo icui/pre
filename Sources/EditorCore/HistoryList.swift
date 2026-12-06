@@ -1,32 +1,30 @@
 import Foundation
 
-/// The segments of the History pane (Go › History, `⌘Y`): one list per kind of past item.
+/// The segments of the History pane (Go › History, `⌘Y`): one list per kind of past session.
 /// The sidebar shows only the newest few of each; History lists everything retained.
 public enum HistorySegment: String, CaseIterable, Identifiable, Sendable {
-    case chats, commits, terminals
+    case chats, terminals
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
         case .chats: "Chats"
-        case .commits: "Commits"
         case .terminals: "Terminals"
         }
     }
 
-    /// The segment that lists `entry`, if it is a past item.
+    /// The segment that lists `entry`, if it is a past chat or closed terminal.
     public init?(_ entry: SmartEntry) {
         switch entry.kind {
         case .chat: self = .chats
-        case .commit: self = .commits
         case .terminal where entry.id.hasPrefix(TerminalHistory.idPrefix): self = .terminals
         default: return nil
         }
     }
 }
 
-/// A commit in the History pane's log, read with `arguments(count:)`.
+/// A commit in the Changes pane's commit history, read with `arguments(count:)`.
 public struct HistoryCommit: Equatable, Identifiable, Sendable {
     public let hash: String
     public let subject: String

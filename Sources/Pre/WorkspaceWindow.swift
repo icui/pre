@@ -217,6 +217,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Per-window UI state for the Find in Files smart entry (`⇧⌘F`).
     let findViewState = WorkspaceFindState()
     let historyViewState = HistoryViewState()
+    let commitHistoryState = CommitHistoryState()
     /// Per-window UI state for the GUI `tasks.json` editor (`Configure Build`).
     let tasksEditorState = TasksEditorState()
     /// Per-window interface intelligence state (PLAN step 16: curated reasons & deferred AFM3 extra entries).
