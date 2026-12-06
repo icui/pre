@@ -202,7 +202,7 @@ public struct GitHubPullRequest: Equatable, Sendable {
         }
     }
 
-    public static let jsonFields = "number,title,state,isDraft,url,headRefName,baseRefName,statusCheckRollup"
+    public static let jsonFields = "number,title,state,isDraft,url,headRefName,headRepositoryOwner,baseRefName,statusCheckRollup"
 
     /// Lists the branch's pull requests in every state, newest first.
     public static func listArguments(repository: GitHubRepository, branch: String) -> [String] {
@@ -211,6 +211,7 @@ public struct GitHubPullRequest: Equatable, Sendable {
     }
 
     private struct Raw: Decodable {
+        struct Owner: Decodable { let login: String }
         struct Check: Decodable {
             let status: String?
             let conclusion: String?
@@ -222,15 +223,18 @@ public struct GitHubPullRequest: Equatable, Sendable {
         let isDraft: Bool?
         let url: String
         let headRefName: String?
+        let headRepositoryOwner: Owner?
         let baseRefName: String?
         let statusCheckRollup: [Check]?
     }
 
-    /// The branch's open pull request, else its most recent one; nil when it has none.
-    public static func current(fromList data: Data) throws -> GitHubPullRequest? {
+    /// The branch's open pull request, else its most recent one; nil when it has none. `--head`
+    /// matches the branch name in any fork, so only pull requests from `repository`'s owner count.
+    public static func current(fromList data: Data, repository: GitHubRepository) throws -> GitHubPullRequest? {
         let raws = try JSONDecoder().decode([Raw].self, from: data)
         let prs: [GitHubPullRequest] = raws.compactMap { raw in
-            guard let state = State(rawValue: raw.state.uppercased()), let url = URL(string: raw.url) else { return nil }
+            guard raw.headRepositoryOwner?.login.lowercased() == repository.owner.lowercased(),
+                  let state = State(rawValue: raw.state.uppercased()), let url = URL(string: raw.url) else { return nil }
             var checks = GitHubChecks()
             for check in raw.statusCheckRollup ?? [] {
                 checks.add(status: check.status, conclusion: check.conclusion, state: check.state)

@@ -8,9 +8,18 @@ struct GitHubState: Equatable {
     var repository: GitHubRepository?
     /// gh's state for the repository's host; nil until checked.
     var access: GitHubAccess?
+    /// Root, remote and branch the branch-specific fields below belong to.
+    var scope = ""
     /// The branch the pull request below belongs to.
     var branch = ""
     var pullRequest: GitHubPullRequest?
+    /// Whether gh has answered for `branch`, so a missing pull request really means none.
+    var pullRequestLoaded = false
+    /// The ref file links point at (a pushed commit or a remote branch) and the files it has.
+    var fileRef: String?
+    var publishedPaths: Set<String> = []
+    /// HEAD's commits that aren't on the remote yet, which GitHub can't show.
+    var unpushedCommits: Set<String> = []
     /// The remote's default branch, the base for new pull requests.
     var defaultBranch: String?
     /// gh's message when reading the pull request failed (offline, rate-limited).
@@ -21,7 +30,7 @@ struct GitHubState: Equatable {
 
     /// Whether a pull request can be created from `branch`.
     var canCreatePullRequest: Bool {
-        guard case .signedIn = access, repository != nil, pullRequest?.state != .open,
+        guard case .signedIn = access, repository != nil, pullRequestLoaded, pullRequest?.state != .open,
               !branch.isEmpty, branch != "(detached)" else { return false }
         return branch != defaultBranch
     }
@@ -50,16 +59,22 @@ extension WorkspaceWindowModel {
         }
         let remote = GitHubRepository.selectedRemote(upstream: git.status.upstream, remotes: git.remotes)
         let branch = git.status.branch
-        let key = [git.root.path, remote ?? "", branch, git.status.oid].joined(separator: "\n")
+        let scope = [git.root.path, remote ?? "", branch].joined(separator: "\n")
+        let key = scope + "\n" + git.status.oid
         if !force, key == gitHub.key, gitHub.isLoading
             || gitHub.refreshedAt.map({ Date().timeIntervalSince($0) < 60 }) == true { return }
         gitHubRefresh?.cancel()
         let root = git.root
+        let status = git.status
+        // Another branch or remote: drop the old pull request and links now, not when gh answers.
+        if gitHub.scope != scope {
+            gitHub = GitHubState(repository: gitHub.repository?.remote == remote ? gitHub.repository : nil,
+                                 access: gitHub.access, scope: scope, branch: branch)
+        }
         gitHub.key = key
         gitHub.isLoading = true
         gitHubRefresh = Task {
-            var state = GitHubState(key: key, refreshedAt: Date())
-            state.branch = branch
+            var state = GitHubState(scope: scope, branch: branch, key: key, refreshedAt: Date())
             defer { if !Task.isCancelled { gitHub = state } }
             guard let remote else { return }
             let url = await gitCommand(["remote", "get-url", "--", remote], at: root)
@@ -68,18 +83,42 @@ extension WorkspaceWindowModel {
             state.repository = repository
             let head = await gitCommand(["symbolic-ref", "--short", "refs/remotes/\(remote)/HEAD"], at: root)
             state.defaultBranch = repository.defaultBranch(symbolicRef: head.stdoutText)
+            // What GitHub has, from local remote-tracking refs, so links never point at local-only work.
+            let target = Self.fileLinkTarget(status: status, remote: remote, defaultBranch: state.defaultBranch)
+            if let target {
+                let tree = await gitCommand(["ls-tree", "-r", "--name-only", "-z", target.local, "--"], at: root)
+                if tree.outcome.isSuccess {
+                    state.fileRef = target.url
+                    state.publishedPaths = Set(tree.stdoutText.split(separator: "\0").map(String.init))
+                }
+            }
+            if status.oid.count >= 40 {
+                let unpushed = await gitCommand(["rev-list", "--max-count=5000", "HEAD", "--not", "--remotes=\(remote)"], at: root)
+                state.unpushedCommits = Set(unpushed.stdoutText.split(whereSeparator: \.isNewline).map(String.init))
+            }
+            guard !Task.isCancelled else { return }
+            // Links are ready before gh answers; the pull request stays as it was meanwhile.
+            var interim = state
+            interim.access = gitHub.access
+            interim.pullRequest = gitHub.pullRequest
+            interim.pullRequestLoaded = gitHub.pullRequestLoaded
+            interim.error = gitHub.error
+            interim.isLoading = true
+            gitHub = interim
             let auth = await runGH(GitHubAccess.statusArguments(host: repository.host), timeout: 15)
             guard !Task.isCancelled else { return }
             state.access = GitHubAccess.parse(outcome: auth.outcome, stdout: auth.stdoutText, stderr: auth.stderrText)
             guard case .signedIn = state.access, !branch.isEmpty, branch != "(detached)" else { return }
             let list = await runGH(GitHubPullRequest.listArguments(repository: repository, branch: branch))
             guard !Task.isCancelled else { return }
-            if list.outcome.isSuccess, let pr = try? GitHubPullRequest.current(fromList: list.stdout) {
-                state.pullRequest = pr
-            } else if !list.outcome.isSuccess {
+            if list.outcome.isSuccess {
+                state.pullRequest = try? GitHubPullRequest.current(fromList: list.stdout, repository: repository)
+                state.pullRequestLoaded = true
+            } else {
                 state.error = Self.ghMessage(list, fallback: "Couldn’t read pull requests")
-                // Keep showing what was there before a transient failure.
-                if gitHub.branch == branch { state.pullRequest = gitHub.pullRequest }
+                // Keep showing what was there before a transient failure (same branch: see `scope`).
+                state.pullRequest = gitHub.pullRequest
+                state.pullRequestLoaded = gitHub.pullRequestLoaded
             }
         }
     }
@@ -94,25 +133,25 @@ extension WorkspaceWindowModel {
 
     // MARK: Open on GitHub
 
-    /// The ref file links use: HEAD's commit once pushed (a permalink), else the upstream branch,
-    /// else the default branch.
-    private var gitHubFileRef: String? {
-        guard let git else { return nil }
-        if !git.status.upstream.isEmpty {
-            if git.status.ahead == 0, git.status.oid.count >= 40 { return git.status.oid }
-            if let remote = gitHub.repository?.remote, git.status.upstream.hasPrefix(remote + "/") {
-                return String(git.status.upstream.dropFirst(remote.count + 1))
-            }
+    /// Where file links point: HEAD's commit once pushed (a permalink), else the upstream branch,
+    /// else the default branch, as the URL ref and the local ref holding the same tree.
+    static func fileLinkTarget(status: GitStatus, remote: String, defaultBranch: String?) -> (url: String, local: String)? {
+        if status.upstream.hasPrefix(remote + "/") {
+            if status.ahead == 0, status.oid.count >= 40 { return (status.oid, "HEAD") }
+            return (String(status.upstream.dropFirst(remote.count + 1)), "refs/remotes/" + status.upstream)
         }
-        return gitHub.defaultBranch
+        return defaultBranch.map { ($0, "refs/remotes/\(remote)/\($0)") }
     }
 
+    /// The file on GitHub, or nil when GitHub doesn't have it at the linked ref (new or unpushed).
     func gitHubFileURL(_ url: URL, line: Int? = nil) -> URL? {
-        guard let git, let repository = gitHub.repository, let ref = gitHubFileRef else { return nil }
+        guard let git, let repository = gitHub.repository, let ref = gitHub.fileRef else { return nil }
         let rootPath = git.root.resolvingSymlinksInPath().standardizedFileURL.path
         let filePath = url.resolvingSymlinksInPath().standardizedFileURL.path
         guard filePath.hasPrefix(rootPath + "/") else { return nil }
-        return repository.fileURL(ref: ref, path: String(filePath.dropFirst(rootPath.count + 1)), line: line)
+        let path = String(filePath.dropFirst(rootPath.count + 1))
+        guard gitHub.publishedPaths.contains(path) else { return nil }
+        return repository.fileURL(ref: ref, path: path, line: line)
     }
 
     /// Opens a file on GitHub at the insertion point's line when the file matches what's pushed
@@ -125,8 +164,10 @@ extension WorkspaceWindowModel {
         openOnGitHub(gitHubFileURL(url, line: line))
     }
 
+    /// The commit on GitHub, or nil while it exists only locally.
     func gitHubCommitURL(_ sha: String) -> URL? {
-        gitHub.repository?.commitURL(sha)
+        guard !gitHub.unpushedCommits.contains(sha) else { return nil }
+        return gitHub.repository?.commitURL(sha)
     }
 
     func openOnGitHub(_ url: URL?) {
@@ -279,6 +320,8 @@ struct GitHubPullRequestRow: View {
                     ChecksBadge(checks: pr.checks)
                 }
                 if pr.state != .open, state.canCreatePullRequest { createButton }
+            } else if !state.pullRequestLoaded, state.error == nil {
+                Text("Looking for a pull request…").foregroundStyle(.paneSecondary)
             } else if let error = state.error {
                 Text(error)
                     .foregroundStyle(.paneSecondary)
@@ -313,8 +356,8 @@ struct GitHubPullRequestRow: View {
                 Divider()
             }
             Button("Open Repository on GitHub") { model.openOnGitHub(repository.webURL) }
-            if repo.head != nil, repo.status.ahead == 0, !repo.status.upstream.isEmpty {
-                Button("Open Last Commit on GitHub") { model.openOnGitHub(repository.commitURL(repo.status.oid)) }
+            if repo.head != nil, let commitURL = model.gitHubCommitURL(repo.status.oid) {
+                Button("Open Last Commit on GitHub") { model.openOnGitHub(commitURL) }
             }
             Divider()
             Button("Refresh") { model.refreshGitHub(force: true) }

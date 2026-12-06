@@ -2,6 +2,10 @@
     {
         "baseRefName": "bagtoad/ma-08-owner-bindings",
         "headRefName": "bagtoad/ma-09-scoped-ssh",
+        "headRepositoryOwner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjU5NzA0NzEx",
+            "login": "cli"
+        },
         "isDraft": false,
         "number": 15268,
         "state": "OPEN",

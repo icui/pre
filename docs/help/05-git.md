@@ -36,7 +36,7 @@ When the branch's remote is on GitHub, a row under the branch controls in **Chan
 
 To open one, click **Create Pull Request…**. With On-Device Intelligence available, Pre drafts the title and a short bullet summary from the branch's commits and changed files; edit them freely, or click the sparkle button to replace them with a new draft. Set the base branch, check **Draft** if it isn't ready for review, and press **Create** (⌘Return). Pre pushes the branch first if GitHub doesn't have all of it. If GitHub refuses, the error appears in the popover and your title and summary stay.
 
-The **…** menu at the end of the row opens the repository or the last pushed commit on GitHub and refreshes the pull request. Pre checks GitHub at most once a minute on its own, and right after you push. To see a file or commit on GitHub, choose **Open on GitHub** from its context menu, or from a file pane's title menu, which links the line at the insertion point when the file has no unpushed changes.
+The **…** menu at the end of the row opens the repository or the last pushed commit on GitHub and refreshes the pull request. Pre checks GitHub at most once a minute on its own, and right after you push. To see a file or commit on GitHub, choose **Open on GitHub** from its context menu, or from a file pane's title menu, which links the line at the insertion point when the file has no unpushed changes. The item appears only once GitHub has the commit or file, so push first to link new work.
 
 ## Work on a separate checkout
 

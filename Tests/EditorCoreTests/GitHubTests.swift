@@ -50,24 +50,29 @@ import Testing
 
     @Test func readsRecordedPullRequestList() throws {
         let url = try #require(Bundle.module.url(forResource: "pr-list-passing.json", withExtension: nil, subdirectory: "Fixtures/gh"))
-        let pr = try #require(try GitHubPullRequest.current(fromList: Data(contentsOf: url)))
+        let cli = GitHubRepository(remote: "origin", host: "github.com", owner: "cli", name: "cli")
+        let pr = try #require(try GitHubPullRequest.current(fromList: Data(contentsOf: url), repository: cli))
         #expect(pr.state == .open)
         #expect(pr.checks.state == .passing)
         #expect(pr.checks.failed == 0 && pr.checks.total > 0)
-        #expect(try GitHubPullRequest.current(fromList: Data("[]".utf8)) == nil)
+        #expect(try GitHubPullRequest.current(fromList: Data("[]".utf8), repository: cli) == nil)
+        let fork = GitHubRepository(remote: "origin", host: "github.com", owner: "someone", name: "cli")
+        #expect(try GitHubPullRequest.current(fromList: Data(contentsOf: url), repository: fork) == nil)
     }
 
     @Test func prefersOpenPullRequestAndRollsUpChecks() throws {
         let json = """
-        [{"number":3,"title":"Old","state":"CLOSED","isDraft":false,"url":"https://github.com/o/r/pull/3","statusCheckRollup":[]},
-         {"number":7,"title":"New","state":"OPEN","isDraft":true,"url":"https://github.com/o/r/pull/7","headRefName":"b","baseRefName":"main",
+        [{"number":9,"title":"Fork","state":"OPEN","isDraft":false,"url":"https://github.com/o/r/pull/9","headRepositoryOwner":{"login":"contributor"}},
+         {"number":3,"title":"Old","state":"CLOSED","isDraft":false,"url":"https://github.com/o/r/pull/3","headRepositoryOwner":{"login":"o"},"statusCheckRollup":[]},
+         {"number":7,"headRepositoryOwner":{"login":"O"},"title":"New","state":"OPEN","isDraft":true,"url":"https://github.com/o/r/pull/7","headRefName":"b","baseRefName":"main",
           "statusCheckRollup":[
             {"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"},
             {"__typename":"CheckRun","status":"IN_PROGRESS","conclusion":""},
             {"__typename":"CheckRun","status":"COMPLETED","conclusion":"SKIPPED"},
             {"__typename":"StatusContext","state":"PENDING"}]}]
         """
-        let pr = try #require(try GitHubPullRequest.current(fromList: Data(json.utf8)))
+        let repo = GitHubRepository(remote: "origin", host: "github.com", owner: "o", name: "r")
+        let pr = try #require(try GitHubPullRequest.current(fromList: Data(json.utf8), repository: repo))
         #expect(pr.number == 7 && pr.isDraft && pr.stateTitle == "Draft")
         #expect(pr.checks == GitHubChecks(passed: 1, failed: 0, pending: 2, skipped: 1))
         #expect(pr.checks.state == .pending)
