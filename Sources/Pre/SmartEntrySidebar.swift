@@ -667,6 +667,9 @@ struct SidebarEntryRow: View {
                         .disabled(!window.canOpenContainingFolder(url))
                     Button(EditorCommand.revealInFinder.descriptor.title) { window.revealInFinder(url) }
                         .disabled(!window.canRevealInFinder(url))
+                    if let gitHubURL = window.gitHubFileURL(url) {
+                        Button("Open on GitHub") { window.openOnGitHub(gitHubURL) }
+                    }
                 } else if entry.kind.showsExplorer, let url = entry.url {
                     Divider()
                     Button("New File…") { window.promptNewFile(in: url) }

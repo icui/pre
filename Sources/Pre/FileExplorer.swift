@@ -336,6 +336,9 @@ struct FileExplorer: View {
             Button(EditorCommand.revealInFinder.descriptor.title) {
                 window.revealInFinder(node.url)
             }
+            if !node.isDirectory, let gitHubURL = window.gitHubFileURL(node.url) {
+                Button("Open on GitHub") { window.openOnGitHub(gitHubURL) }
+            }
         } else {
             Button(EditorCommand.newFile.descriptor.title) {
                 window.promptNewFile(in: folder)

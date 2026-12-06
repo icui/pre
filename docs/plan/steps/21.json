@@ -4,15 +4,15 @@
   "blockerStepIDs" : [
 
   ],
-  "completionCheck" : "Exercise authenticated, missing and signed-out paths with fixtures, and one live read-only check. Confirm local Git stays usable in all three and a failed submission keeps the typed title and body.",
+  "completionCheck" : "Exercise authenticated, missing and signed-out gh paths with fixtures, plus one live read-only check. Confirm local Git works unchanged in all three, current-branch PR state and Open on GitHub links work, AFM3 prefills the PR title and summary (and omits gracefully when unavailable), and a failed PR submission preserves the typed title and body. Verify native polish (keyboard navigation, half-width layout, light/dark, VoiceOver).",
   "id" : "21",
-  "instruction" : "Detect `gh` and its authentication state for the remote's host. For a GitHub remote, list PRs, inspect details and checks, open a PR in the browser, and submit a reviewed PR draft from the current branch.",
-  "notes" : "Record remote selection and live checks performed. Since this follows End-to-end polish (step 22), verify native polish (keyboard navigation, half-width layout, light/dark appearance, VoiceOver) for the PR UI in this step. Use AFM3 locally (same bounded pattern as commit messages) to prefill the PR title and bullet summary from branch commit subjects and diff stat before submission.",
+  "instruction" : "Detect gh and its authentication state for the selected GitHub remote's host. For a GitHub remote, show the current branch's PR state and check rollup, provide Open on GitHub actions (PR, commit, file), and let the user create a PR (draft or ready) from the current branch with an AFM3-prefilled title and summary from branch commits and diff stat. Keep local Git unaffected when gh is missing, signed out, or the remote is not GitHub.",
+  "notes" : "Lean GitHub foundation for Steps 41 (PR CI check logs and Problems) and 42 (PR review comments in the workspace). Drops full PR list/detail browsing in favor of Open on GitHub. The create-PR flow must feel faster than `gh pr create --web` when already reviewing changes in Pre. Record remote selection and live checks performed.",
   "order" : 39,
   "priority" : "low",
   "schemaVersion" : 1,
-  "status" : "todo",
-  "title" : "GitHub",
-  "updatedAt" : "2026-12-05T02:52:56.144Z",
-  "updatedBy" : "agent:antigravity"
+  "status" : "started",
+  "title" : "GitHub (current-branch PR & create PR)",
+  "updatedAt" : "2026-12-06T16:35:15.215Z",
+  "updatedBy" : "human"
 }

@@ -1,0 +1,470 @@
+import AppKit
+import EditorCore
+import SwiftUI
+
+/// What Pre knows about GitHub for the window's repository. Local Git never waits on it.
+struct GitHubState: Equatable {
+    /// The selected remote's GitHub repository; nil when it isn't on GitHub (or there's no remote).
+    var repository: GitHubRepository?
+    /// gh's state for the repository's host; nil until checked.
+    var access: GitHubAccess?
+    /// The branch the pull request below belongs to.
+    var branch = ""
+    var pullRequest: GitHubPullRequest?
+    /// The remote's default branch, the base for new pull requests.
+    var defaultBranch: String?
+    /// gh's message when reading the pull request failed (offline, rate-limited).
+    var error: String?
+    var isLoading = false
+    var key = ""
+    var refreshedAt: Date?
+
+    /// Whether a pull request can be created from `branch`.
+    var canCreatePullRequest: Bool {
+        guard case .signedIn = access, repository != nil, pullRequest?.state != .open,
+              !branch.isEmpty, branch != "(detached)" else { return false }
+        return branch != defaultBranch
+    }
+}
+
+extension WorkspaceWindowModel {
+    /// `gh`, or a fixture script set with `-PreGHExecutable` (docs/TEMPORARY.md).
+    var ghExecutable: String {
+        UserDefaults.standard.string(forKey: "PreGHExecutable").flatMap { $0.isEmpty ? nil : $0 } ?? "gh"
+    }
+
+    func runGH(_ args: [String], stdin: Data? = nil, timeout: TimeInterval = 30) async -> ProcessOutput {
+        await runProcess(ghExecutable, arguments: args, workingDirectory: git?.root,
+                         environmentAdditions: GitHubCLI.environment, stdin: stdin,
+                         refreshStatus: false, timeout: timeout)
+    }
+
+    /// Re-reads the selected remote, gh access and the current branch's pull request. Runs after
+    /// every Git refresh but reaches GitHub at most once a minute unless the branch, HEAD or
+    /// remote changed, or `force` is set (after a push, a new pull request, or Refresh).
+    func refreshGitHub(force: Bool = false) {
+        guard let git else {
+            gitHubRefresh?.cancel()
+            if gitHub != GitHubState() { gitHub = GitHubState() }
+            return
+        }
+        let remote = GitHubRepository.selectedRemote(upstream: git.status.upstream, remotes: git.remotes)
+        let branch = git.status.branch
+        let key = [git.root.path, remote ?? "", branch, git.status.oid].joined(separator: "\n")
+        if !force, key == gitHub.key, gitHub.isLoading
+            || gitHub.refreshedAt.map({ Date().timeIntervalSince($0) < 60 }) == true { return }
+        gitHubRefresh?.cancel()
+        let root = git.root
+        gitHub.key = key
+        gitHub.isLoading = true
+        gitHubRefresh = Task {
+            var state = GitHubState(key: key, refreshedAt: Date())
+            state.branch = branch
+            defer { if !Task.isCancelled { gitHub = state } }
+            guard let remote else { return }
+            let url = await gitCommand(["remote", "get-url", "--", remote], at: root)
+            guard !Task.isCancelled, url.outcome.isSuccess,
+                  let repository = GitHubRepository(remote: remote, url: url.stdoutText) else { return }
+            state.repository = repository
+            let head = await gitCommand(["symbolic-ref", "--short", "refs/remotes/\(remote)/HEAD"], at: root)
+            state.defaultBranch = repository.defaultBranch(symbolicRef: head.stdoutText)
+            let auth = await runGH(GitHubAccess.statusArguments(host: repository.host), timeout: 15)
+            guard !Task.isCancelled else { return }
+            state.access = GitHubAccess.parse(outcome: auth.outcome, stdout: auth.stdoutText, stderr: auth.stderrText)
+            guard case .signedIn = state.access, !branch.isEmpty, branch != "(detached)" else { return }
+            let list = await runGH(GitHubPullRequest.listArguments(repository: repository, branch: branch))
+            guard !Task.isCancelled else { return }
+            if list.outcome.isSuccess, let pr = try? GitHubPullRequest.current(fromList: list.stdout) {
+                state.pullRequest = pr
+            } else if !list.outcome.isSuccess {
+                state.error = Self.ghMessage(list, fallback: "Couldn’t read pull requests")
+                // Keep showing what was there before a transient failure.
+                if gitHub.branch == branch { state.pullRequest = gitHub.pullRequest }
+            }
+        }
+    }
+
+    static func ghMessage(_ output: ProcessOutput, fallback: String) -> String {
+        if case .failedToLaunch = output.outcome { return "The GitHub CLI (gh) isn’t installed." }
+        if output.outcome.isCancelled { return fallback + " (gh took too long)." }
+        return [output.stderrText, output.stdoutText]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? fallback + "."
+    }
+
+    // MARK: Open on GitHub
+
+    /// The ref file links use: HEAD's commit once pushed (a permalink), else the upstream branch,
+    /// else the default branch.
+    private var gitHubFileRef: String? {
+        guard let git else { return nil }
+        if !git.status.upstream.isEmpty {
+            if git.status.ahead == 0, git.status.oid.count >= 40 { return git.status.oid }
+            if let remote = gitHub.repository?.remote, git.status.upstream.hasPrefix(remote + "/") {
+                return String(git.status.upstream.dropFirst(remote.count + 1))
+            }
+        }
+        return gitHub.defaultBranch
+    }
+
+    func gitHubFileURL(_ url: URL, line: Int? = nil) -> URL? {
+        guard let git, let repository = gitHub.repository, let ref = gitHubFileRef else { return nil }
+        let rootPath = git.root.resolvingSymlinksInPath().standardizedFileURL.path
+        let filePath = url.resolvingSymlinksInPath().standardizedFileURL.path
+        guard filePath.hasPrefix(rootPath + "/") else { return nil }
+        return repository.fileURL(ref: ref, path: String(filePath.dropFirst(rootPath.count + 1)), line: line)
+    }
+
+    /// Opens a file on GitHub at the insertion point's line when the file matches what's pushed
+    /// (saved, unchanged in Git), else the file itself.
+    func openFileOnGitHub(_ url: URL) {
+        var line: Int?
+        if let buffer = loadedBuffer(for: url), !buffer.isDirty, git?.change(for: url) == nil {
+            line = buffer.currentLineAndColumn.line
+        }
+        openOnGitHub(gitHubFileURL(url, line: line))
+    }
+
+    func gitHubCommitURL(_ sha: String) -> URL? {
+        gitHub.repository?.commitURL(sha)
+    }
+
+    func openOnGitHub(_ url: URL?) {
+        guard let url else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    // MARK: Create Pull Request
+
+    var currentPullRequestDraft: Binding<GitHubPullRequestDraft> {
+        let branch = gitHub.branch
+        return Binding(get: { [weak self] in self?.pullRequestDrafts[branch] ?? GitHubPullRequestDraft() },
+                       set: { [weak self] in self?.pullRequestDrafts[branch] = $0 })
+    }
+
+    /// Opens the Create Pull Request popover, filling in the base and, when the fields are
+    /// empty, an on-device draft of the title and summary.
+    func beginPullRequest() {
+        guard gitHub.canCreatePullRequest else { return }
+        let branch = gitHub.branch
+        var draft = pullRequestDrafts[branch] ?? GitHubPullRequestDraft()
+        if draft.trimmedBase.isEmpty { draft.base = gitHub.defaultBranch ?? "" }
+        pullRequestDrafts[branch] = draft
+        pullRequestError = nil
+        showsCreatePullRequest = true
+        if draft.trimmedTitle.isEmpty, draft.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            draftPullRequestText()
+        }
+    }
+
+    /// Asks the on-device model for a title and summary from the branch's commits and diff stat.
+    /// Fills only fields the user hasn't changed while it ran; does nothing when the model is off.
+    func draftPullRequestText() {
+        guard let git, let repository = gitHub.repository, !isDraftingPullRequest else { return }
+        let provider = intelligenceProvider
+        guard provider.availability().isAvailable else { return }
+        let branch = gitHub.branch
+        let starting = pullRequestDrafts[branch] ?? GitHubPullRequestDraft()
+        let base = starting.trimmedBase.isEmpty ? (gitHub.defaultBranch ?? "") : starting.trimmedBase
+        guard !base.isEmpty else { return }
+        isDraftingPullRequest = true
+        Task {
+            defer { isDraftingPullRequest = false }
+            // Prefer the remote's base so local commits on base don't count as the branch's.
+            let remoteBase = "refs/remotes/\(repository.remote)/\(base)"
+            let baseRef = await gitCommand(["rev-parse", "--verify", "-q", remoteBase], at: git.root).outcome.isSuccess
+                ? remoteBase : base
+            let log = await gitCommand(["log", "-z", "--no-merges", "--format=%s", "-50", baseRef + "..HEAD", "--"], at: git.root)
+            let subjects = log.stdoutText.split(separator: "\0").map(String.init).filter { !$0.isEmpty }
+            let stat = await gitCommand(["diff", "--numstat", "-z", baseRef + "...HEAD", "--"], at: git.root)
+            let files = GitLineStat.parse(numstatZ: stat.stdout)
+                .sorted { $0.key < $1.key }
+                .map { CommitMessageFileSummary(path: $0.key, status: "M", addedLines: $0.value.added, removedLines: $0.value.removed) }
+            guard !subjects.isEmpty || !files.isEmpty else { return }
+            let hint = planStore?.document.flatMap { doc in
+                chats.sessions.compactMap(\.stepID).last.flatMap { doc.step(id: $0) }.map { "Plan step \($0.id): \($0.title)" }
+            }
+            let request = PullRequestDraftRequest(branch: branch, base: base, commitSubjects: subjects,
+                                                  files: files, contextHint: hint)
+            guard let text = await provider.draftPullRequest(request) else { return }
+            var current = pullRequestDrafts[branch] ?? GitHubPullRequestDraft()
+            if current.title == starting.title { current.title = text.title }
+            if current.body == starting.body { current.body = text.body }
+            pullRequestDrafts[branch] = current
+        }
+    }
+
+    /// Pushes the branch if GitHub doesn't have all of it yet, then runs `gh pr create`.
+    /// The title and body stay in place until gh succeeds.
+    func createPullRequest() {
+        guard let git, let repository = gitHub.repository, !isCreatingPullRequest else { return }
+        let branch = gitHub.branch
+        let draft = pullRequestDrafts[branch] ?? GitHubPullRequestDraft()
+        if let blocker = draft.blocker(branch: branch) {
+            pullRequestError = blocker
+            return
+        }
+        isCreatingPullRequest = true
+        pullRequestError = nil
+        Task {
+            defer { isCreatingPullRequest = false }
+            if git.status.upstream.isEmpty || git.status.ahead > 0 {
+                guard let push = git.pushArguments else {
+                    pullRequestError = "There’s no remote to push “\(branch)” to."
+                    return
+                }
+                guard await runRemote("Pushing…", push) else {
+                    pullRequestError = gitActionError ?? "Couldn’t push “\(branch)”."
+                    gitActionError = nil
+                    return
+                }
+            }
+            let output = await runGH(draft.createArguments(repository: repository, branch: branch),
+                                     stdin: Data(draft.body.utf8), timeout: 60)
+            guard output.outcome.isSuccess else {
+                pullRequestError = Self.ghMessage(output, fallback: "Couldn’t create the pull request")
+                return
+            }
+            pullRequestDrafts[branch] = nil
+            showsCreatePullRequest = false
+            refreshGitHub(force: true)
+        }
+    }
+}
+
+// MARK: - Views
+
+/// The current branch's pull request (or how to get one) under the branch row in Changes.
+struct GitHubPullRequestRow: View {
+    @ObservedObject var model: WorkspaceWindowModel
+    let repo: GitWorkspace
+
+    var body: some View {
+        let state = model.gitHub
+        if let repository = state.repository, let access = state.access {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.triangle.pull")
+                    .foregroundStyle(.paneSecondary)
+                    .accessibilityHidden(true)
+                content(state, access: access)
+                Spacer(minLength: 8)
+                if state.isLoading { ProgressView().controlSize(.small) }
+                menu(state, repository: repository)
+            }
+            .font(.callout)
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ state: GitHubState, access: GitHubAccess) -> some View {
+        switch access {
+        case .missing:
+            Text("Install the GitHub CLI (gh) to see pull requests.")
+                .foregroundStyle(.paneSecondary)
+        case .signedOut(let message):
+            Text("Run “gh auth login” in a terminal to see pull requests.")
+                .foregroundStyle(.paneSecondary)
+                .help(message)
+        case .signedIn:
+            if let pr = state.pullRequest {
+                Button { model.openOnGitHub(pr.url) } label: {
+                    Text("#\(pr.number) ").monospacedDigit() + Text(pr.title)
+                }
+                .buttonStyle(.link)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help("Open pull request #\(pr.number) on GitHub")
+                PullRequestStateBadge(pr: pr)
+                if pr.state == .open, pr.checks.total > 0 {
+                    ChecksBadge(checks: pr.checks)
+                }
+                if pr.state != .open, state.canCreatePullRequest { createButton }
+            } else if let error = state.error {
+                Text(error)
+                    .foregroundStyle(.paneSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(error)
+            } else if state.canCreatePullRequest {
+                Text("No pull request").foregroundStyle(.paneSecondary)
+                createButton
+            } else {
+                Text(state.branch == state.defaultBranch ? "Default branch" : "No pull request")
+                    .foregroundStyle(.paneSecondary)
+            }
+        }
+    }
+
+    private var createButton: some View {
+        Button("Create Pull Request…") { model.beginPullRequest() }
+            .buttonStyle(.borderless)
+            .disabled(model.isCreatingPullRequest)
+            .accessibilityIdentifier("PreCreatePullRequestButton")
+            .popover(isPresented: $model.showsCreatePullRequest, arrowEdge: .bottom) {
+                CreatePullRequestView(model: model, repo: repo)
+            }
+    }
+
+    private func menu(_ state: GitHubState, repository: GitHubRepository) -> some View {
+        Menu {
+            if let pr = state.pullRequest {
+                Button("Open Pull Request on GitHub") { model.openOnGitHub(pr.url) }
+                Button("Copy Pull Request URL") { model.copyToPasteboard(pr.url.absoluteString) }
+                Divider()
+            }
+            Button("Open Repository on GitHub") { model.openOnGitHub(repository.webURL) }
+            if repo.head != nil, repo.status.ahead == 0, !repo.status.upstream.isEmpty {
+                Button("Open Last Commit on GitHub") { model.openOnGitHub(repository.commitURL(repo.status.oid)) }
+            }
+            Divider()
+            Button("Refresh") { model.refreshGitHub(force: true) }
+                .disabled(state.isLoading)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("GitHub (\(repository.owner)/\(repository.name) via \(repository.remote))")
+        .accessibilityLabel("GitHub actions")
+    }
+}
+
+private struct PullRequestStateBadge: View {
+    let pr: GitHubPullRequest
+
+    var body: some View {
+        let color: Color = switch pr.state {
+        case .open: pr.isDraft ? .secondary : .green
+        case .merged: .purple
+        case .closed: .red
+        }
+        Text(pr.stateTitle)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .overlay(Capsule().strokeBorder(color.opacity(0.6)))
+            .fixedSize()
+            .accessibilityLabel("State: \(pr.stateTitle)")
+    }
+}
+
+private struct ChecksBadge: View {
+    let checks: GitHubChecks
+
+    var body: some View {
+        let (symbol, color): (String, Color) = switch checks.state {
+        case .failing: ("xmark.circle.fill", .red)
+        case .pending: ("clock.fill", .orange)
+        case .passing: ("checkmark.circle.fill", .green)
+        case .none: ("circle", .secondary)
+        }
+        HStack(spacing: 3) {
+            Image(systemName: symbol).foregroundStyle(color)
+            if checks.state == .failing {
+                Text("\(checks.failed)").monospacedDigit()
+            }
+        }
+        .fixedSize()
+        .help(checks.summary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Checks: \(checks.summary)")
+    }
+}
+
+/// Title, summary, base and Draft for a new pull request from the current branch.
+struct CreatePullRequestView: View {
+    @ObservedObject var model: WorkspaceWindowModel
+    let repo: GitWorkspace
+    @FocusState private var focus: Field?
+
+    private enum Field { case title, body, base }
+
+    var body: some View {
+        let binding = model.currentPullRequestDraft
+        let draft = binding.wrappedValue
+        let branch = model.gitHub.branch
+        let blocker = draft.blocker(branch: branch)
+        let pushes = repo.status.upstream.isEmpty || repo.status.ahead > 0
+        let base = draft.trimmedBase.isEmpty ? (model.gitHub.defaultBranch ?? "the default branch") : draft.trimmedBase
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Text("Create Pull Request").font(.headline)
+                Spacer()
+                if model.intelligenceAvailability.isAvailable {
+                    Button { model.draftPullRequestText() } label: {
+                        if model.isDraftingPullRequest {
+                            ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 16, height: 16)
+                        } else {
+                            Image(systemName: "sparkles")
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(model.isDraftingPullRequest)
+                    .help(model.isDraftingPullRequest ? "Drafting title and summary…"
+                          : "Replace the title and summary with an on-device draft")
+                    .accessibilityLabel("Draft title and summary")
+                }
+            }
+            TextField("Title", text: binding.title, prompt: Text(model.isDraftingPullRequest ? "Drafting…" : "Title"))
+                .textFieldStyle(.roundedBorder)
+                .focused($focus, equals: .title)
+                .accessibilityLabel("Pull request title")
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: binding.body)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .focused($focus, equals: .body)
+                    .accessibilityLabel("Pull request summary")
+                if draft.body.isEmpty {
+                    Text("Summary (Markdown)")
+                        .foregroundStyle(Color(nsColor: .placeholderTextColor))
+                        .padding(.leading, 5)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(minHeight: 110, maxHeight: 220)
+            .padding(4)
+            .paneInputSurface(isFocused: focus == .body, cornerRadius: 6)
+            HStack(spacing: 8) {
+                Text("\(branch) →").foregroundStyle(.paneSecondary).lineLimit(1).truncationMode(.middle)
+                TextField("Base", text: binding.base, prompt: Text(model.gitHub.defaultBranch ?? "Default branch"))
+                    .textFieldStyle(.roundedBorder)
+                    .focused($focus, equals: .base)
+                    .accessibilityLabel("Base branch")
+                Toggle("Draft", isOn: binding.isDraft)
+                    .toggleStyle(.checkbox)
+                    .help("Open as a draft pull request that can’t be merged yet")
+            }
+            if let error = model.pullRequestError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+                    .font(.callout)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                Text(model.isCreatingPullRequest ? (model.remoteAction ?? "Creating…")
+                     : pushes ? "Pushes “\(branch)” first, then opens it against \(base)."
+                     : "Opens “\(branch)” against \(base).")
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button("Cancel") { model.showsCreatePullRequest = false }
+                    .keyboardShortcut(.cancelAction)
+                Button(draft.isDraft ? "Create Draft" : "Create") { model.createPullRequest() }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(blocker != nil || model.isCreatingPullRequest || model.remoteAction != nil)
+                    .help(blocker ?? "Create the pull request on GitHub (⌘Return)")
+            }
+        }
+        .padding(14)
+        .frame(width: 460)
+        .onAppear { focus = .title }
+    }
+}

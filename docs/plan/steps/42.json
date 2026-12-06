@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "21"
+  ],
+  "completionCheck" : "With fixture gh PR review comments (human and review bot, single-line and multi-line, resolved and unresolved), confirm comments are shown at their file and line in the workspace, selecting one opens the file at that line, and attaching a comment to a chat populates the chat's context ready to send. Confirm editing and local Git work unchanged when there is no PR or gh is unavailable.",
+  "id" : "42",
+  "instruction" : "Fetch review comments (from people and review bots) for the current branch's PR via gh, show them in the workspace at their referenced file and line, and let the user attach a comment to a chat as context.",
+  "notes" : "Depends on Step 21 (GitHub). Read-only workspace display and chat context attachment; low priority since it mainly helps when PRs receive reviews.",
+  "order" : 42,
+  "priority" : "low",
+  "schemaVersion" : 1,
+  "status" : "started",
+  "title" : "PR review comments in the workspace",
+  "updatedAt" : "2026-12-06T16:39:00.566Z",
+  "updatedBy" : "human"
+}

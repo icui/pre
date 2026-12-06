@@ -682,7 +682,7 @@ extension WorkspaceWindowModel {
 
     /// Runs one remote command at a time, showing `title` while it runs.
     @discardableResult
-    private func runRemote(_ title: String, _ args: [String]) async -> Bool {
+    func runRemote(_ title: String, _ args: [String]) async -> Bool {
         remoteAction = title
         defer { remoteAction = nil }
         return await runGitAction(args, environment: await remoteEnvironment())
@@ -712,7 +712,7 @@ extension WorkspaceWindowModel {
     /// Pushes; when the remote has commits this branch lacks, offers Pull or Force Push.
     private func pushNow() async {
         guard let git, let args = git.pushArguments else { return }
-        if await runRemote("Pushing…", args) { return }
+        if await runRemote("Pushing…", args) { refreshGitHub(force: true); return }
         guard GitRemote.rejectedAsBehind(gitActionError ?? ""),
               let force = GitRemote.pushArguments(status: git.status, remotes: git.remotes, force: true) else { return }
         let alert = NSAlert()
@@ -973,6 +973,7 @@ extension WorkspaceWindowModel {
                 git = nil
                 gitProblem = probe.stderrText.contains("not a git repository") ? "" : probe.stderrText
                 pruneUnavailableGitEntries()
+                refreshGitHub()
                 return
             }
             let root = URL(filePath: String(probe.stdoutText.dropLast()))
@@ -1067,6 +1068,7 @@ extension WorkspaceWindowModel {
                                stagedLineStats: stagedLineStats,
                                unstagedLineStats: unstagedLineStats,
                                untrackedLineStats: untrackedLineStats)
+            refreshGitHub()
             // Fill in Git's merge message once, when a merge stops on a conflict.
             if let mergeMessage, GitCommit.isBlank(commitMessage) {
                 commitMessage = mergeMessage
@@ -1436,6 +1438,7 @@ struct GitContent: View {
                 Spacer()
                 RemoteButtons(model: model, repo: repo)
             }
+            GitHubPullRequestRow(model: model, repo: repo)
             if let mainCheckout = repo.mainCheckout {
                 HStack(spacing: 8) {
                     Image(systemName: "square.stack.3d.up")
@@ -1545,6 +1548,9 @@ struct GitContent: View {
                                             model.openContainingFolder(fileURL)
                                         }
                                         .disabled(!model.canOpenContainingFolder(fileURL))
+                                        if change.worktree != "?", change.index != "A", let gitHubURL = model.gitHubFileURL(fileURL) {
+                                            Button("Open on GitHub") { model.openOnGitHub(gitHubURL) }
+                                        }
                                     }
                                 }
                         }

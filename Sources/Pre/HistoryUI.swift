@@ -253,6 +253,9 @@ struct CommitHistoryView: View {
                                         NSPasteboard.general.clearContents()
                                         NSPasteboard.general.setString(String(row.entry.id.dropFirst("git-commit/".count)), forType: .string)
                                     }
+                                    if let gitHubURL = window.gitHubCommitURL(String(row.entry.id.dropFirst("git-commit/".count))) {
+                                        Button("Open on GitHub") { window.openOnGitHub(gitHubURL) }
+                                    }
                                 }
                         }
                         if state.canLoadMoreCommits, query.isEmpty {

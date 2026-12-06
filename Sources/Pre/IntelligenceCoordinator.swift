@@ -92,6 +92,9 @@ enum AppIntelligence {
                     )
                 ],
                 defaultCommitMessage: "Update workspace changes",
+                defaultPullRequestDraft: PullRequestDraftText(
+                    title: "Add fixture pull request",
+                    body: "Summarize the branch\nList its main changes"),
                 helpAnswerByQuestion: [
                     "how do i use worktrees in pre?": "Open **Worktrees** and choose **New Worktree**, then pick a branch and a destination. Open the linked checkout in its own window to work there."
                 ],

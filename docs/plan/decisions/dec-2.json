@@ -1,6 +1,6 @@
 {
   "archived" : false,
-  "body" : "Past chats, commits and closed terminals share one History entry with segments rather than one pane per kind, so the sidebar stays short and the list view is built once. Opening an item follows Find's automatic rule: from a History popup it opens in the main area with its configured placement, and from a History pane it opens as a popup. Commits could move to source control later if they grow a graph or blame.",
+  "body" : "Past chats and closed terminals share one History entry (⌘Y) with Chats and Terminals segments, so the sidebar stays short and the list view is built once. Opening an item follows Find's automatic rule: from a History popup it opens in the main area with its configured placement, and from a History pane it opens as a popup. Commit history lives exclusively in the Changes pane (CommitHistoryView), and sidebar commit rows offer Show Commit History in Changes.",
   "date" : "2026-12-01",
   "id" : "dec-2",
   "schemaVersion" : 1,
@@ -8,7 +8,7 @@
   "stepIDs" : [
     "33"
   ],
-  "title" : "One History pane with segments",
-  "updatedAt" : "2026-12-01T21:18:18.829Z",
-  "updatedBy" : "agent:claude"
+  "title" : "History pane for past chats and terminals; commits in Changes",
+  "updatedAt" : "2026-12-06T07:31:56.985Z",
+  "updatedBy" : "agent:antigravity"
 }

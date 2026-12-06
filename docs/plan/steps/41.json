@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+    "21"
+  ],
+  "completionCheck" : "With fixture gh check runs and logs (passing, running, failing with compiler/test file:line output), confirm the current branch's PR entry shows its check status, opening a failed check displays its log and feeds clickable file:line diagnostics into Problems, and the chat handoff attaches the failing check context ready to send. Confirm missing or signed-out gh leaves local Git and builds unchanged.",
+  "id" : "41",
+  "instruction" : "Surface the current branch's PR as a smart entry showing its CI check status after push. Treat a failed check like a failed local build: fetch and display its log in Pre, parse file-and-line diagnostics through the existing build and Problems model so clicking jumps to the source location, and offer a contextual action to hand the failing check to a chat (\"fix the failing check\").",
+  "notes" : "Depends on Step 21 (GitHub). Reuses Pre's existing build output and Problems diagnostic model.",
+  "order" : 46,
+  "priority" : "low",
+  "schemaVersion" : 1,
+  "status" : "started",
+  "title" : "PR CI check logs and Problems",
+  "updatedAt" : "2026-12-06T16:38:58.225Z",
+  "updatedBy" : "human"
+}

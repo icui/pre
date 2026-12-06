@@ -65,6 +65,15 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var remoteAction: String?
     var gitRevision = 0
     var gitRefresh: Task<Void, Never>?
+    /// GitHub state for the selected remote: gh access and the current branch's pull request.
+    @Published var gitHub = GitHubState()
+    var gitHubRefresh: Task<Void, Never>?
+    /// Create Pull Request fields per branch, kept until gh creates the pull request.
+    @Published var pullRequestDrafts: [String: GitHubPullRequestDraft] = [:]
+    @Published var isCreatingPullRequest = false
+    @Published var isDraftingPullRequest = false
+    @Published var pullRequestError: String?
+    @Published var showsCreatePullRequest = false
     /// Inline New Worktree form state for the Worktrees view (PLAN step 15).
     let worktreeCreationState = WorktreeCreationState()
     /// Opens a folder in its own window (or focuses its existing window), injected from SwiftUI environment.

@@ -60,6 +60,13 @@ actor IntelligenceDecisionCache {
         store(value, for: key, in: &commitMessageCache, order: &commitMessageOrder)
     }
 
+    private var pullRequestDraftCache: [String: PullRequestDraftText] = [:]
+    private var pullRequestDraftOrder: [String] = []
+    func pullRequestDraft(for key: String) -> PullRequestDraftText? { pullRequestDraftCache[key] }
+    func storePullRequestDraft(_ value: PullRequestDraftText, for key: String) {
+        store(value, for: key, in: &pullRequestDraftCache, order: &pullRequestDraftOrder)
+    }
+
     private var helpAnswerCache: [String: HelpAnswer?] = [:]
     private var helpAnswerOrder: [String] = []
     private var chatContextCache: [String: [ChatContextSuggestion]] = [:]
@@ -839,6 +846,83 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             return formatted
         } catch {
             log("generateCommitMessage error=\(error.localizedDescription)")
+            return nil
+        }
+        #else
+        return nil
+        #endif
+    }
+
+    // MARK: - Pull Request Drafts
+
+    public func draftPullRequest(_ request: PullRequestDraftRequest) async -> PullRequestDraftText? {
+        guard !request.commitSubjects.isEmpty || !request.files.isEmpty else { return nil }
+        guard case let .available(_, contextSize) = availability() else { return nil }
+        let cacheKey = request.cacheKey
+        if let cached = await cache.pullRequestDraft(for: cacheKey) { return cached }
+
+        #if canImport(FoundationModels)
+        let start = ContinuousClock.now
+        let maxCommits = contextSize >= 8192 ? 30 : 12
+        let maxFiles = contextSize >= 8192 ? 40 : 15
+        var lines: [String] = ["Branch: \(request.branch)", "Base: \(request.base)"]
+        if let hint = request.contextHint {
+            lines.append("Context: \(sanitizeSingleLine(hint, maxLength: 100))")
+        }
+        lines.append("Commits (\(request.commitSubjects.count), newest first):")
+        for subject in request.commitSubjects.prefix(maxCommits) {
+            lines.append("- \(sanitizeSingleLine(subject, maxLength: 100))")
+        }
+        if request.commitSubjects.count > maxCommits {
+            lines.append("... and \(request.commitSubjects.count - maxCommits) more commits")
+        }
+        if !request.files.isEmpty {
+            lines.append("Changed files (\(request.files.count)):")
+            for file in request.files.prefix(maxFiles) {
+                lines.append("\(file.path) (+\(file.addedLines) -\(file.removedLines))")
+            }
+            if request.files.count > maxFiles {
+                lines.append("... and \(request.files.count - maxFiles) more files")
+            }
+        }
+        do {
+            let root = DynamicGenerationSchema(
+                name: "PullRequest",
+                description: "A pull request title and short summary of a branch",
+                properties: [
+                    DynamicGenerationSchema.Property(
+                        name: "title",
+                        description: "Concise imperative title for the whole branch, under 72 characters, no trailing period",
+                        schema: DynamicGenerationSchema(type: String.self)
+                    ),
+                    DynamicGenerationSchema.Property(
+                        name: "bullets",
+                        description: "One to five short bullet points summarizing what the branch changes, without leading dashes",
+                        schema: DynamicGenerationSchema(arrayOf: DynamicGenerationSchema(type: String.self),
+                                                        minimumElements: 1, maximumElements: 5)
+                    )
+                ]
+            )
+            let schema = try GenerationSchema(root: root, dependencies: [])
+            let session = LanguageModelSession(
+                model: SystemLanguageModel.default,
+                instructions: """
+                Write a pull request title and summary based strictly on the provided commits and changed files.
+                The title describes the branch as a whole in imperative mood, like a good commit subject.
+                Each bullet states one user-visible or structural change. Don't invent details, issue numbers or test results.
+                """
+            )
+            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 260)
+            let response = try await session.respond(to: lines.joined(separator: "\n"), schema: schema, options: options)
+            guard !Task.isCancelled else { return nil }
+            let title = try response.content.value(String.self, forProperty: "title")
+            let bullets = (try? response.content.value([String].self, forProperty: "bullets")) ?? []
+            guard let draft = PullRequestDraftValidator.format(title: title, bullets: bullets) else { return nil }
+            await cache.storePullRequestDraft(draft, for: cacheKey)
+            log("draftPullRequest commits=\(request.commitSubjects.count) files=\(request.files.count) ms=\(String(format: "%.1f", elapsedMilliseconds(since: start)))")
+            return draft
+        } catch {
+            log("draftPullRequest error=\(error.localizedDescription)")
             return nil
         }
         #else

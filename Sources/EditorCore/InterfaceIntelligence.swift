@@ -1426,6 +1426,65 @@ public enum CommitMessageValidator {
     }
 }
 
+// MARK: - Surface 4b: Pull Request Drafts
+
+/// Bounded summary of a branch sent to AFM3 to draft a pull request title and summary.
+public struct PullRequestDraftRequest: Equatable, Hashable, Sendable {
+    public let branch: String
+    public let base: String
+    /// Subjects of the branch's commits since `base`, newest first.
+    public let commitSubjects: [String]
+    /// The branch's diff stat against `base`.
+    public let files: [CommitMessageFileSummary]
+    public let contextHint: String?
+
+    public init(branch: String, base: String, commitSubjects: [String], files: [CommitMessageFileSummary],
+                contextHint: String? = nil) {
+        self.branch = branch
+        self.base = base
+        self.commitSubjects = commitSubjects
+        self.files = files
+        let hint = contextHint?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.contextHint = hint?.isEmpty == true ? nil : hint
+    }
+
+    public var cacheKey: String {
+        ([branch, base, contextHint ?? "-"] + commitSubjects
+            + files.map { "\($0.status):\($0.path):+\($0.addedLines)-\($0.removedLines)" })
+            .joined(separator: "\n")
+    }
+}
+
+/// A drafted pull request title and Markdown bullet summary.
+public struct PullRequestDraftText: Equatable, Hashable, Sendable {
+    public let title: String
+    public let body: String
+
+    public init(title: String, body: String) {
+        self.title = title
+        self.body = body
+    }
+}
+
+public enum PullRequestDraftValidator {
+    public static let maxBullets = 6
+
+    /// Cleans the model's title and bullets; nil without a usable title.
+    public static func format(title rawTitle: String, bullets rawBullets: [String]) -> PullRequestDraftText? {
+        guard let title = CommitMessageValidator.format(subject: rawTitle) else { return nil }
+        var seen = Set<String>()
+        let bullets = rawBullets.compactMap { raw -> String? in
+            var line = sanitizeSingleLine(raw, maxLength: 160)
+            while let first = line.first, "-*•".contains(first) {
+                line = String(line.dropFirst()).trimmingCharacters(in: .whitespaces)
+            }
+            guard !line.isEmpty, line.lowercased() != title.lowercased(), seen.insert(line.lowercased()).inserted else { return nil }
+            return "- " + line
+        }.prefix(maxBullets)
+        return PullRequestDraftText(title: title, body: bullets.joined(separator: "\n"))
+    }
+}
+
 // MARK: - Surface 5: Chat Titles
 
 /// A chat's first exchange, bounded, sent to AFM3 once to name the chat.
@@ -1520,6 +1579,9 @@ public protocol InterfaceIntelligenceProvider: Sendable {
     /// Names a chat from its first exchange (`ChatTitleValidator` applied).
     /// Returns `nil` when off, unavailable, or generation fails; the first-line title stays.
     func generateChatTitle(_ request: ChatTitleRequest) async -> String?
+
+    /// Drafts a pull request title and bullet summary from the branch's commits and diff stat.
+    func draftPullRequest(_ request: PullRequestDraftRequest) async -> PullRequestDraftText?
     func generateTerminalTitle(commands: String) async -> String?
 }
 
@@ -1528,6 +1590,7 @@ public extension InterfaceIntelligenceProvider {
     func prewarmIntentClassifier(for request: IntentPreviewRequest) async {}
     func prewarmSearchProposal(for request: SearchProposalRequest) async {}
     func suggestChatContext(_ request: ChatContextSuggestionRequest) async -> [ChatContextSuggestion] { [] }
+    func draftPullRequest(_ request: PullRequestDraftRequest) async -> PullRequestDraftText? { nil }
 }
 
 /// Deterministic curated-only implementation used when on-device intelligence is turned off
@@ -1578,6 +1641,7 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
     private let defaultSearchProposal: SearchQueryProposal?
     private let searchReordering: SearchModelReordering?
     private let defaultCommitMessage: String?
+    private let defaultPullRequestDraft: PullRequestDraftText?
     private let helpAnswerByLowercasedQuestion: [String: String]
     private let defaultChatTitle: String?
     private let sidebarExtraReason: String?
@@ -1593,6 +1657,7 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         defaultSearchProposal: SearchQueryProposal? = nil,
         searchReordering: SearchModelReordering? = nil,
         defaultCommitMessage: String? = nil,
+        defaultPullRequestDraft: PullRequestDraftText? = nil,
         helpAnswerByQuestion: [String: String] = [:],
         defaultChatTitle: String? = nil,
         sidebarExtraReason: String? = nil,
@@ -1618,6 +1683,7 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         self.defaultSearchProposal = defaultSearchProposal
         self.searchReordering = searchReordering
         self.defaultCommitMessage = defaultCommitMessage
+        self.defaultPullRequestDraft = defaultPullRequestDraft
         self.helpAnswerByLowercasedQuestion = Dictionary(
             helpAnswerByQuestion.map { ($0.key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), $0.value) },
             uniquingKeysWith: { first, _ in first })
@@ -1746,6 +1812,17 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         let subject = String(parts.first ?? "")
         let body = parts.count > 1 ? String(parts[1]) : ""
         return CommitMessageValidator.format(subject: subject, body: body)
+    }
+
+    public func draftPullRequest(_ request: PullRequestDraftRequest) async -> PullRequestDraftText? {
+        guard status.isAvailable, !request.commitSubjects.isEmpty || !request.files.isEmpty else { return nil }
+        if simulatedDelayNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: simulatedDelayNanoseconds)
+            if Task.isCancelled { return nil }
+        }
+        guard let draft = defaultPullRequestDraft else { return nil }
+        return PullRequestDraftValidator.format(title: draft.title,
+                                                bullets: draft.body.split(whereSeparator: \.isNewline).map(String.init))
     }
 
     public func answerHelpQuestion(_ request: HelpAnswerRequest) async -> HelpAnswer? {

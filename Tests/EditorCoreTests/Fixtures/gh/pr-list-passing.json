@@ -1,0 +1,123 @@
+[
+    {
+        "baseRefName": "bagtoad/ma-08-owner-bindings",
+        "headRefName": "bagtoad/ma-09-scoped-ssh",
+        "isDraft": false,
+        "number": 15268,
+        "state": "OPEN",
+        "statusCheckRollup": [
+            {
+                "__typename": "CheckRun",
+                "completedAt": "2026-12-06T00:49:45Z",
+                "conclusion": "SUCCESS",
+                "detailsUrl": "https://github.com/cli/cli/actions/runs/47589626258/job/145892685522",
+                "name": "CodeQL-Build (go, manual, ./.github/codeql/codeql-config.yml)",
+                "startedAt": "2026-12-06T00:47:22Z",
+                "status": "COMPLETED",
+                "workflowName": "Code Scanning"
+            },
+            {
+                "__typename": "CheckRun",
+                "completedAt": "2026-12-06T00:49:36Z",
+                "conclusion": "SUCCESS",
+                "detailsUrl": "https://github.com/cli/cli/actions/runs/47589626270/job/145892685268",
+                "name": "lint",
+                "startedAt": "2026-12-06T00:47:22Z",
+                "status": "COMPLETED",
+                "workflowName": "Lint"
+            },
+            {
+                "__typename": "CheckRun",
+                "completedAt": "2026-12-06T00:51:37Z",
+                "conclusion": "SUCCESS",
+                "detailsUrl": "https://github.com/cli/cli/actions/runs/47589626257/job/145892685290",
+                "name": "build (ubuntu-latest)",
+                "startedAt": "2026-12-06T00:47:22Z",
+                "status": "COMPLETED",
+                "workflowName": "Unit and Integration Tests"
+            },
+            {
+                "__typename": "CheckRun",
+                "completedAt": "2026-12-06T00:48:13Z",
+                "conclusion": "SUCCESS",
+                "detailsUrl": "https://github.com/cli/cli/actions/runs/47589626258/job/145892685088",
+                "name": "CodeQL-Build (actions, none, security-and-quality)",
+                "startedAt": "2026-12-06T00:47:22Z",
+                "status": "COMPLETED",
+                "workflowName": "Code Scanning"
+            },
+            {
+                "__typename": "CheckRun",
+                "completedAt": "2026-12-06T00:56:16Z",
+                "conclusion": "SUCCESS",
+                "detailsUrl": "https://github.com/cli/cli/actions/runs/47589626257/job/145892685242",
+                "name": "build (windows-latest)",
+                "startedAt": "2026-12-06T00:47:22Z",
+                "status": "COMPLETED",
+                "workflowName": "Unit and Integration Tests"
+            },
+            {
+                "__typename": "CheckRun",
+                "completedAt": "2026-12-06T00:52:58Z",
+                "conclusion": "SUCCESS",
+                "detailsUrl": "https://github.com/cli/cli/actions/runs/47589626257/job/145892685371",
+                "name": "build (macos-latest)",
+                "startedAt": "2026-12-06T00:47:22Z",
+                "status": "COMPLETED",
+                "workflowName": "Unit and Integration Tests"
+            },
+            {
+                "__typename": "CheckRun",
+                "completedAt": "2026-12-06T00:47:47Z",
+                "conclusion": "SUCCESS",
+                "detailsUrl": "https://github.com/cli/cli/actions/runs/47589626270/job/145892685801",
+                "name": "govulncheck",
+                "startedAt": "2026-12-06T00:47:22Z",
+                "status": "COMPLETED",
+                "workflowName": "Lint"
+            },
+            {
+                "__typename": "CheckRun",
+                "completedAt": "2026-12-06T00:48:08Z",
+                "conclusion": "SUCCESS",
+                "detailsUrl": "https://github.com/cli/cli/actions/runs/47589626257/job/145892685351",
+                "name": "integration-tests (ubuntu-latest)",
+                "startedAt": "2026-12-06T00:47:22Z",
+                "status": "COMPLETED",
+                "workflowName": "Unit and Integration Tests"
+            },
+            {
+                "__typename": "CheckRun",
+                "completedAt": "2026-12-06T00:49:07Z",
+                "conclusion": "SUCCESS",
+                "detailsUrl": "https://github.com/cli/cli/actions/runs/47589626257/job/145892685521",
+                "name": "integration-tests (windows-latest)",
+                "startedAt": "2026-12-06T00:47:22Z",
+                "status": "COMPLETED",
+                "workflowName": "Unit and Integration Tests"
+            },
+            {
+                "__typename": "CheckRun",
+                "completedAt": "2026-12-06T00:48:22Z",
+                "conclusion": "SUCCESS",
+                "detailsUrl": "https://github.com/cli/cli/actions/runs/47589626257/job/145892685014",
+                "name": "integration-tests (macos-latest)",
+                "startedAt": "2026-12-06T00:47:22Z",
+                "status": "COMPLETED",
+                "workflowName": "Unit and Integration Tests"
+            },
+            {
+                "__typename": "CheckRun",
+                "completedAt": "2026-12-06T00:48:04Z",
+                "conclusion": "SUCCESS",
+                "detailsUrl": "https://github.com/cli/cli/runs/145892890713",
+                "name": "CodeQL",
+                "startedAt": "2026-12-06T00:48:02Z",
+                "status": "COMPLETED",
+                "workflowName": ""
+            }
+        ],
+        "title": "Add opt-in scoped SSH routing (`--ssh-host` inside `[includeIf]`) and `gh auth git-ssh`",
+        "url": "https://github.com/cli/cli/pull/15268"
+    }
+]

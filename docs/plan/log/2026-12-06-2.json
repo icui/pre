@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Removed the Commits segment from the History pane (⌘Y) so History lists only past chats and closed terminals, while commit history lives exclusively in Changes (`CommitHistoryView` + `CommitHistoryState`). Updated `HistorySegment` in `Sources/EditorCore/HistoryList.swift`, split `HistoryView` and `CommitHistoryView` in `Sources/Pre/HistoryUI.swift`, wired `commitHistoryState` in `Sources/Pre/WorkspaceWindow.swift` and `Sources/Pre/GitWorkspace.swift`, changed the sidebar commit row context menu in `Sources/Pre/SmartEntrySidebar.swift` to \"Show Commit History in Changes\", and updated `docs/help/01-workspaces.md` and `docs/help/05-git.md`. Verified with `swift build` and `scripts/test.sh --filter HistoryListTests` (3/3 passed). Not yet visually checked in Pre Dev.",
+  "createdAt" : "2026-12-06T07:31:57.123Z",
+  "date" : "2026-12-06",
+  "id" : "2026-12-06-2",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Remove Commits from History pane; keep commit history in Changes",
+  "updatedAt" : "2026-12-06T07:31:57.123Z",
+  "updatedBy" : "agent:antigravity"
+}

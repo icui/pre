@@ -43,6 +43,9 @@ struct PaneHeaderContextMenu: View {
                         window.copyToPasteboard(relative)
                     }
                 }
+                if window.gitHubFileURL(canonical) != nil {
+                    Button("Open on GitHub") { window.openFileOnGitHub(canonical) }
+                }
 
                 Divider()
                 AddToChatAction(window: window) { window.fileChatContext(canonical) }
