@@ -45,9 +45,9 @@ The **…** menu at the end of the row opens the repository or the last pushed c
 When the current branch's pull request has review comments from teammates or review bots, Pre fetches them through `gh` and shows them in two places:
 
 - **In Changes** — A speech-bubble badge on the pull request row shows the unresolved comment count, and a **PR Review Comments** section lists each thread with its file path, line or line range, author (with a **Bot** badge for review bots), and reply count. Use **Show Resolved** to include resolved threads. Click a comment to open the file at that line.
-- **In open files** — Files with review comments show gutter markers beside the referenced lines (a dot for a single line, a vertical bar for a multi-line range) and a collapsible **PR review comments** bar above the editor with previous/next navigation. Click a gutter marker or a line badge to jump straight to that line. Outdated comments, and comments on removed lines, are listed in the bar but get no gutter marker, because their line numbers no longer match the file.
+- **In open files** — Files with review comments show gutter markers beside the referenced lines (a dot for a single line, a vertical bar for a multi-line range) and a collapsible **PR review comments** bar above the editor with previous/next navigation. Click a gutter marker, a comment, or its line label to jump straight to that line. Outdated comments, and comments on removed lines, are listed in the bar but get no gutter marker, because their line numbers no longer match the file.
 
-Click **Add to Chat** on any review comment (or choose it from **PR Review Comments** in a chat's context picker) to attach the thread and its referenced source lines to a chat as context. When there is no pull request or `gh` isn't available, editing and local Git work unchanged.
+Click the **Add to Chat** button (speech bubble with a plus) on any review comment (or choose it from **PR Review Comments** in a chat's context picker) to attach the thread and its referenced source lines to a chat as context. When there is no pull request or `gh` isn't available, editing and local Git work unchanged.
 
 ## Work on a separate checkout
 

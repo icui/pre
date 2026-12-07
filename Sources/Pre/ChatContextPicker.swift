@@ -71,19 +71,35 @@ extension WorkspaceWindowModel {
 struct AddToChatAction: View {
     let window: WorkspaceWindowModel
     var title = "Add to Chat"
+    /// When set, shows only this symbol (the title stays as the accessibility label and tooltip).
+    var systemImage: String? = nil
     let attachment: () -> ChatAttachment?
 
     var body: some View {
         if window.chats.active.count > 1 {
-            Menu(title) {
+            Menu {
                 ForEach(window.chats.active) { chat in
                     Button(chat.title) { attach(to: chat.id) }
                 }
+            } label: {
+                label
             }
+            .menuIndicator(systemImage == nil ? .visible : .hidden)
+            .fixedSize()
         } else {
-            Button(title) {
+            Button {
                 attach(to: window.chats.active.first?.id)
+            } label: {
+                label
             }
+        }
+    }
+
+    @ViewBuilder private var label: some View {
+        if let systemImage {
+            Label(title, systemImage: systemImage).labelStyle(.iconOnly)
+        } else {
+            Text(title)
         }
     }
 

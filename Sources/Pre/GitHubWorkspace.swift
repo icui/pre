@@ -803,12 +803,12 @@ private struct ReviewThreadListRow: View {
             .buttonStyle(.plain)
             .help("Open \(thread.locationLabel)")
 
-            AddToChatAction(window: model, title: "Add to Chat") {
+            AddToChatAction(window: model, title: "Add to Chat", systemImage: "plus.bubble") {
                 model.reviewCommentChatContext(thread)
             }
             .buttonStyle(.borderless)
             .controlSize(.small)
-            .font(.caption)
+            .foregroundStyle(.paneSecondary)
             .help("Attach this review comment to a chat")
             .accessibilityIdentifier("PreAttachReviewCommentButton-\(thread.id)")
         }
@@ -833,6 +833,7 @@ private struct ReviewThreadListRow: View {
 struct FileReviewCommentsBar: View {
     final class Expansion: ObservableObject {
         @Published var isExpanded = false
+        @Published var listHeight: CGFloat = 0
     }
 
     let threads: [GitHubReviewThread]
@@ -856,20 +857,22 @@ struct FileReviewCommentsBar: View {
             HStack(spacing: 8) {
                 Button { expansion.isExpanded.toggle() } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: expansion.isExpanded ? "chevron.down" : "chevron.right")
+                        Image(systemName: "chevron.right")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.paneSecondary)
+                            .rotationEffect(.degrees(expansion.isExpanded ? 90 : 0))
+                            .frame(width: 10)
                         Image(systemName: unresolvedCount == 0 ? "checkmark.bubble" : "text.bubble")
                             .foregroundStyle(unresolvedCount == 0 ? Color.green : Color.accentColor)
                         Text(summaryText)
                             .lineLimit(1)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(expansion.isExpanded ? "Hide review comments" : "Show review comments")
                 .accessibilityIdentifier("PreFileReviewCommentsToggle")
-
-                Spacer(minLength: 8)
 
                 if resolvedCount > 0, unresolvedCount > 0 {
                     Button(model.showResolvedReviewComments ? "Hide Resolved" : "Show Resolved (\(resolvedCount))") {
@@ -884,42 +887,45 @@ struct FileReviewCommentsBar: View {
                         Button { step(in: visible, delta: -1) } label: {
                             Image(systemName: "chevron.up")
                         }
-                        .buttonStyle(.borderless)
                         .help("Previous review comment")
                         .accessibilityLabel("Previous review comment")
 
                         Button { step(in: visible, delta: 1) } label: {
                             Image(systemName: "chevron.down")
                         }
-                        .buttonStyle(.borderless)
                         .help("Next review comment")
                         .accessibilityLabel("Next review comment")
                     }
+                    .buttonStyle(.borderless)
                 }
             }
             .controlSize(.small)
             .font(.callout)
             .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.bar)
+            .padding(.vertical, 7)
 
             if expansion.isExpanded {
                 Divider()
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(visible) { thread in
-                            FileReviewThreadCard(thread: thread,
-                                                 isFocused: thread.id == model.focusedReviewThreadID,
-                                                 buffer: buffer,
-                                                 model: model)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(visible.enumerated()), id: \.element.id) { index, thread in
+                            if index > 0 {
+                                Divider().padding(.leading, 12)
+                            }
+                            FileReviewThreadRow(thread: thread,
+                                                isFocused: thread.id == model.focusedReviewThreadID,
+                                                buffer: buffer,
+                                                model: model)
                         }
                     }
-                    .padding(10)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { expansion.listHeight = $0 }
                 }
-                .frame(maxHeight: 220)
-                .background(Color(nsColor: .entryCardBackground))
+                .scrollBounceBehavior(.basedOnSize)
+                // Fit the list to its rows (no empty space below a short list), capped so the editor stays visible.
+                .frame(height: min(max(expansion.listHeight, 1), 240))
             }
         }
+        .background(.bar)
         .onAppear { syncFocus() }
         .onChange(of: model.focusedReviewThreadID) { syncFocus() }
     }
@@ -954,37 +960,27 @@ struct FileReviewCommentsBar: View {
     }
 }
 
-private struct FileReviewThreadCard: View {
+/// One review thread in the file's comments bar: author, line and time on top, then the comment and its replies.
+/// Clicking the row jumps to the commented line; actions sit at the trailing edge.
+private struct FileReviewThreadRow: View {
     let thread: GitHubReviewThread
     let isFocused: Bool
     @ObservedObject var buffer: FileBuffer
     @ObservedObject var model: WorkspaceWindowModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Button {
-                    model.focusedReviewThreadID = thread.id
-                    if thread.isAnchoredToCurrentFile, let line = thread.targetLine {
-                        buffer.goToLine(line, column: 1, showFindIndicator: true)
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        if let lineLabel = thread.lineLabel {
-                            Text(lineLabel)
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(.tint)
-                        }
-                        if let root = thread.rootComment {
-                            Text(root.author)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.primary)
-                        }
-                    }
+                if let root = thread.rootComment {
+                    ReviewCommentByline(comment: root)
                 }
-                .buttonStyle(.plain)
-                .help("Jump to \(thread.lineLabel ?? "file")")
-
+                if let lineLabel = thread.lineLabel {
+                    Button(lineLabel) { jump() }
+                        .buttonStyle(.plain)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.tint)
+                        .help(thread.isAnchoredToCurrentFile ? "Go to \(lineLabel)" : "Line \(lineLabel) in the pull request’s version")
+                }
                 if thread.isFromBot {
                     ReviewTagBadge(title: "Bot", color: .purple)
                 }
@@ -997,53 +993,110 @@ private struct FileReviewThreadCard: View {
 
                 Spacer(minLength: 6)
 
-                if let url = thread.url {
-                    Button { model.openOnGitHub(url) } label: {
-                        Image(systemName: "arrow.up.right.square")
+                HStack(spacing: 6) {
+                    AddToChatAction(window: model, title: "Add to Chat", systemImage: "plus.bubble") {
+                        model.reviewCommentChatContext(thread)
                     }
-                    .buttonStyle(.borderless)
-                    .controlSize(.small)
-                    .help("Open comment on GitHub")
-                    .accessibilityLabel("Open comment on GitHub")
-                }
+                    .help("Attach this review comment to a chat")
+                    .accessibilityIdentifier("PreAttachReviewCommentButton-\(thread.id)")
 
-                AddToChatAction(window: model, title: "Add to Chat") {
-                    model.reviewCommentChatContext(thread)
+                    if let url = thread.url {
+                        Button { model.openOnGitHub(url) } label: {
+                            Label("Open on GitHub", systemImage: "arrow.up.forward.square").labelStyle(.iconOnly)
+                        }
+                        .help("Open comment on GitHub")
+                    }
                 }
                 .buttonStyle(.borderless)
                 .controlSize(.small)
-                .font(.caption)
-                .help("Attach this review comment to a chat")
+                .foregroundStyle(.paneSecondary)
             }
 
             ForEach(Array(thread.comments.enumerated()), id: \.element.id) { index, comment in
-                VStack(alignment: .leading, spacing: 2) {
-                    if index > 0 {
-                        HStack(spacing: 4) {
-                            Text(comment.author)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.paneSecondary)
+                if index == 0 {
+                    commentBody(comment)
+                } else {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            ReviewCommentByline(comment: comment)
                             if comment.isBot {
                                 ReviewTagBadge(title: "Bot", color: .purple)
                             }
                         }
+                        commentBody(comment)
                     }
-                    Text(comment.body)
-                        .font(.callout)
-                        .foregroundStyle(thread.isResolved ? .paneSecondary : .primary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 10)
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(Color(nsColor: .separatorColor))
+                            .frame(width: 2)
+                    }
+                    .padding(.top, 4)
                 }
-                .padding(.top, index > 0 ? 4 : 0)
             }
         }
-        .padding(8)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .paneCardSurface(cornerRadius: 8)
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(isFocused ? Color.accentColor : Color.clear, lineWidth: isFocused ? 1.5 : 0)
-        )
+        .background(isFocused ? Color.accentColor.opacity(0.08) : Color.clear)
+        .overlay(alignment: .leading) {
+            if isFocused {
+                Rectangle().fill(Color.accentColor).frame(width: 2)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { jump() }
+        .contextMenu {
+            if thread.isAnchoredToCurrentFile, let lineLabel = thread.lineLabel {
+                Button("Go to \(lineLabel)") { jump() }
+            }
+            AddToChatAction(window: model, title: "Add to Chat") {
+                model.reviewCommentChatContext(thread)
+            }
+            if let url = thread.url {
+                Divider()
+                Button("Open on GitHub") { model.openOnGitHub(url) }
+            }
+            if let body = thread.rootComment?.body {
+                Button("Copy Comment") { model.copyToPasteboard(body) }
+            }
+        }
+    }
+
+    private func commentBody(_ comment: GitHubReviewComment) -> some View {
+        Text(comment.body)
+            .font(.callout)
+            .foregroundStyle(thread.isResolved ? .paneSecondary : .primary)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func jump() {
+        model.focusedReviewThreadID = thread.id
+        if thread.isAnchoredToCurrentFile, let line = thread.targetLine {
+            buffer.goToLine(line, column: 1, showFindIndicator: true)
+        }
+    }
+}
+
+/// Author name and relative time for a review comment.
+private struct ReviewCommentByline: View {
+    let comment: GitHubReviewComment
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(comment.author)
+                .font(.callout.weight(.semibold))
+                .lineLimit(1)
+            if let date = try? Date(comment.createdAt, strategy: .iso8601) {
+                Text(date, format: .relative(presentation: .named))
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+                    .lineLimit(1)
+                    .help(date.formatted(date: .abbreviated, time: .shortened))
+            }
+        }
     }
 }
 
