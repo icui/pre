@@ -1423,53 +1423,55 @@ struct GitContent: View {
 
     private func workingChanges(_ repo: GitWorkspace) -> some View {
         List {
-            HStack {
-                Menu {
-                    ForEach(repo.branches, id: \.self) { name in
-                        Toggle(name, isOn: Binding(get: { name == repo.status.branch },
-                                                   set: { _ in model.switchBranch(name) }))
-                    }
-                    if !repo.branches.isEmpty { Divider() }
-                    Button("New Branch…") { model.newBranch() }
-                    let others = repo.branches.filter { $0 != repo.status.branch }
-                    if !others.isEmpty {
-                        Menu("Merge Branch") {
-                            ForEach(others, id: \.self) { name in
-                                Button("Merge “\(name)” into “\(repo.status.branch)”") {
-                                    model.mergeBranch(name)
-                                }
-                                .disabled(repo.operation != nil)
-                            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Menu {
+                        ForEach(repo.branches, id: \.self) { name in
+                            Toggle(name, isOn: Binding(get: { name == repo.status.branch },
+                                                       set: { _ in model.switchBranch(name) }))
                         }
-                        Menu("Cherry-Pick Branch Tip") {
-                            ForEach(others, id: \.self) { name in
-                                Button(name) { model.cherryPick(name) }
+                        if !repo.branches.isEmpty { Divider() }
+                        Button("New Branch…") { model.newBranch() }
+                        let others = repo.branches.filter { $0 != repo.status.branch }
+                        if !others.isEmpty {
+                            Menu("Merge Branch") {
+                                ForEach(others, id: \.self) { name in
+                                    Button("Merge “\(name)” into “\(repo.status.branch)”") {
+                                        model.mergeBranch(name)
+                                    }
                                     .disabled(repo.operation != nil)
+                                }
+                            }
+                            Menu("Cherry-Pick Branch Tip") {
+                                ForEach(others, id: \.self) { name in
+                                    Button(name) { model.cherryPick(name) }
+                                        .disabled(repo.operation != nil)
+                                }
                             }
                         }
-                    }
-                    Button("Cherry-Pick Commit…") { model.promptCherryPick() }
-                        .disabled(repo.operation != nil)
-                    if !others.isEmpty {
-                        Divider()
-                        Menu("Delete Branch") {
-                            ForEach(others, id: \.self) { name in
-                                Button(name + "…") { model.deleteBranch(name) }
+                        Button("Cherry-Pick Commit…") { model.promptCherryPick() }
+                            .disabled(repo.operation != nil)
+                        if !others.isEmpty {
+                            Divider()
+                            Menu("Delete Branch") {
+                                ForEach(others, id: \.self) { name in
+                                    Button(name + "…") { model.deleteBranch(name) }
+                                }
                             }
                         }
+                    } label: {
+                        Label([repo.status.branch, repo.status.branch == "(detached)" ? String(repo.status.oid.prefix(8)) : ""]
+                                .filter { !$0.isEmpty }.joined(separator: " "),
+                              systemImage: "arrow.triangle.branch")
                     }
-                } label: {
-                    Label([repo.status.branch, repo.status.branch == "(detached)" ? String(repo.status.oid.prefix(8)) : ""]
-                            .filter { !$0.isEmpty }.joined(separator: " "),
-                          systemImage: "arrow.triangle.branch")
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help("Switch, create, merge, cherry-pick or delete a branch")
+                    Spacer()
+                    RemoteButtons(model: model, repo: repo)
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Switch, create, merge, cherry-pick or delete a branch")
-                Spacer()
-                RemoteButtons(model: model, repo: repo)
+                GitHubPullRequestRow(model: model, repo: repo)
             }
-            GitHubPullRequestRow(model: model, repo: repo)
             if let mainCheckout = repo.mainCheckout {
                 HStack(spacing: 8) {
                     Image(systemName: "square.stack.3d.up")
