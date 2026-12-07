@@ -365,6 +365,11 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
         return start...end
     }
 
+    /// Whether the thread's lines refer to the PR's current version of the file. Outdated threads
+    /// carry the line from an older commit, and old-side threads the base file's line, so neither
+    /// matches the working copy.
+    public var isAnchoredToCurrentFile: Bool { !isOutdated && diffSide == .right }
+
     /// 1-based line to jump to when opening this thread in the editor.
     public var targetLine: Int? { lineRange?.lowerBound }
 

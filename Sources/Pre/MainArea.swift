@@ -213,9 +213,10 @@ struct FileEditor: View {
 
     var body: some View {
         let fileThreads = model.reviewThreads(for: buffer.url)
-        let gutterThreads = model.showResolvedReviewComments
-            ? fileThreads
-            : fileThreads.filter { !$0.isResolved || $0.id == model.focusedReviewThreadID }
+        let gutterThreads = fileThreads.filter {
+            $0.isAnchoredToCurrentFile
+                && (model.showResolvedReviewComments || !$0.isResolved || $0.id == model.focusedReviewThreadID)
+        }
         VStack(spacing: 0) {
             if buffer.diskState != .inSync {
                 DiskBanner(buffer: buffer, model: model)

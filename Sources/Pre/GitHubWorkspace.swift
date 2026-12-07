@@ -226,14 +226,14 @@ extension WorkspaceWindowModel {
         }
         focusedReviewThreadID = thread.id
         if thread.isResolved { showResolvedReviewComments = true }
-        let targetLine = thread.targetLine ?? 1
+        let targetLine = thread.isAnchoredToCurrentFile ? thread.targetLine ?? 1 : 1
         openProblemLocation(canonical, line: targetLine, column: 1)
     }
 
     /// Builds a `ChatAttachment` for a PR review thread, including the referenced source lines when available.
     func reviewCommentChatContext(_ thread: GitHubReviewThread) -> ChatAttachment {
         var snippet: String?
-        if let git, let range = thread.lineRange {
+        if let git, thread.isAnchoredToCurrentFile, let range = thread.lineRange {
             let fileURL = FileNode.canonical(git.root.appending(path: thread.path))
             let text: String? = if let buffer = loadedBuffer(for: fileURL) {
                 buffer.storage.string
@@ -867,7 +867,7 @@ struct FileReviewCommentsBar: View {
         let target = visible[nextIndex]
         model.focusedReviewThreadID = target.id
         expansion.isExpanded = true
-        if let line = target.targetLine {
+        if target.isAnchoredToCurrentFile, let line = target.targetLine {
             buffer.goToLine(line, column: 1, showFindIndicator: true)
         }
     }
@@ -884,7 +884,7 @@ private struct FileReviewThreadCard: View {
             HStack(spacing: 6) {
                 Button {
                     model.focusedReviewThreadID = thread.id
-                    if let line = thread.targetLine {
+                    if thread.isAnchoredToCurrentFile, let line = thread.targetLine {
                         buffer.goToLine(line, column: 1, showFindIndicator: true)
                     }
                 } label: {
