@@ -1576,6 +1576,7 @@ struct GitContent: View {
                     }
                 }
             }
+            GitHubReviewCommentsSection(model: model)
         }
         .scrollContentBackground(.hidden)
     }

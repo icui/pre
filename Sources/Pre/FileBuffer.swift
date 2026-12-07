@@ -1430,11 +1430,15 @@ private extension NSTextStorage {
 /// representable more than once; a container that never reaches a window must not keep it.
 struct TextEditorView: NSViewRepresentable {
     let buffer: FileBuffer
+    var reviewThreads: [GitHubReviewThread] = []
+    var onSelectReviewThread: ((GitHubReviewThread) -> Void)? = nil
     @Environment(\.isOccludedByPopup) private var isOccluded
 
     func makeNSView(context: Context) -> NSView {
         let view = FillView(content: buffer.editorView)
         view.isOccluded = isOccluded
+        buffer.editorView.gutter.reviewThreads = reviewThreads
+        buffer.editorView.gutter.onSelectReviewThread = onSelectReviewThread
         return view
     }
 
@@ -1442,6 +1446,8 @@ struct TextEditorView: NSViewRepresentable {
         if let fill = container as? FillView {
             fill.isOccluded = isOccluded
         }
+        buffer.editorView.gutter.reviewThreads = reviewThreads
+        buffer.editorView.gutter.onSelectReviewThread = onSelectReviewThread
     }
 }
 

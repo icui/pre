@@ -98,6 +98,7 @@ private final class PickerState: ObservableObject {
     @Published var query = ""
     @Published var loading = true
     @Published var historyExpanded = false
+    @Published var reviewCommentsExpanded = false
     @Published var suggestions: [ChatContextSuggestion] = []
     @Published var isSuggesting = false
     /// Files ranked for the draft by words in their paths and declared names (empty without a draft).
@@ -169,6 +170,16 @@ struct ChatContextPicker: View {
                             Button("Uncommitted Git Changes (\(git.status.changes.count))") {
                                 Task {
                                     if let attachment = await window.gitChangesChatContext() { pick(attachment) }
+                                }
+                            }
+                        }
+                        if !window.gitHub.reviewThreads.isEmpty {
+                            DisclosureGroup("PR Review Comments (\(window.gitHub.reviewThreads.count))", isExpanded: $state.reviewCommentsExpanded) {
+                                ForEach(window.gitHub.reviewThreads) { thread in
+                                    Button("\(thread.locationLabel) · \(thread.rootComment?.author ?? "comment")") {
+                                        pick(window.reviewCommentChatContext(thread))
+                                    }
+                                    .help(thread.rootComment?.body ?? "")
                                 }
                             }
                         }

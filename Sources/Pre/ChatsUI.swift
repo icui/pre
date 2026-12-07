@@ -2010,6 +2010,7 @@ private struct ChatAttachmentPill: View {
         case .findResults: "magnifyingglass"
         case .problems: "exclamationmark.triangle"
         case .changes: "plus.forwardslash.minus"
+        case .reviewComment: "text.bubble"
         case .terminal: "terminal"
         case .build: "hammer"
         case .helpTopic: "book"

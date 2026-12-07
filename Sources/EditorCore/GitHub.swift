@@ -303,3 +303,233 @@ public enum GitHubCLI {
         "GH_PAGER": "cat", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"
     ]
 }
+
+/// One comment inside a pull request review thread (from a person or a review bot).
+public struct GitHubReviewComment: Identifiable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let author: String
+    public let isBot: Bool
+    public let body: String
+    public let createdAt: String
+    public let url: URL?
+
+    public init(id: String, author: String, isBot: Bool, body: String, createdAt: String = "", url: URL? = nil) {
+        self.id = id
+        self.author = author
+        self.isBot = isBot
+        self.body = body
+        self.createdAt = createdAt
+        self.url = url
+    }
+}
+
+/// A pull request review thread anchored to a file and line (or line range).
+public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
+    public enum DiffSide: String, Equatable, Hashable, Sendable {
+        case left = "LEFT"
+        case right = "RIGHT"
+    }
+
+    public let id: String
+    /// Repo-relative file path (e.g. `Sources/EditorCore/GitHub.swift`).
+    public let path: String
+    /// 1-based start line for a multi-line comment; nil for single-line or file-level comments.
+    public let startLine: Int?
+    /// 1-based end line (or the single referenced line); nil for file-level comments.
+    public let line: Int?
+    public let diffSide: DiffSide
+    public let isResolved: Bool
+    public let isOutdated: Bool
+    public let comments: [GitHubReviewComment]
+
+    public init(id: String, path: String, startLine: Int? = nil, line: Int?,
+                diffSide: DiffSide = .right, isResolved: Bool = false, isOutdated: Bool = false,
+                comments: [GitHubReviewComment]) {
+        self.id = id
+        self.path = path
+        self.startLine = startLine
+        self.line = line
+        self.diffSide = diffSide
+        self.isResolved = isResolved
+        self.isOutdated = isOutdated
+        self.comments = comments
+    }
+
+    /// The opening review comment of the thread.
+    public var rootComment: GitHubReviewComment? { comments.first }
+
+    /// Effective 1-based closed line range (`start...end`), or nil for file-level threads.
+    public var lineRange: ClosedRange<Int>? {
+        guard let end = line, end > 0 else { return nil }
+        let start = startLine.flatMap { $0 > 0 ? min($0, end) : nil } ?? end
+        return start...end
+    }
+
+    /// 1-based line to jump to when opening this thread in the editor.
+    public var targetLine: Int? { lineRange?.lowerBound }
+
+    /// Compact range label (`L12` or `L12–18`), or nil when file-level.
+    public var lineLabel: String? {
+        guard let range = lineRange else { return nil }
+        return range.lowerBound == range.upperBound ? "L\(range.lowerBound)" : "L\(range.lowerBound)–\(range.upperBound)"
+    }
+
+    /// Short `path:line` or `path:start–end` reference.
+    public var locationLabel: String {
+        guard let range = lineRange else { return path }
+        let lines = range.lowerBound == range.upperBound ? "\(range.lowerBound)" : "\(range.lowerBound)–\(range.upperBound)"
+        return "\(path):\(lines)"
+    }
+
+    public var fileName: String { (path as NSString).lastPathComponent }
+
+    /// Whether the thread was opened by a review bot.
+    public var isFromBot: Bool { rootComment?.isBot ?? false }
+
+    public var url: URL? { rootComment?.url }
+
+    public static let graphqlQuery = """
+        query($owner: String!, $name: String!, $number: Int!) {
+          repository(owner: $owner, name: $name) {
+            pullRequest(number: $number) {
+              reviewThreads(first: 100) {
+                nodes {
+                  id
+                  isResolved
+                  isOutdated
+                  path
+                  line
+                  startLine
+                  originalLine
+                  originalStartLine
+                  diffSide
+                  comments(first: 50) {
+                    nodes {
+                      id
+                      body
+                      createdAt
+                      url
+                      author {
+                        __typename
+                        login
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        """
+
+    /// `gh api graphql` arguments to fetch review threads for `pullRequestNumber`.
+    public static func fetchArguments(repository: GitHubRepository, pullRequestNumber: Int) -> [String] {
+        [
+            "api", "graphql",
+            "--hostname", repository.host,
+            "-f", "query=\(graphqlQuery)",
+            "-f", "owner=\(repository.owner)",
+            "-f", "name=\(repository.name)",
+            "-F", "number=\(pullRequestNumber)",
+        ]
+    }
+
+    private struct Response: Decodable {
+        struct DataBody: Decodable {
+            struct Repository: Decodable {
+                struct PullRequest: Decodable {
+                    struct ThreadConnection: Decodable {
+                        let nodes: [RawThread?]?
+                    }
+                    let reviewThreads: ThreadConnection?
+                }
+                let pullRequest: PullRequest?
+            }
+            let repository: Repository?
+        }
+        struct RawThread: Decodable {
+            struct CommentConnection: Decodable {
+                let nodes: [RawComment?]?
+            }
+            let id: String
+            let isResolved: Bool?
+            let isOutdated: Bool?
+            let path: String?
+            let line: Int?
+            let startLine: Int?
+            let originalLine: Int?
+            let originalStartLine: Int?
+            let diffSide: String?
+            let comments: CommentConnection?
+        }
+        struct RawComment: Decodable {
+            struct Author: Decodable {
+                let typename: String?
+                let login: String?
+                enum CodingKeys: String, CodingKey {
+                    case typename = "__typename"
+                    case login
+                }
+            }
+            let id: String
+            let body: String?
+            let createdAt: String?
+            let url: String?
+            let author: Author?
+        }
+        let data: DataBody?
+    }
+
+    /// Parses a `gh api graphql` response into review threads sorted by path, line, and unresolved-first.
+    public static func parse(graphQLData data: Data) throws -> [GitHubReviewThread] {
+        let decoded = try JSONDecoder().decode(Response.self, from: data)
+        let rawThreads = decoded.data?.repository?.pullRequest?.reviewThreads?.nodes ?? []
+        let threads: [GitHubReviewThread] = rawThreads.compactMap { raw in
+            guard let raw, let path = raw.path?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty else {
+                return nil
+            }
+            let comments: [GitHubReviewComment] = (raw.comments?.nodes ?? []).compactMap { c in
+                guard let c else { return nil }
+                let login = c.author?.login?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let author = (login?.isEmpty == false ? login! : "ghost")
+                let isBot = c.author?.typename == "Bot" || author.lowercased().hasSuffix("[bot]")
+                let body = (c.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                return GitHubReviewComment(
+                    id: c.id,
+                    author: author,
+                    isBot: isBot,
+                    body: body,
+                    createdAt: c.createdAt ?? "",
+                    url: c.url.flatMap(URL.init(string:))
+                )
+            }
+            guard !comments.isEmpty else { return nil }
+            let endLine = raw.line ?? raw.originalLine
+            let rawStart = raw.line != nil ? raw.startLine : raw.originalStartLine
+            let startLine: Int? = if let rawStart, let endLine, rawStart > 0, endLine > 0, rawStart != endLine {
+                min(rawStart, endLine)
+            } else {
+                nil
+            }
+            let side = raw.diffSide.flatMap { DiffSide(rawValue: $0.uppercased()) } ?? .right
+            return GitHubReviewThread(
+                id: raw.id,
+                path: path,
+                startLine: startLine,
+                line: endLine.flatMap { $0 > 0 ? $0 : nil },
+                diffSide: side,
+                isResolved: raw.isResolved ?? false,
+                isOutdated: raw.isOutdated ?? false,
+                comments: comments
+            )
+        }
+        return threads.sorted { a, b in
+            if a.path != b.path { return a.path < b.path }
+            let la = a.targetLine ?? Int.max
+            let lb = b.targetLine ?? Int.max
+            if la != lb { return la < lb }
+            if a.isResolved != b.isResolved { return !a.isResolved }
+            return a.id < b.id
+        }
+    }
+}

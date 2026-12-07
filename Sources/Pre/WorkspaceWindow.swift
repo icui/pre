@@ -74,6 +74,10 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var isDraftingPullRequest = false
     @Published var pullRequestError: String?
     @Published var showsCreatePullRequest = false
+    /// The review thread currently highlighted/expanded in a file editor, if any.
+    @Published var focusedReviewThreadID: String?
+    /// Whether resolved PR review threads are shown alongside unresolved ones.
+    @Published var showResolvedReviewComments = false
     /// Inline New Worktree form state for the Worktrees view (PLAN step 15).
     let worktreeCreationState = WorktreeCreationState()
     /// Opens a folder in its own window (or focuses its existing window), injected from SwiftUI environment.

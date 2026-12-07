@@ -24,9 +24,16 @@ struct GitHubState: Equatable {
     var defaultBranch: String?
     /// gh's message when reading the pull request failed (offline, rate-limited).
     var error: String?
+    /// Review comment threads on `pullRequest`, sorted by file path and line.
+    var reviewThreads: [GitHubReviewThread] = []
+    /// gh's message when reading review comments failed (the PR itself may still be loaded).
+    var reviewCommentsError: String?
     var isLoading = false
     var key = ""
     var refreshedAt: Date?
+
+    var unresolvedReviewCount: Int { reviewThreads.filter { !$0.isResolved }.count }
+    var resolvedReviewCount: Int { reviewThreads.filter(\.isResolved).count }
 
     /// Whether a pull request can be created from `branch`.
     var canCreatePullRequest: Bool {
@@ -103,6 +110,8 @@ extension WorkspaceWindowModel {
             interim.pullRequest = gitHub.pullRequest
             interim.pullRequestLoaded = gitHub.pullRequestLoaded
             interim.error = gitHub.error
+            interim.reviewThreads = gitHub.reviewThreads
+            interim.reviewCommentsError = gitHub.reviewCommentsError
             interim.isLoading = true
             gitHub = interim
             let auth = await runGH(GitHubAccess.statusArguments(host: repository.host), timeout: 15)
@@ -119,6 +128,20 @@ extension WorkspaceWindowModel {
                 // Keep showing what was there before a transient failure (same branch: see `scope`).
                 state.pullRequest = gitHub.pullRequest
                 state.pullRequestLoaded = gitHub.pullRequestLoaded
+                state.reviewThreads = gitHub.reviewThreads
+            }
+            if let pr = state.pullRequest {
+                let threadsOutput = await runGH(GitHubReviewThread.fetchArguments(repository: repository, pullRequestNumber: pr.number))
+                guard !Task.isCancelled else { return }
+                if threadsOutput.outcome.isSuccess {
+                    state.reviewThreads = (try? GitHubReviewThread.parse(graphQLData: threadsOutput.stdout)) ?? []
+                    state.reviewCommentsError = nil
+                } else {
+                    state.reviewCommentsError = Self.ghMessage(threadsOutput, fallback: "Couldn’t read review comments")
+                    if gitHub.pullRequest?.number == pr.number {
+                        state.reviewThreads = gitHub.reviewThreads
+                    }
+                }
             }
         }
     }
@@ -173,6 +196,62 @@ extension WorkspaceWindowModel {
     func openOnGitHub(_ url: URL?) {
         guard let url else { return }
         NSWorkspace.shared.open(url)
+    }
+
+    // MARK: PR Review Comments
+
+    /// Repo-relative path for a file URL inside the main Git repository, or nil.
+    func repoRelativePath(for url: URL) -> String? {
+        guard let git else { return nil }
+        let rootPath = git.root.resolvingSymlinksInPath().standardizedFileURL.path
+        let filePath = url.resolvingSymlinksInPath().standardizedFileURL.path
+        guard filePath.hasPrefix(rootPath + "/") else { return nil }
+        return String(filePath.dropFirst(rootPath.count + 1))
+    }
+
+    /// Review threads on the current branch's PR that reference `url`.
+    func reviewThreads(for url: URL) -> [GitHubReviewThread] {
+        guard !gitHub.reviewThreads.isEmpty, let relative = repoRelativePath(for: url) else { return [] }
+        return gitHub.reviewThreads.filter { $0.path == relative }
+    }
+
+    /// Opens the file referenced by a PR review thread and jumps to its line (or selects its line range).
+    func openReviewThread(_ thread: GitHubReviewThread) {
+        guard let git else { return }
+        let fileURL = git.root.appending(path: thread.path)
+        let canonical = FileNode.canonical(fileURL)
+        guard FileManager.default.fileExists(atPath: canonical.path) else {
+            NSSound.beep()
+            return
+        }
+        focusedReviewThreadID = thread.id
+        if thread.isResolved { showResolvedReviewComments = true }
+        let targetLine = thread.targetLine ?? 1
+        openProblemLocation(canonical, line: targetLine, column: 1)
+    }
+
+    /// Builds a `ChatAttachment` for a PR review thread, including the referenced source lines when available.
+    func reviewCommentChatContext(_ thread: GitHubReviewThread) -> ChatAttachment {
+        var snippet: String?
+        if let git, let range = thread.lineRange {
+            let fileURL = FileNode.canonical(git.root.appending(path: thread.path))
+            let text: String? = if let buffer = loadedBuffer(for: fileURL) {
+                buffer.storage.string
+            } else if case .text(let file) = DiskSync.read(fileURL) {
+                file.text
+            } else {
+                nil
+            }
+            if let text {
+                let allLines = text.components(separatedBy: .newlines)
+                let start = max(1, min(range.lowerBound, allLines.count))
+                let end = max(start, min(range.upperBound, allLines.count))
+                if start <= allLines.count {
+                    snippet = (start...end).map { "\($0): \(allLines[$0 - 1])" }.joined(separator: "\n")
+                }
+            }
+        }
+        return .reviewComment(thread, pullRequestNumber: gitHub.pullRequest?.number, codeSnippet: snippet)
     }
 
     // MARK: Create Pull Request
@@ -389,6 +468,9 @@ struct GitHubPullRequestRow: View {
                 if pr.state == .open, pr.checks.total > 0 {
                     ChecksBadge(checks: pr.checks)
                 }
+                if !state.reviewThreads.isEmpty {
+                    ReviewCommentsBadge(unresolved: state.unresolvedReviewCount, total: state.reviewThreads.count)
+                }
                 if pr.state != .open, state.canCreatePullRequest { createButton }
             } else if !state.pullRequestLoaded, state.error == nil {
                 Text("Looking for a pull request…").foregroundStyle(.paneSecondary)
@@ -483,6 +565,404 @@ private struct ChecksBadge: View {
         .help(checks.summary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Checks: \(checks.summary)")
+    }
+}
+
+private struct ReviewCommentsBadge: View {
+    let unresolved: Int
+    let total: Int
+
+    var body: some View {
+        let allResolved = unresolved == 0
+        HStack(spacing: 3) {
+            Image(systemName: allResolved ? "checkmark.bubble" : "text.bubble")
+                .foregroundStyle(allResolved ? Color.green : Color.accentColor)
+            Text("\(allResolved ? total : unresolved)")
+                .monospacedDigit()
+                .foregroundStyle(allResolved ? Color.paneSecondary : Color.primary)
+        }
+        .fixedSize()
+        .help(allResolved
+              ? "\(total) resolved review \(total == 1 ? "comment" : "comments")"
+              : "\(unresolved) unresolved of \(total) review \(total == 1 ? "comment" : "comments")")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(allResolved
+                            ? "\(total) resolved review \(total == 1 ? "comment" : "comments")"
+                            : "\(unresolved) unresolved review \(unresolved == 1 ? "comment" : "comments")")
+    }
+}
+
+private struct ReviewTagBadge: View {
+    let title: String
+    let color: Color
+
+    var body: some View {
+        Text(title)
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(color)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .overlay(Capsule().strokeBorder(color.opacity(0.5)))
+            .fixedSize()
+    }
+}
+
+/// PR review comments section in Changes, showing threads at their referenced file and line.
+struct GitHubReviewCommentsSection: View {
+    @ObservedObject var model: WorkspaceWindowModel
+
+    var body: some View {
+        let state = model.gitHub
+        if state.pullRequest != nil, (!state.reviewThreads.isEmpty || state.reviewCommentsError != nil) {
+            let unresolvedCount = state.unresolvedReviewCount
+            let resolvedCount = state.resolvedReviewCount
+            let visible = model.showResolvedReviewComments
+                ? state.reviewThreads
+                : state.reviewThreads.filter { !$0.isResolved }
+            Section {
+                if let error = state.reviewCommentsError, state.reviewThreads.isEmpty {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.paneSecondary)
+                } else if visible.isEmpty {
+                    HStack(spacing: 8) {
+                        Text("All \(resolvedCount) review \(resolvedCount == 1 ? "comment is" : "comments are") resolved.")
+                            .foregroundStyle(.paneSecondary)
+                        Button("Show Resolved") { model.showResolvedReviewComments = true }
+                            .buttonStyle(.link)
+                    }
+                    .font(.callout)
+                } else {
+                    ForEach(visible) { thread in
+                        ReviewThreadListRow(thread: thread, model: model)
+                    }
+                }
+            } header: {
+                HStack(spacing: 6) {
+                    Text("PR Review Comments")
+                    Text("\(unresolvedCount > 0 ? unresolvedCount : state.reviewThreads.count)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.paneSecondary)
+                    if unresolvedCount > 0, resolvedCount > 0 {
+                        Text("(\(resolvedCount) resolved)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.paneTertiary)
+                    }
+                    Spacer()
+                    if resolvedCount > 0 {
+                        Button(model.showResolvedReviewComments ? "Hide Resolved" : "Show Resolved (\(resolvedCount))") {
+                            model.showResolvedReviewComments.toggle()
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                        .accessibilityIdentifier("PreToggleResolvedCommentsButton")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct ReviewThreadListRow: View {
+    let thread: GitHubReviewThread
+    @ObservedObject var model: WorkspaceWindowModel
+
+    var body: some View {
+        let root = thread.rootComment
+        HStack(alignment: .top, spacing: 8) {
+            Button { model.openReviewThread(thread) } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Image(systemName: thread.isResolved ? "checkmark.bubble" : "text.bubble")
+                            .foregroundStyle(thread.isResolved ? Color.green : Color.accentColor)
+                            .font(.caption)
+                        Text(thread.path)
+                            .font(.callout.weight(.medium))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        if let lineLabel = thread.lineLabel {
+                            Text(lineLabel)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.paneSecondary)
+                        }
+                        Spacer(minLength: 4)
+                        if let root {
+                            Text(root.author)
+                                .font(.caption)
+                                .foregroundStyle(.paneSecondary)
+                                .lineLimit(1)
+                        }
+                        if thread.isFromBot {
+                            ReviewTagBadge(title: "Bot", color: .purple)
+                        }
+                        if thread.isResolved {
+                            ReviewTagBadge(title: "Resolved", color: .green)
+                        }
+                        if thread.isOutdated {
+                            ReviewTagBadge(title: "Outdated", color: .orange)
+                        }
+                    }
+                    if let body = root?.body, !body.isEmpty {
+                        Text(body)
+                            .font(.callout)
+                            .foregroundStyle(thread.isResolved ? .paneSecondary : .primary)
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if thread.comments.count > 1 {
+                        let replies = thread.comments.count - 1
+                        Text("\(replies) \(replies == 1 ? "reply" : "replies")")
+                            .font(.caption)
+                            .foregroundStyle(.paneTertiary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Open \(thread.locationLabel)")
+
+            AddToChatAction(window: model, title: "Add to Chat") {
+                model.reviewCommentChatContext(thread)
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .font(.caption)
+            .help("Attach this review comment to a chat")
+            .accessibilityIdentifier("PreAttachReviewCommentButton-\(thread.id)")
+        }
+        .padding(.vertical, 2)
+        .contextMenu {
+            Button("Open at \(thread.lineLabel ?? "File")") { model.openReviewThread(thread) }
+            AddToChatAction(window: model, title: "Add to Chat") {
+                model.reviewCommentChatContext(thread)
+            }
+            if let url = thread.url {
+                Divider()
+                Button("Open on GitHub") { model.openOnGitHub(url) }
+            }
+            if let body = root?.body {
+                Button("Copy Comment") { model.copyToPasteboard(body) }
+            }
+        }
+    }
+}
+
+/// Inline PR review comments strip shown at the top of an open file when the current PR has comments on it.
+struct FileReviewCommentsBar: View {
+    final class Expansion: ObservableObject {
+        @Published var isExpanded = false
+    }
+
+    let threads: [GitHubReviewThread]
+    @ObservedObject var buffer: FileBuffer
+    @ObservedObject var model: WorkspaceWindowModel
+    @StateObject private var expansion = Expansion()
+
+    private var unresolvedCount: Int { threads.filter { !$0.isResolved }.count }
+    private var resolvedCount: Int { threads.filter(\.isResolved).count }
+
+    private var visibleThreads: [GitHubReviewThread] {
+        if model.showResolvedReviewComments || unresolvedCount == 0 {
+            return threads
+        }
+        return threads.filter { !$0.isResolved || $0.id == model.focusedReviewThreadID }
+    }
+
+    var body: some View {
+        let visible = visibleThreads
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button { expansion.isExpanded.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: expansion.isExpanded ? "chevron.down" : "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.paneSecondary)
+                        Image(systemName: unresolvedCount == 0 ? "checkmark.bubble" : "text.bubble")
+                            .foregroundStyle(unresolvedCount == 0 ? Color.green : Color.accentColor)
+                        Text(summaryText)
+                            .lineLimit(1)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("PreFileReviewCommentsToggle")
+
+                Spacer(minLength: 8)
+
+                if resolvedCount > 0, unresolvedCount > 0 {
+                    Button(model.showResolvedReviewComments ? "Hide Resolved" : "Show Resolved (\(resolvedCount))") {
+                        model.showResolvedReviewComments.toggle()
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                }
+
+                if visible.count > 1 {
+                    HStack(spacing: 2) {
+                        Button { step(in: visible, delta: -1) } label: {
+                            Image(systemName: "chevron.up")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Previous review comment")
+                        .accessibilityLabel("Previous review comment")
+
+                        Button { step(in: visible, delta: 1) } label: {
+                            Image(systemName: "chevron.down")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Next review comment")
+                        .accessibilityLabel("Next review comment")
+                    }
+                }
+            }
+            .controlSize(.small)
+            .font(.callout)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.bar)
+
+            if expansion.isExpanded {
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(visible) { thread in
+                            FileReviewThreadCard(thread: thread,
+                                                 isFocused: thread.id == model.focusedReviewThreadID,
+                                                 buffer: buffer,
+                                                 model: model)
+                        }
+                    }
+                    .padding(10)
+                }
+                .frame(maxHeight: 220)
+                .background(Color(nsColor: .entryCardBackground))
+            }
+        }
+        .onAppear { syncFocus() }
+        .onChange(of: model.focusedReviewThreadID) { syncFocus() }
+    }
+
+    private var summaryText: String {
+        if unresolvedCount == 0 {
+            return "\(resolvedCount) resolved PR review \(resolvedCount == 1 ? "comment" : "comments")"
+        }
+        var text = "\(unresolvedCount) PR review \(unresolvedCount == 1 ? "comment" : "comments")"
+        if resolvedCount > 0 {
+            text += " · \(resolvedCount) resolved"
+        }
+        return text
+    }
+
+    private func syncFocus() {
+        if let id = model.focusedReviewThreadID, threads.contains(where: { $0.id == id }) {
+            expansion.isExpanded = true
+        }
+    }
+
+    private func step(in visible: [GitHubReviewThread], delta: Int) {
+        guard !visible.isEmpty else { return }
+        let currentIndex = visible.firstIndex { $0.id == model.focusedReviewThreadID } ?? (delta > 0 ? -1 : 0)
+        let nextIndex = (currentIndex + delta + visible.count) % visible.count
+        let target = visible[nextIndex]
+        model.focusedReviewThreadID = target.id
+        expansion.isExpanded = true
+        if let line = target.targetLine {
+            buffer.goToLine(line, column: 1, showFindIndicator: true)
+        }
+    }
+}
+
+private struct FileReviewThreadCard: View {
+    let thread: GitHubReviewThread
+    let isFocused: Bool
+    @ObservedObject var buffer: FileBuffer
+    @ObservedObject var model: WorkspaceWindowModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Button {
+                    model.focusedReviewThreadID = thread.id
+                    if let line = thread.targetLine {
+                        buffer.goToLine(line, column: 1, showFindIndicator: true)
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        if let lineLabel = thread.lineLabel {
+                            Text(lineLabel)
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.tint)
+                        }
+                        if let root = thread.rootComment {
+                            Text(root.author)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("Jump to \(thread.lineLabel ?? "file")")
+
+                if thread.isFromBot {
+                    ReviewTagBadge(title: "Bot", color: .purple)
+                }
+                if thread.isResolved {
+                    ReviewTagBadge(title: "Resolved", color: .green)
+                }
+                if thread.isOutdated {
+                    ReviewTagBadge(title: "Outdated", color: .orange)
+                }
+
+                Spacer(minLength: 6)
+
+                if let url = thread.url {
+                    Button { model.openOnGitHub(url) } label: {
+                        Image(systemName: "arrow.up.right.square")
+                    }
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                    .help("Open comment on GitHub")
+                    .accessibilityLabel("Open comment on GitHub")
+                }
+
+                AddToChatAction(window: model, title: "Add to Chat") {
+                    model.reviewCommentChatContext(thread)
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+                .font(.caption)
+                .help("Attach this review comment to a chat")
+            }
+
+            ForEach(Array(thread.comments.enumerated()), id: \.element.id) { index, comment in
+                VStack(alignment: .leading, spacing: 2) {
+                    if index > 0 {
+                        HStack(spacing: 4) {
+                            Text(comment.author)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.paneSecondary)
+                            if comment.isBot {
+                                ReviewTagBadge(title: "Bot", color: .purple)
+                            }
+                        }
+                    }
+                    Text(comment.body)
+                        .font(.callout)
+                        .foregroundStyle(thread.isResolved ? .paneSecondary : .primary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, index > 0 ? 4 : 0)
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .paneCardSurface(cornerRadius: 8)
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(isFocused ? Color.accentColor : Color.clear, lineWidth: isFocused ? 1.5 : 0)
+        )
     }
 }
 

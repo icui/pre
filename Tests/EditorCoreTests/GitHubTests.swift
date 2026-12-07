@@ -107,4 +107,147 @@ import Testing
         #expect(draft.body == "- Show the branch's PR\n- Add Create Pull Request")
         #expect(PullRequestDraftValidator.format(title: "  ", bullets: ["x"]) == nil)
     }
+
+    @Test func parsesReviewThreadsFromGraphQL() throws {
+        let json = """
+        {
+          "data": {
+            "repository": {
+              "pullRequest": {
+                "reviewThreads": {
+                  "nodes": [
+                    {
+                      "id": "t-bot-multi",
+                      "isResolved": false,
+                      "isOutdated": false,
+                      "path": "Sources/App.swift",
+                      "line": 18,
+                      "startLine": 12,
+                      "originalLine": 18,
+                      "originalStartLine": 12,
+                      "diffSide": "RIGHT",
+                      "comments": {
+                        "nodes": [
+                          {
+                            "id": "c1",
+                            "body": "Avoid force unwrapping here.",
+                            "createdAt": "2026-12-06T10:00:00Z",
+                            "url": "https://github.com/o/r/pull/42#discussion_r1",
+                            "author": { "__typename": "Bot", "login": "copilot-pull-request-reviewer" }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "id": "t-human-resolved",
+                      "isResolved": true,
+                      "isOutdated": true,
+                      "path": "Sources/App.swift",
+                      "line": null,
+                      "startLine": null,
+                      "originalLine": 5,
+                      "originalStartLine": null,
+                      "diffSide": "RIGHT",
+                      "comments": {
+                        "nodes": [
+                          {
+                            "id": "c2",
+                            "body": "Rename this helper.",
+                            "createdAt": "2026-12-06T09:00:00Z",
+                            "url": "https://github.com/o/r/pull/42#discussion_r2",
+                            "author": { "__typename": "User", "login": "alice" }
+                          },
+                          {
+                            "id": "c3",
+                            "body": "Done in the latest commit.",
+                            "createdAt": "2026-12-06T09:30:00Z",
+                            "url": "https://github.com/o/r/pull/42#discussion_r3",
+                            "author": { "__typename": "User", "login": "bob" }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "id": "t-bot-suffix",
+                      "isResolved": false,
+                      "isOutdated": false,
+                      "path": "README.md",
+                      "line": 3,
+                      "startLine": 3,
+                      "diffSide": "LEFT",
+                      "comments": {
+                        "nodes": [
+                          {
+                            "id": "c4",
+                            "body": "Fix typo.",
+                            "createdAt": "2026-12-06T11:00:00Z",
+                            "url": null,
+                            "author": { "__typename": "User", "login": "coderabbitai[bot]" }
+                          }
+                        ]
+                      }
+                    },
+                    null
+                  ]
+                }
+              }
+            }
+          }
+        }
+        """
+        let threads = try GitHubReviewThread.parse(graphQLData: Data(json.utf8))
+        #expect(threads.count == 3)
+        // Sorted by path, then line: README.md:3, Sources/App.swift:5, Sources/App.swift:12-18
+        let readme = threads[0]
+        #expect(readme.id == "t-bot-suffix")
+        #expect(readme.isFromBot == true)
+        #expect(readme.startLine == nil && readme.line == 3)
+        #expect(readme.lineLabel == "L3")
+        #expect(readme.diffSide == .left)
+
+        let resolved = threads[1]
+        #expect(resolved.id == "t-human-resolved")
+        #expect(resolved.isResolved == true && resolved.isOutdated == true)
+        #expect(resolved.isFromBot == false)
+        #expect(resolved.line == 5 && resolved.targetLine == 5)
+        #expect(resolved.comments.count == 2)
+
+        let multi = threads[2]
+        #expect(multi.id == "t-bot-multi")
+        #expect(multi.isFromBot == true && multi.isResolved == false)
+        #expect(multi.lineRange == 12...18)
+        #expect(multi.lineLabel == "L12–18")
+        #expect(multi.locationLabel == "Sources/App.swift:12–18")
+
+        let repo = GitHubRepository(remote: "origin", host: "github.com", owner: "o", name: "r")
+        let args = GitHubReviewThread.fetchArguments(repository: repo, pullRequestNumber: 42)
+        #expect(args.prefix(4) == ["api", "graphql", "--hostname", "github.com"])
+        #expect(args.contains("number=42"))
+    }
+
+    @Test func buildsReviewCommentChatAttachment() {
+        let thread = GitHubReviewThread(
+            id: "t1",
+            path: "Sources/EditorCore/GitHub.swift",
+            startLine: 10,
+            line: 14,
+            isResolved: false,
+            comments: [
+                GitHubReviewComment(id: "c1", author: "copilot", isBot: true, body: "Check nil case."),
+                GitHubReviewComment(id: "c2", author: "alice", isBot: false, body: "Agreed, let's guard.")
+            ]
+        )
+        let attachment = ChatAttachment.reviewComment(
+            thread,
+            pullRequestNumber: 42,
+            codeSnippet: "10: let x = value\n11: return x"
+        )
+        #expect(attachment.kind == .reviewComment)
+        #expect(attachment.path == "Sources/EditorCore/GitHub.swift")
+        #expect(attachment.title == "GitHub.swift:10–14 · copilot [bot]")
+        #expect(attachment.text.contains("PR #42 review comment on Sources/EditorCore/GitHub.swift:10–14 (unresolved)."))
+        #expect(attachment.text.contains("@copilot [bot]:\nCheck nil case."))
+        #expect(attachment.text.contains("@alice:\nAgreed, let's guard."))
+        #expect(attachment.text.contains("Referenced code (L10–14):\n10: let x = value"))
+    }
 }

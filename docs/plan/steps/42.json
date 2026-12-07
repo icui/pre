@@ -12,8 +12,8 @@
   "order" : 42,
   "priority" : "low",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "PR review comments in the workspace",
-  "updatedAt" : "2026-12-06T21:27:13.971Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-07T00:04:10.952Z",
+  "updatedBy" : "agent:antigravity"
 }

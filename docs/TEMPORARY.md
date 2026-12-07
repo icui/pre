@@ -34,7 +34,7 @@ Set with `open "build/Pre Dev.app" --args -Key value` or `defaults write dev.ccu
 | Item | Where | Plan |
 |---|---|---|
 | `fake-claude.sh` (`FAKE_CLAUDE_FIXTURE`, `FAKE_CLAUDE_ARGS_LOG`, `FAKE_CLAUDE_STDIN_LOG`, `FAKE_CLAUDE_DELAY`) | `Tests/EditorCoreTests/Fixtures/AgentSpike/fake-claude.sh` | Keep. Stands in for `claude` in tests and in app checks (`-PreSettingsPath` with `agent.claude.binary` pointing at it) so no real CLI runs. |
-| `fake-gh.sh` (state in `/tmp/pre-fake-gh` or `FAKE_GH_DIR`: `auth`, `prs.json`, `create`, `delay`; logs `args.log`, `body.txt`) | `Tests/EditorCoreTests/Fixtures/gh/fake-gh.sh` | Keep. Stands in for `gh` (auth status, pr list, pr create) in Pre Dev checks via `-PreGHExecutable`. |
+| `fake-gh.sh` (state in `/tmp/pre-fake-gh` or `FAKE_GH_DIR`: `auth`, `prs.json`, `review-threads.json`, `reviews`, `create`, `delay`; logs `args.log`, `body.txt`) | `Tests/EditorCoreTests/Fixtures/gh/fake-gh.sh` | Keep. Stands in for `gh` (auth status, pr list, pr create, api graphql reviewThreads) in Pre Dev checks via `-PreGHExecutable`. |
 | `PRE_LIVE_AFM3=1` | `Tests/EditorCoreTests/InterfaceIntelligenceTests.swift` | Keep. Opt-in live on-device model benchmark; off by default so tests never depend on the model. |
 
 `Tests/EditorCoreTests/Fixtures/AgentSpike/fake-codex-server.sh` is a synthetic `codex app-server` holding several threads (`wait`, `run` and `crash` in the prompt; `FAKE_CODEX_LAUNCH_LOG`, `FAKE_CODEX_STDIN_LOG`). Keep for offline adapter tests and bundled-app checks.

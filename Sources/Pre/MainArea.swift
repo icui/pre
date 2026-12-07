@@ -212,16 +212,29 @@ struct FileEditor: View {
     }
 
     var body: some View {
+        let fileThreads = model.reviewThreads(for: buffer.url)
+        let gutterThreads = model.showResolvedReviewComments
+            ? fileThreads
+            : fileThreads.filter { !$0.isResolved || $0.id == model.focusedReviewThreadID }
         VStack(spacing: 0) {
             if buffer.diskState != .inSync {
                 DiskBanner(buffer: buffer, model: model)
+                Divider()
+            }
+            if !fileThreads.isEmpty {
+                FileReviewCommentsBar(threads: fileThreads, buffer: buffer, model: model)
                 Divider()
             }
             if findState.isPresented {
                 EditorFindBar(buffer: buffer, state: findState)
                 Divider()
             }
-            TextEditorView(buffer: buffer)
+            TextEditorView(buffer: buffer, reviewThreads: gutterThreads) { thread in
+                model.focusedReviewThreadID = thread.id
+                if let line = thread.targetLine {
+                    buffer.goToLine(line, column: 1, showFindIndicator: true)
+                }
+            }
         }
     }
 }

@@ -58,6 +58,15 @@ final class LineNumberGutter: NSView {
     private var digits = 0
     private(set) var width: CGFloat = 0
     var widthChanged: (() -> Void)?
+    /// PR review threads anchored to lines in this buffer; empty when there is no PR or no comments.
+    var reviewThreads: [GitHubReviewThread] = [] {
+        didSet {
+            if reviewThreads != oldValue {
+                needsDisplay = true
+            }
+        }
+    }
+    var onSelectReviewThread: ((GitHubReviewThread) -> Void)?
 
     init(scrollView: NSScrollView, textView: NSTextView, lines: @escaping () -> LineIndex) {
         self.textView = textView
@@ -109,6 +118,48 @@ final class LineNumberGutter: NSView {
         drawNumbers()
     }
 
+    override func mouseDown(with event: NSEvent) {
+        guard !reviewThreads.isEmpty,
+              let textView, let layoutManager = textView.layoutManager,
+              let container = textView.textContainer else {
+            super.mouseDown(with: event)
+            return
+        }
+        let point = convert(event.locationInWindow, from: nil)
+        let textPoint = textView.convert(point, from: self)
+        let inset = textView.textContainerOrigin
+        let containerPoint = NSPoint(x: 0, y: max(0, textPoint.y - inset.y))
+        let glyphIndex = layoutManager.glyphIndex(for: containerPoint, in: container)
+        let charIndex = layoutManager.characterIndexForGlyph(at: glyphIndex)
+        let line = lines().lineNumber(at: charIndex)
+        if let thread = reviewThreads.first(where: { $0.lineRange?.contains(line) == true && !$0.isResolved })
+            ?? reviewThreads.first(where: { $0.lineRange?.contains(line) == true }) {
+            onSelectReviewThread?(thread)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    private func drawReviewMarker(for line: Int, fragmentRect: NSRect, insetY: CGFloat, textView: NSTextView) {
+        guard !reviewThreads.isEmpty else { return }
+        let matching = reviewThreads.filter { $0.lineRange?.contains(line) == true }
+        guard !matching.isEmpty else { return }
+        let hasUnresolved = matching.contains { !$0.isResolved }
+        let color: NSColor = hasUnresolved ? .controlAccentColor : .paneTertiaryLabel
+        color.setFill()
+        let top = convert(NSPoint(x: 0, y: fragmentRect.minY + insetY), from: textView).y
+        let height = max(fragmentRect.height, 8)
+        let isMultiLine = matching.contains { ($0.lineRange?.count ?? 1) > 1 }
+        if isMultiLine {
+            let bar = NSRect(x: 2, y: top, width: 3, height: height)
+            NSBezierPath(roundedRect: bar, xRadius: 1.5, yRadius: 1.5).fill()
+        } else {
+            let dotSize: CGFloat = 5
+            let dot = NSRect(x: 2, y: top + (height - dotSize) / 2, width: dotSize, height: dotSize)
+            NSBezierPath(ovalIn: dot).fill()
+        }
+    }
+
     private func drawNumbers() {
         guard let textView, let layoutManager = textView.layoutManager,
               let container = textView.textContainer else { return }
@@ -120,14 +171,15 @@ final class LineNumberGutter: NSView {
         let current = index.lineNumber(at: textView.selectedRange().location)
         let width = bounds.width - Self.trailing
 
-        func draw(_ number: Int, fragmentTop: CGFloat, baseline: CGFloat) {
+        func draw(_ number: Int, fragmentRect: NSRect, baseline: CGFloat) {
+            drawReviewMarker(for: number, fragmentRect: fragmentRect, insetY: inset.y, textView: textView)
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: font,
                 .foregroundColor: number == current ? NSColor.paneLabel : NSColor.paneTertiaryLabel,
             ]
             let label = String(number) as NSString
             let size = label.size(withAttributes: attributes)
-            let y = convert(NSPoint(x: 0, y: fragmentTop + inset.y), from: textView).y + baseline - font.ascender
+            let y = convert(NSPoint(x: 0, y: fragmentRect.minY + inset.y), from: textView).y + baseline - font.ascender
             label.draw(at: NSPoint(x: width - size.width, y: y), withAttributes: attributes)
         }
 
@@ -137,12 +189,12 @@ final class LineNumberGutter: NSView {
             let start = layoutManager.characterIndexForGlyph(at: range.location)
             guard index.isLineStart(start) else { return }
             let baseline = layoutManager.location(forGlyphAt: range.location).y
-            draw(index.lineNumber(at: start), fragmentTop: fragment.minY, baseline: baseline)
+            draw(index.lineNumber(at: start), fragmentRect: fragment, baseline: baseline)
         }
         // The empty last line after a trailing line break has no glyphs.
         let extra = layoutManager.extraLineFragmentRect
         if !extra.isEmpty, extra.maxY + inset.y >= visible.minY, extra.minY + inset.y <= visible.maxY {
-            draw(index.lineNumber(at: text.length), fragmentTop: extra.minY,
+            draw(index.lineNumber(at: text.length), fragmentRect: extra,
                  baseline: textView.font?.ascender ?? font.ascender)
         }
     }
