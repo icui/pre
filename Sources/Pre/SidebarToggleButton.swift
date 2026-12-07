@@ -1,4 +1,22 @@
+import AppKit
 import SwiftUI
+
+private enum SegmentThumbStyle {
+    static let fill = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(white: 1, alpha: 0.20) : NSColor(white: 1, alpha: 1.0)
+    }
+
+    static let border = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(white: 1, alpha: 0.14) : NSColor(white: 0, alpha: 0.08)
+    }
+
+    static let shadow = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(white: 0, alpha: 0.30) : NSColor(white: 0, alpha: 0.10)
+    }
+}
 
 /// Replaces the system sidebar toggle, whose glass capsule doesn't match the flat sidebar rows.
 /// The icon is larger, and a flat rounded rectangle appears only while hovered or pressed.
@@ -52,11 +70,21 @@ struct FlatToolbarButtonStyle: ButtonStyle {
                 .frame(width: (isSegment || flexibleWidth) ? nil : isCompact ? 26 : 32,
                        height: isSegment ? 24 : isCompact ? 22 : 28)
                 .background {
-                    RoundedRectangle(cornerRadius: isSegment ? 12 : 6)
-                        .fill(isEnabled && configuration.isPressed ? AnyShapeStyle(.fill)
-                              : isSelected ? AnyShapeStyle(.fill.secondary)
-                              : isEnabled && hover.isHovering ? AnyShapeStyle(.fill.tertiary)
-                              : AnyShapeStyle(.clear))
+                    if isSegment && isSelected {
+                        Capsule()
+                            .fill(Color(nsColor: SegmentThumbStyle.fill))
+                            .shadow(color: Color(nsColor: SegmentThumbStyle.shadow), radius: 1.5, y: 0.5)
+                            .overlay {
+                                Capsule()
+                                    .strokeBorder(Color(nsColor: SegmentThumbStyle.border), lineWidth: 0.5)
+                            }
+                    } else {
+                        RoundedRectangle(cornerRadius: isSegment ? 12 : 6)
+                            .fill(isEnabled && configuration.isPressed ? AnyShapeStyle(.fill)
+                                  : isSelected ? AnyShapeStyle(.fill.secondary)
+                                  : isEnabled && hover.isHovering ? AnyShapeStyle(.fill.tertiary)
+                                  : AnyShapeStyle(.clear))
+                    }
                 }
                 .contentShape(.rect(cornerRadius: isSegment ? 12 : 6))
                 .onHover { hover.isHovering = $0 }

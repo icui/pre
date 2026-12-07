@@ -17,15 +17,20 @@ extension FileViewMode {
 }
 
 private enum CardHeaderCapsuleStyle {
-    /// White on the light header, a faint lift on the dark one, as in Xcode's toolbar groups.
+    /// Recessed segmented-control track so the elevated selected thumb stands out in both modes.
     static let fill = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(white: 1, alpha: 0.07) : NSColor(white: 1, alpha: 0.9)
+            ? NSColor(white: 0, alpha: 0.22) : NSColor(white: 0, alpha: 0.06)
+    }
+
+    static let border = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(white: 1, alpha: 0.08) : NSColor(white: 0, alpha: 0.08)
     }
 }
 
-/// Shared Xcode-style card-header capsule: a light capsule with a hairline edge and a faint
-/// shadow, used for extra per-kind controls (file view modes, Settings scope and file actions).
+/// Shared segmented-control capsule: a recessed track holding `ToolbarTextSegment` or
+/// `FileModeSegment` items whose active segment renders as an elevated thumb.
 struct CardHeaderCapsule<Content: View>: View {
     let accessibilityLabel: String
     @ViewBuilder let content: () -> Content
@@ -38,9 +43,8 @@ struct CardHeaderCapsule<Content: View>: View {
         .background {
             Capsule()
                 .fill(Color(nsColor: CardHeaderCapsuleStyle.fill))
-                .shadow(color: .black.opacity(0.06), radius: 1.5, y: 0.5)
         }
-        .overlay { Capsule().strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5) }
+        .overlay { Capsule().strokeBorder(Color(nsColor: CardHeaderCapsuleStyle.border), lineWidth: 0.5) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityLabel)
     }

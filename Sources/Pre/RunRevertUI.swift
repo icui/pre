@@ -105,14 +105,22 @@ struct RunRevertSheet: View {
             HStack {
                 Text("Overlap at line \(conflict.mineLine)").font(.caption.weight(.semibold))
                 Spacer()
-                Picker("Keep", selection: binding) {
-                    Text("Keep Yours").tag(MergeSide.mine)
-                    Text("Use Before Run").tag(MergeSide.theirs)
+                CardHeaderCapsule(accessibilityLabel: "Overlap at line \(conflict.mineLine) in \(plan.path)") {
+                    ToolbarTextSegment(
+                        title: "Keep Yours",
+                        isSelected: binding.wrappedValue == .mine,
+                        helpText: "Keep your current changes for this overlap"
+                    ) {
+                        binding.wrappedValue = .mine
+                    }
+                    ToolbarTextSegment(
+                        title: "Use Before Run",
+                        isSelected: binding.wrappedValue == .theirs,
+                        helpText: "Restore the version from before the run for this overlap"
+                    ) {
+                        binding.wrappedValue = .theirs
+                    }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityLabel("Overlap at line \(conflict.mineLine) in \(plan.path)")
             }
             version("Yours now", conflict.mineText, highlighted: binding.wrappedValue == .mine)
             version("Agent’s version", conflict.baseText, highlighted: false)
