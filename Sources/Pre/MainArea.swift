@@ -222,16 +222,13 @@ struct FileEditor: View {
                 DiskBanner(buffer: buffer, model: model)
                 Divider()
             }
-            if !fileThreads.isEmpty {
-                FileReviewCommentsBar(threads: fileThreads, buffer: buffer, model: model)
-                Divider()
-            }
             if findState.isPresented {
                 EditorFindBar(buffer: buffer, state: findState)
                 Divider()
             }
             TextEditorView(buffer: buffer, reviewThreads: gutterThreads) { thread in
                 model.focusedReviewThreadID = thread.id
+                model.reviewCommentsRequest = thread.id
                 if let line = thread.targetLine {
                     buffer.goToLine(line, column: 1, showFindIndicator: true)
                 }

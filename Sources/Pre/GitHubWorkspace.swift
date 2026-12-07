@@ -295,6 +295,7 @@ extension WorkspaceWindowModel {
             return
         }
         focusedReviewThreadID = thread.id
+        reviewCommentsRequest = thread.id
         if thread.isResolved { showResolvedReviewComments = true }
         let targetLine = thread.isAnchoredToCurrentFile ? thread.targetLine ?? 1 : 1
         openProblemLocation(canonical, line: targetLine, column: 1)
@@ -829,20 +830,77 @@ private struct ReviewThreadListRow: View {
     }
 }
 
-/// Inline PR review comments strip shown at the top of an open file when the current PR has comments on it.
-struct FileReviewCommentsBar: View {
-    final class Expansion: ObservableObject {
-        @Published var isExpanded = false
+/// Pane header button showing the current PR's review comment count for a file; opens the comments in a popover.
+struct FileReviewCommentsButton: View {
+    @MainActor
+    final class PopoverState: ObservableObject {
+        @Published var isPresented = false
         @Published var listHeight: CGFloat = 0
     }
 
-    let threads: [GitHubReviewThread]
-    @ObservedObject var buffer: FileBuffer
+    let entry: SmartEntry
+    let url: URL
     @ObservedObject var model: WorkspaceWindowModel
-    @StateObject private var expansion = Expansion()
+    @StateObject private var popover = PopoverState()
 
-    private var unresolvedCount: Int { threads.filter { !$0.isResolved }.count }
-    private var resolvedCount: Int { threads.filter(\.isResolved).count }
+    var body: some View {
+        let threads = model.reviewThreads(for: url)
+        if !threads.isEmpty {
+            let unresolved = threads.count { !$0.isResolved }
+            Button {
+                popover.isPresented.toggle()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: unresolved == 0 ? "checkmark.bubble" : "text.bubble")
+                    Text("\(unresolved == 0 ? threads.count : unresolved)")
+                        .font(.callout.monospacedDigit())
+                }
+            }
+            .buttonStyle(FlatToolbarButtonStyle(isSelected: popover.isPresented, flexibleWidth: true))
+            .fixedSize()
+            .help(Self.helpText(unresolved: unresolved, resolved: threads.count - unresolved))
+            .accessibilityLabel("PR Review Comments")
+            .accessibilityIdentifier("PreFileReviewCommentsButton")
+            .popover(isPresented: $popover.isPresented, arrowEdge: .bottom) {
+                FileReviewCommentsPopover(threads: threads, state: popover, model: model, jump: jump)
+            }
+            .onAppear { takeRequest(threads) }
+            .onChange(of: model.reviewCommentsRequest) { takeRequest(threads) }
+        }
+    }
+
+    private static func helpText(unresolved: Int, resolved: Int) -> String {
+        if unresolved == 0 {
+            return "\(resolved) resolved PR review \(resolved == 1 ? "comment" : "comments")"
+        }
+        var text = "\(unresolved) PR review \(unresolved == 1 ? "comment" : "comments")"
+        if resolved > 0 { text += ", \(resolved) resolved" }
+        return text
+    }
+
+    /// Opens the popover when a gutter marker or the Changes list asked to show a thread in this file.
+    private func takeRequest(_ threads: [GitHubReviewThread]) {
+        guard let id = model.reviewCommentsRequest, threads.contains(where: { $0.id == id }) else { return }
+        model.reviewCommentsRequest = nil
+        DispatchQueue.main.async { popover.isPresented = true }
+    }
+
+    private func jump(_ thread: GitHubReviewThread) {
+        model.focusedReviewThreadID = thread.id
+        if thread.isAnchoredToCurrentFile, let line = thread.targetLine {
+            model.existingBuffer(for: entry)?.goToLine(line, column: 1, showFindIndicator: true)
+        }
+    }
+}
+
+private struct FileReviewCommentsPopover: View {
+    let threads: [GitHubReviewThread]
+    @ObservedObject var state: FileReviewCommentsButton.PopoverState
+    @ObservedObject var model: WorkspaceWindowModel
+    let jump: (GitHubReviewThread) -> Void
+
+    private var unresolvedCount: Int { threads.count { !$0.isResolved } }
+    private var resolvedCount: Int { threads.count - unresolvedCount }
 
     private var visibleThreads: [GitHubReviewThread] {
         if model.showResolvedReviewComments || unresolvedCount == 0 {
@@ -855,25 +913,9 @@ struct FileReviewCommentsBar: View {
         let visible = visibleThreads
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Button { expansion.isExpanded.toggle() } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.paneSecondary)
-                            .rotationEffect(.degrees(expansion.isExpanded ? 90 : 0))
-                            .frame(width: 10)
-                        Image(systemName: unresolvedCount == 0 ? "checkmark.bubble" : "text.bubble")
-                            .foregroundStyle(unresolvedCount == 0 ? Color.green : Color.accentColor)
-                        Text(summaryText)
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(expansion.isExpanded ? "Hide review comments" : "Show review comments")
-                .accessibilityIdentifier("PreFileReviewCommentsToggle")
-
+                Text("PR Review Comments")
+                    .font(.headline)
+                Spacer(minLength: 8)
                 if resolvedCount > 0, unresolvedCount > 0 {
                     Button(model.showResolvedReviewComments ? "Hide Resolved" : "Show Resolved (\(resolvedCount))") {
                         model.showResolvedReviewComments.toggle()
@@ -881,7 +923,6 @@ struct FileReviewCommentsBar: View {
                     .buttonStyle(.borderless)
                     .font(.caption)
                 }
-
                 if visible.count > 1 {
                     HStack(spacing: 2) {
                         Button { step(in: visible, delta: -1) } label: {
@@ -900,12 +941,12 @@ struct FileReviewCommentsBar: View {
                 }
             }
             .controlSize(.small)
-            .font(.callout)
             .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .padding(.vertical, 8)
 
-            if expansion.isExpanded {
-                Divider()
+            Divider()
+
+            ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(visible.enumerated()), id: \.element.id) { index, thread in
@@ -914,59 +955,43 @@ struct FileReviewCommentsBar: View {
                             }
                             FileReviewThreadRow(thread: thread,
                                                 isFocused: thread.id == model.focusedReviewThreadID,
-                                                buffer: buffer,
-                                                model: model)
+                                                model: model,
+                                                jump: { jump(thread) })
+                                .id(thread.id)
                         }
                     }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { expansion.listHeight = $0 }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { state.listHeight = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                // Fit the list to its rows (no empty space below a short list), capped so the editor stays visible.
-                .frame(height: min(max(expansion.listHeight, 1), 240))
+                // Fit the list to its rows, capped so a long thread list scrolls.
+                .frame(height: min(max(state.listHeight, 1), 420))
+                .onAppear {
+                    if let id = model.focusedReviewThreadID { proxy.scrollTo(id, anchor: .center) }
+                }
+                .onChange(of: model.focusedReviewThreadID) {
+                    if let id = model.focusedReviewThreadID {
+                        withAnimation { proxy.scrollTo(id, anchor: .center) }
+                    }
+                }
             }
         }
-        .background(.bar)
-        .onAppear { syncFocus() }
-        .onChange(of: model.focusedReviewThreadID) { syncFocus() }
-    }
-
-    private var summaryText: String {
-        if unresolvedCount == 0 {
-            return "\(resolvedCount) resolved PR review \(resolvedCount == 1 ? "comment" : "comments")"
-        }
-        var text = "\(unresolvedCount) PR review \(unresolvedCount == 1 ? "comment" : "comments")"
-        if resolvedCount > 0 {
-            text += " · \(resolvedCount) resolved"
-        }
-        return text
-    }
-
-    private func syncFocus() {
-        if let id = model.focusedReviewThreadID, threads.contains(where: { $0.id == id }) {
-            expansion.isExpanded = true
-        }
+        .frame(width: 400)
     }
 
     private func step(in visible: [GitHubReviewThread], delta: Int) {
         guard !visible.isEmpty else { return }
         let currentIndex = visible.firstIndex { $0.id == model.focusedReviewThreadID } ?? (delta > 0 ? -1 : 0)
-        let nextIndex = (currentIndex + delta + visible.count) % visible.count
-        let target = visible[nextIndex]
-        model.focusedReviewThreadID = target.id
-        expansion.isExpanded = true
-        if target.isAnchoredToCurrentFile, let line = target.targetLine {
-            buffer.goToLine(line, column: 1, showFindIndicator: true)
-        }
+        jump(visible[(currentIndex + delta + visible.count) % visible.count])
     }
 }
 
-/// One review thread in the file's comments bar: author, line and time on top, then the comment and its replies.
+/// One review thread in a file's PR review comments popover: author, line and time on top, then the comment and its replies.
 /// Clicking the row jumps to the commented line; actions sit at the trailing edge.
 private struct FileReviewThreadRow: View {
     let thread: GitHubReviewThread
     let isFocused: Bool
-    @ObservedObject var buffer: FileBuffer
     @ObservedObject var model: WorkspaceWindowModel
+    let jump: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -975,7 +1000,7 @@ private struct FileReviewThreadRow: View {
                     ReviewCommentByline(comment: root)
                 }
                 if let lineLabel = thread.lineLabel {
-                    Button(lineLabel) { jump() }
+                    Button(lineLabel, action: jump)
                         .buttonStyle(.plain)
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.tint)
@@ -1072,12 +1097,6 @@ private struct FileReviewThreadRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func jump() {
-        model.focusedReviewThreadID = thread.id
-        if thread.isAnchoredToCurrentFile, let line = thread.targetLine {
-            buffer.goToLine(line, column: 1, showFindIndicator: true)
-        }
-    }
 }
 
 /// Author name and relative time for a review comment.

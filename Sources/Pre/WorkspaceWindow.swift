@@ -76,6 +76,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var showsCreatePullRequest = false
     /// The review thread currently highlighted/expanded in a file editor, if any.
     @Published var focusedReviewThreadID: String?
+    /// One-shot request (thread ID) for the file's header comments button to open its popover.
+    @Published var reviewCommentsRequest: String?
     /// Whether resolved PR review threads are shown alongside unresolved ones.
     @Published var showResolvedReviewComments = false
     /// Inline New Worktree form state for the Worktrees view (PLAN step 15).
