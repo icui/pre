@@ -74,14 +74,63 @@ import Testing
         let repo = GitHubRepository(remote: "origin", host: "github.com", owner: "o", name: "r")
         let pr = try #require(try GitHubPullRequest.current(fromList: Data(json.utf8), repository: repo))
         #expect(pr.number == 7 && pr.isDraft && pr.stateTitle == "Draft")
-        #expect(pr.checks == GitHubChecks(passed: 1, failed: 0, pending: 2, skipped: 1))
+        #expect(pr.checks.passed == 1 && pr.checks.failed == 0 && pr.checks.pending == 2 && pr.checks.skipped == 1)
         #expect(pr.checks.state == .pending)
 
-        var failing = GitHubChecks()
-        failing.add(status: "COMPLETED", conclusion: "TIMED_OUT", state: nil)
-        failing.add(status: nil, conclusion: nil, state: "ERROR")
-        failing.add(status: "COMPLETED", conclusion: "SUCCESS", state: nil)
+        let raws: [(String?, String?, String?)] = [("COMPLETED", "TIMED_OUT", nil), (nil, nil, "ERROR"), ("COMPLETED", "SUCCESS", nil)]
+        let failing = GitHubChecks(raws
+            .enumerated().map { index, raw in
+                let (result, detail) = GitHubCheck.result(status: raw.0, conclusion: raw.1, state: raw.2)
+                return GitHubCheck(id: "\(index)", name: "c\(index)", result: result, detail: detail)
+            })
         #expect(failing.state == .failing && failing.summary == "2 of 3 checks failed")
+        #expect(failing.items.first?.resultTitle == "Timed out")
+    }
+
+    @Test func listsChecksWithActionsJobs() throws {
+        let url = try #require(Bundle.module.url(forResource: "pr-list-checks.json", withExtension: nil, subdirectory: "Fixtures/gh"))
+        let repo = GitHubRepository(remote: "origin", host: "github.com", owner: "fixture", name: "repo")
+        let pr = try #require(try GitHubPullRequest.current(fromList: Data(contentsOf: url), repository: repo))
+        let items = pr.checks.items
+        #expect(items.map(\.name) == ["build (macos-latest)", "ci/external", "lint", "test", "CodeQL"])
+        #expect(items.map(\.hasLog) == [true, false, false, false, false])
+        let build = items[0]
+        #expect(build.workflowName == "CI")
+        #expect(build.actionsJob == GitHubCheck.ActionsJob(repository: "github.com/fixture/repo", runID: "100", jobID: "202"))
+        #expect(GitHubCheck.logArguments(try #require(build.actionsJob))
+                == ["run", "view", "--repo", "github.com/fixture/repo", "--job", "202", "--log-failed"])
+        #expect(items[1].url?.absoluteString == "https://ci.example.com/builds/77" && items[1].actionsJob == nil)
+        #expect(items[4].workflowName == nil && items[4].resultTitle == "Neutral")
+
+        // The recorded cli/cli rollup: Actions jobs have logs once failed, the CodeQL app check never does.
+        let cliURL = try #require(Bundle.module.url(forResource: "pr-list-passing.json", withExtension: nil, subdirectory: "Fixtures/gh"))
+        let cli = GitHubRepository(remote: "origin", host: "github.com", owner: "cli", name: "cli")
+        let cliChecks = try #require(try GitHubPullRequest.current(fromList: Data(contentsOf: cliURL), repository: cli)).checks.items
+        #expect(cliChecks.filter { $0.actionsJob != nil }.count == 10)
+        #expect(cliChecks.first { $0.name == "CodeQL" }?.actionsJob == nil)
+    }
+
+    @Test func cleansFailedStepLogAndBuildsChatAttachment() throws {
+        let url = try #require(Bundle.module.url(forResource: "202.txt", withExtension: nil, subdirectory: "Fixtures/gh/logs"))
+        let log = GitHubCheckLog.clean(try String(contentsOf: url, encoding: .utf8))
+        #expect(log == """
+            ── Run swift build ──
+            Run swift build
+            swift build
+            Sources/App/Parser.swift:12:5: error: cannot find 'tokn' in scope
+            ##[error]Process completed with exit code 1.
+            """)
+        #expect(GitHubCheckLog.clean("plain line\nanother") == "plain line\nanother")
+
+        let check = GitHubCheck(id: "1", name: "build", workflowName: "CI", result: .failed, detail: "FAILURE",
+                                url: URL(string: "https://github.com/o/r/actions/runs/1/job/2"))
+        let attachment = ChatAttachment.failingCheck(check, log: log, pullRequestNumber: 42)
+        #expect(attachment.kind == .check && attachment.title == "Check · build")
+        #expect(attachment.text.hasPrefix("Failing GitHub Actions check “CI / build” (failed) on pull request #42."))
+        #expect(attachment.text.hasSuffix("exit code 1."))
+        let long = ChatAttachment.failingCheck(check, log: String(repeating: "x\n", count: 20_000) + "END", pullRequestNumber: nil,
+                                               limit: 1_000)
+        #expect(long.text.count <= 1_000 && long.text.hasSuffix("END") && long.text.contains("earlier lines omitted"))
     }
 
     @Test func createArgumentsKeepTitleAsValue() {
@@ -106,5 +155,211 @@ import Testing
         #expect(draft.title == "Add GitHub pull requests")
         #expect(draft.body == "- Show the branch's PR\n- Add Create Pull Request")
         #expect(PullRequestDraftValidator.format(title: "  ", bullets: ["x"]) == nil)
+    }
+
+    @Test func parsesReviewThreadsFromGraphQL() throws {
+        let json = """
+        {
+          "data": {
+            "repository": {
+              "pullRequest": {
+                "reviewThreads": {
+                  "nodes": [
+                    {
+                      "id": "t-bot-multi",
+                      "isResolved": false,
+                      "isOutdated": false,
+                      "path": "Sources/App.swift",
+                      "line": 18,
+                      "startLine": 12,
+                      "originalLine": 18,
+                      "originalStartLine": 12,
+                      "diffSide": "RIGHT",
+                      "comments": {
+                        "nodes": [
+                          {
+                            "id": "c1",
+                            "body": "Avoid force unwrapping here.",
+                            "createdAt": "2026-12-06T10:00:00Z",
+                            "url": "https://github.com/o/r/pull/42#discussion_r1",
+                            "author": { "__typename": "Bot", "login": "copilot-pull-request-reviewer" }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "id": "t-human-resolved",
+                      "isResolved": true,
+                      "isOutdated": true,
+                      "path": "Sources/App.swift",
+                      "line": null,
+                      "startLine": null,
+                      "originalLine": 5,
+                      "originalStartLine": null,
+                      "diffSide": "RIGHT",
+                      "comments": {
+                        "nodes": [
+                          {
+                            "id": "c2",
+                            "body": "Rename this helper.",
+                            "createdAt": "2026-12-06T09:00:00Z",
+                            "url": "https://github.com/o/r/pull/42#discussion_r2",
+                            "author": { "__typename": "User", "login": "alice" }
+                          },
+                          {
+                            "id": "c3",
+                            "body": "Done in the latest commit.",
+                            "createdAt": "2026-12-06T09:30:00Z",
+                            "url": "https://github.com/o/r/pull/42#discussion_r3",
+                            "author": { "__typename": "User", "login": "bob" }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "id": "t-bot-suffix",
+                      "isResolved": false,
+                      "isOutdated": false,
+                      "path": "README.md",
+                      "line": 3,
+                      "startLine": 3,
+                      "diffSide": "LEFT",
+                      "comments": {
+                        "nodes": [
+                          {
+                            "id": "c4",
+                            "body": "Fix typo.",
+                            "createdAt": "2026-12-06T11:00:00Z",
+                            "url": null,
+                            "author": { "__typename": "User", "login": "coderabbitai[bot]" }
+                          }
+                        ]
+                      }
+                    },
+                    null
+                  ]
+                }
+              }
+            }
+          }
+        }
+        """
+        let threads = try GitHubReviewThread.parse(graphQLData: Data(json.utf8))
+        #expect(threads.count == 3)
+        // Sorted by path, then line: README.md:3, Sources/App.swift:5, Sources/App.swift:12-18
+        let readme = threads[0]
+        #expect(readme.id == "t-bot-suffix")
+        #expect(readme.isFromBot == true)
+        #expect(readme.startLine == nil && readme.line == 3)
+        #expect(readme.lineLabel == "L3")
+        #expect(readme.diffSide == .left)
+
+        let resolved = threads[1]
+        #expect(resolved.id == "t-human-resolved")
+        #expect(resolved.isResolved == true && resolved.isOutdated == true)
+        #expect(resolved.isFromBot == false)
+        #expect(resolved.line == 5 && resolved.targetLine == 5)
+        #expect(resolved.comments.count == 2)
+
+        let multi = threads[2]
+        #expect(multi.id == "t-bot-multi")
+        #expect(multi.isFromBot == true && multi.isResolved == false)
+        #expect(multi.lineRange == 12...18)
+        #expect(multi.lineLabel == "L12–18")
+        #expect(multi.locationLabel == "Sources/App.swift:12–18")
+
+        let repo = GitHubRepository(remote: "origin", host: "github.com", owner: "o", name: "r")
+        let args = GitHubReviewThread.fetchArguments(repository: repo, pullRequestNumber: 42)
+        #expect(args.prefix(4) == ["api", "graphql", "--hostname", "github.com"])
+        #expect(args.contains("number=42"))
+    }
+
+    @Test func buildsReviewCommentChatAttachment() {
+        let thread = GitHubReviewThread(
+            id: "t1",
+            path: "Sources/EditorCore/GitHub.swift",
+            startLine: 10,
+            line: 14,
+            isResolved: false,
+            comments: [
+                GitHubReviewComment(id: "c1", author: "copilot", isBot: true, body: "Check nil case."),
+                GitHubReviewComment(id: "c2", author: "alice", isBot: false, body: "Agreed, let's guard.")
+            ]
+        )
+        let attachment = ChatAttachment.reviewComment(
+            thread,
+            pullRequestNumber: 42,
+            codeSnippet: "10: let x = value\n11: return x"
+        )
+        #expect(attachment.kind == .reviewComment)
+        #expect(attachment.path == "Sources/EditorCore/GitHub.swift")
+        #expect(attachment.title == "GitHub.swift:10–14 · copilot [bot]")
+        #expect(attachment.text.contains("PR #42 review comment on Sources/EditorCore/GitHub.swift:10–14 (unresolved)."))
+        #expect(attachment.text.contains("@copilot [bot]:\nCheck nil case."))
+        #expect(attachment.text.contains("@alice:\nAgreed, let's guard."))
+        #expect(attachment.text.contains("Referenced code (L10–14):\n10: let x = value"))
+    }
+
+    @Test func parsesReviewThreadAndCommentPagination() throws {
+        let pageJSON = """
+        {
+          "data": {
+            "repository": {
+              "pullRequest": {
+                "reviewThreads": {
+                  "pageInfo": { "hasNextPage": true, "endCursor": "cursor-threads-1" },
+                  "nodes": [
+                    {
+                      "id": "t-long",
+                      "isResolved": false,
+                      "isOutdated": false,
+                      "path": "Sources/App.swift",
+                      "line": 10,
+                      "diffSide": "RIGHT",
+                      "comments": {
+                        "pageInfo": { "hasNextPage": true, "endCursor": "cursor-comments-1" },
+                        "nodes": [
+                          { "id": "c1", "body": "First comment", "author": { "__typename": "User", "login": "alice" } }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+        """
+        let page = try GitHubReviewThread.parsePage(graphQLData: Data(pageJSON.utf8))
+        #expect(page.threads.count == 1)
+        #expect(page.nextCursor == "cursor-threads-1")
+        #expect(page.truncatedCommentCursors == ["t-long": "cursor-comments-1"])
+
+        let repo = GitHubRepository(remote: "origin", host: "github.com", owner: "o", name: "r")
+        let nextArgs = GitHubReviewThread.fetchArguments(repository: repo, pullRequestNumber: 42, after: "cursor-threads-1")
+        #expect(nextArgs.contains("after=cursor-threads-1"))
+
+        let commentsArgs = GitHubReviewThread.fetchCommentsArguments(repository: repo, threadID: "t-long", after: "cursor-comments-1")
+        #expect(commentsArgs.contains("id=t-long"))
+        #expect(commentsArgs.contains("after=cursor-comments-1"))
+
+        let commentsJSON = """
+        {
+          "data": {
+            "node": {
+              "comments": {
+                "pageInfo": { "hasNextPage": false, "endCursor": "cursor-comments-2" },
+                "nodes": [
+                  { "id": "c2", "body": "Latest reply", "author": { "__typename": "Bot", "login": "reviewer" } }
+                ]
+              }
+            }
+          }
+        }
+        """
+        let commentsPage = try GitHubReviewThread.parseCommentsPage(graphQLData: Data(commentsJSON.utf8))
+        #expect(commentsPage.nextCursor == nil)
+        #expect(commentsPage.comments.count == 1)
+        #expect(commentsPage.comments[0].body == "Latest reply" && commentsPage.comments[0].isBot == true)
     }
 }

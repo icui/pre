@@ -1,0 +1,5 @@
+build (macos-latest)	Run swift build	2026-12-06T10:00:01.1234567Z ##[group]Run swift build
+build (macos-latest)	Run swift build	2026-12-06T10:00:01.2000000Z swift build
+build (macos-latest)	Run swift build	2026-12-06T10:00:02.0000000Z ##[endgroup]
+build (macos-latest)	Run swift build	2026-12-06T10:00:40.0000000Z [31mSources/App/Parser.swift:12:5: error: cannot find 'tokn' in scope[0m
+build (macos-latest)	Run swift build	2026-12-06T10:00:41.0000000Z ##[error]Process completed with exit code 1.

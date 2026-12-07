@@ -74,6 +74,17 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var isDraftingPullRequest = false
     @Published var pullRequestError: String?
     @Published var showsCreatePullRequest = false
+    /// The pull request checks popover, and the check whose log it shows (nil: the list).
+    @Published var showsPullRequestChecks = false
+    @Published var shownCheckID: String?
+    /// Failed-step logs of GitHub Actions jobs, by job ID, fetched when first shown.
+    @Published var checkLogs: [String: CheckLogState] = [:]
+    /// The review thread currently highlighted/expanded in a file editor, if any.
+    @Published var focusedReviewThreadID: String?
+    /// One-shot request (thread ID) for the file's header comments button to open its popover.
+    @Published var reviewCommentsRequest: String?
+    /// Whether resolved PR review threads are shown alongside unresolved ones.
+    @Published var showResolvedReviewComments = false
     /// Inline New Worktree form state for the Worktrees view (PLAN step 15).
     let worktreeCreationState = WorktreeCreationState()
     /// Opens a folder in its own window (or focuses its existing window), injected from SwiftUI environment.
@@ -227,6 +238,8 @@ final class WorkspaceWindowModel: ObservableObject {
     let findViewState = WorkspaceFindState()
     let historyViewState = HistoryViewState()
     let commitHistoryState = CommitHistoryState()
+    /// Branch Changes in the Changes pane: chosen bases and the branch's committed files.
+    let branchChangesState = BranchChangesState()
     /// Per-window UI state for the GUI `tasks.json` editor (`Configure Build`).
     let tasksEditorState = TasksEditorState()
     /// Per-window interface intelligence state (PLAN step 16: curated reasons & deferred AFM3 extra entries).
@@ -1732,6 +1745,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     static func isGitEntryID(_ id: String) -> Bool {
         id == "persistent.changes" || id == SmartEntry.worktreesID || id.hasPrefix("git-commit/") || id.hasPrefix("git-diff/")
+            || id.hasPrefix(SmartEntry.branchDiffPrefix)
     }
 
     func pruneUnavailableGitEntries() {

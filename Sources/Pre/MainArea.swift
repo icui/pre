@@ -212,6 +212,11 @@ struct FileEditor: View {
     }
 
     var body: some View {
+        let fileThreads = model.reviewThreads(for: buffer.url)
+        let gutterThreads = fileThreads.filter {
+            $0.isAnchoredToCurrentFile
+                && (model.showResolvedReviewComments || !$0.isResolved || $0.id == model.focusedReviewThreadID)
+        }
         VStack(spacing: 0) {
             if buffer.diskState != .inSync {
                 DiskBanner(buffer: buffer, model: model)
@@ -221,7 +226,13 @@ struct FileEditor: View {
                 EditorFindBar(buffer: buffer, state: findState)
                 Divider()
             }
-            TextEditorView(buffer: buffer)
+            TextEditorView(buffer: buffer, reviewThreads: gutterThreads) { thread in
+                model.focusedReviewThreadID = thread.id
+                model.reviewCommentsRequest = thread.id
+                if let line = thread.targetLine {
+                    buffer.goToLine(line, column: 1, showFindIndicator: true)
+                }
+            }
         }
     }
 }

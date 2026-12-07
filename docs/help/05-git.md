@@ -22,6 +22,12 @@ Choose what **Commit** includes from the menu beside the commit field (Pre remem
 
 Open **Changes** to see working changes and commit history together. Wide panes show them side by side. Narrow or tall panes stack them. Drag the divider to resize the sections, or click the clock icon in the Working Changes header to hide or show commit history. Pre remembers the divider position separately for each layout, even after you quit. Filter commits by subject, author or hash, click **Load More Commits** to load past the initial 200, and click a commit to inspect its patch (right-click a row for **Open**, **Open as Popup**, or **Copy Commit Hash**). You can also right-click any commit in the sidebar and choose **Show Commit History in Changes**.
 
+## Review a whole branch
+
+Choose **Branch Changes** at the top of **Changes** to see everything your branch's commits change, the way a pull request shows it. Each file lists its status (added, modified, deleted, or renamed with its old name) and its added and removed line counts; the header shows how many commits and files the branch has. Click a file to see its combined diff with old and new line numbers. This view is read-only and includes committed work only; uncommitted edits stay under **Working Changes**.
+
+**Compared with** shows the base. Pre compares from the point where your branch left the base (its merge base), so new commits on the base don't show up as yours. By default the base is your pull request's base branch when the branch has one, otherwise the remote's default branch (such as `origin/main`), or a local `main` or `master`. Pick any other local or remote branch from the menu; Pre remembers the choice for each branch until you close the window. This works without the GitHub CLI.
+
 ## Drafted commit messages
 
 When On-Device Intelligence is available and **Auto-Generate Commit Message** is enabled in Settings, Pre drafts a commit message from the included changes and shows it as gray placeholder text. Click **Commit** with an empty field to use that suggestion, or click the sparkle button beside the commit options menu to insert it as editable text (or draft one on demand when auto-generation is off). Pre never commits automatically.
@@ -39,6 +45,22 @@ To open one, click **Create Pull Request…**. With On-Device Intelligence avail
 To have an agent CLI write the draft instead, choose **Claude Code**, **Codex**, or **Antigravity** under **Draft Pull Requests With** in Settings › Intelligence. Pre sends it the branch's commits and diff once (Claude runs without tools, Codex in a read-only sandbox, Antigravity in plan mode with a sandbox) with the model set under Agents, which uses your account. Drafting takes a little longer; if the CLI fails, its message appears in the popover. The popover's header shows who wrote the current draft, such as **Drafted by Claude Code (sonnet)**, or **Drafting with …** while it runs.
 
 The **…** menu at the end of the row opens the repository or the last pushed commit on GitHub and refreshes the pull request. Pre checks GitHub at most once a minute on its own, and right after you push. To see a file or commit on GitHub, choose **Open on GitHub** from its context menu, or from a file pane's title menu, which links the line at the insertion point when the file has no unpushed changes. The item appears only once GitHub has the commit or file, so push first to link new work.
+
+### Checks and failing CI
+
+Click the checks badge on the pull request row to list every check, failures first, with its workflow and result (Failed, Running, Passed, Skipped).
+
+- **Failed GitHub Actions checks** show a chevron. Click one to load the log of its failed steps through `gh`, grouped by step, with error lines in red. **Fix Failing Check** starts a new chat with the end of that log attached and a prompt to fix it, ready for you to send; **Add to Chat** attaches it to a chat you already have.
+- **Other checks** (other CI services and apps, or ones still running) open on GitHub, where their details live. If `gh` can't fetch a log, for example because it has expired, the log view says why and offers **Open on GitHub**.
+
+### Review comments in the workspace
+
+When the current branch's pull request has review comments from teammates or review bots, Pre fetches them through `gh` and shows them in two places:
+
+- **In Changes** — A speech-bubble badge on the pull request row shows the unresolved comment count, and a **PR Review Comments** section lists each thread with its file path, line or line range, author (with a **Bot** badge for review bots), and reply count. Use **Show Resolved** to include resolved threads. Click a comment to open the file at that line.
+- **In open files** — Files with review comments show gutter markers beside the referenced lines (a dot for a single line, a vertical bar for a multi-line range) and a speech-bubble button with the comment count in the pane header. Click the button to list the file's comments in a popover, with previous/next navigation; click a comment or its line label to jump to that line. Clicking a gutter marker jumps to the line and opens the popover at that comment. Outdated comments, and comments on removed lines, are listed but get no gutter marker, because their line numbers no longer match the file. Right-click the pane header to hide the button (**PR Review Comments**).
+
+Click the **Add to Chat** button (speech bubble with a plus) on any review comment (or choose it from **PR Review Comments** in a chat's context picker) to attach the thread and its referenced source lines to a chat as context. When there is no pull request or `gh` isn't available, editing and local Git work unchanged.
 
 ## Work on a separate checkout
 

@@ -8,11 +8,11 @@
   "id" : "45",
   "instruction" : "In Changes, add a Branch Changes view that shows everything the current branch changes against a base: the PR's base when the branch has a PR, otherwise the repository's default branch (origin/HEAD or main), with a picker to choose another local or remote branch. Use the merge base (`git diff base...HEAD`), list changed files with added/removed counts, and open each file in the existing diff view with old/new line numbers (read-only, no staging). Include committed work only; working changes stay in the existing view. Works without gh. Document it in docs/help/05-git.md.",
   "notes" : "",
-  "order" : 40,
+  "order" : 44,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Branch diff against base",
-  "updatedAt" : "2026-12-06T21:27:13.812Z",
+  "updatedAt" : "2026-12-07T04:34:41.047Z",
   "updatedBy" : "agent:claude"
 }

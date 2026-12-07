@@ -28,7 +28,9 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
 /// and listed with the message afterwards, so it's clear exactly what the agent saw.
 public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
     public enum Kind: String, Codable, Sendable {
-        case file, selection, findResults, problems, changes, helpTopic, terminal, build
+        case file, selection, findResults, problems, changes, reviewComment, helpTopic, terminal, build
+        /// A pull request's failing CI check with its failed-step log.
+        case check
         /// A pasted image saved under `.pre/chats/images/` (`ChatImages`); `path` is the absolute file path.
         case image
         case pane = "view"
@@ -161,6 +163,54 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
             text += "\n… diff omitted for \(omitted) \(omitted == 1 ? "file" : "files") (inspect in workspace)\n"
         }
         return ChatAttachment(kind: .changes, title: title, text: text)
+    }
+
+    /// A pull request review comment thread, optionally paired with the referenced source lines.
+    public static func reviewComment(
+        _ thread: GitHubReviewThread,
+        pullRequestNumber: Int? = nil,
+        codeSnippet: String? = nil,
+        limit: Int = textLimit
+    ) -> ChatAttachment {
+        let rangePart: String = if let range = thread.lineRange {
+            range.lowerBound == range.upperBound ? ":\(range.lowerBound)" : ":\(range.lowerBound)–\(range.upperBound)"
+        } else {
+            ""
+        }
+        let authorTag = thread.rootComment.map { $0.isBot ? "\($0.author) [bot]" : "@\($0.author)" } ?? "PR Comment"
+        let title = "\(thread.fileName)\(rangePart) · \(authorTag)"
+
+        let prPrefix = pullRequestNumber.map { "PR #\($0) review comment" } ?? "PR review comment"
+        var flags: [String] = [thread.isResolved ? "resolved" : "unresolved"]
+        if thread.isOutdated { flags.append("outdated") }
+        if thread.diffSide == .left { flags.append("old side") }
+        var text = "\(prPrefix) on \(thread.locationLabel) (\(flags.joined(separator: ", "))).\n"
+        if let url = thread.url {
+            text += "URL: \(url.absoluteString)\n"
+        }
+        for comment in thread.comments {
+            let role = comment.isBot ? " [bot]" : ""
+            text += "\n@\(comment.author)\(role):\n\(comment.body)\n"
+        }
+        if let snippet = codeSnippet?.trimmingCharacters(in: .newlines), !snippet.isEmpty {
+            let label = thread.lineLabel.map { "Referenced code (\($0)):" } ?? "Referenced code:"
+            text += "\n\(label)\n\(snippet)\n"
+        }
+        return ChatAttachment(kind: .reviewComment, title: title, text: bounded(text, limit: limit), path: thread.path)
+    }
+
+    /// A failing pull request check and the end of its failed-step log, where errors usually are.
+    public static func failingCheck(_ check: GitHubCheck, log: String, pullRequestNumber: Int?,
+                                    limit: Int = textLimit) -> ChatAttachment {
+        let name = check.workflowName.map { "\($0) / \(check.name)" } ?? check.name
+        var text = "Failing GitHub Actions check “\(name)” (\(check.resultTitle.lowercased()))"
+        text += pullRequestNumber.map { " on pull request #\($0)" } ?? ""
+        text += ".\n"
+        if let url = check.url { text += "URL: \(url.absoluteString)\n" }
+        text += "\nFailed-step log:\n"
+        let room = max(0, limit - text.count)
+        let body = log.count > room ? "… (earlier lines omitted)\n" + String(log.suffix(max(0, room - 30))) : log
+        return ChatAttachment(kind: .check, title: "Check · " + check.name, text: text + body)
     }
 
     /// A very short quoted preview for a pill: the first line, cut to `length` characters.

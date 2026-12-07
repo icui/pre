@@ -1092,6 +1092,10 @@ extension WorkspaceWindowModel {
             guard [40, 64].contains(hash.count), hash.allSatisfy(\.isHexDigit) else { return nil }
             return git.commits.first { $0.id == id } ?? commitHistoryState.commitEntry(id) ?? SmartEntry(id: id, kind: .commit, title: String(id.dropFirst(11).prefix(8)))
         }
+        if id.hasPrefix(SmartEntry.branchDiffPrefix) {
+            let path = id.dropFirst(SmartEntry.branchDiffPrefix.count)
+            return path.isEmpty ? nil : .branchDiff(path: String(path))
+        }
         let parts = id.split(separator: "/", maxSplits: 2)
         guard parts.count == 3, parts[0] == "git-diff", GitWorkspace.groups.contains(String(parts[1])) else { return nil }
         return SmartEntry(id: id, kind: .diff, title: String(parts[2]), detail: String(parts[1]))
@@ -1256,6 +1260,8 @@ struct GitContent: View {
         if let repo = model.git {
             if entry.kind == .changes {
                 changesLayout(repo)
+            } else if entry.detail == SmartEntry.branchDiffDetail {
+                BranchFileDiffView(entry: entry, model: model, state: model.branchChangesState)
             } else if showsConflictResolver, entry.detail == "Conflicts",
                       let change = repo.status.changes.first(where: { $0.path == entry.title && $0.conflicted }) {
                 GitConflictView(model: model, change: change, buffer: model.buffer(for: repo.root.appendingPathComponent(change.path)),
@@ -1308,6 +1314,7 @@ struct GitContent: View {
 
     @StateObject private var historyFilter = ChangesHistoryFilter()
     @AppStorage("changes.showCommitHistory") private var showsHistory = true
+    @AppStorage("changes.showsBranchChanges") private var showsBranchChanges = false
 
     @AppStorage("changes.sideBySideFraction") private var sideBySideFraction = 0.6
     @AppStorage("changes.stackedFraction") private var stackedFraction = 0.6
@@ -1317,7 +1324,14 @@ struct GitContent: View {
             let sideBySide = geometry.size.width >= 720 && geometry.size.width > geometry.size.height
             VStack(spacing: 0) {
                 HStack {
-                    Text("Working Changes").font(.headline)
+                    Picker("Changes", selection: $showsBranchChanges) {
+                        Text("Working Changes").tag(false)
+                        Text("Branch Changes").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .help("Working Changes: uncommitted edits. Branch Changes: what this branch’s commits change against a base branch.")
                     Spacer()
                     let historyAction = showsHistory ? "Hide Commit History" : "Show Commit History"
                     Button {
@@ -1333,7 +1347,7 @@ struct GitContent: View {
                 .padding(.vertical, 6)
                 Divider()
                 if !showsHistory {
-                    workingChanges(repo)
+                    changesList(repo)
                 } else {
                     historySplit(repo, sideBySide: sideBySide)
                 }
@@ -1356,7 +1370,7 @@ struct GitContent: View {
             }
             let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             layout {
-                workingChanges(repo)
+                changesList(repo)
                     .frame(width: sideBySide ? length : nil, height: sideBySide ? nil : length)
                 Color.clear
                     .overlay {
@@ -1387,6 +1401,15 @@ struct GitContent: View {
             Text("Commit History").font(.headline).padding(.horizontal, 12).padding(.top, 6)
             CommitHistoryView(window: model, state: model.commitHistoryState,
                               query: $historyFilter.query, sourceID: entry.id)
+        }
+    }
+
+    @ViewBuilder
+    private func changesList(_ repo: GitWorkspace) -> some View {
+        if showsBranchChanges {
+            BranchChangesList(model: model, state: model.branchChangesState, repo: repo)
+        } else {
+            workingChanges(repo)
         }
     }
 
@@ -1576,6 +1599,7 @@ struct GitContent: View {
                     }
                 }
             }
+            GitHubReviewCommentsSection(model: model)
         }
         .scrollContentBackground(.hidden)
     }

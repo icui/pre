@@ -283,6 +283,9 @@ struct EntryCardContent: View {
                     } else {
                         mode.available(for: window.change(for: entry), canPreview: canPreview)
                     }
+                    if let url = entry.url, window.showsPaneHeaderItem(.reviewComments) {
+                        FileReviewCommentsButton(entry: entry, url: url, model: window)
+                    }
                     if modes.count > 1, window.showsPaneHeaderItem(.fileModes) {
                         FileModePicker(modes: modes, selection: Binding(
                             get: { mode },

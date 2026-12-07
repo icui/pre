@@ -21,6 +21,7 @@ public enum TitlebarItem: String, CaseIterable, Hashable, Sendable, HeaderItemTi
 public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable, HeaderItemTitled {
     case backForward
     case fileModes
+    case reviewComments
     case explorerView
     case explorerPreview
     case newFile
@@ -41,6 +42,7 @@ public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable, HeaderItem
         switch self {
         case .backForward: "Back and Forward"
         case .fileModes: "File View Modes"
+        case .reviewComments: "PR Review Comments"
         case .explorerView: "Explorer View"
         case .explorerPreview: "Preview"
         case .newFile: "New File"
@@ -63,7 +65,7 @@ public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable, HeaderItem
     public static func items(for kind: SmartEntry.Kind?, isPopup: Bool) -> [PaneHeaderItem] {
         var items: [PaneHeaderItem] = [.backForward]
         switch kind {
-        case .file: items.append(.fileModes)
+        case .file: items += [.reviewComments, .fileModes]
         case .settings: items.append(.settingsControls)
         case .tasksEditor: items.append(.tasksEditorControls)
         case .find: items.append(.findControls)

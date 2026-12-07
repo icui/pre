@@ -1401,7 +1401,18 @@ private final class EditorTextView: NSTextView, CodeEditorTextView {
 
     /// What the window would send a click at this point (window coordinates) to.
     private func target(at point: NSPoint) -> Target {
-        guard let frame = window?.contentView?.superview else { return .other }
+        guard let window, let ownFrame = window.contentView?.superview else { return .other }
+        // A popover or panel over the editor is another window, but this window stays key and keeps
+        // sending it mouse moves; hit-test whichever window is actually on top at the pointer.
+        let screenPoint = window.convertPoint(toScreen: point)
+        let topNumber = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0)
+        if topNumber != window.windowNumber {
+            guard let top = NSApp.window(withWindowNumber: topNumber),
+                  let topFrame = top.contentView?.superview else { return .other }
+            let hit = topFrame.hitTest(topFrame.convert(top.convertPoint(fromScreen: screenPoint), from: nil))
+            return hit is NSTextView || hit is NSTextField ? .otherText : .other
+        }
+        let frame = ownFrame
         let hit = frame.hitTest(frame.convert(point, from: nil))
         if !isInsideOccludedPopupRegion, let hit, hit === self || hit.isDescendant(of: self) { return .this }
         return hit is NSTextView || hit is NSTextField ? .otherText : .other
@@ -1430,11 +1441,15 @@ private extension NSTextStorage {
 /// representable more than once; a container that never reaches a window must not keep it.
 struct TextEditorView: NSViewRepresentable {
     let buffer: FileBuffer
+    var reviewThreads: [GitHubReviewThread] = []
+    var onSelectReviewThread: ((GitHubReviewThread) -> Void)? = nil
     @Environment(\.isOccludedByPopup) private var isOccluded
 
     func makeNSView(context: Context) -> NSView {
         let view = FillView(content: buffer.editorView)
         view.isOccluded = isOccluded
+        buffer.editorView.gutter.reviewThreads = reviewThreads
+        buffer.editorView.gutter.onSelectReviewThread = onSelectReviewThread
         return view
     }
 
@@ -1442,6 +1457,8 @@ struct TextEditorView: NSViewRepresentable {
         if let fill = container as? FillView {
             fill.isOccluded = isOccluded
         }
+        buffer.editorView.gutter.reviewThreads = reviewThreads
+        buffer.editorView.gutter.onSelectReviewThread = onSelectReviewThread
     }
 }
 

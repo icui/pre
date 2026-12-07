@@ -71,14 +71,35 @@ extension WorkspaceWindowModel {
 struct AddToChatAction: View {
     let window: WorkspaceWindowModel
     var title = "Add to Chat"
+    /// When set, shows only this symbol (the title stays as the accessibility label and tooltip).
+    var systemImage: String? = nil
     let attachment: () -> ChatAttachment?
 
     var body: some View {
-        if window.chats.active.count > 1 {
-            Menu(title) {
+        if let systemImage {
+            // Always a plain Button so callers' button styles (hit area, hover) apply;
+            // with several chats, choose one from a menu at the pointer.
+            Button {
+                let chats = window.chats.active
+                if chats.count > 1 {
+                    let menu = NSMenu()
+                    for chat in chats {
+                        menu.addItem(ActionMenuItem(chat.title) { attach(to: chat.id) })
+                    }
+                    menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+                } else {
+                    attach(to: chats.first?.id)
+                }
+            } label: {
+                Label(title, systemImage: systemImage).labelStyle(.iconOnly)
+            }
+        } else if window.chats.active.count > 1 {
+            Menu {
                 ForEach(window.chats.active) { chat in
                     Button(chat.title) { attach(to: chat.id) }
                 }
+            } label: {
+                Text(title)
             }
         } else {
             Button(title) {
@@ -98,6 +119,7 @@ private final class PickerState: ObservableObject {
     @Published var query = ""
     @Published var loading = true
     @Published var historyExpanded = false
+    @Published var reviewCommentsExpanded = false
     @Published var suggestions: [ChatContextSuggestion] = []
     @Published var isSuggesting = false
     /// Files ranked for the draft by words in their paths and declared names (empty without a draft).
@@ -169,6 +191,16 @@ struct ChatContextPicker: View {
                             Button("Uncommitted Git Changes (\(git.status.changes.count))") {
                                 Task {
                                     if let attachment = await window.gitChangesChatContext() { pick(attachment) }
+                                }
+                            }
+                        }
+                        if !window.gitHub.reviewThreads.isEmpty {
+                            DisclosureGroup("PR Review Comments (\(window.gitHub.reviewThreads.count))", isExpanded: $state.reviewCommentsExpanded) {
+                                ForEach(window.gitHub.reviewThreads) { thread in
+                                    Button("\(thread.locationLabel) · \(thread.rootComment?.author ?? "comment")") {
+                                        pick(window.reviewCommentChatContext(thread))
+                                    }
+                                    .help(thread.rootComment?.body ?? "")
                                 }
                             }
                         }
