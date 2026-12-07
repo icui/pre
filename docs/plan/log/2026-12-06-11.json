@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Request: check three review comments on Branch Changes.\n\n1. Single-file diff of a file replaced by a directory also shows the directory's files: real at the Git level (`git diff base...HEAD -- added.txt` lists `added.txt/app.json`), but it needs a file turned into a same-named directory, and Working Changes diffs already use the same `-- <path>` form. Not fixed.\n2. Open branch file diff kept the previous branch's base: fixed. `BranchFileDiffView` now always calls `state.refresh` (cheap; skips the diff when HEAD and the base commit are unchanged), and its task id includes the PR base. Verified in Pre Dev: opened keep.txt from Branch Changes (replacing the Changes pane; bar said origin/main), ran `git switch feature2` plus a commit outside Pre with fake-gh reporting PR #8 base `release`; on returning, the pane said \"since origin/release\" and showed feature2's diff.\n3. Choosing the automatic base by name didn't pin it: fixed by always storing the picked ref (`chosenBases[branch] = ref`). Built, not exercised in the app.\n\nChanges: `Sources/Pre/BranchChanges.swift`. `swift build` ok.\n\n**Note:** Two Pre Dev processes were running during this check, one without arguments, started at 23:29 by an unknown step; both were quit before relaunching. Check `pgrep -lf \"Pre Dev\"` before scripting clicks.",
+  "createdAt" : "2026-12-07T04:47:11.027Z",
+  "date" : "2026-12-06",
+  "id" : "2026-12-06-11",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "45"
+  ],
+  "title" : "Step 45 review fixes: stale base in file diffs, explicit base choice",
+  "updatedAt" : "2026-12-07T04:47:11.027Z",
+  "updatedBy" : "agent:claude"
+}

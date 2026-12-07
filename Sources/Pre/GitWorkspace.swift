@@ -1324,14 +1324,22 @@ struct GitContent: View {
             let sideBySide = geometry.size.width >= 720 && geometry.size.width > geometry.size.height
             VStack(spacing: 0) {
                 HStack {
-                    Picker("Changes", selection: $showsBranchChanges) {
-                        Text("Working Changes").tag(false)
-                        Text("Branch Changes").tag(true)
+                    CardHeaderCapsule(accessibilityLabel: "Changes") {
+                        ToolbarTextSegment(
+                            title: "Working Changes",
+                            isSelected: !showsBranchChanges,
+                            helpText: "Uncommitted edits in the working tree"
+                        ) {
+                            showsBranchChanges = false
+                        }
+                        ToolbarTextSegment(
+                            title: "Branch Changes",
+                            isSelected: showsBranchChanges,
+                            helpText: "What this branch’s commits change against a base branch"
+                        ) {
+                            showsBranchChanges = true
+                        }
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .help("Working Changes: uncommitted edits. Branch Changes: what this branch’s commits change against a base branch.")
                     Spacer()
                     let historyAction = showsHistory ? "Hide Commit History" : "Show Commit History"
                     Button {
@@ -1344,7 +1352,7 @@ struct GitContent: View {
                     .help(historyAction)
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .padding(.vertical, 8)
                 Divider()
                 if !showsHistory {
                     changesList(repo)
