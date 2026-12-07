@@ -902,21 +902,22 @@ struct FindInFilesView: View {
                     accessibilityID: "PreFindSymbolsToggle"
                 )
             }
-            .padding(2)
-            .background(Capsule().fill(.fill.quaternary))
 
             Button {
                 state.showFilters.toggle()
             } label: {
-                Image(systemName: state.hasActiveFilters
-                      ? "line.3.horizontal.decrease.circle.fill"
-                      : "line.3.horizontal.decrease.circle")
-                    .font(.system(size: 14))
-                    .foregroundStyle(state.hasActiveFilters || state.showFilters ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
+                if state.hasActiveFilters || state.showFilters {
+                    Image(systemName: state.hasActiveFilters
+                          ? "line.3.horizontal.decrease.circle.fill"
+                          : "line.3.horizontal.decrease.circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.accentColor)
+                } else {
+                    Image(systemName: "line.3.horizontal.decrease.circle")
+                        .font(.system(size: 14))
+                }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(FlatToolbarButtonStyle())
             .help(state.showFilters ? "Hide File Filters" : "Show File Filters (Include / Exclude / .gitignore)")
             .accessibilityLabel("Toggle File Filters")
             .accessibilityIdentifier("PreFindFilterToggle")
@@ -1347,16 +1348,23 @@ struct FindOptionButton: View {
                 .font(.system(size: 11, weight: isOn ? .semibold : .medium, design: .monospaced))
                 .underline(underlined)
                 .foregroundStyle(isOn ? Color.accentColor : .secondary)
-                .frame(minWidth: 24, minHeight: 20)
+                .frame(minWidth: 24, minHeight: 22)
                 .padding(.horizontal, 4)
                 .background {
-                    Capsule().fill(
-                        isOn ? AnyShapeStyle(Color.accentColor.opacity(0.16))
-                            : hover.isHovering ? AnyShapeStyle(.fill.tertiary)
-                            : AnyShapeStyle(.clear)
-                    )
+                    let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    shape
+                        .fill(
+                            isOn ? AnyShapeStyle(Color.accentColor.opacity(0.18))
+                                : hover.isHovering ? AnyShapeStyle(.fill.tertiary)
+                                : AnyShapeStyle(.clear)
+                        )
+                        .overlay {
+                            if isOn {
+                                shape.strokeBorder(Color.accentColor.opacity(0.35), lineWidth: 0.5)
+                            }
+                        }
                 }
-                .contentShape(Capsule())
+                .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hover.isHovering = $0 }

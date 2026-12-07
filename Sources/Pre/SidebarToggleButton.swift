@@ -70,18 +70,18 @@ struct FlatToolbarButtonStyle: ButtonStyle {
                 .frame(width: (isSegment || flexibleWidth) ? nil : isCompact ? 26 : 32,
                        height: isSegment ? 24 : isCompact ? 22 : 28)
                 .background {
-                    if isSegment && isSelected {
-                        Capsule()
+                    if isSelected {
+                        let shape = RoundedRectangle(cornerRadius: isSegment ? 12 : 6, style: .continuous)
+                        shape
                             .fill(Color(nsColor: SegmentThumbStyle.fill))
                             .shadow(color: Color(nsColor: SegmentThumbStyle.shadow), radius: 1.5, y: 0.5)
                             .overlay {
-                                Capsule()
+                                shape
                                     .strokeBorder(Color(nsColor: SegmentThumbStyle.border), lineWidth: 0.5)
                             }
                     } else {
-                        RoundedRectangle(cornerRadius: isSegment ? 12 : 6)
+                        RoundedRectangle(cornerRadius: isSegment ? 12 : 6, style: .continuous)
                             .fill(isEnabled && configuration.isPressed ? AnyShapeStyle(.fill)
-                                  : isSelected ? AnyShapeStyle(.fill.secondary)
                                   : isEnabled && hover.isHovering ? AnyShapeStyle(.fill.tertiary)
                                   : AnyShapeStyle(.clear))
                     }

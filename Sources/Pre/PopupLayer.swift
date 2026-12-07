@@ -234,7 +234,7 @@ private struct ExplorerPreviewToggleButton: View {
         } label: {
             Image(systemName: "sidebar.right")
         }
-        .buttonStyle(FlatToolbarButtonStyle(isSelected: explorer.showsPreview))
+        .buttonStyle(FlatToolbarButtonStyle())
         .help(explorer.showsPreview ? "Hide Preview (⇧⌘P)" : "Show Preview (⇧⌘P)")
         .accessibilityLabel(explorer.showsPreview ? "Hide Preview" : "Show Preview")
         .accessibilityIdentifier("PreExplorerPreviewToggle")

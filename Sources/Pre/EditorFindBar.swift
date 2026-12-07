@@ -209,13 +209,13 @@ struct EditorFindBar: View {
                     accessibilityID: "PreEditorFindRegexToggle"
                 )
             }
-            .padding(2)
-            .background(Capsule().fill(.fill.quaternary))
             .fixedSize()
 
             HStack(spacing: 2) {
-                FindBarCapsuleButton(
+                FindBarIconButton(
                     symbol: "chevron.up",
+                    symbolSize: 11,
+                    symbolWeight: .medium,
                     help: "Previous Match (⇧⌘G)",
                     accessibilityLabel: "Previous Match",
                     accessibilityID: "PreEditorFindPreviousButton",
@@ -223,8 +223,10 @@ struct EditorFindBar: View {
                 ) {
                     buffer.findPrevious()
                 }
-                FindBarCapsuleButton(
+                FindBarIconButton(
                     symbol: "chevron.down",
+                    symbolSize: 11,
+                    symbolWeight: .medium,
                     help: "Next Match (⌘G)",
                     accessibilityLabel: "Next Match",
                     accessibilityID: "PreEditorFindNextButton",
@@ -233,8 +235,6 @@ struct EditorFindBar: View {
                     buffer.findNext()
                 }
             }
-            .padding(2)
-            .background(Capsule().fill(.fill.quaternary))
             .fixedSize()
 
             FindBarIconButton(
@@ -348,6 +348,7 @@ private struct FindBarIconButton: View {
     let help: String
     let accessibilityLabel: String
     let accessibilityID: String
+    var isDisabled: Bool = false
     let action: () -> Void
     @StateObject private var hover = HoverState()
 
@@ -355,43 +356,13 @@ private struct FindBarIconButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: symbolSize, weight: symbolWeight))
-                .foregroundStyle(.paneSecondary)
+                .foregroundStyle(isDisabled ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.paneSecondary))
                 .frame(width: size.width, height: size.height)
                 .background {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(hover.isHovering ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear))
+                        .fill(!isDisabled && hover.isHovering ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear))
                 }
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .onHover { hover.isHovering = $0 }
-        .help(help)
-        .accessibilityLabel(accessibilityLabel)
-        .accessibilityIdentifier(accessibilityID)
-    }
-}
-
-private struct FindBarCapsuleButton: View {
-    let symbol: String
-    let help: String
-    let accessibilityLabel: String
-    let accessibilityID: String
-    let isDisabled: Bool
-    let action: () -> Void
-    @StateObject private var hover = HoverState()
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(isDisabled ? .quaternary : .secondary)
-                .frame(width: 22, height: 20)
-                .background {
-                    Capsule().fill(
-                        !isDisabled && hover.isHovering ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear)
-                    )
-                }
-                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)

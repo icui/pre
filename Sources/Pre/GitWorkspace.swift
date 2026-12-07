@@ -1348,7 +1348,7 @@ struct GitContent: View {
                         Label(historyAction, systemImage: "clock.arrow.circlepath")
                             .labelStyle(.iconOnly)
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(FlatToolbarButtonStyle())
                     .help(historyAction)
                 }
                 .padding(.horizontal, 12)
