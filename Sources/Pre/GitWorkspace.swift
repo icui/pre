@@ -1423,7 +1423,7 @@ struct GitContent: View {
 
     private func workingChanges(_ repo: GitWorkspace) -> some View {
         List {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Menu {
                         ForEach(repo.branches, id: \.self) { name in
