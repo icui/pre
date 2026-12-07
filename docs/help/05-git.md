@@ -22,6 +22,12 @@ Choose what **Commit** includes from the menu beside the commit field (Pre remem
 
 Open **Changes** to see working changes and commit history together. Wide panes show them side by side. Narrow or tall panes stack them. Drag the divider to resize the sections, or click the clock icon in the Working Changes header to hide or show commit history. Pre remembers the divider position separately for each layout, even after you quit. Filter commits by subject, author or hash, click **Load More Commits** to load past the initial 200, and click a commit to inspect its patch (right-click a row for **Open**, **Open as Popup**, or **Copy Commit Hash**). You can also right-click any commit in the sidebar and choose **Show Commit History in Changes**.
 
+## Review a whole branch
+
+Choose **Branch Changes** at the top of **Changes** to see everything your branch's commits change, the way a pull request shows it. Each file lists its status (added, modified, deleted, or renamed with its old name) and its added and removed line counts; the header shows how many commits and files the branch has. Click a file to see its combined diff with old and new line numbers. This view is read-only and includes committed work only; uncommitted edits stay under **Working Changes**.
+
+**Compared with** shows the base. Pre compares from the point where your branch left the base (its merge base), so new commits on the base don't show up as yours. By default the base is your pull request's base branch when the branch has one, otherwise the remote's default branch (such as `origin/main`), or a local `main` or `master`. Pick any other local or remote branch from the menu; Pre remembers the choice for each branch until you close the window. This works without the GitHub CLI.
+
 ## Drafted commit messages
 
 When On-Device Intelligence is available and **Auto-Generate Commit Message** is enabled in Settings, Pre drafts a commit message from the included changes and shows it as gray placeholder text. Click **Commit** with an empty field to use that suggestion, or click the sparkle button beside the commit options menu to insert it as editable text (or draft one on demand when auto-generation is off). Pre never commits automatically.

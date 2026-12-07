@@ -238,6 +238,8 @@ final class WorkspaceWindowModel: ObservableObject {
     let findViewState = WorkspaceFindState()
     let historyViewState = HistoryViewState()
     let commitHistoryState = CommitHistoryState()
+    /// Branch Changes in the Changes pane: chosen bases and the branch's committed files.
+    let branchChangesState = BranchChangesState()
     /// Per-window UI state for the GUI `tasks.json` editor (`Configure Build`).
     let tasksEditorState = TasksEditorState()
     /// Per-window interface intelligence state (PLAN step 16: curated reasons & deferred AFM3 extra entries).
@@ -1743,6 +1745,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     static func isGitEntryID(_ id: String) -> Bool {
         id == "persistent.changes" || id == SmartEntry.worktreesID || id.hasPrefix("git-commit/") || id.hasPrefix("git-diff/")
+            || id.hasPrefix(SmartEntry.branchDiffPrefix)
     }
 
     func pruneUnavailableGitEntries() {

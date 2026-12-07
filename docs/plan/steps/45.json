@@ -11,8 +11,8 @@
   "order" : 44,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "Branch diff against base",
-  "updatedAt" : "2026-12-06T23:19:20.257Z",
-  "updatedBy" : "human"
+  "updatedAt" : "2026-12-07T04:34:41.047Z",
+  "updatedBy" : "agent:claude"
 }
