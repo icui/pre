@@ -250,4 +250,67 @@ import Testing
         #expect(attachment.text.contains("@alice:\nAgreed, let's guard."))
         #expect(attachment.text.contains("Referenced code (L10–14):\n10: let x = value"))
     }
+
+    @Test func parsesReviewThreadAndCommentPagination() throws {
+        let pageJSON = """
+        {
+          "data": {
+            "repository": {
+              "pullRequest": {
+                "reviewThreads": {
+                  "pageInfo": { "hasNextPage": true, "endCursor": "cursor-threads-1" },
+                  "nodes": [
+                    {
+                      "id": "t-long",
+                      "isResolved": false,
+                      "isOutdated": false,
+                      "path": "Sources/App.swift",
+                      "line": 10,
+                      "diffSide": "RIGHT",
+                      "comments": {
+                        "pageInfo": { "hasNextPage": true, "endCursor": "cursor-comments-1" },
+                        "nodes": [
+                          { "id": "c1", "body": "First comment", "author": { "__typename": "User", "login": "alice" } }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+        """
+        let page = try GitHubReviewThread.parsePage(graphQLData: Data(pageJSON.utf8))
+        #expect(page.threads.count == 1)
+        #expect(page.nextCursor == "cursor-threads-1")
+        #expect(page.truncatedCommentCursors == ["t-long": "cursor-comments-1"])
+
+        let repo = GitHubRepository(remote: "origin", host: "github.com", owner: "o", name: "r")
+        let nextArgs = GitHubReviewThread.fetchArguments(repository: repo, pullRequestNumber: 42, after: "cursor-threads-1")
+        #expect(nextArgs.contains("after=cursor-threads-1"))
+
+        let commentsArgs = GitHubReviewThread.fetchCommentsArguments(repository: repo, threadID: "t-long", after: "cursor-comments-1")
+        #expect(commentsArgs.contains("id=t-long"))
+        #expect(commentsArgs.contains("after=cursor-comments-1"))
+
+        let commentsJSON = """
+        {
+          "data": {
+            "node": {
+              "comments": {
+                "pageInfo": { "hasNextPage": false, "endCursor": "cursor-comments-2" },
+                "nodes": [
+                  { "id": "c2", "body": "Latest reply", "author": { "__typename": "Bot", "login": "reviewer" } }
+                ]
+              }
+            }
+          }
+        }
+        """
+        let commentsPage = try GitHubReviewThread.parseCommentsPage(graphQLData: Data(commentsJSON.utf8))
+        #expect(commentsPage.nextCursor == nil)
+        #expect(commentsPage.comments.count == 1)
+        #expect(commentsPage.comments[0].body == "Latest reply" && commentsPage.comments[0].isBot == true)
+    }
 }

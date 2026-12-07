@@ -131,13 +131,14 @@ extension WorkspaceWindowModel {
                 state.reviewThreads = gitHub.reviewThreads
             }
             if let pr = state.pullRequest {
-                let threadsOutput = await runGH(GitHubReviewThread.fetchArguments(repository: repository, pullRequestNumber: pr.number))
-                guard !Task.isCancelled else { return }
-                if threadsOutput.outcome.isSuccess {
-                    state.reviewThreads = (try? GitHubReviewThread.parse(graphQLData: threadsOutput.stdout)) ?? []
+                switch await fetchReviewThreads(repository: repository, pullRequestNumber: pr.number) {
+                case .loaded(let threads):
+                    guard !Task.isCancelled else { return }
+                    state.reviewThreads = threads
                     state.reviewCommentsError = nil
-                } else {
-                    state.reviewCommentsError = Self.ghMessage(threadsOutput, fallback: "Couldn’t read review comments")
+                case .failed(let message):
+                    guard !Task.isCancelled else { return }
+                    state.reviewCommentsError = message
                     if gitHub.pullRequest?.number == pr.number {
                         state.reviewThreads = gitHub.reviewThreads
                     }
@@ -200,6 +201,75 @@ extension WorkspaceWindowModel {
 
     // MARK: PR Review Comments
 
+    private enum ReviewFetchResult {
+        case loaded([GitHubReviewThread])
+        case failed(String)
+    }
+
+    /// Fetches all pages of review threads (and any remaining comment pages per thread) so
+    /// large PRs don't silently drop unresolved threads or recent replies.
+    private func fetchReviewThreads(repository: GitHubRepository, pullRequestNumber: Int) async -> ReviewFetchResult {
+        let maxPages = 20
+        var allThreads: [GitHubReviewThread] = []
+        var commentCursors: [String: String] = [:]
+        var nextCursor: String? = nil
+
+        for _ in 0..<maxPages {
+            let output = await runGH(GitHubReviewThread.fetchArguments(repository: repository,
+                                                                       pullRequestNumber: pullRequestNumber,
+                                                                       after: nextCursor))
+            if Task.isCancelled { return .failed("Cancelled.") }
+            guard output.outcome.isSuccess else {
+                return .failed(Self.ghMessage(output, fallback: "Couldn’t read review comments"))
+            }
+            guard let page = try? GitHubReviewThread.parsePage(graphQLData: output.stdout) else {
+                return .failed("Couldn’t read review comments.")
+            }
+            allThreads.append(contentsOf: page.threads)
+            for (threadID, cursor) in page.truncatedCommentCursors {
+                commentCursors[threadID] = cursor
+            }
+            nextCursor = page.nextCursor
+            if nextCursor == nil { break }
+        }
+
+        if !commentCursors.isEmpty {
+            for index in allThreads.indices {
+                let thread = allThreads[index]
+                var cursor = commentCursors[thread.id]
+                guard cursor != nil else { continue }
+                var combinedComments = thread.comments
+                for _ in 0..<maxPages {
+                    guard let currentCursor = cursor else { break }
+                    let output = await runGH(GitHubReviewThread.fetchCommentsArguments(repository: repository,
+                                                                                       threadID: thread.id,
+                                                                                       after: currentCursor))
+                    if Task.isCancelled { return .failed("Cancelled.") }
+                    guard output.outcome.isSuccess else {
+                        return .failed(Self.ghMessage(output, fallback: "Couldn’t read review comments"))
+                    }
+                    guard let page = try? GitHubReviewThread.parseCommentsPage(graphQLData: output.stdout) else {
+                        return .failed("Couldn’t read review comments.")
+                    }
+                    combinedComments.append(contentsOf: page.comments)
+                    cursor = page.nextCursor
+                }
+                allThreads[index] = GitHubReviewThread(
+                    id: thread.id,
+                    path: thread.path,
+                    startLine: thread.startLine,
+                    line: thread.line,
+                    diffSide: thread.diffSide,
+                    isResolved: thread.isResolved,
+                    isOutdated: thread.isOutdated,
+                    comments: combinedComments
+                )
+            }
+        }
+
+        return .loaded(GitHubReviewThread.sorted(allThreads))
+    }
+
     /// Repo-relative path for a file URL inside the main Git repository, or nil.
     func repoRelativePath(for url: URL) -> String? {
         guard let git else { return nil }
@@ -230,24 +300,29 @@ extension WorkspaceWindowModel {
         openProblemLocation(canonical, line: targetLine, column: 1)
     }
 
-    /// Builds a `ChatAttachment` for a PR review thread, including the referenced source lines when available.
+    /// Builds a `ChatAttachment` for a PR review thread, including the referenced source lines
+    /// only when the local file matches the pushed PR revision (no unsaved, uncommitted, or unpushed edits).
     func reviewCommentChatContext(_ thread: GitHubReviewThread) -> ChatAttachment {
         var snippet: String?
-        if let git, thread.isAnchoredToCurrentFile, let range = thread.lineRange {
+        if let git, thread.isAnchoredToCurrentFile, let range = thread.lineRange,
+           !git.status.upstream.isEmpty, git.status.ahead == 0, git.status.behind == 0 {
             let fileURL = FileNode.canonical(git.root.appending(path: thread.path))
-            let text: String? = if let buffer = loadedBuffer(for: fileURL) {
-                buffer.storage.string
-            } else if case .text(let file) = DiskSync.read(fileURL) {
-                file.text
-            } else {
-                nil
-            }
-            if let text {
-                let allLines = text.components(separatedBy: .newlines)
-                let start = max(1, min(range.lowerBound, allLines.count))
-                let end = max(start, min(range.upperBound, allLines.count))
-                if start <= allLines.count {
-                    snippet = (start...end).map { "\($0): \(allLines[$0 - 1])" }.joined(separator: "\n")
+            let buffer = loadedBuffer(for: fileURL)
+            if buffer?.isDirty != true, git.change(for: fileURL) == nil {
+                let text: String? = if let buffer {
+                    buffer.storage.string
+                } else if case .text(let file) = DiskSync.read(fileURL) {
+                    file.text
+                } else {
+                    nil
+                }
+                if let text {
+                    let allLines = text.components(separatedBy: .newlines)
+                    if range.lowerBound <= allLines.count {
+                        let start = max(1, range.lowerBound)
+                        let end = max(start, min(range.upperBound, allLines.count))
+                        snippet = (start...end).map { "\($0): \(allLines[$0 - 1])" }.joined(separator: "\n")
+                    }
                 }
             }
         }
@@ -620,21 +695,27 @@ struct GitHubReviewCommentsSection: View {
                 ? state.reviewThreads
                 : state.reviewThreads.filter { !$0.isResolved }
             Section {
-                if let error = state.reviewCommentsError, state.reviewThreads.isEmpty {
-                    Label(error, systemImage: "exclamationmark.triangle")
+                if let error = state.reviewCommentsError {
+                    Label(state.reviewThreads.isEmpty ? error : "Couldn’t refresh review comments: \(error)",
+                          systemImage: "exclamationmark.triangle")
                         .font(.callout)
                         .foregroundStyle(.paneSecondary)
-                } else if visible.isEmpty {
-                    HStack(spacing: 8) {
-                        Text("All \(resolvedCount) review \(resolvedCount == 1 ? "comment is" : "comments are") resolved.")
-                            .foregroundStyle(.paneSecondary)
-                        Button("Show Resolved") { model.showResolvedReviewComments = true }
-                            .buttonStyle(.link)
-                    }
-                    .font(.callout)
-                } else {
-                    ForEach(visible) { thread in
-                        ReviewThreadListRow(thread: thread, model: model)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !state.reviewThreads.isEmpty {
+                    if visible.isEmpty {
+                        HStack(spacing: 8) {
+                            Text("All \(resolvedCount) review \(resolvedCount == 1 ? "comment is" : "comments are") resolved.")
+                                .foregroundStyle(.paneSecondary)
+                            Button("Show Resolved") { model.showResolvedReviewComments = true }
+                                .buttonStyle(.link)
+                        }
+                        .font(.callout)
+                    } else {
+                        ForEach(visible) { thread in
+                            ReviewThreadListRow(thread: thread, model: model)
+                        }
                     }
                 }
             } header: {

@@ -394,10 +394,14 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
     public var url: URL? { rootComment?.url }
 
     public static let graphqlQuery = """
-        query($owner: String!, $name: String!, $number: Int!) {
+        query($owner: String!, $name: String!, $number: Int!, $after: String) {
           repository(owner: $owner, name: $name) {
             pullRequest(number: $number) {
-              reviewThreads(first: 100) {
+              reviewThreads(first: 100, after: $after) {
+                pageInfo {
+                  hasNextPage
+                  endCursor
+                }
                 nodes {
                   id
                   isResolved
@@ -409,6 +413,10 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
                   originalStartLine
                   diffSide
                   comments(first: 50) {
+                    pageInfo {
+                      hasNextPage
+                      endCursor
+                    }
                     nodes {
                       id
                       body
@@ -427,9 +435,34 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
         }
         """
 
-    /// `gh api graphql` arguments to fetch review threads for `pullRequestNumber`.
-    public static func fetchArguments(repository: GitHubRepository, pullRequestNumber: Int) -> [String] {
-        [
+    public static let commentsGraphQLQuery = """
+        query($id: ID!, $after: String) {
+          node(id: $id) {
+            ... on PullRequestReviewThread {
+              comments(first: 100, after: $after) {
+                pageInfo {
+                  hasNextPage
+                  endCursor
+                }
+                nodes {
+                  id
+                  body
+                  createdAt
+                  url
+                  author {
+                    __typename
+                    login
+                  }
+                }
+              }
+            }
+          }
+        }
+        """
+
+    /// `gh api graphql` arguments to fetch one page of review threads for `pullRequestNumber`.
+    public static func fetchArguments(repository: GitHubRepository, pullRequestNumber: Int, after: String? = nil) -> [String] {
+        var args = [
             "api", "graphql",
             "--hostname", repository.host,
             "-f", "query=\(graphqlQuery)",
@@ -437,6 +470,92 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
             "-f", "name=\(repository.name)",
             "-F", "number=\(pullRequestNumber)",
         ]
+        if let after, !after.isEmpty {
+            args += ["-f", "after=\(after)"]
+        }
+        return args
+    }
+
+    /// `gh api graphql` arguments to fetch additional comments for a thread with more than one page.
+    public static func fetchCommentsArguments(repository: GitHubRepository, threadID: String, after: String) -> [String] {
+        [
+            "api", "graphql",
+            "--hostname", repository.host,
+            "-f", "query=\(commentsGraphQLQuery)",
+            "-f", "id=\(threadID)",
+            "-f", "after=\(after)",
+        ]
+    }
+
+    /// One decoded page of PR review threads, along with pagination cursors if more data exists.
+    public struct Page: Equatable, Sendable {
+        public let threads: [GitHubReviewThread]
+        public let nextCursor: String?
+        /// Thread IDs whose comments connection has another page, mapped to their `endCursor`.
+        public let truncatedCommentCursors: [String: String]
+
+        public init(threads: [GitHubReviewThread], nextCursor: String? = nil, truncatedCommentCursors: [String: String] = [:]) {
+            self.threads = threads
+            self.nextCursor = nextCursor
+            self.truncatedCommentCursors = truncatedCommentCursors
+        }
+    }
+
+    /// One decoded page of comments for a single review thread.
+    public struct CommentsPage: Equatable, Sendable {
+        public let comments: [GitHubReviewComment]
+        public let nextCursor: String?
+
+        public init(comments: [GitHubReviewComment], nextCursor: String? = nil) {
+            self.comments = comments
+            self.nextCursor = nextCursor
+        }
+    }
+
+    private struct PageInfo: Decodable {
+        let hasNextPage: Bool?
+        let endCursor: String?
+
+        var nextCursor: String? {
+            guard hasNextPage == true, let endCursor, !endCursor.isEmpty else { return nil }
+            return endCursor
+        }
+    }
+
+    private struct RawComment: Decodable {
+        struct Author: Decodable {
+            let typename: String?
+            let login: String?
+            enum CodingKeys: String, CodingKey {
+                case typename = "__typename"
+                case login
+            }
+        }
+        let id: String
+        let body: String?
+        let createdAt: String?
+        let url: String?
+        let author: Author?
+
+        func toModel() -> GitHubReviewComment {
+            let login = author?.login?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = (login?.isEmpty == false ? login! : "ghost")
+            let isBot = author?.typename == "Bot" || name.lowercased().hasSuffix("[bot]")
+            let trimmedBody = (body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return GitHubReviewComment(
+                id: id,
+                author: name,
+                isBot: isBot,
+                body: trimmedBody,
+                createdAt: createdAt ?? "",
+                url: url.flatMap(URL.init(string:))
+            )
+        }
+    }
+
+    private struct CommentConnection: Decodable {
+        let pageInfo: PageInfo?
+        let nodes: [RawComment?]?
     }
 
     private struct Response: Decodable {
@@ -444,6 +563,7 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
             struct Repository: Decodable {
                 struct PullRequest: Decodable {
                     struct ThreadConnection: Decodable {
+                        let pageInfo: PageInfo?
                         let nodes: [RawThread?]?
                     }
                     let reviewThreads: ThreadConnection?
@@ -453,9 +573,6 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
             let repository: Repository?
         }
         struct RawThread: Decodable {
-            struct CommentConnection: Decodable {
-                let nodes: [RawComment?]?
-            }
             let id: String
             let isResolved: Bool?
             let isOutdated: Bool?
@@ -467,48 +584,34 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
             let diffSide: String?
             let comments: CommentConnection?
         }
-        struct RawComment: Decodable {
-            struct Author: Decodable {
-                let typename: String?
-                let login: String?
-                enum CodingKeys: String, CodingKey {
-                    case typename = "__typename"
-                    case login
-                }
+        let data: DataBody?
+    }
+
+    private struct CommentsResponse: Decodable {
+        struct DataBody: Decodable {
+            struct Node: Decodable {
+                let comments: CommentConnection?
             }
-            let id: String
-            let body: String?
-            let createdAt: String?
-            let url: String?
-            let author: Author?
+            let node: Node?
         }
         let data: DataBody?
     }
 
-    /// Parses a `gh api graphql` response into review threads sorted by path, line, and unresolved-first.
-    public static func parse(graphQLData data: Data) throws -> [GitHubReviewThread] {
+    /// Parses one `gh api graphql` review-threads page, returning its threads and any pagination cursors.
+    public static func parsePage(graphQLData data: Data) throws -> Page {
         let decoded = try JSONDecoder().decode(Response.self, from: data)
-        let rawThreads = decoded.data?.repository?.pullRequest?.reviewThreads?.nodes ?? []
+        let connection = decoded.data?.repository?.pullRequest?.reviewThreads
+        let rawThreads = connection?.nodes ?? []
+        var truncatedCommentCursors: [String: String] = [:]
         let threads: [GitHubReviewThread] = rawThreads.compactMap { raw in
             guard let raw, let path = raw.path?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty else {
                 return nil
             }
-            let comments: [GitHubReviewComment] = (raw.comments?.nodes ?? []).compactMap { c in
-                guard let c else { return nil }
-                let login = c.author?.login?.trimmingCharacters(in: .whitespacesAndNewlines)
-                let author = (login?.isEmpty == false ? login! : "ghost")
-                let isBot = c.author?.typename == "Bot" || author.lowercased().hasSuffix("[bot]")
-                let body = (c.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                return GitHubReviewComment(
-                    id: c.id,
-                    author: author,
-                    isBot: isBot,
-                    body: body,
-                    createdAt: c.createdAt ?? "",
-                    url: c.url.flatMap(URL.init(string:))
-                )
-            }
+            let comments: [GitHubReviewComment] = (raw.comments?.nodes ?? []).compactMap { $0?.toModel() }
             guard !comments.isEmpty else { return nil }
+            if let nextCommentsCursor = raw.comments?.pageInfo?.nextCursor {
+                truncatedCommentCursors[raw.id] = nextCommentsCursor
+            }
             let endLine = raw.line ?? raw.originalLine
             let rawStart = raw.line != nil ? raw.startLine : raw.originalStartLine
             let startLine: Int? = if let rawStart, let endLine, rawStart > 0, endLine > 0, rawStart != endLine {
@@ -528,7 +631,24 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
                 comments: comments
             )
         }
-        return threads.sorted { a, b in
+        return Page(
+            threads: sorted(threads),
+            nextCursor: connection?.pageInfo?.nextCursor,
+            truncatedCommentCursors: truncatedCommentCursors
+        )
+    }
+
+    /// Parses one `gh api graphql` follow-up comments page for a single review thread.
+    public static func parseCommentsPage(graphQLData data: Data) throws -> CommentsPage {
+        let decoded = try JSONDecoder().decode(CommentsResponse.self, from: data)
+        let connection = decoded.data?.node?.comments
+        let comments = (connection?.nodes ?? []).compactMap { $0?.toModel() }
+        return CommentsPage(comments: comments, nextCursor: connection?.pageInfo?.nextCursor)
+    }
+
+    /// Sorts review threads deterministically by path, starting line, unresolved-first, then id.
+    public static func sorted(_ threads: [GitHubReviewThread]) -> [GitHubReviewThread] {
+        threads.sorted { a, b in
             if a.path != b.path { return a.path < b.path }
             let la = a.targetLine ?? Int.max
             let lb = b.targetLine ?? Int.max
@@ -536,5 +656,10 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
             if a.isResolved != b.isResolved { return !a.isResolved }
             return a.id < b.id
         }
+    }
+
+    /// Parses a single `gh api graphql` response into review threads sorted by path, line, and unresolved-first.
+    public static func parse(graphQLData data: Data) throws -> [GitHubReviewThread] {
+        try parsePage(graphQLData: data).threads
     }
 }
