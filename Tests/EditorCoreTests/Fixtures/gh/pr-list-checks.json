@@ -1,0 +1,8 @@
+[{"number":42,"title":"Add checks list","state":"OPEN","isDraft":false,"url":"https://github.com/fixture/repo/pull/42",
+  "headRefName":"feature","headRepositoryOwner":{"login":"fixture"},"baseRefName":"main",
+  "statusCheckRollup":[
+    {"__typename":"CheckRun","name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/fixture/repo/actions/runs/100/job/203"},
+    {"__typename":"CheckRun","name":"lint","workflowName":"CI","status":"IN_PROGRESS","conclusion":"","detailsUrl":"https://github.com/fixture/repo/actions/runs/100/job/201"},
+    {"__typename":"CheckRun","name":"build (macos-latest)","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/fixture/repo/actions/runs/100/job/202"},
+    {"__typename":"StatusContext","context":"ci/external","state":"FAILURE","targetUrl":"https://ci.example.com/builds/77"},
+    {"__typename":"CheckRun","name":"CodeQL","workflowName":"","status":"COMPLETED","conclusion":"NEUTRAL","detailsUrl":"https://github.com/fixture/repo/runs/9001"}]}]

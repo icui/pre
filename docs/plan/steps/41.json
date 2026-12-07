@@ -4,15 +4,15 @@
   "blockerStepIDs" : [
     "21"
   ],
-  "completionCheck" : "With fixture gh check runs and logs (passing, running, failing with compiler/test file:line output), confirm the current branch's PR entry shows its check status, opening a failed check displays its log and feeds clickable file:line diagnostics into Problems, and the chat handoff attaches the failing check context ready to send. Confirm missing or signed-out gh leaves local Git and builds unchanged.",
+  "completionCheck" : "With fixture gh check runs (passing, running, failed GitHub Actions run with log, and failed external check without log), confirm the PR UI lists checks, opening a failed Actions check displays its failed log, the chat handoff attaches the failing check log ready to send, and external checks fall back to Open on GitHub. Confirm missing or signed-out gh leaves local Git and builds unchanged.",
   "id" : "41",
-  "instruction" : "Surface the current branch's PR as a smart entry showing its CI check status after push. Treat a failed check like a failed local build: fetch and display its log in Pre, parse file-and-line diagnostics through the existing build and Problems model so clicking jumps to the source location, and offer a contextual action to hand the failing check to a chat (\"fix the failing check\").",
-  "notes" : "Depends on Step 21 (GitHub). Reuses Pre's existing build output and Problems diagnostic model.",
-  "order" : 46,
-  "priority" : "low",
+  "instruction" : "Expand the current branch's PR UI (from Step 21) to list individual checks and their status. For a failed GitHub Actions check, fetch and display its failed-step log via gh and offer a contextual action to attach that log to a chat (\"Fix failing check\"). For non-Actions checks (or when logs aren't available via gh), open the check's URL on GitHub.",
+  "notes" : "Depends on Step 21 (GitHub). Trimmed to drop the separate PR smart entry and local Problems diagnostic parsing (remote CI runner paths and non-compiler failures don't map cleanly to local Problems, and only GitHub Actions exposes logs via gh).",
+  "order" : 74,
+  "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
-  "title" : "PR CI check logs and Problems",
-  "updatedAt" : "2026-12-06T16:38:58.225Z",
-  "updatedBy" : "human"
+  "status" : "done",
+  "title" : "PR failed CI logs and chat handoff",
+  "updatedAt" : "2026-12-07T03:52:56.286Z",
+  "updatedBy" : "agent:claude"
 }

@@ -74,6 +74,11 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var isDraftingPullRequest = false
     @Published var pullRequestError: String?
     @Published var showsCreatePullRequest = false
+    /// The pull request checks popover, and the check whose log it shows (nil: the list).
+    @Published var showsPullRequestChecks = false
+    @Published var shownCheckID: String?
+    /// Failed-step logs of GitHub Actions jobs, by job ID, fetched when first shown.
+    @Published var checkLogs: [String: CheckLogState] = [:]
     /// The review thread currently highlighted/expanded in a file editor, if any.
     @Published var focusedReviewThreadID: String?
     /// One-shot request (thread ID) for the file's header comments button to open its popover.

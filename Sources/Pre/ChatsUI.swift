@@ -2013,6 +2013,7 @@ private struct ChatAttachmentPill: View {
         case .reviewComment: "text.bubble"
         case .terminal: "terminal"
         case .build: "hammer"
+        case .check: "xmark.octagon"
         case .helpTopic: "book"
         case .pane: "macwindow"
         case .image: "photo"

@@ -29,6 +29,8 @@ public enum ChatProvider: String, Codable, Hashable, Sendable, CaseIterable {
 public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case file, selection, findResults, problems, changes, reviewComment, helpTopic, terminal, build
+        /// A pull request's failing CI check with its failed-step log.
+        case check
         /// A pasted image saved under `.pre/chats/images/` (`ChatImages`); `path` is the absolute file path.
         case image
         case pane = "view"
@@ -195,6 +197,20 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
             text += "\n\(label)\n\(snippet)\n"
         }
         return ChatAttachment(kind: .reviewComment, title: title, text: bounded(text, limit: limit), path: thread.path)
+    }
+
+    /// A failing pull request check and the end of its failed-step log, where errors usually are.
+    public static func failingCheck(_ check: GitHubCheck, log: String, pullRequestNumber: Int?,
+                                    limit: Int = textLimit) -> ChatAttachment {
+        let name = check.workflowName.map { "\($0) / \(check.name)" } ?? check.name
+        var text = "Failing GitHub Actions check “\(name)” (\(check.resultTitle.lowercased()))"
+        text += pullRequestNumber.map { " on pull request #\($0)" } ?? ""
+        text += ".\n"
+        if let url = check.url { text += "URL: \(url.absoluteString)\n" }
+        text += "\nFailed-step log:\n"
+        let room = max(0, limit - text.count)
+        let body = log.count > room ? "… (earlier lines omitted)\n" + String(log.suffix(max(0, room - 30))) : log
+        return ChatAttachment(kind: .check, title: "Check · " + check.name, text: text + body)
     }
 
     /// A very short quoted preview for a pill: the first line, cut to `length` characters.

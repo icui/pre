@@ -116,23 +116,118 @@ public enum GitHubAccess: Equatable, Sendable {
     }
 }
 
+/// One check on a pull request: a check run (GitHub Actions job or another app) or a commit status.
+public struct GitHubCheck: Identifiable, Equatable, Hashable, Sendable {
+    public enum Result: Int, Equatable, Hashable, Sendable, Comparable {
+        // Raw values order the checks list: failures first.
+        case failed, pending, passed, skipped
+
+        public static func < (a: Result, b: Result) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    /// A GitHub Actions job, whose log gh can fetch.
+    public struct ActionsJob: Equatable, Hashable, Sendable {
+        /// `HOST/OWNER/REPO` for `gh --repo`.
+        public let repository: String
+        public let runID: String
+        public let jobID: String
+    }
+
+    public let id: String
+    public let name: String
+    /// The Actions workflow ("Unit and Integration Tests"); nil for other checks.
+    public let workflowName: String?
+    public let result: Result
+    /// The raw conclusion or state (`TIMED_OUT`, `CANCELLED`, `ERROR`), for a label.
+    public let detail: String
+    public let url: URL?
+    public let actionsJob: ActionsJob?
+
+    public init(id: String, name: String, workflowName: String? = nil, result: Result, detail: String = "",
+                url: URL? = nil) {
+        self.id = id
+        self.name = name
+        self.workflowName = workflowName.flatMap { $0.isEmpty ? nil : $0 }
+        self.result = result
+        self.detail = detail
+        self.url = url
+        self.actionsJob = url.flatMap(Self.actionsJob(from:))
+    }
+
+    /// Classifies check runs (`status`, `conclusion`) and commit statuses (`state`).
+    public static func result(status: String?, conclusion: String?, state: String?) -> (Result, String) {
+        if let state {
+            let upper = state.uppercased()
+            switch upper {
+            case "SUCCESS": return (.passed, upper)
+            case "FAILURE", "ERROR": return (.failed, upper)
+            default: return (.pending, upper)
+            }
+        }
+        guard status?.uppercased() == "COMPLETED" else { return (.pending, status?.uppercased() ?? "") }
+        let upper = conclusion?.uppercased() ?? ""
+        switch upper {
+        case "SUCCESS": return (.passed, upper)
+        case "NEUTRAL", "SKIPPED", "STALE": return (.skipped, upper)
+        default: return (.failed, upper) // FAILURE, TIMED_OUT, CANCELLED, ACTION_REQUIRED, STARTUP_FAILURE
+        }
+    }
+
+    /// `https://HOST/OWNER/REPO/actions/runs/RUN/job/JOB`, the details URL of an Actions job.
+    /// Other apps' check runs (`/OWNER/REPO/runs/ID`) and commit statuses have no log in gh.
+    static func actionsJob(from url: URL) -> ActionsJob? {
+        guard let host = url.host()?.lowercased() else { return nil }
+        let parts = url.path().split(separator: "/").map(String.init)
+        guard parts.count >= 7, parts[2] == "actions", parts[3] == "runs", parts[5] == "job",
+              parts[4].allSatisfy(\.isNumber), parts[6].allSatisfy(\.isNumber) else { return nil }
+        return ActionsJob(repository: "\(host)/\(parts[0])/\(parts[1])", runID: parts[4], jobID: parts[6])
+    }
+
+    /// Whether Pre can show this check's failed-step log.
+    public var hasLog: Bool { result == .failed && actionsJob != nil }
+
+    /// "Failed", "Timed out", "Running"…
+    public var resultTitle: String {
+        switch result {
+        case .passed: return "Passed"
+        case .skipped: return detail == "NEUTRAL" ? "Neutral" : "Skipped"
+        case .pending: return detail == "QUEUED" || detail == "PENDING" || detail == "EXPECTED" ? "Queued" : "Running"
+        case .failed:
+            switch detail {
+            case "TIMED_OUT": return "Timed out"
+            case "CANCELLED": return "Cancelled"
+            case "ACTION_REQUIRED": return "Action required"
+            case "STARTUP_FAILURE": return "Startup failure"
+            case "ERROR": return "Error"
+            default: return "Failed"
+            }
+        }
+    }
+
+    /// `gh run view --job <id> --log-failed`: the failed steps' log of an Actions job.
+    public static func logArguments(_ job: ActionsJob) -> [String] {
+        ["run", "view", "--repo", job.repository, "--job", job.jobID, "--log-failed"]
+    }
+}
+
 /// Combined state of a pull request's checks (`statusCheckRollup`).
 public struct GitHubChecks: Equatable, Sendable {
-    public var passed = 0
-    public var failed = 0
-    public var pending = 0
-    public var skipped = 0
+    /// Every check, failures first, then running, passed and skipped.
+    public private(set) var items: [GitHubCheck] = []
 
-    public init(passed: Int = 0, failed: Int = 0, pending: Int = 0, skipped: Int = 0) {
-        self.passed = passed
-        self.failed = failed
-        self.pending = pending
-        self.skipped = skipped
+    public init(_ items: [GitHubCheck] = []) {
+        self.items = items.enumerated().sorted { a, b in
+            a.element.result != b.element.result ? a.element.result < b.element.result : a.offset < b.offset
+        }.map(\.element)
     }
 
     public enum State: Equatable, Sendable { case none, passing, pending, failing }
 
-    public var total: Int { passed + failed + pending + skipped }
+    public var passed: Int { items.count { $0.result == .passed } }
+    public var failed: Int { items.count { $0.result == .failed } }
+    public var pending: Int { items.count { $0.result == .pending } }
+    public var skipped: Int { items.count { $0.result == .skipped } }
+    public var total: Int { items.count }
 
     public var state: State {
         if failed > 0 { return .failing }
@@ -149,23 +244,45 @@ public struct GitHubChecks: Equatable, Sendable {
         case .passing: "All \(total) checks passed"
         }
     }
+}
 
-    /// Counts check runs (`status`, `conclusion`) and commit statuses (`state`).
-    mutating func add(status: String?, conclusion: String?, state: String?) {
-        if let state {
-            switch state.uppercased() {
-            case "SUCCESS": passed += 1
-            case "FAILURE", "ERROR": failed += 1
-            default: pending += 1
+/// The failed-step log `gh run view --log-failed` prints, made readable.
+public enum GitHubCheckLog {
+    /// gh prints `JOB<TAB>STEP<TAB>TIMESTAMP TEXT` per line. Keeps the text, adds a heading per
+    /// step, and drops timestamps, color codes and `##[group]` markers. Other lines stay as they are.
+    public static func clean(_ raw: String) -> String {
+        var lines: [String] = []
+        var step: String?
+        for rawLine in raw.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            var line = stripANSI(String(rawLine)).replacingOccurrences(of: "\u{FEFF}", with: "")
+            let fields = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
+            if fields.count == 3 {
+                let lineStep = String(fields[1])
+                if lineStep != step {
+                    if !lines.isEmpty, lines.last?.isEmpty == false { lines.append("") }
+                    lines.append("── \(lineStep) ──")
+                    step = lineStep
+                }
+                line = dropTimestamp(String(fields[2]))
             }
-            return
+            if line.hasPrefix("##[endgroup]") { continue }
+            if line.hasPrefix("##[group]") { line.removeFirst("##[group]".count) }
+            lines.append(line)
         }
-        guard status?.uppercased() == "COMPLETED" else { pending += 1; return }
-        switch conclusion?.uppercased() ?? "" {
-        case "SUCCESS": passed += 1
-        case "NEUTRAL", "SKIPPED", "STALE": skipped += 1
-        default: failed += 1 // FAILURE, TIMED_OUT, CANCELLED, ACTION_REQUIRED, STARTUP_FAILURE
-        }
+        while lines.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { lines.removeLast() }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func stripANSI(_ text: String) -> String {
+        guard text.contains("\u{1B}") else { return text }
+        return text.replacingOccurrences(of: "\u{1B}\\[[0-9;?]*[A-Za-z]", with: "", options: .regularExpression)
+    }
+
+    /// `2026-12-06T00:47:22.1234567Z text` → `text`.
+    private static func dropTimestamp(_ text: String) -> String {
+        guard let range = text.range(of: #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z ?"#, options: .regularExpression)
+        else { return text }
+        return String(text[range.upperBound...])
     }
 }
 
@@ -213,9 +330,14 @@ public struct GitHubPullRequest: Equatable, Sendable {
     private struct Raw: Decodable {
         struct Owner: Decodable { let login: String }
         struct Check: Decodable {
+            let name: String?
+            let context: String?
+            let workflowName: String?
             let status: String?
             let conclusion: String?
             let state: String?
+            let detailsUrl: String?
+            let targetUrl: String?
         }
         let number: Int
         let title: String
@@ -235,10 +357,12 @@ public struct GitHubPullRequest: Equatable, Sendable {
         let prs: [GitHubPullRequest] = raws.compactMap { raw in
             guard raw.headRepositoryOwner?.login.lowercased() == repository.owner.lowercased(),
                   let state = State(rawValue: raw.state.uppercased()), let url = URL(string: raw.url) else { return nil }
-            var checks = GitHubChecks()
-            for check in raw.statusCheckRollup ?? [] {
-                checks.add(status: check.status, conclusion: check.conclusion, state: check.state)
-            }
+            let checks = GitHubChecks((raw.statusCheckRollup ?? []).enumerated().map { index, check in
+                let (result, detail) = GitHubCheck.result(status: check.status, conclusion: check.conclusion, state: check.state)
+                let name = check.name ?? check.context ?? "Check"
+                return GitHubCheck(id: "\(index):\(name)", name: name, workflowName: check.workflowName, result: result,
+                                   detail: detail, url: (check.detailsUrl ?? check.targetUrl).flatMap { URL(string: $0) })
+            })
             return GitHubPullRequest(number: raw.number, title: raw.title, state: state, isDraft: raw.isDraft ?? false,
                                      url: url, headRefName: raw.headRefName ?? "", baseRefName: raw.baseRefName ?? "",
                                      checks: checks)

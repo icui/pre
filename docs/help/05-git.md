@@ -40,6 +40,13 @@ To have an agent CLI write the draft instead, choose **Claude Code**, **Codex**,
 
 The **…** menu at the end of the row opens the repository or the last pushed commit on GitHub and refreshes the pull request. Pre checks GitHub at most once a minute on its own, and right after you push. To see a file or commit on GitHub, choose **Open on GitHub** from its context menu, or from a file pane's title menu, which links the line at the insertion point when the file has no unpushed changes. The item appears only once GitHub has the commit or file, so push first to link new work.
 
+### Checks and failing CI
+
+Click the checks badge on the pull request row to list every check, failures first, with its workflow and result (Failed, Running, Passed, Skipped).
+
+- **Failed GitHub Actions checks** show a chevron. Click one to load the log of its failed steps through `gh`, grouped by step, with error lines in red. **Fix Failing Check** starts a new chat with the end of that log attached and a prompt to fix it, ready for you to send; **Add to Chat** attaches it to a chat you already have.
+- **Other checks** (other CI services and apps, or ones still running) open on GitHub, where their details live. If `gh` can't fetch a log, for example because it has expired, the log view says why and offers **Open on GitHub**.
+
 ### Review comments in the workspace
 
 When the current branch's pull request has review comments from teammates or review bots, Pre fetches them through `gh` and shows them in two places:

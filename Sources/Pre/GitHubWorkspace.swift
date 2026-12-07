@@ -2,6 +2,13 @@ import AppKit
 import EditorCore
 import SwiftUI
 
+/// A GitHub Actions job's failed-step log in the checks popover.
+enum CheckLogState: Equatable {
+    case loading
+    case loaded(String)
+    case failed(String)
+}
+
 /// What Pre knows about GitHub for the window's repository. Local Git never waits on it.
 struct GitHubState: Equatable {
     /// The selected remote's GitHub repository; nil when it isn't on GitHub (or there's no remote).
@@ -330,6 +337,53 @@ extension WorkspaceWindowModel {
         return .reviewComment(thread, pullRequestNumber: gitHub.pullRequest?.number, codeSnippet: snippet)
     }
 
+    // MARK: PR Checks
+
+    /// Shows a failed Actions check's log in the checks popover; other checks open on GitHub.
+    func showCheck(_ check: GitHubCheck) {
+        guard check.hasLog, let job = check.actionsJob else {
+            openOnGitHub(check.url)
+            return
+        }
+        shownCheckID = check.id
+        if case .loaded = checkLogs[job.jobID] { return }
+        if checkLogs[job.jobID] == .loading { return }
+        loadCheckLog(job)
+    }
+
+    /// Fetches the job's failed-step log with `gh run view --job <id> --log-failed`.
+    func loadCheckLog(_ job: GitHubCheck.ActionsJob) {
+        checkLogs[job.jobID] = .loading
+        Task {
+            let output = await runGH(GitHubCheck.logArguments(job), timeout: 60)
+            if output.outcome.isSuccess {
+                var text = GitHubCheckLog.clean(output.stdoutText)
+                if text.count > Self.checkLogLimit {
+                    text = "… (earlier lines omitted; Open on GitHub for the full log)\n" + String(text.suffix(Self.checkLogLimit))
+                }
+                checkLogs[job.jobID] = text.isEmpty ? .failed("GitHub has no failed-step log for this job.") : .loaded(text)
+            } else {
+                checkLogs[job.jobID] = .failed(Self.ghMessage(output, fallback: "Couldn’t read the check’s log"))
+            }
+        }
+    }
+
+    /// The most log text kept for display: the end, where the errors usually are.
+    static let checkLogLimit = 200_000
+
+    /// The failing check and its loaded log, for a chat.
+    func failingCheckChatContext(_ check: GitHubCheck) -> ChatAttachment? {
+        guard let job = check.actionsJob, case .loaded(let log) = checkLogs[job.jobID] else { return nil }
+        return .failingCheck(check, log: log, pullRequestNumber: gitHub.pullRequest?.number)
+    }
+
+    /// Starts a new chat with the failing check's log attached and a prompt to fix it, ready to send.
+    func fixFailingCheck(_ check: GitHubCheck) {
+        guard let attachment = failingCheckChatContext(check) else { return }
+        showsPullRequestChecks = false
+        newChat(prompt: "Fix the failing check “\(check.name)”. Its failed-step log is attached.", attachments: [attachment])
+    }
+
     // MARK: Create Pull Request
 
     var currentPullRequestDraft: Binding<GitHubPullRequestDraft> {
@@ -542,7 +596,7 @@ struct GitHubPullRequestRow: View {
                 .help("Open pull request #\(pr.number) on GitHub")
                 PullRequestStateBadge(pr: pr)
                 if pr.state == .open, pr.checks.total > 0 {
-                    ChecksBadge(checks: pr.checks)
+                    ChecksBadge(model: model, checks: pr.checks)
                 }
                 if !state.reviewThreads.isEmpty {
                     ReviewCommentsBadge(unresolved: state.unresolvedReviewCount, total: state.reviewThreads.count)
@@ -621,26 +675,259 @@ private struct PullRequestStateBadge: View {
     }
 }
 
+/// The checks rollup; opens the list of checks in a popover.
 private struct ChecksBadge: View {
+    @ObservedObject var model: WorkspaceWindowModel
     let checks: GitHubChecks
 
     var body: some View {
-        let (symbol, color): (String, Color) = switch checks.state {
+        Button {
+            model.shownCheckID = nil
+            model.showsPullRequestChecks.toggle()
+        } label: {
+            HStack(spacing: 3) {
+                CheckResultIcon(state: checks.state)
+                if checks.state == .failing {
+                    Text("\(checks.failed)").monospacedDigit()
+                }
+            }
+        }
+        .buttonStyle(.borderless)
+        .fixedSize()
+        .help(checks.summary + " — show checks")
+        .accessibilityLabel("Checks: \(checks.summary)")
+        .accessibilityIdentifier("PrePullRequestChecksButton")
+        .popover(isPresented: $model.showsPullRequestChecks, arrowEdge: .bottom) {
+            PullRequestChecksPopover(model: model)
+        }
+    }
+}
+
+private struct CheckResultIcon: View {
+    let symbol: String
+    let color: Color
+
+    init(state: GitHubChecks.State) {
+        (symbol, color) = switch state {
         case .failing: ("xmark.circle.fill", .red)
         case .pending: ("clock.fill", .orange)
         case .passing: ("checkmark.circle.fill", .green)
         case .none: ("circle", .secondary)
         }
-        HStack(spacing: 3) {
-            Image(systemName: symbol).foregroundStyle(color)
-            if checks.state == .failing {
-                Text("\(checks.failed)").monospacedDigit()
+    }
+
+    init(result: GitHubCheck.Result) {
+        (symbol, color) = switch result {
+        case .failed: ("xmark.circle.fill", .red)
+        case .pending: ("clock.fill", .orange)
+        case .passed: ("checkmark.circle.fill", .green)
+        case .skipped: ("minus.circle", .secondary)
+        }
+    }
+
+    var body: some View {
+        Image(systemName: symbol).foregroundStyle(color)
+    }
+}
+
+/// The pull request's checks, failures first; a failed Actions check opens its log in place.
+private struct PullRequestChecksPopover: View {
+    @ObservedObject var model: WorkspaceWindowModel
+
+    var body: some View {
+        let checks = model.gitHub.pullRequest?.checks ?? GitHubChecks()
+        if let id = model.shownCheckID, let check = checks.items.first(where: { $0.id == id }) {
+            CheckLogView(model: model, check: check)
+        } else {
+            list(checks)
+        }
+    }
+
+    private func list(_ checks: GitHubChecks) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(checks.items) { check in
+                    CheckRow(model: model, check: check)
+                }
+            }
+            .padding(.horizontal, 8)
+        }
+        .contentMargins(.vertical, 6, for: .scrollContent)
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .safeAreaBar(edge: .top, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Checks").font(.headline)
+                Spacer()
+                Text(checks.summary)
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+        }
+        .frame(width: 380)
+        .frame(maxHeight: 440)
+    }
+}
+
+private struct CheckRow: View {
+    @ObservedObject var model: WorkspaceWindowModel
+    let check: GitHubCheck
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        let action: String? = check.hasLog ? "Show Log" : check.url == nil ? nil : "Open on GitHub"
+        HStack(spacing: 8) {
+            CheckResultIcon(result: check.result)
+                .font(.system(size: 12))
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(check.name)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let workflow = check.workflowName {
+                    Text(workflow)
+                        .font(.caption)
+                        .foregroundStyle(.paneSecondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            Text(check.resultTitle)
+                .font(.caption)
+                .foregroundStyle(check.result == .failed ? Color.red : Color.paneSecondary)
+            if action != nil {
+                Image(systemName: check.hasLog ? "chevron.right" : "arrow.up.forward.square")
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+                    .frame(width: 14)
             }
         }
-        .fixedSize()
-        .help(checks.summary)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Checks: \(checks.summary)")
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 6)
+                .fill(hover.isHovering && action != nil ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear))
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 6))
+        .onTapGesture { if action != nil { model.showCheck(check) } }
+        .onHover { hover.isHovering = $0 }
+        .help(action.map { "\($0): \(check.name)" } ?? check.name)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(action != nil ? .isButton : [])
+        .accessibilityAction { if action != nil { model.showCheck(check) } }
+        .contextMenu {
+            if check.hasLog {
+                Button("Show Log") { model.showCheck(check) }
+            }
+            if let url = check.url {
+                Button("Open on GitHub") { model.openOnGitHub(url) }
+            }
+            Button("Copy Name") { model.copyToPasteboard(check.name) }
+        }
+    }
+}
+
+/// A failed Actions check's failed-step log, with the chat handoff.
+private struct CheckLogView: View {
+    @ObservedObject var model: WorkspaceWindowModel
+    let check: GitHubCheck
+
+    var body: some View {
+        let state = check.actionsJob.flatMap { model.checkLogs[$0.jobID] } ?? .loading
+        let isLoaded = if case .loaded = state { true } else { false }
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Button { model.shownCheckID = nil } label: {
+                    Label("Checks", systemImage: "chevron.left")
+                }
+                .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true))
+                .fixedSize()
+                .help("Back to all checks")
+                CheckResultIcon(result: check.result)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(check.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                    Text([check.workflowName, check.resultTitle].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(.paneSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if let url = check.url {
+                    Button { model.openOnGitHub(url) } label: {
+                        Label("Open on GitHub", systemImage: "arrow.up.forward.square").labelStyle(.iconOnly)
+                    }
+                    .buttonStyle(FlatToolbarButtonStyle())
+                    .help("Open the full log on GitHub")
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            Divider()
+            Group {
+                switch state {
+                case .loading:
+                    ProgressView("Loading failed-step log…")
+                        .controlSize(.small)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .failed(let message):
+                    VStack(spacing: 10) {
+                        Label(message, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.paneSecondary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack {
+                            if let job = check.actionsJob {
+                                Button("Try Again") { model.loadCheckLog(job) }
+                            }
+                            if let url = check.url {
+                                Button("Open on GitHub") { model.openOnGitHub(url) }
+                            }
+                        }
+                    }
+                    .padding(20)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .loaded(let log):
+                    PatchText(text: Self.styled(log))
+                }
+            }
+            .frame(height: 380)
+            Divider()
+            HStack(spacing: 8) {
+                Text("Attaches the end of the log to a chat.")
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+                Spacer(minLength: 8)
+                AddToChatAction(window: model, title: "Add to Chat") { model.failingCheckChatContext(check) }
+                    .fixedSize()
+                    .disabled(!isLoaded)
+                Button("Fix Failing Check") { model.fixFailingCheck(check) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!isLoaded)
+                    .help("Start a chat with this log attached, ready to send")
+                    .accessibilityIdentifier("PreFixFailingCheckButton")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .frame(width: 640)
+    }
+
+    /// Step headings bold, error lines red.
+    private static func styled(_ log: String) -> AttributedString {
+        var result = AttributedString()
+        for line in log.split(separator: "\n", omittingEmptySubsequences: false) {
+            var part = AttributedString(line + "\n")
+            if line.hasPrefix("── ") {
+                part.inlinePresentationIntent = .stronglyEmphasized
+            } else if line.hasPrefix("##[error]") || line.localizedCaseInsensitiveContains("error:") {
+                part.foregroundColor = .red
+            }
+            result += part
+        }
+        return result
     }
 }
 

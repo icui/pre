@@ -6,6 +6,7 @@
 #   review-threads.json  what `gh api graphql` prints for PR review threads (default empty nodes)
 #   reviews    "ok" (default) or "fail"
 #   create     "ok" (default) or "fail"
+#   logs/<job id>.txt    what `gh run view --job <id> --log-failed` prints (missing: gh's "log not found" error)
 #   delay      seconds every call waits first (default 0), to mimic a slow connection
 # Every call is appended to args.log; `pr create` saves its stdin body to body.txt.
 dir=${FAKE_GH_DIR:-/tmp/pre-fake-gh}
@@ -32,8 +33,13 @@ case "$1 $2" in
     fi
     title=""; for a in "$@"; do case "$a" in --title=*) title=${a#--title=} ;; esac; done
     draft=false; for a in "$@"; do [ "$a" = --draft ] && draft=true; done
-    printf '[{"number":42,"title":"%s","state":"OPEN","isDraft":%s,"url":"https://github.com/fixture/repo/pull/42","headRefName":"feature","headRepositoryOwner":{"login":"fixture"},"baseRefName":"main","statusCheckRollup":[{"__typename":"CheckRun","status":"IN_PROGRESS","conclusion":""},{"__typename":"CheckRun","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}]}]\n' "$title" "$draft" > "$dir/prs.json"
+    printf '[{"number":42,"title":"%s","state":"OPEN","isDraft":%s,"url":"https://github.com/fixture/repo/pull/42","headRefName":"feature","headRepositoryOwner":{"login":"fixture"},"baseRefName":"main","statusCheckRollup":[{"__typename":"CheckRun","name":"lint","workflowName":"CI","status":"IN_PROGRESS","conclusion":"","detailsUrl":"https://github.com/fixture/repo/actions/runs/100/job/201"},{"__typename":"CheckRun","name":"build (macos-latest)","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/fixture/repo/actions/runs/100/job/202"},{"__typename":"CheckRun","name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/fixture/repo/actions/runs/100/job/203"}]}]\n' "$title" "$draft" > "$dir/prs.json"
     echo "https://github.com/fixture/repo/pull/42"; exit 0 ;;
+  "run view")
+    [ "$auth" = signed-in ] || { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
+    job=""; prev=""; for a in "$@"; do [ "$prev" = --job ] && job=$a; prev=$a; done
+    [ -f "$dir/logs/$job.txt" ] || { echo "failed to get run log: log not found" >&2; exit 1; }
+    cat "$dir/logs/$job.txt"; exit 0 ;;
   "api graphql")
     [ "$auth" = signed-in ] || { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
     if [ "$(cat "$dir/reviews" 2>/dev/null || echo ok)" = fail ]; then
