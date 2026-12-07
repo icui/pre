@@ -425,7 +425,7 @@ private struct BlankSlotLeaf: View {
                         }
                         .menuStyle(.button)
                         .menuIndicator(.hidden)
-                        .buttonStyle(FlatToolbarButtonStyle())
+                        .buttonStyle(FlatToolbarButtonStyle(elevatesWhenPressed: true))
                         .fixedSize()
                         .help("Layout Options")
                         .accessibilityLabel("Layout Options")

@@ -217,7 +217,7 @@ private struct ExplorerModePicker: View {
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
-        .buttonStyle(FlatToolbarButtonStyle())
+        .buttonStyle(FlatToolbarButtonStyle(elevatesWhenPressed: true))
         .fixedSize()
         .accessibilityLabel("Explorer view")
         .accessibilityValue(explorer.mode.rawValue)

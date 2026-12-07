@@ -45,10 +45,13 @@ struct FlatToolbarButtonStyle: ButtonStyle {
     var flexibleWidth = false
     /// Smaller (26×22) target for buttons inside list rows.
     var isCompact = false
+    /// Uses the elevated active surface while pressed (e.g. `Menu` buttons while their menu is open).
+    var elevatesWhenPressed = false
 
     func makeBody(configuration: Configuration) -> some View {
         FlatToolbarButton(configuration: configuration, isSelected: isSelected,
-                          isSegment: isSegment, flexibleWidth: flexibleWidth, isCompact: isCompact)
+                          isSegment: isSegment, flexibleWidth: flexibleWidth, isCompact: isCompact,
+                          elevatesWhenPressed: elevatesWhenPressed)
     }
 
     private struct FlatToolbarButton: View {
@@ -57,20 +60,22 @@ struct FlatToolbarButtonStyle: ButtonStyle {
         let isSegment: Bool
         let flexibleWidth: Bool
         let isCompact: Bool
+        let elevatesWhenPressed: Bool
         @Environment(\.isEnabled) private var isEnabled
         @StateObject private var hover = HoverState()
 
         var body: some View {
+            let isActive = isSelected || (elevatesWhenPressed && isEnabled && configuration.isPressed)
             configuration.label
                 .symbolRenderingMode(.monochrome)
                 .foregroundStyle(Color(nsColor: !isEnabled ? .disabledControlTextColor
-                                       : isSelected ? .labelColor : .secondaryLabelColor))
+                                       : isActive ? .labelColor : .secondaryLabelColor))
                 .padding(.horizontal, flexibleWidth ? 7 : 0)
                 .frame(minWidth: flexibleWidth ? 32 : nil)
                 .frame(width: (isSegment || flexibleWidth) ? nil : isCompact ? 26 : 32,
                        height: isSegment ? 24 : isCompact ? 22 : 28)
                 .background {
-                    if isSelected {
+                    if isActive {
                         let shape = RoundedRectangle(cornerRadius: isSegment ? 12 : 6, style: .continuous)
                         shape
                             .fill(Color(nsColor: SegmentThumbStyle.fill))
