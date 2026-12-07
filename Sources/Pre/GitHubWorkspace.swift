@@ -807,9 +807,8 @@ private struct ReviewThreadListRow: View {
             AddToChatAction(window: model, title: "Add to Chat", systemImage: "plus.bubble") {
                 model.reviewCommentChatContext(thread)
             }
-            .buttonStyle(.borderless)
-            .controlSize(.small)
-            .foregroundStyle(.paneSecondary)
+            .buttonStyle(FlatToolbarButtonStyle(isCompact: true))
+            .font(.system(size: 12))
             .help("Attach this review comment to a chat")
             .accessibilityIdentifier("PreAttachReviewCommentButton-\(thread.id)")
         }
@@ -925,7 +924,9 @@ private struct FileReviewCommentsPopover: View {
                 .padding(.horizontal, 8)
             }
             .contentMargins(.top, 6, for: .scrollContent)
-            .contentMargins(.bottom, 6, for: .scrollContent)
+            // Without a footer, the popover's 1 pt border eats into the bottom margin; 7 pt shows the
+            // same gap as above the first row (measured from screenshots, tuned by eye to 7.5).
+            .contentMargins(.bottom, hasFooter(visible) ? 6 : 7.5, for: .scrollContent)
             .scrollEdgeEffectStyle(.soft, for: .vertical)
             .onAppear {
                 if let id = model.focusedReviewThreadID { proxy.scrollTo(id, anchor: .center) }
@@ -950,6 +951,8 @@ private struct FileReviewCommentsPopover: View {
             .padding(.bottom, 8)
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
+            // Only when it has buttons: an empty footer left a tall blank strip under a single comment.
+            if hasFooter(visible) {
             HStack(spacing: 4) {
                 if visible.count > 1 {
                     ChatOutlineFooterButton(title: "Previous", symbol: "chevron.up", helpText: "Previous review comment") {
@@ -972,9 +975,14 @@ private struct FileReviewCommentsPopover: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
+            }
         }
         .frame(width: 340)
         .frame(maxHeight: 440)
+    }
+
+    private func hasFooter(_ visible: [GitHubReviewThread]) -> Bool {
+        visible.count > 1 || (resolvedCount > 0 && unresolvedCount > 0)
     }
 
     private var summary: String {
@@ -1028,6 +1036,7 @@ private struct FileReviewThreadRow: View {
                         ReviewTagBadge(title: "Outdated", color: .orange)
                     }
                     Spacer(minLength: 0)
+                    actions
                 }
 
                 if let root = thread.rootComment {
@@ -1070,29 +1079,6 @@ private struct FileReviewThreadRow: View {
         }
         .contentShape(RoundedRectangle(cornerRadius: 6))
         .onTapGesture(perform: jump)
-        .overlay(alignment: .topTrailing) {
-            if hover.isHovering || isFocused {
-                HStack(spacing: 2) {
-                    AddToChatAction(window: model, title: "Add to Chat", systemImage: "plus.bubble") {
-                        model.reviewCommentChatContext(thread)
-                    }
-                    .help("Attach this review comment to a chat")
-                    .accessibilityIdentifier("PreAttachReviewCommentButton-\(thread.id)")
-
-                    if let url = thread.url {
-                        Button { model.openOnGitHub(url) } label: {
-                            Label("Open on GitHub", systemImage: "arrow.up.forward.square").labelStyle(.iconOnly)
-                        }
-                        .help("Open comment on GitHub")
-                    }
-                }
-                .buttonStyle(.borderless)
-                .controlSize(.small)
-                .foregroundStyle(.paneSecondary)
-                .padding(.top, 5)
-                .padding(.trailing, 6)
-            }
-        }
         .onHover { hover.isHovering = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isButton)
@@ -1112,6 +1098,31 @@ private struct FileReviewThreadRow: View {
                 Button("Copy Comment") { model.copyToPasteboard(body) }
             }
         }
+    }
+
+    /// Add to Chat and Open on GitHub, shown while the row is hovered or current. They keep their space
+    /// otherwise so the row doesn't reflow, and use the header buttons' flat style for a full-size target.
+    private var actions: some View {
+        HStack(spacing: 0) {
+            AddToChatAction(window: model, title: "Add to Chat", systemImage: "plus.bubble") {
+                model.reviewCommentChatContext(thread)
+            }
+            .help("Attach this review comment to a chat")
+            .accessibilityIdentifier("PreAttachReviewCommentButton-\(thread.id)")
+
+            if let url = thread.url {
+                Button { model.openOnGitHub(url) } label: {
+                    Label("Open on GitHub", systemImage: "arrow.up.forward.square").labelStyle(.iconOnly)
+                }
+                .help("Open comment on GitHub")
+            }
+        }
+        .buttonStyle(FlatToolbarButtonStyle(isCompact: true))
+        .font(.system(size: 12))
+        // Let the 22 pt targets overhang the byline instead of making the top line taller.
+        .padding(.vertical, -3)
+        .opacity(hover.isHovering || isFocused ? 1 : 0)
+        .allowsHitTesting(hover.isHovering || isFocused)
     }
 
     private func commentBody(_ comment: GitHubReviewComment, lineLimit: Int?) -> some View {

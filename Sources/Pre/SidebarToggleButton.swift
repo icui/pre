@@ -25,10 +25,12 @@ struct FlatToolbarButtonStyle: ButtonStyle {
     var isSelected = false
     var isSegment = false
     var flexibleWidth = false
+    /// Smaller (26×22) target for buttons inside list rows.
+    var isCompact = false
 
     func makeBody(configuration: Configuration) -> some View {
         FlatToolbarButton(configuration: configuration, isSelected: isSelected,
-                          isSegment: isSegment, flexibleWidth: flexibleWidth)
+                          isSegment: isSegment, flexibleWidth: flexibleWidth, isCompact: isCompact)
     }
 
     private struct FlatToolbarButton: View {
@@ -36,6 +38,7 @@ struct FlatToolbarButtonStyle: ButtonStyle {
         let isSelected: Bool
         let isSegment: Bool
         let flexibleWidth: Bool
+        let isCompact: Bool
         @Environment(\.isEnabled) private var isEnabled
         @StateObject private var hover = HoverState()
 
@@ -46,8 +49,8 @@ struct FlatToolbarButtonStyle: ButtonStyle {
                                        : isSelected ? .labelColor : .secondaryLabelColor))
                 .padding(.horizontal, flexibleWidth ? 7 : 0)
                 .frame(minWidth: flexibleWidth ? 32 : nil)
-                .frame(width: (isSegment || flexibleWidth) ? nil : 32,
-                       height: isSegment ? 24 : 28)
+                .frame(width: (isSegment || flexibleWidth) ? nil : isCompact ? 26 : 32,
+                       height: isSegment ? 24 : isCompact ? 22 : 28)
                 .background {
                     RoundedRectangle(cornerRadius: isSegment ? 12 : 6)
                         .fill(isEnabled && configuration.isPressed ? AnyShapeStyle(.fill)

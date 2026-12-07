@@ -76,30 +76,35 @@ struct AddToChatAction: View {
     let attachment: () -> ChatAttachment?
 
     var body: some View {
-        if window.chats.active.count > 1 {
+        if let systemImage {
+            // Always a plain Button so callers' button styles (hit area, hover) apply;
+            // with several chats, choose one from a menu at the pointer.
+            Button {
+                let chats = window.chats.active
+                if chats.count > 1 {
+                    let menu = NSMenu()
+                    for chat in chats {
+                        menu.addItem(ActionMenuItem(chat.title) { attach(to: chat.id) })
+                    }
+                    menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+                } else {
+                    attach(to: chats.first?.id)
+                }
+            } label: {
+                Label(title, systemImage: systemImage).labelStyle(.iconOnly)
+            }
+        } else if window.chats.active.count > 1 {
             Menu {
                 ForEach(window.chats.active) { chat in
                     Button(chat.title) { attach(to: chat.id) }
                 }
             } label: {
-                label
+                Text(title)
             }
-            .menuIndicator(systemImage == nil ? .visible : .hidden)
-            .fixedSize()
         } else {
-            Button {
+            Button(title) {
                 attach(to: window.chats.active.first?.id)
-            } label: {
-                label
             }
-        }
-    }
-
-    @ViewBuilder private var label: some View {
-        if let systemImage {
-            Label(title, systemImage: systemImage).labelStyle(.iconOnly)
-        } else {
-            Text(title)
         }
     }
 
