@@ -835,7 +835,6 @@ struct FileReviewCommentsButton: View {
     @MainActor
     final class PopoverState: ObservableObject {
         @Published var isPresented = false
-        @Published var listHeight: CGFloat = 0
     }
 
     let entry: SmartEntry
@@ -862,7 +861,7 @@ struct FileReviewCommentsButton: View {
             .accessibilityLabel("PR Review Comments")
             .accessibilityIdentifier("PreFileReviewCommentsButton")
             .popover(isPresented: $popover.isPresented, arrowEdge: .bottom) {
-                FileReviewCommentsPopover(threads: threads, state: popover, model: model, jump: jump)
+                FileReviewCommentsPopover(threads: threads, model: model, jump: jump)
             }
             .onAppear { takeRequest(threads) }
             .onChange(of: model.reviewCommentsRequest) { takeRequest(threads) }
@@ -893,9 +892,9 @@ struct FileReviewCommentsButton: View {
     }
 }
 
+/// Laid out like the chat Outline popover: header with a summary, rounded hover rows, footer buttons.
 private struct FileReviewCommentsPopover: View {
     let threads: [GitHubReviewThread]
-    @ObservedObject var state: FileReviewCommentsButton.PopoverState
     @ObservedObject var model: WorkspaceWindowModel
     let jump: (GitHubReviewThread) -> Void
 
@@ -911,71 +910,78 @@ private struct FileReviewCommentsPopover: View {
 
     var body: some View {
         let visible = visibleThreads
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text("PR Review Comments")
-                    .font(.headline)
-                Spacer(minLength: 8)
-                if resolvedCount > 0, unresolvedCount > 0 {
-                    Button(model.showResolvedReviewComments ? "Hide Resolved" : "Show Resolved (\(resolvedCount))") {
-                        model.showResolvedReviewComments.toggle()
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(visible) { thread in
+                        FileReviewThreadRow(thread: thread,
+                                            isFocused: thread.id == model.focusedReviewThreadID,
+                                            model: model,
+                                            jump: { jump(thread) })
+                            .id(thread.id)
                     }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
                 }
-                if visible.count > 1 {
-                    HStack(spacing: 2) {
-                        Button { step(in: visible, delta: -1) } label: {
-                            Image(systemName: "chevron.up")
-                        }
-                        .help("Previous review comment")
-                        .accessibilityLabel("Previous review comment")
-
-                        Button { step(in: visible, delta: 1) } label: {
-                            Image(systemName: "chevron.down")
-                        }
-                        .help("Next review comment")
-                        .accessibilityLabel("Next review comment")
-                    }
-                    .buttonStyle(.borderless)
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
             }
-            .controlSize(.small)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-
-            Divider()
-
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(visible.enumerated()), id: \.element.id) { index, thread in
-                            if index > 0 {
-                                Divider().padding(.leading, 12)
-                            }
-                            FileReviewThreadRow(thread: thread,
-                                                isFocused: thread.id == model.focusedReviewThreadID,
-                                                model: model,
-                                                jump: { jump(thread) })
-                                .id(thread.id)
-                        }
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { state.listHeight = $0 }
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                // Fit the list to its rows, capped so a long thread list scrolls.
-                .frame(height: min(max(state.listHeight, 1), 420))
-                .onAppear {
-                    if let id = model.focusedReviewThreadID { proxy.scrollTo(id, anchor: .center) }
-                }
-                .onChange(of: model.focusedReviewThreadID) {
-                    if let id = model.focusedReviewThreadID {
-                        withAnimation { proxy.scrollTo(id, anchor: .center) }
-                    }
+            .contentMargins(.top, 6, for: .scrollContent)
+            .contentMargins(.bottom, 6, for: .scrollContent)
+            .scrollEdgeEffectStyle(.soft, for: .vertical)
+            .onAppear {
+                if let id = model.focusedReviewThreadID { proxy.scrollTo(id, anchor: .center) }
+            }
+            .onChange(of: model.focusedReviewThreadID) {
+                if let id = model.focusedReviewThreadID {
+                    withAnimation { proxy.scrollTo(id, anchor: .center) }
                 }
             }
         }
-        .frame(width: 400)
+        .safeAreaBar(edge: .top, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Review Comments")
+                    .font(.headline)
+                Spacer()
+                Text(summary)
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+        }
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            HStack(spacing: 4) {
+                if visible.count > 1 {
+                    ChatOutlineFooterButton(title: "Previous", symbol: "chevron.up", helpText: "Previous review comment") {
+                        step(in: visible, delta: -1)
+                    }
+                    ChatOutlineFooterButton(title: "Next", symbol: "chevron.down", helpText: "Next review comment") {
+                        step(in: visible, delta: 1)
+                    }
+                }
+                Spacer()
+                if resolvedCount > 0, unresolvedCount > 0 {
+                    ChatOutlineFooterButton(
+                        title: model.showResolvedReviewComments ? "Hide Resolved" : "Show Resolved (\(resolvedCount))",
+                        symbol: model.showResolvedReviewComments ? "eye.slash" : "eye",
+                        helpText: model.showResolvedReviewComments ? "Hide resolved comments" : "Show resolved comments"
+                    ) {
+                        model.showResolvedReviewComments.toggle()
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+        }
+        .frame(width: 340)
+        .frame(maxHeight: 440)
+    }
+
+    private var summary: String {
+        var parts: [String] = []
+        if unresolvedCount > 0 { parts.append("\(unresolvedCount) unresolved") }
+        if resolvedCount > 0 { parts.append("\(resolvedCount) resolved") }
+        return parts.joined(separator: " · ")
     }
 
     private func step(in visible: [GitHubReviewThread], delta: Int) {
@@ -985,40 +991,88 @@ private struct FileReviewCommentsPopover: View {
     }
 }
 
-/// One review thread in a file's PR review comments popover: author, line and time on top, then the comment and its replies.
-/// Clicking the row jumps to the commented line; actions sit at the trailing edge.
+/// One review thread in a file's PR review comments popover, styled like a chat Outline row. The current
+/// thread shows every reply; others show the first comment and a reply count. Actions appear on hover.
 private struct FileReviewThreadRow: View {
     let thread: GitHubReviewThread
     let isFocused: Bool
     @ObservedObject var model: WorkspaceWindowModel
     let jump: () -> Void
+    @StateObject private var hover = HoverState()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                if let root = thread.rootComment {
-                    ReviewCommentByline(comment: root)
-                }
-                if let lineLabel = thread.lineLabel {
-                    Button(lineLabel, action: jump)
-                        .buttonStyle(.plain)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.tint)
-                        .help(thread.isAnchoredToCurrentFile ? "Go to \(lineLabel)" : "Line \(lineLabel) in the pull request’s version")
-                }
-                if thread.isFromBot {
-                    ReviewTagBadge(title: "Bot", color: .purple)
-                }
-                if thread.isResolved {
-                    ReviewTagBadge(title: "Resolved", color: .green)
-                }
-                if thread.isOutdated {
-                    ReviewTagBadge(title: "Outdated", color: .orange)
-                }
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: thread.isResolved ? "checkmark.bubble" : "text.bubble")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(thread.isResolved ? Color.green : Color.accentColor)
+                .frame(width: 18, height: 18, alignment: .center)
+                .padding(.top, 1)
 
-                Spacer(minLength: 6)
-
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
+                    if let lineLabel = thread.lineLabel {
+                        Text(lineLabel)
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(isFocused ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.paneSecondary))
+                    }
+                    if let root = thread.rootComment {
+                        ReviewCommentByline(comment: root)
+                    }
+                    if thread.isFromBot {
+                        ReviewTagBadge(title: "Bot", color: .purple)
+                    }
+                    if thread.isResolved {
+                        ReviewTagBadge(title: "Resolved", color: .green)
+                    }
+                    if thread.isOutdated {
+                        ReviewTagBadge(title: "Outdated", color: .orange)
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                if let root = thread.rootComment {
+                    commentBody(root, lineLimit: isFocused ? nil : 3)
+                }
+
+                if isFocused {
+                    ForEach(thread.comments.dropFirst()) { reply in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                ReviewCommentByline(comment: reply)
+                                if reply.isBot {
+                                    ReviewTagBadge(title: "Bot", color: .purple)
+                                }
+                            }
+                            commentBody(reply, lineLimit: nil)
+                        }
+                        .padding(.leading, 8)
+                        .overlay(alignment: .leading) {
+                            Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 2)
+                        }
+                        .padding(.top, 3)
+                    }
+                } else if thread.comments.count > 1 {
+                    let replies = thread.comments.count - 1
+                    Text("\(replies) \(replies == 1 ? "reply" : "replies")")
+                        .font(.caption)
+                        .foregroundStyle(.paneSecondary)
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 6)
+                .fill(hover.isHovering ? AnyShapeStyle(.fill.tertiary)
+                      : isFocused ? AnyShapeStyle(.fill.quaternary)
+                      : AnyShapeStyle(.clear))
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 6))
+        .onTapGesture(perform: jump)
+        .overlay(alignment: .topTrailing) {
+            if hover.isHovering || isFocused {
+                HStack(spacing: 2) {
                     AddToChatAction(window: model, title: "Add to Chat", systemImage: "plus.bubble") {
                         model.reviewCommentChatContext(thread)
                     }
@@ -1035,45 +1089,17 @@ private struct FileReviewThreadRow: View {
                 .buttonStyle(.borderless)
                 .controlSize(.small)
                 .foregroundStyle(.paneSecondary)
-            }
-
-            ForEach(Array(thread.comments.enumerated()), id: \.element.id) { index, comment in
-                if index == 0 {
-                    commentBody(comment)
-                } else {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            ReviewCommentByline(comment: comment)
-                            if comment.isBot {
-                                ReviewTagBadge(title: "Bot", color: .purple)
-                            }
-                        }
-                        commentBody(comment)
-                    }
-                    .padding(.leading, 10)
-                    .overlay(alignment: .leading) {
-                        Rectangle()
-                            .fill(Color(nsColor: .separatorColor))
-                            .frame(width: 2)
-                    }
-                    .padding(.top, 4)
-                }
+                .padding(.top, 5)
+                .padding(.trailing, 6)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isFocused ? Color.accentColor.opacity(0.08) : Color.clear)
-        .overlay(alignment: .leading) {
-            if isFocused {
-                Rectangle().fill(Color.accentColor).frame(width: 2)
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { jump() }
+        .onHover { hover.isHovering = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isButton)
+        .help(thread.isAnchoredToCurrentFile ? "Go to \(thread.lineLabel ?? "file")" : "Comment on the pull request’s version of this file")
         .contextMenu {
             if thread.isAnchoredToCurrentFile, let lineLabel = thread.lineLabel {
-                Button("Go to \(lineLabel)") { jump() }
+                Button("Go to \(lineLabel)", action: jump)
             }
             AddToChatAction(window: model, title: "Add to Chat") {
                 model.reviewCommentChatContext(thread)
@@ -1088,15 +1114,15 @@ private struct FileReviewThreadRow: View {
         }
     }
 
-    private func commentBody(_ comment: GitHubReviewComment) -> some View {
+    private func commentBody(_ comment: GitHubReviewComment, lineLimit: Int?) -> some View {
         Text(comment.body)
             .font(.callout)
             .foregroundStyle(thread.isResolved ? .paneSecondary : .primary)
-            .textSelection(.enabled)
+            .lineLimit(lineLimit)
+            .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
-
 }
 
 /// Author name and relative time for a review comment.
@@ -1106,7 +1132,7 @@ private struct ReviewCommentByline: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(comment.author)
-                .font(.callout.weight(.semibold))
+                .font(.caption.weight(.semibold))
                 .lineLimit(1)
             if let date = try? Date(comment.createdAt, strategy: .iso8601) {
                 Text(date, format: .relative(presentation: .named))

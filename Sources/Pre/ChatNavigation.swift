@@ -658,7 +658,8 @@ private struct ChatOutlinePromptRow: View {
     }
 }
 
-private struct ChatOutlineFooterButton: View {
+/// Small icon-and-title footer button for outline-style popovers (chat Outline, PR review comments).
+struct ChatOutlineFooterButton: View {
     let title: String
     let symbol: String
     let helpText: String
