@@ -119,7 +119,7 @@ private struct TitlebarPullRequestControl: View {
             popover.isOpen.toggle()
         } label: {
             HStack(spacing: 4) {
-                Text("#\(pr.number)")
+                Text("#\(String(pr.number))")
                     .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                 if pr.checks.total > 0 {
                     CheckResultIcon(state: pr.checks.state)
@@ -141,7 +141,7 @@ private struct TitlebarPullRequestControl: View {
                 }
             }
         }
-        .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true, elevatesWhenPressed: true))
+        .buttonStyle(FlatToolbarButtonStyle(isSelected: popover.isOpen, flexibleWidth: true, elevatesWhenPressed: true))
         .fixedSize()
         .help("Pull Request #\(pr.number): \(pr.title)")
         .accessibilityLabel("Pull Request #\(pr.number)")
@@ -159,44 +159,123 @@ private struct TitlebarPullRequestPopover: View {
     let pr: GitHubPullRequest
     let dismiss: () -> Void
 
+    private var headerSubtitle: String? {
+        let count = model.gitHub.unresolvedReviewCount
+        if count > 0 {
+            return "\(count) unresolved review \(count == 1 ? "comment" : "comments")"
+        }
+        if !pr.baseRefName.isEmpty {
+            return "\(pr.headRefName) → \(pr.baseRefName)"
+        }
+        return nil
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+        let checks = model.gitHub.pullRequest?.checks ?? pr.checks
+        if let id = model.shownCheckID, let check = checks.items.first(where: { $0.id == id }) {
+            CheckLogView(model: model, check: check)
+        } else if checks.total > 0 {
+            ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("#\(pr.number) \(pr.title)")
-                        .font(.callout.weight(.semibold))
-                        .lineLimit(2)
-                    if model.gitHub.unresolvedReviewCount > 0 {
-                        let count = model.gitHub.unresolvedReviewCount
-                        Text("\(count) unresolved review \(count == 1 ? "comment" : "comments")")
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Checks")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.paneSecondary)
+                        Spacer()
+                        Text(checks.summary)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.paneSecondary)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 2)
+                    .padding(.bottom, 3)
+
+                    ForEach(checks.items) { check in
+                        CheckRow(model: model, check: check)
                     }
                 }
-                Spacer(minLength: 8)
-                Button("GitHub") {
-                    dismiss()
-                    model.openOnGitHub(pr.url)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                if let repo = model.git {
-                    Button("Changes") {
-                        dismiss()
-                        model.open(repo.changes, asConfigured: true)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 6)
+            }
+            .contentMargins(.top, 6, for: .scrollContent)
+            .scrollEdgeEffectStyle(.soft, for: .vertical)
+            .safeAreaBar(edge: .top, spacing: 0) {
+                header
+            }
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                footer
+            }
+            .frame(width: 380)
+            .frame(maxHeight: 440)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                Divider()
+                footer
+            }
+            .frame(width: 380)
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("#\(String(pr.number)) \(pr.title)")
+                    .font(.headline)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if pr.isDraft {
+                    PullRequestStateBadge(pr: pr)
                 }
             }
-            .padding(10)
-
-            if pr.checks.total > 0 {
-                Divider()
-                PullRequestChecksPopover(model: model)
+            if let subtitle = headerSubtitle {
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
         }
-        .frame(width: pr.checks.total > 0 ? nil : 320)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 4) {
+            ChatOutlineFooterButton(
+                title: "Comments",
+                symbol: "text.bubble",
+                helpText: "Open the GitHub pane for this pull request"
+            ) {
+                dismiss()
+                model.showGitHub(.currentPR)
+            }
+            if let repo = model.git {
+                ChatOutlineFooterButton(
+                    title: "Changes",
+                    symbol: "plusminus.circle",
+                    helpText: "Open Changes"
+                ) {
+                    dismiss()
+                    model.open(repo.changes, asConfigured: true)
+                }
+            }
+            Spacer()
+            ChatOutlineFooterButton(
+                title: "GitHub",
+                symbol: "arrow.up.forward.square",
+                helpText: "Open pull request #\(String(pr.number)) on GitHub"
+            ) {
+                dismiss()
+                model.openOnGitHub(pr.url)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
     }
 }
 

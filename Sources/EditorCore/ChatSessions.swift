@@ -199,6 +199,55 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
         return ChatAttachment(kind: .reviewComment, title: title, text: bounded(text, limit: limit), path: thread.path)
     }
 
+    /// A top-level PR conversation comment or review summary.
+    public static func pullRequestComment(
+        _ comment: GitHubPRComment,
+        pullRequestNumber: Int? = nil,
+        limit: Int = textLimit
+    ) -> ChatAttachment {
+        let authorTag = comment.isBot ? "\(comment.author) [bot]" : "@\(comment.author)"
+        let titlePrefix = pullRequestNumber.map { "PR #\($0)" } ?? "PR Comment"
+        let title = "\(titlePrefix) · \(authorTag)"
+        var text = pullRequestNumber.map { "PR #\($0)" } ?? "PR"
+        if let verdict = comment.reviewStateTitle {
+            text += " review (\(verdict.lowercased()))"
+        } else {
+            text += " comment"
+        }
+        text += " by \(authorTag).\n"
+        if let url = comment.url { text += "URL: \(url.absoluteString)\n" }
+        if !comment.body.isEmpty { text += "\n\(comment.body)\n" }
+        return ChatAttachment(kind: .reviewComment, title: title, text: bounded(text, limit: limit))
+    }
+
+    /// A GitHub pull request summary, for discussing or reviewing it in a chat.
+    public static func pullRequest(_ pr: GitHubPullRequest, limit: Int = textLimit) -> ChatAttachment {
+        var text = "GitHub Pull Request #\(pr.number): \(pr.title)\n"
+        text += "State: \(pr.stateTitle)"
+        if !pr.headRefName.isEmpty || !pr.baseRefName.isEmpty {
+            text += " (\(pr.headRefName) → \(pr.baseRefName))"
+        }
+        text += "\n"
+        if let author = pr.author { text += "Author: @\(author)\n" }
+        text += "URL: \(pr.url.absoluteString)\n"
+        if pr.checks.total > 0 { text += "Checks: \(pr.checks.summary)\n" }
+        if !pr.body.isEmpty { text += "\n\(pr.body)\n" }
+        return ChatAttachment(kind: .reviewComment, title: "PR #\(pr.number) · \(pr.title)", text: bounded(text, limit: limit))
+    }
+
+    /// A GitHub issue summary, for planning or implementing it in a chat.
+    public static func issue(_ issue: GitHubIssue, limit: Int = textLimit) -> ChatAttachment {
+        var text = "GitHub Issue #\(issue.number): \(issue.title)\n"
+        text += "State: \(issue.stateTitle)\n"
+        text += "Author: @\(issue.author)\n"
+        if !issue.labels.isEmpty {
+            text += "Labels: \(issue.labels.map(\.name).joined(separator: ", "))\n"
+        }
+        text += "URL: \(issue.url.absoluteString)\n"
+        if !issue.body.isEmpty { text += "\n\(issue.body)\n" }
+        return ChatAttachment(kind: .reviewComment, title: "Issue #\(issue.number) · \(issue.title)", text: bounded(text, limit: limit))
+    }
+
     /// A failing pull request check and the end of its failed-step log, where errors usually are.
     public static func failingCheck(_ check: GitHubCheck, log: String, pullRequestNumber: Int?,
                                     limit: Int = textLimit) -> ChatAttachment {

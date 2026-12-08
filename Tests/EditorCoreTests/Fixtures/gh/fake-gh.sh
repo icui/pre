@@ -3,6 +3,7 @@
 # State lives in /tmp/pre-fake-gh (or $FAKE_GH_DIR):
 #   auth       "signed-in" (default) or "signed-out"
 #   prs.json   what `gh pr list --json` prints (default [])
+#   issues.json what `gh issue list --json` prints (default [])
 #   review-threads.json  what `gh api graphql` prints for PR review threads (default empty nodes)
 #   reviews    "ok" (default) or "fail"
 #   create     "ok" (default) or "fail"
@@ -25,7 +26,14 @@ case "$1 $2" in
     [ "$auth" = signed-in ] || { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
     head=""; prev=""; for a in "$@"; do [ "$prev" = --head ] && head=$a; prev=$a; done
     [ -f "$dir/prs.json" ] || { echo "[]"; exit 0; }
+    if [ -z "$head" ]; then
+      cat "$dir/prs.json"; exit 0
+    fi
     /usr/bin/python3 -I -c 'import json,sys; print(json.dumps([p for p in json.load(open(sys.argv[1])) if p.get("headRefName")==sys.argv[2]]))' "$dir/prs.json" "$head"; exit 0 ;;
+  "issue list")
+    [ "$auth" = signed-in ] || { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
+    [ -f "$dir/issues.json" ] || { echo "[]"; exit 0; }
+    cat "$dir/issues.json"; exit 0 ;;
   "pr create")
     cat > "$dir/body.txt"
     if [ "$(cat "$dir/create" 2>/dev/null || echo ok)" = fail ]; then

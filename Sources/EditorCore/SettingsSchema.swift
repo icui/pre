@@ -290,7 +290,7 @@ public extension SmartEntry.Kind {
         case .file, .folder, .mainFolder, .referenceFolder: .files
         case .chat, .plan: .chats
         case .terminal, .build, .tasksEditor, .problems: .terminal
-        case .changes, .diff, .commit, .worktrees: .sourceControl
+        case .changes, .diff, .commit, .worktrees, .github: .sourceControl
         case .find, .settings, .help: .utilities
         case .home, .history, .recentlyClosed: .navigation
         }

@@ -53,14 +53,19 @@ Click the checks badge on the pull request row to list every check, failures fir
 - **Failed GitHub Actions checks** show a chevron. Click one to load the log of its failed steps through `gh`, grouped by step, with error lines in red. **Fix Failing Check** starts a new chat with the end of that log attached and a prompt to fix it, ready for you to send; **Add to Chat** attaches it to a chat you already have.
 - **Other checks** (other CI services and apps, or ones still running) open on GitHub, where their details live. If `gh` can't fetch a log, for example because it has expired, the log view says why and offers **Open on GitHub**.
 
-### Review comments in the workspace
+### GitHub pane and review comments
 
-When the current branch's pull request has review comments from teammates or review bots, Pre fetches them through `gh` and shows them in two places:
+Open the **GitHub** pane from **Workspace › GitHub**, the command bar (**⌘L**), the comment badge on the pull request row in **Changes**, or the **Comments** button in the title bar's pull request popover. It stays out of the sidebar until opened and can be pinned once open.
 
-- **In Changes** — A speech-bubble badge on the pull request row shows the unresolved comment count, and a **PR Review Comments** section lists each thread with its file path, line or line range, author (with a **Bot** badge for review bots), and reply count. Use **Show Resolved** to include resolved threads. Click a comment to open the file at that line.
-- **In open files** — Files with review comments show gutter markers beside the referenced lines (a dot for a single line, a vertical bar for a multi-line range) and a speech-bubble button with the comment count in the pane header. Click the button to list the file's comments in a popover, with previous/next navigation; click a comment or its line label to jump to that line. Clicking a gutter marker jumps to the line and opens the popover at that comment. Outdated comments, and comments on removed lines, are listed but get no gutter marker, because their line numbers no longer match the file. Right-click the pane header to hide the button (**PR Review Comments**).
+The header switches between three lists, each with a filter:
 
-Click the **Add to Chat** button (speech bubble with a plus) on any review comment (or choose it from **PR Review Comments** in a chat's context picker) to attach the thread and its referenced source lines to a chat as context. When there is no pull request or `gh` isn't available, editing and local Git work unchanged.
+- **Current PR** — Shows the current branch's pull request summary, checks, and all comments: **Conversation & Reviews** (general PR comments and review verdicts) and **Review Threads** (inline file and line threads, with **Show Resolved** to include resolved threads). Click an inline review thread to open the file at that line.
+- **PRs** — Lists the repository's open pull requests with their branch, author, draft status, and check state. Click the current branch's PR to jump to its comments, or click another PR to open it on GitHub (right-click to switch to a local branch or attach it to a chat).
+- **Issues** — Lists the repository's open issues with labels, author, and comment count. Click an issue to open it on GitHub, or use **Start Chat** / **Add to Chat** to bring it into a conversation.
+
+Files with inline review comments on the current branch's pull request also show gutter markers beside the referenced lines (a dot for a single line, a vertical bar for a multi-line range) and a speech-bubble button with the comment count in the pane header. Click the button to list the file's comments in a popover, with previous/next navigation; click a comment or its line label to jump to that line. Clicking a gutter marker jumps to the line and opens the popover at that comment. Outdated comments, and comments on removed lines, are listed but get no gutter marker, because their line numbers no longer match the file. Right-click the pane header to hide the button (**PR Review Comments**).
+
+Click **Add to Chat** on any PR, issue, conversation comment, or review thread (or choose a thread from **PR Review Comments** in a chat's context picker) to attach it to a chat as context. When there is no pull request or `gh` isn't available, editing and local Git work unchanged.
 
 ## Work on a separate checkout
 

@@ -20,6 +20,8 @@ public struct WindowFolders: Equatable, Sendable {
     public var isTasksEditorShown = false
     /// Worktrees was explicitly opened or pinned in a single-checkout Git repo.
     public var isWorktreesShown = false
+    /// GitHub was explicitly opened or pinned in this window.
+    public var isGitHubShown = false
 
     public init(main: URL? = nil, references: [URL] = []) {
         self.main = main.map(FileNode.canonical)

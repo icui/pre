@@ -33,6 +33,8 @@ struct GitHubState: Equatable {
     var error: String?
     /// Review comment threads on `pullRequest`, sorted by file path and line.
     var reviewThreads: [GitHubReviewThread] = []
+    /// General PR conversation comments and review summaries on `pullRequest`.
+    var conversationComments: [GitHubPRComment] = []
     /// gh's message when reading review comments failed (the PR itself may still be loaded).
     var reviewCommentsError: String?
     var isLoading = false
@@ -41,6 +43,7 @@ struct GitHubState: Equatable {
 
     var unresolvedReviewCount: Int { reviewThreads.filter { !$0.isResolved }.count }
     var resolvedReviewCount: Int { reviewThreads.filter(\.isResolved).count }
+    var hasAnyPRComments: Bool { !reviewThreads.isEmpty || !conversationComments.isEmpty }
 
     /// Whether a pull request can be created from `branch`.
     var canCreatePullRequest: Bool {
@@ -48,6 +51,20 @@ struct GitHubState: Equatable {
               !branch.isEmpty, branch != "(detached)" else { return false }
         return branch != defaultBranch
     }
+}
+
+/// The repository's open pull requests and issues for the GitHub pane. Repository-scoped, so a
+/// branch change or a pull request refresh leaves them alone.
+struct GitHubListsState: Equatable {
+    var repository: GitHubRepository?
+    var pullRequests: [GitHubPullRequest] = []
+    var pullRequestsLoaded = false
+    var pullRequestsError: String?
+    var issues: [GitHubIssue] = []
+    var issuesLoaded = false
+    var issuesError: String?
+    var isLoading = false
+    var refreshedAt: Date?
 }
 
 extension WorkspaceWindowModel {
@@ -118,6 +135,7 @@ extension WorkspaceWindowModel {
             interim.pullRequestLoaded = gitHub.pullRequestLoaded
             interim.error = gitHub.error
             interim.reviewThreads = gitHub.reviewThreads
+            interim.conversationComments = gitHub.conversationComments
             interim.reviewCommentsError = gitHub.reviewCommentsError
             interim.isLoading = true
             gitHub = interim
@@ -136,18 +154,21 @@ extension WorkspaceWindowModel {
                 state.pullRequest = gitHub.pullRequest
                 state.pullRequestLoaded = gitHub.pullRequestLoaded
                 state.reviewThreads = gitHub.reviewThreads
+                state.conversationComments = gitHub.conversationComments
             }
             if let pr = state.pullRequest {
-                switch await fetchReviewThreads(repository: repository, pullRequestNumber: pr.number) {
-                case .loaded(let threads):
+                switch await fetchPullRequestComments(repository: repository, pullRequestNumber: pr.number) {
+                case .loaded(let threads, let conversationComments):
                     guard !Task.isCancelled else { return }
                     state.reviewThreads = threads
+                    state.conversationComments = conversationComments
                     state.reviewCommentsError = nil
                 case .failed(let message):
                     guard !Task.isCancelled else { return }
                     state.reviewCommentsError = message
                     if gitHub.pullRequest?.number == pr.number {
                         state.reviewThreads = gitHub.reviewThreads
+                        state.conversationComments = gitHub.conversationComments
                     }
                 }
             }
@@ -206,22 +227,23 @@ extension WorkspaceWindowModel {
         NSWorkspace.shared.open(url)
     }
 
-    // MARK: PR Review Comments
+    // MARK: PR Review Comments & Repository Lists
 
-    private enum ReviewFetchResult {
-        case loaded([GitHubReviewThread])
+    private enum PRCommentsFetchResult {
+        case loaded([GitHubReviewThread], [GitHubPRComment])
         case failed(String)
     }
 
-    /// Fetches all pages of review threads (and any remaining comment pages per thread) so
-    /// large PRs don't silently drop unresolved threads or recent replies.
-    private func fetchReviewThreads(repository: GitHubRepository, pullRequestNumber: Int) async -> ReviewFetchResult {
+    /// Fetches all pages of review threads (plus top-level conversation comments and review
+    /// summaries on the first page) so large PRs don't silently drop threads or replies.
+    private func fetchPullRequestComments(repository: GitHubRepository, pullRequestNumber: Int) async -> PRCommentsFetchResult {
         let maxPages = 20
         var allThreads: [GitHubReviewThread] = []
+        var conversationComments: [GitHubPRComment] = []
         var commentCursors: [String: String] = [:]
         var nextCursor: String? = nil
 
-        for _ in 0..<maxPages {
+        for pageIndex in 0..<maxPages {
             let output = await runGH(GitHubReviewThread.fetchArguments(repository: repository,
                                                                        pullRequestNumber: pullRequestNumber,
                                                                        after: nextCursor))
@@ -231,6 +253,9 @@ extension WorkspaceWindowModel {
             }
             guard let page = try? GitHubReviewThread.parsePage(graphQLData: output.stdout) else {
                 return .failed("Couldn’t read review comments.")
+            }
+            if pageIndex == 0 {
+                conversationComments = page.conversationComments
             }
             allThreads.append(contentsOf: page.threads)
             for (threadID, cursor) in page.truncatedCommentCursors {
@@ -274,7 +299,86 @@ extension WorkspaceWindowModel {
             }
         }
 
-        return .loaded(GitHubReviewThread.sorted(allThreads))
+        return .loaded(GitHubReviewThread.sorted(allThreads), conversationComments)
+    }
+
+    var gitHubEntry: SmartEntry {
+        .github(pinned: false,
+                detail: gitHub.repository.map { "\($0.owner)/\($0.name)" },
+                unresolvedCount: gitHub.unresolvedReviewCount)
+    }
+
+    /// Opens the GitHub pane (or focuses it where it is), optionally selecting a segment.
+    func showGitHub(_ segment: GitHubPaneSegment? = nil) {
+        guard git != nil else { return }
+        if let segment {
+            gitHubViewState.query = ""
+            gitHubViewState.segment = segment
+        }
+        markGitHubShown()
+        sidebarClose.unhide(SmartEntry.githubID)
+        if let pane = area.layout.pane(containing: SmartEntry.githubID) {
+            focusPane(pane)
+        } else if area.popup?.entry != SmartEntry.githubID {
+            open(entry(id: SmartEntry.githubID) ?? gitHubEntry, asConfigured: true)
+        }
+        refreshGitHubLists()
+    }
+
+    /// Fetches the repository's open pull requests and open issues on demand for the GitHub pane.
+    /// Kept apart from `gitHub`, which `refreshGitHub` replaces wholesale on every refresh.
+    func refreshGitHubLists(force: Bool = false) {
+        guard let repository = gitHub.repository, case .signedIn = gitHub.access else { return }
+        if gitHubLists.repository != repository {
+            gitHubListsRefresh?.cancel()
+            gitHubLists = GitHubListsState(repository: repository)
+        } else if !force, gitHubLists.isLoading
+                    || gitHubLists.refreshedAt.map({ Date().timeIntervalSince($0) < 60 }) == true {
+            return
+        }
+        gitHubListsRefresh?.cancel()
+        gitHubLists.isLoading = true
+        gitHubListsRefresh = Task {
+            async let prsOut = runGH(GitHubPullRequest.repoListArguments(repository: repository))
+            async let issuesOut = runGH(GitHubIssue.listArguments(repository: repository))
+            let (prOutput, issueOutput) = await (prsOut, issuesOut)
+            guard !Task.isCancelled, gitHubLists.repository == repository else { return }
+            var updated = gitHubLists
+            updated.isLoading = false
+            updated.refreshedAt = Date()
+            if prOutput.outcome.isSuccess, let prs = try? GitHubPullRequest.parseList(data: prOutput.stdout) {
+                updated.pullRequests = prs
+                updated.pullRequestsLoaded = true
+                updated.pullRequestsError = nil
+            } else {
+                updated.pullRequestsError = Self.ghMessage(prOutput, fallback: "Couldn’t load pull requests")
+            }
+            if issueOutput.outcome.isSuccess, let issues = try? GitHubIssue.parseList(data: issueOutput.stdout) {
+                updated.issues = issues
+                updated.issuesLoaded = true
+                updated.issuesError = nil
+            } else {
+                updated.issuesError = Self.ghMessage(issueOutput, fallback: "Couldn’t load issues")
+            }
+            gitHubLists = updated
+        }
+    }
+
+    func pullRequestCommentChatContext(_ comment: GitHubPRComment) -> ChatAttachment {
+        .pullRequestComment(comment, pullRequestNumber: gitHub.pullRequest?.number)
+    }
+
+    func pullRequestChatContext(_ pr: GitHubPullRequest) -> ChatAttachment {
+        .pullRequest(pr)
+    }
+
+    func issueChatContext(_ issue: GitHubIssue) -> ChatAttachment {
+        .issue(issue)
+    }
+
+    func startChatForIssue(_ issue: GitHubIssue) {
+        let attachment = issueChatContext(issue)
+        newChat(prompt: "Help me work on issue #\(issue.number): \(issue.title)", attachments: [attachment])
     }
 
     /// Repo-relative path for a file URL inside the main Git repository, or nil.
@@ -598,8 +702,11 @@ struct GitHubPullRequestRow: View {
                 if pr.state == .open, pr.checks.total > 0 {
                     ChecksBadge(model: model, checks: pr.checks)
                 }
-                if !state.reviewThreads.isEmpty {
-                    ReviewCommentsBadge(unresolved: state.unresolvedReviewCount, total: state.reviewThreads.count)
+                if state.hasAnyPRComments {
+                    ReviewCommentsBadge(unresolved: state.unresolvedReviewCount,
+                                        total: state.reviewThreads.count + state.conversationComments.count) {
+                        model.showGitHub(.currentPR)
+                    }
                 }
                 if pr.state != .open, state.canCreatePullRequest { createButton }
             } else if !state.pullRequestLoaded, state.error == nil {
@@ -632,6 +739,8 @@ struct GitHubPullRequestRow: View {
 
     private func menu(_ state: GitHubState, repository: GitHubRepository) -> some View {
         Menu {
+            Button("Open GitHub Pane") { model.showGitHub(.currentPR) }
+            Divider()
             if let pr = state.pullRequest {
                 Button("Open Pull Request on GitHub") { model.openOnGitHub(pr.url) }
                 Button("Copy Pull Request URL") { model.copyToPasteboard(pr.url.absoluteString) }
@@ -655,7 +764,7 @@ struct GitHubPullRequestRow: View {
     }
 }
 
-private struct PullRequestStateBadge: View {
+struct PullRequestStateBadge: View {
     let pr: GitHubPullRequest
 
     var body: some View {
@@ -676,7 +785,7 @@ private struct PullRequestStateBadge: View {
 }
 
 /// The checks rollup; opens the list of checks in a popover.
-private struct ChecksBadge: View {
+struct ChecksBadge: View {
     @ObservedObject var model: WorkspaceWindowModel
     let checks: GitHubChecks
 
@@ -752,7 +861,9 @@ struct PullRequestChecksPopover: View {
             }
             .padding(.horizontal, 8)
         }
-        .contentMargins(.vertical, 6, for: .scrollContent)
+        .contentMargins(.top, 6, for: .scrollContent)
+        // Without a footer, the popover's 1 pt border eats into the bottom margin; 7.5 pt matches the top gap.
+        .contentMargins(.bottom, 7.5, for: .scrollContent)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .safeAreaBar(edge: .top, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
@@ -771,7 +882,7 @@ struct PullRequestChecksPopover: View {
     }
 }
 
-private struct CheckRow: View {
+struct CheckRow: View {
     @ObservedObject var model: WorkspaceWindowModel
     let check: GitHubCheck
     @StateObject private var hover = HoverState()
@@ -831,7 +942,7 @@ private struct CheckRow: View {
 }
 
 /// A failed Actions check's failed-step log, with the chat handoff.
-private struct CheckLogView: View {
+struct CheckLogView: View {
     @ObservedObject var model: WorkspaceWindowModel
     let check: GitHubCheck
 
@@ -934,28 +1045,32 @@ private struct CheckLogView: View {
 private struct ReviewCommentsBadge: View {
     let unresolved: Int
     let total: Int
+    let action: () -> Void
 
     var body: some View {
         let allResolved = unresolved == 0
-        HStack(spacing: 3) {
-            Image(systemName: allResolved ? "checkmark.bubble" : "text.bubble")
-                .foregroundStyle(allResolved ? Color.green : Color.accentColor)
-            Text("\(allResolved ? total : unresolved)")
-                .monospacedDigit()
-                .foregroundStyle(allResolved ? Color.paneSecondary : Color.primary)
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Image(systemName: allResolved ? "checkmark.bubble" : "text.bubble")
+                    .foregroundStyle(allResolved ? Color.green : Color.accentColor)
+                Text("\(allResolved ? total : unresolved)")
+                    .monospacedDigit()
+                    .foregroundStyle(allResolved ? Color.paneSecondary : Color.primary)
+            }
         }
+        .buttonStyle(.borderless)
         .fixedSize()
         .help(allResolved
-              ? "\(total) resolved review \(total == 1 ? "comment" : "comments")"
-              : "\(unresolved) unresolved of \(total) review \(total == 1 ? "comment" : "comments")")
-        .accessibilityElement(children: .ignore)
+              ? "\(total) \(total == 1 ? "comment" : "comments") — open in GitHub pane"
+              : "\(unresolved) unresolved of \(total) \(total == 1 ? "comment" : "comments") — open in GitHub pane")
         .accessibilityLabel(allResolved
-                            ? "\(total) resolved review \(total == 1 ? "comment" : "comments")"
-                            : "\(unresolved) unresolved review \(unresolved == 1 ? "comment" : "comments")")
+                            ? "\(total) comments, open in GitHub pane"
+                            : "\(unresolved) unresolved review comments, open in GitHub pane")
+        .accessibilityIdentifier("PreReviewCommentsBadge")
     }
 }
 
-private struct ReviewTagBadge: View {
+struct ReviewTagBadge: View {
     let title: String
     let color: Color
 
@@ -967,152 +1082,6 @@ private struct ReviewTagBadge: View {
             .padding(.vertical, 1)
             .overlay(Capsule().strokeBorder(color.opacity(0.5)))
             .fixedSize()
-    }
-}
-
-/// PR review comments section in Changes, showing threads at their referenced file and line.
-struct GitHubReviewCommentsSection: View {
-    @ObservedObject var model: WorkspaceWindowModel
-
-    var body: some View {
-        let state = model.gitHub
-        if state.pullRequest != nil, (!state.reviewThreads.isEmpty || state.reviewCommentsError != nil) {
-            let unresolvedCount = state.unresolvedReviewCount
-            let resolvedCount = state.resolvedReviewCount
-            let visible = model.showResolvedReviewComments
-                ? state.reviewThreads
-                : state.reviewThreads.filter { !$0.isResolved }
-            Section {
-                if let error = state.reviewCommentsError {
-                    Label(state.reviewThreads.isEmpty ? error : "Couldn’t refresh review comments: \(error)",
-                          systemImage: "exclamationmark.triangle")
-                        .font(.callout)
-                        .foregroundStyle(.paneSecondary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if !state.reviewThreads.isEmpty {
-                    if visible.isEmpty {
-                        HStack(spacing: 8) {
-                            Text("All \(resolvedCount) review \(resolvedCount == 1 ? "comment is" : "comments are") resolved.")
-                                .foregroundStyle(.paneSecondary)
-                            Button("Show Resolved") { model.showResolvedReviewComments = true }
-                                .buttonStyle(.link)
-                        }
-                        .font(.callout)
-                    } else {
-                        ForEach(visible) { thread in
-                            ReviewThreadListRow(thread: thread, model: model)
-                        }
-                    }
-                }
-            } header: {
-                HStack(spacing: 6) {
-                    Text("PR Review Comments")
-                    Text("\(unresolvedCount > 0 ? unresolvedCount : state.reviewThreads.count)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.paneSecondary)
-                    if unresolvedCount > 0, resolvedCount > 0 {
-                        Text("(\(resolvedCount) resolved)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.paneTertiary)
-                    }
-                    Spacer()
-                    if resolvedCount > 0 {
-                        Button(model.showResolvedReviewComments ? "Hide Resolved" : "Show Resolved (\(resolvedCount))") {
-                            model.showResolvedReviewComments.toggle()
-                        }
-                        .buttonStyle(.borderless)
-                        .font(.caption)
-                        .accessibilityIdentifier("PreToggleResolvedCommentsButton")
-                    }
-                }
-            }
-        }
-    }
-}
-
-private struct ReviewThreadListRow: View {
-    let thread: GitHubReviewThread
-    @ObservedObject var model: WorkspaceWindowModel
-
-    var body: some View {
-        let root = thread.rootComment
-        HStack(alignment: .top, spacing: 8) {
-            Button { model.openReviewThread(thread) } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Image(systemName: thread.isResolved ? "checkmark.bubble" : "text.bubble")
-                            .foregroundStyle(thread.isResolved ? Color.green : Color.accentColor)
-                            .font(.caption)
-                        Text(thread.path)
-                            .font(.callout.weight(.medium))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        if let lineLabel = thread.lineLabel {
-                            Text(lineLabel)
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.paneSecondary)
-                        }
-                        Spacer(minLength: 4)
-                        if let root {
-                            Text(root.author)
-                                .font(.caption)
-                                .foregroundStyle(.paneSecondary)
-                                .lineLimit(1)
-                        }
-                        if thread.isFromBot {
-                            ReviewTagBadge(title: "Bot", color: .purple)
-                        }
-                        if thread.isResolved {
-                            ReviewTagBadge(title: "Resolved", color: .green)
-                        }
-                        if thread.isOutdated {
-                            ReviewTagBadge(title: "Outdated", color: .orange)
-                        }
-                    }
-                    if let body = root?.body, !body.isEmpty {
-                        Text(body)
-                            .font(.callout)
-                            .foregroundStyle(thread.isResolved ? .paneSecondary : .primary)
-                            .lineLimit(3)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if thread.comments.count > 1 {
-                        let replies = thread.comments.count - 1
-                        Text("\(replies) \(replies == 1 ? "reply" : "replies")")
-                            .font(.caption)
-                            .foregroundStyle(.paneTertiary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Open \(thread.locationLabel)")
-
-            AddToChatAction(window: model, title: "Add to Chat", systemImage: "plus.bubble") {
-                model.reviewCommentChatContext(thread)
-            }
-            .buttonStyle(FlatToolbarButtonStyle(isCompact: true))
-            .font(.system(size: 12))
-            .help("Attach this review comment to a chat")
-            .accessibilityIdentifier("PreAttachReviewCommentButton-\(thread.id)")
-        }
-        .padding(.vertical, 2)
-        .contextMenu {
-            Button("Open at \(thread.lineLabel ?? "File")") { model.openReviewThread(thread) }
-            AddToChatAction(window: model, title: "Add to Chat") {
-                model.reviewCommentChatContext(thread)
-            }
-            if let url = thread.url {
-                Divider()
-                Button("Open on GitHub") { model.openOnGitHub(url) }
-            }
-            if let body = root?.body {
-                Button("Copy Comment") { model.copyToPasteboard(body) }
-            }
-        }
     }
 }
 
@@ -1178,7 +1147,8 @@ struct FileReviewCommentsButton: View {
     }
 }
 
-/// Laid out like the chat Outline popover: header with a summary, rounded hover rows, footer buttons.
+/// Laid out like the chat Outline popover: header with a summary, rounded hover rows, and a
+/// footer toggle only when resolved comments can be shown or hidden.
 private struct FileReviewCommentsPopover: View {
     let threads: [GitHubReviewThread]
     @ObservedObject var model: WorkspaceWindowModel
@@ -1186,6 +1156,7 @@ private struct FileReviewCommentsPopover: View {
 
     private var unresolvedCount: Int { threads.count { !$0.isResolved } }
     private var resolvedCount: Int { threads.count - unresolvedCount }
+    private var hasFooter: Bool { resolvedCount > 0 && unresolvedCount > 0 }
 
     private var visibleThreads: [GitHubReviewThread] {
         if model.showResolvedReviewComments || unresolvedCount == 0 {
@@ -1209,11 +1180,13 @@ private struct FileReviewCommentsPopover: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8)
+                .padding(.bottom, hasFooter ? 6 : 0)
             }
             .contentMargins(.top, 6, for: .scrollContent)
-            // Without a footer, the popover's 1 pt border eats into the bottom margin; 7 pt shows the
-            // same gap as above the first row (measured from screenshots, tuned by eye to 7.5).
-            .contentMargins(.bottom, hasFooter(visible) ? 6 : 7.5, for: .scrollContent)
+            // Without a footer, the popover's 1 pt border eats into the bottom margin; 7.5 pt shows the
+            // same gap as above the first row. With a bottom safeAreaBar, bottom scrollContent margin
+            // inflates the bar's height upward, so spacing above the bar lives on the inner VStack instead.
+            .contentMargins(.bottom, hasFooter ? 0 : 7.5, for: .scrollContent)
             .scrollEdgeEffectStyle(.soft, for: .vertical)
             .onAppear {
                 if let id = model.focusedReviewThreadID { proxy.scrollTo(id, anchor: .center) }
@@ -1224,6 +1197,7 @@ private struct FileReviewCommentsPopover: View {
                 }
             }
         }
+        .environment(\.chatSyntax, ChatSyntax(registry: model.registry, settings: model.settings))
         .safeAreaBar(edge: .top, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Review Comments")
@@ -1238,19 +1212,9 @@ private struct FileReviewCommentsPopover: View {
             .padding(.bottom, 8)
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            // Only when it has buttons: an empty footer left a tall blank strip under a single comment.
-            if hasFooter(visible) {
-            HStack(spacing: 4) {
-                if visible.count > 1 {
-                    ChatOutlineFooterButton(title: "Previous", symbol: "chevron.up", helpText: "Previous review comment") {
-                        step(in: visible, delta: -1)
-                    }
-                    ChatOutlineFooterButton(title: "Next", symbol: "chevron.down", helpText: "Next review comment") {
-                        step(in: visible, delta: 1)
-                    }
-                }
-                Spacer()
-                if resolvedCount > 0, unresolvedCount > 0 {
+            if hasFooter {
+                HStack(spacing: 4) {
+                    Spacer()
                     ChatOutlineFooterButton(
                         title: model.showResolvedReviewComments ? "Hide Resolved" : "Show Resolved (\(resolvedCount))",
                         symbol: model.showResolvedReviewComments ? "eye.slash" : "eye",
@@ -1259,17 +1223,12 @@ private struct FileReviewCommentsPopover: View {
                         model.showResolvedReviewComments.toggle()
                     }
                 }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
             }
         }
         .frame(width: 340)
         .frame(maxHeight: 440)
-    }
-
-    private func hasFooter(_ visible: [GitHubReviewThread]) -> Bool {
-        visible.count > 1 || (resolvedCount > 0 && unresolvedCount > 0)
     }
 
     private var summary: String {
@@ -1277,12 +1236,6 @@ private struct FileReviewCommentsPopover: View {
         if unresolvedCount > 0 { parts.append("\(unresolvedCount) unresolved") }
         if resolvedCount > 0 { parts.append("\(resolvedCount) resolved") }
         return parts.joined(separator: " · ")
-    }
-
-    private func step(in visible: [GitHubReviewThread], delta: Int) {
-        guard !visible.isEmpty else { return }
-        let currentIndex = visible.firstIndex { $0.id == model.focusedReviewThreadID } ?? (delta > 0 ? -1 : 0)
-        jump(visible[(currentIndex + delta + visible.count) % visible.count])
     }
 }
 
@@ -1412,19 +1365,24 @@ private struct FileReviewThreadRow: View {
         .allowsHitTesting(hover.isHovering || isFocused)
     }
 
+    @ViewBuilder
     private func commentBody(_ comment: GitHubReviewComment, lineLimit: Int?) -> some View {
-        Text(comment.body)
-            .font(.callout)
-            .foregroundStyle(thread.isResolved ? .paneSecondary : .primary)
-            .lineLimit(lineLimit)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        if let lineLimit {
+            Text(GitHubMarkdown.inlinePreview(comment.body))
+                .font(.callout)
+                .foregroundStyle(thread.isResolved ? .paneSecondary : .primary)
+                .lineLimit(lineLimit)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            GitHubMarkdownView(markdown: comment.body, isMuted: thread.isResolved)
+        }
     }
 }
 
 /// Author name and relative time for a review comment.
-private struct ReviewCommentByline: View {
+struct ReviewCommentByline: View {
     let comment: GitHubReviewComment
 
     var body: some View {

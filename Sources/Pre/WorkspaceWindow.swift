@@ -68,6 +68,9 @@ final class WorkspaceWindowModel: ObservableObject {
     /// GitHub state for the selected remote: gh access and the current branch's pull request.
     @Published var gitHub = GitHubState()
     var gitHubRefresh: Task<Void, Never>?
+    /// Repository pull requests and issues for the GitHub pane, loaded on demand.
+    @Published var gitHubLists = GitHubListsState()
+    var gitHubListsRefresh: Task<Void, Never>?
     /// Create Pull Request fields per branch, kept until gh creates the pull request.
     @Published var pullRequestDrafts: [String: GitHubPullRequestDraft] = [:]
     @Published var isCreatingPullRequest = false
@@ -248,6 +251,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Per-window UI state for the Find in Files smart entry (`⇧⌘F`).
     let findViewState = WorkspaceFindState()
     let historyViewState = HistoryViewState()
+    let gitHubViewState = GitHubPaneState()
     let commitHistoryState = CommitHistoryState()
     /// Branch Changes in the Changes pane: chosen bases and the branch's committed files.
     let branchChangesState = BranchChangesState()
@@ -1034,6 +1038,8 @@ final class WorkspaceWindowModel: ObservableObject {
             markTasksEditorShown()
         case .worktrees:
             if !folders.isWorktreesShown { folders.isWorktreesShown = true }
+        case .github:
+            if !folders.isGitHubShown { folders.isGitHubShown = true }
         default:
             break
         }
@@ -1060,6 +1066,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if id == SmartEntry.settingsID { return .settings(pinned: false) }
         if id == SmartEntry.findID { return .find(pinned: false) }
         if id == SmartEntry.historyID, folders.main != nil { return .history(pinned: false) }
+        if id == SmartEntry.githubID, git != nil { return gitHubEntry }
         if id == SmartEntry.problemsID { return .problems(pinned: false, count: problemCount) }
         if fixture == nil, protectedRecentIDs.contains(id) {
             if id.hasPrefix("file:") {
@@ -1811,13 +1818,17 @@ final class WorkspaceWindowModel: ObservableObject {
             || restoredPins.pinned.contains(SmartEntry.worktreesID) {
             folders.isWorktreesShown = true
         }
+        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.githubID })
+            || restoredPins.pinned.contains(SmartEntry.githubID) {
+            folders.isGitHubShown = true
+        }
         sidebarPins = restoredPins
         sidebarClose = SidebarClose(hidden: Set(file.hidden))
         area = state
     }
 
     static func isGitEntryID(_ id: String) -> Bool {
-        id == "persistent.changes" || id == SmartEntry.worktreesID || id.hasPrefix("git-commit/") || id.hasPrefix("git-diff/")
+        id == "persistent.changes" || id == SmartEntry.worktreesID || id == SmartEntry.githubID || id.hasPrefix("git-commit/") || id.hasPrefix("git-diff/")
             || id.hasPrefix(SmartEntry.branchDiffPrefix)
     }
 
@@ -1878,6 +1889,10 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func markHistoryShown() {
         if !folders.isHistoryShown { folders.isHistoryShown = true }
+    }
+
+    func markGitHubShown() {
+        if !folders.isGitHubShown { folders.isGitHubShown = true }
     }
 
     func markProblemsShown() {
@@ -2316,14 +2331,21 @@ enum SidebarSource {
 
     static func entries(for name: String, folders: WindowFolders, recentFiles: [SmartEntry] = [],
                         unsaved: Set<SmartEntry.ID> = [], git: GitWorkspace? = nil,
+                        gitHub: GitHubState? = nil,
                         terminals: [SmartEntry] = [], builds: [SmartEntry] = [],
                         chats: [SmartEntry] = []) -> [SmartEntry] {
         if let fixture = SidebarFixture(rawValue: name) { return fixture.entries }
         let gitEntries: [SmartEntry] = git.map { repo in
+            var result = [repo.changes]
             if repo.worktrees.count > 1 || folders.isWorktreesShown {
-                return [repo.changes, repo.worktreesEntry]
+                result.append(repo.worktreesEntry)
             }
-            return [repo.changes]
+            if folders.isGitHubShown {
+                result.append(.github(pinned: false,
+                                      detail: gitHub?.repository.map { "\($0.owner)/\($0.name)" },
+                                      unresolvedCount: gitHub?.unresolvedReviewCount ?? 0))
+            }
+            return result
         } ?? []
         return folders.entries + gitEntries + chats + terminals + builds + recentFiles.filter { recent in
             // A folder that became the main folder or a reference shows only that entry.
@@ -2569,6 +2591,7 @@ struct WorkspaceWindow: View {
         let raw = SidebarSource.entries(for: sourceName, folders: model.folders,
                                         recentFiles: model.recentFiles.entries,
                                         unsaved: model.unsavedEntries, git: model.git,
+                                        gitHub: model.gitHub,
                                         terminals: model.terminalSidebarEntries,
                                         builds: model.buildSidebarEntries,
                                         chats: model.chatSidebarEntries)

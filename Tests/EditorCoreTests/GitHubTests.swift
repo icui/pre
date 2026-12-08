@@ -362,4 +362,98 @@ import Testing
         #expect(commentsPage.comments.count == 1)
         #expect(commentsPage.comments[0].body == "Latest reply" && commentsPage.comments[0].isBot == true)
     }
+
+    @Test func parsesRepositoryPRListIssuesAndConversationComments() throws {
+        let prsJSON = """
+        [
+          {
+            "number": 12,
+            "title": "Add GitHub pane",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/o/r/pull/12",
+            "headRefName": "github-pane",
+            "headRepositoryOwner": { "login": "contributor" },
+            "baseRefName": "main",
+            "author": { "login": "contributor" },
+            "body": "Adds a dedicated GitHub pane.",
+            "updatedAt": "2026-12-07T18:00:00Z",
+            "statusCheckRollup": []
+          }
+        ]
+        """
+        let prs = try GitHubPullRequest.parseList(data: Data(prsJSON.utf8))
+        #expect(prs.count == 1)
+        #expect(prs[0].number == 12)
+        #expect(prs[0].author == "contributor")
+        #expect(prs[0].body == "Adds a dedicated GitHub pane.")
+
+        let issuesJSON = """
+        [
+          {
+            "number": 7,
+            "title": "Support dark mode icons",
+            "state": "OPEN",
+            "url": "https://github.com/o/r/issues/7",
+            "author": { "login": "alice" },
+            "body": "Icons look dim in dark mode.",
+            "labels": [{ "name": "ui", "color": "0e8a16" }],
+            "updatedAt": "2026-12-07T17:00:00Z",
+            "comments": [{ "id": "ic1" }, { "id": "ic2" }]
+          }
+        ]
+        """
+        let issues = try GitHubIssue.parseList(data: Data(issuesJSON.utf8))
+        #expect(issues.count == 1)
+        #expect(issues[0].number == 7)
+        #expect(issues[0].author == "alice")
+        #expect(issues[0].labels.map(\.name) == ["ui"])
+        #expect(issues[0].commentsCount == 2)
+
+        let conversationJSON = """
+        {
+          "data": {
+            "repository": {
+              "pullRequest": {
+                "comments": {
+                  "nodes": [
+                    {
+                      "id": "c1",
+                      "body": "Looks promising!",
+                      "createdAt": "2026-12-07T18:05:00Z",
+                      "url": "https://github.com/o/r/pull/12#issuecomment-1",
+                      "author": { "__typename": "User", "login": "bob" }
+                    }
+                  ]
+                },
+                "reviews": {
+                  "nodes": [
+                    {
+                      "id": "r1",
+                      "body": "",
+                      "state": "COMMENTED",
+                      "submittedAt": "2026-12-07T18:01:00Z",
+                      "author": { "__typename": "User", "login": "bob" }
+                    },
+                    {
+                      "id": "r2",
+                      "body": "Ship it!",
+                      "state": "APPROVED",
+                      "submittedAt": "2026-12-07T18:10:00Z",
+                      "url": "https://github.com/o/r/pull/12#pullrequestreview-2",
+                      "author": { "__typename": "User", "login": "carol" }
+                    }
+                  ]
+                },
+                "reviewThreads": { "nodes": [] }
+              }
+            }
+          }
+        }
+        """
+        let page = try GitHubReviewThread.parsePage(graphQLData: Data(conversationJSON.utf8))
+        #expect(page.conversationComments.count == 2)
+        #expect(page.conversationComments[0].id == "c1" && page.conversationComments[0].reviewStateTitle == nil)
+        #expect(page.conversationComments[1].id == "r2" && page.conversationComments[1].reviewStateTitle == "Approved")
+    }
 }

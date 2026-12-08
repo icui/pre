@@ -1548,6 +1548,7 @@ extension SmartEntry.Badge {
         case .count(let count):
             switch kind {
             case .worktrees: count == 1 ? "1 worktree" : "\(count) worktrees"
+            case .github: count == 1 ? "1 unresolved comment" : "\(count) unresolved comments"
             case .problems: count == 1 ? "1 problem" : "\(count) problems"
             default: "\(count) changes"
             }
@@ -1574,6 +1575,7 @@ extension SmartEntry.Kind {
         case .referenceFolder: "folder.badge.gearshape"
         case .changes: "plusminus.circle"
         case .worktrees: "square.stack.3d.up"
+        case .github: "cloud"
         case .chat: "bubble.left.and.bubble.right"
         case .plan: "list.bullet.clipboard"
         case .terminal: "terminal"

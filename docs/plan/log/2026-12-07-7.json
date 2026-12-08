@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human asked to review commit 4a63a9d (GitHub pane) and fix all findings. Two bugs, one cause: repository PR/issue lists lived in GitHubState, which refreshGitHub replaces wholesale. (1) Refresh in the GitHub pane could leave the spinner stuck and Refresh disabled when the lists finished before the PR refresh and its stale snapshot was written back. (2) A branch switch (or a commit just before opening the pane) emptied PRs/Issues, showing 'No Open Pull Requests'. Fix: new `GitHubListsState` (Pre/GitHubWorkspace.swift) in `@Published gitHubLists` (Pre/WorkspaceWindow.swift); refreshGitHub no longer copies list fields; refreshGitHubLists resets on repository change; GitHubPane reads lists only when their repository matches and reloads on repository change. Verification: `swift build` passed. Not checked in Pre Dev (needs a signed-in gh and a GitHub repo).\n\n**Note:** Keep repository-scoped GitHub data out of GitHubState: refreshGitHub rebuilds it per branch/HEAD and writes its snapshot at the end.",
+  "createdAt" : "2026-12-08T04:58:05.185Z",
+  "date" : "2026-12-07",
+  "id" : "2026-12-07-7",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "GitHub pane: keep PR/issue lists out of GitHubState",
+  "updatedAt" : "2026-12-08T04:58:05.185Z",
+  "updatedBy" : "agent:claude"
+}

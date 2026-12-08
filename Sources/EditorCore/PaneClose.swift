@@ -46,7 +46,7 @@ public enum PaneCloseAction: Equatable, Sendable {
             guard context.isLive else { return .closePane }
             return SmartEntry.isConfiguredTaskID(entry.id) ? .resetTask(confirm: context.isBusy)
                 : .endTaskRun(confirm: context.isBusy)
-        case .home, .mainFolder, .referenceFolder, .changes, .worktrees, .tasksEditor,
+        case .home, .mainFolder, .referenceFolder, .changes, .worktrees, .github, .tasksEditor,
              .problems, .settings, .help, .find, .history, .plan:
             return .reset
         case .file, .folder, .diff, .commit, .recentlyClosed:

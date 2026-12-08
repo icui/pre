@@ -211,7 +211,7 @@ public struct GitHubCheck: Identifiable, Equatable, Hashable, Sendable {
 }
 
 /// Combined state of a pull request's checks (`statusCheckRollup`).
-public struct GitHubChecks: Equatable, Sendable {
+public struct GitHubChecks: Equatable, Hashable, Sendable {
     /// Every check, failures first, then running, passed and skipped.
     public private(set) var items: [GitHubCheck] = []
 
@@ -286,10 +286,11 @@ public enum GitHubCheckLog {
     }
 }
 
-/// The current branch's pull request, from `gh pr list --json`.
-public struct GitHubPullRequest: Equatable, Sendable {
-    public enum State: String, Equatable, Sendable { case open = "OPEN", closed = "CLOSED", merged = "MERGED" }
+/// A pull request from `gh pr list --json`.
+public struct GitHubPullRequest: Identifiable, Equatable, Hashable, Sendable {
+    public enum State: String, Equatable, Hashable, Sendable { case open = "OPEN", closed = "CLOSED", merged = "MERGED" }
 
+    public var id: Int { number }
     public let number: Int
     public let title: String
     public let state: State
@@ -298,9 +299,13 @@ public struct GitHubPullRequest: Equatable, Sendable {
     public let headRefName: String
     public let baseRefName: String
     public let checks: GitHubChecks
+    public let author: String?
+    public let body: String
+    public let updatedAt: String
 
     public init(number: Int, title: String, state: State, isDraft: Bool, url: URL,
-                headRefName: String, baseRefName: String, checks: GitHubChecks) {
+                headRefName: String, baseRefName: String, checks: GitHubChecks,
+                author: String? = nil, body: String = "", updatedAt: String = "") {
         self.number = number
         self.title = title
         self.state = state
@@ -309,6 +314,9 @@ public struct GitHubPullRequest: Equatable, Sendable {
         self.headRefName = headRefName
         self.baseRefName = baseRefName
         self.checks = checks
+        self.author = author.flatMap { $0.isEmpty ? nil : $0 }
+        self.body = body
+        self.updatedAt = updatedAt
     }
 
     public var stateTitle: String {
@@ -319,7 +327,7 @@ public struct GitHubPullRequest: Equatable, Sendable {
         }
     }
 
-    public static let jsonFields = "number,title,state,isDraft,url,headRefName,headRepositoryOwner,baseRefName,statusCheckRollup"
+    public static let jsonFields = "number,title,state,isDraft,url,headRefName,headRepositoryOwner,baseRefName,statusCheckRollup,author,body,updatedAt"
 
     /// Lists the branch's pull requests in every state, newest first.
     public static func listArguments(repository: GitHubRepository, branch: String) -> [String] {
@@ -327,8 +335,15 @@ public struct GitHubPullRequest: Equatable, Sendable {
          "--limit", "10", "--json", jsonFields]
     }
 
+    /// Lists pull requests for the repository (`open`, `closed`, `merged`, or `all`).
+    public static func repoListArguments(repository: GitHubRepository, state: String = "open", limit: Int = 50) -> [String] {
+        ["pr", "list", "--repo", repository.ghRepository, "--state", state,
+         "--limit", "\(limit)", "--json", jsonFields]
+    }
+
     private struct Raw: Decodable {
         struct Owner: Decodable { let login: String }
+        struct Author: Decodable { let login: String? }
         struct Check: Decodable {
             let name: String?
             let context: String?
@@ -348,6 +363,32 @@ public struct GitHubPullRequest: Equatable, Sendable {
         let headRepositoryOwner: Owner?
         let baseRefName: String?
         let statusCheckRollup: [Check]?
+        let author: Author?
+        let body: String?
+        let updatedAt: String?
+
+        func toModel() -> GitHubPullRequest? {
+            guard let state = State(rawValue: state.uppercased()), let url = URL(string: url) else { return nil }
+            let checks = GitHubChecks((statusCheckRollup ?? []).enumerated().map { index, check in
+                let (result, detail) = GitHubCheck.result(status: check.status, conclusion: check.conclusion, state: check.state)
+                let name = check.name ?? check.context ?? "Check"
+                return GitHubCheck(id: "\(index):\(name)", name: name, workflowName: check.workflowName, result: result,
+                                   detail: detail, url: (check.detailsUrl ?? check.targetUrl).flatMap { URL(string: $0) })
+            })
+            return GitHubPullRequest(
+                number: number,
+                title: title,
+                state: state,
+                isDraft: isDraft ?? false,
+                url: url,
+                headRefName: headRefName ?? "",
+                baseRefName: baseRefName ?? "",
+                checks: checks,
+                author: author?.login,
+                body: (body ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                updatedAt: updatedAt ?? ""
+            )
+        }
     }
 
     /// The branch's open pull request, else its most recent one; nil when it has none. `--head`
@@ -355,19 +396,144 @@ public struct GitHubPullRequest: Equatable, Sendable {
     public static func current(fromList data: Data, repository: GitHubRepository) throws -> GitHubPullRequest? {
         let raws = try JSONDecoder().decode([Raw].self, from: data)
         let prs: [GitHubPullRequest] = raws.compactMap { raw in
-            guard raw.headRepositoryOwner?.login.lowercased() == repository.owner.lowercased(),
-                  let state = State(rawValue: raw.state.uppercased()), let url = URL(string: raw.url) else { return nil }
-            let checks = GitHubChecks((raw.statusCheckRollup ?? []).enumerated().map { index, check in
-                let (result, detail) = GitHubCheck.result(status: check.status, conclusion: check.conclusion, state: check.state)
-                let name = check.name ?? check.context ?? "Check"
-                return GitHubCheck(id: "\(index):\(name)", name: name, workflowName: check.workflowName, result: result,
-                                   detail: detail, url: (check.detailsUrl ?? check.targetUrl).flatMap { URL(string: $0) })
-            })
-            return GitHubPullRequest(number: raw.number, title: raw.title, state: state, isDraft: raw.isDraft ?? false,
-                                     url: url, headRefName: raw.headRefName ?? "", baseRefName: raw.baseRefName ?? "",
-                                     checks: checks)
+            guard raw.headRepositoryOwner?.login.lowercased() == repository.owner.lowercased() else { return nil }
+            return raw.toModel()
         }
         return prs.first { $0.state == .open } ?? prs.first
+    }
+
+    /// All pull requests returned by `gh pr list --json`, including fork PRs.
+    public static func parseList(data: Data) throws -> [GitHubPullRequest] {
+        let raws = try JSONDecoder().decode([Raw].self, from: data)
+        return raws.compactMap { $0.toModel() }
+    }
+}
+
+/// An issue from `gh issue list --json`.
+public struct GitHubIssue: Identifiable, Equatable, Hashable, Sendable {
+    public enum State: String, Equatable, Hashable, Sendable { case open = "OPEN", closed = "CLOSED" }
+
+    public struct Label: Equatable, Hashable, Sendable {
+        public let name: String
+        public let color: String
+
+        public init(name: String, color: String = "") {
+            self.name = name
+            self.color = color
+        }
+    }
+
+    public var id: Int { number }
+    public let number: Int
+    public let title: String
+    public let state: State
+    public let url: URL
+    public let author: String
+    public let body: String
+    public let labels: [Label]
+    public let updatedAt: String
+    public let commentsCount: Int
+
+    public init(number: Int, title: String, state: State, url: URL, author: String,
+                body: String = "", labels: [Label] = [], updatedAt: String = "", commentsCount: Int = 0) {
+        self.number = number
+        self.title = title
+        self.state = state
+        self.url = url
+        self.author = author
+        self.body = body
+        self.labels = labels
+        self.updatedAt = updatedAt
+        self.commentsCount = commentsCount
+    }
+
+    public var stateTitle: String { state == .open ? "Open" : "Closed" }
+
+    public static let jsonFields = "number,title,state,url,author,body,labels,updatedAt,comments"
+
+    public static func listArguments(repository: GitHubRepository, state: String = "open", limit: Int = 50) -> [String] {
+        ["issue", "list", "--repo", repository.ghRepository, "--state", state,
+         "--limit", "\(limit)", "--json", jsonFields]
+    }
+
+    private struct Raw: Decodable {
+        struct Author: Decodable { let login: String? }
+        struct RawLabel: Decodable {
+            let name: String
+            let color: String?
+        }
+        struct RawComment: Decodable {
+            let id: String?
+        }
+        let number: Int
+        let title: String
+        let state: String
+        let url: String
+        let author: Author?
+        let body: String?
+        let labels: [RawLabel]?
+        let updatedAt: String?
+        let comments: [RawComment]?
+    }
+
+    public static func parseList(data: Data) throws -> [GitHubIssue] {
+        let raws = try JSONDecoder().decode([Raw].self, from: data)
+        return raws.compactMap { raw in
+            guard let state = State(rawValue: raw.state.uppercased()), let url = URL(string: raw.url) else { return nil }
+            let login = raw.author?.login?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let author = (login?.isEmpty == false ? login! : "ghost")
+            let labels = (raw.labels ?? []).map { Label(name: $0.name, color: $0.color ?? "") }
+            return GitHubIssue(
+                number: raw.number,
+                title: raw.title,
+                state: state,
+                url: url,
+                author: author,
+                body: (raw.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                labels: labels,
+                updatedAt: raw.updatedAt ?? "",
+                commentsCount: raw.comments?.count ?? 0
+            )
+        }
+    }
+}
+
+/// A top-level PR conversation comment or review summary (not anchored to a specific diff line).
+public struct GitHubPRComment: Identifiable, Equatable, Hashable, Sendable {
+    public enum Kind: Equatable, Hashable, Sendable {
+        case comment
+        case review(state: String)
+    }
+
+    public let id: String
+    public let kind: Kind
+    public let author: String
+    public let isBot: Bool
+    public let body: String
+    public let createdAt: String
+    public let url: URL?
+
+    public init(id: String, kind: Kind = .comment, author: String, isBot: Bool,
+                body: String, createdAt: String = "", url: URL? = nil) {
+        self.id = id
+        self.kind = kind
+        self.author = author
+        self.isBot = isBot
+        self.body = body
+        self.createdAt = createdAt
+        self.url = url
+    }
+
+    /// Display label for review verdicts ("Approved", "Changes Requested", "Dismissed"); nil for plain comments.
+    public var reviewStateTitle: String? {
+        guard case .review(let state) = kind else { return nil }
+        switch state.uppercased() {
+        case "APPROVED": return "Approved"
+        case "CHANGES_REQUESTED": return "Changes Requested"
+        case "DISMISSED": return "Dismissed"
+        case "COMMENTED": return "Reviewed"
+        default: return nil
+        }
     }
 }
 
@@ -521,6 +687,31 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
         query($owner: String!, $name: String!, $number: Int!, $after: String) {
           repository(owner: $owner, name: $name) {
             pullRequest(number: $number) {
+              comments(first: 100) {
+                nodes {
+                  id
+                  body
+                  createdAt
+                  url
+                  author {
+                    __typename
+                    login
+                  }
+                }
+              }
+              reviews(first: 100) {
+                nodes {
+                  id
+                  body
+                  state
+                  submittedAt
+                  url
+                  author {
+                    __typename
+                    login
+                  }
+                }
+              }
               reviewThreads(first: 100, after: $after) {
                 pageInfo {
                   hasNextPage
@@ -611,15 +802,18 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
         ]
     }
 
-    /// One decoded page of PR review threads, along with pagination cursors if more data exists.
+    /// One decoded page of PR review threads, along with pagination cursors and top-level conversation comments.
     public struct Page: Equatable, Sendable {
         public let threads: [GitHubReviewThread]
+        public let conversationComments: [GitHubPRComment]
         public let nextCursor: String?
         /// Thread IDs whose comments connection has another page, mapped to their `endCursor`.
         public let truncatedCommentCursors: [String: String]
 
-        public init(threads: [GitHubReviewThread], nextCursor: String? = nil, truncatedCommentCursors: [String: String] = [:]) {
+        public init(threads: [GitHubReviewThread], conversationComments: [GitHubPRComment] = [],
+                    nextCursor: String? = nil, truncatedCommentCursors: [String: String] = [:]) {
             self.threads = threads
+            self.conversationComments = conversationComments
             self.nextCursor = nextCursor
             self.truncatedCommentCursors = truncatedCommentCursors
         }
@@ -682,6 +876,39 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
         let nodes: [RawComment?]?
     }
 
+    private struct RawReview: Decodable {
+        let id: String
+        let body: String?
+        let state: String?
+        let submittedAt: String?
+        let url: String?
+        let author: RawComment.Author?
+
+        func toModel() -> GitHubPRComment? {
+            let trimmedBody = (body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let upperState = (state ?? "").uppercased()
+            // Skip empty COMMENTED reviews (those only wrap inline diff threads).
+            let notableState = upperState == "APPROVED" || upperState == "CHANGES_REQUESTED"
+            guard !trimmedBody.isEmpty || notableState else { return nil }
+            let login = author?.login?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = (login?.isEmpty == false ? login! : "ghost")
+            let isBot = author?.typename == "Bot" || name.lowercased().hasSuffix("[bot]")
+            return GitHubPRComment(
+                id: id,
+                kind: .review(state: upperState),
+                author: name,
+                isBot: isBot,
+                body: trimmedBody,
+                createdAt: submittedAt ?? "",
+                url: url.flatMap(URL.init(string:))
+            )
+        }
+    }
+
+    private struct ReviewConnection: Decodable {
+        let nodes: [RawReview?]?
+    }
+
     private struct Response: Decodable {
         struct DataBody: Decodable {
             struct Repository: Decodable {
@@ -690,6 +917,8 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
                         let pageInfo: PageInfo?
                         let nodes: [RawThread?]?
                     }
+                    let comments: CommentConnection?
+                    let reviews: ReviewConnection?
                     let reviewThreads: ThreadConnection?
                 }
                 let pullRequest: PullRequest?
@@ -724,7 +953,8 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
     /// Parses one `gh api graphql` review-threads page, returning its threads and any pagination cursors.
     public static func parsePage(graphQLData data: Data) throws -> Page {
         let decoded = try JSONDecoder().decode(Response.self, from: data)
-        let connection = decoded.data?.repository?.pullRequest?.reviewThreads
+        let pr = decoded.data?.repository?.pullRequest
+        let connection = pr?.reviewThreads
         let rawThreads = connection?.nodes ?? []
         var truncatedCommentCursors: [String: String] = [:]
         let threads: [GitHubReviewThread] = rawThreads.compactMap { raw in
@@ -755,8 +985,28 @@ public struct GitHubReviewThread: Identifiable, Equatable, Hashable, Sendable {
                 comments: comments
             )
         }
+        let issueComments: [GitHubPRComment] = (pr?.comments?.nodes ?? []).compactMap { raw in
+            guard let raw else { return nil }
+            let model = raw.toModel()
+            guard !model.body.isEmpty else { return nil }
+            return GitHubPRComment(
+                id: model.id,
+                kind: .comment,
+                author: model.author,
+                isBot: model.isBot,
+                body: model.body,
+                createdAt: model.createdAt,
+                url: model.url
+            )
+        }
+        let reviewSummaries: [GitHubPRComment] = (pr?.reviews?.nodes ?? []).compactMap { $0?.toModel() }
+        let conversationComments = (issueComments + reviewSummaries).sorted { a, b in
+            if a.createdAt != b.createdAt { return a.createdAt < b.createdAt }
+            return a.id < b.id
+        }
         return Page(
             threads: sorted(threads),
+            conversationComments: conversationComments,
             nextCursor: connection?.pageInfo?.nextCursor,
             truncatedCommentCursors: truncatedCommentCursors
         )

@@ -7,7 +7,8 @@ public enum ChatMarkdownBlock: Equatable, Sendable {
     case paragraph(AttributedString, quoteDepth: Int)
     case heading(AttributedString, level: Int)
     /// `marker` is nil for a later paragraph inside the same list item.
-    case listItem(AttributedString, marker: String?, depth: Int, quoteDepth: Int)
+    /// `checked` is non-nil for GitHub-flavored task list items (`- [ ]` / `- [x]`).
+    case listItem(AttributedString, marker: String?, checked: Bool? = nil, depth: Int, quoteDepth: Int)
     case table(header: [AttributedString], rows: [[AttributedString]])
     case code(String)
     case rule
@@ -25,8 +26,8 @@ public enum ChatMarkdownBlock: Equatable, Sendable {
         switch self {
         case let .paragraph(text, quoteDepth): .paragraph(transform(text), quoteDepth: quoteDepth)
         case let .heading(text, level): .heading(transform(text), level: level)
-        case let .listItem(text, marker, depth, quoteDepth):
-            .listItem(transform(text), marker: marker, depth: depth, quoteDepth: quoteDepth)
+        case let .listItem(text, marker, checked, depth, quoteDepth):
+            .listItem(transform(text), marker: marker, checked: checked, depth: depth, quoteDepth: quoteDepth)
         case let .table(header, rows): .table(header: header.map(transform), rows: rows.map { $0.map(transform) })
         case .code, .rule: self
         }
@@ -92,7 +93,11 @@ public enum ChatMarkdownBlock: Equatable, Sendable {
                     let item = components[itemIndex]
                     let ordered = components.dropFirst(itemIndex + 1).first?.kind == .orderedList
                     let marker = markedItems.insert(item.identity).inserted ? (ordered ? "\(ordinal)." : "•") : nil
-                    blocks.append(.listItem(content, marker: marker, depth: listDepth, quoteDepth: quoteDepth))
+                    if marker != nil, let task = extractTaskListMarker(from: content) {
+                        blocks.append(.listItem(task.content, marker: marker, checked: task.checked, depth: listDepth, quoteDepth: quoteDepth))
+                    } else {
+                        blocks.append(.listItem(content, marker: marker, checked: nil, depth: listDepth, quoteDepth: quoteDepth))
+                    }
                 } else {
                     blocks.append(.paragraph(content, quoteDepth: quoteDepth))
                 }
@@ -100,6 +105,44 @@ public enum ChatMarkdownBlock: Equatable, Sendable {
         }
         flushTable()
         return blocks
+    }
+
+    /// Parses a leading GitHub-flavored task list marker (`[ ]`, `[x]`, `[X]`) from a list item's
+    /// first paragraph, preserving inline attributes on the remaining text.
+    private static func extractTaskListMarker(from content: AttributedString) -> (checked: Bool, content: AttributedString)? {
+        let chars = content.characters
+        guard chars.count >= 3 else { return nil }
+        let i0 = chars.startIndex
+        let i1 = chars.index(after: i0)
+        let i2 = chars.index(after: i1)
+        guard chars[i0] == "[", chars[i2] == "]" else { return nil }
+        let checked: Bool
+        switch chars[i1] {
+        case " ": checked = false
+        case "x", "X": checked = true
+        default: return nil
+        }
+        let afterBracket = chars.index(after: i2)
+        for run in content[i0..<afterBracket].runs {
+            if run.inlinePresentationIntent?.contains(.code) == true || run.link != nil {
+                return nil
+            }
+        }
+        if afterBracket == chars.endIndex {
+            return (checked, AttributedString())
+        }
+        let next = chars[afterBracket]
+        guard next == " " || next == "\t" || next == "\n" else { return nil }
+        var textStart = afterBracket
+        while textStart < chars.endIndex {
+            let ch = chars[textStart]
+            if ch == " " || ch == "\t" {
+                textStart = chars.index(after: textStart)
+            } else {
+                break
+            }
+        }
+        return (checked, AttributedString(content[textStart...]))
     }
 
     static func inline(_ text: String) -> AttributedString {

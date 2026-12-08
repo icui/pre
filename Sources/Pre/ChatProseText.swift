@@ -255,19 +255,30 @@ struct ChatProseText: NSViewRepresentable {
             case .block(.heading(let text, let level)):
                 if index > 0 { paragraph.paragraphSpacingBefore = blockSpacing }
                 piece.append(inline(text, base: headingFont(level)))
-            case .block(.listItem(let text, let marker, let depth, let quoteDepth)):
+            case .block(.listItem(let text, let marker, let checked, let depth, let quoteDepth)):
                 quote = quoteDepth
                 let start = CGFloat(quoteDepth) * quoteIndent + CGFloat(max(depth - 1, 0)) * listIndent
+                let orderedCheckbox = checked != nil && marker != nil && marker != "•"
+                let effectiveMarkerWidth = orderedCheckbox ? markerWidth + 14 : markerWidth
                 paragraph.firstLineHeadIndent = start
-                paragraph.headIndent = start + markerWidth
-                paragraph.tabStops = [NSTextTab(textAlignment: .left, location: start + markerWidth)]
-                if let marker {
+                paragraph.headIndent = start + effectiveMarkerWidth
+                paragraph.tabStops = [NSTextTab(textAlignment: .left, location: start + effectiveMarkerWidth)]
+                if let checked {
+                    if let marker, marker != "•" {
+                        piece.append(NSAttributedString(string: marker + " ", attributes: [
+                            .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
+                            .foregroundColor: NSColor.paneSecondaryLabel,
+                        ]))
+                    }
+                    piece.append(checkboxMarker(checked: checked))
+                    piece.append(NSAttributedString(string: "\t", attributes: [.font: bodyFont]))
+                } else if let marker {
                     piece.append(NSAttributedString(string: marker + "\t", attributes: [
                         .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
                         .foregroundColor: NSColor.paneSecondaryLabel,
                     ]))
                 } else {
-                    paragraph.firstLineHeadIndent = start + markerWidth
+                    paragraph.firstLineHeadIndent = start + effectiveMarkerWidth
                 }
                 piece.append(inline(text, base: bodyFont))
             case .block(.table), .block(.code), .block(.rule):
@@ -285,6 +296,27 @@ struct ChatProseText: NSViewRepresentable {
         // Spreads each paragraph's style over the newline that ends it.
         result.fixAttributes(in: NSRange(location: 0, length: result.length))
         return result
+    }
+
+    private static func checkboxMarker(checked: Bool) -> NSAttributedString {
+        let name = checked ? "checkmark.square.fill" : "square"
+        let label = checked ? "Checked" : "Unchecked"
+        let color: NSColor = checked ? .controlAccentColor : .paneSecondaryLabel
+        if let symbol = NSImage(systemSymbolName: name, accessibilityDescription: label)?
+            .withSymbolConfiguration(.init(pointSize: bodyFont.pointSize, weight: .regular)) {
+            symbol.isTemplate = true
+            let attachment = NSTextAttachment()
+            attachment.image = symbol
+            let yOffset = round((bodyFont.capHeight - symbol.size.height) / 2)
+            attachment.bounds = CGRect(x: 0, y: yOffset, width: symbol.size.width, height: symbol.size.height)
+            let result = NSMutableAttributedString(attachment: attachment)
+            result.addAttribute(.foregroundColor, value: color, range: NSRange(location: 0, length: result.length))
+            return result
+        }
+        return NSAttributedString(string: checked ? "☑" : "☐", attributes: [
+            .font: bodyFont,
+            .foregroundColor: color,
+        ])
     }
 
     private static var latexKey: NSAttributedString.Key { latex }

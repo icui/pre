@@ -9,7 +9,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
     case splitRight, splitLeft, splitAbove, splitBelow, resetSplitSizes
     case previousConflict, nextConflict
-    case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch, showWorktrees, newWorktree, openMainCheckout
+    case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch, showWorktrees, newWorktree, openMainCheckout, showGitHub
     case newTerminal, showTerminal, clearTerminal, clearTerminalScrollback, newChat
     case showProblems, configureTasks, editWorkspaceTasks, editGlobalTasks, createExampleTasks
     case showPlan, newPlan, draftPlanWithAgent, addPlanStep, deletePlanStep, movePlanStepUp, movePlanStepDown
@@ -87,6 +87,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .showWorktrees: ("Worktrees", "Git", nil)
         case .newWorktree: ("New Worktree…", "Git", nil)
         case .openMainCheckout: ("Open Main Checkout", "Git", nil)
+        case .showGitHub: ("GitHub", "Git", nil)
         case .newTerminal: ("New Terminal", "File", "ctrl+shift+`")
         case .newChat: ("New Chat", "File", "cmd+k")
         case .showTerminal: ("Show Terminal", "File", "cmd+j")
@@ -452,6 +453,7 @@ public struct GitCommandContext {
         case .showWorktrees: true
         case .newWorktree: true
         case .openMainCheckout: isLinkedWorktree
+        case .showGitHub: true
         default: false
         }
     }

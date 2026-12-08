@@ -90,7 +90,7 @@ extension WorkspaceWindowModel {
         case .nextUnread: return nextUnreadEntry != nil
         case .openItem, .settings, .userGuide, .quickStart, .save, .saveAll, .closeWindow, .home, .unifiedInput,
              .undo, .redo, .newChat, .showProblems, .configureTasks, .editGlobalTasks: return true
-        case .stageAll, .unstageAll, .fetch, .pull, .push, .newBranch, .showWorktrees, .newWorktree, .openMainCheckout:
+        case .stageAll, .unstageAll, .fetch, .pull, .push, .newBranch, .showWorktrees, .newWorktree, .openMainCheckout, .showGitHub:
             guard let git else { return false }
             return GitCommandContext(status: git.status, hasRemotes: !git.remotes.isEmpty,
                                      canPush: git.pushArguments != nil, remoteBusy: remoteAction != nil,
@@ -128,6 +128,7 @@ extension WorkspaceWindowModel {
         case .push: push()
         case .newBranch: newBranch()
         case .showWorktrees: showWorktrees()
+        case .showGitHub: showGitHub()
         case .newWorktree: beginNewWorktree()
         case .openMainCheckout: openMainCheckout()
         default: break
@@ -140,7 +141,7 @@ struct ContextCommands: Commands {
 
     var body: some Commands {
         CommandMenu("Workspace") {
-            ForEach([EditorCommand.openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow, .closeEntry, .stageAll, .unstageAll, .fetch, .pull, .push, .newBranch, .showWorktrees, .newWorktree, .openMainCheckout], id: \.self) { command in
+            ForEach([EditorCommand.openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow, .closeEntry, .stageAll, .unstageAll, .fetch, .pull, .push, .newBranch, .showWorktrees, .newWorktree, .openMainCheckout, .showGitHub], id: \.self) { command in
                 Button(command.descriptor.title) { window?.runContextCommand(command, entry: window?.selectedEntry) }
                     .commandShortcut(command, window?.commands ?? CommandRegistry())
                     .disabled(window?.available(command, entry: window?.selectedEntry) != true)

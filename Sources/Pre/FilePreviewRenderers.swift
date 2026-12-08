@@ -281,12 +281,24 @@ private struct MarkdownPreviewView: View {
             quoted(depth: quoteDepth) {
                 Text(text).fixedSize(horizontal: false, vertical: true)
             }
-        case let .listItem(text, marker, depth, quoteDepth):
+        case let .listItem(text, marker, checked, depth, quoteDepth):
             quoted(depth: quoteDepth) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(marker ?? "")
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: marker == "•" ? 10 : 18, alignment: .trailing)
+                    if let checked {
+                        if let marker, marker != "•" {
+                            Text(marker)
+                                .foregroundStyle(.secondary)
+                                .frame(minWidth: 18, alignment: .trailing)
+                        }
+                        Image(systemName: checked ? "checkmark.square.fill" : "square")
+                            .foregroundStyle(checked ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                            .frame(minWidth: 14, alignment: .center)
+                            .accessibilityLabel(checked ? "Checked" : "Unchecked")
+                    } else {
+                        Text(marker ?? "")
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: marker == "•" ? 10 : 18, alignment: .trailing)
+                    }
                     Text(text).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.leading, CGFloat(max(depth - 1, 0)) * 16)

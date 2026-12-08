@@ -83,6 +83,8 @@ struct MainArea: View {
                        deferNativeEditor: deferNativeEditor).id(entry.id)
         } else if let entry, model.fixture == nil, entry.kind == .worktrees {
             WorktreesView(model: model, openWindowAction: openWindowAction)
+        } else if let entry, model.fixture == nil, entry.kind == .github {
+            GitHubPaneView(model: model, state: model.gitHubViewState)
         } else if entry?.kind == .help {
             UserGuide(library: model.guideLibrary)
         } else if let entry, entry.kind == .settings {

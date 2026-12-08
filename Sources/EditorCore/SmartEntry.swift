@@ -3,7 +3,7 @@ import Foundation
 /// Anything that can open in the main area. The sidebar lists only smart entries.
 public struct SmartEntry: Identifiable, Hashable, Sendable {
     public enum Kind: String, Codable, Sendable, CaseIterable {
-        case home, mainFolder, referenceFolder, changes, worktrees
+        case home, mainFolder, referenceFolder, changes, worktrees, github
         case chat, plan, terminal, build, tasksEditor, problems, settings, help, find, history
         case file, folder, diff, commit, recentlyClosed
 
@@ -84,6 +84,7 @@ public extension SmartEntry {
     static let configuredTaskIDPrefix = "task:"
     static let untitledPrefix = "untitled:"
     static let worktreesID = "persistent.worktrees"
+    static let githubID = "github"
 
     static func isUntitledID(_ id: ID) -> Bool { id.hasPrefix(untitledPrefix) }
 
@@ -170,6 +171,12 @@ public extension SmartEntry {
     /// Dynamic by default, opened as a popup via Go › History (`⌘Y`) and expandable into a pane or pinnable.
     static func history(pinned: Bool = false) -> SmartEntry {
         SmartEntry(id: historyID, kind: .history, title: "History", isPersistent: pinned)
+    }
+
+    /// Dynamic by default, opened on demand for GitHub PRs, issues, and review comments.
+    static func github(pinned: Bool = false, detail: String? = nil, unresolvedCount: Int = 0) -> SmartEntry {
+        SmartEntry(id: githubID, kind: .github, title: "GitHub", detail: detail,
+                   badge: unresolvedCount > 0 ? .count(unresolvedCount) : nil, isPersistent: pinned)
     }
 
     static func problems(pinned: Bool = false, count: Int = 0) -> SmartEntry {

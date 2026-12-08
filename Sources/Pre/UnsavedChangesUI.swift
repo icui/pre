@@ -175,6 +175,7 @@ extension WorkspaceWindowModel {
             }
         case .find: findViewState.reset()
         case .history: historyViewState.reset()
+        case .github: gitHubViewState.reset()
         case .settings: settingsViewState.reset()
         case .help:
             guideLibrary.filter = ""
