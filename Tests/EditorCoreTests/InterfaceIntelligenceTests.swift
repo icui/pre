@@ -323,8 +323,8 @@ struct InterfaceIntelligenceTests {
         #expect(!WorkspaceSearchEngine.looksLikeNaturalLanguageQuery("func parse(input: String) -> Bool"))
     }
 
-    @Test("Search proposal validation sanitizes regexes and globs; result reordering never invents files")
-    func searchProposalAndReordering() async {
+    @Test("Search proposal validation sanitizes regexes and globs")
+    func searchProposalValidation() async {
         // Invalid regex falls back to literal rather than crashing or failing silently.
         let sanitized = SearchProposalValidator.validate(
             question: "find broken regex",
@@ -341,22 +341,6 @@ struct InterfaceIntelligenceTests {
         #expect(sanitized?.proposedQuery.includeGlobs == ["*.swift", "Sources/**"])
         #expect(sanitized?.proposedQuery.excludeGlobs == ["Tests/**"])
 
-        let root = URL(filePath: "/tmp/pre-repo")
-        let fileA = SearchFileResult(
-            rootURL: root,
-            rootLabel: "pre-repo",
-            fileURL: root.appending(path: "Tests/TasksTests.swift"),
-            relativePath: "Tests/TasksTests.swift",
-            matches: [SearchMatch(line: 10, column: 1, utf16Length: 10, previewText: "test tasks.json", previewMatchStart: 5, previewMatchLength: 10)]
-        )
-        let fileB = SearchFileResult(
-            rootURL: root,
-            rootLabel: "pre-repo",
-            fileURL: root.appending(path: "Sources/EditorCore/Tasks.swift"),
-            relativePath: "Sources/EditorCore/Tasks.swift",
-            matches: [SearchMatch(line: 42, column: 1, utf16Length: 10, previewText: "func parseTasksJSON()", previewMatchStart: 5, previewMatchLength: 10)]
-        )
-
         let fixture = FixtureInterfaceIntelligence(
             searchProposalByQuestion: [
                 "where do we parse tasks.json": SearchQueryProposal(
@@ -364,14 +348,7 @@ struct InterfaceIntelligenceTests {
                     proposedQuery: SearchQuery(pattern: "tasks\\.json|TasksFile", isRegex: true, includeGlobs: ["*.swift"]),
                     explanation: "Searches Swift files for tasks.json parsing"
                 )
-            ],
-            searchReordering: SearchModelReordering(
-                orderedKeys: ["/tmp/pre-repo/Ghost.swift", fileB.modelKey],
-                reasons: [
-                    "/tmp/pre-repo/Ghost.swift": "Invented",
-                    fileB.modelKey: "Defines parseTasksJSON implementation"
-                ]
-            )
+            ]
         )
 
         let proposal = await fixture.proposeSearch(SearchProposalRequest(
@@ -380,18 +357,6 @@ struct InterfaceIntelligenceTests {
         ))
         #expect(proposal?.proposedQuery.pattern == "tasks\\.json|TasksFile")
         #expect(proposal?.proposedQuery.isRegex == true)
-
-        let context = SearchModelContext.build(query: SearchQuery(pattern: "tasks.json"), results: [fileA, fileB])
-        let reordering = await fixture.reorderSearchResults(SearchReorderRequest(context: context))
-        #expect(reordering != nil)
-        #expect(reordering?.orderedKeys == [fileB.modelKey])
-
-        let applied = reordering!.apply(to: [fileA, fileB])
-        #expect(applied.map { $0.result.relativePath } == [
-            "Sources/EditorCore/Tasks.swift",
-            "Tests/TasksTests.swift"
-        ])
-        #expect(applied[0].reason == "Defines parseTasksJSON implementation")
     }
 
     // MARK: - Model Unavailable & Disabled Fallbacks
@@ -410,14 +375,6 @@ struct InterfaceIntelligenceTests {
         )
         let intentReq = sampleIntentRequest(query: "build the app")
         let searchReq = SearchProposalRequest(question: "where do we parse tasks.json", workspaceName: "pre")
-        let context = SearchModelContext(
-            query: SearchQuery(pattern: "foo"),
-            files: [
-                SearchModelFileSummary(key: "/tmp/pre-repo/A.swift", relativePath: "A.swift", rootLabel: "pre", matchCount: 1, sampleLines: []),
-                SearchModelFileSummary(key: "/tmp/pre-repo/B.swift", relativePath: "B.swift", rootLabel: "pre", matchCount: 1, sampleLines: [])
-            ]
-        )
-        let reorderReq = SearchReorderRequest(context: context)
 
         for provider in [disabled, unavailable] {
             #expect(!provider.availability().isAvailable)
@@ -425,7 +382,6 @@ struct InterfaceIntelligenceTests {
             #expect(ranked.orderedIDs == ["file:b", "file:a"])
             #expect(await provider.classifyIntent(intentReq) == nil)
             #expect(await provider.proposeSearch(searchReq) == nil)
-            #expect(await provider.reorderSearchResults(reorderReq) == nil)
         }
     }
 
@@ -528,49 +484,6 @@ struct InterfaceIntelligenceTests {
             } else {
                 print("[BENCH] searchProposal \"\(q)\" -> nil | wall=\(elapsed)")
             }
-        }
-
-        // 4. Find in Files Result Reordering
-        let root = URL(filePath: "/Users/ccui/Documents/pre")
-        let files = [
-            SearchFileResult(
-                rootURL: root,
-                rootLabel: "pre",
-                fileURL: root.appending(path: "README.md"),
-                relativePath: "README.md",
-                matches: [SearchMatch(line: 12, column: 1, utf16Length: 10, previewText: "Define workspace tasks in .pre/tasks.json.", previewMatchStart: 31, previewMatchLength: 10)]
-            ),
-            SearchFileResult(
-                rootURL: root,
-                rootLabel: "pre",
-                fileURL: root.appending(path: "Tests/EditorCoreTests/TasksTests.swift"),
-                relativePath: "Tests/EditorCoreTests/TasksTests.swift",
-                matches: [SearchMatch(line: 25, column: 1, utf16Length: 10, previewText: "@Test func loadsWorkspaceTasksJSON()", previewMatchStart: 25, previewMatchLength: 10)]
-            ),
-            SearchFileResult(
-                rootURL: root,
-                rootLabel: "pre",
-                fileURL: root.appending(path: "Sources/EditorCore/Tasks.swift"),
-                relativePath: "Sources/EditorCore/Tasks.swift",
-                matches: [
-                    SearchMatch(line: 180, column: 1, utf16Length: 10, previewText: "public static func load(url: URL, source: TaskSource) -> TasksLoadResult", previewMatchStart: 19, previewMatchLength: 4),
-                    SearchMatch(line: 210, column: 1, utf16Length: 10, previewText: "/// Parses `.pre/tasks.json` (JSONC) into validated TaskDefinition entries.", previewMatchStart: 16, previewMatchLength: 10)
-                ]
-            )
-        ]
-        let ctx = SearchModelContext.build(query: SearchQuery(pattern: "tasks.json"), results: files)
-        let reorderReq = SearchReorderRequest(originalQuestion: "where do we parse tasks.json", context: ctx)
-        let tReorder = ContinuousClock.now
-        let reordering = await provider.reorderSearchResults(reorderReq)
-        let dtReorder = tReorder.duration(to: .now)
-        if let reordering {
-            let applied = reordering.apply(to: files)
-            print("[BENCH] searchReorder wall=\(dtReorder) order=\(applied.map { $0.result.relativePath })")
-            for item in applied {
-                print("[BENCH]   reorder reason \(item.result.relativePath): \(item.reason ?? "-")")
-            }
-        } else {
-            print("[BENCH] searchReorder -> nil | wall=\(dtReorder)")
         }
     }
 

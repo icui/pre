@@ -694,7 +694,7 @@ private struct SettingsContent: View {
                     .toggleStyle(.switch)
                 }
                 if context.hasExplicitValue(forKey: key.rawValue) {
-                    Button("Show All") { context.reset(key: key.rawValue) }
+                    Button("Reset to Defaults") { context.reset(key: key.rawValue) }
                 }
             } header: {
                 Text(header)

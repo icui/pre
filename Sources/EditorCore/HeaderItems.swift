@@ -1,19 +1,41 @@
 import Foundation
 
-/// A button in the window's title bar that can be hidden by right-clicking the title bar
-/// (as in VS Code) or under Settings › General › Title Bar.
+/// A button or status control in the window's title bar that can be shown or hidden by
+/// right-clicking the title bar (as in VS Code) or under Settings › General › Title Bar.
 public enum TitlebarItem: String, CaseIterable, Hashable, Sendable, HeaderItemTitled {
     case sidebarToggle
+    case branch
+    case pullRequest
+    case activity
+    case problems
+    case runTask
+    case newChat
+    case newTerminal
+    case layoutMenu
     case splitRight
     case splitBelow
 
     public var title: String {
         switch self {
         case .sidebarToggle: "Sidebar Toggle"
+        case .branch: "Branch & Worktree"
+        case .pullRequest: "Pull Request & Checks"
+        case .activity: "Live Activity"
+        case .problems: "Problems"
+        case .runTask: "Run Task"
+        case .newChat: "New Chat"
+        case .newTerminal: "New Terminal"
+        case .layoutMenu: "Layout Menu"
         case .splitRight: "Split Right"
         case .splitBelow: "Split Below"
         }
     }
+
+    /// Items hidden by default so the title bar stays focused on window identity,
+    /// unified input, and on-demand status.
+    public static let defaultHidden: [TitlebarItem] = [
+        .runTask, .newChat, .newTerminal, .layoutMenu, .splitRight, .splitBelow
+    ]
 }
 
 /// A control in a pane or popup header that can be hidden by right-clicking the header, or under

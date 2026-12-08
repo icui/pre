@@ -68,6 +68,12 @@ final class WorktreeCreationState: ObservableObject {
 }
 
 extension WorkspaceWindowModel {
+    /// Opens the Worktrees entry (according to Source Control placement) and lists it in the sidebar.
+    func showWorktrees() {
+        guard let git else { return }
+        open(git.worktreesEntry, asConfigured: true)
+    }
+
     /// Opens the Worktrees entry and expands the inline New Worktree form.
     func beginNewWorktree() {
         guard let git, let mainFolder else { return }

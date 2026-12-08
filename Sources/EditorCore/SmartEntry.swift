@@ -240,10 +240,11 @@ public extension SmartEntry {
                    badge: count > 0 ? .count(count) : nil, isPersistent: true)
     }
 
-    /// Persistent for Git repositories (hidden for non-repo folders). Shows the total count
-    /// badge once at least one linked worktree exists alongside the main checkout.
+    /// Persistent automatically once the repository has linked worktrees (`count > 1`).
+    /// For single-checkout repos it stays out of the sidebar by default (reachable from the
+    /// title bar, Workspace menu, and unified input, and pinnable once opened).
     static func worktrees(count: Int) -> SmartEntry {
         SmartEntry(id: worktreesID, kind: .worktrees, title: "Worktrees",
-                   badge: count > 1 ? .count(count) : nil, isPersistent: true)
+                   badge: count > 1 ? .count(count) : nil, isPersistent: count > 1)
     }
 }

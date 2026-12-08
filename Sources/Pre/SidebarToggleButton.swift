@@ -47,11 +47,13 @@ struct FlatToolbarButtonStyle: ButtonStyle {
     var isCompact = false
     /// Uses the elevated active surface while pressed (e.g. `Menu` buttons while their menu is open).
     var elevatesWhenPressed = false
+    /// Optional explicit width (e.g. 20 pt for a slim dropdown chevron beside a split button).
+    var customWidth: CGFloat? = nil
 
     func makeBody(configuration: Configuration) -> some View {
         FlatToolbarButton(configuration: configuration, isSelected: isSelected,
                           isSegment: isSegment, flexibleWidth: flexibleWidth, isCompact: isCompact,
-                          elevatesWhenPressed: elevatesWhenPressed)
+                          elevatesWhenPressed: elevatesWhenPressed, customWidth: customWidth)
     }
 
     private struct FlatToolbarButton: View {
@@ -61,6 +63,7 @@ struct FlatToolbarButtonStyle: ButtonStyle {
         let flexibleWidth: Bool
         let isCompact: Bool
         let elevatesWhenPressed: Bool
+        let customWidth: CGFloat?
         @Environment(\.isEnabled) private var isEnabled
         @StateObject private var hover = HoverState()
 
@@ -72,7 +75,7 @@ struct FlatToolbarButtonStyle: ButtonStyle {
                                        : isActive ? .labelColor : .secondaryLabelColor))
                 .padding(.horizontal, flexibleWidth ? 7 : 0)
                 .frame(minWidth: flexibleWidth ? 32 : nil)
-                .frame(width: (isSegment || flexibleWidth) ? nil : isCompact ? 26 : 32,
+                .frame(width: customWidth ?? ((isSegment || flexibleWidth) ? nil : isCompact ? 26 : 32),
                        height: isSegment ? 24 : isCompact ? 22 : 28)
                 .background {
                     if isActive {

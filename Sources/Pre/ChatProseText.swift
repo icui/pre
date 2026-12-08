@@ -176,6 +176,22 @@ struct ChatProseText: NSViewRepresentable {
             NSPasteboard.general.setString(latex, forType: .string)
         }
 
+        // Views floating over the transcript (the Jump to Latest button) don't set a cursor of
+        // their own, so the I-beam would show through them; keep the arrow there instead.
+        override func cursorUpdate(with event: NSEvent) {
+            if isCovered(at: event.locationInWindow) { NSCursor.arrow.set() } else { super.cursorUpdate(with: event) }
+        }
+
+        override func mouseMoved(with event: NSEvent) {
+            if isCovered(at: event.locationInWindow) { NSCursor.arrow.set() } else { super.mouseMoved(with: event) }
+        }
+
+        private func isCovered(at windowPoint: NSPoint) -> Bool {
+            guard let frame = window?.contentView?.superview,
+                  let hit = frame.hitTest(frame.convert(windowPoint, from: nil)) else { return false }
+            return !hit.isDescendant(of: self)
+        }
+
         /// Typing goes to the window's input box, as it does elsewhere.
         override func keyDown(with event: NSEvent) {
             if !event.forwardToUnifiedInput() { super.keyDown(with: event) }

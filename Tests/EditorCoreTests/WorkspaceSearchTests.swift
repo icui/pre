@@ -370,35 +370,39 @@ struct WorkspaceSearchTests {
         #expect(received == 1)
     }
 
-    @Test("Step 16 AFM3 hooks build bounded context and reorder without inventing files")
-    func modelHooks() throws {
-        let root = URL(filePath: "/tmp/proj")
-        let fileA = SearchFileResult(
-            rootURL: root, rootLabel: "proj",
-            fileURL: root.appending(path: "a.swift"), relativePath: "a.swift",
-            matches: (1...10).map {
-                SearchMatch(line: $0, column: 1, utf16Length: 4, previewText: "func item\($0)()", previewMatchStart: 0, previewMatchLength: 4)
-            }
-        )
-        let fileB = SearchFileResult(
-            rootURL: root, rootLabel: "proj",
-            fileURL: root.appending(path: "b.swift"), relativePath: "b.swift",
-            matches: [SearchMatch(line: 5, column: 1, utf16Length: 4, previewText: "func parseTasks()", previewMatchStart: 0, previewMatchLength: 4)]
-        )
+    @Test("Search plan ranks code before tests before docs, and non-comment hits above comment-only hits")
+    func searchPlanDeterministicRanking() async throws {
+        let dir = try makeTempDir("plan-ranking")
+        defer { try? FileManager.default.removeItem(at: dir) }
 
-        let context = SearchModelContext.build(query: SearchQuery(pattern: "func"), results: [fileA, fileB], maxSamplesPerFile: 3)
-        #expect(context.files.count == 2)
-        #expect(context.files[0].sampleLines.count == 3)
-        #expect(context.files[0].matchCount == 10)
+        let files: [(String, String)] = [
+            ("README.md", "parseTasksJSON parses tasks.json.\nparseTasksJSON again.\n"),
+            ("Tests/TasksTests.swift", "func testParseTasksJSON() { parseTasksJSON() }\n"),
+            ("Sources/CommentOnly.swift", "// See parseTasksJSON for tasks.json handling\n"),
+            ("Sources/Tasks.swift", "let parser = parseTasksJSON()\n")
+        ]
+        for (rel, body) in files {
+            let url = dir.appending(path: rel)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try body.write(to: url, atomically: true, encoding: .utf8)
+        }
 
-        let reordering = SearchModelReordering(
-            orderedKeys: ["b.swift", "invented.swift"],
-            reasons: ["b.swift": "Directly parses tasks.json", "invented.swift": "Should be ignored"]
+        let plan = SearchPlan(
+            clauses: [SearchPlanClause(tool: .text, query: "parseTasksJSON")],
+            contentScope: .all
         )
-        let ordered = reordering.apply(to: [fileA, fileB])
-        #expect(ordered.map(\.result.relativePath) == ["b.swift", "a.swift"])
-        #expect(ordered[0].reason == "Directly parses tasks.json")
-        #expect(ordered[1].reason == nil)
+        let root = SearchRoot(url: dir, label: "ws", isMainFolder: true)
+        var results: [SearchFileResult] = []
+        for await event in WorkspaceSearchEngine.searchPlan(plan: plan, roots: [root], gitExecutable: nil) {
+            if case .fileMatched(let file) = event { results.append(file) }
+        }
+
+        #expect(results.map(\.relativePath) == [
+            "Sources/Tasks.swift",
+            "Sources/CommentOnly.swift",
+            "Tests/TasksTests.swift",
+            "README.md"
+        ])
     }
 
     @Test("Find smart entry and CommandRegistry shortcut registration")
@@ -562,4 +566,31 @@ struct WorkspaceSearchTests {
 
     let ranked = await WorkspaceNameIndex().rankedFiles(for: "task parser", roots: [SearchRoot(url: repo, isMainFolder: true)])
     #expect(ranked.map(\.relativePath) == ["TaskRunner.swift"])
+}
+
+@Test func typoCorrectionDistanceAndGrounding() async throws {
+    #expect(TypoCorrection.distance("parser", "parsr", limit: 2) == 1)
+    #expect(TypoCorrection.distance("Definition", "definitoin", limit: 2) == 1)  // swapped neighbours
+    #expect(TypoCorrection.distance("sidebar", "toolbar", limit: 1) == 2)        // stops past the limit
+    #expect(TypoCorrection.closest(to: "tsks", in: ["tasks": 1]).isEmpty)         // too short to correct
+    #expect(TypoCorrection.closest(to: "prase", in: ["parse": 3, "phrase": 1, "parser": 5]) == ["parse", "phrase"])
+
+    let dir = FileManager.default.temporaryDirectory.appending(path: "pre-typo-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir.appending(path: "Sources"), withIntermediateDirectories: true)
+    try Data("struct TaskDefinition {}\nfunc parseTasksFile() {}\n".utf8).write(to: dir.appending(path: "Sources/Tasks.swift"))
+    try Data("struct SidebarRow {}\n".utf8).write(to: dir.appending(path: "Sources/Sidebar.swift"))
+    let roots = [SearchRoot(url: FileNode.canonical(dir), isMainFolder: true)]
+    let index = WorkspaceNameIndex()
+
+    let vocabulary = await index.vocabulary(for: "where is the sidebr row", roots: roots, gitExecutable: nil)
+    #expect(vocabulary.corrections == [SearchVocabulary.Correction(typed: "sidebr", suggestions: ["sidebar"])])
+    #expect(vocabulary.paths.first == "Sources/Sidebar.swift")
+    #expect(vocabulary.promptLines.first?.contains("sidebr → sidebar") == true)
+
+    #expect(await index.spellingSuggestion(for: "TaskDefinitoin", roots: roots, gitExecutable: nil) == "TaskDefinition")
+    #expect(await index.spellingSuggestion(for: "parse tsaks", roots: roots, gitExecutable: nil) == "parse tasks")
+    #expect(await index.spellingSuggestion(for: "SidebarRow", roots: roots, gitExecutable: nil) == nil)
+    #expect(await index.spellingSuggestion(for: "taskdefinitoin", roots: roots, gitExecutable: nil) == "taskdefinition")
+    #expect(await index.spellingSuggestion(for: "taskdefinitoin", caseSensitive: true, roots: roots, gitExecutable: nil) == "TaskDefinition")
 }

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: fix two review findings on the Find in Files “Search for …” suggestion.\n\n1. Case-sensitive search offered a lowercased correction that still found nothing. `WorkspaceNameIndex.spellingSuggestion(for:caseSensitive:)` now keeps the workspace capitalization when **Aa** is on.\n2. A file name (or a name hidden by the active filters) could be offered and then find nothing. `WorkspaceFindState.requestSpellingSuggestion` (`Sources/Pre/FindInFilesView.swift`) now runs the corrected query once with the same options, filters and unsaved buffers, and offers it only if a file matches.\n\nVerification: `swift build` OK; `timeout 300 scripts/test.sh --filter typoCorrectionDistanceAndGrounding` passed (adds lowercase and case-sensitive suggestion checks). In Pre Dev on a scratch folder with `Sources/Tasks.swift` (`struct TaskDefinition {}`) and `Architecture.md` (`Overview`): `Architecure` showed No Results with no button; with **Aa** on, `taskdefinitoin` offered **Search for “TaskDefinition”**.\n\n**Note:** This is the first review round on this feature; the verification search covers all filter combinations, so don't add per-filter special cases.",
+  "createdAt" : "2026-12-07T16:52:34.417Z",
+  "date" : "2026-12-07",
+  "id" : "2026-12-07-2",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Spelling suggestion review fixes",
+  "updatedAt" : "2026-12-07T16:52:34.417Z",
+  "updatedBy" : "agent:claude"
+}

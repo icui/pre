@@ -977,27 +977,6 @@ public struct SearchProposalRequest: Equatable, Hashable, Sendable {
     }
 }
 
-/// Bounded context sent to AFM3 to reorder existing Find in Files matches (matched lines only).
-public struct SearchReorderRequest: Equatable, Sendable {
-    public let originalQuestion: String?
-    public let context: SearchModelContext
-
-    public init(originalQuestion: String? = nil, context: SearchModelContext) {
-        self.originalQuestion = originalQuestion
-        self.context = context
-    }
-
-    public var cacheKey: String {
-        let fileKeys = context.files.map { "\($0.key):\($0.matchCount)" }.joined(separator: ",")
-        return [
-            originalQuestion?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "",
-            context.query.pattern,
-            context.query.isRegex ? "re" : "lit",
-            fileKeys
-        ].joined(separator: "|")
-    }
-}
-
 /// Validates and cleans search query proposals and multi-clause search plans produced by a model or fixture.
 public enum SearchProposalValidator {
     public static func validate(
@@ -1560,10 +1539,6 @@ public protocol InterfaceIntelligenceProvider: Sendable {
     /// Returns `nil` when off or unavailable.
     func proposeSearch(_ request: SearchProposalRequest) async -> SearchQueryProposal?
 
-    /// Reorders existing Find in Files result files with one-line reasons from bounded matched lines.
-    /// Returns `nil` when off, unavailable, or fewer than 2 files matched.
-    func reorderSearchResults(_ request: SearchReorderRequest) async -> SearchModelReordering?
-
     /// Ranks existing chat Context picker candidates against the user's draft with short reasons.
     /// Strictly limited to `request.candidates`; returns empty when off or unavailable.
     func suggestChatContext(_ request: ChatContextSuggestionRequest) async -> [ChatContextSuggestion]
@@ -1612,10 +1587,6 @@ public struct CuratedInterfaceIntelligence: InterfaceIntelligenceProvider {
         nil
     }
 
-    public func reorderSearchResults(_ request: SearchReorderRequest) async -> SearchModelReordering? {
-        nil
-    }
-
     public func generateCommitMessage(_ request: CommitMessageRequest) async -> String? {
         nil
     }
@@ -1639,7 +1610,6 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
     private let defaultIntent: RawIntentProposal?
     private let searchProposalByLowercasedQuestion: [String: SearchQueryProposal]
     private let defaultSearchProposal: SearchQueryProposal?
-    private let searchReordering: SearchModelReordering?
     private let defaultCommitMessage: String?
     private let defaultPullRequestDraft: PullRequestDraftText?
     private let helpAnswerByLowercasedQuestion: [String: String]
@@ -1655,7 +1625,6 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         defaultIntent: RawIntentProposal? = nil,
         searchProposalByQuestion: [String: SearchQueryProposal] = [:],
         defaultSearchProposal: SearchQueryProposal? = nil,
-        searchReordering: SearchModelReordering? = nil,
         defaultCommitMessage: String? = nil,
         defaultPullRequestDraft: PullRequestDraftText? = nil,
         helpAnswerByQuestion: [String: String] = [:],
@@ -1681,7 +1650,6 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
         }
         self.searchProposalByLowercasedQuestion = loweredProposals
         self.defaultSearchProposal = defaultSearchProposal
-        self.searchReordering = searchReordering
         self.defaultCommitMessage = defaultCommitMessage
         self.defaultPullRequestDraft = defaultPullRequestDraft
         self.helpAnswerByLowercasedQuestion = Dictionary(
@@ -1779,24 +1747,6 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
             [(first.id, "Matches your current draft")],
             for: request
         )
-    }
-
-    public func reorderSearchResults(_ request: SearchReorderRequest) async -> SearchModelReordering? {
-        guard status.isAvailable, request.context.files.count >= 2 else { return nil }
-        if simulatedDelayNanoseconds > 0 {
-            try? await Task.sleep(nanoseconds: simulatedDelayNanoseconds)
-            if Task.isCancelled { return nil }
-        }
-        guard let searchReordering else { return nil }
-        let validKeys = Set(request.context.files.flatMap { [$0.key, $0.relativePath] })
-        let filteredKeys = searchReordering.orderedKeys.filter { validKeys.contains($0) }
-        var filteredReasons: [String: String] = [:]
-        for (k, v) in searchReordering.reasons where validKeys.contains(k) {
-            let cleaned = sanitizeSingleLine(v, maxLength: 96)
-            if !cleaned.isEmpty { filteredReasons[k] = cleaned }
-        }
-        guard !filteredKeys.isEmpty || !filteredReasons.isEmpty else { return nil }
-        return SearchModelReordering(orderedKeys: filteredKeys, reasons: filteredReasons)
     }
 
     public func generateCommitMessage(_ request: CommitMessageRequest) async -> String? {

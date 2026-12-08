@@ -18,6 +18,8 @@ public struct WindowFolders: Equatable, Sendable {
     public var isHistoryShown = false
     /// Configure Build / Tasks Editor was explicitly opened in this window while workspace tasks exist.
     public var isTasksEditorShown = false
+    /// Worktrees was explicitly opened or pinned in a single-checkout Git repo.
+    public var isWorktreesShown = false
 
     public init(main: URL? = nil, references: [URL] = []) {
         self.main = main.map(FileNode.canonical)

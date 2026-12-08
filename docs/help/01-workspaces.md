@@ -66,7 +66,7 @@ When you quit (**⌘Q**), Pre asks about unsaved files and running terminal comm
 
 ## Choose title bar and header buttons
 
-Right-click the title bar to show or hide its buttons (Sidebar Toggle, Split Right, Split Below). Right-click a pane or popup header to show or hide the controls that pane can show, such as **Back and Forward**, the file view modes, an explorer's **New File**, or **Minimize to Sidebar**. Checked items show. **Close** always shows, and hidden actions stay available from the menus and their shortcuts. The same switches are under **Settings → General → Title Bar** and **Pane Headers**.
+Right-click the title bar to show or hide its items. By default, Pre shows **Sidebar Toggle**, **Branch & Worktree** (in Git workspaces), and three on-demand status items that appear only when relevant: **Pull Request & Checks**, **Live Activity** (running or attention-needing chats and builds), and **Problems**. Optional action buttons (**Run Task**, **New Chat**, **New Terminal**, **Layout Menu**, **Split Right**, and **Split Below**) are off by default and can be enabled from the same menu. Right-click a pane or popup header to show or hide the controls that pane can show, such as **Back and Forward**, the file view modes, an explorer's **New File**, or **Minimize to Sidebar**. Checked items show. **Close** always shows, and hidden actions stay available from the menus and their shortcuts. The same switches are under **Settings → General → Title Bar** and **Pane Headers**.
 
 ## Browse history
 

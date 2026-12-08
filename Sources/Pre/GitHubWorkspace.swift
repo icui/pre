@@ -703,7 +703,7 @@ private struct ChecksBadge: View {
     }
 }
 
-private struct CheckResultIcon: View {
+struct CheckResultIcon: View {
     let symbol: String
     let color: Color
 
@@ -731,7 +731,7 @@ private struct CheckResultIcon: View {
 }
 
 /// The pull request's checks, failures first; a failed Actions check opens its log in place.
-private struct PullRequestChecksPopover: View {
+struct PullRequestChecksPopover: View {
     @ObservedObject var model: WorkspaceWindowModel
 
     var body: some View {

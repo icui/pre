@@ -10,6 +10,7 @@ import SwiftUI
 struct TitlebarContent: View {
     @ObservedObject var model: WorkspaceWindowModel
     @ObservedObject var layoutState: SwipeController.LayoutState
+    @StateObject private var metrics = TitlebarMetrics()
 
     var body: some View {
         GeometryReader { proxy in
@@ -22,51 +23,45 @@ struct TitlebarContent: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: height)
                 if main.width > 0 {
-                    let showsSplitRight = model.showsTitlebarItem(.splitRight)
-                    let showsSplitBelow = model.showsTitlebarItem(.splitBelow)
-                    let buttonCount = CGFloat([showsSplitRight, showsSplitBelow].filter { $0 }.count)
-                    let controlsWidth: CGFloat = max(0, buttonCount * 32 + (buttonCount - 1) * 2) // 32pt buttons, 2pt spacing
-                    let trailingMargin: CGFloat = 12
-                    let controlsGap: CGFloat = 10
-                    let trailingReserve = buttonCount > 0 ? controlsWidth + trailingMargin + controlsGap : 0
-                    let boxWidth = max(1, min(480, main.width - 12 - trailingReserve))
+                    let edgeMargin: CGFloat = 12
+                    let gap: CGFloat = 10
+                    let showLeading = main.width >= 320
+                    let leadingW = showLeading ? metrics.leadingWidth : 0
+                    let trailingW = metrics.trailingWidth
+                    let leadingReserve = leadingW > 0 ? edgeMargin + leadingW + gap : edgeMargin
+                    let trailingReserve = trailingW > 0 ? edgeMargin + trailingW + gap : edgeMargin
+                    let available = max(1, main.width - leadingReserve - trailingReserve)
+                    let boxWidth = max(1, min(480, available))
                     let centeredLeft = main.minX + (main.width - boxWidth) / 2
-                    let maxLeft = main.maxX - trailingReserve - boxWidth
-                    let boxLeft = max(main.minX + 12, min(centeredLeft, maxLeft))
+                    let minLeft = main.minX + leadingReserve
+                    let maxLeft = max(minLeft, main.maxX - trailingReserve - boxWidth)
+                    let boxLeft = max(minLeft, min(centeredLeft, maxLeft))
+
+                    if showLeading {
+                        TitlebarLeadingControls(model: model)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                                if abs(metrics.leadingWidth - width) > 0.5 {
+                                    metrics.leadingWidth = width
+                                }
+                            }
+                            .frame(height: 28, alignment: .leading)
+                            .offset(x: main.minX + edgeMargin, y: (height - 28) / 2)
+                    }
+
                     UnifiedInputBox(model: model, text: $model.inputText, title: model.mainFolder?.lastPathComponent ?? "Pre",
                                     fieldWidth: boxWidth,
                                     focusRequest: model.inputFocusRequest)
                         .frame(width: boxWidth)
                         .offset(x: boxLeft, y: (height - UnifiedInputBox.height) / 2)
 
-                    HStack(spacing: 2) {
-                        if showsSplitRight {
-                            Button {
-                                model.splitBlank(.right)
-                            } label: {
-                                Image(systemName: "rectangle.split.2x1")
-                                    .font(.system(size: 15, weight: .regular))
+                    TitlebarTrailingControls(model: model)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                            if abs(metrics.trailingWidth - width) > 0.5 {
+                                metrics.trailingWidth = width
                             }
-                            .buttonStyle(FlatToolbarButtonStyle())
-                            .help("Split Right (⌘D)")
-                            .accessibilityLabel("Split Right")
                         }
-
-                        if showsSplitBelow {
-                            Button {
-                                model.splitBlank(.bottom)
-                            } label: {
-                                Image(systemName: "rectangle.split.1x2")
-                                    .font(.system(size: 15, weight: .regular))
-                            }
-                            .buttonStyle(FlatToolbarButtonStyle())
-                            .help("Split Below (⇧⌘D)")
-                            .accessibilityLabel("Split Below")
-                        }
-                    }
-                    .contextMenu { TitlebarItemsMenu(window: model) }
-                    .frame(width: controlsWidth, height: 28)
-                    .offset(x: main.maxX - trailingMargin - controlsWidth, y: (height - 28) / 2)
+                        .frame(height: 28, alignment: .trailing)
+                        .offset(x: main.maxX - edgeMargin - trailingW, y: (height - 28) / 2)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

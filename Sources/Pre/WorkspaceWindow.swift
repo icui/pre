@@ -149,6 +149,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var tasksCatalog = TasksCatalog()
     /// Running and exited tasks, listed as persistent running-build smart entries.
     @Published var taskRuns = TaskRuns()
+    /// Selected workspace task label for the title bar Run Task button; nil falls back to the first task.
+    @Published var selectedTitlebarTaskLabel: String?
     /// Detected `path:line[:column]` problems collected from task runs.
     @Published var problems = WindowProblems() {
         didSet { intelligence.scheduleSidebarExtrasIfNeeded(in: self) }
@@ -946,8 +948,8 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     /// Ensures `entry` is present in the sidebar's source list and unhidden before opening it.
-    func ensureListedInSidebar(_ entry: SmartEntry) {
-        sidebarClose.unhide(entry.id)
+    func ensureListedInSidebar(_ entry: SmartEntry, unhide: Bool = true) {
+        if unhide { sidebarClose.unhide(entry.id) }
         guard fixture == nil else { return }
         switch entry.kind {
         case .file:
@@ -970,6 +972,8 @@ final class WorkspaceWindowModel: ObservableObject {
             markHistoryShown()
         case .tasksEditor:
             markTasksEditorShown()
+        case .worktrees:
+            if !folders.isWorktreesShown { folders.isWorktreesShown = true }
         default:
             break
         }
@@ -1139,15 +1143,15 @@ final class WorkspaceWindowModel: ObservableObject {
     /// drop on its edge, by menu), or only focuses an entry that is already in a pane there.
     /// `asConfigured` (a sidebar row, the Go menu, the input box's Sidebar matches, a new
     /// session) applies the entry group's placement setting when no edge is given.
-    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false) {
+    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false, unhide: Bool = true) {
         // Go › Terminal restores a dismissed launcher so it can be used again.
-        if sidebarClose.hidden.contains(entry.id) {
+        if unhide, sidebarClose.hidden.contains(entry.id) {
             sidebarClose.unhide(entry.id)
             if [SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID].contains(entry.id) && edge == nil { return }
         }
         if entry.id == SmartEntry.terminalLauncherID { return newTerminal(splitting: edge) }
         if entry.id == SmartEntry.chatLauncherID { return newChat(splitting: edge) }
-        ensureListedInSidebar(entry)
+        ensureListedInSidebar(entry, unhide: unhide)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
         let placement = asConfigured && edge == nil ? configuredPlacement(for: entry) : .pane
@@ -1738,6 +1742,10 @@ final class WorkspaceWindowModel: ObservableObject {
             || restoredPins.pinned.contains(SmartEntry.configureBuildID) {
             folders.isTasksEditorShown = true
         }
+        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.worktreesID })
+            || restoredPins.pinned.contains(SmartEntry.worktreesID) {
+            folders.isWorktreesShown = true
+        }
         sidebarPins = restoredPins
         sidebarClose = SidebarClose(hidden: Set(file.hidden))
         area = state
@@ -2226,7 +2234,13 @@ enum SidebarSource {
                         terminals: [SmartEntry] = [], builds: [SmartEntry] = [],
                         chats: [SmartEntry] = []) -> [SmartEntry] {
         if let fixture = SidebarFixture(rawValue: name) { return fixture.entries }
-        return folders.entries + (git.map { [$0.changes, $0.worktreesEntry] } ?? []) + chats + terminals + builds + recentFiles.filter { recent in
+        let gitEntries: [SmartEntry] = git.map { repo in
+            if repo.worktrees.count > 1 || folders.isWorktreesShown {
+                return [repo.changes, repo.worktreesEntry]
+            }
+            return [repo.changes]
+        } ?? []
+        return folders.entries + gitEntries + chats + terminals + builds + recentFiles.filter { recent in
             // A folder that became the main folder or a reference shows only that entry.
             recent.kind != .folder || !folders.entries.contains { $0.id == recent.id }
         }.map { entry in

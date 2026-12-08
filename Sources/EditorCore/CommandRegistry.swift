@@ -9,7 +9,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
     case splitRight, splitLeft, splitAbove, splitBelow, resetSplitSizes
     case previousConflict, nextConflict
-    case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch, newWorktree, openMainCheckout
+    case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch, showWorktrees, newWorktree, openMainCheckout
     case newTerminal, showTerminal, clearTerminal, clearTerminalScrollback, newChat
     case showProblems, configureTasks, editWorkspaceTasks, editGlobalTasks, createExampleTasks
     case showPlan, newPlan, draftPlanWithAgent, addPlanStep, deletePlanStep, movePlanStepUp, movePlanStepDown
@@ -83,6 +83,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .pull: ("Pull", "Git", nil)
         case .push: ("Push", "Git", nil)
         case .newBranch: ("New Branch…", "Git", nil)
+        case .showWorktrees: ("Worktrees", "Git", nil)
         case .newWorktree: ("New Worktree…", "Git", nil)
         case .openMainCheckout: ("Open Main Checkout", "Git", nil)
         case .newTerminal: ("New Terminal", "File", "ctrl+shift+`")
@@ -447,6 +448,7 @@ public struct GitCommandContext {
         case .pull: !status.upstream.isEmpty && !remoteBusy
         case .push: canPush && !remoteBusy
         case .newBranch: true
+        case .showWorktrees: true
         case .newWorktree: true
         case .openMainCheckout: isLinkedWorktree
         default: false

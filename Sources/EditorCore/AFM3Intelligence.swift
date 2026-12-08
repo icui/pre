@@ -13,8 +13,6 @@ actor IntelligenceDecisionCache {
     private var intentOrder: [String] = []
     private var proposalCache: [String: SearchQueryProposal?] = [:]
     private var proposalOrder: [String] = []
-    private var reorderCache: [String: SearchModelReordering?] = [:]
-    private var reorderOrder: [String] = []
     private var commitMessageCache: [String: String?] = [:]
     private var commitMessageOrder: [String] = []
     private let limit: Int
@@ -42,14 +40,6 @@ actor IntelligenceDecisionCache {
     }
     func storeProposal(_ value: SearchQueryProposal?, for key: String) {
         store(value, for: key, in: &proposalCache, order: &proposalOrder)
-    }
-
-    func reorder(for key: String) -> (hit: Bool, value: SearchModelReordering?) {
-        guard let value = reorderCache[key] else { return (false, nil) }
-        return (true, value)
-    }
-    func storeReorder(_ value: SearchModelReordering?, for key: String) {
-        store(value, for: key, in: &reorderCache, order: &reorderOrder)
     }
 
     func commitMessage(for key: String) -> (hit: Bool, value: String?) {
@@ -90,8 +80,6 @@ actor IntelligenceDecisionCache {
         intentOrder.removeAll()
         proposalCache.removeAll()
         proposalOrder.removeAll()
-        reorderCache.removeAll()
-        reorderOrder.removeAll()
         commitMessageCache.removeAll()
         commitMessageOrder.removeAll()
         helpAnswerCache.removeAll()
@@ -639,111 +627,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             return proposal
         } catch {
             log("proposeSearch error=\(error.localizedDescription)")
-            return nil
-        }
-        #else
-        return nil
-        #endif
-    }
-
-    // MARK: - Surface 3b: Find in Files Result Reordering
-
-    public func reorderSearchResults(_ request: SearchReorderRequest) async -> SearchModelReordering? {
-        guard request.context.files.count >= 2 else { return nil }
-        let status = availability()
-        guard case let .available(_, contextSize) = status else { return nil }
-
-        let cacheKey = request.cacheKey
-        let cached = await cache.reorder(for: cacheKey)
-        if cached.hit { return cached.value }
-
-        #if canImport(FoundationModels)
-        let start = ContinuousClock.now
-        let maxFiles = contextSize >= 8192 ? 16 : 10
-        let maxSamplesPerFile = 3
-        let boundedFiles = Array(request.context.files.prefix(maxFiles))
-        let slotToFile = Dictionary(uniqueKeysWithValues: boundedFiles.enumerated().map { ("\($0.offset + 1)", $0.element) })
-        let slots = boundedFiles.indices.map { "\($0 + 1)" }
-
-        var promptLines: [String] = []
-        if let question = request.originalQuestion, !question.isEmpty {
-            promptLines.append("Question: \(question)")
-        }
-        promptLines.append("Search query: \(request.context.query.pattern)")
-        promptLines.append("Matched files (snippets are matched lines only):")
-        for (idx, file) in boundedFiles.enumerated() {
-            promptLines.append("[\(idx + 1)] \(file.relativePath) (\(file.matchCount) matches)")
-            for sample in file.sampleLines.prefix(maxSamplesPerFile) {
-                let snippet = sanitizeSingleLine(sample.text, maxLength: 96)
-                promptLines.append("  L\(sample.line): \(snippet)")
-            }
-        }
-        let prompt = promptLines.joined(separator: "\n")
-
-        do {
-            let slotSchema = DynamicGenerationSchema(
-                name: "FileSlot",
-                description: "Matched file number from the list",
-                anyOf: slots
-            )
-            let rankedFileSchema = DynamicGenerationSchema(
-                name: "RankedSearchFile",
-                properties: [
-                    DynamicGenerationSchema.Property(name: "slot", description: "File number", schema: slotSchema),
-                    DynamicGenerationSchema.Property(name: "reason", description: "Short 3 to 9 word reason based only on the matched lines", schema: DynamicGenerationSchema(type: String.self))
-                ]
-            )
-            let rootSchema = DynamicGenerationSchema(
-                name: "SearchReordering",
-                description: "Matched files ranked from most likely definition/implementation to least relevant",
-                properties: [
-                    DynamicGenerationSchema.Property(
-                        name: "files",
-                        description: "Top matched files in relevance order",
-                        schema: DynamicGenerationSchema(arrayOf: rankedFileSchema, minimumElements: 1, maximumElements: min(5, slots.count))
-                    )
-                ]
-            )
-            let schema = try GenerationSchema(root: rootSchema, dependencies: [])
-            let session = LanguageModelSession(
-                model: SystemLanguageModel.default,
-                instructions: """
-                Rank code search result files from most relevant (core implementation or definition) to less relevant (tests, docs, comments, secondary call sites).
-                Base each short one-line reason strictly on the provided path and matched lines. Only use file numbers from the list.
-                """
-            )
-            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 150)
-            let response = try await session.respond(to: prompt, schema: schema, options: options)
-            guard !Task.isCancelled else { return nil }
-
-            let rawFiles = try response.content.value([GeneratedContent].self, forProperty: "files")
-            var orderedKeys: [String] = []
-            var reasons: [String: String] = [:]
-            var seen = Set<String>()
-            for item in rawFiles {
-                if let slot = try? item.value(String.self, forProperty: "slot"),
-                   let file = slotToFile[slot],
-                   seen.insert(file.key).inserted {
-                    orderedKeys.append(file.key)
-                    if let reason = try? item.value(String.self, forProperty: "reason") {
-                        let cleaned = sanitizeSingleLine(reason, maxLength: 88)
-                        if !cleaned.isEmpty {
-                            reasons[file.key] = cleaned
-                        }
-                    }
-                }
-            }
-            guard !orderedKeys.isEmpty else {
-                await cache.storeReorder(nil, for: cacheKey)
-                return nil
-            }
-            let elapsedMs = elapsedMilliseconds(since: start)
-            let result = SearchModelReordering(orderedKeys: orderedKeys, reasons: reasons)
-            await cache.storeReorder(result, for: cacheKey)
-            log("reorderSearchResults files=\(boundedFiles.count) ranked=\(orderedKeys.count) ms=\(String(format: "%.1f", elapsedMs))")
-            return result
-        } catch {
-            log("reorderSearchResults error=\(error.localizedDescription)")
             return nil
         }
         #else

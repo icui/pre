@@ -112,7 +112,10 @@ extension WorkspaceWindowModel {
     /// place (unless already running, in which case an extra concurrent `build:N` run is added).
     /// Global tasks run in ad-hoc `build:N` entries. `onLaunch` gets the run once it starts
     /// (after the trust prompt, if one is shown; never if it is cancelled).
-    func runTask(_ task: TaskDefinition, onLaunch: ((TaskRun) -> Void)? = nil) {
+    func runTask(_ task: TaskDefinition, preserveHidden: Bool = false, onLaunch: ((TaskRun) -> Void)? = nil) {
+        if tasksCatalog.workspace.tasks.contains(where: { $0.label == task.label }) {
+            selectedTitlebarTaskLabel = task.label
+        }
         guard let mainFolder, let variables = currentTaskVariables() else {
             NSSound.beep()
             return
@@ -133,12 +136,12 @@ extension WorkspaceWindowModel {
         if task.source == .workspace, !TasksManager.shared.isTrusted(task, workspaceRoot: mainFolder) {
             confirmWorkspaceTask(task, resolved: resolved, workspaceRoot: mainFolder) { [weak self] in
                 TasksManager.shared.trust(task, workspaceRoot: mainFolder)
-                if let run = self?.launchTask(task, resolved: resolved) { onLaunch?(run) }
+                if let run = self?.launchTask(task, resolved: resolved, preserveHidden: preserveHidden) { onLaunch?(run) }
             }
             return
         }
 
-        if let run = launchTask(task, resolved: resolved) { onLaunch?(run) }
+        if let run = launchTask(task, resolved: resolved, preserveHidden: preserveHidden) { onLaunch?(run) }
     }
 
     /// Runs or reruns a configured workspace build entry (`task:<label>`) from the sidebar or ready view.
@@ -162,11 +165,11 @@ extension WorkspaceWindowModel {
     }
 
     @discardableResult
-    private func launchTask(_ task: TaskDefinition, resolved: ResolvedTaskLaunch) -> TaskRun? {
+    private func launchTask(_ task: TaskDefinition, resolved: ResolvedTaskLaunch, preserveHidden: Bool = false) -> TaskRun? {
         if task.source == .workspace,
            tasksCatalog.workspace.tasks.contains(where: { $0.label == task.label }) {
             let configuredID = SmartEntry.configuredTaskID(label: task.label)
-            sidebarClose.unhide(configuredID)
+            if !preserveHidden { sidebarClose.unhide(configuredID) }
             if let existing = taskRuns.run(configuredID) {
                 if !existing.isRunning {
                     taskControllers.removeValue(forKey: configuredID)?.close()
@@ -181,7 +184,7 @@ extension WorkspaceWindowModel {
                     ) {
                         taskLaunches[configuredID] = resolved
                         startTaskController(for: updated, resolved: resolved)
-                        showTaskRun(configuredID)
+                        showTaskRun(configuredID, unhide: !preserveHidden)
                         return updated
                     }
                 }
@@ -197,7 +200,7 @@ extension WorkspaceWindowModel {
                 taskOutputLogs[run.id] = ""
                 problems.resetRun(run.id)
                 startTaskController(for: run, resolved: resolved)
-                showTaskRun(run.id)
+                showTaskRun(run.id, unhide: !preserveHidden)
                 return run
             }
         }
@@ -211,7 +214,7 @@ extension WorkspaceWindowModel {
         taskOutputLogs[run.id] = ""
         problems.resetRun(run.id)
         startTaskController(for: run, resolved: resolved)
-        showTaskRun(run.id)
+        showTaskRun(run.id, unhide: !preserveHidden)
         return run
     }
 
@@ -398,10 +401,10 @@ extension WorkspaceWindowModel {
         taskRuns.setProblemCount(count, for: runID, generation: generation)
     }
 
-    private func showTaskRun(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil) {
+    private func showTaskRun(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil, unhide: Bool = true) {
         guard let run = taskRuns.run(id) else { return }
         if let popup = area.popup, popup.entry != id { _ = dismissPopupForEscape() }
-        open(run.entry, splitting: edge, asConfigured: true)
+        open(run.entry, splitting: edge, asConfigured: true, unhide: unhide)
         focusTaskTerminal(id)
     }
 

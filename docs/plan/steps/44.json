@@ -8,11 +8,11 @@
   "id" : "44",
   "instruction" : "",
   "notes" : "",
-  "order" : 64,
+  "order" : 52,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "Make the icons of opened panes blue to be clearer?",
-  "updatedAt" : "2026-12-06T20:09:29.207Z",
+  "updatedAt" : "2026-12-07T06:53:04.274Z",
   "updatedBy" : "human"
 }

@@ -13,20 +13,38 @@ public struct SearchVocabulary: Equatable, Hashable, Sendable {
         }
     }
 
+    /// A question word that matched nothing in the workspace, with the workspace words it was
+    /// probably meant to be ("tsks" → tasks). Several spellings when the typo is ambiguous.
+    public struct Correction: Equatable, Hashable, Sendable {
+        public let typed: String
+        public let suggestions: [String]
+
+        public init(typed: String, suggestions: [String]) {
+            self.typed = typed
+            self.suggestions = suggestions
+        }
+    }
+
     public var symbols: [Symbol]
     public var paths: [String]
+    public var corrections: [Correction]
 
-    public init(symbols: [Symbol] = [], paths: [String] = []) {
+    public init(symbols: [Symbol] = [], paths: [String] = [], corrections: [Correction] = []) {
         self.symbols = symbols
         self.paths = paths
+        self.corrections = corrections
     }
 
     public static let empty = SearchVocabulary()
-    public var isEmpty: Bool { symbols.isEmpty && paths.isEmpty }
+    public var isEmpty: Bool { symbols.isEmpty && paths.isEmpty && corrections.isEmpty }
 
     /// Compact prompt lines (empty when there is nothing to ground on).
     public var promptLines: [String] {
         var lines: [String] = []
+        if !corrections.isEmpty {
+            let list = corrections.map { "\($0.typed) → \($0.suggestions.joined(separator: " or "))" }
+            lines.append("Question words that look misspelled, with workspace spellings: \(list.joined(separator: "; "))")
+        }
         if !symbols.isEmpty {
             let list = symbols.map { "\($0.name) (\(($0.relativePath as NSString).lastPathComponent))" }
             lines.append("Declared names in this workspace that may match: \(list.joined(separator: ", "))")
@@ -39,6 +57,69 @@ public struct SearchVocabulary: Equatable, Hashable, Sendable {
 
     var cacheKey: String {
         symbols.map(\.name).joined(separator: ",") + "|" + paths.joined(separator: ",")
+            + "|" + corrections.map { $0.typed + ">" + $0.suggestions.joined(separator: "/") }.joined(separator: ",")
+    }
+}
+
+/// Typo tolerance without the model: a word that matches nothing is compared with words and
+/// names that exist in the workspace, allowing a few single-letter edits.
+public enum TypoCorrection {
+    /// Edits allowed for a word of `length` letters: none below 5 (almost every short word is one
+    /// edit from another), 1 up to 7 letters, 2 from 8.
+    public static func maxEdits(forLength length: Int) -> Int {
+        length < 5 ? 0 : (length < 8 ? 1 : 2)
+    }
+
+    /// Edit distance counting insertions, deletions, substitutions and swaps of two neighbouring
+    /// letters, case-insensitive. Returns `limit + 1` as soon as the distance must exceed `limit`.
+    public static func distance(_ a: String, _ b: String, limit: Int) -> Int {
+        let s = Array(a.lowercased()), t = Array(b.lowercased())
+        if abs(s.count - t.count) > limit { return limit + 1 }
+        if s.isEmpty || t.isEmpty { return max(s.count, t.count) }
+        var previous2 = [Int](repeating: 0, count: t.count + 1)
+        var previous = Array(0...t.count)
+        var current = [Int](repeating: 0, count: t.count + 1)
+        for i in 1...s.count {
+            current[0] = i
+            var rowMinimum = current[0]
+            for j in 1...t.count {
+                let cost = s[i - 1] == t[j - 1] ? 0 : 1
+                var value = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+                if i > 1, j > 1, s[i - 1] == t[j - 2], s[i - 2] == t[j - 1] {
+                    value = min(value, previous2[j - 2] + 1)
+                }
+                current[j] = value
+                rowMinimum = min(rowMinimum, value)
+            }
+            if rowMinimum > limit { return limit + 1 }
+            (previous2, previous, current) = (previous, current, previous2)
+        }
+        return min(previous[t.count], limit + 1)
+    }
+
+    /// The closest spellings of `word` among `candidates` (keyed by lowercased spelling, valued by
+    /// how often each occurs), most frequent first. Empty when `word` is too short or nothing is
+    /// within the allowed edits.
+    public static func closest(to word: String, in candidates: [String: Int], maxResults: Int = 2) -> [String] {
+        let lowered = word.lowercased()
+        let limit = maxEdits(forLength: lowered.count)
+        guard limit > 0 else { return [] }
+        var best = limit + 1
+        var found: [(word: String, count: Int)] = []
+        for (candidate, count) in candidates where candidate != lowered {
+            let d = distance(lowered, candidate, limit: min(limit, best))
+            if d < best {
+                best = d
+                found = [(candidate, count)]
+            } else if d == best, d <= limit {
+                found.append((candidate, count))
+            }
+        }
+        guard best <= limit else { return [] }
+        return found
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.word < $1.word }
+            .prefix(maxResults)
+            .map(\.word)
     }
 }
 
@@ -202,14 +283,13 @@ public actor WorkspaceNameIndex {
         maxSymbols: Int = 12,
         maxPaths: Int = 8
     ) async -> SearchVocabulary {
-        let ranked = await rankedFiles(
-            for: question,
+        let (ranked, terms, corrections) = await ground(
+            question,
             roots: roots,
             respectGitignore: respectGitignore,
             gitExecutable: gitExecutable,
             environment: environment
         )
-        let terms = SearchGrounding.terms(in: question)
         let asksAboutTests = terms.contains { $0.stem.hasPrefix("test") || $0.stem.hasPrefix("spec") }
         let topPaths = Array(ranked.prefix(maxPaths))
         let fileBonus = Dictionary(
@@ -245,17 +325,79 @@ public actor WorkspaceNameIndex {
         }
         return SearchVocabulary(
             symbols: scoredSymbols.prefix(maxSymbols).map(\.symbol),
-            paths: topPaths.map(\.relativePath)
+            paths: topPaths.map(\.relativePath),
+            corrections: corrections
         )
     }
 
-    /// Workspace files ranked for `question` by words in their paths and declared names.
+    /// Workspace files ranked for `question` by words in their paths and declared names
+    /// (misspelled question words count as their closest workspace spelling).
     public func rankedFiles(
         for question: String,
         roots: [SearchRoot],
         respectGitignore: Bool = true,
         gitExecutable: String? = "/usr/bin/git",
         environment: [String: String]? = nil
+    ) async -> [WorkspaceSearchEngine.ListedFile] {
+        await ground(
+            question,
+            roots: roots,
+            respectGitignore: respectGitignore,
+            gitExecutable: gitExecutable,
+            environment: environment
+        ).files
+    }
+
+    /// A corrected search for a plain query that found nothing: each word of five or more letters
+    /// that isn't a workspace word or name is replaced by its closest one (`TaskDefinitoin` →
+    /// `TaskDefinition`, `parsr` → `parser`). A lowercase word gets a lowercase suggestion unless
+    /// `caseSensitive`, which keeps the workspace spelling. Nil when nothing looks misspelled.
+    public func spellingSuggestion(
+        for query: String,
+        caseSensitive: Bool = false,
+        roots: [SearchRoot],
+        respectGitignore: Bool = true,
+        gitExecutable: String? = "/usr/bin/git",
+        environment: [String: String]? = nil
+    ) async -> String? {
+        let tokens = query.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        guard tokens.contains(where: { $0.count >= 5 }) else { return nil }
+        let files = await indexedFiles(roots: roots, respectGitignore: respectGitignore, gitExecutable: gitExecutable, environment: environment)
+        if Task.isCancelled { return nil }
+        var spellings: [String: (display: String, count: Int)] = [:]
+        func add(_ name: String) {
+            let key = name.lowercased()
+            spellings[key, default: (name, 0)].count += 1
+        }
+        for file in files {
+            let fileName = (file.relativePath as NSString).lastPathComponent
+            add(fileName)
+            add((fileName as NSString).deletingPathExtension)
+            SearchGrounding.identifierWords(fileName).forEach(add)
+            for name in symbolsByURL[file.fileURL]?.symbols ?? [] {
+                add(name)
+                SearchGrounding.identifierWords(name).forEach(add)
+            }
+        }
+        let counts = spellings.mapValues(\.count)
+        var changed = false
+        let corrected = tokens.map { token -> String in
+            guard token.count >= 5, spellings[token.lowercased()] == nil,
+                  let best = TypoCorrection.closest(to: token, in: counts, maxResults: 1).first,
+                  let display = spellings[best]?.display else { return token }
+            changed = true
+            return caseSensitive || token.contains(where: \.isUppercase) ? display : display.lowercased()
+        }
+        return changed ? corrected.joined(separator: " ") : nil
+    }
+
+    // MARK: - Ranking
+
+    private func indexedFiles(
+        roots: [SearchRoot],
+        respectGitignore: Bool,
+        gitExecutable: String?,
+        environment: [String: String]?
     ) async -> [WorkspaceSearchEngine.ListedFile] {
         let files = Array(await WorkspaceSearchEngine.listFiles(
             roots: roots,
@@ -265,13 +407,63 @@ public actor WorkspaceNameIndex {
         ).prefix(Self.maxIndexedFiles))
         if Task.isCancelled { return [] }
         refresh(files)
-        return rank(files, for: question)
+        return files
     }
 
-    // MARK: - Ranking
+    /// Ranked files, the question's terms (typos replaced by workspace spellings) and the corrections made.
+    private func ground(
+        _ question: String,
+        roots: [SearchRoot],
+        respectGitignore: Bool,
+        gitExecutable: String?,
+        environment: [String: String]?
+    ) async -> (files: [WorkspaceSearchEngine.ListedFile], terms: [SearchGrounding.Term], corrections: [SearchVocabulary.Correction]) {
+        let files = await indexedFiles(roots: roots, respectGitignore: respectGitignore, gitExecutable: gitExecutable, environment: environment)
+        if Task.isCancelled { return ([], [], []) }
+        let (terms, corrections) = correctedTerms(in: question, files: files)
+        return (rank(files, terms: terms), terms, corrections)
+    }
 
-    private func rank(_ files: [WorkspaceSearchEngine.ListedFile], for question: String) -> [WorkspaceSearchEngine.ListedFile] {
+    /// Replaces question words that match no workspace word (by stem or prefix) with their closest
+    /// workspace words, keeping words that are too short to correct or have no close match.
+    private func correctedTerms(
+        in question: String,
+        files: [WorkspaceSearchEngine.ListedFile]
+    ) -> ([SearchGrounding.Term], [SearchVocabulary.Correction]) {
         let terms = SearchGrounding.terms(in: question)
+        guard terms.contains(where: { TypoCorrection.maxEdits(forLength: $0.word.count) > 0 }) else { return (terms, []) }
+        var words: [String: Int] = [:]
+        for file in files where Self.groundingExtensions.contains((file.relativePath as NSString).pathExtension.lowercased()) {
+            for word in SearchGrounding.identifierWords(file.relativePath) where word.count >= 3 {
+                words[word.lowercased(), default: 0] += 1
+            }
+            for name in symbolsByURL[file.fileURL]?.symbols ?? [] {
+                for word in SearchGrounding.identifierWords(name) where word.count >= 3 {
+                    words[word.lowercased(), default: 0] += 1
+                }
+            }
+        }
+        let stems = Set(words.keys.map(SearchGrounding.stem))
+        var output: [SearchGrounding.Term] = []
+        var seen = Set<String>()
+        var corrections: [SearchVocabulary.Correction] = []
+        for term in terms {
+            let known = words[term.word] != nil || stems.contains { SearchGrounding.matches(term, wordStem: $0) }
+            let suggestions = known ? [] : TypoCorrection.closest(to: term.word, in: words)
+            guard !suggestions.isEmpty else {
+                if seen.insert(term.stem).inserted { output.append(term) }
+                continue
+            }
+            corrections.append(SearchVocabulary.Correction(typed: term.word, suggestions: suggestions))
+            for word in suggestions {
+                let corrected = SearchGrounding.Term(word: word, stem: SearchGrounding.stem(word))
+                if seen.insert(corrected.stem).inserted { output.append(corrected) }
+            }
+        }
+        return (output, corrections)
+    }
+
+    private func rank(_ files: [WorkspaceSearchEngine.ListedFile], terms: [SearchGrounding.Term]) -> [WorkspaceSearchEngine.ListedFile] {
         guard !terms.isEmpty else { return [] }
 
         var scored: [(file: WorkspaceSearchEngine.ListedFile, score: Double)] = []

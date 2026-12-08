@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: typo-tolerant search without relying on AFM.\n\nChanges: `Sources/EditorCore/SearchGrounding.swift` adds `TypoCorrection` (edit distance with adjacent swaps; 0 edits under 5 letters, 1 up to 7, 2 from 8). `WorkspaceNameIndex` replaces question words that match no workspace word with their closest workspace words before ranking (Find plans and chat context ranking), and `SearchVocabulary.corrections` tells the model the likely spelling. New `spellingSuggestion(for:)` corrects plain queries against file names, declared names and their words. `Sources/Pre/FindInFilesView.swift` shows **Search for “…”** in No Results after a non-regex search finds nothing. Help: `docs/help/02-editing.md`, `docs/help/07-on-device-intelligence.md`; skill: interface-intelligence.\n\nVerification: `timeout 300 scripts/test.sh --filter \"typoCorrectionDistanceAndGrounding|searchGroundingWordsAndDeclaredNames|groundingSkipsFilesDeleted\"` → 3 passed. In Pre Dev on a scratch folder with `struct TaskDefinition`, searching `TaskDefinitoin` showed No Results with **Search for “TaskDefinition”**; clicking it found 1 match in Tasks.swift.\n\nOutstanding: not measured on the live grounded-search benchmark with misspelled questions.\n\n**Note:** Typo handling is deliberately deterministic; the model only sees the corrections as a prompt line. Words under 5 letters are never corrected (too many near neighbours).",
+  "createdAt" : "2026-12-07T16:16:26.159Z",
+  "date" : "2026-12-07",
+  "id" : "2026-12-07-1",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Typo-tolerant search grounding and Find suggestion",
+  "updatedAt" : "2026-12-07T16:16:26.159Z",
+  "updatedBy" : "agent:claude"
+}

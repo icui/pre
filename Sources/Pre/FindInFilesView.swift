@@ -35,6 +35,8 @@ final class WorkspaceFindState: ObservableObject {
     @Published private(set) var filesScanned: Int = 0
     @Published private(set) var summary: SearchSummary?
     @Published private(set) var errorMessage: String?
+    /// A corrected query offered when a plain search finds nothing (`TaskDefinitoin` → `TaskDefinition`).
+    @Published private(set) var spellingSuggestion: String?
     @Published var collapsedFiles: Set<URL> = []
     @Published var selectedMatchID: String?
     /// Bumped by `⇧⌘F` so `FindSearchField` takes focus and selects its text.
@@ -45,21 +47,14 @@ final class WorkspaceFindState: ObservableObject {
     @Published var modelProposal: SearchQueryProposal?
     /// Active multi-clause search plan currently displayed in results (when running a model plan).
     @Published private(set) var activeSearchPlan: SearchPlan?
-    /// Optional one-line relevance reasons attached to result files by Step 16's on-device model.
-    @Published private(set) var modelReasons: [String: String] = [:]
     @Published private(set) var isProposingSearch: Bool = false
-    @Published private(set) var isReorderingResults: Bool = false
-    @Published private(set) var isModelReordered: Bool = false
 
     private var searchTask: Task<Void, Never>?
+    private var suggestionTask: Task<Void, Never>?
     private var prewarmTask: Task<Void, Never>?
     private var proposalTask: Task<Void, Never>?
-    private var reorderTask: Task<Void, Never>?
     private var searchGeneration: Int = 0
     private var lastExecutedQuery: SearchQuery?
-    private var originalPathOrderResults: [SearchFileResult] = []
-    private var activeNaturalQuestion: String?
-    private var hasActedOnCurrentResults: Bool = false
 
     var totalMatches: Int {
         results.reduce(0) { $0 + $1.matches.count }
@@ -87,11 +82,6 @@ final class WorkspaceFindState: ObservableObject {
             excludeGlobs: SearchQuery.parseGlobs(excludeGlobsText),
             respectGitignore: respectGitignore
         )
-    }
-
-    /// Bounded context payload (matched lines only, never whole files) for Step 16 AFM3 reordering.
-    var modelContext: SearchModelContext {
-        SearchModelContext.build(query: currentQuery, results: results)
     }
 
     func matchRowID(file: SearchFileResult, match: SearchMatch) -> String {
@@ -168,7 +158,6 @@ final class WorkspaceFindState: ObservableObject {
     func editModelProposal() {
         guard let proposal = modelProposal else { return }
         let q = proposal.proposedQuery
-        activeNaturalQuestion = proposal.question
         activeSearchPlan = nil
         queryText = q.pattern
         isRegex = q.isRegex
@@ -194,7 +183,6 @@ final class WorkspaceFindState: ObservableObject {
         guard let proposal = modelProposal else { return }
         let q = proposal.proposedQuery
         let plan = proposal.searchPlan
-        activeNaturalQuestion = proposal.question
         queryText = q.pattern
         isRegex = q.isRegex
         isCaseSensitive = q.isCaseSensitive
@@ -214,10 +202,10 @@ final class WorkspaceFindState: ObservableObject {
         let needsPlanEngine = plan.clauses.count > 1
             || plan.clauses.contains(where: { $0.tool == .path || $0.tool == .coOccurring })
         if needsPlanEngine {
-            executeSearchPlan(plan, question: proposal.question, in: window)
+            executeSearchPlan(plan, in: window)
         } else {
             activeSearchPlan = nil
-            scheduleSearch(in: window, immediate: true, preserveNaturalQuestion: true)
+            scheduleSearch(in: window, immediate: true)
         }
     }
 
@@ -226,21 +214,15 @@ final class WorkspaceFindState: ObservableObject {
         scheduleSearch(in: window, immediate: true)
     }
 
-    private func executeSearchPlan(_ plan: SearchPlan, question: String, in window: WorkspaceWindowModel) {
+    private func executeSearchPlan(_ plan: SearchPlan, in window: WorkspaceWindowModel) {
         searchGeneration += 1
         let generation = searchGeneration
         searchTask?.cancel(); searchTask = nil
         proposalTask?.cancel(); proposalTask = nil
-        reorderTask?.cancel(); reorderTask = nil
+        clearSpellingSuggestion()
         isProposingSearch = false
-        isReorderingResults = false
-        isModelReordered = false
-        hasActedOnCurrentResults = false
-        originalPathOrderResults = []
-        activeNaturalQuestion = question
         activeSearchPlan = plan
         errorMessage = nil
-        modelReasons = [:]
 
         let roots = window.searchRoots
         guard !roots.isEmpty else {
@@ -292,10 +274,6 @@ final class WorkspaceFindState: ObservableObject {
                     self.isSearching = false
                     self.filesScanned = summary.filesScanned
                     self.summary = summary
-                    self.originalPathOrderResults = self.results
-                    if self.results.count >= 2 && !self.hasActedOnCurrentResults {
-                        self.scheduleResultReordering(in: window, generation: generation, query: querySnapshot)
-                    }
                 case .failed(let error):
                     self.isSearching = false
                     self.results = []
@@ -313,28 +291,11 @@ final class WorkspaceFindState: ObservableObject {
         modelProposal = nil
     }
 
-    func noteUserActedOnResults() {
-        hasActedOnCurrentResults = true
-        reorderTask?.cancel()
-        reorderTask = nil
-        isReorderingResults = false
-    }
-
-    func restorePathOrder() {
-        reorderTask?.cancel()
-        reorderTask = nil
-        isReorderingResults = false
-        if !originalPathOrderResults.isEmpty {
-            results = originalPathOrderResults
-        }
-        modelReasons = [:]
-        isModelReordered = false
-    }
-
     /// Back to a fresh Find: no query, default options, no results (closing its pane).
     func reset() {
         searchTask?.cancel(); searchTask = nil
         prewarmTask?.cancel(); prewarmTask = nil
+        clearSpellingSuggestion()
         clearModelState()
         searchGeneration += 1
         queryText = ""
@@ -356,25 +317,14 @@ final class WorkspaceFindState: ObservableObject {
         collapsedFiles = []
         selectedMatchID = nil
         lastExecutedQuery = nil
-        originalPathOrderResults = []
-        activeNaturalQuestion = nil
-        hasActedOnCurrentResults = false
     }
 
     func clearModelState() {
         proposalTask?.cancel()
         proposalTask = nil
-        reorderTask?.cancel()
-        reorderTask = nil
         isProposingSearch = false
-        isReorderingResults = false
         modelProposal = nil
         activeSearchPlan = nil
-        if isModelReordered && !originalPathOrderResults.isEmpty {
-            results = originalPathOrderResults
-        }
-        modelReasons = [:]
-        isModelReordered = false
     }
 
     func prewarmSearchProposal(in window: WorkspaceWindowModel) {
@@ -458,89 +408,80 @@ final class WorkspaceFindState: ObservableObject {
         }
     }
 
-    private func scheduleResultReordering(in window: WorkspaceWindowModel, generation: Int, query: SearchQuery) {
-        guard results.count >= 2, !hasActedOnCurrentResults, window.intelligenceAvailability.isAvailable else {
-            return
-        }
-        let provider = window.intelligenceProvider
-        let boundedContext = SearchModelContext.build(
-            query: query,
-            results: results,
-            maxFiles: 16,
-            maxSamplesPerFile: 3,
-            maxLineLength: 100
-        )
-        let reorderRequest = SearchReorderRequest(originalQuestion: activeNaturalQuestion, context: boundedContext)
+    private func clearSpellingSuggestion() {
+        suggestionTask?.cancel()
+        suggestionTask = nil
+        spellingSuggestion = nil
+    }
 
-        reorderTask?.cancel()
-        isReorderingResults = true
-        reorderTask = Task { @MainActor [weak self, weak window] in
-            guard let self, let window else { return }
-            let reordering = await Task.detached(priority: .utility) {
-                await provider.reorderSearchResults(reorderRequest)
-            }.value
-
-            guard !Task.isCancelled,
-                  self.searchGeneration == generation,
-                  !self.hasActedOnCurrentResults,
-                  window.intelligenceAvailability.isAvailable else {
-                self.isReorderingResults = false
-                return
+    /// Looks for a misspelled workspace name after a plain search found nothing, and offers it
+    /// only if searching for it with the same options and filters finds something.
+    private func requestSpellingSuggestion(
+        for query: SearchQuery,
+        roots: [SearchRoot],
+        openOverrides: [URL: String],
+        gitPath: String,
+        environment: [String: String],
+        generation: Int
+    ) {
+        suggestionTask?.cancel()
+        suggestionTask = Task { @MainActor [weak self] in
+            guard let suggestion = await WorkspaceNameIndex.shared.spellingSuggestion(
+                for: query.pattern,
+                caseSensitive: query.isCaseSensitive,
+                roots: roots,
+                respectGitignore: query.respectGitignore,
+                gitExecutable: gitPath,
+                environment: environment
+            ), !Task.isCancelled else { return }
+            var corrected = query
+            corrected.pattern = suggestion
+            var found = false
+            for await event in WorkspaceSearchEngine.search(
+                query: corrected,
+                roots: roots,
+                openFileOverrides: openOverrides,
+                gitExecutable: gitPath,
+                environment: environment
+            ) {
+                if Task.isCancelled { return }
+                if case .fileMatched = event { found = true; break }
             }
-            self.isReorderingResults = false
-            self.reorderTask = nil
-            if let reordering {
-                self.applyModelReordering(reordering)
-                self.isModelReordered = true
-            }
+            guard found, !Task.isCancelled, let self, self.searchGeneration == generation, self.results.isEmpty else { return }
+            self.spellingSuggestion = suggestion
         }
     }
 
-    /// Hook for Step 16 (AFM3): reorders existing result files with one-line reasons without inventing files.
-    func applyModelReordering(_ reordering: SearchModelReordering) {
-        let applied = reordering.apply(to: results)
-        results = applied.map(\.result)
-        var reasons: [String: String] = [:]
-        for item in applied {
-            if let reason = item.reason, !reason.isEmpty {
-                reasons[item.result.modelKey] = reason
-            }
-        }
-        modelReasons = reasons
+    /// Replaces the query with the offered spelling and searches again.
+    func applySpellingSuggestion(in window: WorkspaceWindowModel) {
+        guard let suggestion = spellingSuggestion else { return }
+        queryText = suggestion
+        scheduleSearch(in: window, immediate: true)
     }
 
     func cancelSearch() {
         searchGeneration += 1
         searchTask?.cancel()
         searchTask = nil
+        clearSpellingSuggestion()
         proposalTask?.cancel()
         proposalTask = nil
-        reorderTask?.cancel()
-        reorderTask = nil
         isSearching = false
         isProposingSearch = false
-        isReorderingResults = false
     }
 
-    func scheduleSearch(in window: WorkspaceWindowModel, immediate: Bool = false, preserveNaturalQuestion: Bool = false) {
+    func scheduleSearch(in window: WorkspaceWindowModel, immediate: Bool = false) {
         searchGeneration += 1
         let generation = searchGeneration
         searchTask?.cancel()
         searchTask = nil
         proposalTask?.cancel()
         proposalTask = nil
-        reorderTask?.cancel()
-        reorderTask = nil
+        clearSpellingSuggestion()
         isProposingSearch = false
-        isReorderingResults = false
-        isModelReordered = false
-        hasActedOnCurrentResults = false
-        originalPathOrderResults = []
         activeSearchPlan = nil
-        if !preserveNaturalQuestion { activeNaturalQuestion = nil }
         modelProposal = nil
         errorMessage = nil
-        modelReasons = [:]
 
         let query = currentQuery
         guard !query.pattern.isEmpty else {
@@ -633,9 +574,8 @@ final class WorkspaceFindState: ObservableObject {
                     self.isSearching = false
                     self.filesScanned = summary.filesScanned
                     self.summary = summary
-                    self.originalPathOrderResults = self.results
-                    if self.activeNaturalQuestion != nil && self.results.count >= 2 && !self.hasActedOnCurrentResults {
-                        self.scheduleResultReordering(in: window, generation: generation, query: query)
+                    if self.results.isEmpty && !query.isRegex {
+                        self.requestSpellingSuggestion(for: query, roots: roots, openOverrides: openOverrides, gitPath: gitPath, environment: env, generation: generation)
                     }
                     if UserDefaults.standard.bool(forKey: "PreFindDebug") {
                         let firstMs = summary.timeToFirstResultMilliseconds.map { String(format: "%.1f", $0) } ?? "none"
@@ -704,32 +644,6 @@ struct FindHeaderControls: View {
                     .foregroundStyle(.paneSecondary)
                     .monospacedDigit()
                     .accessibilityIdentifier("PreFindStatusLabel")
-            }
-
-            if state.isReorderingResults {
-                ProgressView()
-                    .controlSize(.small)
-                    .scaleEffect(0.65)
-                    .help("Ranking matched files by relevance")
-            } else if state.isModelReordered {
-                Button {
-                    state.restorePathOrder()
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 10))
-                        Text("Relevance")
-                            .font(.caption)
-                    }
-                    .foregroundStyle(.paneSecondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(.fill.quaternary))
-                }
-                .buttonStyle(.plain)
-                .help("Sorted by on-device relevance · Click to restore path order")
-                .accessibilityLabel("Sorted by relevance. Activate to restore path order.")
-                .accessibilityIdentifier("PreFindOrderToggle")
             }
 
             Button {
@@ -1201,6 +1115,12 @@ struct FindInFilesView: View {
             } description: {
                 Text(noResultsDescription)
             } actions: {
+                if let suggestion = state.spellingSuggestion {
+                    Button("Search for “\(suggestion)”") {
+                        state.applySpellingSuggestion(in: window)
+                    }
+                    .accessibilityIdentifier("PreFindSpellingSuggestion")
+                }
                 if state.hasActiveFilters {
                     Button("Clear Filters") {
                         state.clearFilters(in: window)
@@ -1218,10 +1138,8 @@ struct FindInFilesView: View {
                                 file: file,
                                 isCollapsed: state.collapsedFiles.contains(file.fileURL),
                                 showRootLabel: showRootLabel,
-                                modelReason: state.modelReasons[file.modelKey],
                                 onToggle: { state.toggleFileCollapsed(file.fileURL) },
                                 onOpenFile: { placement in
-                                    state.noteUserActedOnResults()
                                     if let first = file.matches.first {
                                         window.openSearchMatch(file, match: first, placement: placement)
                                     }
@@ -1245,7 +1163,6 @@ struct FindInFilesView: View {
                                         defaultOpenMode: window.effectiveFindResultOpenMode,
                                         onSelect: { state.selectedMatchID = rowID },
                                         onOpen: { placement in
-                                            state.noteUserActedOnResults()
                                             state.selectedMatchID = rowID
                                             window.openSearchMatch(file, match: match, placement: placement)
                                         },
@@ -1304,7 +1221,6 @@ struct FindInFilesView: View {
 
     private func submitFromSearchField() {
         if let target = state.selectedTarget(), !state.isSearching {
-            state.noteUserActedOnResults()
             let placement = placementFromCurrentModifiers(defaultMode: window.effectiveFindResultOpenMode)
             window.openSearchMatch(target.file, match: target.match, placement: placement)
         } else {
@@ -1379,7 +1295,6 @@ private struct FindFileGroupHeader: View {
     let file: SearchFileResult
     let isCollapsed: Bool
     let showRootLabel: Bool
-    let modelReason: String?
     let onToggle: () -> Void
     let onOpenFile: (SearchOpenPlacement) -> Void
     let onOpenFolder: () -> Void
@@ -1449,16 +1364,6 @@ private struct FindFileGroupHeader: View {
                 Divider()
                 Button(EditorCommand.openContainingFolder.descriptor.title) { onOpenFolder() }
                 Button("Reveal in Finder") { onRevealInFinder() }
-            }
-
-            if let modelReason, !modelReason.isEmpty {
-                Text(modelReason)
-                    .font(.caption)
-                    .foregroundStyle(.paneSecondary)
-                    .lineLimit(1)
-                    .padding(.leading, 36)
-                    .padding(.trailing, 12)
-                    .padding(.bottom, 2)
             }
         }
     }

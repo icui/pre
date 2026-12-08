@@ -43,6 +43,14 @@ public enum SearchContentScope: String, Equatable, Hashable, Sendable, Codable, 
         }
     }
 
+    /// Deterministic relevance tier for search plans:
+    /// implementation/source files (0) before tests (1) before documentation (2).
+    static func relevanceTier(for relativePath: String) -> Int {
+        if isDocPath(relativePath) { return 2 }
+        if isTestPath(relativePath) { return 1 }
+        return 0
+    }
+
     private static let docExtensions: Set<String> = ["md", "markdown", "txt", "rst", "adoc"]
     private static let docBasenamePrefixes = ["readme", "changelog", "license", "contributing", "agents"]
 
@@ -381,7 +389,7 @@ public enum SearchStreamEvent: Equatable, Sendable {
     case failed(SearchError)
 }
 
-// MARK: - Step 16 AFM3 Hooks (bounded context, proposals, result reordering)
+// MARK: - Step 16/25 AFM3 Hooks (search proposals)
 
 /// Hook for Step 16/25 (AFM3): a structured search plan proposed from a natural-language question,
 /// displayed in Find so the user can edit or run it before anything executes.
@@ -432,113 +440,6 @@ public struct SearchQueryProposal: Equatable, Sendable, Codable {
             maxMatchesPerFile: proposedQuery.maxMatchesPerFile,
             maxTotalMatches: proposedQuery.maxTotalMatches
         )
-    }
-}
-
-/// Bounded per-file summary sent to AFM3 for optional result reordering (matched lines only,
-/// never whole files; DESIGN.md §Intelligence).
-public struct SearchModelFileSummary: Equatable, Sendable, Codable {
-    public struct SampleLine: Equatable, Sendable, Codable {
-        public let line: Int
-        public let text: String
-
-        public init(line: Int, text: String) {
-            self.line = line
-            self.text = text
-        }
-    }
-
-    public let key: String
-    public let relativePath: String
-    public let rootLabel: String
-    public let matchCount: Int
-    public let sampleLines: [SampleLine]
-
-    public init(key: String, relativePath: String, rootLabel: String, matchCount: Int, sampleLines: [SampleLine]) {
-        self.key = key
-        self.relativePath = relativePath
-        self.rootLabel = rootLabel
-        self.matchCount = matchCount
-        self.sampleLines = sampleLines
-    }
-}
-
-public extension SearchFileResult {
-    /// Stable key matching `SearchModelReordering` across multiple roots.
-    var modelKey: String { fileURL.path }
-
-    /// Produces a compact, bounded summary of matched lines for Step 16 AFM3 reordering.
-    func modelSummary(maxSamples: Int = 5, maxLineLength: Int = 120) -> SearchModelFileSummary {
-        let samples = matches.prefix(max(1, maxSamples)).map { match in
-            let text = match.previewText.count > maxLineLength
-                ? String(match.previewText.prefix(maxLineLength)) + "…"
-                : match.previewText
-            return SearchModelFileSummary.SampleLine(line: match.line, text: text)
-        }
-        return SearchModelFileSummary(
-            key: modelKey,
-            relativePath: relativePath,
-            rootLabel: rootLabel,
-            matchCount: matches.count,
-            sampleLines: Array(samples)
-        )
-    }
-}
-
-/// Bounded context payload exposed by Find in Files to Step 16's on-device model.
-public struct SearchModelContext: Equatable, Sendable, Codable {
-    public let query: SearchQuery
-    public let files: [SearchModelFileSummary]
-
-    public init(query: SearchQuery, files: [SearchModelFileSummary]) {
-        self.query = query
-        self.files = files
-    }
-
-    public static func build(
-        query: SearchQuery,
-        results: [SearchFileResult],
-        maxFiles: Int = 40,
-        maxSamplesPerFile: Int = 5,
-        maxLineLength: Int = 120
-    ) -> SearchModelContext {
-        SearchModelContext(
-            query: query,
-            files: results.prefix(max(1, maxFiles)).map {
-                $0.modelSummary(maxSamples: maxSamplesPerFile, maxLineLength: maxLineLength)
-            }
-        )
-    }
-}
-
-/// Hook for Step 16 (AFM3): reorders existing search result files with one-line reasons.
-/// Strictly reorders candidates and never invents files that aren't in `results`.
-public struct SearchModelReordering: Equatable, Sendable, Codable {
-    /// Ordered `SearchFileResult.modelKey` (or `relativePath`) entries from highest to lowest relevance.
-    public let orderedKeys: [String]
-    /// One-line explanation keyed by `modelKey` (or `relativePath`).
-    public let reasons: [String: String]
-
-    public init(orderedKeys: [String], reasons: [String: String] = [:]) {
-        self.orderedKeys = orderedKeys
-        self.reasons = reasons
-    }
-
-    /// Reorders `results` without inventing entries; unmentioned files stay in their original order at the end.
-    public func apply(to results: [SearchFileResult]) -> [(result: SearchFileResult, reason: String?)] {
-        var remaining = results
-        var output: [(SearchFileResult, String?)] = []
-        for key in orderedKeys {
-            guard let idx = remaining.firstIndex(where: { $0.modelKey == key || $0.relativePath == key }) else { continue }
-            let item = remaining.remove(at: idx)
-            let reason = reasons[item.modelKey] ?? reasons[item.relativePath]
-            output.append((item, reason))
-        }
-        for item in remaining {
-            let reason = reasons[item.modelKey] ?? reasons[item.relativePath]
-            output.append((item, reason))
-        }
-        return output
     }
 }
 
@@ -1302,9 +1203,11 @@ public enum WorkspaceSearchEngine {
 
     private struct PlanFileHit: Sendable {
         let result: SearchFileResult
+        let fileTier: Int
         let matchedClauseCount: Int
         let hasSymbolMatch: Bool
         let hasPathMatch: Bool
+        let hasNonCommentMatch: Bool
     }
 
     private enum PlanScanOutcome: Sendable {
@@ -1458,8 +1361,12 @@ public enum WorkspaceSearchEngine {
 
         if Task.isCancelled { return }
 
-        // Deterministic relevance order: multi-clause hits and symbol/path hits first.
+        // Deterministic relevance order: code before tests before docs, then multi-clause,
+        // symbol/path, and non-comment hits first.
         hits.sort { lhs, rhs in
+            if lhs.fileTier != rhs.fileTier {
+                return lhs.fileTier < rhs.fileTier
+            }
             if lhs.matchedClauseCount != rhs.matchedClauseCount {
                 return lhs.matchedClauseCount > rhs.matchedClauseCount
             }
@@ -1468,6 +1375,9 @@ public enum WorkspaceSearchEngine {
             }
             if lhs.hasPathMatch != rhs.hasPathMatch {
                 return lhs.hasPathMatch && !rhs.hasPathMatch
+            }
+            if lhs.hasNonCommentMatch != rhs.hasNonCommentMatch {
+                return lhs.hasNonCommentMatch && !rhs.hasNonCommentMatch
             }
             let lhsScore = min(lhs.result.matches.count, 10)
             let rhsScore = min(rhs.result.matches.count, 10)
@@ -1645,12 +1555,24 @@ public enum WorkspaceSearchEngine {
             matches: mergedMatches,
             wasTruncated: wasTruncated
         )
+        let hasNonCommentMatch = mergedMatches.contains { !isLikelyCommentLine($0.previewText) }
         return .matched(PlanFileHit(
             result: fileResult,
+            fileTier: SearchContentScope.relevanceTier(for: candidate.relativePath),
             matchedClauseCount: matchedClauseCount,
             hasSymbolMatch: hasSymbolMatch,
-            hasPathMatch: hasPathMatch
+            hasPathMatch: hasPathMatch,
+            hasNonCommentMatch: hasNonCommentMatch
         ))
+    }
+
+    private static func isLikelyCommentLine(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        return trimmed.hasPrefix("//")
+            || trimmed.hasPrefix("/*")
+            || trimmed.hasPrefix("*")
+            || trimmed.hasPrefix("#")
+            || trimmed.hasPrefix("--")
     }
 
     private static func searchCoOccurring(

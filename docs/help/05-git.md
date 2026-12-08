@@ -1,6 +1,6 @@
 # Git and worktrees
 
-Inspect diffs, stage individual hunks, commit changes, manage branches, and work in parallel checkouts from the **Changes** and **Worktrees** entries in the sidebar.
+Inspect diffs, stage individual hunks, commit changes, manage branches, and work in parallel checkouts from **Changes** and **Worktrees**.
 
 ## Stage and commit changes
 
@@ -66,7 +66,7 @@ Click the **Add to Chat** button (speech bubble with a plus) on any review comme
 
 Use Git worktrees to work on a second branch without stashing or disturbing your current checkout:
 
-1. Open **Worktrees** from the sidebar and choose **New Worktree**.
+1. Open **Worktrees** from the title bar's branch menu, **Workspace › Worktrees**, or **⌘L** (once a repository has more than one worktree, **Worktrees** also appears in the sidebar automatically), and choose **New Worktree**.
 2. Pick a new or existing branch and a destination folder.
 3. Open the linked worktree in its own Pre window to edit, chat, and run tasks independently.
 4. Choose **Open Main Checkout** (from **Workspace** or **⌘L**) whenever you want to return.

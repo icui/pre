@@ -44,4 +44,5 @@ Press **⇧⌘F** to open **Find in Files** and search across the workspace:
 1. Enter a query (literal text or regex) and use **Aa** (case), **ab** (whole word), **.*** (regex), or **ƒ** (symbol declarations only).
 2. Open the filter bar to narrow results by **Scope** (**All Files**, **Code**, **Tests**, **Docs**), **Git** (**All Files**, **Modified in Git**, **Recently Changed**), include/exclude globs (such as `Sources/**/*.swift` or `Tests/**`), and **Respect .gitignore**. The Git filters only match files in Git repositories, so folders outside Git return no results while one is selected.
 3. Click any result to jump straight to that file and line, or right-click a result for **Open as Popup** or **Add to Chat**.
-4. To compare a tracked file with its last committed version, choose **File → Compare with Last Commit**.
+4. If a plain (non-regex) search finds nothing and a word of five or more letters looks like a misspelled name from your workspace, **No Results** offers **Search for “…”** with the corrected spelling, but only when that spelling has matches with your current options and filters. For example, `TaskDefinitoin` offers `TaskDefinition`. Click it to search again. This works without the on-device model.
+5. To compare a tracked file with its last committed version, choose **File → Compare with Last Commit**.
