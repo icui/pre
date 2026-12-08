@@ -11,8 +11,8 @@
   "order" : 84,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "Unread file entries for multi-open",
-  "updatedAt" : "2026-12-07T19:10:56.126Z",
+  "updatedAt" : "2026-12-07T19:31:34.888Z",
   "updatedBy" : "agent:claude"
 }

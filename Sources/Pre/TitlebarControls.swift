@@ -450,8 +450,80 @@ private struct TitlebarProblemsControl: View {
     }
 }
 
+@MainActor
+private final class TitlebarSplitButtonState: ObservableObject {
+    @Published var isPrimaryHovered = false
+    @Published var isMenuHovered = false
+    @Published var isPrimaryPressed = false
+    @Published var isMenuPressed = false
+
+    var isActive: Bool {
+        isPrimaryHovered || isMenuHovered || isPrimaryPressed || isMenuPressed
+    }
+}
+
+/// Segment button style for a unified split control in the title bar: fills its half cleanly
+/// inside the parent's clipped rounded rectangle while reporting hover/press to the group.
+private struct SplitToolbarSegmentButtonStyle: ButtonStyle {
+    var leadingPadding: CGFloat = 0
+    var trailingPadding: CGFloat = 0
+    var fixedWidth: CGFloat? = nil
+    let onHoverChange: (Bool) -> Void
+    let onPressChange: (Bool) -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        SegmentView(
+            configuration: configuration,
+            leadingPadding: leadingPadding,
+            trailingPadding: trailingPadding,
+            fixedWidth: fixedWidth,
+            onHoverChange: onHoverChange,
+            onPressChange: onPressChange
+        )
+    }
+
+    private struct SegmentView: View {
+        let configuration: ButtonStyleConfiguration
+        let leadingPadding: CGFloat
+        let trailingPadding: CGFloat
+        let fixedWidth: CGFloat?
+        let onHoverChange: (Bool) -> Void
+        let onPressChange: (Bool) -> Void
+        @Environment(\.isEnabled) private var isEnabled
+        @StateObject private var hover = HoverState()
+
+        var body: some View {
+            let isPressed = isEnabled && configuration.isPressed
+            let isHovered = isEnabled && hover.isHovering
+            configuration.label
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(Color(nsColor: !isEnabled ? .disabledControlTextColor
+                                       : (isPressed || isHovered) ? .labelColor : .secondaryLabelColor))
+                .padding(.leading, leadingPadding)
+                .padding(.trailing, trailingPadding)
+                .frame(width: fixedWidth, height: 28)
+                .background {
+                    if isPressed {
+                        Rectangle().fill(.fill)
+                    } else if isHovered {
+                        Rectangle().fill(.fill.tertiary)
+                    }
+                }
+                .contentShape(.rect)
+                .onHover { hovering in
+                    hover.isHovering = hovering
+                    onHoverChange(hovering)
+                }
+                .onChange(of: configuration.isPressed) { _, pressed in
+                    onPressChange(pressed)
+                }
+        }
+    }
+}
+
 private struct TitlebarRunTaskControl: View {
     @ObservedObject var model: WorkspaceWindowModel
+    @StateObject private var splitState = TitlebarSplitButtonState()
 
     private var selectedTask: TaskDefinition? {
         let tasks = model.tasksCatalog.workspace.tasks
@@ -468,7 +540,8 @@ private struct TitlebarRunTaskControl: View {
         let running = model.runningTaskRuns
         if let task = selectedTask {
             let activeRun = running.first { $0.task.label == task.label } ?? running.first
-            HStack(spacing: 1) {
+            let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+            HStack(spacing: 0) {
                 Button {
                     if let activeRun {
                         model.stopTaskRun(activeRun.id)
@@ -487,8 +560,19 @@ private struct TitlebarRunTaskControl: View {
                             .frame(maxWidth: 110, alignment: .leading)
                     }
                 }
-                .buttonStyle(FlatToolbarButtonStyle(flexibleWidth: true))
+                .buttonStyle(SplitToolbarSegmentButtonStyle(
+                    leadingPadding: 8,
+                    trailingPadding: 7,
+                    onHoverChange: { splitState.isPrimaryHovered = $0 },
+                    onPressChange: { splitState.isPrimaryPressed = $0 }
+                ))
                 .fixedSize()
+                .overlay(alignment: .trailing) {
+                    Rectangle()
+                        .fill(Color(nsColor: .separatorColor).opacity(splitState.isActive ? 0.85 : 0.55))
+                        .frame(width: 1, height: 14)
+                        .allowsHitTesting(false)
+                }
                 .help(activeRun != nil ? "Stop \(activeRun!.task.label)" : "Run \(task.label)")
                 .accessibilityLabel(activeRun != nil ? "Stop \(activeRun!.task.label)" : "Run \(task.label)")
                 .accessibilityIdentifier("PreTitlebarRunTaskButton")
@@ -508,12 +592,22 @@ private struct TitlebarRunTaskControl: View {
                 }
                 .menuStyle(.button)
                 .menuIndicator(.hidden)
-                .buttonStyle(FlatToolbarButtonStyle(elevatesWhenPressed: true, customWidth: 20))
+                .buttonStyle(SplitToolbarSegmentButtonStyle(
+                    fixedWidth: 20,
+                    onHoverChange: { splitState.isMenuHovered = $0 },
+                    onPressChange: { splitState.isMenuPressed = $0 }
+                ))
                 .fixedSize()
                 .help("Select Task")
                 .accessibilityLabel("Select Task")
                 .accessibilityIdentifier("PreTitlebarSelectTaskButton")
             }
+            .background {
+                if splitState.isActive {
+                    shape.fill(.fill.quaternary)
+                }
+            }
+            .clipShape(shape)
         } else {
             Button {
                 model.showTasksEditor()

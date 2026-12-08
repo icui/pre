@@ -21,6 +21,8 @@
     </array>
     <key>CFBundleExecutable</key>
     <string>Pre</string>
+    <key>CFBundleIconFile</key>
+    <string>Pre.icns</string>
     <key>CFBundleIdentifier</key>
     <string>dev.ccui.pre</string>
     <key>CFBundleInfoDictionaryVersion</key>

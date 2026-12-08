@@ -1241,6 +1241,8 @@ final class WorkspaceWindowModel: ObservableObject {
     func drop(entryID: SmartEntry.ID, on pane: MainAreaLayout.PaneID?, zone: DropZone,
               committingMode: FileViewMode? = nil) {
         guard let entry = entry(id: entryID) ?? droppedFileOrFolder(id: entryID) else { return }
+        // The rest of a multi-item explorer drag joins the sidebar as unread.
+        openInBackground(EntryDragPointer.PointerView.takeBackgroundURLs())
         ensureListedInSidebar(entry)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
@@ -1276,6 +1278,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func dropFileOrFolderInSidebar(_ id: SmartEntry.ID, before target: SmartEntry.ID?, dynamic: Bool) {
         guard let entry = droppedFileOrFolder(id: id) else { return }
+        openInBackground(EntryDragPointer.PointerView.takeBackgroundURLs())
         if dynamic == entry.isPersistent { togglePin(entry) }
         if dynamic {
             sidebarActivity.recordDrop(id)

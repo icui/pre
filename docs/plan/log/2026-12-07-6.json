@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Packaged docs/pre-icon-bar.png as Resources/Pre.icns and registered it in Info.plist and scripts/build-app.sh. scripts/build-app.sh built Pre Dev. cmp confirmed the declared bundle icon matches the source resource and codesign --verify --strict passed. Note: the human installs the release app.",
+  "createdAt" : "2026-12-07T22:16:28.448Z",
+  "id" : "2026-12-07-6",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Apply the ivory bar and yellow dot app icon",
+  "updatedAt" : "2026-12-07T22:16:28.448Z",
+  "updatedBy" : "agent:codex"
+}

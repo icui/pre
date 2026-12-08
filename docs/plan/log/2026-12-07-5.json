@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: dragging several items in the file explorer should open the first where it's dropped and list the rest as unread.\n\nChanges: `EntryDragPointer` takes an optional `draggedURLs` closure; when a drag starts on a row that's part of a multi-selection, it carries the first selected item (in visible order, `FileExplorerModel.draggedURLs(from:)`) and keeps the rest in `PointerView.backgroundURLs`. `WorkspaceWindowModel.drop(entryID:…)` and `dropFileOrFolderInSidebar` take those and call `openInBackground` before placing the first. The drag label reads \"<first> and N more\". Help: docs/help/01-workspaces.md.\n\nVerification: `swift build` succeeded. Not checked by hand in Pre Dev (needs a real mouse drag).\n\nNote: the rest are held in a static for the drag and cleared at drag end. The rare async item-provider fallback in `PaneDropDelegate` may run after that clear and then opens only the first item.",
+  "createdAt" : "2026-12-07T19:36:48.421Z",
+  "date" : "2026-12-07",
+  "id" : "2026-12-07-5",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Multi-item drag from Projects",
+  "updatedAt" : "2026-12-07T19:36:48.421Z",
+  "updatedBy" : "agent:claude"
+}

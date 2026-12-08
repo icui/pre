@@ -2529,7 +2529,7 @@ private struct ChatModelPopover: View {
     private func providers(for session: ChatSession) -> [ChatProvider] {
         if state.configuring { return [.claude, .codex, .antigravity] }
         guard session.canChangeProvider else { return [session.provider] }
-        return [.claude, .codex, .antigravity, .fixture]
+        return [.claude, .codex, .antigravity]
     }
 
     private func models(for provider: ChatProvider, session: ChatSession, current: AgentModelOption) -> [AgentModelOption] {
@@ -2569,7 +2569,7 @@ private struct ChatModelPopover: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(visibleProviders.filter { !models(for: $0, session: session, current: current).isEmpty }, id: \.self) { provider in
-                    Text(provider == .fixture ? "Prototype" : provider.displayName)
+                    Text(provider.displayName)
                         .font(.headline)
                         .padding(.top, provider == visibleProviders.first ? 0 : 8)
                     ForEach(models(for: provider, session: session, current: current)) { model in

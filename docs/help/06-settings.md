@@ -8,12 +8,12 @@ Press **⌘,** and start typing—the filter field already has focus, so your te
 - **Title Bar** and **Pane Headers** (**Settings → General**): choose which title bar items and header controls show (`titlebar.hiddenItems`, `paneHeader.hiddenItems`). By default, the title bar shows Sidebar Toggle, Branch & Worktree, and on-demand Pull Request, Live Activity, and Problems indicators, while optional action and layout buttons (Run Task, New Chat, New Terminal, Layout Menu, Split Right, Split Below) are off. Right-clicking the title bar or a pane header changes the same settings.
 - **Editor**: adjust font, tab width, line numbers, and word wrap.
 - **Keyboard Shortcuts**: rebind commands; shortcuts can be scoped to which pane has focus.
-- **On-Device Intelligence** (**Settings → General**): turn the **On-Device Model** on or off, and choose whether it predicts intent while you type and auto-generates commit messages.
+- **On-Device Intelligence** (**Settings → General**): turn the **On-Device Model** on or off, and choose whether it predicts intent while you type and auto-generates commit messages. **Pull Requests → Draft Pull Requests With** picks who drafts new pull requests (the on-device model or an agent CLI).
 - **Diagnostics**: if a settings file contains an unknown key or invalid value, Pre ignores that entry and reports it in **Problems** and under **Settings → General → Settings Diagnostics**.
 
 ## Sidebar
 
-Under **Settings → Sidebar**, choose how many closed dynamic entries appear below the divider. Entries currently open in a pane or popup, and files with unsaved changes, always appear and never count toward these limits. Entries with build errors or unreviewed agent changes fill the limited rows first.
+Under **Settings → Sidebar**, **Dynamic Entry Order** sets how entries below the divider are ordered: **Groups by Recent Activity** (the default), **Entries by Recent Activity**, or **Custom Group Order** (move groups up or down yourself). You also choose how many closed dynamic entries appear. Entries currently open in a pane or popup, and files with unsaved changes, always appear and never count toward these limits. Entries with build errors or unreviewed agent changes fill the limited rows first.
 
 | Entry type | Default visible closed entries |
 | --- | --- |
@@ -60,4 +60,4 @@ For example, this definition highlights `mix` as a keyword in `.recipe` files:
 {"id":"recipe","name":"Recipe","extensions":["recipe"],"words":{"keyword":["mix"]}}
 ```
 
-Choose a custom theme under **Settings → Syntax Highlighting → Theme**. Editing the active theme file updates open editors immediately.
+Choose a custom theme under **Settings → Editor → Appearance → Theme**. Editing the active theme file updates open editors immediately.

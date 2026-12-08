@@ -1118,6 +1118,9 @@ struct EntryDragPointer: NSViewRepresentable {
     var pressWithEvent: ((NSEvent) -> Void)? = nil
     var beginDrag: () -> Void = {}
     var endDrag: () -> Void = {}
+    /// The files and folders a drag carries when it starts (an explorer multi-selection); the
+    /// first is dropped like `entry`, the rest open in the background. Nil drags `entry` alone.
+    var draggedURLs: (() -> [URL])? = nil
 
     var sidebar: SwipeController?
     /// Set inside a floating popup's content: dragging a row out hides the popup.
@@ -1137,6 +1140,14 @@ struct EntryDragPointer: NSViewRepresentable {
 
     final class PointerView: NSView, NSDraggingSource {
         static weak var fileOrFolderDragWindow: NSWindow?
+        /// The rest of a multi-item file drag, opened in the background where the first is dropped.
+        private static var backgroundURLs: [URL] = []
+
+        /// Takes the rest of the current multi-item drag, so a drop handles it once.
+        static func takeBackgroundURLs() -> [URL] {
+            defer { backgroundURLs = [] }
+            return backgroundURLs
+        }
         var row: EntryDragPointer?
         private var pressedAt: CGPoint?
         private var pressedClickCount = 0
@@ -1193,10 +1204,19 @@ struct EntryDragPointer: NSViewRepresentable {
             Self.fileOrFolderDragWindow = SmartEntry.isFileOrFolderID(row.entry.id) ? window : nil
             row.beginDrag()
             row.popupContentDrag?.begin()
+            var dragged = row.entry
+            var title = row.entry.title
+            Self.backgroundURLs = []
+            if let urls = row.draggedURLs?(), urls.count > 1, let first = urls.first {
+                let isFolder = (try? first.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+                dragged = isFolder ? .folder(first, relativeTo: nil) : .file(first, relativeTo: nil)
+                title = "\(first.lastPathComponent) and \(urls.count - 1) more"
+                Self.backgroundURLs = Array(urls.dropFirst())
+            }
             let payload = NSPasteboardItem()
-            payload.setData(Data(row.entry.id.utf8), forType: .init(UTType.preSmartEntry.identifier))
+            payload.setData(Data(dragged.id.utf8), forType: .init(UTType.preSmartEntry.identifier))
             let item = NSDraggingItem(pasteboardWriter: payload)
-            let label = NSTextField(labelWithString: row.entry.title)
+            let label = NSTextField(labelWithString: title)
             label.sizeToFit()
             let image = label.bitmapImageRepForCachingDisplay(in: label.bounds)
             if let image { label.cacheDisplay(in: label.bounds, to: image) }
@@ -1216,6 +1236,7 @@ struct EntryDragPointer: NSViewRepresentable {
 
         func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
             Self.fileOrFolderDragWindow = nil
+            Self.backgroundURLs = []
             row?.endDrag()
             row?.popupContentDrag?.end()
         }

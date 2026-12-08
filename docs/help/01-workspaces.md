@@ -16,7 +16,7 @@ If a workspace folder is already open in another window, Pre brings that window 
 
 ## Open several items at once
 
-Select several files or folders in **Projects** and double-click, press **⌘↓**, or click **Open All** in the preview pane (or drop several items from Finder onto the window). The first item in the list opens like any other entry (in a blank slot, or in place of the least recently used pane); the rest are added to the sidebar with a dot. Items not opened yet don't count toward the sidebar's recent files and folders limits, so none are left out.
+Select several files or folders in **Projects** and double-click, press **⌘↓**, or click **Open All** in the preview pane (or drop several items from Finder onto the window). The first item in the list opens like any other entry (in a blank slot, or in place of the least recently used pane); the rest are added to the sidebar with a dot. You can also drag a multi-selection from **Projects** onto the main area or the sidebar: the first item opens where you drop it, and the rest are added to the sidebar with a dot. Items not opened yet don't count toward the sidebar's recent files and folders limits, so none are left out.
 
 Press **⌥⌘U** (**Go → Next Unread**) to open the topmost item with a dot in the sidebar; opening an item clears its dot. Unread chats are included. Close an item from the sidebar to skip it.
 

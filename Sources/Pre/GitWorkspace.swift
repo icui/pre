@@ -189,7 +189,6 @@ struct CommitSuggestionContextKey: Equatable {
     let unstagedLineStats: [String: GitLineStat]
     let untrackedLineStats: [String: GitLineStat]
     let scope: CommitScope
-    let amend: Bool
     let operation: GitOperation?
 }
 
@@ -237,15 +236,16 @@ extension WorkspaceWindowModel {
             unstagedLineStats: git.unstagedLineStats,
             untrackedLineStats: git.untrackedLineStats,
             scope: options.scope,
-            amend: options.amend,
             operation: git.operation
         )
     }
 
     /// The auto-generated suggestion only applies when it matches the current repo & commit options
-    /// and the setting is enabled.
+    /// and the setting is enabled. It is for a new commit, so Amend sets it aside (the field gets the
+    /// last commit's message instead) and unchecking brings it back without regenerating.
     var activeSuggestedCommitMessage: String? {
         guard autoGenerateCommitMessageEnabled,
+              !commitOptions.amend,
               let git,
               let suggested = suggestedCommitMessage,
               !GitCommit.isBlank(suggested),
@@ -321,6 +321,7 @@ extension WorkspaceWindowModel {
             clearAutoCommitMessage()
             return
         }
+        if commitOptions.amend { return }
         let options = commitOptions
         let contextKey = commitSuggestionContextKey(for: git, options: options)
         let plan = GitCommit.plan(message: "x", status: git.status, options: options, head: git.head,
@@ -371,11 +372,13 @@ extension WorkspaceWindowModel {
                   self.commitSuggestionContextKey(for: currentGit, options: self.commitOptions) == contextKey else {
                 return
             }
-            let currentPlan = GitCommit.plan(message: "x", status: currentGit.status, options: self.commitOptions,
+            var newCommitOptions = self.commitOptions
+            newCommitOptions.amend = false
+            let currentPlan = GitCommit.plan(message: "x", status: currentGit.status, options: newCommitOptions,
                                              head: currentGit.head, operation: currentGit.operation)
             guard currentPlan.blocker == nil else { return }
 
-            let request = await buildCommitMessageRequest(for: currentGit, plan: currentPlan, amend: self.commitOptions.amend)
+            let request = await buildCommitMessageRequest(for: currentGit, plan: currentPlan, amend: false)
             guard !Task.isCancelled,
                   self.autoGenerateCommitMessageEnabled,
                   self.git?.root == root,
@@ -440,6 +443,7 @@ extension WorkspaceWindowModel {
             if let generated = await provider.generateCommitMessage(request) {
                 guard !Task.isCancelled, self.git?.root == root else { return }
                 if self.autoGenerateCommitMessageEnabled,
+                   !options.amend,
                    let currentGit = self.git,
                    self.commitSuggestionContextKey(for: currentGit, options: self.commitOptions) == contextKey {
                     self.suggestedCommitMessage = generated

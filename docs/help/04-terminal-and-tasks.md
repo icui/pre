@@ -38,6 +38,8 @@ Commands start in the main folder by default. Use `cwd` to change directories, `
 2. Watch streaming output in the running-build entry; click **Stop** to cancel or **Rerun** after it exits.
 3. Press **⇧⌘M** to open **Problems** and click any reported error or warning to jump to its file and line.
 
+To run a task with one click, turn on **Run Task** by right-clicking the title bar. It runs the selected workspace task and turns into **Stop** while a task is running. Its arrow menu picks another workspace task or opens **Configure Tasks…**, and running a workspace task any other way also selects it. With no workspace tasks, the button reads **Configure Task**.
+
 Closing a task’s pane with **×** or **⌘W** stops the task if it is running (asking first) and clears its output and problems; the task stays in the sidebar, ready to run again.
 
 ## Context menu

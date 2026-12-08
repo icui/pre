@@ -56,6 +56,12 @@ final class FileExplorerModel: ObservableObject {
         return ordered
     }
 
+    /// What dragging `node` carries: the whole selection in visible order when it's part of a
+    /// multi-selection, otherwise just `node`.
+    func draggedURLs(from node: FileNode) -> [URL] {
+        selection.count > 1 && selection.contains(node.url) ? selectedURLs : [node.url]
+    }
+
     /// In Columns view, show the preview column for files or multi-selection (a single folder
     /// already displays its children in the next column, matching Finder).
     var showsColumnPreview: Bool {
@@ -378,6 +384,7 @@ struct FileExplorer: View {
                 node,
                 root: model.root,
                 handlesModifiers: true,
+                draggedURLs: { model.draggedURLs(from: node) },
                 open: {
                     if model.selection.count > 1,
                        model.selection.contains(node.url),
@@ -467,6 +474,7 @@ struct FileExplorer: View {
                         node,
                         root: model.root,
                         handlesModifiers: true,
+                        draggedURLs: { model.draggedURLs(from: node) },
                         open: {
                             if model.selection.count > 1,
                                model.selection.contains(node.url),
@@ -531,6 +539,7 @@ struct FileExplorer: View {
                     root: model.root,
                     leadingExclusion: row.node.isDirectory ? CGFloat(row.depth) * 16 + 20 : 0,
                     handlesModifiers: true,
+                    draggedURLs: { model.draggedURLs(from: row.node) },
                     open: {
                         if model.selection.count > 1,
                            model.selection.contains(row.node.url),
@@ -762,6 +771,7 @@ private extension View {
     func fileEntryDrag(_ node: FileNode, root: URL,
                        leadingExclusion: CGFloat = 0,
                        handlesModifiers: Bool = false,
+                       draggedURLs: (() -> [URL])? = nil,
                        open: @escaping () -> Void = {},
                        doubleClick: (() -> Void)? = nil,
                        press: @escaping () -> Void = {},
@@ -774,7 +784,8 @@ private extension View {
                              open: open,
                              doubleClick: doubleClick,
                              press: press,
-                             pressWithEvent: pressWithEvent)
+                             pressWithEvent: pressWithEvent,
+                             draggedURLs: draggedURLs)
         }
     }
 }

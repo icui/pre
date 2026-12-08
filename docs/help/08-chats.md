@@ -64,7 +64,7 @@ Press **⌘F** in a chat to use the same find bar as the editor (**Match Case**,
 
 Two controls beside the message field decide who answers and what it is allowed to do:
 
-- Use the **model button** to choose a **Claude Code**, **Codex**, or **Antigravity** model (or **Fixture** under Prototype to try chat controls with a scripted reply).
+- Use the **model button** to choose a **Claude Code**, **Codex**, or **Antigravity** model.
 - Use the **permission menu** to set what the agent may do on the next message:
 
 | Permission | Runs without asking | Asks for approval |
@@ -77,7 +77,7 @@ Two controls beside the message field decide who answers and what it is allowed 
 
 When the agent asks for approval, the chat shows **Allow**, **Deny** and **Allow for Session**. For commands, **Allow for Session** allows all subsequent commands in that chat until you change its permission level or Pre quits. For edits and other tools, it uses the provider's own session grant when offered, or otherwise allows matching requests for the same tool in that chat until you change permissions or Pre quits.
 
-When an agent asks you a question (multiple choice, checkboxes, or free text), the chat shows a question card and the sidebar row shows a needs-you badge. Choose one or more options or type your own answer and click **Submit**, or click **Cancel** to dismiss it without answering. This works across Claude Code, Codex, and Antigravity, including in Read-only mode.
+When an agent asks you a question (multiple choice, checkboxes, or free text), the chat shows a question card and the sidebar row shows a needs-you badge. Choose one or more options or type your own answer and click **Submit**, or click **Cancel** to dismiss it without answering. This works across Claude Code, Codex, and Antigravity, including at the **Plan** permission level.
 
 In the model picker, choose **Configure Models…**. Scroll through **Model visibility** and use the switch beside each Claude Code or Codex model to show or hide it across chats. **Done** stays available below the list and returns you to the picker. Hiding a model preserves the choice in chats already using it. When a vendor catalog refreshes, new models appear automatically and Pre drops visibility preferences for retired models.
 

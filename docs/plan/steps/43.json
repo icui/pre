@@ -11,8 +11,8 @@
   "order" : 50,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "Show current branch/worktree in titlebar",
-  "updatedAt" : "2026-12-06T20:08:40.414Z",
+  "updatedAt" : "2026-12-07T19:32:06.538Z",
   "updatedBy" : "human"
 }

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: Open All on a multi-selection only showed the last item; replace it with an unread state on file entries that doesn't count toward the recents limit.\n\nChanges: `WorkspaceWindowModel.openAll(_:)` (WorkspaceWindow.swift) opens the first item and lists the rest as unread (`unreadEntries`, ordered IDs, protected from the RecentFiles trim, exempt from sidebar row limits via `unlimitedIDs`, cleared in `area.didSet` when shown). `gitFiles` sets `SmartEntry.isUnread` so the existing chat dot renders. Callers: preview pane Open All, explorer primaryAction/context menu `openItems`, ⌘↓ handler in FileOperationsUI.swift, Finder drop (ExternalFileDropTarget). New `EditorCommand.nextUnread` (Go › Next Unread, ⌥⌘U) opens the first unread visible sidebar entry (files, folders, chats). `MainAreaStore.File.unread` persists the IDs (omitted when empty). Help: docs/help/01-workspaces.md ‘Open several items at once’, 08-chats.md badge row.\n\nVerification: `swift build`; `scripts/build-app.sh`; opened /tmp/pre-unread (6 files) in Pre Dev, clicked f1, ⌘A, ⌘↓ → f1 open, f2–f6 listed with dots (limit 3). ⌥⌘U twice → f2 then f3 opened, dots cleared, main-area.json `unread` = f4–f6. Quit and relaunch → f4–f6 still listed with dots. No tests added/run.\n\nNote: unread entries are ordered via sidebarActivity (recorded in reverse selection order), so a later curated ranking pass may reorder them; not observed. Open All button and Finder drop of several items share the same path but were not clicked/dropped in this check.",
+  "createdAt" : "2026-12-07T19:31:35.110Z",
+  "date" : "2026-12-07",
+  "id" : "2026-12-07-4",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Step 46: unread file entries for multi-open",
+  "updatedAt" : "2026-12-07T19:31:35.110Z",
+  "updatedBy" : "agent:claude"
+}

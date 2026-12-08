@@ -65,7 +65,7 @@ Claude Code, Codex, and Antigravity chats can read the plan and propose changes 
 
 ## Agents outside Pre
 
-Agents you run in an external terminal can use the same plan tools via the `pre-mcp` binary inside `Pre.app`. Outside a Pre chat, their changes apply immediately and the Plan pane reloads. For example, in `.mcp.json`:
+Agents you run in an external terminal can use the same plan tools via the `pre-mcp` binary inside `Pre.app`. Outside a Pre chat, their changes apply immediately and the Plan pane reloads. For example, in `.mcp.json` (use the full path to wherever `Pre.app` is installed, such as `/Users/you/Applications/Pre.app`; `~` isn't expanded):
 
 ```json
 {

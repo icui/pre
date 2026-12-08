@@ -43,6 +43,7 @@ for key in CFBundleExecutable CFBundleName CFBundleDisplayName; do
     plutil -replace "$key" -string "$APP_NAME" "$CONTENTS_DIR/Info.plist"
 done
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$CONTENTS_DIR/Info.plist"
+cp "$ROOT_DIR/Resources/Pre.icns" "$RESOURCES_DIR/Pre.icns"
 cp -R "$ROOT_DIR/docs/help" "$RESOURCES_DIR/Help"
 cp -R "$ROOT_DIR/docs/skills" "$RESOURCES_DIR/Skills"
 # KaTeX and the page that typesets chat display equations (see Vendor/KaTeX/README.md).
