@@ -143,6 +143,11 @@ struct PaneHeaderContextMenu: View {
                 window.togglePin(entry)
             }
         }
+        if entry.kind.showsExplorer, let url = entry.url, window.canPinFolderToEmptyPane(url) {
+            Button(window.isFolderPinnedToEmptyPane(url) ? "Unpin from Empty Pane" : "Pin to Empty Pane") {
+                window.toggleEmptyPanePinnedFolder(url)
+            }
+        }
         Button(isPopup ? "Close Popup" : "Close Pane", action: close)
     }
 }

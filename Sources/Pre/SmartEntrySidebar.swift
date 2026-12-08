@@ -672,6 +672,11 @@ struct SidebarEntryRow: View {
                     }
                 } else if entry.kind.showsExplorer, let url = entry.url {
                     Divider()
+                    if window.canPinFolderToEmptyPane(url) {
+                        Button(window.isFolderPinnedToEmptyPane(url) ? "Unpin from Empty Pane" : "Pin to Empty Pane") {
+                            window.toggleEmptyPanePinnedFolder(url)
+                        }
+                    }
                     Button("New File…") { window.promptNewFile(in: url) }
                     Button(EditorCommand.newFolder.descriptor.title) { window.promptNewFolder(in: url) }
                     Button("Open Enclosing Folder") { window.openEnclosingFolder(url) }

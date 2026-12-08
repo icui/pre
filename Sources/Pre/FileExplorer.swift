@@ -633,6 +633,11 @@ struct FileExplorer: View {
                     if entry.kind == .folder { window.recordRecent(entry) }
                     window.presentPointerPopup(entry, nil)
                 }
+                if window.canPinFolderToEmptyPane(node.url) {
+                    Button(window.isFolderPinnedToEmptyPane(node.url) ? "Unpin from Empty Pane" : "Pin to Empty Pane") {
+                        window.toggleEmptyPanePinnedFolder(node.url)
+                    }
+                }
             } else {
                 Button("Open") { window.openFile(node.url, relativeTo: model.root) }
                 Button("Open in Background") { window.openInBackground([node.url]) }
@@ -709,6 +714,11 @@ struct FileExplorer: View {
                 }
             }
             Divider()
+            if window.canPinFolderToEmptyPane(folder) {
+                Button(window.isFolderPinnedToEmptyPane(folder) ? "Unpin from Empty Pane" : "Pin to Empty Pane") {
+                    window.toggleEmptyPanePinnedFolder(folder)
+                }
+            }
             Button(EditorCommand.revealInFinder.descriptor.title) {
                 window.revealInFinder(folder)
             }

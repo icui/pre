@@ -83,3 +83,59 @@ public enum EmptyPaneShortcut: String, CaseIterable, Hashable, Sendable {
         }
     }
 }
+
+/// Workspace-scoped folder paths pinned as shortcut tiles in an empty pane (`mainArea.emptyPanePinnedFolders`).
+/// Folders inside the main folder are stored as relative paths (`.` for the main folder itself);
+/// folders outside it are stored as canonical absolute paths.
+public enum EmptyPanePinnedFolders {
+    public static func storedPath(for url: URL, mainFolder: URL) -> String {
+        let canonical = FileNode.canonical(url)
+        let main = FileNode.canonical(mainFolder)
+        if canonical == main { return "." }
+        if DiskChanges.url(canonical, isAtOrUnder: main) {
+            let prefix = main.path.hasSuffix("/") ? main.path : main.path + "/"
+            if canonical.path.hasPrefix(prefix) {
+                return String(canonical.path.dropFirst(prefix.count))
+            }
+        }
+        return canonical.path
+    }
+
+    public static func resolve(_ stored: [String], mainFolder: URL) -> [URL] {
+        let main = FileNode.canonical(mainFolder)
+        var seen: Set<URL> = []
+        var result: [URL] = []
+        for raw in stored {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let url: URL
+            if trimmed == "." {
+                url = main
+            } else if trimmed.hasPrefix("/") {
+                url = FileNode.canonical(URL(fileURLWithPath: trimmed))
+            } else {
+                url = FileNode.canonical(main.appendingPathComponent(trimmed))
+            }
+            if seen.insert(url).inserted {
+                result.append(url)
+            }
+        }
+        return result
+    }
+
+    public static func isPinned(_ url: URL, in stored: [String], mainFolder: URL) -> Bool {
+        let canonical = FileNode.canonical(url)
+        return resolve(stored, mainFolder: mainFolder).contains(canonical)
+    }
+
+    public static func toggled(_ url: URL, in stored: [String], mainFolder: URL) -> [String] {
+        let canonical = FileNode.canonical(url)
+        var resolved = resolve(stored, mainFolder: mainFolder)
+        if let index = resolved.firstIndex(of: canonical) {
+            resolved.remove(at: index)
+        } else {
+            resolved.append(canonical)
+        }
+        return resolved.map { storedPath(for: $0, mainFolder: mainFolder) }
+    }
+}

@@ -1464,6 +1464,47 @@ final class WorkspaceWindowModel: ObservableObject {
         SettingsManager.shared.setGlobal(.int(clamped), forKey: SettingKey.emptyPaneShortcutColumns.rawValue)
     }
 
+    /// Workspace folders pinned as shortcut tiles in an empty pane.
+    var emptyPanePinnedFolders: [SmartEntry] {
+        guard let mainFolder else { return [] }
+        let urls = EmptyPanePinnedFolders.resolve(settings.stringArray(for: .emptyPanePinnedFolders), mainFolder: mainFolder)
+        return urls.compactMap { url in
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+                  isDirectory.boolValue else { return nil }
+            return folderEntry(url)
+        }
+    }
+
+    func canPinFolderToEmptyPane(_ url: URL) -> Bool {
+        mainFolder != nil
+    }
+
+    func isFolderPinnedToEmptyPane(_ url: URL) -> Bool {
+        guard let mainFolder else { return false }
+        return EmptyPanePinnedFolders.isPinned(
+            url,
+            in: settings.stringArray(for: .emptyPanePinnedFolders),
+            mainFolder: mainFolder
+        )
+    }
+
+    func toggleEmptyPanePinnedFolder(_ url: URL) {
+        guard let mainFolder else { return }
+        let updated = EmptyPanePinnedFolders.toggled(
+            url,
+            in: settings.stringArray(for: .emptyPanePinnedFolders),
+            mainFolder: mainFolder
+        )
+        let value: SettingValue? = updated.isEmpty ? nil : .array(updated.map(SettingValue.string))
+        SettingsManager.shared.setWorkspace(value, forKey: SettingKey.emptyPanePinnedFolders.rawValue, in: self)
+    }
+
+    func emptyPanePinnedFolderTooltip(_ entry: SmartEntry) -> String {
+        guard let url = entry.url else { return entry.title }
+        return relativePath(for: url) ?? url.path
+    }
+
     func showsTitlebarItem(_ item: TitlebarItem) -> Bool {
         let hidden: Set<TitlebarItem> = HiddenHeaderItems.resolved(settings.stringArray(for: .titlebarHiddenItems))
         return !hidden.contains(item)

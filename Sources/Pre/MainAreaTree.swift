@@ -344,6 +344,8 @@ private struct BlankSlotLeaf: View {
         let recent = model.blankSlotRecentEntries(restorableID: restore?.entry.id, limit: 8)
         let canResetSplits = !model.layout.splitFractions.isEmpty
         let shortcuts = model.emptyPaneShortcuts
+        let pinnedFolders = model.emptyPanePinnedFolders
+        let totalTiles = shortcuts.count + pinnedFolders.count
         let configuredColumns = model.emptyPaneShortcutColumns
         GeometryReader { proxy in
             let size = proxy.size
@@ -351,7 +353,7 @@ private struct BlankSlotLeaf: View {
             let showRecent = !recent.isEmpty && size.width >= 240 && size.height >= 230
             let compactTiles = size.width < 220
             let tileSpacing: CGFloat = 8
-            let activeColumns = min(configuredColumns, max(1, shortcuts.count))
+            let activeColumns = min(configuredColumns, max(1, totalTiles))
             let launcherMaxWidth = max(340, CGFloat(activeColumns) * 79 + CGFloat(max(0, activeColumns - 1)) * tileSpacing)
             let availableWidth = min(launcherMaxWidth, max(0, size.width - 40))
             let minTileWidth: CGFloat = compactTiles ? 44 : 68
@@ -447,7 +449,7 @@ private struct BlankSlotLeaf: View {
                     // Zone B: Centered launcher (Quick Create + Recent)
                     Spacer(minLength: 8)
                     VStack(spacing: 16) {
-                        if showQuickCreate, !shortcuts.isEmpty {
+                        if showQuickCreate, totalTiles > 0 {
                             let columns = Array(
                                 repeating: GridItem(.flexible(minimum: minTileWidth), spacing: tileSpacing),
                                 count: gridColumns
@@ -456,6 +458,28 @@ private struct BlankSlotLeaf: View {
                                 ForEach(shortcuts, id: \.self) { shortcut in
                                     BlankSlotQuickButton(shortcut: shortcut, compact: compactTiles) {
                                         model.runBlankSlotAction(shortcut, pane: pane)
+                                    }
+                                }
+                                ForEach(pinnedFolders) { folder in
+                                    BlankSlotTileButton(
+                                        title: folder.title,
+                                        tooltip: model.emptyPanePinnedFolderTooltip(folder),
+                                        glyph: .sfSymbol(folder.kind.symbolName),
+                                        compact: compactTiles
+                                    ) {
+                                        model.openInBlankSlot(folder, pane: pane)
+                                        model.saveArea()
+                                    }
+                                    .contextMenu {
+                                        Button("Open") {
+                                            model.openInBlankSlot(folder, pane: pane)
+                                            model.saveArea()
+                                        }
+                                        if let url = folder.url {
+                                            Button("Unpin from Empty Pane") {
+                                                model.toggleEmptyPanePinnedFolder(url)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -563,9 +587,10 @@ private struct BlankSlotSection<Content: View>: View {
     }
 }
 
-private struct BlankSlotQuickButton: View {
-    @Environment(\.iconPack) private var iconPack
-    let shortcut: EmptyPaneShortcut
+private struct BlankSlotTileButton: View {
+    let title: String
+    let tooltip: String
+    let glyph: IconGlyph
     let compact: Bool
     let action: () -> Void
     @StateObject private var hover = HoverState()
@@ -576,7 +601,7 @@ private struct BlankSlotQuickButton: View {
                 IconGlyphView(glyph: glyph, size: compact ? 15 : 17)
                     .foregroundStyle(hover.isHovering ? .primary : .secondary)
                 if !compact {
-                    Text(shortcut.buttonTitle)
+                    Text(title)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
@@ -598,8 +623,25 @@ private struct BlankSlotQuickButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hover.isHovering = $0 }
-        .help(shortcut.title)
-        .accessibilityLabel(shortcut.title)
+        .help(tooltip)
+        .accessibilityLabel(tooltip)
+    }
+}
+
+private struct BlankSlotQuickButton: View {
+    @Environment(\.iconPack) private var iconPack
+    let shortcut: EmptyPaneShortcut
+    let compact: Bool
+    let action: () -> Void
+
+    var body: some View {
+        BlankSlotTileButton(
+            title: shortcut.buttonTitle,
+            tooltip: shortcut.title,
+            glyph: glyph,
+            compact: compact,
+            action: action
+        )
     }
 
     private var glyph: IconGlyph {

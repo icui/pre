@@ -321,6 +321,7 @@ public enum FindResultOpenMode: String, CaseIterable, Equatable, Hashable, Senda
 public extension SettingKey where Value == [String] {
     static let sidebarGroupOrder = SettingKey<[String]>("sidebar.groupOrder")
     static let emptyPaneShortcuts = SettingKey<[String]>("mainArea.emptyPaneShortcuts")
+    static let emptyPanePinnedFolders = SettingKey<[String]>("mainArea.emptyPanePinnedFolders")
     static let titlebarHiddenItems = SettingKey<[String]>("titlebar.hiddenItems")
     static let paneHeaderHiddenItems = SettingKey<[String]>("paneHeader.hiddenItems")
 }
@@ -661,6 +662,10 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .workspace, valueType: .int(min: EmptyPaneShortcut.columnRange.lowerBound, max: EmptyPaneShortcut.columnRange.upperBound),
             defaultValue: .int(EmptyPaneShortcut.defaultColumns),
             scope: .global, agentPolicy: .proposeChange),
+        SettingDescriptor(key: SettingKey.emptyPanePinnedFolders.rawValue, title: "Pinned Folders",
+            description: "Workspace folders pinned as shortcut tiles in an empty pane.",
+            section: .workspace, valueType: .stringArray, defaultValue: .array([]),
+            scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.titlebarHiddenItems.rawValue, title: "Hidden Title Bar Items",
             description: "Title bar items to hide: \(TitlebarItem.allCases.map(\.rawValue).joined(separator: ", ")). Right-click the title bar to change.",
             section: .workspace, valueType: .stringArray,
