@@ -169,6 +169,7 @@ struct GoCommands: Commands {
             .disabled(window == nil)
             windowCommandButton(.unifiedInput, window)
             windowCommandButton(.showHistory, window)
+            windowCommandButton(.nextUnread, window)
             Divider()
             let entries = (window?.persistentEntries ?? []).filter { $0.kind != .home }
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in

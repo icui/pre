@@ -1147,6 +1147,9 @@ struct FindInFilesView: View {
                                 onOpenFolder: {
                                     window.openContainingFolder(file.fileURL)
                                 },
+                                onOpenInBackground: {
+                                    window.openInBackground([file.fileURL])
+                                },
                                 onRevealInFinder: {
                                     NSWorkspace.shared.activateFileViewerSelecting([file.fileURL])
                                 }
@@ -1298,6 +1301,7 @@ private struct FindFileGroupHeader: View {
     let onToggle: () -> Void
     let onOpenFile: (SearchOpenPlacement) -> Void
     let onOpenFolder: () -> Void
+    let onOpenInBackground: () -> Void
     let onRevealInFinder: () -> Void
     @StateObject private var hover = ResultRowHoverState()
 
@@ -1358,6 +1362,7 @@ private struct FindFileGroupHeader: View {
                 Button("Open First Match") { onOpenFile(.configuredDefault) }
                 Button("Open as Popup") { onOpenFile(.popup) }
                 Button("Open in Main Area") { onOpenFile(.mainArea) }
+                Button("Open in Background") { onOpenInBackground() }
                 Divider()
                 Button("Open to the Right") { onOpenFile(.split(.right)) }
                 Button("Open Below") { onOpenFile(.split(.bottom)) }

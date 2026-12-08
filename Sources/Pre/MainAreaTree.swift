@@ -755,7 +755,7 @@ private struct PaneDropDelegate: DropDelegate {
         if let id = draggedEntry {
             let mode = controller.popup?.entry.id == id ? controller.popup?.peekMode : nil
             model.drop(entryID: id, on: pane, zone: zone, committingMode: mode)
-            if controller.popup?.entry.id == id { controller.clearPopup() }
+            if controller.popup?.entry.id == id || controller.popup?.isDragging == true { controller.clearPopup() }
             return true
         }
         guard let provider = info.itemProviders(for: [.preSmartEntry]).first else { return false }
@@ -767,7 +767,7 @@ private struct PaneDropDelegate: DropDelegate {
             DispatchQueue.main.async {
                 let mode = controller.popup?.entry.id == id ? controller.popup?.peekMode : nil
                 model.drop(entryID: id, on: pane, zone: zone, committingMode: mode)
-                if controller.popup?.entry.id == id { controller.clearPopup() }
+                if controller.popup?.entry.id == id || controller.popup?.isDragging == true { controller.clearPopup() }
             }
         }
         return true

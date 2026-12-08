@@ -15,6 +15,24 @@ extension EnvironmentValues {
     }
 }
 
+/// Hides a floating popup while something inside it (an explorer row) is dragged out, so the
+/// panes behind it can take the drop; `end` restores it unless the drop tiled the entry.
+struct PopupContentDrag {
+    let begin: () -> Void
+    let end: () -> Void
+}
+
+private struct PopupContentDragKey: EnvironmentKey {
+    static var defaultValue: PopupContentDrag? { nil }
+}
+
+extension EnvironmentValues {
+    var popupContentDrag: PopupContentDrag? {
+        get { self[PopupContentDragKey.self] }
+        set { self[PopupContentDragKey.self] = newValue }
+    }
+}
+
 /// Implemented by AppKit container views hosted via `NSViewRepresentable` (such as code editors,
 /// search fields, and future embedded terminals) so `PopupEventOcclusionGuard` can drop all
 /// tracking-area and cursor-update events destined for their entire subtree while occluded.

@@ -9,10 +9,18 @@ Each Pre window belongs to one **main workspace folder** and any number of **ref
 | Open a workspace folder | **File → Open Workspace Folder…** (`⇧⌘O`), or drag a folder from Finder onto the Pre app icon |
 | Open any file or folder in this window | **File → Open…** (`⌘O`), or drag items from Finder onto the window (a highlight shows the drop target) |
 | Add a reference folder | **File → Add Reference Folder…** (`⌥⌘O`) |
-| Open a file from **Projects** | Click once; right-click to rename, duplicate, preview as popup, reveal in Finder, or move to Trash |
-| Preview files in **Projects** | Click the preview-pane button in the folder header bar (or press **⇧⌘P**) to show a live preview column |
+| Open or manage files in **Projects** | Click to select (**⌘-click** / **⇧-click** to multi-select, **⌘A** to select all); double-click or press **⌘↓** to open, **⌘↑** for the enclosing folder, **Return** to rename, **Space** to preview as a popup, **⌘C** / **⌘V** / **⌥⌘V** to copy, paste, or move items (interoperable with Finder), **⌘⌫** to move to Trash, or right-click for more actions |
+| Preview files in **Projects** | Shown automatically when a file is selected (press **⇧⌘P** to toggle the preview pane on or off) |
 
 If a workspace folder is already open in another window, Pre brings that window forward. Opening the main folder, a reference folder, or a pinned item reopens its existing entry.
+
+## Open several items at once
+
+Select several files or folders in **Projects** and double-click, press **⌘↓**, or click **Open All** in the preview pane (or drop several items from Finder onto the window). The first item in the list opens like any other entry (in a blank slot, or in place of the least recently used pane); the rest are added to the sidebar with a dot. Items not opened yet don't count toward the sidebar's recent files and folders limits, so none are left out.
+
+Press **⌥⌘U** (**Go → Next Unread**) to open the topmost item with a dot in the sidebar; opening an item clears its dot. Unread chats are included. Close an item from the sidebar to skip it.
+
+To add items without leaving what you're working on, right-click them in **Projects** and choose **Open in Background** (or **Open N Items in Background**). Find in Files results and Changes rows have the same item (**Open File in Background** in Changes). The items appear in the sidebar with a dot, and the main area stays as it is. Items already open or pinned are left as they are.
 
 ## Open a folder as its own entry
 
@@ -25,7 +33,7 @@ To keep a subfolder at hand, open it as its own **Projects** entry:
 - **⌘-click** a file or folder pane title for a Finder-style list of enclosing folders; right-click the header for **Enclosing Folders**, **Copy Path**, **Copy Relative Path**, and pane controls.
 - Press **⌘L** and type a folder path ending in `/`, such as `Sources/Pre/`.
 
-Folder entries are dynamic, like files: the sidebar shows up to 3 closed recent folders (change this under **Settings → Sidebar → Visible Recent Folders**), plus any folder currently open. Pin a folder to keep it. In **Outline** mode, click a folder row to expand or collapse it.
+Folder entries are dynamic, like files: the sidebar shows up to 3 closed recent folders (change this under **Settings → Sidebar → Visible Recent Folders**), plus any folder currently open. Pin a folder to keep it. In **Outline** mode, click a folder’s disclosure chevron (or double-click the row) to expand or collapse it.
 
 | Sidebar indicator | Meaning |
 | --- | --- |

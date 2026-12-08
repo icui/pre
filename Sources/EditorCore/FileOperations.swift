@@ -39,6 +39,8 @@ public enum FileOperationRecord: Equatable, Sendable {
     case createFile(url: URL, createdRoot: URL)
     case createFolder(url: URL, createdRoot: URL)
     case rename(from: URL, to: URL)
+    case move(from: URL, to: URL)
+    case copy(source: URL, destination: URL)
     case duplicate(source: URL, copy: URL)
     case trash(original: URL, trashed: URL)
 
@@ -47,6 +49,8 @@ public enum FileOperationRecord: Equatable, Sendable {
         case let .createFile(url, _): "Undo New File “\(url.lastPathComponent)”"
         case let .createFolder(url, _): "Undo New Folder “\(url.lastPathComponent)”"
         case let .rename(_, to): "Undo Rename “\(to.lastPathComponent)”"
+        case let .move(_, to): "Undo Move “\(to.lastPathComponent)”"
+        case let .copy(_, destination): "Undo Paste “\(destination.lastPathComponent)”"
         case let .duplicate(_, copy): "Undo Duplicate “\(copy.lastPathComponent)”"
         case let .trash(original, _): "Undo Move “\(original.lastPathComponent)” to Trash"
         }
@@ -58,6 +62,8 @@ public enum FileOperationRedo: Equatable, Sendable {
     case restoreCreatedFile(url: URL, createdRoot: URL, trashed: URL)
     case restoreCreatedFolder(url: URL, createdRoot: URL, trashed: URL)
     case rename(from: URL, to: URL)
+    case move(from: URL, to: URL)
+    case restoreCopy(source: URL, destination: URL, trashed: URL)
     case restoreDuplicate(source: URL, copy: URL, trashed: URL)
     case trash(original: URL)
 
@@ -66,6 +72,8 @@ public enum FileOperationRedo: Equatable, Sendable {
         case let .restoreCreatedFile(url, _, _): "Redo New File “\(url.lastPathComponent)”"
         case let .restoreCreatedFolder(url, _, _): "Redo New Folder “\(url.lastPathComponent)”"
         case let .rename(from, _): "Redo Rename “\(from.lastPathComponent)”"
+        case let .move(from, _): "Redo Move “\(from.lastPathComponent)”"
+        case let .restoreCopy(_, destination, _): "Redo Paste “\(destination.lastPathComponent)”"
         case let .restoreDuplicate(_, copy, _): "Redo Duplicate “\(copy.lastPathComponent)”"
         case let .trash(original): "Redo Move “\(original.lastPathComponent)” to Trash"
         }
@@ -255,6 +263,77 @@ public enum FileOperations {
         return destination
     }
 
+    /// Finder-style copy destination URL in `folder`: uses `source.lastPathComponent` if free,
+    /// otherwise appends ` copy`, ` copy 2`, … before the extension.
+    public static func copyDestinationURL(for source: URL, in folder: URL,
+                                          fileManager: FileManager = .default) -> URL {
+        let source = FileNode.canonical(source)
+        let folder = FileNode.canonical(folder)
+        let name = source.lastPathComponent
+        let direct = FileNode.canonical(folder.appending(path: name, directoryHint: .notDirectory))
+        if !fileManager.fileExists(atPath: direct.path) {
+            return direct
+        }
+        let isDirectory = isNonPackageDirectory(source, fileManager: fileManager)
+        let (stem, ext) = splitName(name, isDirectory: isDirectory)
+        let (baseStem, startIndex) = parseCopyStem(stem)
+
+        var candidateIndex = startIndex
+        while true {
+            let suffix = candidateIndex <= 1 ? " copy" : " copy \(candidateIndex)"
+            let candidateName = ext.isEmpty ? "\(baseStem)\(suffix)" : "\(baseStem)\(suffix).\(ext)"
+            let candidate = FileNode.canonical(folder.appending(path: candidateName, directoryHint: .notDirectory))
+            if !fileManager.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+            candidateIndex += 1
+        }
+    }
+
+    /// Copies `source` into `folder`, using Finder-style copy naming if the name already exists.
+    public static func copy(from source: URL, into folder: URL,
+                            fileManager: FileManager = .default) throws -> URL {
+        let source = FileNode.canonical(source)
+        let folder = FileNode.canonical(folder)
+        guard fileManager.fileExists(atPath: source.path) else {
+            throw FileOperationError.notFound(source.lastPathComponent)
+        }
+        guard !DiskChanges.url(folder, isAtOrUnder: source) else {
+            throw FileOperationError.underlying("Can’t copy “\(source.lastPathComponent)” into itself.")
+        }
+        let destination = copyDestinationURL(for: source, in: folder, fileManager: fileManager)
+        do {
+            try fileManager.copyItem(at: source, to: destination)
+        } catch {
+            throw FileOperationError.underlying(error.localizedDescription)
+        }
+        return destination
+    }
+
+    /// Moves `source` into `folder` (refusing to overwrite an existing item or move a folder into itself).
+    public static func move(from source: URL, into folder: URL,
+                            fileManager: FileManager = .default) throws -> URL {
+        let source = FileNode.canonical(source)
+        let folder = FileNode.canonical(folder)
+        guard fileManager.fileExists(atPath: source.path) else {
+            throw FileOperationError.notFound(source.lastPathComponent)
+        }
+        guard !DiskChanges.url(folder, isAtOrUnder: source) else {
+            throw FileOperationError.underlying("Can’t move “\(source.lastPathComponent)” into itself.")
+        }
+        let destination = FileNode.canonical(folder.appending(path: source.lastPathComponent, directoryHint: .notDirectory))
+        if destination == source { return source }
+        guard !fileManager.fileExists(atPath: destination.path) else {
+            throw FileOperationError.alreadyExists(source.lastPathComponent)
+        }
+        do {
+            try fileManager.moveItem(at: source, to: destination)
+        } catch {
+            throw FileOperationError.underlying(error.localizedDescription)
+        }
+        return destination
+    }
+
     /// Duplicates `source` into the same parent folder using Finder-style copy naming.
     public static func duplicate(at source: URL, fileManager: FileManager = .default) throws -> URL {
         let source = FileNode.canonical(source)
@@ -340,6 +419,23 @@ public enum FileOperations {
             )
             return (.rename(from: from, to: to), sync)
 
+        case let .move(from, to):
+            let restored = try move(from: to, into: from.deletingLastPathComponent(), fileManager: fileManager)
+            let sync = FileOperationSync(
+                changes: renameChanges(from: to, to: restored),
+                focusURL: restored
+            )
+            return (.move(from: restored, to: to), sync)
+
+        case let .copy(source, destination):
+            let trashed = try moveToTrash(at: destination, fileManager: fileManager)
+            let sync = FileOperationSync(
+                changes: folderRefresh(for: destination),
+                removedURL: destination,
+                focusURL: fileManager.fileExists(atPath: source.path) ? source : nil
+            )
+            return (.restoreCopy(source: source, destination: destination, trashed: trashed), sync)
+
         case let .duplicate(source, copy):
             let trashed = try moveToTrash(at: copy, fileManager: fileManager)
             let sync = FileOperationSync(
@@ -387,6 +483,22 @@ public enum FileOperations {
                 focusURL: to
             )
             return (.rename(from: from, to: to), sync)
+
+        case let .move(from, to):
+            let moved = try move(from: from, into: to.deletingLastPathComponent(), fileManager: fileManager)
+            let sync = FileOperationSync(
+                changes: renameChanges(from: from, to: moved),
+                focusURL: moved
+            )
+            return (.move(from: from, to: moved), sync)
+
+        case let .restoreCopy(source, destination, trashed):
+            try restoreFromTrash(trashed: trashed, to: destination, fileManager: fileManager)
+            let sync = FileOperationSync(
+                changes: folderRefresh(for: destination),
+                focusURL: destination
+            )
+            return (.copy(source: source, destination: destination), sync)
 
         case let .restoreDuplicate(source, copy, trashed):
             try restoreFromTrash(trashed: trashed, to: copy, fileManager: fileManager)

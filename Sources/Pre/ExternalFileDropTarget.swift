@@ -72,7 +72,7 @@ struct ExternalFileDropTarget: NSViewRepresentable {
                   let urls = sender.draggingPasteboard.readObjects(
                       forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]
                   ) as? [URL], !urls.isEmpty else { return false }
-            for url in urls { model.openItem(url) }
+            model.openAll(urls)
             return true
         }
     }

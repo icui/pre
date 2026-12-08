@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human report: after Esc, the popup reappeared only once the drag image had slid back to the row.\nCause: AppKit calls `draggingSession(_:endedAt:operation:)` after its cancel slide-back animation.\nChange: `EntryDragPointer` (`Pre/SmartEntrySidebar.swift`) sets `animatesToStartingPositionsOnCancelOrFail = false` on the session when the drag starts inside a popup (`popupContentDrag != nil`). Sidebar and pane drags keep the slide-back.\nVerification: `swift build` succeeded. Not checked in the app; needs the human at the Mac.",
+  "createdAt" : "2026-12-07T18:26:59.188Z",
+  "date" : "2026-12-07",
+  "id" : "2026-12-07-3",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Explorer popup drag: restore at once on Esc",
+  "updatedAt" : "2026-12-07T18:26:59.188Z",
+  "updatedBy" : "agent:claude"
+}

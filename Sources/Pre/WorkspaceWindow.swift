@@ -217,9 +217,18 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     var gitFiles: [SmartEntry] {
-        guard let git, let mainFolder else { return recentFiles.entries }
+        guard let git, let mainFolder else {
+            let unread = Set(unreadEntries)
+            return recentFiles.entries.map { entry in
+                var file = entry
+                file.isUnread = unread.contains(entry.id)
+                return file
+            }
+        }
+        let unread = Set(unreadEntries)
         return recentFiles.entries.map { entry in
             var file = entry
+            file.isUnread = unread.contains(entry.id)
             if let url = file.url, containingFolder(of: url) == mainFolder, let badge = git.badge(for: url) {
                 file.badge = .git(badge)
             }
@@ -436,11 +445,15 @@ final class WorkspaceWindowModel: ObservableObject {
             guard area != oldValue else { return }
             let shown = area.shownEntries
             if chats.sessions.contains(where: { $0.isUnread && shown.contains($0.id) }) { chats.markRead(shown) }
+            if unreadEntries.contains(where: shown.contains) { unreadEntries.removeAll(where: shown.contains) }
             saveArea()
         }
     }
     var layout: MainAreaLayout { area.layout }
     @Published var recentFiles = RecentFiles()
+    /// File and folder entries added by Open All and not opened yet, in selection order. They show a
+    /// dot, don't count toward the sidebar's row limits, and lose the dot once shown.
+    @Published var unreadEntries: [SmartEntry.ID] = [] { didSet { if unreadEntries != oldValue { saveArea() } } }
     /// Entries closed or hidden from the sidebar, and the latest close for undo.
     @Published var sidebarClose = SidebarClose() { didSet { if sidebarClose.hidden != oldValue.hidden { saveArea() } } }
     /// Per-window undo/redo stack for workspace file operations (New, Rename, Duplicate, Move to Trash).
@@ -484,17 +497,14 @@ final class WorkspaceWindowModel: ObservableObject {
             if window != nil {
                 explorerKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                     let handled = MainActor.assumeIsolated { () -> Bool in
-                        guard let self, let window = self.window, event.window === window else { return false }
-                        guard event.keyCode == 51,
-                              event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                        guard let self, let window = self.window, event.window === window,
+                              window.attachedSheet == nil,
                               !(window.firstResponder is NSTextView),
-                              let explorer = self.openExplorers.first(where: { $0.hasKeyFocus(in: self) }),
-                              let selection = explorer.selection,
-                              self.canMutateFileItem(selection) else {
+                              let explorer = self.openExplorers.first(where: { $0.hasKeyFocus(in: self) }) else {
                             return false
                         }
-                        self.requestMoveToTrash(selection)
-                        return true
+                        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+                        return self.handleExplorerKey(keyCode: event.keyCode, flags: flags, in: explorer)
                     }
                     return handled ? nil : event
                 }
@@ -903,6 +913,56 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
+    /// Opens several files or folders at once (Open All, a multi-selection, a Finder drop): the first
+    /// opens in the focused pane and the rest are listed in the sidebar as unread, in selection order.
+    func openAll(_ urls: [URL]) {
+        guard let first = urls.first else { return }
+        let firstID = entryForItem(first).id
+        openInBackground(urls.dropFirst().filter { entryForItem($0).id != firstID })
+        openItem(first)
+    }
+
+    /// Open in Background: lists files and folders in the sidebar as unread, in selection order,
+    /// without changing what the main area shows. Items already open or pinned, and the main and
+    /// reference folders, aren't marked.
+    func openInBackground(_ urls: [URL]) {
+        let protected = Set(orderedOpenSidebarEntryIDs).union(sidebarPins.pinned)
+        var added: [SmartEntry] = []
+        for url in urls {
+            let entry = entryForItem(url)
+            guard entry.kind == .file || entry.kind == .folder,
+                  !protected.contains(entry.id), !added.contains(where: { $0.id == entry.id }) else { continue }
+            added.append(entry)
+        }
+        guard !added.isEmpty else { return }
+        unreadEntries.removeAll { id in added.contains { $0.id == id } }
+        unreadEntries.append(contentsOf: added.map(\.id))
+        // Oldest activity last, so the rows keep selection order.
+        for entry in added.reversed() {
+            ensureListedInSidebar(entry)
+            sidebarActivity.record(entry.id)
+        }
+        saveArea()
+    }
+
+    private func entryForItem(_ selected: URL) -> SmartEntry {
+        let url = FileNode.canonical(selected)
+        if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { return folderEntry(url) }
+        return SmartEntry.file(url, relativeTo: containingFolder(of: url))
+    }
+
+    /// The first unread file, folder or chat in sidebar order.
+    var nextUnreadEntry: SmartEntry? {
+        sidebarList(source: SidebarSource.workspace, limitVisibleRows: false, includeSuggestions: false)
+            .visibleEntries.first { $0.isUnread }
+    }
+
+    /// Go › Next Unread: opens the next unread entry in the focused pane.
+    func openNextUnread() {
+        guard let entry = nextUnreadEntry else { return NSSound.beep() }
+        open(entry)
+    }
+
     /// Opens a file from an explorer: lists it in the sidebar and opens it as a pane.
     func openFile(_ url: URL, relativeTo folder: URL?) {
         let entry = SmartEntry.file(url, relativeTo: folder)
@@ -936,7 +996,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// Open and pinned IDs that `recentFiles` must never evict while trimming to its cap.
     var protectedRecentIDs: Set<SmartEntry.ID> {
-        Set(orderedOpenSidebarEntryIDs).union(sidebarPins.pinned)
+        Set(orderedOpenSidebarEntryIDs).union(sidebarPins.pinned).union(unreadEntries)
     }
 
     /// Records a file or dynamic folder in `recentFiles` without evicting any open or pinned entry.
@@ -1691,7 +1751,8 @@ final class WorkspaceWindowModel: ObservableObject {
         }
         var recents = RecentFiles()
         let restoredPins = SidebarPins(pinned: file.pinned, unpinned: Set(file.unpinned), order: file.persistentOrder ?? [])
-        let restoredProtected = Set(state.layout.leaves.map(\.entry)).union(restoredPins.pinned)
+        let restoredUnread = file.unread ?? []
+        let restoredProtected = Set(state.layout.leaves.map(\.entry)).union(restoredPins.pinned).union(restoredUnread)
         let folderURLs = [folders.main].compactMap { $0 } + folders.references
         func fileEntry(_ url: URL) -> SmartEntry {
             let folder = folderURLs.first { url.path.hasPrefix(FileNode.canonical($0).path + "/") }
@@ -1715,6 +1776,7 @@ final class WorkspaceWindowModel: ObservableObject {
             }
         }
         recentFiles = recents
+        unreadEntries = restoredUnread.filter { recents.index(of: $0) != nil }
         if state.layout.leaves.contains(where: { $0.entry == SmartEntry.homeID })
             || restoredPins.pinned.contains(SmartEntry.homeID) {
             folders.isHomeShown = true
@@ -1778,7 +1840,8 @@ final class WorkspaceWindowModel: ObservableObject {
                                          hidden: Array(sidebarClose.hidden),
                                          pinned: sidebarPins.pinned,
                                          unpinned: Array(sidebarPins.unpinned),
-                                         persistentOrder: sidebarPins.order),
+                                         persistentOrder: sidebarPins.order,
+                                         unread: unreadEntries.filter { id in recentFiles.index(of: id) != nil }),
                                    main: main, keepOutOfGit: keepsDotPreOutOfGit)
         } catch {
             NSLog("Pre: couldn't save the main area: \(error)")
@@ -2045,8 +2108,14 @@ final class WorkspaceWindowModel: ObservableObject {
         guard !changes.isEmpty else { return }
         for explorer in explorers.values {
             explorer.outline.refresh(changes)
-            if let selected = explorer.selection, let moved = changes.destination(of: selected) {
-                explorer.selection = moved
+            if !explorer.selection.isEmpty {
+                explorer.selection = Set(explorer.selection.map { changes.destination(of: $0) ?? $0 })
+            }
+            if let primary = explorer.primarySelection, let moved = changes.destination(of: primary) {
+                explorer.primarySelection = moved
+            }
+            if let moved = changes.destination(of: explorer.browsedFolder) {
+                explorer.browsedFolder = moved
             }
         }
         if !changes.renames.isEmpty { followRenames(changes) }
@@ -2076,11 +2145,24 @@ final class WorkspaceWindowModel: ObservableObject {
     func applyLocalRename(_ changes: DiskChanges, selecting target: URL?) {
         for explorer in explorers.values {
             explorer.outline.refresh(changes)
-            if let selected = explorer.selection, let moved = changes.destination(of: selected) {
-                explorer.selection = moved
-            } else if let target, DiskChanges.url(target, isAtOrUnder: explorer.root),
-                      explorer.outline.rows.contains(where: { $0.id == target }) {
-                explorer.selection = target
+            var updated = false
+            if !explorer.selection.isEmpty {
+                let remapped = Set(explorer.selection.map { changes.destination(of: $0) ?? $0 })
+                if remapped != explorer.selection {
+                    explorer.selection = remapped
+                    updated = true
+                }
+            }
+            if let primary = explorer.primarySelection, let moved = changes.destination(of: primary) {
+                explorer.primarySelection = moved
+                updated = true
+            }
+            if let moved = changes.destination(of: explorer.browsedFolder) {
+                explorer.browsedFolder = moved
+            }
+            if !updated, let target, DiskChanges.url(target, isAtOrUnder: explorer.root),
+               explorer.outline.rows.contains(where: { $0.id == target }) {
+                explorer.selectSingle(target)
             }
         }
         followRenames(changes)
@@ -2358,7 +2440,7 @@ struct WorkspaceWindow: View {
         .safeAreaInset(edge: .bottom) {
             if !model.gitProblem.isEmpty { Text(model.gitProblem) }
         }
-        .navigationTitle(model.mainFolder?.lastPathComponent ?? "Pre")
+        .navigationTitle(model.windowDisplayTitle)
         // The input box shows the title while idle; the window keeps it for the Window menu.
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)

@@ -1577,6 +1577,9 @@ struct GitContent: View {
                                     }
                                     if let change {
                                         let fileURL = repo.root.appending(path: change.path)
+                                        if FileManager.default.fileExists(atPath: fileURL.path) {
+                                            Button("Open File in Background") { model.openInBackground([fileURL]) }
+                                        }
                                         Button(EditorCommand.openContainingFolder.descriptor.title) {
                                             model.openContainingFolder(fileURL)
                                         }

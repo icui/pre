@@ -4,7 +4,7 @@ import Foundation
 public enum EditorCommand: String, CaseIterable, Sendable {
     case settings, userGuide, quickStart, openItem, openFolder, addReference, save, saveAll, closeWindow, expandPopup
     case newFile, newFolder, renameFile, duplicateFile, moveToTrash, openContainingFolder, revealInFinder
-    case compare, previousCursorPosition, nextCursorPosition, previousPrompt, nextPrompt, home, showHistory, unifiedInput, goToLine, restoreDefaultEntries, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
+    case compare, previousCursorPosition, nextCursorPosition, previousPrompt, nextPrompt, home, showHistory, nextUnread, unifiedInput, goToLine, restoreDefaultEntries, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
     case close, closeOtherPanes, reopenClosedPane, undo, redo, toggleComment, indent, outdent, toggleWordWrap, togglePreview
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
     case splitRight, splitLeft, splitAbove, splitBelow, resetSplitSizes
@@ -45,6 +45,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .nextPrompt: ("Next Prompt", "Go", "cmd+opt+down")
         case .home: ("Home", "Go", "cmd+shift+h")
         case .showHistory: ("History", "Go", "cmd+y")
+        case .nextUnread: ("Next Unread", "Go", "cmd+opt+u")
         case .unifiedInput: ("Command Bar", "Go", "cmd+l")
         case .goToLine: ("Go to Line…", "Go", nil)
         case .restoreDefaultEntries: ("Restore Default Entries", "Go", nil)

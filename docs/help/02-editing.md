@@ -1,6 +1,6 @@
 # Editing files
 
-Click any file in **Projects** or the sidebar to open it in an editor pane. Recognized languages are syntax-highlighted automatically, with spelling and smart substitutions turned off for code.
+Double-click any file in **Projects** or click it in the sidebar to open it in an editor pane. Recognized languages are syntax-highlighted automatically, with spelling and smart substitutions turned off for code.
 
 ## Essential shortcuts
 
@@ -25,7 +25,7 @@ Pre previews both text-based documents and binary files:
 - **Images and PDFs** open directly in a native preview pane with zoom, transparency grid (for images and SVGs), page count, and an **Open in Default App** link.
 - **Other formats (including third-party software files)** open through macOS **Quick Look**, so any format supported by an installed Quick Look extension previews inside a pane or popup.
 
-In **Projects** (or any folder pane), click the preview-pane button in the header bar or press **⇧⌘P** to show a live preview column alongside the file list. Right-click a previewable text file in **Projects** and choose **Preview as Popup** to peek at its rendered preview without leaving the folder.
+In **Projects** (or any folder pane), a live preview column appears automatically when you select a file (press **⇧⌘P** to hide or show it). Press **Space** on a selected item—or right-click a previewable text file and choose **Preview as Popup**—to peek at it without leaving the folder.
 
 ## Disk changes and conflicts
 

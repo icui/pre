@@ -107,11 +107,50 @@ import Testing
         #expect(GitWorktree.sanitizeFolderComponent("  ///  ") == "worktree")
 
         let first = GitWorktree.defaultPath(forBranch: "feature/login", mainCheckout: repo)
-        #expect(first.lastPathComponent == "My App-feature-login")
+        #expect(first.deletingLastPathComponent().lastPathComponent == "My App-worktrees")
+        #expect(first.lastPathComponent == "feature-login")
 
         try FileManager.default.createDirectory(at: first, withIntermediateDirectories: true)
         let second = GitWorktree.defaultPath(forBranch: "feature/login", mainCheckout: repo)
-        #expect(second.lastPathComponent == "My App-feature-login-2")
+        #expect(second.deletingLastPathComponent().lastPathComponent == "My App-worktrees")
+        #expect(second.lastPathComponent == "feature-login-2")
+    }
+
+    @Test func removesEmptyDefaultWorktreesDirectoryOnly() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "pre-wt-cleanup-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let repo = root.appending(path: "My App", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let container = GitWorktree.defaultWorktreesDirectory(for: repo)
+        let wtA = container.appending(path: "feat-a", directoryHint: .isDirectory)
+        let wtB = container.appending(path: "feat-b", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: wtB, withIntermediateDirectories: true)
+
+        // Non-empty container (another worktree still present) is preserved.
+        #expect(!GitWorktree.removeEmptyWorktreesDirectoryIfNeeded(forRemovedWorktree: wtA, mainCheckout: repo))
+        #expect(FileManager.default.fileExists(atPath: container.path))
+
+        // Removing the last worktree (even with a leftover .DS_Store) removes the empty container.
+        try FileManager.default.removeItem(at: wtB)
+        try Data().write(to: container.appending(path: ".DS_Store"))
+        #expect(GitWorktree.removeEmptyWorktreesDirectoryIfNeeded(forRemovedWorktree: wtB, mainCheckout: repo))
+        #expect(!FileManager.default.fileExists(atPath: container.path))
+
+        // Unrelated custom parent folder is never removed, even when empty.
+        let customParent = root.appending(path: "custom-folder", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: customParent, withIntermediateDirectories: true)
+        let customWT = customParent.appending(path: "feat-c", directoryHint: .isDirectory)
+        #expect(!GitWorktree.removeEmptyWorktreesDirectoryIfNeeded(forRemovedWorktree: customWT, mainCheckout: repo))
+        #expect(FileManager.default.fileExists(atPath: customParent.path))
+    }
+
+    @Test func formatsLinkedWorktreeWindowTitle() {
+        #expect(GitWorktree.windowTitle(folderName: "pre", mainCheckoutName: nil) == "pre")
+        #expect(GitWorktree.windowTitle(folderName: "fix-auth", mainCheckoutName: "pre") == "pre — fix-auth")
+        #expect(GitWorktree.windowTitle(folderName: "pre-fix-auth", mainCheckoutName: "pre") == "pre-fix-auth")
+        #expect(GitWorktree.windowTitle(folderName: "pre", mainCheckoutName: "pre") == "pre")
     }
 
     @Test func commandArgumentsAndErrorDetectors() {
@@ -290,9 +329,11 @@ import Testing
         let mergedContent = try String(contentsOf: mainRepo.appending(path: "feature.txt"), encoding: .utf8)
         #expect(mergedContent == "from worktree\n")
 
-        // 3. Clean removal (with .pre/ present) succeeds without --force.
+        // 3. Clean removal (with .pre/ present) succeeds without --force and cleans up empty container.
         let cleanRemove = await git(GitWorktree.removeArguments(path: linkedURL.path), in: mainRepo)
         #expect(cleanRemove.outcome.isSuccess, "\(cleanRemove.stderrText)")
+        #expect(GitWorktree.removeEmptyWorktreesDirectoryIfNeeded(forRemovedWorktree: linkedURL, mainCheckout: mainRepo))
+        #expect(!FileManager.default.fileExists(atPath: GitWorktree.defaultWorktreesDirectory(for: mainRepo).path))
 
         // 4. Dirty worktree refuses non-force removal, then succeeds with --force.
         let dirtyURL = GitWorktree.defaultPath(forBranch: "feature/dirty", mainCheckout: mainRepo)

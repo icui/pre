@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "In Pre Dev, select 6 files in Projects and choose Open All: the first opens in the focused pane, the other 5 appear in the sidebar with a dot even with Visible Recent Files at 3, Go › Next Unread opens them one by one and each loses its dot, and after a relaunch the remaining unread entries are still listed.",
+  "id" : "46",
+  "instruction" : "Make Open All (and ⌘↓ / double-click on a multi-selection in Projects) open the first item and add the rest to the sidebar as unread file or folder entries, using the existing SmartEntry.isUnread dot. Unread entries don't count toward the recent files/folders limits, stay grouped in selection order, persist with recents, and lose the dot when opened (then counting as ordinary recents). Closing one with ✕ dismisses it. Items already open or pinned aren't marked. Add Go › Next Unread to open the next unread entry (files, folders or chats) in the focused pane. Document in docs/help.",
+  "notes" : "",
+  "order" : 84,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "started",
+  "title" : "Unread file entries for multi-open",
+  "updatedAt" : "2026-12-07T19:10:56.126Z",
+  "updatedBy" : "agent:claude"
+}

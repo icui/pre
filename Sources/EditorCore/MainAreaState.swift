@@ -318,9 +318,12 @@ public enum MainAreaStore {
         public var unpinned: [String]
         /// Custom user sort order for persistent entries. Absent when default order is kept.
         public var persistentOrder: [String]?
+        /// Recent file and folder entries added by Open All and not yet opened, in selection order.
+        /// Absent when there are none.
+        public var unread: [String]?
 
         public init(state: MainAreaState, recentFiles: [String], recentFolders: [String] = [], hidden: [String] = [],
-                    pinned: [String] = [], unpinned: [String] = [], persistentOrder: [String] = []) {
+                    pinned: [String] = [], unpinned: [String] = [], persistentOrder: [String] = [], unread: [String] = []) {
             self.state = state
             self.recentFiles = recentFiles
             self.recentFolders = recentFolders
@@ -328,6 +331,7 @@ public enum MainAreaStore {
             self.pinned = pinned
             self.unpinned = unpinned.sorted()
             self.persistentOrder = persistentOrder.isEmpty ? nil : persistentOrder
+            self.unread = unread.isEmpty ? nil : unread
         }
     }
 
@@ -364,6 +368,7 @@ public enum MainAreaStore {
         file.unpinned.removeAll { !exists($0, fileManager: fileManager) }
         file.persistentOrder?.removeAll { !exists($0, fileManager: fileManager) }
         if file.persistentOrder?.isEmpty == true { file.persistentOrder = nil }
+        file.unread?.removeAll { !exists($0, fileManager: fileManager) }
         return file
     }
 

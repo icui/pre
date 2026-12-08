@@ -64,7 +64,8 @@ extension WorkspaceWindowModel {
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
         case .newFile: return true
         case .newFolder: return canCreateNewItem
-        case .renameFile, .duplicateFile, .moveToTrash: return canMutateTargetFileItem
+        case .renameFile: return canRenameTargetFileItem
+        case .duplicateFile, .moveToTrash: return canMutateTargetFileItem
         case .openContainingFolder: return canOpenContainingFolderTarget
         case .revealInFinder: return canRevealTargetInFinder
         case .openFolder: return chooseMainFolder != nil
@@ -86,6 +87,7 @@ extension WorkspaceWindowModel {
         case .goToLine, .findAndReplace, .findSelection,
              .indent, .outdent, .toggleWordWrap: return activeEditorBuffer != nil
         case .togglePreview: return canTogglePreview
+        case .nextUnread: return nextUnreadEntry != nil
         case .openItem, .settings, .userGuide, .quickStart, .save, .saveAll, .closeWindow, .home, .unifiedInput,
              .undo, .redo, .newChat, .showProblems, .configureTasks, .editGlobalTasks: return true
         case .stageAll, .unstageAll, .fetch, .pull, .push, .newBranch, .showWorktrees, .newWorktree, .openMainCheckout:
@@ -178,6 +180,7 @@ extension WorkspaceWindowModel {
         case .clearTerminalScrollback: guard let terminal = focusedTerminal else { return false }; terminal.clearScrollback()
         case .showProblems: showProblems()
         case .showHistory: guard mainFolder != nil else { return false }; showHistory()
+        case .nextUnread: openNextUnread()
         case .configureTasks: showTasksEditor()
         case .editWorkspaceTasks: guard mainFolder != nil else { return false }; editWorkspaceTasks()
         case .editGlobalTasks: editGlobalTasks()

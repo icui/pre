@@ -68,6 +68,13 @@ final class WorktreeCreationState: ObservableObject {
 }
 
 extension WorkspaceWindowModel {
+    /// Window title shown in the idle title bar and Window menu. Linked worktrees include
+    /// the main checkout name so `<repo>-worktrees/<branch>` windows stay identifiable.
+    var windowDisplayTitle: String {
+        guard let folderName = mainFolder?.lastPathComponent else { return "Pre" }
+        return GitWorktree.windowTitle(folderName: folderName, mainCheckoutName: git?.mainCheckout?.name)
+    }
+
     /// Opens the Worktrees entry (according to Source Control placement) and lists it in the sidebar.
     func showWorktrees() {
         guard let git else { return }
@@ -246,6 +253,12 @@ extension WorkspaceWindowModel {
             let ok = await runGitAction(GitWorktree.removeArguments(path: worktree.path, force: force), refreshStatus: false)
             worktreeCreationState.removingPaths.remove(worktree.path)
             if ok {
+                if let mainURL = mainPath.map({ URL(filePath: $0, directoryHint: .isDirectory) }) ?? self.git?.root {
+                    GitWorktree.removeEmptyWorktreesDirectoryIfNeeded(
+                        forRemovedWorktree: worktree.url,
+                        mainCheckout: mainURL
+                    )
+                }
                 if let current = self.git {
                     let remaining = current.worktrees.filter { $0.path != worktree.path }
                     var counts = current.worktreeChangeCounts
@@ -353,6 +366,11 @@ extension WorkspaceWindowModel {
         guard await runGitAction(GitWorktree.removeArguments(path: destination.path, force: force)) else {
             throw IsolatedWorktreeError.gitFailed(gitActionError ?? "Failed to remove isolated worktree.")
         }
+        let mainURL = mainPath.map { URL(filePath: $0, directoryHint: .isDirectory) } ?? git.root
+        GitWorktree.removeEmptyWorktreesDirectoryIfNeeded(
+            forRemovedWorktree: destination,
+            mainCheckout: mainURL
+        )
         refreshRelatedRepoWindows(mainWorktreePath: mainPath)
     }
 }
@@ -738,18 +756,24 @@ private struct CreateWorktreeForm: View {
     }
 
     private func chooseDestination() {
+        let defaultContainer = GitWorktree.defaultWorktreesDirectory(for: mainBase)
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.prompt = "Choose Parent Folder"
         panel.message = "Choose a parent folder for the new worktree."
-        panel.directoryURL = mainBase.deletingLastPathComponent()
+        panel.directoryURL = FileManager.default.fileExists(atPath: defaultContainer.path)
+            ? defaultContainer
+            : mainBase.deletingLastPathComponent()
         guard panel.runModal() == .OK, let folder = panel.url else { return }
         let branch = state.mode == .newBranch ? state.newBranchName : state.existingBranch
-        let name = branch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "\(mainBase.lastPathComponent)-worktree"
-            : "\(mainBase.lastPathComponent)-\(GitWorktree.sanitizeFolderComponent(branch))"
+        let sanitized = GitWorktree.sanitizeFolderComponent(branch)
+        let pickedPath = FileNode.canonical(folder).resolvingSymlinksInPath().standardizedFileURL.path
+        let containerPath = defaultContainer.resolvingSymlinksInPath().standardizedFileURL.path
+        let name = pickedPath == containerPath
+            ? sanitized
+            : "\(mainBase.lastPathComponent)-\(sanitized)"
         state.destinationPath = folder.appending(path: name, directoryHint: .notDirectory).path
         state.didEditDestination = true
     }

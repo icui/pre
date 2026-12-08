@@ -180,7 +180,7 @@ While no chat is active, the sidebar shows a pinned **Chat** entry, just like **
 | Badge | Meaning |
 | --- | --- |
 | Spinner | Reply is currently running |
-| Unread dot | A reply finished or failed while the chat wasn’t open (opening clears it) |
+| Unread dot | A reply finished or failed while the chat wasn’t open (opening clears it; **⌥⌘U** opens the next one) |
 | Eye | Run changed files you haven’t reviewed yet (click **Mark as Reviewed** or commit them in Pre to clear) |
 | Warning | Last run failed or needs attention |
 

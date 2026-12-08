@@ -45,7 +45,6 @@ public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable, HeaderItem
     case fileModes
     case reviewComments
     case explorerView
-    case explorerPreview
     case newFile
     case newFolder
     case chatUsage
@@ -66,7 +65,6 @@ public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable, HeaderItem
         case .fileModes: "File View Modes"
         case .reviewComments: "PR Review Comments"
         case .explorerView: "Explorer View"
-        case .explorerPreview: "Preview"
         case .newFile: "New File"
         case .newFolder: "New Folder"
         case .chatUsage: "Usage"
@@ -94,7 +92,7 @@ public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable, HeaderItem
         case .chat: items += [.chatUsage, .chatOutline]
         case .terminal: items.append(.terminalRerun)
         case .build: items += [.taskRun, .taskProblems, .taskEdit]
-        case let kind? where kind.showsExplorer: items += [.explorerView, .explorerPreview, .newFile, .newFolder]
+        case let kind? where kind.showsExplorer: items += [.explorerView, .newFile, .newFolder]
         default: break
         }
         items.append(isPopup ? .expand : .minimize)

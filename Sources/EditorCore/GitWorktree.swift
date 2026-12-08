@@ -214,26 +214,70 @@ public extension GitWorktree {
         return cleaned.isEmpty ? "worktree" : cleaned
     }
 
-    /// Suggests a sibling directory next to `mainCheckout` (`<parent>/<repo>-<branch>`),
+    /// Default container directory for linked worktrees of `mainCheckout` (`<parent>/<repo>-worktrees`).
+    static func defaultWorktreesDirectory(for mainCheckout: URL) -> URL {
+        let base = FileNode.canonical(mainCheckout)
+        let parent = base.deletingLastPathComponent()
+        return FileNode.canonical(
+            parent.appending(path: "\(base.lastPathComponent)-worktrees", directoryHint: .isDirectory)
+        )
+    }
+
+    /// Suggests a directory inside `<parent>/<repo>-worktrees/<branch>`,
     /// appending `-2`, `-3`, … if that path already exists on disk.
     static func defaultPath(
         forBranch branch: String,
         mainCheckout: URL,
         fileManager: FileManager = .default
     ) -> URL {
-        let base = FileNode.canonical(mainCheckout)
-        let parent = base.deletingLastPathComponent()
-        let repoName = base.lastPathComponent
-        let suffix = sanitizeFolderComponent(branch)
-        let stem = "\(repoName)-\(suffix)"
+        let container = defaultWorktreesDirectory(for: mainCheckout)
+        let stem = sanitizeFolderComponent(branch)
 
-        var candidate = parent.appending(path: stem, directoryHint: .notDirectory)
+        var candidate = container.appending(path: stem, directoryHint: .notDirectory)
         var counter = 2
         while fileManager.fileExists(atPath: candidate.path) {
-            candidate = parent.appending(path: "\(stem)-\(counter)", directoryHint: .notDirectory)
+            candidate = container.appending(path: "\(stem)-\(counter)", directoryHint: .notDirectory)
             counter += 1
         }
         return FileNode.canonical(candidate)
+    }
+
+    /// Deletes `<parent>/<repo>-worktrees` when `worktreeURL` lived directly inside it and
+    /// removing that worktree left the folder empty (ignoring Finder's `.DS_Store`).
+    /// Never removes custom parent directories or non-empty folders.
+    @discardableResult
+    static func removeEmptyWorktreesDirectoryIfNeeded(
+        forRemovedWorktree worktreeURL: URL,
+        mainCheckout: URL,
+        fileManager: FileManager = .default
+    ) -> Bool {
+        let expectedContainer = defaultWorktreesDirectory(for: mainCheckout)
+        let actualParent = FileNode.canonical(worktreeURL).deletingLastPathComponent()
+        let expectedPath = expectedContainer.resolvingSymlinksInPath().standardizedFileURL.path
+        let actualPath = actualParent.resolvingSymlinksInPath().standardizedFileURL.path
+        guard actualPath == expectedPath else { return false }
+
+        guard let contents = try? fileManager.contentsOfDirectory(atPath: expectedContainer.path) else {
+            return false
+        }
+        guard contents.allSatisfy({ $0 == ".DS_Store" }) else { return false }
+        for item in contents {
+            try? fileManager.removeItem(at: expectedContainer.appending(path: item, directoryHint: .notDirectory))
+        }
+        // Use atomic `rmdir` (never recursive `removeItem`) so the kernel refuses removal
+        // if a concurrent `git worktree add` created a new directory in the meantime.
+        return rmdir(expectedContainer.path) == 0
+    }
+
+    /// Formats a window title so linked worktrees inside `<repo>-worktrees/<name>` still show
+    /// which repository they belong to, without duplicating the repo name when already prefixed.
+    static func windowTitle(folderName: String, mainCheckoutName: String?) -> String {
+        guard let mainCheckoutName, !mainCheckoutName.isEmpty,
+              folderName != mainCheckoutName,
+              !folderName.hasPrefix("\(mainCheckoutName)-") else {
+            return folderName
+        }
+        return "\(mainCheckoutName) — \(folderName)"
     }
 
     enum CreateMode: Equatable, Sendable {
@@ -434,7 +478,7 @@ public struct IsolatedWorktreeRequest: Equatable, Sendable {
         let base = FileNode.canonical(mainCheckout)
         let slug = GitWorktree.sanitizeFolderComponent(runID)
         let container = worktreesDirectory.map(FileNode.canonical)
-            ?? base.deletingLastPathComponent().appending(path: "\(base.lastPathComponent)-worktrees", directoryHint: .isDirectory)
+            ?? GitWorktree.defaultWorktreesDirectory(for: base)
         let destination = container.appending(path: slug, directoryHint: .notDirectory)
         return IsolatedWorktreeRequest(
             runID: runID,

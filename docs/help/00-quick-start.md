@@ -41,7 +41,7 @@ Every gesture also has a keyboard, menu, or right-click equivalent.
 
 ## Drag to split and drag to sidebar
 
-- **Split a pane**: drag any entry from the sidebar—or any file or folder from **Projects**—onto the left, right, top, or bottom edge of a pane. Drop in the middle of a pane to replace what it shows.
+- **Split a pane**: drag any entry from the sidebar—or any file or folder from **Projects**—onto the left, right, top, or bottom edge of a pane. Drop in the middle of a pane to replace what it shows. Dragging a file out of a popup (such as a folder’s file list) hides the popup so you can see the panes behind it. Dropping on a pane closes the popup. If you press Esc or drop somewhere else, the popup comes back.
 - **Pin or reorder**: drag a file or folder from **Projects**, or drag a pane’s title bar, into the sidebar. Release in the pinned section to pin it there, or drop anywhere in the lower section to move it to the top of the dynamic list.
 
 ## Close (×) vs. Minimize (−)
@@ -79,7 +79,7 @@ Press **⌘L**—or simply start typing when no editor or text field has focus�
 
 ## A quick first workflow
 
-1. Press **⇧⌘O** to open a workspace folder, then click a file in **Projects** to edit it.
+1. Press **⇧⌘O** to open a workspace folder, then double-click a file in **Projects** to edit it.
 2. Select a few lines and press **⌘K** to start a chat beside your file with that selection attached.
 3. Press **⌘J** to toggle a terminal, or press **⌘L** and type a task name to run a build.
 4. Click **Changes** in the sidebar to inspect diffs, stage hunks, and commit.

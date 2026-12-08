@@ -225,22 +225,6 @@ private struct ExplorerModePicker: View {
     }
 }
 
-private struct ExplorerPreviewToggleButton: View {
-    @ObservedObject var explorer: FileExplorerModel
-
-    var body: some View {
-        Button {
-            explorer.showsPreview.toggle()
-        } label: {
-            Image(systemName: "sidebar.right")
-        }
-        .buttonStyle(FlatToolbarButtonStyle())
-        .help(explorer.showsPreview ? "Hide Preview (⇧⌘P)" : "Show Preview (⇧⌘P)")
-        .accessibilityLabel(explorer.showsPreview ? "Hide Preview" : "Show Preview")
-        .accessibilityIdentifier("PreExplorerPreviewToggle")
-    }
-}
-
 /// Shared header, toolbar buttons, divider and `MainArea` used by both `EntryCard` and
 /// `CoreAnimationCardOpener` so every entry kind renders identically during open and at rest.
 struct EntryCardContent: View {
@@ -395,12 +379,9 @@ struct EntryCardContent: View {
                         if window.showsPaneHeaderItem(.explorerView) {
                             ExplorerModePicker(explorer: explorer)
                         }
-                        if window.showsPaneHeaderItem(.explorerPreview) {
-                            ExplorerPreviewToggleButton(explorer: explorer)
-                        }
                         if window.showsPaneHeaderItem(.newFile) {
                             Button {
-                                let folder = window.targetFolder(in: explorer, selection: explorer.selection)
+                                let folder = window.targetFolder(in: explorer, selection: explorer.primarySelection ?? explorer.selection.first)
                                 window.promptNewFile(in: folder)
                             } label: {
                                 Image(systemName: "doc.badge.plus")
@@ -412,7 +393,7 @@ struct EntryCardContent: View {
 
                         if window.showsPaneHeaderItem(.newFolder) {
                             Button {
-                                let folder = window.targetFolder(in: explorer, selection: explorer.selection)
+                                let folder = window.targetFolder(in: explorer, selection: explorer.primarySelection ?? explorer.selection.first)
                                 window.promptNewFolder(in: folder)
                             } label: {
                                 Image(systemName: "folder.badge.plus")
@@ -465,6 +446,7 @@ struct EntryCardContent: View {
             MainArea(entry: entry, model: window, openWindowAction: openWindowAction,
                      deferNativeEditor: deferNativeEditor, fileModeOverride: peekMode)
                 .id(window.mainAreaContentID(for: entry, fileModeOverride: peekMode))
+                .environment(\.popupContentDrag, isPopup ? PopupContentDrag(begin: beginDrag, end: endDrag) : nil)
                 .transition(.opacity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

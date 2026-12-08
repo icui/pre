@@ -48,7 +48,7 @@ struct TitlebarContent: View {
                             .offset(x: main.minX + edgeMargin, y: (height - 28) / 2)
                     }
 
-                    UnifiedInputBox(model: model, text: $model.inputText, title: model.mainFolder?.lastPathComponent ?? "Pre",
+                    UnifiedInputBox(model: model, text: $model.inputText, title: model.windowDisplayTitle,
                                     fieldWidth: boxWidth,
                                     focusRequest: model.inputFocusRequest)
                         .frame(width: boxWidth)

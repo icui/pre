@@ -1107,13 +1107,21 @@ struct GitBadgeHitRepresentable: NSViewRepresentable {
 struct EntryDragPointer: NSViewRepresentable {
     let entry: SmartEntry
     var isInteractionDisabled = false
+    /// Leading width in points left transparent to mouse-down (e.g. an outline disclosure chevron).
+    var leadingExclusion: CGFloat = 0
+    /// When true, `⌘`/`⇧`/`⌥`-clicks are handled via `pressWithEvent` instead of passing through to a `List`.
+    var handlesModifiers = false
     var open: () -> Void = {}
+    var doubleClick: (() -> Void)? = nil
     /// Runs on the press itself, as a list selects on mouse-down (the explorer's rows).
     var press: () -> Void = {}
+    var pressWithEvent: ((NSEvent) -> Void)? = nil
     var beginDrag: () -> Void = {}
     var endDrag: () -> Void = {}
 
     var sidebar: SwipeController?
+    /// Set inside a floating popup's content: dragging a row out hides the popup.
+    @Environment(\.popupContentDrag) private var popupContentDrag
 
     func makeNSView(context: Context) -> PointerView {
         let view = PointerView()
@@ -1131,6 +1139,7 @@ struct EntryDragPointer: NSViewRepresentable {
         static weak var fileOrFolderDragWindow: NSWindow?
         var row: EntryDragPointer?
         private var pressedAt: CGPoint?
+        private var pressedClickCount = 0
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -1141,21 +1150,39 @@ struct EntryDragPointer: NSViewRepresentable {
 
         override func hitTest(_ point: NSPoint) -> NSView? {
             guard row?.isInteractionDisabled != true else { return nil }
-            guard let event = NSApp.currentEvent, event.type == .leftMouseDown,
-                  event.modifierFlags.intersection([.control, .shift, .command, .option]).isEmpty
-            else { return nil }
+            let local = convert(point, from: superview)
+            if let exclusion = row?.leadingExclusion, exclusion > 0, local.x < exclusion {
+                return nil
+            }
+            guard let event = NSApp.currentEvent, event.type == .leftMouseDown else { return nil }
+            let modifiers = event.modifierFlags.intersection([.control, .shift, .command, .option])
+            if modifiers.contains(.control) { return nil }
+            if row?.handlesModifiers != true, !modifiers.isEmpty { return nil }
             return super.hitTest(point)
         }
 
         override func mouseDown(with event: NSEvent) {
             pressedAt = event.locationInWindow
+            pressedClickCount = event.clickCount
             if let list = enclosingScrollView?.documentView { window?.makeFirstResponder(list) }
-            row?.press()
+            if let pressWithEvent = row?.pressWithEvent {
+                pressWithEvent(event)
+            } else {
+                row?.press()
+            }
         }
 
         override func mouseUp(with event: NSEvent) {
-            defer { pressedAt = nil }
-            if pressedAt != nil, bounds.contains(convert(event.locationInWindow, from: nil)) { row?.open() }
+            defer {
+                pressedAt = nil
+                pressedClickCount = 0
+            }
+            guard pressedAt != nil, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+            if pressedClickCount >= 2, let doubleClick = row?.doubleClick {
+                doubleClick()
+            } else {
+                row?.open()
+            }
         }
 
         override func mouseDragged(with event: NSEvent) {
@@ -1165,6 +1192,7 @@ struct EntryDragPointer: NSViewRepresentable {
             self.pressedAt = nil
             Self.fileOrFolderDragWindow = SmartEntry.isFileOrFolderID(row.entry.id) ? window : nil
             row.beginDrag()
+            row.popupContentDrag?.begin()
             let payload = NSPasteboardItem()
             payload.setData(Data(row.entry.id.utf8), forType: .init(UTType.preSmartEntry.identifier))
             let item = NSDraggingItem(pasteboardWriter: payload)
@@ -1175,7 +1203,10 @@ struct EntryDragPointer: NSViewRepresentable {
             let preview = NSImage(size: label.bounds.size)
             if let image { preview.addRepresentation(image) }
             item.setDraggingFrame(CGRect(origin: convert(pressedAt, from: nil), size: preview.size), contents: preview)
-            beginDraggingSession(with: [item], event: event, source: self)
+            let session = beginDraggingSession(with: [item], event: event, source: self)
+            // AppKit reports a cancelled drag only after the image slides home; skip the slide
+            // so a hidden popup comes back as soon as Esc is pressed.
+            if row.popupContentDrag != nil { session.animatesToStartingPositionsOnCancelOrFail = false }
         }
 
         func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
@@ -1186,6 +1217,7 @@ struct EntryDragPointer: NSViewRepresentable {
         func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
             Self.fileOrFolderDragWindow = nil
             row?.endDrag()
+            row?.popupContentDrag?.end()
         }
     }
 }
@@ -1297,7 +1329,7 @@ struct SmartEntryRow: View {
         if let modeLabel = nonDefaultFileMode?.sidebarLabel {
             base += " (\(modeLabel))"
         }
-        if entry.isUnread { base += " · Unread reply" }
+        if entry.isUnread { base += entry.kind == .chat ? " · Unread reply" : " · Not opened yet" }
         if let reason = rankingReason {
             base += " · \(reason)"
         }
