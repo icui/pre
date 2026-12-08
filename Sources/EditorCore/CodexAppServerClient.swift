@@ -19,13 +19,16 @@ public struct CodexAppServerClient: AgentSessionClient {
         public var defaultEffort: String?
         public var usedCustomModel: Bool
         public var usedCustomEffort: Bool
+        public var additionalDirectories: [String]
 
         public init(defaultModel: String? = nil, defaultEffort: String? = nil,
-                    usedCustomModel: Bool = false, usedCustomEffort: Bool = false) {
+                    usedCustomModel: Bool = false, usedCustomEffort: Bool = false,
+                    additionalDirectories: [String] = []) {
             self.defaultModel = defaultModel
             self.defaultEffort = defaultEffort
             self.usedCustomModel = usedCustomModel
             self.usedCustomEffort = usedCustomEffort
+            self.additionalDirectories = additionalDirectories
         }
     }
 
@@ -39,6 +42,8 @@ public struct CodexAppServerClient: AgentSessionClient {
     public static let firstSteerID = 10
 
     public var workingDirectory: String
+    /// Reference folders passed via `developerInstructions` on `thread/start` and `thread/resume`.
+    public var additionalDirectories: [String]
     public var resumeSessionID: String?
     public var prompt: String
     public var sandbox: CodexSandboxMode
@@ -85,12 +90,14 @@ public struct CodexAppServerClient: AgentSessionClient {
     private var stderrTail: [String] = []
     private var lastError: String?
 
-    public init(workingDirectory: String, resumeSessionID: String?, prompt: String,
+    public init(workingDirectory: String, additionalDirectories: [String] = [],
+                resumeSessionID: String?, prompt: String,
                 sandbox: CodexSandboxMode = .workspaceWrite, approvalPolicy: CodexApprovalPolicy = .onRequest,
                 readOnly: Bool = false, model: String? = nil, effort: String? = nil,
                 pinnedSkills: [AgentSkill] = [], planServer: PlanMCPLaunch? = nil) {
         self.planServer = planServer
         self.workingDirectory = workingDirectory
+        self.additionalDirectories = additionalDirectories
         self.resumeSessionID = resumeSessionID?.isEmpty == false ? resumeSessionID : nil
         self.prompt = prompt
         self.sandbox = readOnly ? .readOnly : sandbox
@@ -227,10 +234,22 @@ public struct CodexAppServerClient: AgentSessionClient {
 
     // MARK: Turn
 
+    /// Developer instructions listing read-only reference folders for Codex, or nil when none exist.
+    public static func referenceFoldersInstructions(_ directories: [String]) -> String? {
+        guard !directories.isEmpty else { return nil }
+        let list = directories.map { "- \($0)" }.joined(separator: "\n")
+        return "Additional read-only reference folders open in this workspace:\n\(list)\nYou can read files in these folders when relevant; do not edit them unless asked."
+    }
+
     /// `thread/start`, or `thread/resume` with the saved thread ID.
     public func openRequest() -> Data {
         var params: [String: Any] = ["cwd": workingDirectory, "sandbox": sandbox.rawValue, "approvalPolicy": approvalPolicy.rawValue]
         if let model { params["model"] = model }
+        if let instructions = Self.referenceFoldersInstructions(additionalDirectories) {
+            params["developerInstructions"] = instructions
+        } else if resumeSessionID != nil {
+            params["developerInstructions"] = ""
+        }
         var config: [String: Any] = planServer?.codexConfig ?? [:]
         // Codex disables `request_user_input` in default mode unless this feature flag is enabled.
         config["features.default_mode_request_user_input"] = true
@@ -243,10 +262,11 @@ public struct CodexAppServerClient: AgentSessionClient {
     }
 
     /// Reopen via `thread/resume` when switching back to Default after a custom model/effort
-    /// and the CLI's default wasn't observed on an earlier turn.
+    /// and the CLI's default wasn't observed on an earlier turn, or when reference folders changed.
     public func shouldReopenSession(state: SessionState) -> Bool {
         if model == nil && state.usedCustomModel && state.defaultModel == nil { return true }
         if effort == nil && state.usedCustomEffort && state.defaultEffort == nil { return true }
+        if state.additionalDirectories != additionalDirectories { return true }
         return false
     }
 
@@ -375,6 +395,7 @@ public struct CodexAppServerClient: AgentSessionClient {
                 state.defaultEffort = reportedEffort
                 state.usedCustomEffort = false
             }
+            state.additionalDirectories = additionalDirectories
             sessionState = state
             if interruptPending {
                 // Stopped before the thread opened: keep the thread for next time, start no turn.

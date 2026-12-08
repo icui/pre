@@ -30,8 +30,10 @@ public struct AgentLaunchSpec: Sendable, Equatable {
         self.skillFolders = skillFolders
     }
 
-    public static func antigravity(executable: String, skillFolders: [URL] = []) -> AgentLaunchSpec {
-        AgentProviderDescriptor.antigravity.launchSpec(executable: executable, skillFolders: skillFolders)!
+    public static func antigravity(executable: String, skillFolders: [URL] = [],
+                                   additionalDirectories: [URL] = []) -> AgentLaunchSpec {
+        AgentProviderDescriptor.antigravity.launchSpec(executable: executable, skillFolders: skillFolders,
+                                                       additionalDirectories: additionalDirectories)!
     }
 
     public static func claude(executable: String, skillFolders: [URL] = []) -> AgentLaunchSpec {
@@ -44,10 +46,22 @@ public struct AgentLaunchSpec: Sendable, Equatable {
                                                  skillFolders: skillFolders)!
     }
 
-    /// The spec without its skill folders, to tell a skills-only change from a binary or profile change.
-    public var ignoringSkillFolders: AgentLaunchSpec {
+    /// The spec without skill folders or `--add-dir` reference folders, so changing them
+    /// while another chat is mid-turn waits until the process is idle instead of cancelling it.
+    public var ignoringDynamicFolders: AgentLaunchSpec {
         var spec = self
         spec.skillFolders = []
+        var filtered: [String] = []
+        var i = 0
+        while i < spec.arguments.count {
+            if spec.arguments[i] == "--add-dir", i + 1 < spec.arguments.count {
+                i += 2
+            } else {
+                filtered.append(spec.arguments[i])
+                i += 1
+            }
+        }
+        spec.arguments = filtered
         return spec
     }
 

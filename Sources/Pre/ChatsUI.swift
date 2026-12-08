@@ -110,6 +110,7 @@ extension WorkspaceWindowModel {
                                              configProfile: settings.string(for: .agentCodexProfile),
                                              skillFolders: skillCatalog.hostRootFolders)
             return CodexChatAdapter(connection: agentConnection(spec, in: mainFolder),
+                                    additionalDirectories: folders.references,
                                     sandbox: configuredCodexSandbox,
                                     model: modelSetting(.codex),
                                     effort: effortSetting(.codex),
@@ -118,7 +119,8 @@ extension WorkspaceWindowModel {
             guard let mainFolder else {
                 return UnavailableChatAdapter(provider: .antigravity, message: descriptor.openFolderPrompt ?? "")
             }
-            let spec = AgentLaunchSpec.antigravity(executable: agentExecutable(.antigravity))
+            let spec = AgentLaunchSpec.antigravity(executable: agentExecutable(.antigravity),
+                                                   additionalDirectories: folders.references)
             return AntigravityChatAdapter(connection: agentConnection(spec, in: mainFolder),
                                           model: modelSetting(.antigravity),
                                           effort: effortSetting(.antigravity),
@@ -148,13 +150,13 @@ extension WorkspaceWindowModel {
     }
 
     /// The window's process for `spec`, replaced when the binary or main folder changes. The old
-    /// one stops; chats resume by session ID in the new one. A change of skill folders alone waits
-    /// until no turn is running, so a new skills folder doesn't cancel another chat's reply.
+    /// one stops; chats resume by session ID in the new one. A change of skill folders or reference
+    /// folders alone waits until no turn is running, so it doesn't cancel another chat's reply.
     func agentConnection<Client>(_ spec: AgentLaunchSpec, in folder: URL) -> AgentConnection<Client> {
         let timeout = agentIdleTimeout(for: spec.provider)
         if let existing = agentConnections[spec.provider] as? AgentConnection<Client>,
            existing.workingDirectory == folder,
-           existing.spec == spec || (existing.hasTurns && existing.spec.ignoringSkillFolders == spec.ignoringSkillFolders) {
+           existing.spec == spec || (existing.hasTurns && existing.spec.ignoringDynamicFolders == spec.ignoringDynamicFolders) {
             existing.updateIdleTimeout(timeout)
             return existing
         }

@@ -100,11 +100,17 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
     }
 
     /// Builds an `AgentLaunchSpec` for CLI providers from this descriptor's wire protocol and defaults.
-    public func launchSpec(executable: String, configProfile: String? = nil, skillFolders: [URL] = []) -> AgentLaunchSpec? {
+    public func launchSpec(executable: String, configProfile: String? = nil, skillFolders: [URL] = [],
+                           additionalDirectories: [URL] = []) -> AgentLaunchSpec? {
         guard let agentProvider, let wireProtocol else { return nil }
         var args = defaultLaunchArguments
         if agentProvider == .codex, let configProfile, !configProfile.isEmpty {
             args += ["-c", "profile=" + AgentLaunchSpec.tomlString(configProfile)]
+        }
+        if agentProvider == .antigravity {
+            for dir in additionalDirectories {
+                args += ["--add-dir", dir.standardizedFileURL.path]
+            }
         }
         return AgentLaunchSpec(provider: agentProvider, executable: executable, arguments: args,
                                wireProtocol: wireProtocol, skillFolders: skillFolders)
@@ -139,7 +145,7 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
             case .auto, .fullAccess:
                 permission.summary(on: provider, codexSandbox: effectiveSandbox)
             }
-            return "Codex runs in this window's main folder with the \(effectiveSandbox.rawValue) sandbox. \(behavior)"
+            return "Codex runs in this window's main folder with the \(effectiveSandbox.rawValue) sandbox and can also read the reference folders. \(behavior)"
         case .antigravity:
             let behavior: String = switch permission {
             case .plan:
@@ -153,7 +159,7 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
             case .fullAccess:
                 "Permission Full Access (auto mode): Pre allows every edit and command it asks for without showing you."
             }
-            return "Antigravity runs in this window's main folder. \(behavior)"
+            return "Antigravity runs in this window's main folder and can also read the reference folders. \(behavior)"
         case .claude:
             let mode = AgentPermissionManager.claudeMode(for: permission)
             return "Claude Code runs in this window's main folder with your Claude settings and can also read the reference folders. "

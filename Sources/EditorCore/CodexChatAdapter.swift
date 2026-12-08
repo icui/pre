@@ -6,16 +6,19 @@ import Foundation
 public struct CodexChatAdapter: ChatAdapter {
     public let provider = ChatProvider.codex
     public let connection: CodexAgentConnection
+    public var additionalDirectories: [URL]
     /// Configured sandbox ceiling (`agent.codex.sandbox`); Plan-level turns always use `.readOnly`.
     public var sandbox: CodexSandboxMode
     public var model: String?
     public var effort: String?
     public var skillCatalog: SkillCatalog
 
-    public init(connection: CodexAgentConnection, sandbox: CodexSandboxMode = .workspaceWrite,
+    public init(connection: CodexAgentConnection, additionalDirectories: [URL] = [],
+                sandbox: CodexSandboxMode = .workspaceWrite,
                 model: String? = nil, effort: String? = nil,
                 skillCatalog: SkillCatalog = .bundled) {
         self.connection = connection
+        self.additionalDirectories = additionalDirectories
         self.sandbox = sandbox
         self.model = model
         self.effort = effort
@@ -23,7 +26,8 @@ public struct CodexChatAdapter: ChatAdapter {
     }
 
     /// An adapter with its own connection, for tests and one-off use.
-    public init(executable: String = "codex", workingDirectory: URL, sandbox: CodexSandboxMode = .workspaceWrite,
+    public init(executable: String = "codex", workingDirectory: URL, additionalDirectories: [URL] = [],
+                sandbox: CodexSandboxMode = .workspaceWrite,
                 model: String? = nil, effort: String? = nil,
                 configProfile: String? = nil, skillFolders: [URL] = [], skillCatalog: SkillCatalog = .bundled,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
@@ -31,6 +35,7 @@ public struct CodexChatAdapter: ChatAdapter {
         self.init(connection: CodexAgentConnection(spec: .codex(executable: executable, configProfile: configProfile,
                                                                 skillFolders: skillFolders),
                                                    workingDirectory: workingDirectory, environment: environment, runner: runner),
+                  additionalDirectories: additionalDirectories,
                   sandbox: sandbox, model: model, effort: effort,
                   skillCatalog: skillCatalog)
     }
@@ -46,6 +51,7 @@ public struct CodexChatAdapter: ChatAdapter {
         let pinned = request.resolvedPinnedSkills(catalog: skillCatalog).filter { $0.fileURL != nil }
         var client = CodexAppServerClient(
             workingDirectory: workingDirectory.standardizedFileURL.path,
+            additionalDirectories: additionalDirectories.map { $0.standardizedFileURL.path },
             resumeSessionID: request.resumeSessionID,
             prompt: AgentPromptBuilder.prompt(for: request, delivery: .codexExtraRoots, skillCatalog: skillCatalog),
             sandbox: sandbox(for: request.permission),

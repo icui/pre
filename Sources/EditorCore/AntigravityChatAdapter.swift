@@ -814,11 +814,14 @@ public struct AntigravityChatAdapter: ChatAdapter {
     }
 
     /// An adapter with its own connection, for tests and one-off use.
-    public init(executable: String = "agy", workingDirectory: URL, model: String? = nil, effort: String? = nil,
+    public init(executable: String = "agy", workingDirectory: URL, additionalDirectories: [URL] = [],
+                model: String? = nil, effort: String? = nil,
                 skillCatalog: SkillCatalog = .bundled,
                 environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
                 runner: ProcessRunner = .shared) {
-        self.init(connection: ACPAgentConnection(spec: .antigravity(executable: executable), workingDirectory: workingDirectory,
+        self.init(connection: ACPAgentConnection(spec: .antigravity(executable: executable,
+                                                                    additionalDirectories: additionalDirectories),
+                                                 workingDirectory: workingDirectory,
                                                  environment: environment, runner: runner),
                   model: model, effort: effort, skillCatalog: skillCatalog)
     }

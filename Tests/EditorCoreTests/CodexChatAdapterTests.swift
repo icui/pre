@@ -87,6 +87,38 @@ import Testing
         #expect(revertUnknown.shouldReopenSession(state: unknown))
     }
 
+    @Test func referenceFoldersWireThroughCodexAndAntigravity() {
+        let refA = URL(fileURLWithPath: "/tmp/ref-a")
+        let refB = URL(fileURLWithPath: "/tmp/ref-b")
+
+        // Codex passes reference folders via developerInstructions on thread/start and reopens when they change.
+        let codexStart = CodexChatAdapter(workingDirectory: folder, additionalDirectories: [refA])
+            .client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hi"), permission: .ask))
+        let startLine = String(decoding: codexStart.openRequest(), as: UTF8.self)
+        #expect(startLine.contains("\"developerInstructions\"") && startLine.contains("/tmp/ref-a"))
+
+        let stateWithA = CodexAppServerClient.SessionState(additionalDirectories: ["/tmp/ref-a"])
+        let sameRefs = CodexAppServerClient(workingDirectory: "/w", additionalDirectories: ["/tmp/ref-a"],
+                                            resumeSessionID: "th-1", prompt: "Hi")
+        #expect(!sameRefs.shouldReopenSession(state: stateWithA))
+
+        let changedRefs = CodexAppServerClient(workingDirectory: "/w", additionalDirectories: ["/tmp/ref-a", "/tmp/ref-b"],
+                                               resumeSessionID: "th-1", prompt: "Hi")
+        #expect(changedRefs.shouldReopenSession(state: stateWithA))
+
+        let clearedRefs = CodexAppServerClient(workingDirectory: "/w", additionalDirectories: [],
+                                               resumeSessionID: "th-1", prompt: "Hi")
+        #expect(clearedRefs.shouldReopenSession(state: stateWithA))
+        let clearedLine = String(decoding: clearedRefs.openRequest(), as: UTF8.self)
+        #expect(clearedLine.contains("\"thread/resume\"") && clearedLine.contains("\"developerInstructions\":\"\""))
+
+        // Antigravity passes reference folders via repeatable --add-dir flags and strips them in ignoringDynamicFolders.
+        let agySpec = AgentLaunchSpec.antigravity(executable: "agy", additionalDirectories: [refA, refB])
+        #expect(agySpec.arguments == ["acp", "--add-dir", "/tmp/ref-a", "--add-dir", "/tmp/ref-b"])
+        let agyPlain = AgentLaunchSpec.antigravity(executable: "agy")
+        #expect(agySpec.ignoringDynamicFolders == agyPlain.ignoringDynamicFolders)
+    }
+
     /// The live recording: approval request with numeric id 0, deltas, then `turn/completed`.
     @Test func liveApprovalRecordingReplays() throws {
         let lines = try String(contentsOf: folder.appending(path: "codex-appserver-approval.jsonl"), encoding: .utf8)
