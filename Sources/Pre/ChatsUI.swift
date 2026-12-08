@@ -60,9 +60,10 @@ extension WorkspaceWindowModel {
         guard !composer.slashDismissed, line.first == "/" else { return [] }
         let query = line.dropFirst()
         guard !query.contains("/"), !query.contains(where: { $0.isWhitespace }) else { return [] }
-        let pinned = Set((chats.session(chatID)?.pinnedSkills ?? []).map { $0.lowercased() })
-        return skillCatalog.skills.filter { skill in
-            !pinned.contains(skill.id) && (query.isEmpty
+        guard let session = chats.session(chatID) else { return [] }
+        let pinned = Set(session.pinnedSkills.map { $0.lowercased() })
+        return skillCatalog.skills(for: session.provider).filter { skill in
+            !pinned.contains(skill.key) && (query.isEmpty
                 || skill.name.localizedCaseInsensitiveContains(String(query))
                 || skill.description.localizedCaseInsensitiveContains(String(query)))
         }
@@ -182,6 +183,36 @@ extension WorkspaceWindowModel {
         )
         let connection: CodexAgentConnection = agentConnection(spec, in: folder)
         return await connection.fetchRateLimits(timeout: 10)
+    }
+
+    /// Asks the window's Codex process for the skills Codex loads itself (`skills/list`), once per
+    /// workspace folder, or again with `force` (Settings › Skills › Reload).
+    func loadCodexSkillsIfNeeded(force: Bool = false) {
+        guard let folder = mainFolder else { return }
+        if !force, codexSkillsFolder == folder, codexNativeSkills != nil || codexSkillsTask != nil { return }
+        codexSkillsTask?.cancel()
+        codexSkillsFolder = folder
+        let profile = settings.string(for: .agentCodexProfile)
+        let spec = AgentLaunchSpec.codex(executable: agentExecutable(.codex),
+                                         configProfile: profile.isEmpty ? nil : profile,
+                                         skillFolders: skillCatalog.hostRootFolders)
+        let connection: CodexAgentConnection = agentConnection(spec, in: folder)
+        codexSkillsTask = Task { [weak self] in
+            let skills = await connection.fetchSkills(timeout: 15)
+            guard let self, !Task.isCancelled, self.codexSkillsFolder == folder else { return }
+            self.codexSkillsTask = nil
+            guard let skills else { return }
+            self.codexNativeSkills = skills
+            self.reloadSkills()
+        }
+    }
+
+    /// The chat's pinned skill names its provider can use; skills only another CLI loads stay
+    /// pinned (shown dimmed) but aren't sent.
+    func sendableSkills(_ session: ChatSession) -> [String] {
+        session.pinnedSkills.filter { name in
+            skillCatalog.skill(named: name, for: session.provider)?.isAvailable(for: session.provider) ?? true
+        }
     }
 
     /// Runs an active usage refresh when `AgentUsageRefreshPolicy` permits it.
@@ -346,20 +377,49 @@ extension WorkspaceWindowModel {
         return file
     }
 
+    func isImageChatFile(_ url: URL) -> Bool {
+        FilePreviewCatalog.builtIn.descriptor(for: url)?.id == "image"
+    }
+
+    func imageChatContext(_ url: URL) -> ChatAttachment? {
+        guard let main = mainFolder,
+              let data = try? Data(contentsOf: url),
+              let attachment = try? ChatImages.save(data, title: url.lastPathComponent, main: main,
+                                                    keepOutOfGit: keepsDotPreOutOfGit) else { return nil }
+        return attachment
+    }
+
     func fileChatContext(_ url: URL) -> ChatAttachment? {
         let path = chatPath(for: url)
         let canonical = FileNode.canonical(url)
         if let buffer = openBuffers.first(where: { !$0.isUntitled && $0.url == canonical && $0.failure == nil }) {
             return .file(buffer.storage.string, path: path)
         }
-        guard case .text(let file) = DiskSync.read(url) else {
+        if isImageChatFile(canonical) {
+            if let attachment = imageChatContext(canonical) {
+                return attachment
+            }
             let alert = NSAlert()
             alert.messageText = "Couldn’t attach " + url.lastPathComponent
-            alert.informativeText = "Pre couldn’t read this file as text."
+            alert.informativeText = mainFolder == nil
+                ? "Open a folder before attaching images to a chat."
+                : "Pre couldn’t read this file as an image."
             if let window { alert.beginSheetModal(for: window) }
             return nil
         }
-        return .file(file.text, path: path)
+        switch DiskSync.read(url) {
+        case .text(let file):
+            return .file(file.text, path: path)
+        case .unreadable:
+            // Not text (a PDF, an archive…): attach the path so the agent reads it with its own tools.
+            return .file("", path: path)
+        case .missing:
+            let alert = NSAlert()
+            alert.messageText = "Couldn’t attach " + url.lastPathComponent
+            alert.informativeText = "Pre couldn’t read this file."
+            if let window { alert.beginSheetModal(for: window) }
+            return nil
+        }
     }
 
     func newChat(with url: URL) {
@@ -417,7 +477,7 @@ extension WorkspaceWindowModel {
             saying what changed, how it was verified, and anything a person still needs to check. \
             If it isn't finished, say what's left instead. Make no other changes.
             """
-        startChatTurn(id, ChatDraft(text: text, permission: session.permission, skills: session.pinnedSkills))
+        startChatTurn(id, ChatDraft(text: text, permission: session.permission, skills: sendableSkills(session)))
     }
 
     /// Sends the composer's text, or queues it while a turn runs.
@@ -429,7 +489,7 @@ extension WorkspaceWindowModel {
         else { return }
         let attached = session.pinnedContext.map(\.attachment) + composer.attachments
         let draft = ChatDraft(text: text, attachments: attached,
-                              permission: session.permission, skills: session.pinnedSkills)
+                              permission: session.permission, skills: sendableSkills(session))
         composer.text = ""
         composer.attachments = []
         if session.writeWait != nil {
@@ -457,7 +517,7 @@ extension WorkspaceWindowModel {
             && session.queue.isEmpty
             && session.provider.agentProvider?.supportsSteering == true
             && chatControls[session.id]?.permission == session.permission
-            && chatControls[session.id]?.skills == session.pinnedSkills
+            && chatControls[session.id]?.skills == sendableSkills(session)
     }
 
     /// Whether any chat in this workspace is currently running a turn that can edit files without asking.
@@ -532,8 +592,8 @@ extension WorkspaceWindowModel {
         let adapter = chatAdapter(for: session.provider)
         let sandbox = (adapter as? CodexChatAdapter)?.sandbox(for: draft.permission)
         let resumeID = retryHistory == nil ? session.agentSessionID : nil
-        let pinnedSkills = skillCatalog.pinned(named: draft.skills)
-        let request = ChatTurnRequest(history: history, message: draft, help: help,
+        let pinnedSkills = skillCatalog.pinned(named: draft.skills, for: session.provider)
+        var request = ChatTurnRequest(history: history, message: draft, help: help,
                                       permission: draft.permission,
                                       pinnedSkills: pinnedSkills,
                                       resumeSessionID: resumeID, model: session.model, effort: session.effort,
@@ -554,6 +614,21 @@ extension WorkspaceWindowModel {
                 guard !Task.isCancelled else { return }
                 self.lastRunSnapshot = start
                 self.runStarts[id] = RunStart(snapshot: start)
+            }
+            // A pinned Codex skill resolves only once Codex has listed its skills (for example the
+            // first message after reopening the workspace), so wait for that list before sending.
+            if provider == .codex, let self, pinnedSkills.count < draft.skills.count {
+                self.loadCodexSkillsIfNeeded()
+                if let pending = self.codexSkillsTask { await pending.value }
+                guard !Task.isCancelled else { return }
+                request.pinnedSkills = self.skillCatalog.pinned(named: draft.skills, for: provider)
+                let found = Set((request.pinnedSkills ?? []).map(\.key))
+                let missing = draft.skills.filter { !found.contains($0.lowercased()) }
+                if !missing.isEmpty {
+                    self.chats.update(id) {
+                        $0.messages.append(ChatMessage(role: .notice, text: "Couldn’t load skill \(missing.joined(separator: ", ")); sent without it."))
+                    }
+                }
             }
             let stream = adapter.stream(request, control: control)
             var retryFresh = false
@@ -951,6 +1026,10 @@ struct ChatView: View {
             navigator.messages = { [weak model = window, chatID] in model?.chats.session(chatID)?.messages ?? [] }
         }
         .onAppear { if session?.messages.isEmpty == true { focusComposer() } }
+        .task(id: session?.provider) {
+            // Codex reports its own skills only through its process; ask once a Codex chat is shown.
+            if session?.provider == .codex { window.loadCodexSkillsIfNeeded() }
+        }
         .onExitCommand { window.escape() }
         .onChange(of: composer.focusRequest) { focusComposer() }
         .onChange(of: composerFocused) { _, focused in
@@ -1015,6 +1094,9 @@ struct ChatView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.chatFindHighlight, navigator.highlight)
             .environment(\.chatSyntax, ChatSyntax(registry: window.registry, settings: window.settings))
+            .environment(\.openURL, OpenURLAction { url in
+                window.openChatLink(url) ? .handled : .systemAction
+            })
         }
         .scrollPosition(id: Binding(get: { navigator.topItemID }, set: { navigator.topItemID = $0 }), anchor: .top)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -1407,8 +1489,10 @@ struct ChatView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(pinnedSkills, id: \.self) { skillName in
-                        let description = window.skillCatalog.skill(named: skillName)?.description
-                        ChatSkillPill(name: skillName, description: description) {
+                        let provider = session?.provider ?? .claude
+                        let skill = window.skillCatalog.skill(named: skillName, for: provider)
+                        let owner = skill.flatMap { $0.isAvailable(for: provider) ? nil : $0.provider }
+                        ChatSkillPill(name: skillName, description: skill?.description, unavailableOwner: owner) {
                             window.unpinChatSkill(skillName, from: chatID)
                         }
                     }
@@ -1429,7 +1513,10 @@ struct ChatView: View {
                     }
                     ForEach(suggestions) { suggestion in
                         ChatAttachmentPill(attachment: suggestion.label, style: .suggested, action: {
-                            window.pinChatContext(suggestion.snapshot(), to: chatID, source: suggestion.id)
+                            Task { @MainActor in
+                                let attachment = await suggestion.capture()
+                                window.pinChatContext(attachment, to: chatID, source: suggestion.id)
+                            }
                         })
                     }
                 }
@@ -1582,7 +1669,8 @@ struct ChatView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.tint)
-            .disabled(composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                      && !((session?.pinnedContext.map(\.attachment) ?? []) + composer.attachments).contains(where: { $0.kind == .image }))
             .help(session?.isRunning == true
                   ? (session.map(window.willSteerChat) == true ? "Send into running reply (Return)" : "Queue follow-up (Return)")
                   : "Send (Return)")
@@ -2052,6 +2140,8 @@ private struct ChatMessageImages: View {
 private struct ChatSkillPill: View {
     let name: String
     var description: String? = nil
+    /// Set when only another provider's CLI can load this skill: dimmed and not sent.
+    var unavailableOwner: ChatProvider? = nil
     var remove: (() -> Void)? = nil
 
     var body: some View {
@@ -2063,7 +2153,10 @@ private struct ChatSkillPill: View {
             .padding(.leading, 8)
             .padding(.trailing, remove == nil ? 8 : 4)
             .padding(.vertical, 3)
-            .help(description?.isEmpty == false ? description! : "Skill: \(name)")
+            .help(unavailableOwner.map { "Only available in \($0.displayName); not sent with this model" }
+                ?? (description?.isEmpty == false ? description! : "Skill: \(name)"))
+            .opacity(unavailableOwner == nil ? 1 : 0.45)
+            .strikethrough(unavailableOwner != nil)
             if let remove {
                 Button(action: remove) {
                     Image(systemName: "xmark.circle.fill")

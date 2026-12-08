@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "Human requested replacing the Changes pane's name-only context with uncommitted changes. ChatSuggestions.swift adds async capture for Changes; ChatsUI.swift awaits it; SmartEntrySidebar.swift and AddToChatAction in ChatContextPicker.swift support async sidebar capture. All entry points use gitChangesChatContext, which now snapshots branch before awaiting Git, reports omitted paths/diff limitations and command errors. Changes suggestions are suppressed when a .changes attachment exists. docs/help/08-chats.md documents snapshot scope and refresh. Verification: swift build and scripts/build-app.sh passed; git diff --check passed. Launched scripts/open-fixture-app.sh /tmp/pre-changes-context-settings.json -PreSidebarFixture workspace, opened scratch /tmp/pre-changes-context-check, Go > Changes then sidebar right-click > Add to Context. AX showed Unpin Uncommitted Changes (1); saved .pre/chats JSON contained [A.] example.txt and its added-line diff. No agent turn sent or provider CLI started. Pre Dev quit afterwards. No tests run (routine wiring per AGENTS.md). Outstanding: open-pane pill in split and picker duplicate suppression need UI check. Note: snapshots remain pinned until removed; reattach to refresh. Untracked contents remain omitted, before-first-commit diff is staged only, matching existing picker behavior.",
+  "createdAt" : "2026-12-08T18:53:48.485Z",
+  "id" : "2026-12-08-2",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "17"
+  ],
+  "title" : "Attach Git contents from Changes",
+  "updatedAt" : "2026-12-08T18:53:48.485Z",
+  "updatedBy" : "agent:codex"
+}

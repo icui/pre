@@ -163,6 +163,14 @@ public struct CodexAppServerClient: AgentSessionClient {
         AgentRateLimitParser.parseCodexEnvelope(result)
     }
 
+    public static func skillsListRequest(id: Int, cwd: URL) -> Data? {
+        CodexAppServerCodec.skillsListRequest(id: id, cwd: cwd.path)
+    }
+
+    public static func parseSkillsListResponse(_ result: [String: Any]) -> [AgentSkill]? {
+        CodexAppServerCodec.parseSkillsList(result)
+    }
+
     static let permissionsMethod = "item/permissions/requestApproval"
     static let userInputMethod = "item/tool/requestUserInput"
     static let approvalMethods: Set<String> = [

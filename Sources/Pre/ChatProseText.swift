@@ -60,11 +60,13 @@ struct ChatProseText: NSViewRepresentable {
         view.isHorizontallyResizable = false
         view.linkTextAttributes = [.foregroundColor: NSColor.linkColor, .cursor: NSCursor.pointingHand]
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.delegate = context.coordinator
         return view
     }
 
     func updateNSView(_ view: ProseTextView, context: Context) {
         view.isOccludedByPopup = isOccluded
+        context.coordinator.openURL = context.environment.openURL
         let shown = Shown(items: items, images: images.mapValues(ObjectIdentifier.init))
         if context.coordinator.shown != shown {
             context.coordinator.shown = shown
@@ -96,8 +98,18 @@ struct ChatProseText: NSViewRepresentable {
         let images: [String: ObjectIdentifier]
     }
 
-    final class Coordinator {
+    final class Coordinator: NSObject, NSTextViewDelegate {
         var shown: Shown?
+        /// Link clicks go through SwiftUI's `openURL`, so a chat can open file links in Pre.
+        var openURL: OpenURLAction?
+
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            let url = (link as? URL) ?? (link as? String).flatMap { URL(string: $0) }
+            guard let url, let openURL else { return false }
+            openURL(url)
+            return true
+        }
+
         /// The Find in Chat query last highlighted.
         var highlighted: ChatFindHighlight??
     }

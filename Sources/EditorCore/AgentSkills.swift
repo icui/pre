@@ -1,12 +1,18 @@
 import Foundation
 
-/// A reusable instruction set loaded from a `SKILL.md` file (bundled in Pre, global, `.agents/skills`, or `.pre/skills`).
+/// A reusable instruction set loaded from a `SKILL.md` file: Pre's own skills (bundled, global,
+/// `.agents/skills`, `.pre/skills`), which work with every provider, or a skill a CLI installed
+/// itself (its personal skills and enabled plugins), which only that provider can load.
 public struct AgentSkill: Identifiable, Hashable, Sendable {
     public enum Source: String, Codable, Hashable, Sendable {
         case bundled
         case global
         case agents
         case pre
+        /// Installed for Claude Code (`~/.claude/skills`, `.claude/skills`, or an enabled plugin).
+        case claude
+        /// Reported by Codex `skills/list` (its own skills and enabled plugins).
+        case codex
 
         public var displayName: String {
             switch self {
@@ -14,6 +20,8 @@ public struct AgentSkill: Identifiable, Hashable, Sendable {
             case .global: "Global"
             case .agents: ".agents"
             case .pre: ".pre"
+            case .claude: "Claude Code"
+            case .codex: "Codex"
             }
         }
     }
@@ -24,19 +32,34 @@ public struct AgentSkill: Identifiable, Hashable, Sendable {
     /// Path to `SKILL.md` on disk, if backed by a file.
     public var fileURL: URL?
     public var source: Source
+    /// The only provider that can load this skill; nil for Pre's skills, which work with every provider.
+    public var provider: ChatProvider?
+    /// The CLI plugin that installed this skill, if any.
+    public var plugin: String?
 
-    public var id: String { name.lowercased() }
+    /// Lookup key for pinned names (case-insensitive name).
+    public var key: String { name.lowercased() }
+    public var id: String { provider.map { "\($0.rawValue)/\(key)" } ?? key }
 
-    public init(name: String, description: String = "", body: String, fileURL: URL? = nil, source: Source = .bundled) {
+    public init(name: String, description: String = "", body: String, fileURL: URL? = nil, source: Source = .bundled,
+                provider: ChatProvider? = nil, plugin: String? = nil) {
         self.name = name
         self.description = description
         self.body = body
         self.fileURL = fileURL
         self.source = source
+        self.provider = provider
+        self.plugin = plugin
+    }
+
+    /// Whether a chat with `provider` can use this skill.
+    public func isAvailable(for provider: ChatProvider) -> Bool {
+        self.provider == nil || self.provider == provider
     }
 
     /// Parses a `SKILL.md` file with optional YAML frontmatter (`---` ... `---`).
-    public static func parse(markdown: String, fallbackName: String, fileURL: URL? = nil, source: Source = .bundled) -> AgentSkill? {
+    public static func parse(markdown: String, fallbackName: String, fileURL: URL? = nil, source: Source = .bundled,
+                             provider: ChatProvider? = nil, plugin: String? = nil) -> AgentSkill? {
         let normalized = markdown.replacingOccurrences(of: "\r\n", with: "\n")
         let lines = normalized.components(separatedBy: "\n")
         var name = fallbackName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -63,7 +86,8 @@ public struct AgentSkill: Identifiable, Hashable, Sendable {
 
         let body = bodyLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, !body.isEmpty else { return nil }
-        return AgentSkill(name: name, description: description, body: body, fileURL: fileURL, source: source)
+        return AgentSkill(name: name, description: description, body: body, fileURL: fileURL, source: source,
+                          provider: provider, plugin: plugin)
     }
 
     private static func unquote(_ value: String) -> String {
@@ -75,7 +99,8 @@ public struct AgentSkill: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Skills available to a workspace window: bundled skills and optional global/workspace skill folders.
+/// Skills available to a workspace window: Pre's skills (bundled, global, workspace folders) for
+/// every provider, plus each CLI's own installed skills, offered only in that provider's chats.
 public struct SkillCatalog: Equatable, Sendable {
     public private(set) var skills: [AgentSkill]
     /// Host-provided skill root folders that CLIs wouldn't discover on their own (bundled, global,
@@ -158,19 +183,50 @@ public struct SkillCatalog: Equatable, Sendable {
         return SkillCatalog(skills: resolved, hostRootFolders: hostRoots)
     }
 
-    public func skill(named name: String) -> AgentSkill? {
-        let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !key.isEmpty else { return nil }
-        return skills.first { $0.id == key }
+    /// Replaces `provider`'s own skills. Ones that duplicate a Pre skill (same name or file, such
+    /// as Codex reporting Pre's extra roots back) are dropped, because Pre's skill already covers them.
+    public mutating func setNativeSkills(_ native: [AgentSkill], for provider: ChatProvider) {
+        var kept = skills.filter { $0.provider != provider }
+        let shared = kept.filter { $0.provider == nil }
+        let sharedKeys = Set(shared.map(\.key))
+        let sharedFiles = Set(shared.compactMap { $0.fileURL?.standardizedFileURL.path })
+        var seen: Set<String> = []
+        for var skill in native {
+            skill.provider = provider
+            guard !sharedKeys.contains(skill.key),
+                  !(skill.fileURL.map { sharedFiles.contains($0.standardizedFileURL.path) } ?? false),
+                  seen.insert(skill.key).inserted else { continue }
+            kept.append(skill)
+        }
+        skills = kept
     }
 
-    /// Resolves pinned skill names in order, deduplicated.
-    public func pinned(named names: [String]) -> [AgentSkill] {
+    /// The skills a chat with `provider` can use: Pre's skills, then that provider's own.
+    public func skills(for provider: ChatProvider) -> [AgentSkill] {
+        skills.filter { $0.isAvailable(for: provider) }
+    }
+
+    /// The skill named `name` (case-insensitive), preferring Pre's skills, then `provider`'s own,
+    /// then another CLI's (check `isAvailable(for:)` before sending it).
+    public func skill(named name: String, for provider: ChatProvider? = nil) -> AgentSkill? {
+        let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return nil }
+        let matches = skills.filter { $0.key == key }
+        return matches.first { $0.provider == nil }
+            ?? matches.first { $0.provider == provider }
+            ?? matches.first
+    }
+
+    /// Resolves pinned skill names in order, deduplicated. With `provider`, names that only
+    /// another CLI can load are left out.
+    public func pinned(named names: [String], for provider: ChatProvider? = nil) -> [AgentSkill] {
         guard !names.isEmpty else { return [] }
         var seen: Set<String> = []
         var result: [AgentSkill] = []
         for name in names {
-            if let skill = skill(named: name), seen.insert(skill.id).inserted {
+            if let skill = skill(named: name, for: provider),
+               provider.map(skill.isAvailable(for:)) ?? true,
+               seen.insert(skill.key).inserted {
                 result.append(skill)
             }
         }

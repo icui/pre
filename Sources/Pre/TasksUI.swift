@@ -470,6 +470,25 @@ extension WorkspaceWindowModel {
 
     /// Opens a file location from task output or the Problems list as a smart entry at its
     /// remembered location, jumping to `line` (and optional `column`) and recording Back/Forward history.
+    /// Opens a file link from a chat reply in Pre, at its line when it has one. Returns false
+    /// for web links, which open in the default browser.
+    func openChatLink(_ url: URL) -> Bool {
+        guard let link = ChatFileLink(url, root: mainFolder) else { return false }
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: link.fileURL.path, isDirectory: &isFolder) else {
+            NSSound.beep()
+            return true
+        }
+        if isFolder.boolValue {
+            openFolder(link.fileURL)
+        } else if let line = link.line {
+            openProblemLocation(link.fileURL, line: line, column: link.column)
+        } else {
+            openFile(FileNode.canonical(link.fileURL), relativeTo: containingFolder(of: FileNode.canonical(link.fileURL)))
+        }
+        return true
+    }
+
     func openProblemLocation(_ url: URL, line: Int, column: Int? = nil) {
         let canonical = FileNode.canonical(url)
         guard FileManager.default.fileExists(atPath: canonical.path) else {

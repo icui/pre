@@ -6,6 +6,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     case newFile, newFolder, renameFile, duplicateFile, moveToTrash, openContainingFolder, revealInFinder
     case compare, previousCursorPosition, nextCursorPosition, previousPrompt, nextPrompt, home, showHistory, nextUnread, unifiedInput, goToLine, restoreDefaultEntries, find, findAndReplace, findInFiles, findNext, findPrevious, findSelection
     case close, closeOtherPanes, reopenClosedPane, undo, redo, toggleComment, indent, outdent, toggleWordWrap, togglePreview
+    case zoomIn, zoomOut, resetZoom
     case togglePin, openRight, openLeft, openAbove, openBelow, closeEntry
     case splitRight, splitLeft, splitAbove, splitBelow, resetSplitSizes
     case previousConflict, nextConflict
@@ -65,6 +66,9 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .outdent: ("Outdent", "Edit", "cmd+[")
         case .toggleWordWrap: ("Toggle Word Wrap", "View", "cmd+ctrl+w")
         case .togglePreview: ("Toggle Preview", "View", "cmd+shift+p")
+        case .zoomIn: ("Zoom In", "View", "cmd+=")
+        case .zoomOut: ("Zoom Out", "View", "cmd+-")
+        case .resetZoom: ("Reset Zoom", "View", "cmd+0")
         case .togglePin: ("Toggle Sidebar Pin", "View", nil)
         case .splitRight: ("Split Right", "View", "cmd+d")
         case .splitLeft: ("Split Left", "View", "cmd+shift+opt+left")
@@ -128,6 +132,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .showTerminal: ["ctrl+`"] // VS Code's and Zed's terminal toggle; ⌘J is their panel toggle.
         case .splitRight: ["cmd+shift+opt+right"]
         case .splitBelow: ["cmd+shift+opt+down"]
+        case .zoomIn: ["cmd+shift+="] // ⌘+ on a US keyboard.
         default: []
         }
     }

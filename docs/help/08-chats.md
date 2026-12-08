@@ -18,7 +18,9 @@ Press Esc in the message field to release keyboard focus and keep your draft. Cl
 
 Other panes and popups open in your window appear as suggested pills above the message field, with a light fill and dashed outline. Suggested pills are not sent until you click them. Click a dashed pill to include it in the chat (it turns solid and pins its current snapshot for this chat); click it again or click **×** to exclude it.
 
-Open editors contribute their selection or current file text, including unsaved edits. Find, Problems, Plan, terminals and builds contribute their current results or output. Select text in a terminal or build to include just that text instead; its pill shows the terminal's or build's name and a short preview, such as `zsh · “swift build…”`. Other panes contribute their names. Selecting different text in the same file adds a new suggestion alongside a pinned excerpt.
+Open editors contribute their selection or current file text, including unsaved edits. Open image previews contribute their image. Find, Problems, Plan, terminals and builds contribute their current results or output. Select text in a terminal or build to include just that text instead; its pill shows the terminal's or build's name and a short preview, such as `zsh · “swift build…”`. Other panes contribute their names. Selecting different text in the same file adds a new suggestion alongside a pinned excerpt.
+
+The **Changes** pane contributes **Uncommitted Changes**: the branch, changed file paths, and a shortened Git diff, just like **+ → Uncommitted Git Changes**. The sidebar’s **Add to Context** uses the same snapshot. It captures saved changes when you attach it; remove and attach it again to refresh. Omitted paths and diff limits are noted in the attachment. Untracked files are listed without their contents; binary files have no text diff. Before the first commit, only staged changes have a diff.
 
 When you press ⌘K with text selected in an editor, terminal, or build—or while Find or Problems is focused—that selection or list starts included (solid) for your first message. Manually added context starts pinned (solid with a pin icon), including items chosen through **+**, **New Chat with File**, **New Chat with Selection**, **Add to Context**, **Add to Chat**, and **Use Again**. Click a pinned manual item to keep it for the next message only.
 
@@ -26,13 +28,13 @@ Right-click a sidebar entry and choose **Add to Context** to pin its current con
 
 Right-click in an editor, on a Find match, or on a Problems row and choose **Add to Chat**. Pre pins the item to the active chat. If several chats are active, choose a title. If none are active, Pre opens a new draft.
 
-Click **+** beside the message field to attach a skill, the last editor selection, current Find results, current Problems, uncommitted Git changes (the changed files and a shortened diff), a terminal or build, or a workspace file. Type part of a name or path to narrow the list. Choosing a file captures its current text, including unsaved editor changes.
+Click **+** beside the message field to attach a skill, the last editor selection, current Find results, current Problems, uncommitted Git changes (the changed files and a shortened diff), a terminal or build, or a workspace file. Type part of a name or path to narrow the list. Choosing a text file captures its current text, including unsaved editor changes; choosing an image file attaches the image. Any other file, such as a PDF, is attached by its path, and the agent opens it with its own tools. The agent always sees an attached file's workspace path, so when a long file is cut off it can read the rest.
 
-## Paste images
+## Images
 
-Copy a screenshot or an image (or image files in Finder) and press ⌘V in the message field. Each image becomes a pill with a thumbnail; click **×** to remove it, or click the pill to pin it for later messages. You can send an image with or without text. The sent message shows the images above your text; click one to open it.
+Attach an image file from **+**, an open image pane's suggested pill, **Add to Context** / **Add to Chat**, or **New Chat with File**, or copy a screenshot or image (or image files in Finder) and press ⌘V in the message field. Each image becomes a pill with a thumbnail; click **×** to remove it, or click the pill to pin it for later messages. You can send an image with or without text. The sent message shows the images above your text; click one to open it.
 
-Pre saves pasted images in `.pre/chats/images/`, downscaled to at most 2000 pixels on the longest side, and deletes them when you remove the chat. Claude Code, Codex and Antigravity receive the image itself. When text is also on the clipboard, ⌘V pastes the text. The Edit › Paste menu item pastes text only.
+Pre saves attached images in `.pre/chats/images/`, downscaled to at most 2000 pixels on the longest side, and deletes them when you remove the chat. Claude Code, Codex and Antigravity receive the image itself. When text is also on the clipboard, ⌘V pastes the text. The Edit › Paste menu item pastes text only.
 
 ## Send, follow up and stop
 
@@ -45,6 +47,8 @@ Math written in LaTeX is formatted. An equation on its own lines, between `$$…
 Inline math, between `$…$` or `\(…\)`, flows with the sentence as text: variables are italic, `x^2` and `x_i` become superscripts and subscripts, and symbols such as `\alpha` or `\le` become α and ≤. Fractions and roots are written flat, like `(a + b)/2`, and an inline matrix appears as its source. A dollar amount such as "$5 and $10" stays as text.
 
 Right-click an equation and choose **Copy LaTeX** to copy its source.
+
+Click a file link in a reply, such as `Sources/App.swift:42`, to open the file in Pre at that line. Paths are relative to the workspace folder; web links open in your browser.
 
 ## Move around a long chat
 
@@ -109,7 +113,16 @@ Point out bugs and edge cases before style notes.
 
 Type `/` at the start of a message or a new line to browse available skills. Keep typing to filter by name or description. The first match is highlighted. Use ↑ or ↓ to move the highlight, then press Tab or Return to attach that skill. You can also click a match. Typing a full name followed by Space (for example, `/plan `) attaches that skill. Press Escape to dismiss the matches and keep the slash text in your message. You can also choose a skill from **+** beside the message field. Attached skills appear as pills above the message field. Click a pill’s **×** to remove it for later messages. Claude Code receives host skill folders via `--plugin-dir` alongside attached skill instructions. Codex receives host skill roots on startup and attaches file-backed skills natively on each turn. Antigravity receives attached skill text in the prompt.
 
-Open **Settings → Agents → Skills** to view loaded skills with their source (`Bundled`, `Global`, `.agents`, or `.pre`), open any non-bundled `SKILL.md` in Pre, reload after editing, or open the Global, `.agents/skills`, or `.pre/skills` folder in Pre. Changes to global skills load automatically and apply from your next message.
+#### Skills installed for a CLI
+
+Each CLI's own skills appear too, but only in chats with that provider, because no other CLI can load them:
+
+- **Claude Code**: `~/.claude/skills/`, the workspace's `.claude/skills/`, and the skills of every plugin turned on in Claude Code's `enabledPlugins` settings. Plugin skills are named `plugin:skill`, for example `/mattpocock-skills:tdd`.
+- **Codex**: the skills Codex itself reports, including those of its enabled plugins. Pre asks Codex for them the first time you show a Codex chat in a window.
+
+Attaching one of these tells the agent to use that skill by name, and the CLI loads it with its own files. If you switch a chat to a model from another provider, a skill only the old provider can load stays as a dimmed, struck-through pill and isn't sent; switch back to use it again. Antigravity chats offer only Pre's skills.
+
+Open **Settings → Agents → Skills** to view loaded skills with their source (`Bundled`, `Global`, `.agents`, `.pre`, `Claude Code` or `Codex`, plus the plugin name), open any non-bundled `SKILL.md` in Pre, reload after editing, or open the Global, `.agents/skills`, or `.pre/skills` folder in Pre. Changes to global skills load automatically and apply from your next message.
 
 ## Claude Code
 

@@ -201,7 +201,7 @@ public enum AgentPromptBuilder {
         )
         // A resumed session already has the pinned skill instructions, unless the skill list changed since the last message.
         let previousSkills = request.history.last { $0.role == .user }.map { normalizeSkillNames($0.skills) }
-        let currentSkills = request.resolvedPinnedSkills(catalog: skillCatalog).map(\.id)
+        let currentSkills = request.resolvedPinnedSkills(catalog: skillCatalog).map(\.key)
         let switched = resuming && delivery.inlinesPinnedSkillsInPrompt
             && previousSkills != nil && previousSkills != currentSkills
         if !resuming, !instructions.isEmpty {
@@ -221,11 +221,24 @@ public enum AgentPromptBuilder {
         var room = attachmentLimit
         var attached: [String] = []
         for attachment in request.message.attachments where attachment.kind != .image {
-            var text = attachment.text
             guard room > 200 else { break }
-            if text.utf8.count > room { text = String(text.prefix(room)) + "\n… (truncated)" }
+            // Files and selections name their workspace path, so the agent can open the file itself.
+            let isFile = attachment.kind == .file || attachment.kind == .selection
+            let path = isFile ? attachment.path.flatMap { $0.isEmpty ? nil : $0 } : nil
+            let header = "[\(attachment.kind.rawValue): \(path.map { attachment.kind == .selection ? attachment.title + " in " + $0 : $0 } ?? attachment.title)]"
+            if let path, attachment.kind == .file, attachment.text.isEmpty {
+                attached.append(header + "\nNot included as text; open `\(path)` to read it.")
+                continue
+            }
+            var text = attachment.text
+            var truncated = text.hasSuffix("\n… (truncated)")
+            if text.utf8.count > room {
+                text = String(text.prefix(room)) + "\n… (truncated)"
+                truncated = true
+            }
             room -= text.utf8.count
-            attached.append("[\(attachment.kind.rawValue): \(attachment.title)]\n```\n\(text)\n```")
+            let rest = truncated ? path.map { "\nOpen `\($0)` to read the rest." } ?? "" : ""
+            attached.append(header + "\n```\n\(text)\n```" + rest)
         }
         if !attached.isEmpty { parts.append("Attached context:\n" + attached.joined(separator: "\n")) }
         let images = request.message.attachments.filter { $0.kind == .image }.compactMap(\.path)

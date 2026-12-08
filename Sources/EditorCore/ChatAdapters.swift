@@ -43,11 +43,16 @@ public struct ChatTurnRequest: Sendable {
     }
 
     /// Combined instruction text for prompt injection: pinned skill bodies (when `includeFileBackedSkills`
-    /// is true, or always for inline-only skills without a file on disk).
+    /// is true, or always for inline-only skills without a file on disk). A skill the CLI installed
+    /// itself is named rather than inlined, so it loads with its own scripts and references.
     public func effectiveInstructions(includeFileBackedSkills: Bool = true, catalog: SkillCatalog = .bundled) -> String {
         var parts: [String] = []
         for skill in resolvedPinnedSkills(catalog: catalog) {
             if !includeFileBackedSkills, skill.fileURL != nil { continue }
+            if skill.provider != nil {
+                parts.append("Use the `\(skill.name)` skill for this chat.")
+                continue
+            }
             let body = skill.body.trimmingCharacters(in: .whitespacesAndNewlines)
             if !body.isEmpty { parts.append(body) }
         }

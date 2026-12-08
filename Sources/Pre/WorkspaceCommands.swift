@@ -137,6 +137,10 @@ struct EditorCommands: Commands {
             Divider()
             windowCommandButton(.toggleWordWrap, window)
             windowCommandButton(.togglePreview, window)
+            Divider()
+            windowCommandButton(.zoomIn, window)
+            windowCommandButton(.zoomOut, window)
+            windowCommandButton(.resetZoom, window)
         }
     }
 }

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: clicking file links in chat replies showed Finder's \"The application can't be opened. -50\".\n\nCause: ChatProseText (NSTextView) had no link handler, so relative links like `Sources/Foo.swift:12` were passed to NSWorkspace.\n\nChanges: new `EditorCore/ChatFileLink.swift` parses `path`, `path:line[:col]`, `#L12`, `#L12C3`, `#L5-L9`, `file://` and `~/` links, with relative paths resolved against the main folder; web schemes return nil. `ChatProseText` coordinator is now the text view's delegate and sends clicks to SwiftUI `openURL`. `ChatView` sets `openURL` to `WorkspaceWindowModel.openChatLink` (TasksUI.swift), which opens folders, files, or files at a line via `openProblemLocation`, and beeps when the path is missing. Help: docs/help/08-chats.md.\n\nVerification: `swift build` passed. A throwaway swiftc script checked the parser on 8 link forms and every result was correct. Not checked in Pre Dev.\n\n**Note:** GitHub panes also use ChatProseText but keep the default openURL, so they behave as before.",
+  "createdAt" : "2026-12-08T19:44:32.711Z",
+  "date" : "2026-12-08",
+  "id" : "2026-12-08-4",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Chat reply file links open in Pre",
+  "updatedAt" : "2026-12-08T19:44:32.711Z",
+  "updatedBy" : "agent:claude"
+}

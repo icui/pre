@@ -41,6 +41,48 @@ protocol FilePreviewRenderer: Sendable {
     var priority: Int { get }
     func canPreview(url: URL, contentType: UTType?, presentation: FilePreviewPresentation) -> Bool
     @MainActor func makeView(source: FilePreviewSource, context: FilePreviewContext) -> AnyView
+    /// The zoom a pane opens at, or nil when the renderer can't zoom (View › Zoom In/Out stay disabled).
+    var defaultZoom: PreviewZoom? { get }
+}
+
+extension FilePreviewRenderer {
+    var defaultZoom: PreviewZoom? { nil }
+}
+
+/// Per-file zoom of preview panes and popups, shared by the status bar buttons and the
+/// View › Zoom In / Zoom Out / Reset Zoom commands. Kept in memory only; reopening starts at the default.
+@MainActor
+final class PreviewZoomStore: ObservableObject {
+    @Published private var zooms: [URL: PreviewZoom] = [:]
+    /// The scale Fit shows right now, reported by fit-capable renderers; not published.
+    private var fitScales: [URL: Double] = [:]
+
+    func zoom(for url: URL, default initial: PreviewZoom) -> PreviewZoom {
+        zooms[url] ?? initial
+    }
+
+    func set(_ zoom: PreviewZoom, for url: URL, default initial: PreviewZoom) {
+        let current = self.zoom(for: url, default: initial)
+        if case .scale(let a) = current, case .scale(let b) = zoom, abs(a - b) < 0.0001 { return }
+        if current == zoom { return }
+        zooms[url] = zoom == initial ? nil : zoom
+    }
+
+    func setFitScale(_ scale: Double?, for url: URL) {
+        fitScales[url] = scale
+    }
+
+    func zoomIn(_ url: URL, default initial: PreviewZoom) {
+        set(zoom(for: url, default: initial).zoomedIn(fitScale: fitScales[url]), for: url, default: initial)
+    }
+
+    func zoomOut(_ url: URL, default initial: PreviewZoom) {
+        set(zoom(for: url, default: initial).zoomedOut(fitScale: fitScales[url]), for: url, default: initial)
+    }
+
+    func reset(_ url: URL, default initial: PreviewZoom) {
+        set(initial, for: url, default: initial)
+    }
 }
 
 /// Central registry mapping files to preview renderers by priority.

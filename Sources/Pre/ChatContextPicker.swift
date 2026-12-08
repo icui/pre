@@ -46,17 +46,25 @@ extension WorkspaceWindowModel {
                               text: String(output.trimmingCharacters(in: .newlines).suffix(ChatAttachment.textLimit)))
     }
 
-    /// Bounded summary + diff of uncommitted Git working-tree changes, or nil when clean.
+    /// Bounded summary + diff of uncommitted Git changes, or nil when clean.
     func gitChangesChatContext() async -> ChatAttachment? {
         guard let git, !git.status.changes.isEmpty else { return nil }
         let changes = git.status.changes
+        let branch = git.status.branch
+        let hasHead = git.head != nil
         let summaryLines = changes.prefix(30).map { "[\($0.index)\($0.worktree)] \($0.path)" }
-        let diffArgs = git.head != nil
+        let diffArgs = hasHead
             ? ["diff", "HEAD", "--no-ext-diff", "--unified=1"]
             : ["diff", "--cached", "--no-ext-diff", "--unified=1"]
-        let diffOutput = await gitCommand(diffArgs, at: git.root).stdoutText
-        let budgetedDiff = CommitDiffBudgeter.budget(diffOutput, maxTotalChars: 6000)
-        var text = "Branch: \(git.status.branch)\nChanged files (\(changes.count)):\n" + summaryLines.joined(separator: "\n")
+        let diffOutput = await gitCommand(diffArgs, at: git.root)
+        let budgetedDiff = CommitDiffBudgeter.budget(diffOutput.stdoutText, maxTotalChars: 6000)
+        var text = "Branch: \(branch)\nChanged files (\(changes.count)):\n" + summaryLines.joined(separator: "\n")
+        if changes.count > summaryLines.count {
+            text += "\n[\(changes.count - summaryLines.count) more file paths omitted]"
+        }
+        text += "\n\nSnapshot captured when attached. Diff excerpt may omit files or hunks. Untracked file contents are not included; binary changes have no text diff."
+        if !hasHead { text += " Before the first commit, the diff includes staged changes only." }
+        if !diffOutput.outcome.isSuccess { text += "\nDiff unavailable: " + diffOutput.stderrText }
         if !budgetedDiff.isEmpty {
             text += "\n\nDiff:\n" + budgetedDiff
         }
@@ -73,7 +81,7 @@ struct AddToChatAction: View {
     var title = "Add to Chat"
     /// When set, shows only this symbol (the title stays as the accessibility label and tooltip).
     var systemImage: String? = nil
-    let attachment: () -> ChatAttachment?
+    let attachment: @MainActor () async -> ChatAttachment?
 
     var body: some View {
         if let systemImage {
@@ -109,7 +117,9 @@ struct AddToChatAction: View {
     }
 
     private func attach(to id: SmartEntry.ID?) {
-        if let attachment = attachment() { window.addChatContext(attachment, to: id) }
+        Task { @MainActor in
+            if let attachment = await attachment() { window.addChatContext(attachment, to: id) }
+        }
     }
 }
 
@@ -140,9 +150,10 @@ struct ChatContextPicker: View {
     @StateObject private var state = PickerState()
 
     private var matchingSkills: [AgentSkill] {
-        let pinned = Set((window.chats.session(chatID)?.pinnedSkills ?? []).map { $0.lowercased() })
-        return window.skillCatalog.skills.filter { skill in
-            guard !pinned.contains(skill.id) else { return false }
+        guard let session = window.chats.session(chatID) else { return [] }
+        let pinned = Set(session.pinnedSkills.map { $0.lowercased() })
+        return window.skillCatalog.skills(for: session.provider).filter { skill in
+            guard !pinned.contains(skill.key) else { return false }
             guard !state.query.isEmpty else { return true }
             return skill.name.localizedCaseInsensitiveContains(state.query)
                 || skill.description.localizedCaseInsensitiveContains(state.query)

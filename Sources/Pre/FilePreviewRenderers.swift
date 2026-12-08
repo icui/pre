@@ -27,6 +27,38 @@ private struct PreviewStatusBar<Content: View>: View {
     }
 }
 
+/// Zoom Out, the zoom level (click: Fit ⇄ 100%, or reset), and Zoom In for a preview pane.
+private struct PreviewZoomControls: View {
+    @ObservedObject var store: PreviewZoomStore
+    let url: URL
+    let initial: PreviewZoom
+
+    var body: some View {
+        let zoom = store.zoom(for: url, default: initial)
+        HStack(spacing: 4) {
+            Button { store.zoomOut(url, default: initial) } label: {
+                Image(systemName: "minus.magnifyingglass")
+            }
+            .buttonStyle(FlatToolbarButtonStyle())
+            .help("Zoom Out")
+            .accessibilityLabel("Zoom Out")
+
+            Button(zoom.label) { store.set(zoom.toggled(default: initial), for: url, default: initial) }
+                .buttonStyle(FlatToolbarButtonStyle())
+                .monospacedDigit()
+                .help(zoom == initial ? (initial == .fit ? "Actual Size" : "Reset Zoom")
+                      : (initial == .fit ? "Zoom to Fit" : "Reset Zoom"))
+
+            Button { store.zoomIn(url, default: initial) } label: {
+                Image(systemName: "plus.magnifyingglass")
+            }
+            .buttonStyle(FlatToolbarButtonStyle())
+            .help("Zoom In")
+            .accessibilityLabel("Zoom In")
+        }
+    }
+}
+
 /// Light/dark checkerboard pattern for inspecting transparent images and SVGs.
 private struct TransparencyCheckerboard: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -81,9 +113,11 @@ struct MarkdownPreviewRenderer: FilePreviewRenderer {
         FilePreviewCatalog.builtIn.descriptor(for: url, contentType: contentType)?.id == "markdown"
     }
 
+    var defaultZoom: PreviewZoom? { .actualSize }
+
     @MainActor
     func makeView(source: FilePreviewSource, context: FilePreviewContext) -> AnyView {
-        AnyView(MarkdownPreviewView(source: source, context: context))
+        AnyView(MarkdownPreviewView(source: source, context: context, zooms: context.window.previewZooms))
     }
 }
 
@@ -169,6 +203,7 @@ private enum MarkdownPreviewParser {
 private struct MarkdownPreviewView: View {
     let source: FilePreviewSource
     let context: FilePreviewContext
+    @ObservedObject var zooms: PreviewZoomStore
 
     private final class StateModel: ObservableObject {
         @Published var segments: [MarkdownPreviewSegment] = []
@@ -177,6 +212,17 @@ private struct MarkdownPreviewView: View {
     }
 
     @StateObject private var state = StateModel()
+
+    /// Text scale: the pane's zoom; the explorer column always shows 100%.
+    private var scale: Double {
+        context.presentation == .pane
+            ? zooms.zoom(for: source.url, default: .actualSize).effectiveScale(fitScale: nil) : 1
+    }
+
+    /// A text style's system size times the zoom, so zoomed text reflows instead of scaling as a picture.
+    private func font(_ style: NSFont.TextStyle, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .system(size: NSFont.preferredFont(forTextStyle: style).pointSize * scale, weight: weight, design: design)
+    }
 
     var body: some View {
         let padding: CGFloat = context.presentation == .explorer ? 12 : 20
@@ -192,9 +238,10 @@ private struct MarkdownPreviewView: View {
                         segmentView(state.segments[index])
                     }
                 }
+                .font(font(.body))
                 .popupSafeTextSelection()
                 .padding(padding)
-                .frame(maxWidth: context.presentation == .pane ? 820 : .infinity, alignment: .leading)
+                .frame(maxWidth: context.presentation == .pane ? 820 * scale : .infinity, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -250,14 +297,14 @@ private struct MarkdownPreviewView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let language, !language.isEmpty {
                     Text(language)
-                        .font(.caption2.monospaced())
+                        .font(font(.caption2, design: .monospaced))
                         .foregroundStyle(.paneSecondary)
                         .padding(.horizontal, 10)
                         .padding(.top, 6)
                 }
                 ScrollView(.horizontal, showsIndicators: true) {
                     Text(verbatim: code)
-                        .font(.system(.callout, design: .monospaced))
+                        .font(font(.callout, design: .monospaced))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
                 }
@@ -265,7 +312,7 @@ private struct MarkdownPreviewView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         case let .image(alt, src):
-            MarkdownLocalImageView(alt: alt, source: src, baseURL: source.url.deletingLastPathComponent())
+            MarkdownLocalImageView(alt: alt, source: src, baseURL: source.url.deletingLastPathComponent(), scale: scale)
         }
     }
 
@@ -274,7 +321,8 @@ private struct MarkdownPreviewView: View {
         switch block {
         case let .heading(text, level):
             Text(text)
-                .font(level == 1 ? .title : (level == 2 ? .title2.weight(.semibold) : (level == 3 ? .title3.weight(.semibold) : .headline)))
+                .font(level == 1 ? font(.title1) : (level == 2 ? font(.title2, weight: .semibold)
+                      : (level == 3 ? font(.title3, weight: .semibold) : font(.headline, weight: .bold))))
                 .padding(.top, level == 1 ? 2 : (level == 2 ? 8 : 4))
                 .accessibilityAddTraits(.isHeader)
         case let .paragraph(text, quoteDepth):
@@ -329,7 +377,7 @@ private struct MarkdownPreviewView: View {
         case let .code(text):
             ScrollView(.horizontal, showsIndicators: true) {
                 Text(verbatim: text)
-                    .font(.system(.callout, design: .monospaced))
+                    .font(font(.callout, design: .monospaced))
                     .padding(10)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -359,6 +407,7 @@ private struct MarkdownLocalImageView: View {
     let alt: String
     let source: String
     let baseURL: URL
+    var scale: Double = 1
 
     private final class Loader: ObservableObject {
         @Published var image: NSImage?
@@ -373,7 +422,7 @@ private struct MarkdownLocalImageView: View {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
-                    .frame(maxWidth: min(image.size.width, 760), maxHeight: 480, alignment: .leading)
+                    .frame(maxWidth: min(image.size.width, 760) * scale, maxHeight: 480 * scale, alignment: .leading)
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             } else {
                 HStack(spacing: 6) {
@@ -420,22 +469,29 @@ struct SVGPreviewRenderer: FilePreviewRenderer {
         FilePreviewCatalog.builtIn.descriptor(for: url, contentType: contentType)?.id == "svg"
     }
 
+    var defaultZoom: PreviewZoom? { .actualSize }
+
     @MainActor
     func makeView(source: FilePreviewSource, context: FilePreviewContext) -> AnyView {
-        AnyView(SVGPreviewView(source: source, context: context))
+        AnyView(SVGPreviewView(source: source, context: context, zooms: context.window.previewZooms))
     }
 }
 
 private struct SVGPreviewView: View {
     let source: FilePreviewSource
     let context: FilePreviewContext
+    @ObservedObject var zooms: PreviewZoomStore
 
     private final class StateModel: ObservableObject {
-        @Published var zoom: Double = 1.0
         @Published var showCheckerboard = true
     }
 
     @StateObject private var state = StateModel()
+
+    private var zoom: Double {
+        context.presentation == .pane
+            ? zooms.zoom(for: source.url, default: .actualSize).effectiveScale(fitScale: nil) : 1
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -447,12 +503,12 @@ private struct SVGPreviewView: View {
                     Color.clear
                 } else {
                     let svgMarkup = source.liveText ?? loadDiskText(source.url) ?? ""
-                    let wrapped = Self.wrapSVG(svgMarkup, zoom: state.zoom)
+                    let wrapped = Self.wrapSVG(svgMarkup, zoom: zoom)
                     PreviewWebView(
                         html: wrapped,
                         baseURL: source.url.deletingLastPathComponent(),
                         revision: source.revision,
-                        zoom: state.zoom,
+                        zoom: zoom,
                         isTransparent: true
                     )
                 }
@@ -472,29 +528,9 @@ private struct SVGPreviewView: View {
                     .help("Toggle Transparency Grid")
                     .accessibilityLabel("Toggle Transparency Grid")
 
-                    zoomControls
+                    PreviewZoomControls(store: zooms, url: source.url, initial: .actualSize)
                 }
             }
-        }
-    }
-
-    private var zoomControls: some View {
-        HStack(spacing: 4) {
-            Button { state.zoom = max(0.25, state.zoom / 1.25) } label: {
-                Image(systemName: "minus.magnifyingglass")
-            }
-            .buttonStyle(FlatToolbarButtonStyle())
-            .help("Zoom Out")
-
-            Button("\(Int(round(state.zoom * 100)))%") { state.zoom = 1.0 }
-                .buttonStyle(FlatToolbarButtonStyle())
-                .help("Reset Zoom")
-
-            Button { state.zoom = min(8.0, state.zoom * 1.25) } label: {
-                Image(systemName: "plus.magnifyingglass")
-            }
-            .buttonStyle(FlatToolbarButtonStyle())
-            .help("Zoom In")
         }
     }
 
@@ -540,15 +576,18 @@ struct HTMLPreviewRenderer: FilePreviewRenderer {
         FilePreviewCatalog.builtIn.descriptor(for: url, contentType: contentType)?.id == "html"
     }
 
+    var defaultZoom: PreviewZoom? { .actualSize }
+
     @MainActor
     func makeView(source: FilePreviewSource, context: FilePreviewContext) -> AnyView {
-        AnyView(HTMLPreviewView(source: source, context: context))
+        AnyView(HTMLPreviewView(source: source, context: context, zooms: context.window.previewZooms))
     }
 }
 
 private struct HTMLPreviewView: View {
     let source: FilePreviewSource
     let context: FilePreviewContext
+    @ObservedObject var zooms: PreviewZoomStore
 
     private final class StateModel: ObservableObject {
         @Published var reloadToken: Int = 0
@@ -567,6 +606,8 @@ private struct HTMLPreviewView: View {
                     baseURL: source.url.deletingLastPathComponent(),
                     revision: source.revision &+ state.reloadToken,
                     zoom: 1.0,
+                    pageZoom: context.presentation == .pane
+                        ? zooms.zoom(for: source.url, default: .actualSize).effectiveScale(fitScale: nil) : 1,
                     isTransparent: false
                 )
             }
@@ -582,6 +623,8 @@ private struct HTMLPreviewView: View {
                     .buttonStyle(FlatToolbarButtonStyle())
                     .help("Reload Preview")
                     .accessibilityLabel("Reload Preview")
+
+                    PreviewZoomControls(store: zooms, url: source.url, initial: .actualSize)
 
                     Button("Open in Browser") {
                         NSWorkspace.shared.open(source.url)
@@ -599,6 +642,8 @@ private struct PreviewWebView: NSViewRepresentable {
     let baseURL: URL
     let revision: Int
     let zoom: Double
+    /// WebKit page zoom (HTML previews); the page keeps its scroll position and isn't reloaded.
+    var pageZoom: Double = 1
     let isTransparent: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -614,6 +659,7 @@ private struct PreviewWebView: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
+        if webView.pageZoom != pageZoom { webView.pageZoom = pageZoom }
         let key = "\(baseURL.path)|\(revision)|\(zoom)|\(html.hashValue)"
         guard context.coordinator.lastKey != key else { return }
         context.coordinator.lastKey = key
@@ -834,21 +880,22 @@ struct PDFPreviewRenderer: FilePreviewRenderer {
         FilePreviewCatalog.builtIn.descriptor(for: url, contentType: contentType)?.id == "pdf"
     }
 
+    var defaultZoom: PreviewZoom? { .fit }
+
     @MainActor
     func makeView(source: FilePreviewSource, context: FilePreviewContext) -> AnyView {
-        AnyView(PDFPreviewView(source: source, context: context))
+        AnyView(PDFPreviewView(source: source, context: context, zooms: context.window.previewZooms))
     }
 }
 
 private struct PDFPreviewView: View {
     let source: FilePreviewSource
     let context: FilePreviewContext
+    @ObservedObject var zooms: PreviewZoomStore
 
     private final class StateModel: ObservableObject {
         @Published var pageCount: Int = 0
         @Published var currentPage: Int = 1
-        @Published var zoomAction: Int = 0
-        @Published var zoomDelta: Int = 0 // -1 out, 0 fit, +1 in
     }
 
     @StateObject private var state = StateModel()
@@ -862,11 +909,19 @@ private struct PDFPreviewView: View {
                     url: source.url,
                     revision: source.revision,
                     compact: context.presentation == .explorer,
-                    zoomAction: state.zoomAction,
-                    zoomDelta: state.zoomDelta,
+                    zoom: context.presentation == .pane ? zooms.zoom(for: source.url, default: .fit) : .fit,
                     onPageInfo: { current, total in
                         if state.currentPage != current { state.currentPage = current }
                         if state.pageCount != total { state.pageCount = total }
+                    },
+                    onScaleChanged: { view in
+                        guard context.presentation == .pane else { return }
+                        if view.autoScales {
+                            zooms.setFitScale(view.scaleFactor, for: source.url)
+                        } else {
+                            // Pinch zoom: keep the stored zoom in step with what's on screen.
+                            zooms.set(.scale(view.scaleFactor), for: source.url, default: .fit)
+                        }
                     }
                 )
             }
@@ -883,28 +938,7 @@ private struct PDFPreviewView: View {
                         Text(formatByteSize(bytes))
                     }
                     Spacer()
-                    HStack(spacing: 4) {
-                        Button {
-                            state.zoomDelta = -1
-                            state.zoomAction += 1
-                        } label: { Image(systemName: "minus.magnifyingglass") }
-                        .buttonStyle(FlatToolbarButtonStyle())
-                        .help("Zoom Out")
-
-                        Button("Fit") {
-                            state.zoomDelta = 0
-                            state.zoomAction += 1
-                        }
-                        .buttonStyle(FlatToolbarButtonStyle())
-                        .help("Zoom to Fit")
-
-                        Button {
-                            state.zoomDelta = 1
-                            state.zoomAction += 1
-                        } label: { Image(systemName: "plus.magnifyingglass") }
-                        .buttonStyle(FlatToolbarButtonStyle())
-                        .help("Zoom In")
-                    }
+                    PreviewZoomControls(store: zooms, url: source.url, initial: .fit)
                     Button("Open in Default App") {
                         NSWorkspace.shared.open(source.url)
                     }
@@ -919,11 +953,11 @@ private struct PDFKitRepresentable: NSViewRepresentable {
     let url: URL
     let revision: Int
     let compact: Bool
-    let zoomAction: Int
-    let zoomDelta: Int
+    let zoom: PreviewZoom
     let onPageInfo: (Int, Int) -> Void
+    let onScaleChanged: (PDFView) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(onPageInfo: onPageInfo) }
+    func makeCoordinator() -> Coordinator { Coordinator(onPageInfo: onPageInfo, onScaleChanged: onScaleChanged) }
 
     func makeNSView(context: Context) -> PDFView {
         let view = PDFView()
@@ -938,44 +972,43 @@ private struct PDFKitRepresentable: NSViewRepresentable {
 
     func updateNSView(_ view: PDFView, context: Context) {
         context.coordinator.onPageInfo = onPageInfo
+        context.coordinator.onScaleChanged = onScaleChanged
         let key = "\(url.path)|\(revision)"
         if context.coordinator.loadedKey != key {
             context.coordinator.loadedKey = key
+            let scale = view.autoScales ? nil : view.scaleFactor
             view.document = PDFDocument(url: url)
-            view.autoScales = true
+            // A reload (the file changed on disk) keeps a fixed zoom.
+            if let scale { view.scaleFactor = scale } else { view.autoScales = true }
             context.coordinator.reportPage(view)
         }
-        if context.coordinator.lastZoomAction != zoomAction {
-            context.coordinator.lastZoomAction = zoomAction
-            if zoomDelta == 0 {
-                view.autoScales = true
-            } else if zoomDelta > 0 {
-                view.autoScales = false
-                view.zoomIn(nil)
-            } else {
-                view.autoScales = false
-                view.zoomOut(nil)
-            }
+        switch zoom {
+        case .fit:
+            if !view.autoScales { view.autoScales = true }
+        case .scale(let scale):
+            if view.autoScales { view.autoScales = false }
+            if abs(view.scaleFactor - scale) > 0.0001 { view.scaleFactor = scale }
         }
     }
 
     @MainActor
     final class Coordinator: NSObject {
         var loadedKey: String = ""
-        var lastZoomAction: Int = 0
         var onPageInfo: (Int, Int) -> Void
-        private var observer: NSObjectProtocol?
+        var onScaleChanged: (PDFView) -> Void
+        private var observers: [NSObjectProtocol] = []
 
-        init(onPageInfo: @escaping (Int, Int) -> Void) {
+        init(onPageInfo: @escaping (Int, Int) -> Void, onScaleChanged: @escaping (PDFView) -> Void) {
             self.onPageInfo = onPageInfo
+            self.onScaleChanged = onScaleChanged
         }
 
         isolated deinit {
-            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observers.forEach(NotificationCenter.default.removeObserver)
         }
 
         func observe(_ pdfView: PDFView) {
-            observer = NotificationCenter.default.addObserver(
+            observers.append(NotificationCenter.default.addObserver(
                 forName: .PDFViewPageChanged,
                 object: pdfView,
                 queue: .main
@@ -984,7 +1017,18 @@ private struct PDFKitRepresentable: NSViewRepresentable {
                     guard let self, let pdfView else { return }
                     self.reportPage(pdfView)
                 }
-            }
+            })
+            // Reported after the update that caused it, so the store never changes mid-render.
+            observers.append(NotificationCenter.default.addObserver(
+                forName: .PDFViewScaleChanged,
+                object: pdfView,
+                queue: .main
+            ) { [weak self, weak pdfView] _ in
+                Task { @MainActor [weak self, weak pdfView] in
+                    guard let self, let pdfView else { return }
+                    self.onScaleChanged(pdfView)
+                }
+            })
         }
 
         func reportPage(_ pdfView: PDFView) {
@@ -1015,31 +1059,54 @@ struct ImagePreviewRenderer: FilePreviewRenderer {
         FilePreviewCatalog.builtIn.descriptor(for: url, contentType: contentType)?.id == "image"
     }
 
+    var defaultZoom: PreviewZoom? { .fit }
+
     @MainActor
     func makeView(source: FilePreviewSource, context: FilePreviewContext) -> AnyView {
-        AnyView(ImagePreviewView(source: source, context: context))
+        AnyView(ImagePreviewView(source: source, context: context, zooms: context.window.previewZooms))
     }
 }
 
 private struct ImagePreviewView: View {
     let source: FilePreviewSource
     let context: FilePreviewContext
+    @ObservedObject var zooms: PreviewZoomStore
 
     private final class StateModel: ObservableObject {
         @Published var image: NSImage?
         @Published var pixelSize: CGSize?
         @Published var byteSize: Int64?
         @Published var failed = false
-        @Published var fitToView = true
-        @Published var zoom: Double = 1.0
         @Published var showCheckerboard = true
+        /// Size of the preview area, used to work out the scale Fit shows.
+        var viewportSize: CGSize = .zero
         var loadTask: Task<Void, Never>?
         var loadedKey: String = ""
+
+        /// The scale Fit shows: the image inside the area less its 20 pt padding on each side.
+        var fitScale: Double? {
+            guard let image else { return nil }
+            let base = pixelSize ?? image.size
+            let padding: CGFloat = 40
+            guard base.width > 0, base.height > 0,
+                  viewportSize.width > padding, viewportSize.height > padding else { return nil }
+            return min((viewportSize.width - padding) / base.width,
+                       (viewportSize.height - padding) / base.height)
+        }
 
         deinit { loadTask?.cancel() }
     }
 
     @StateObject private var state = StateModel()
+
+    private var zoom: PreviewZoom {
+        context.presentation == .pane ? zooms.zoom(for: source.url, default: .fit) : .fit
+    }
+
+    private func reportFitScale() {
+        guard context.presentation == .pane else { return }
+        zooms.setFitScale(state.fitScale, for: source.url)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1048,21 +1115,24 @@ private struct ImagePreviewView: View {
                     TransparencyCheckerboard()
                 }
                 if let image = state.image {
-                    if state.fitToView || context.presentation == .explorer {
+                    if case .scale(let scale) = zoom {
+                        let baseSize = state.pixelSize ?? image.size
+                        // Centered while smaller than the pane; scrolls once larger.
+                        GeometryReader { geometry in
+                            ScrollView([.horizontal, .vertical]) {
+                                Image(nsImage: image)
+                                    .resizable()
+                                    .frame(width: max(1, baseSize.width * scale),
+                                           height: max(1, baseSize.height * scale))
+                                    .padding(20)
+                                    .frame(minWidth: geometry.size.width, minHeight: geometry.size.height)
+                            }
+                        }
+                    } else {
                         Image(nsImage: image)
                             .resizable()
                             .scaledToFit()
                             .padding(context.presentation == .explorer ? 10 : 20)
-                    } else {
-                        let baseSize = state.pixelSize ?? image.size
-                        ScrollView([.horizontal, .vertical]) {
-                            Image(nsImage: image)
-                                .resizable()
-                                .frame(width: max(1, baseSize.width * state.zoom),
-                                       height: max(1, baseSize.height * state.zoom))
-                                .padding(20)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
                     }
                 } else if state.failed {
                     ContentUnavailableView("Can't Load Image", systemImage: "photo")
@@ -1071,6 +1141,10 @@ private struct ImagePreviewView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: {
+                state.viewportSize = $0
+                reportFitScale()
+            }
 
             if context.presentation == .pane {
                 PreviewStatusBar {
@@ -1097,28 +1171,7 @@ private struct ImagePreviewView: View {
                     .help("Toggle Transparency Grid")
                     .accessibilityLabel("Toggle Transparency Grid")
 
-                    HStack(spacing: 4) {
-                        Button {
-                            state.fitToView = false
-                            state.zoom = max(0.1, state.zoom / 1.25)
-                        } label: { Image(systemName: "minus.magnifyingglass") }
-                        .buttonStyle(FlatToolbarButtonStyle())
-                        .help("Zoom Out")
-
-                        Button(state.fitToView ? "Fit" : "\(Int(round(state.zoom * 100)))%") {
-                            state.fitToView.toggle()
-                            if !state.fitToView { state.zoom = 1.0 }
-                        }
-                        .buttonStyle(FlatToolbarButtonStyle())
-                        .help(state.fitToView ? "Actual Size (100%)" : "Zoom to Fit")
-
-                        Button {
-                            state.fitToView = false
-                            state.zoom = min(8.0, state.zoom * 1.25)
-                        } label: { Image(systemName: "plus.magnifyingglass") }
-                        .buttonStyle(FlatToolbarButtonStyle())
-                        .help("Zoom In")
-                    }
+                    PreviewZoomControls(store: zooms, url: source.url, initial: .fit)
                     Button("Open in Default App") {
                         NSWorkspace.shared.open(source.url)
                     }
@@ -1152,6 +1205,7 @@ private struct ImagePreviewView: View {
                 state.pixelSize = px
                 state.byteSize = size
                 state.failed = (nsImage == nil)
+                reportFitScale()
             }
         }
     }

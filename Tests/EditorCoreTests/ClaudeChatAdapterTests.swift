@@ -281,6 +281,20 @@ struct ClaudeChatAdapterTests {
         #expect(!resumed.contains("Earlier question"))
     }
 
+    @Test func fileAttachmentsNameTheirPathAndPointToItWhenTextIsMissing() {
+        let long = String(repeating: "x", count: ChatAttachment.textLimit + 10)
+        let draft = ChatDraft(text: "Look", attachments: [
+            .file("let a = 1", path: "Sources/A.swift"),
+            .file("", path: "docs/spec.pdf"),
+            .file(long, path: "Sources/Big.swift"),
+        ])
+        let prompt = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: [], message: draft))
+        #expect(prompt.contains("[file: Sources/A.swift]\n```\nlet a = 1\n```"))
+        #expect(prompt.contains("[file: docs/spec.pdf]\nNot included as text; open `docs/spec.pdf` to read it."))
+        #expect(prompt.contains("… (truncated)\n```\nOpen `Sources/Big.swift` to read the rest."))
+        #expect(!prompt.contains("Open `Sources/A.swift`"))
+    }
+
     @Test func permissionLevelsMapToClaudeFlags() {
         let claude = ClaudeChatAdapter(workingDirectory: URL(filePath: "/tmp"))
         func args(_ permission: AgentPermissionLevel) -> [String] {

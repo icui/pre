@@ -14,8 +14,15 @@ struct ChatSuggestion: Identifiable {
     let id: SmartEntry.ID
     let label: ChatAttachment
     let snapshot: () -> ChatAttachment
+    var loadSnapshot: (@MainActor () async -> ChatAttachment)? = nil
+
+    @MainActor func capture() async -> ChatAttachment {
+        if let loadSnapshot { return await loadSnapshot() }
+        return snapshot()
+    }
 
     func matches(_ attachment: ChatAttachment) -> Bool {
+        if label.kind == .changes { return attachment.kind == .changes }
         guard attachment.kind == label.kind, attachment.path == label.path,
               attachment.title == label.title else { return false }
         // Different selections on the same line have identical pill labels.
@@ -26,14 +33,15 @@ struct ChatSuggestion: Identifiable {
 extension WorkspaceWindowModel {
     /// The whole entry for the sidebar's Add to Context: a file's current text or a terminal's
     /// output, never just its selection or the name-only fallback of a diff view.
-    func sidebarChatContext(_ entry: SmartEntry) -> ChatAttachment? {
+    func sidebarChatContext(_ entry: SmartEntry) async -> ChatAttachment? {
         switch entry.kind {
         case .file:
             return entry.url.flatMap(fileChatContext)
         case .terminal, .build:
-            return outputChatContext(entry) ?? chatSuggestion(for: entry).snapshot()
+            if let output = outputChatContext(entry) { return output }
+            return await chatSuggestion(for: entry).capture()
         default:
-            return chatSuggestion(for: entry).snapshot()
+            return await chatSuggestion(for: entry).capture()
         }
     }
 
@@ -59,13 +67,28 @@ extension WorkspaceWindowModel {
                                       text: "Open pane: " + entry.title,
                                       path: entry.url.map(chatPath(for:)))
         switch entry.kind {
+        case .changes:
+            let label = ChatAttachment(kind: .changes, title: "Uncommitted Changes (\(git?.status.changes.count ?? 0))", text: "")
+            return ChatSuggestion(id: entry.id, label: label, snapshot: { label }, loadSnapshot: {
+                await self.gitChangesChatContext() ?? ChatAttachment(
+                    kind: .changes, title: "Uncommitted Changes (0)", text: "No uncommitted Git changes.")
+            })
         case .file:
-            if let url = entry.url, let buffer = loadedBuffer(for: url), buffer.failure == nil,
-               (fileModes[entry.id] ?? .file) == .file {
-                let path = chatPath(for: url)
-                let label = editorSelection(in: buffer, includeText: false) ?? .file("", path: path)
-                return ChatSuggestion(id: entry.id, label: label) {
-                    self.editorContext(buffer) ?? fallback
+            if let url = entry.url {
+                let canonical = FileNode.canonical(url)
+                if let buffer = loadedBuffer(for: url), buffer.failure == nil,
+                   (fileModes[entry.id] ?? .file) == .file {
+                    let path = chatPath(for: url)
+                    let label = editorSelection(in: buffer, includeText: false) ?? .file("", path: path)
+                    return ChatSuggestion(id: entry.id, label: label) {
+                        self.editorContext(buffer) ?? fallback
+                    }
+                }
+                if isImageChatFile(canonical), (fileModes[entry.id] ?? .file) == .file {
+                    let label = ChatAttachment(kind: .image, title: canonical.lastPathComponent, text: "", path: canonical.path)
+                    return ChatSuggestion(id: entry.id, label: label) {
+                        self.imageChatContext(canonical) ?? fallback
+                    }
                 }
             }
         case .find:

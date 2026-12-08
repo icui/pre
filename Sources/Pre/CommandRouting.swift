@@ -87,6 +87,7 @@ extension WorkspaceWindowModel {
         case .goToLine, .findAndReplace, .findSelection,
              .indent, .outdent, .toggleWordWrap: return activeEditorBuffer != nil
         case .togglePreview: return canTogglePreview
+        case .zoomIn, .zoomOut, .resetZoom: return activePreviewZoomTarget != nil
         case .nextUnread: return nextUnreadEntry != nil
         case .openItem, .settings, .userGuide, .quickStart, .save, .saveAll, .closeWindow, .home, .unifiedInput,
              .undo, .redo, .newChat, .showProblems, .configureTasks, .editGlobalTasks: return true
@@ -238,6 +239,13 @@ extension WorkspaceWindowModel {
         case .outdent: guard let buffer else { return false }; buffer.outdent()
         case .toggleWordWrap: guard let buffer else { return false }; buffer.toggleWordWrap()
         case .togglePreview: guard canTogglePreview else { return false }; togglePreview()
+        case .zoomIn, .zoomOut, .resetZoom:
+            guard let target = activePreviewZoomTarget else { return false }
+            switch command {
+            case .zoomIn: previewZooms.zoomIn(target.url, default: target.initial)
+            case .zoomOut: previewZooms.zoomOut(target.url, default: target.initial)
+            default: previewZooms.reset(target.url, default: target.initial)
+            }
         case .splitRight: splitBlank(.right)
         case .splitLeft: splitBlank(.left)
         case .splitAbove: splitBlank(.top)

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: Zoom Out in an image preview in Fit mode zoomed in (it stepped from 100%, not the fitted scale); then add ⌘+ / ⌘- / ⌘0 for preview zoom across all pane kinds.\n\nChanges: `EditorCore/PreviewZoom.swift` (`.fit` / `.scale`, 1.25× steps, 10–800%, steps start from the fitted scale). `PreviewZoomStore` in `Pre/FilePreview.swift`, owned by `WorkspaceWindowModel.previewZooms`, keyed by canonical file URL, in memory only. `FilePreviewRenderer.defaultZoom` (nil = can't zoom): Fit for image/PDF, 100% for SVG/HTML/Markdown. New commands `zoomIn` (`cmd+=`, also `cmd+shift+=`), `zoomOut` (`cmd+-`), `resetZoom` (`cmd+0`) in the View menu, enabled only when the active pane or popup shows a zoomable preview (`activePreviewZoomTarget`). Shared `PreviewZoomControls` status bar (image, PDF, SVG, HTML). PDF applies `scaleFactor`/`autoScales` from the store and writes pinch zoom back via `PDFViewScaleChanged`. HTML uses `WKWebView.pageZoom`. Markdown scales its text-style fonts so text reflows. Zoomed images are now centered while smaller than the pane. Help: `docs/help/02-editing.md` › Zoom.\n\nVerified in Pre Dev with a scratch folder (/tmp/pre-zoom): image Fit → ⌘- → 24% → 19% (centered) → ⌘0 Fit → ⌘= 37% → ⌘⇧= 46%. PDF Fit (~143%) → ⌘- 114% → ⌘0 Fit. Markdown preview ⌘= ×3 enlarges and reflows text. View › Zoom items disabled with the Markdown file in the text editor.\n\n**Note:** text panes (editor, terminal, chat) deliberately leave ⌘+/⌘- disabled so a later font-size feature can take them. The keybinding format can't express a bare `+` key (it's the separator), so layouts with a dedicated + key may need ⌘⇧= instead.",
+  "createdAt" : "2026-12-08T17:56:23.715Z",
+  "date" : "2026-12-08",
+  "id" : "2026-12-08-1",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Preview zoom commands",
+  "updatedAt" : "2026-12-08T17:56:23.715Z",
+  "updatedBy" : "agent:claude"
+}

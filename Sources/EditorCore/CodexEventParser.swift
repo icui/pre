@@ -126,6 +126,44 @@ public enum CodexAppServerCodec {
         ])
     }
 
+    /// Lists the skills Codex loads for `cwd` (`skills/list`, codex-cli 0.171.0), including its
+    /// enabled plugins' skills.
+    public static func skillsListRequest(id: Int, cwd: String) -> Data? {
+        AgentJSON.encodeLine([
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "skills/list",
+            "params": [
+                "cwds": [cwd]
+            ]
+        ])
+    }
+
+    /// Parses a `SkillsListResponse` (`{"data": [{"cwd", "errors", "skills": [SkillMetadata]}]}`)
+    /// into Codex-only skills. Disabled skills are left out. `repo` skills are kept, because Codex
+    /// also reads `.agents/skills` in parent folders up to the repository root; ones Pre already
+    /// loads are dropped by `SkillCatalog.setNativeSkills`.
+    public static func parseSkillsList(_ result: [String: Any]) -> [AgentSkill] {
+        var seen: Set<String> = []
+        var skills: [AgentSkill] = []
+        for entry in result["data"] as? [[String: Any]] ?? [] {
+            for item in entry["skills"] as? [[String: Any]] ?? [] {
+                guard let name = item["name"] as? String, !name.isEmpty,
+                      let path = item["path"] as? String, !path.isEmpty,
+                      item["enabled"] as? Bool != false,
+                      seen.insert(path).inserted else { continue }
+                let interface = item["interface"] as? [String: Any]
+                let description = (item["description"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                    ?? (interface?["shortDescription"] as? String) ?? ""
+                let plugin = (item["pluginId"] as? String).map { $0.split(separator: "@").first.map(String.init) ?? $0 }
+                skills.append(AgentSkill(name: name, description: description, body: "",
+                                         fileURL: URL(fileURLWithPath: path).standardizedFileURL,
+                                         source: .codex, provider: .codex, plugin: plugin))
+            }
+        }
+        return skills
+    }
+
     /// Reads 5-hour and weekly account rate limits (`account/rateLimits/read`) without starting a turn.
     public static func readRateLimitsRequest(id: Int) -> Data? {
         AgentJSON.encodeLine([

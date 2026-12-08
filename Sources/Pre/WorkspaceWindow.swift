@@ -96,6 +96,8 @@ final class WorkspaceWindowModel: ObservableObject {
     var openWindowHandler: ((URL) -> Void)?
 
     @Published var fileModes: [SmartEntry.ID: FileViewMode] = [:]
+    /// Zoom of file previews in panes and popups (View › Zoom In / Zoom Out / Reset Zoom).
+    let previewZooms = PreviewZoomStore()
     /// Running terminals, listed as persistent terminal-session entries (PLAN step 13).
     @Published var terminalHistory: [TerminalHistory] = []
     @Published var terminalHistoryError: String?
@@ -135,8 +137,12 @@ final class WorkspaceWindowModel: ObservableObject {
     var imagePasteChat: SmartEntry.ID?
     /// What `.pre/chats/` holds, per chat, so only changed chats are rewritten.
     var savedChats: [SmartEntry.ID: ChatSession] = [:]
-    /// Bundled, global, and workspace skills (PLAN step 19c).
+    /// Bundled, global, and workspace skills (PLAN step 19c), plus each CLI's own skills.
     @Published private(set) var skillCatalog = SkillCatalog.bundled
+    /// Codex's own skills from `skills/list`, once fetched for `codexSkillsFolder`.
+    var codexNativeSkills: [AgentSkill]?
+    var codexSkillsFolder: URL?
+    var codexSkillsTask: Task<Void, Never>?
     /// Chooses the bundled Help passage for chat questions about Pre.
     lazy var helpSelector = HelpContextSelector(
         folder: Bundle.main.resourceURL?.appendingPathComponent("Help") ?? URL(fileURLWithPath: "/nonexistent"))
@@ -384,11 +390,16 @@ final class WorkspaceWindowModel: ObservableObject {
     }
 
     func reloadSkills() {
-        skillCatalog = SkillCatalog.load(
+        var catalog = SkillCatalog.load(
             bundledFolder: SkillCatalog.bundledFolder(),
             globalFolder: SkillCatalog.defaultGlobalFolder(),
             workspaceFolder: mainFolder
         )
+        catalog.setNativeSkills(ClaudeNativeSkills.scan(workspace: mainFolder), for: .claude)
+        if let codexNativeSkills, codexSkillsFolder == mainFolder {
+            catalog.setNativeSkills(codexNativeSkills, for: .codex)
+        }
+        skillCatalog = catalog
     }
 
     private func applyThemeAndEditorSettingsToBuffers() {
@@ -851,6 +862,17 @@ final class WorkspaceWindowModel: ObservableObject {
         guard entry.kind == .file, let url = entry.url else { return false }
         if FilePreviewCatalog.builtIn.isBinaryPreviewFile(url) { return false }
         return FilePreviewCatalog.builtIn.canPreviewTextFile(url) || fileModes[entry.id] == .preview
+    }
+
+    /// The file and default zoom when the active pane or popup shows a preview that can zoom.
+    var activePreviewZoomTarget: (url: URL, initial: PreviewZoom)? {
+        guard let entry = area.activeEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url else { return nil }
+        let canonical = FileNode.canonical(url)
+        let mode = fileModes[entry.id] ?? .file
+        guard mode == .preview || (mode == .file && FilePreviewCatalog.builtIn.isBinaryPreviewFile(canonical)),
+              let initial = FilePreviewRegistry.shared.renderer(for: canonical, presentation: .pane).defaultZoom
+        else { return nil }
+        return (canonical, initial)
     }
 
     /// Toggles Preview mode on the active previewable file pane or toggles the preview inspector in the active File Explorer.

@@ -53,6 +53,8 @@ while IFS= read -r line; do
     *'"method":"initialized"'*) ;;
     *'"method":"skills/extraRoots/set"'*)
       reply "$id" '{}' ;;
+    *'"method":"skills/list"'*)
+      reply "$id" '{"data":[{"cwd":"/tmp","errors":[],"skills":[{"name":"fake-codex-skill","description":"Only Codex loads this","path":"/tmp/fake-codex-skill/SKILL.md","enabled":true,"scope":"user","pluginId":"fake-plugin@fake-market"}]}]}' ;;
     *'"method":"account/rateLimits/read"'*)
       now=$(date +%s)
       r5=$((now + 7200))

@@ -653,7 +653,7 @@ struct SidebarEntryRow: View {
                 }
                 if entry.id != SmartEntry.chatLauncherID, entry.id != SmartEntry.terminalLauncherID {
                     Divider()
-                    AddToChatAction(window: window, title: "Add to Context") { window.sidebarChatContext(entry) }
+                    AddToChatAction(window: window, title: "Add to Context") { await window.sidebarChatContext(entry) }
                 }
                 if entry.kind == .file, let url = entry.url {
                     Divider()

@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: the skill list missed skills installed as Claude/Codex plugins; a Claude plugin skill must never be offered in a Codex chat.\n\nChanges: `AgentSkill` gains `provider` (nil = Pre skill, any provider) and `plugin`, sources `.claude`/`.codex`; `SkillCatalog.setNativeSkills(_:for:)`, `skills(for:)`, provider-aware `skill(named:for:)`/`pinned(named:for:)`. New `EditorCore/ClaudeNativeSkills.swift` scans `~/.claude/skills`, `<ws>/.claude/skills`, and plugins turned on in `enabledPlugins` (user, project, local settings) via `~/.claude/plugins/installed_plugins.json`, honoring the manifest `skills` paths; names `plugin:skill`. Codex skills come from `skills/list` over the window's shared app-server (`AgentConnection.fetchSkills`, generic `processRequest`; parser `CodexAppServerCodec.parseSkillsList` drops disabled and `repo` scope), fetched once when a Codex chat is shown (`loadCodexSkillsIfNeeded`). Native skills are named in the prompt (`Use the `x` skill for this chat.`) instead of inlined; Codex ones go as SkillUserInput. `/` and + pickers filter by chat provider; pins from another provider show dimmed/struck through and are not sent (`sendableSkills`). Settings › Skills shows `Claude Code · plugin` / `Codex · plugin`. Help: docs/help/08-chats.md Skills.\n\nVerification: `swift build` OK. `timeout 400 scripts/test.sh --filter \"NativeSkillsTests|codexConnectionFetchRateLimits|AgentSkillsTests\"` 13 passed (fake-codex-server.sh now answers skills/list). `ClaudeChatAdapterTests.recordedEditStreamBecomesATranscriptAndFollowUpResumes` fails identically on clean HEAD (pre-existing). Pre Dev fixture mode, scratch ws: Claude chat `/` lists `plan` then `mattpocock-skills:*`. Codex chat in the app not checked (couldn't open the model picker by script).\n\nNote: showing a Codex chat now starts the shared `codex app-server` (to list skills) before the first message. Antigravity offers only Pre skills (plugin format unknown).",
+  "createdAt" : "2026-12-08T19:10:01.124Z",
+  "date" : "2026-12-08",
+  "id" : "2026-12-08-3",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Provider-scoped CLI skills and plugins",
+  "updatedAt" : "2026-12-08T19:10:01.124Z",
+  "updatedBy" : "agent:claude"
+}

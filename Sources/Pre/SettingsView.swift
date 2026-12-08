@@ -1866,7 +1866,13 @@ private struct AgentSkillsSection: View {
         case .global: "Global skill in ~/Library/Application Support/\(AppSupport.folderName)/skills/"
         case .agents: "Shared project skill in .agents/skills/"
         case .pre: "Personal workspace skill in .pre/skills/ (overrides .agents/skills/)"
+        case .claude: "Installed for Claude Code; offered only in Claude Code chats"
+        case .codex: "Loaded by Codex; offered only in Codex chats"
         }
+    }
+
+    private func sourceLabel(_ skill: AgentSkill) -> String {
+        skill.plugin.map { "\(skill.source.displayName) · \($0)" } ?? skill.source.displayName
     }
 
     var body: some View {
@@ -1878,7 +1884,7 @@ private struct AgentSkillsSection: View {
                 ForEach(window.skillCatalog.skills) { skill in
                     LabeledContent {
                         HStack(spacing: 6) {
-                            Text(skill.source.displayName)
+                            Text(sourceLabel(skill))
                                 .font(.caption2)
                                 .foregroundStyle(.paneSecondary)
                                 .padding(.horizontal, 6)
@@ -1930,11 +1936,14 @@ private struct AgentSkillsSection: View {
             HStack {
                 Text("Skills")
                 Spacer()
-                Button("Reload") { window.reloadSkills() }
+                Button("Reload") {
+                    window.reloadSkills()
+                    if window.codexNativeSkills != nil { window.loadCodexSkillsIfNeeded(force: true) }
+                }
                     .controlSize(.small)
             }
         } footer: {
-            Text("Attach skills from the + button in any chat. Pre loads SKILL.md files from bundled skills, ~/Library/Application Support/\(AppSupport.folderName)/skills/, .agents/skills/ (shared), and .pre/skills/ (personal, highest priority).")
+            Text("Attach skills from the + button in any chat. Pre loads SKILL.md files from bundled skills, ~/Library/Application Support/\(AppSupport.folderName)/skills/, .agents/skills/ (shared), and .pre/skills/ (personal, highest priority). Skills installed for Claude Code or loaded by Codex, including their plugins' skills, appear only in that provider's chats.")
                 .font(.caption)
                 .foregroundStyle(.paneSecondary)
         }
