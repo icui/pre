@@ -417,20 +417,81 @@ public enum OutputLinkDetector {
     }
 }
 
-/// Incrementally decodes streamed PTY bytes into ANSI-stripped complete lines.
+/// Incrementally decodes streamed PTY bytes into ANSI-stripped complete lines for problem
+/// detection. A line with a `:line` location that ends in `:` (CMake's
+/// `CMake Warning at CMakeLists.txt:12 (find_package):`) is held, and the indented lines after
+/// it are joined onto it (across single blank lines, which become a line break in the message),
+/// so its message isn't just the text before the colon. Source excerpt
+/// lines (`  81 | code`, `     | ^~~`) are never joined.
 public struct IncrementalOutputScanner: Sendable {
     private var decoder = LineStreamDecoder()
+    private var held: String?
+    private var heldContinuations = 0
+    /// A blank line after the held line, kept until the next line shows whether the indented
+    /// message continues past it (CMake separates paragraphs with blank lines).
+    private var heldBlank = false
+    private static let maxContinuations = 20
 
     public init() {}
 
     public mutating func append(_ bytes: ArraySlice<UInt8>) -> [String] {
-        decoder.append(Data(bytes)).map { OutputLinkDetector.stripANSI($0) }
+        join(decoder.append(Data(bytes)).map { OutputLinkDetector.stripANSI($0) })
     }
 
     public mutating func finish() -> [String] {
-        guard let tail = decoder.finish() else { return [] }
-        let stripped = OutputLinkDetector.stripANSI(tail)
-        return stripped.isEmpty ? [] : [stripped]
+        var lines: [String] = []
+        if let tail = decoder.finish() {
+            let stripped = OutputLinkDetector.stripANSI(tail)
+            if !stripped.isEmpty { lines.append(stripped) }
+        }
+        var output = join(lines)
+        if let held { output.append(held) }
+        if heldBlank { output.append("") }
+        held = nil
+        heldBlank = false
+        return output
+    }
+
+    private mutating func join(_ lines: [String]) -> [String] {
+        var output: [String] = []
+        for line in lines {
+            if let current = held {
+                if line.trimmingCharacters(in: .whitespaces).isEmpty, !heldBlank {
+                    heldBlank = true
+                    continue
+                }
+                if heldContinuations < Self.maxContinuations, Self.isContinuation(line) {
+                    held = current + (heldBlank ? "\n" : " ") + line.trimmingCharacters(in: .whitespaces)
+                    heldContinuations += 1
+                    heldBlank = false
+                    continue
+                }
+                output.append(current)
+                if heldBlank { output.append("") }
+                held = nil
+                heldBlank = false
+            }
+            if Self.expectsContinuation(line) {
+                held = line
+                heldContinuations = 0
+            } else {
+                output.append(line)
+            }
+        }
+        return output
+    }
+
+    private static func expectsContinuation(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.hasSuffix(":"), let first = line.first, !first.isWhitespace else { return false }
+        return trimmed.range(of: #":\d+"#, options: .regularExpression) != nil
+    }
+
+    private static func isContinuation(_ line: String) -> Bool {
+        guard let first = line.first, first == " " || first == "\t" else { return false }
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return false }
+        return trimmed.range(of: #"^\d*\s*\|"#, options: .regularExpression) == nil
     }
 }
 

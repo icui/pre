@@ -166,7 +166,8 @@ struct TaskRunView: View {
                         HStack(spacing: 6) {
                             ForEach(runProblems.prefix(20)) { problem in
                                 Button {
-                                    window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column)
+                                    window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column,
+                                                                   showsProblems: true)
                                 } label: {
                                     HStack(spacing: 4) {
                                         Image(systemName: problem.severity.symbolName)
@@ -363,7 +364,8 @@ struct ProblemsView: View {
                             Section {
                                 ForEach(group.problems) { problem in
                                     ProblemRow(problem: problem) {
-                                        window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column)
+                                        window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column,
+                                                                   showsProblems: true)
                                     }
                                     .contextMenu {
                                         AddToChatAction(window: window) { .problems([problem]) }

@@ -317,7 +317,7 @@ extension WorkspaceWindowModel {
 
         controller.configureLinks(workingDirectory: workingDirectory, singleClick: true)
         controller.onOpenLink = { [weak self] link in
-            self?.openProblemLocation(link.fileURL, line: link.line, column: link.column)
+            self?.openProblemLocation(link.fileURL, line: link.line, column: link.column, showsProblems: true)
         }
         controller.onDataReceived = { [weak self, weak controller] slice in
             guard let self, let controller,
@@ -491,7 +491,8 @@ extension WorkspaceWindowModel {
         return true
     }
 
-    func openProblemLocation(_ url: URL, line: Int, column: Int? = nil) {
+    /// `showsProblems` shows the task problems on that line in a popover after the jump.
+    func openProblemLocation(_ url: URL, line: Int, column: Int? = nil, showsProblems: Bool = false) {
         let canonical = FileNode.canonical(url)
         guard FileManager.default.fileExists(atPath: canonical.path) else {
             NSSound.beep()
@@ -516,6 +517,11 @@ extension WorkspaceWindowModel {
             targetBuffer.goToLine(line, column: column)
             self.isNavigatingHistory = false
             self.recordNavigation(url: canonical, line: line, column: column ?? 1, forceNew: true)
+            if showsProblems {
+                let gutter = targetBuffer.editorView.gutter
+                gutter.problems = self.problems.all.filter { $0.fileURL == canonical }
+                gutter.showProblems(atLine: line)
+            }
         }
     }
 

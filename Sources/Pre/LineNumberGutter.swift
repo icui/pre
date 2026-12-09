@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import EditorCore
 
 /// The scroll view with the line-number gutter beside it, as one view the editor hosts. The
@@ -67,6 +68,16 @@ final class LineNumberGutter: NSView {
         }
     }
     var onSelectReviewThread: ((GitHubReviewThread) -> Void)?
+    /// Task problems (build errors and warnings) in this buffer's file; their line numbers are
+    /// drawn in the severity color, and clicking one shows the messages.
+    var problems: [TaskProblem] = [] {
+        didSet {
+            if problems != oldValue {
+                needsDisplay = true
+            }
+        }
+    }
+    private var problemPopover: NSPopover?
 
     init(scrollView: NSScrollView, textView: NSTextView, lines: @escaping () -> LineIndex) {
         self.textView = textView
@@ -119,7 +130,7 @@ final class LineNumberGutter: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard !reviewThreads.isEmpty,
+        guard !reviewThreads.isEmpty || !problems.isEmpty,
               let textView, let layoutManager = textView.layoutManager,
               let container = textView.textContainer else {
             super.mouseDown(with: event)
@@ -137,7 +148,42 @@ final class LineNumberGutter: NSView {
             onSelectReviewThread?(thread)
             return
         }
+        if showProblems(atLine: line) { return }
         super.mouseDown(with: event)
+    }
+
+    /// Shows the messages of the task problems on `line` in a popover beside that line.
+    /// Returns false when the line has no problems or isn't laid out.
+    @discardableResult
+    func showProblems(atLine line: Int) -> Bool {
+        let matching = problems.filter { $0.line == line }.sorted { $0.severity.rank < $1.severity.rank }
+        guard !matching.isEmpty, let textView, textView.window != nil,
+              let layoutManager = textView.layoutManager else { return false }
+        let text = textView.string as NSString
+        guard text.length > 0 else { return false }
+        let offset = lines().offset(line: line, column: 1, in: text)
+        let character = min(offset, text.length - 1)
+        // Lay out through the line first; with noncontiguous layout its rect is only an estimate.
+        layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: character + 1))
+        let glyph = layoutManager.glyphIndexForCharacter(at: character)
+        var rect = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+        let origin = textView.textContainerOrigin
+        rect = rect.offsetBy(dx: origin.x, dy: origin.y)
+        rect.size.width = max(min(rect.width, textView.visibleRect.maxX - rect.minX), 1)
+        guard textView.visibleRect.intersects(rect) else { return false }
+
+        problemPopover?.close()
+        let popover = NSPopover()
+        popover.behavior = .transient
+        // Size it explicitly: left to itself the hosting view can lay the text out at the wrong
+        // width and cut the message off after its first line.
+        let host = NSHostingController(rootView: ProblemMessagesPopover(problems: matching))
+        host.sizingOptions = []
+        popover.contentViewController = host
+        popover.contentSize = host.sizeThatFits(in: NSSize(width: ProblemMessagesPopover.width, height: 10_000))
+        problemPopover = popover
+        popover.show(relativeTo: rect, of: textView, preferredEdge: .maxY)
+        return true
     }
 
     private func drawReviewMarker(for line: Int, fragmentRect: NSRect, insetY: CGFloat, textView: NSTextView) {
@@ -173,9 +219,15 @@ final class LineNumberGutter: NSView {
 
         func draw(_ number: Int, fragmentRect: NSRect, baseline: CGFloat) {
             drawReviewMarker(for: number, fragmentRect: fragmentRect, insetY: inset.y, textView: textView)
+            let severity = problems.lazy.filter { $0.line == number }.map(\.severity).min { $0.rank < $1.rank }
+            let color: NSColor = switch severity {
+            case .error: .systemRed
+            case .warning: .systemOrange
+            case .info, nil: number == current ? .paneLabel : .paneTertiaryLabel
+            }
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: number == current ? NSColor.paneLabel : NSColor.paneTertiaryLabel,
+                .font: severity == nil ? font : NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .bold),
+                .foregroundColor: color,
             ]
             let label = String(number) as NSString
             let size = label.size(withAttributes: attributes)
@@ -197,5 +249,34 @@ final class LineNumberGutter: NSView {
             draw(index.lineNumber(at: text.length), fragmentRect: extra,
                  baseline: textView.font?.ascender ?? font.ascender)
         }
+    }
+}
+
+/// The messages of the task problems on one editor line, shown after jumping from the Problems
+/// list or task output, or when clicking a highlighted line number.
+private struct ProblemMessagesPopover: View {
+    static let width: CGFloat = 420
+    let problems: [TaskProblem]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(problems) { problem in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: problem.severity.symbolName)
+                        .foregroundStyle(problem.severity.color)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(problem.message)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("\(problem.taskLabel) · line \(problem.locationLabel)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: Self.width, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }

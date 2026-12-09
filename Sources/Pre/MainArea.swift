@@ -228,7 +228,8 @@ struct FileEditor: View {
                 EditorFindBar(buffer: buffer, state: findState)
                 Divider()
             }
-            TextEditorView(buffer: buffer, reviewThreads: gutterThreads) { thread in
+            TextEditorView(buffer: buffer, reviewThreads: gutterThreads,
+                           problems: model.problems.all.filter { $0.fileURL == FileNode.canonical(buffer.url) }) { thread in
                 model.focusedReviewThreadID = thread.id
                 model.reviewCommentsRequest = thread.id
                 if let line = thread.targetLine {

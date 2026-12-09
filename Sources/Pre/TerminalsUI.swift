@@ -64,7 +64,7 @@ extension WorkspaceWindowModel {
         let controller = TerminalController(id: id, title: session.title)
         controller.configureLinks(workingDirectory: session.workingDirectory, singleClick: false)
         controller.onOpenLink = { [weak self] link in
-            self?.openProblemLocation(link.fileURL, line: link.line, column: link.column)
+            self?.openProblemLocation(link.fileURL, line: link.line, column: link.column, showsProblems: true)
         }
         controller.stateChanged = { [weak self] state in
             self?.terminals.setState(state, for: id)

@@ -56,6 +56,10 @@ To change a detected task, open **Tasks → Configure Tasks**, click it under **
 2. Watch streaming output in the running-build entry; click **Stop** to cancel or **Rerun** after it exits.
 3. Press **⇧⌘M** to open **Problems** and click any reported error or warning to jump to its file and line.
 
+After the jump, a popover beside the line shows the error or warning message; click elsewhere to dismiss it. While problems remain, their line numbers in the editor are red (errors) or orange (warnings); click one to see the message again. Clicking a `path:line` link in task output does the same.
+
+When a reported location ends with a colon and the message continues on indented lines below it, as in CMake warnings, Pre joins those lines into the message.
+
 To run a task with one click, turn on **Run Task** by right-clicking the title bar. It runs the selected workspace or detected task and turns into **Stop** while a task is running. Its arrow menu picks another task or opens **Configure Tasks…**, and running one of these tasks any other way also selects it. With no workspace or detected tasks, the button reads **Configure Task**.
 
 Closing a task’s pane with **×** or **⌘W** stops the task if it is running (asking first) and clears its output and problems; the task stays in the sidebar, ready to run again.

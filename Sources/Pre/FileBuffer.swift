@@ -1442,6 +1442,7 @@ private extension NSTextStorage {
 struct TextEditorView: NSViewRepresentable {
     let buffer: FileBuffer
     var reviewThreads: [GitHubReviewThread] = []
+    var problems: [TaskProblem] = []
     var onSelectReviewThread: ((GitHubReviewThread) -> Void)? = nil
     @Environment(\.isOccludedByPopup) private var isOccluded
 
@@ -1450,6 +1451,7 @@ struct TextEditorView: NSViewRepresentable {
         view.isOccluded = isOccluded
         buffer.editorView.gutter.reviewThreads = reviewThreads
         buffer.editorView.gutter.onSelectReviewThread = onSelectReviewThread
+        buffer.editorView.gutter.problems = problems
         return view
     }
 
@@ -1459,6 +1461,7 @@ struct TextEditorView: NSViewRepresentable {
         }
         buffer.editorView.gutter.reviewThreads = reviewThreads
         buffer.editorView.gutter.onSelectReviewThread = onSelectReviewThread
+        buffer.editorView.gutter.problems = problems
     }
 }
 

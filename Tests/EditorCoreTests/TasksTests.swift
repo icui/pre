@@ -439,6 +439,42 @@ struct TasksTests {
         #expect(OutputLinkDetector.detect(in: tail[0], workingDirectory: root).first?.fileURL == fileB)
     }
 
+    @Test("Scanner joins indented continuation lines onto a location ending in a colon, but not source excerpts")
+    func scannerJoinsContinuationLines() {
+        var scanner = IncrementalOutputScanner()
+        let cmake = """
+        CMake Deprecation Warning at build/_deps/cli11-src/CMakeLists.txt:1 (cmake_minimum_required):
+          Compatibility with CMake < 3.10 will be removed from a future version of
+          CMake.
+
+          Update the VERSION argument <min> value.
+
+        CMake Warning (dev) at cmake/vtk.cmake:8 (find_package):
+          Policy CMP0144 is not set.
+        Call Stack (most recent call first):
+          CMakeLists.txt:189 (include)
+        a.cpp:81:51: warning: implicit conversion [-Wfoo]
+           81 |   x = y:
+              |   ^~~
+
+        """
+        // Split mid-line to cover held lines across chunks.
+        let bytes = Array(cmake.utf8)
+        let lines = scanner.append(bytes[..<60]) + scanner.append(bytes[60...]) + scanner.finish()
+        #expect(lines == [
+            "CMake Deprecation Warning at build/_deps/cli11-src/CMakeLists.txt:1 (cmake_minimum_required): "
+                + "Compatibility with CMake < 3.10 will be removed from a future version of CMake."
+                + "\nUpdate the VERSION argument <min> value.",
+            "",
+            "CMake Warning (dev) at cmake/vtk.cmake:8 (find_package): Policy CMP0144 is not set.",
+            "Call Stack (most recent call first):",
+            "  CMakeLists.txt:189 (include)",
+            "a.cpp:81:51: warning: implicit conversion [-Wfoo]",
+            "   81 |   x = y:",
+            "      |   ^~~",
+        ])
+    }
+
     @Test("WindowProblems groups by file, deduplicates, records build-error signals, and isolates TaskRun generations")
     func problemsAndTaskRunsLifecycle() throws {
         let root = try makeTempDir()
