@@ -376,7 +376,10 @@ struct ChatContextPicker: View {
             ))
         }
 
-        if let git = window.git, !git.status.changes.isEmpty, !attachedKinds.contains(.changes) {
+        let hasUncommittedChanges = existingAttachments.contains {
+            $0.kind == .changes && $0.title.hasPrefix("Uncommitted Changes (")
+        }
+        if let git = window.git, !git.status.changes.isEmpty, !hasUncommittedChanges {
             let paths = git.status.changes.prefix(4).map(\.path).joined(separator: ", ")
             actions.append(ContextCandidateAction(
                 candidate: ChatContextCandidate(
