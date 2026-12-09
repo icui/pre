@@ -258,6 +258,10 @@ struct CommitHistoryView: View {
                                     }
                                     Divider()
                                     let hash = String(row.entry.id.dropFirst("git-commit/".count))
+                                    if hash == window.git?.status.oid {
+                                        Button("Undo Commit") { window.undoHeadCommit(hash) }
+                                            .disabled(window.git?.operation != nil)
+                                    }
                                     Button("Revert to This Commit") { window.revertToCommit(hash, subject: row.title) }
                                         .disabled(hash == window.git?.status.oid || window.git?.operation != nil)
                                     Button("New Branch from Commit…") { window.newBranchFromCommit(hash) }

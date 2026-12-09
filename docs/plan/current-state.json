@@ -1,10 +1,10 @@
 {
   "needsHumanCheck" : [
-    "Click a file link (e.g. `Sources/Pre/ChatsUI.swift:1096`) in a chat reply: it opens in Pre at that line, and web links still open in the browser."
+
   ],
-  "next" : "In Pre Dev with a scratch Git workspace, show Changes beside a chat, click Include Uncommitted Changes, and confirm its saved attachment includes file paths and a diff; check that + no longer suggests Git changes while attached.",
+  "next" : "",
   "schemaVersion" : 1,
   "summary" : "Steps 1–19i, 20a–20e, 21, 22b, 23, 25, 28, 29, 31, 32, 33, 35, 36, 41, 42, 45 and 46 are complete. Step 22 pane-focus verification and end-to-end walkthrough still open. Step 34 is post-MVP.\n- Multi-open (46): `WorkspaceWindowModel.openAll` opens the first item and lists the rest as unread entries; Go › Next Unread (⌥⌘U).\n- GitHub (21, 41, 42): `EditorCore/GitHub.swift`, `Pre/GitHubWorkspace.swift`, `Pre/GitHubPane.swift`, `Pre/LineNumberGutter.swift`. Fixture gh: `-PreGHExecutable` + `Tests/EditorCoreTests/Fixtures/gh/fake-gh.sh`.\n- Branch Changes (45): `EditorCore/GitBranchDiff.swift`, `Pre/BranchChanges.swift`.\n- Preview zoom: `EditorCore/PreviewZoom.swift`, `PreviewZoomStore`.\n- Chats use CLI providers only, Claude Code by default. AFM3 only for ⌘L intent preview and Ask about Pre, Find in Files, Chat Context suggestions, sidebar extras, commit messages, PR drafts and titles.\n- Skills: Pre skills work everywhere; CLI-installed skills are provider-scoped (`ClaudeNativeSkills` file scan incl. enabled plugins; Codex `skills/list` via `AgentConnection.fetchSkills`). Pins from another provider dim and aren't sent.\n- Permissions: `AgentPermissionManager`; Plan prompts; `ReadOnlyCommandPolicy`.\n- Plan (19f–19i): `PlanStore`, worktree-scoped proposals, Plan pane, bundled `pre-mcp`.\n- Known test failures: `mainAreaStoreRoundTripsAndPrunesRecentFolders`; `ClaudeChatAdapterTests.recordedEditStreamBecomesATranscriptAndFollowUpResumes` (transcript roles; fails on clean HEAD too). Not investigated.\n- Fixture checks: `scripts/open-fixture-app.sh` needs an absolute settings path; setting keys are `agent.*` (e.g. `agent.codex.binary`). SwiftUI popovers aren't in capture-window images. Commit only on request.\n- Changes chat context: open-pane pill and sidebar Add to Context share gitChangesChatContext with + picker.",
-  "updatedAt" : "2026-12-08T19:44:32.908Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2026-12-09T02:34:43.359Z",
+  "updatedBy" : "human"
 }

@@ -794,6 +794,23 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// Undoes the latest commit however it was made (Pre, an agent, the terminal): the branch
+    /// moves back one commit, its changes stay staged and its message returns to an empty field.
+    func undoHeadCommit(_ hash: String) {
+        guard let git, git.status.oid == hash, git.operation == nil else { return }
+        let root = git.root
+        Task {
+            let parent = await gitCommand(["rev-parse", "--verify", "-q", "\(hash)^"], at: root)
+            let previous = parent.outcome.isSuccess
+                ? parent.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+            let message = await gitCommand(["log", "-1", "--format=%B", hash], at: root)
+                .stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard await runGitAction(GitCommit.undoArguments(previous: previous)) else { return }
+            if GitCommit.isBlank(commitMessage) { commitMessage = message }
+            lastCommit = nil
+        }
+    }
+
     func stage(_ changes: [GitChange]) {
         guard !changes.isEmpty, let root = git?.root else { return }
         var marked: [String] = []

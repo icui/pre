@@ -26,6 +26,7 @@ Open **Changes** to see working changes and commit history together. Wide panes 
 
 Right-click a commit in commit history:
 
+- **Undo Commit** (latest commit only) moves the branch back one commit and keeps its changes staged, with its message back in the commit box. It works for any commit, including ones an agent or the terminal made. If the commit was already pushed, the next push needs **Force Push**.
 - **Revert to This Commit** stages your files exactly as they were at that commit and fills in a message such as `Revert to 1a2b3c4 (Fix login)`. Review the staged changes, then click **Commit**. This adds a new commit that undoes everything after that one, so history stays intact and the branch pushes normally. Pre asks first, because uncommitted changes get replaced, and so does any untracked or ignored file (such as `.env`) at a path the commit has. Other untracked and ignored files stay.
 - **New Branch from Commit…** creates a branch starting at that commit. By default it switches this checkout to the new branch, and your uncommitted changes come along when they don't conflict. Turn on **Create in New Worktree** to make it in a separate folder that opens in its own window, leaving this checkout as it is. Use this to try a different approach from an earlier point while the current one keeps going. The switch starts on while a chat or task is running in the window.
 

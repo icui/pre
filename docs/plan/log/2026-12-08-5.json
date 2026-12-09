@@ -1,0 +1,14 @@
+{
+  "archived" : false,
+  "body" : "Human request: add Undo Commit to the commit-history menu, without checking whether the commit is pushed.\nChanges: `WorkspaceWindowModel.undoHeadCommit` in `Sources/Pre/GitWorkspace.swift` (parent via `rev-parse --verify -q <sha>^`, message via `log -1 --format=%B`, then `GitCommit.undoArguments`, so `reset --soft` or `update-ref -d HEAD` for a root commit; the message refills an empty commit box); the menu item shows only on the HEAD row in `Sources/Pre/HistoryUI.swift` and is disabled during merge/rebase; help in `docs/help/05-git.md`.\nVerification: `swift build`; Pre Dev on a scratch repo with a terminal-made commit `Agent change` + body. Undo Commit left HEAD at First, `M  a.txt` staged, and the box showed `Agent change` / `Body line.`.\nNote: no pushed check by the human's decision; the help points to Force Push. No confirmation, since changes stay staged.",
+  "createdAt" : "2026-12-09T02:34:07.946Z",
+  "date" : "2026-12-08",
+  "id" : "2026-12-08-5",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+
+  ],
+  "title" : "Commit history: Undo Commit on the latest commit",
+  "updatedAt" : "2026-12-09T02:34:07.946Z",
+  "updatedBy" : "agent:claude"
+}
