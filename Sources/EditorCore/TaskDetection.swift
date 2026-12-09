@@ -32,10 +32,11 @@ public protocol TaskProvider: Sendable {
 }
 
 extension TaskDefinition {
-    /// A detected task labeled by its command line, so the label says exactly what runs.
-    public static func detected(_ command: String, _ args: [String] = []) -> TaskDefinition {
+    /// A detected task labeled by its command line, so the label says exactly what runs,
+    /// unless the build file gives it a display name.
+    public static func detected(_ command: String, _ args: [String] = [], label: String? = nil) -> TaskDefinition {
         TaskDefinition(
-            label: ([command] + args).joined(separator: " "),
+            label: label ?? ([command] + args).joined(separator: " "),
             command: command,
             args: args,
             source: .detected

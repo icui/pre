@@ -34,7 +34,7 @@ Commands start in the main folder by default. Use `cwd` to change directories, `
 
 ## Detected tasks
 
-Pre finds ready-made tasks in the main folder's build files, so you can run a build without configuring anything. Each detected task is named after the command it runs.
+Pre finds ready-made tasks in the main folder's build files, so you can run a build without configuring anything. Each detected task is named after the command it runs, except CMake presets with a `displayName`, which are named by it: a build preset shown as `Debug` becomes **Build Debug** (likewise **Configure** and **Test**).
 
 | Build file | Detected tasks |
 | --- | --- |

@@ -52,7 +52,7 @@ struct TaskDetectionTests {
         #expect(try labels(["Makefile": text]) == ["make", "make all", "make app", "make lib", "make clean"])
     }
 
-    @Test("CMake uses visible presets, or a build directory without them")
+    @Test("CMake uses visible presets named by displayName, or a build directory without them")
     func cmake() throws {
         #expect(try labels(["CMakeLists.txt": ""]) == [
             "cmake -S . -B build", "cmake --build build", "ctest --test-dir build",
@@ -65,6 +65,19 @@ struct TaskDetectionTests {
         """
         #expect(try labels(["CMakeLists.txt": "", "CMakePresets.json": presets]) == [
             "cmake --preset debug", "cmake --build --preset debug", "ctest --preset debug",
+        ])
+        let named = """
+        {"version":3,
+         "configurePresets":[{"name":"debug","displayName":"Debug"},{"name":"release","displayName":" "}],
+         "buildPresets":[{"name":"debug","displayName":"Debug","configurePreset":"debug"}],
+         "testPresets":[{"name":"debug","displayName":"Debug","configurePreset":"debug"}]}
+        """
+        let dir = try folder(["CMakeLists.txt": "", "CMakePresets.json": named])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let tasks = TaskDetector.builtIn.detect(in: dir)
+        #expect(tasks.map(\.label) == ["Configure Debug", "cmake --preset release", "Build Debug", "Test Debug"])
+        #expect(tasks.map(\.args) == [
+            ["--preset", "debug"], ["--preset", "release"], ["--build", "--preset", "debug"], ["--preset", "debug"],
         ])
     }
 

@@ -107,7 +107,7 @@ public struct CMakeTaskProvider: TaskProvider {
 
     public func detect(in folder: TaskDetectionFolder) -> [TaskDefinition] {
         guard folder.exists("CMakeLists.txt") else { return [] }
-        let presets = Self.presetFiles.compactMap(folder.data).map(Self.presetNames)
+        let presets = Self.presetFiles.compactMap(folder.data).map(Self.presets)
         let configure = presets.flatMap { $0["configurePresets"] ?? [] }
         let build = presets.flatMap { $0["buildPresets"] ?? [] }
         let test = presets.flatMap { $0["testPresets"] ?? [] }
@@ -119,18 +119,24 @@ public struct CMakeTaskProvider: TaskProvider {
                 .detected("ctest", ["--test-dir", dir]),
             ]
         }
-        return configure.map { .detected("cmake", ["--preset", $0]) }
-            + build.map { .detected("cmake", ["--build", "--preset", $0]) }
-            + test.map { .detected("ctest", ["--preset", $0]) }
+        // A preset's `displayName` names the task, prefixed by its kind because configure,
+        // build and test presets often share one display name.
+        return configure.map { .detected("cmake", ["--preset", $0.name], label: $0.displayName.map { "Configure \($0)" }) }
+            + build.map { .detected("cmake", ["--build", "--preset", $0.name], label: $0.displayName.map { "Build \($0)" }) }
+            + test.map { .detected("ctest", ["--preset", $0.name], label: $0.displayName.map { "Test \($0)" }) }
     }
 
-    /// Visible preset names by kind (`configurePresets`, `buildPresets`, `testPresets`).
-    static func presetNames(_ data: Data) -> [String: [String]] {
+    /// Visible presets by kind (`configurePresets`, `buildPresets`, `testPresets`), with their
+    /// non-empty `displayName`.
+    static func presets(_ data: Data) -> [String: [(name: String, displayName: String?)]] {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
-        var result: [String: [String]] = [:]
+        var result: [String: [(name: String, displayName: String?)]] = [:]
         for key in ["configurePresets", "buildPresets", "testPresets"] {
             result[key] = (object[key] as? [[String: Any]] ?? []).compactMap { preset in
-                (preset["hidden"] as? Bool) == true ? nil : preset["name"] as? String
+                guard (preset["hidden"] as? Bool) != true, let name = preset["name"] as? String else { return nil }
+                let displayName = (preset["displayName"] as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                return (name, displayName?.isEmpty == false ? displayName : nil)
             }
         }
         return result
