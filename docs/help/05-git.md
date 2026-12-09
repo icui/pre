@@ -22,6 +22,13 @@ Choose what **Commit** includes from the menu beside the commit field (Pre remem
 
 Open **Changes** to see working changes and commit history together. Wide panes show them side by side. Narrow or tall panes stack them. Drag the divider to resize the sections, or click the clock button at the top right of **Changes** to hide or show commit history. Pre remembers the divider position separately for each layout, even after you quit. Filter commits by subject, author or hash, click **Load More Commits** to load past the initial 200, and click a commit to inspect its patch (right-click a row for **Open**, **Open as Popup**, or **Copy Commit Hash**). You can also right-click any commit in the sidebar and choose **Show Commit History in Changes**.
 
+### Go back to an earlier commit
+
+Right-click a commit in commit history:
+
+- **Revert to This Commit** stages your files exactly as they were at that commit and fills in a message such as `Revert to 1a2b3c4 (Fix login)`. Review the staged changes, then click **Commit**. This adds a new commit that undoes everything after that one, so history stays intact and the branch pushes normally. Pre asks first, because uncommitted changes get replaced, and so does any untracked or ignored file (such as `.env`) at a path the commit has. Other untracked and ignored files stay.
+- **New Branch from Commit…** creates a branch starting at that commit. By default it switches this checkout to the new branch, and your uncommitted changes come along when they don't conflict. Turn on **Create in New Worktree** to make it in a separate folder that opens in its own window, leaving this checkout as it is. Use this to try a different approach from an earlier point while the current one keeps going. The switch starts on while a chat or task is running in the window.
+
 ## Review a whole branch
 
 Click **Branch Changes** (beside **Working Changes**) at the top of **Changes** to see everything your branch's commits change, the way a pull request shows it. Each file lists its status (added, modified, deleted, or renamed with its old name) and its added and removed line counts; the header shows how many commits and files the branch has. Click a file to see its combined diff with old and new line numbers. This view is read-only and includes committed work only; uncommitted edits stay under **Working Changes**.

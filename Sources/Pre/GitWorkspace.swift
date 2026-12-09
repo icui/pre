@@ -913,6 +913,79 @@ extension WorkspaceWindowModel {
         if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
     }
 
+    /// Stages the files exactly as they were at `hash` and prefills a commit message, so
+    /// committing undoes every later change without rewriting history. Always asks first.
+    func revertToCommit(_ hash: String, subject: String) {
+        guard let git, git.operation == nil, hash != git.status.oid else { return }
+        guard let args = GitCommit.revertToArguments(hash) else { return }
+        let run: @MainActor () -> Void = { [weak self] in
+            Task {
+                guard let self, await self.runGitAction(args) else { return }
+                if GitCommit.isBlank(self.commitMessage) {
+                    self.commitMessage = GitCommit.revertToMessage(hash: hash, subject: subject)
+                }
+            }
+        }
+        // Always ask: Git status can't show ignored files, which the restore also overwrites.
+        confirmDestructive(message: "Revert to \(hash.prefix(7))?",
+                           information: "Every file this commit has is restored to its version there, replacing uncommitted changes and any untracked or ignored file at the same path. Other untracked and ignored files stay.",
+                           confirmTitle: "Revert", confirmed: run)
+    }
+
+    /// Asks for a branch name, then creates it at `hash`, either switching this checkout to it
+    /// or in a new worktree that opens in its own window. The worktree is the default while a
+    /// chat or task runs here, so they keep the code they started with.
+    func newBranchFromCommit(_ hash: String) {
+        guard let git, mainFolder != nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "New Branch from \(hash.prefix(7))"
+        alert.informativeText = "In this checkout, your uncommitted changes come along when they don’t conflict. A new worktree leaves this checkout as it is."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.placeholderString = "Branch name"
+        let toggle = NSSwitch()
+        toggle.controlSize = .small
+        let busy = chats.sessions.contains(where: \.isRunning) || !taskRuns.running.isEmpty
+        toggle.state = busy ? .on : .off
+        let label = NSTextField(labelWithString: "Create in New Worktree")
+        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        let row = NSStackView(views: [toggle, label])
+        row.spacing = 6
+        let stack = NSStackView(views: [field, row])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        stack.frame = NSRect(x: 0, y: 0, width: 260, height: 58)
+        field.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        alert.accessoryView = stack
+        alert.addButton(withTitle: "Create")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        alert.window.initialFirstResponder = field
+        let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            MainActor.assumeIsolated {
+                guard let self, let mainFolder = self.mainFolder else { return }
+                let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+                if toggle.state == .on {
+                    let state = self.worktreeCreationState
+                    state.prepare(for: git, sourceFolder: mainFolder)
+                    state.newBranchName = name
+                    state.startPoint = hash
+                    state.updateDefaultDestination(mainCheckout: git.mainWorktree?.url ?? git.root)
+                    self.createWorktree()
+                    // A refused name is explained in the New Worktree form; Git's own errors show in Changes.
+                    if state.validationError != nil { self.open(git.worktreesEntry) }
+                } else {
+                    guard let args = GitBranch.createArguments(name, startPoint: hash) else {
+                        self.gitActionError = "“\(field.stringValue)” is not a valid branch name."
+                        return
+                    }
+                    Task { await self.runGitAction(args) }
+                }
+            }
+        }
+        if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
+    }
+
     /// Asks before throwing away worktree edits: tracked files go back to their staged
     /// content and untracked files move to the Trash.
     func discard(_ changes: [GitChange]) {

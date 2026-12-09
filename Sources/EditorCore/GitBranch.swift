@@ -19,12 +19,16 @@ public enum GitBranch {
         ["switch", "--no-guess", "--", name]
     }
 
-    /// Creates a branch at HEAD and switches to it, carrying local changes along.
-    /// Returns nil for an empty name or one Git would read as an option.
-    public static func createArguments(_ name: String) -> [String]? {
+    /// Creates a branch at `startPoint` (HEAD when nil) and switches to it, carrying local
+    /// changes along. Returns nil for an empty name, or a name or start point Git would read as an option.
+    public static func createArguments(_ name: String, startPoint: String? = nil) -> [String]? {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, !name.hasPrefix("-") else { return nil }
-        return ["switch", "--create", name]
+        guard let start = startPoint?.trimmingCharacters(in: .whitespaces), !start.isEmpty else {
+            return ["switch", "--create", name]
+        }
+        guard !start.hasPrefix("-") else { return nil }
+        return ["switch", "--create", name, start]
     }
 
     /// Merges `name` into the current branch without launching an editor.

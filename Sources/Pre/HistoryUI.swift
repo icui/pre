@@ -256,6 +256,11 @@ struct CommitHistoryView: View {
                                     if let gitHubURL = window.gitHubCommitURL(String(row.entry.id.dropFirst("git-commit/".count))) {
                                         Button("Open on GitHub") { window.openOnGitHub(gitHubURL) }
                                     }
+                                    Divider()
+                                    let hash = String(row.entry.id.dropFirst("git-commit/".count))
+                                    Button("Revert to This Commit") { window.revertToCommit(hash, subject: row.title) }
+                                        .disabled(hash == window.git?.status.oid || window.git?.operation != nil)
+                                    Button("New Branch from Commit…") { window.newBranchFromCommit(hash) }
                                 }
                         }
                         if state.canLoadMoreCommits, query.isEmpty {

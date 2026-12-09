@@ -167,6 +167,21 @@ extension GitCommit {
     public static func undoArguments(previous: String?) -> [String] {
         previous.map { ["reset", "--soft", $0] } ?? ["update-ref", "-d", "HEAD"]
     }
+
+    /// Stages and writes `commit`'s tree over the index and working tree (including untracked and ignored files at the same paths), so committing undoes
+    /// everything since without rewriting history. Tracked files absent from `commit` are
+    /// removed; other untracked and ignored files stay. Returns nil for an option-like ref.
+    public static func revertToArguments(_ commit: String) -> [String]? {
+        let commit = commit.trimmingCharacters(in: .whitespaces)
+        guard !commit.isEmpty, !commit.hasPrefix("-") else { return nil }
+        return ["restore", "--source=\(commit)", "--staged", "--worktree", "--", "."]
+    }
+
+    /// The prefilled message for a revert to `commit`, such as `Revert to 1a2b3c4 (Fix login)`.
+    public static func revertToMessage(hash: String, subject: String) -> String {
+        let short = String(hash.prefix(7))
+        return subject.isEmpty ? "Revert to \(short)" : "Revert to \(short) (\(subject))"
+    }
 }
 
 extension GitStatus {

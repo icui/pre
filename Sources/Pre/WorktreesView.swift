@@ -624,6 +624,9 @@ private struct CreateWorktreeForm: View {
                                 .foregroundStyle(.paneSecondary)
                             Picker("Based on", selection: $state.startPoint) {
                                 Text("HEAD (\(repo.status.branch))").tag("")
+                                if !state.startPoint.isEmpty, !repo.branches.contains(state.startPoint) {
+                                    Text("Commit \(state.startPoint.prefix(7))").tag(state.startPoint)
+                                }
                                 ForEach(repo.branches, id: \.self) { branch in
                                     Text(branch).tag(branch)
                                 }
