@@ -1,10 +1,10 @@
 # Working on the editor
 
-The project plan in `docs/plan/` is the only planning record. Read it through `pre-mcp`: `plan_summary` for the goal and steps, `plan_get_current_state` for Current state, Next and human checks, and `plan_get_step` for the relevant step; `plan_list` shows decisions and the log, including archived entries. Consult `DESIGN.md` and `docs/archive/DESIGN-history.md` (the plan's linked Docs) when needed. The human’s current instruction defines scope. When asked to continue, follow Next.
+The human’s current instruction defines scope. Consult `DESIGN.md` and `docs/archive/DESIGN-history.md` when needed. The completed MVP plan is archived in `docs/archive/plan-mvp/`; there is no active project plan.
 
-Change the plan only through `pre-mcp`’s `plan_submit`, never by editing its JSON files; in Pre chats changes go through the normal proposal review, and flag any proposal still pending when you report. Each step is a human-sized instruction whose completion check defines done; the order is a proposal and follows the human’s changing priorities. `DESIGN.md` and `docs/archive/DESIGN-history.md` stay ordinary repository files linked under the plan’s Docs; edit them directly and don’t copy their text into Doc notes.
+**Do not create a plan, add steps or log entries, or call `plan_submit` unless the human explicitly instructs you to.** When the human does ask to work with a plan, read and update it only through `pre-mcp` (`plan_summary`, `plan_get_current_state`, `plan_get_step`, `plan_list`, `plan_submit`), never by editing its JSON files; in Pre chats changes go through the normal proposal review, and flag any proposal still pending when you report. `DESIGN.md` and `docs/archive/DESIGN-history.md` stay ordinary repository files; edit them directly rather than copying their text into plan notes.
 
-Use the matching .agents/skills directory when working on the editor, the process runner, agent sessions, source control, tasks, or the on-device model and unified input box. Codex and Claude sessions should follow these same project instructions. When you learn something durable about a tool or API (a flag that works, a parser quirk, an OS limitation), fold it into the relevant skill rather than leaving it only in the plan log.
+Use the matching .agents/skills directory when working on the editor, the process runner, agent sessions, source control, tasks, or the on-device model and unified input box. Codex and Claude sessions should follow these same project instructions. When you learn something durable about a tool or API (a flag that works, a parser quirk, an OS limitation), fold it into the relevant skill.
 
 ## Build and test
 
@@ -25,7 +25,7 @@ Work in small increments that someone can try through the app. Before editing, i
 
 **Prefer contemporary native macOS controls.** Use a labeled switch for an immediately applied on/off preference. Reserve old-style checkbox lists for interactions that specifically require them. Give scrollable pickers the full panel width and inset their contents so the scrollbar tracks the trailing edge.
 
-Keep visual checking cheap: measure with logs and System Events before looking at screenshots, read each cropped capture once, and never run rapid back-to-back `screencapture` bursts (Cortex XDR `pmd` kills the host IDE/terminal process tree). After three build-and-look rounds on the same visual problem, stop, record what you tried under **Needs human check**, and ask the human; motion and feel are their call.
+Keep visual checking cheap: measure with logs and System Events before looking at screenshots, read each cropped capture once, and never run rapid back-to-back `screencapture` bursts (Cortex XDR `pmd` kills the host IDE/terminal process tree). After three build-and-look rounds on the same visual problem, stop, report what you tried, and ask the human; motion and feel are their call.
 
 Commit only when the human asks. When asked, make one commit per verified step with the step name in the message.
 
@@ -51,7 +51,7 @@ Don't raise:
 - Test-only imprecision, naming, style, comments, or "could be more uniform" refactors.
 - New edge cases in code that a previous fix just added. Reviewing a fix means checking that it fixes its issue and doesn't break something that worked before.
 
-When fixing, first check that each finding meets the bar above, and drop the ones that don't, saying why in one line. Fix with the smallest change, and don't add new state, persisted fields, retries or heuristics just to handle a rare case. A rare failure that shows a clear error the person can recover from (start a new chat, send again) is acceptable as it is. If the same area has already had two rounds of review fixes, stop. List any remaining concerns under needs-human-check in the plan's Current state and move on to Next.
+When fixing, first check that each finding meets the bar above, and drop the ones that don't, saying why in one line. Fix with the smallest change, and don't add new state, persisted fields, retries or heuristics just to handle a rare case. A rare failure that shows a clear error the person can recover from (start a new chat, send again) is acceptable as it is. If the same area has already had two rounds of review fixes, stop and report any remaining concerns to the human.
 
 ## Agent CLIs (Claude Code, Codex, Antigravity)
 
@@ -61,4 +61,6 @@ Keep these calls as few as possible. Use recorded fixtures and fixture scripts f
 
 ## Handoff
 
-After each completed step and before pausing mid-step, add a plan log entry and update Current state with `plan_submit`. Keep the Current state summary to about 3 KB by replacing stale lines rather than adding to them, and when the active log grows past about 20 entries, archive the older ones. A log entry records the milestone, human request, changes and relevant paths, the exact verification command or manual interaction and its observed result, and any outstanding issue, plus a **Note** for decisions and constraints the next agent could otherwise miss; record lasting decisions as plan decisions too. In Current state, list under needs-human-check the behavior only a person at the Mac can confirm, and write Next as one instruction that can be pasted into a new session, including the starting point and how to tell when it works. For a partial step, make Next resume at the first unverified behavior.
+Do not add plan log entries or update plan state unless the human instructs you to. In your final reply, report what changed, the exact verification command or manual check and its observed result, and anything that still needs a human check at the Mac.
+
+If the human explicitly asks to update an active plan via `plan_submit`, keep Current state to about 3 KB by replacing stale lines, archive older log entries once the active log grows past about 20 entries, and record the milestone, changes, verification, and any **Note** for future sessions.
