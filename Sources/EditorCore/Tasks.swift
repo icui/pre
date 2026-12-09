@@ -1,21 +1,28 @@
 import CryptoKit
 import Foundation
 
-/// Where a user-defined task came from. Workspace tasks win on label collisions.
+/// Where a task came from. On label collisions workspace tasks win, then global, then detected.
 public enum TaskSource: String, Codable, Equatable, Hashable, Sendable {
     case workspace
     case global
+    /// Found from the workspace's build files by `TaskDetector`.
+    case detected
 
     public var displayName: String {
         switch self {
         case .workspace: "Workspace"
         case .global: "Global"
+        case .detected: "Detected"
         }
     }
+
+    /// Workspace and detected tasks run commands supplied by the repository, so Pre shows the
+    /// resolved command and asks before the first run (and again when it changes).
+    public var requiresTrust: Bool { self != .global }
 }
 
-/// One user-defined task loaded from `.pre/tasks.json` or the global tasks file.
-/// Tasks are always defined by the user, never inferred.
+/// One task loaded from `.pre/tasks.json` or the global tasks file, or detected from the
+/// workspace's build files.
 public struct TaskDefinition: Equatable, Hashable, Sendable {
     public let label: String
     public let command: String
@@ -334,18 +341,35 @@ public struct TasksLayer: Equatable, Sendable {
     }
 }
 
-/// Merged workspace and global tasks. When labels collide, the workspace task wins.
+/// Merged workspace, global and detected tasks. When labels collide, the workspace task wins,
+/// then the global one.
 public struct TasksCatalog: Equatable, Sendable {
     public let workspace: TasksLayer
     public let global: TasksLayer
-    /// Effective tasks: workspace tasks first, followed by global tasks with non-colliding labels.
+    /// Tasks detected from the workspace's build files (`TaskDetector`).
+    public let detected: [TaskDefinition]
+    /// Effective tasks: workspace tasks first, then global and detected tasks with non-colliding labels.
     public let tasks: [TaskDefinition]
 
-    public init(workspace: TasksLayer = .empty(source: .workspace), global: TasksLayer = .empty(source: .global)) {
+    public init(
+        workspace: TasksLayer = .empty(source: .workspace),
+        global: TasksLayer = .empty(source: .global),
+        detected: [TaskDefinition] = []
+    ) {
         self.workspace = workspace
         self.global = global
-        let workspaceLabels = Set(workspace.tasks.map(\.label))
-        self.tasks = workspace.tasks + global.tasks.filter { !workspaceLabels.contains($0.label) }
+        self.detected = detected
+        var labels = Set(workspace.tasks.map(\.label))
+        let globalTasks = global.tasks.filter { labels.insert($0.label).inserted }
+        let detectedTasks = detected.filter { labels.insert($0.label).inserted }
+        self.tasks = workspace.tasks + globalTasks + detectedTasks
+    }
+
+    /// Workspace tasks followed by detected ones not shadowed by them: what the title bar's
+    /// Run Task button offers.
+    public var workspaceAndDetected: [TaskDefinition] {
+        let labels = Set(workspace.tasks.map(\.label))
+        return workspace.tasks + detected.filter { !labels.contains($0.label) }
     }
 
     public func task(labeled label: String) -> TaskDefinition? {
@@ -821,7 +845,7 @@ public enum TaskResolver {
     }
 }
 
-/// Remembers user approval for workspace-supplied tasks (stored in Application Support, never
+/// Remembers user approval for workspace-supplied and detected tasks (stored in Application Support, never
 /// inside `.pre/`). Changing a task's command, args, cwd, env, or shell changes its fingerprint
 /// so Pre prompts again with the resolved command.
 public struct TaskTrustStore: Equatable, Codable, Sendable {
@@ -838,12 +862,12 @@ public struct TaskTrustStore: Equatable, Codable, Sendable {
     }
 
     public func isTrusted(_ task: TaskDefinition, workspaceRoot: URL) -> Bool {
-        if task.source == .global { return true }
+        guard task.source.requiresTrust else { return true }
         return approved[Self.key(label: task.label, workspaceRoot: workspaceRoot)] == task.trustFingerprint
     }
 
     public mutating func trust(_ task: TaskDefinition, workspaceRoot: URL) {
-        guard task.source == .workspace else { return }
+        guard task.source.requiresTrust else { return }
         approved[Self.key(label: task.label, workspaceRoot: workspaceRoot)] = task.trustFingerprint
     }
 

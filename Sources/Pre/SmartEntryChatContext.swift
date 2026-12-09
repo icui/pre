@@ -384,7 +384,14 @@ extension WorkspaceWindowModel {
                 lines.append("- \(task.label): `\(task.commandPreview)`\(cwd)")
             }
         }
-        if tasksCatalog.workspace.tasks.isEmpty && tasksCatalog.global.tasks.isEmpty {
+        if !tasksCatalog.detected.isEmpty {
+            lines.append("")
+            lines.append("Detected from build files (\(tasksCatalog.detected.count)):")
+            for task in tasksCatalog.detected {
+                lines.append("- `\(task.commandPreview)`")
+            }
+        }
+        if tasksCatalog.workspace.tasks.isEmpty && tasksCatalog.global.tasks.isEmpty && tasksCatalog.detected.isEmpty {
             lines.append("")
             lines.append("No tasks configured yet.")
         }

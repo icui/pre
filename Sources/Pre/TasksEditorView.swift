@@ -185,6 +185,15 @@ final class TasksEditorState: ObservableObject {
         statusNotice = nil
     }
 
+    /// Copies a detected task into the drafts so it can be edited and saved to `tasks.json`.
+    func addDetected(_ task: TaskDefinition) {
+        let draft = EditableTaskDraft(from: task)
+        drafts.append(draft)
+        selectedID = draft.id
+        statusError = nil
+        statusNotice = nil
+    }
+
     func deleteSelectedTask() {
         guard let idx = selectedIndex else { return }
         drafts.remove(at: idx)
@@ -330,6 +339,13 @@ struct TasksEditorView: View {
         activeScope == .workspace ? window.workspaceTasksURL : TasksManager.shared.globalURL
     }
 
+    /// Detected tasks not yet among the workspace drafts, offered for adding to `.pre/tasks.json`.
+    private var addableDetected: [TaskDefinition] {
+        guard activeScope == .workspace, !activeLayer.isMalformed else { return [] }
+        let labels = Set(state.drafts.map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) })
+        return window.tasksCatalog.detected.filter { !labels.contains($0.label) }
+    }
+
     var body: some View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
@@ -428,6 +444,16 @@ struct TasksEditorView: View {
                     }
                 }
 
+                if !addableDetected.isEmpty {
+                    Menu("Add Detected Task") {
+                        ForEach(addableDetected, id: \.label) { task in
+                            Button(task.label) { state.addDetected(task) }
+                        }
+                    }
+                    .fixedSize()
+                    .accessibilityIdentifier("PreTasksEditorAddDetectedMenu")
+                }
+
                 Button("Edit tasks.json Directly") {
                     openDirectJSON()
                 }
@@ -446,6 +472,9 @@ struct TasksEditorView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(state.drafts) { draft in
                         taskRow(draft)
+                    }
+                    if !addableDetected.isEmpty {
+                        detectedSection
                     }
                 }
                 .padding(8)
@@ -491,6 +520,39 @@ struct TasksEditorView: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
+        }
+    }
+
+    /// Detected tasks below the configured ones; clicking one adds it as an editable draft.
+    private var detectedSection: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Detected")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.paneSecondary)
+                .padding(.horizontal, 8)
+                .padding(.top, 10)
+                .padding(.bottom, 2)
+            ForEach(addableDetected, id: \.label) { task in
+                Button {
+                    state.addDetected(task)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "plus.circle")
+                            .foregroundStyle(.paneSecondary)
+                        Text(task.label)
+                            .font(.system(.callout, design: .monospaced))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Add “\(task.label)” to workspace tasks")
+                .accessibilityIdentifier("PreTasksEditorDetected-\(task.label)")
+            }
         }
     }
 

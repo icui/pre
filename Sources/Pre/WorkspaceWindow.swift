@@ -2175,7 +2175,12 @@ final class WorkspaceWindowModel: ObservableObject {
         if let mainFolder, events.contains(where: { DiskChanges.url($0.url, isAtOrUnder: mainFolder) }) { refreshGit() }
         if let workspaceLanguages, SyntaxPreferences.affects(workspaceLanguages, events) { reloadLanguages() }
         if let workspaceSettingsURL, SettingsManager.affects(workspaceSettingsURL, events) { reloadSettings() }
-        if let workspaceTasksURL, SettingsManager.affects(workspaceTasksURL, events) { reloadTasks() }
+        if let workspaceTasksURL, SettingsManager.affects(workspaceTasksURL, events) {
+            reloadTasks()
+        } else if let mainFolder,
+                  TaskDetector.builtIn.markerFiles.contains(where: { SettingsManager.affects(mainFolder.appending(path: $0), events) }) {
+            reloadTasks()
+        }
         if let mainFolder, PlanLocation.affectsDiscovery(workspace: mainFolder, events: events) { reloadPlan() }
         if let mainFolder,
            events.contains(where: {

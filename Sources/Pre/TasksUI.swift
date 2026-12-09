@@ -79,8 +79,9 @@ extension WorkspaceWindowModel {
         problems.snapshotForAgent()
     }
 
-    /// Reloads `.pre/tasks.json` (main folder only; reference folders have no tasks) and merges
-    /// with global tasks so workspace definitions override global ones with the same label.
+    /// Reloads `.pre/tasks.json` (main folder only; reference folders have no tasks), detects
+    /// tasks from the main folder's build files, and merges them with global tasks so workspace
+    /// definitions win, then global ones, on matching labels.
     func reloadTasks() {
         let workspaceLayer: TasksLayer
         if let url = workspaceTasksURL {
@@ -88,7 +89,8 @@ extension WorkspaceWindowModel {
         } else {
             workspaceLayer = .empty(source: .workspace)
         }
-        let catalog = TasksCatalog(workspace: workspaceLayer, global: TasksManager.shared.globalLayer)
+        let detected = mainFolder.map { TaskDetector.builtIn.detect(in: $0) } ?? []
+        let catalog = TasksCatalog(workspace: workspaceLayer, global: TasksManager.shared.globalLayer, detected: detected)
         if catalog != tasksCatalog {
             tasksCatalog = catalog
         }
@@ -113,7 +115,7 @@ extension WorkspaceWindowModel {
     /// Global tasks run in ad-hoc `build:N` entries. `onLaunch` gets the run once it starts
     /// (after the trust prompt, if one is shown; never if it is cancelled).
     func runTask(_ task: TaskDefinition, preserveHidden: Bool = false, onLaunch: ((TaskRun) -> Void)? = nil) {
-        if tasksCatalog.workspace.tasks.contains(where: { $0.label == task.label }) {
+        if tasksCatalog.workspaceAndDetected.contains(where: { $0.label == task.label }) {
             selectedTitlebarTaskLabel = task.label
         }
         guard let mainFolder, let variables = currentTaskVariables() else {
@@ -133,7 +135,7 @@ extension WorkspaceWindowModel {
             return
         }
 
-        if task.source == .workspace, !TasksManager.shared.isTrusted(task, workspaceRoot: mainFolder) {
+        if task.source.requiresTrust, !TasksManager.shared.isTrusted(task, workspaceRoot: mainFolder) {
             confirmWorkspaceTask(task, resolved: resolved, workspaceRoot: mainFolder) { [weak self] in
                 TasksManager.shared.trust(task, workspaceRoot: mainFolder)
                 if let run = self?.launchTask(task, resolved: resolved, preserveHidden: preserveHidden) { onLaunch?(run) }
@@ -291,7 +293,7 @@ extension WorkspaceWindowModel {
             }
         }
 
-        if taskToRun.source == .workspace, !TasksManager.shared.isTrusted(taskToRun, workspaceRoot: mainFolder) {
+        if taskToRun.source.requiresTrust, !TasksManager.shared.isTrusted(taskToRun, workspaceRoot: mainFolder) {
             confirmWorkspaceTask(taskToRun, resolved: resolved, workspaceRoot: mainFolder) {
                 TasksManager.shared.trust(taskToRun, workspaceRoot: mainFolder)
                 performRerun()
@@ -545,8 +547,10 @@ extension WorkspaceWindowModel {
         scope: TaskSource? = nil,
         selectingLabel: String? = nil
     ) {
-        let resolvedScope: TaskSource = if let scope {
+        let resolvedScope: TaskSource = if let scope, scope != .detected {
             (scope == .workspace && mainFolder == nil) ? .global : scope
+        } else if scope == .detected {
+            mainFolder != nil ? .workspace : .global
         } else {
             mainFolder != nil ? .workspace : .global
         }
@@ -739,7 +743,12 @@ extension WorkspaceWindowModel {
     ) {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "Run workspace task “\(task.label)”?"
+        alert.messageText = task.source == .detected
+            ? "Run detected task “\(task.label)”?"
+            : "Run workspace task “\(task.label)”?"
+        let origin = task.source == .detected
+            ? "detected from \(workspaceRoot.lastPathComponent)’s build files"
+            : "from \(workspaceRoot.lastPathComponent)/.pre/tasks.json"
         let cwdDisplay = TerminalSession.abbreviate(resolved.workingDirectory)
         let modeNote = resolved.usesShell ? "Runs in a shell" : "Runs directly (no shell)"
         alert.informativeText = """
@@ -747,7 +756,7 @@ extension WorkspaceWindowModel {
         \(resolved.displayCommand)
 
         Directory: \(cwdDisplay)
-        \(modeNote) · from \(workspaceRoot.lastPathComponent)/.pre/tasks.json
+        \(modeNote) · \(origin)
 
         Pre remembers your approval for this task until its definition changes.
         """

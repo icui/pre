@@ -32,13 +32,31 @@ Choose **Tasks → Configure Tasks** to add a task in the form editor, or **Task
 
 Commands start in the main folder by default. Use `cwd` to change directories, `env` to pass environment variables, and `shell: true` for shell features such as pipes or redirects. Supported variables include `${file}` (active file) and `${workspaceRoot}` (main folder).
 
+## Detected tasks
+
+Pre finds ready-made tasks in the main folder's build files, so you can run a build without configuring anything. Each detected task is named after the command it runs.
+
+| Build file | Detected tasks |
+| --- | --- |
+| `Package.swift` | `swift build`, `swift test` |
+| `package.json` | `npm run <script>` for each script (`pnpm`, `yarn` or `bun` when their lockfile is present) |
+| `Cargo.toml` | `cargo build`, `cargo test`, `cargo run` |
+| `go.mod` | `go build ./...`, `go test ./...` |
+| `Makefile` | `make` and `make <target>` for each target |
+| `CMakePresets.json` | `cmake --preset`, `cmake --build --preset` and `ctest --preset` for each preset |
+| `CMakeLists.txt` without presets | `cmake -S . -B build`, `cmake --build build`, `ctest --test-dir build` |
+
+Pre doesn't install any of these tools; it uses the ones on your `PATH`. Detected tasks appear in **⌘L**, the **Tasks** menu and the **Run Task** button's menu under **Detected**. Like workspace tasks, Pre asks you to trust each one before its first run. A workspace or global task with the same label replaces the detected one.
+
+To change a detected task, open **Tasks → Configure Tasks**, click it under **Detected** (or choose it from **Add Detected Task**), edit it and save. It becomes a workspace task in `.pre/tasks.json` with its own sidebar entry.
+
 ## Run and inspect
 
 1. Press **⌘L** and type a task’s label (for example `Build`), then press **Return**. Review and trust the command if Pre asks on first run.
 2. Watch streaming output in the running-build entry; click **Stop** to cancel or **Rerun** after it exits.
 3. Press **⇧⌘M** to open **Problems** and click any reported error or warning to jump to its file and line.
 
-To run a task with one click, turn on **Run Task** by right-clicking the title bar. It runs the selected workspace task and turns into **Stop** while a task is running. Its arrow menu picks another workspace task or opens **Configure Tasks…**, and running a workspace task any other way also selects it. With no workspace tasks, the button reads **Configure Task**.
+To run a task with one click, turn on **Run Task** by right-clicking the title bar. It runs the selected workspace or detected task and turns into **Stop** while a task is running. Its arrow menu picks another task or opens **Configure Tasks…**, and running one of these tasks any other way also selects it. With no workspace or detected tasks, the button reads **Configure Task**.
 
 Closing a task’s pane with **×** or **⌘W** stops the task if it is running (asking first) and clears its output and problems; the task stays in the sidebar, ready to run again.
 

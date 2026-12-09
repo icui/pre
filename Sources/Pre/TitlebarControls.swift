@@ -605,7 +605,7 @@ private struct TitlebarRunTaskControl: View {
     @StateObject private var splitState = TitlebarSplitButtonState()
 
     private var selectedTask: TaskDefinition? {
-        let tasks = model.tasksCatalog.workspace.tasks
+        let tasks = model.tasksCatalog.workspaceAndDetected
         guard !tasks.isEmpty else { return nil }
         if let label = model.selectedTitlebarTaskLabel,
            let match = tasks.first(where: { $0.label == label }) {
@@ -615,7 +615,7 @@ private struct TitlebarRunTaskControl: View {
     }
 
     var body: some View {
-        let tasks = model.tasksCatalog.workspace.tasks
+        let tasks = model.tasksCatalog.workspaceAndDetected
         let running = model.runningTaskRuns
         if let task = selectedTask {
             let activeRun = running.first { $0.task.label == task.label } ?? running.first
@@ -657,11 +657,23 @@ private struct TitlebarRunTaskControl: View {
                 .accessibilityIdentifier("PreTitlebarRunTaskButton")
 
                 Menu {
-                    ForEach(tasks, id: \.label) { item in
+                    let configured = tasks.filter { $0.source != .detected }
+                    let detected = tasks.filter { $0.source == .detected }
+                    ForEach(configured, id: \.label) { item in
                         Toggle(item.label, isOn: Binding(
                             get: { item.label == task.label },
                             set: { _ in model.selectedTitlebarTaskLabel = item.label }
                         ))
+                    }
+                    if !detected.isEmpty {
+                        Section("Detected") {
+                            ForEach(detected, id: \.label) { item in
+                                Toggle(item.label, isOn: Binding(
+                                    get: { item.label == task.label },
+                                    set: { _ in model.selectedTitlebarTaskLabel = item.label }
+                                ))
+                            }
+                        }
                     }
                     Divider()
                     Button("Configure Tasks…") { model.showTasksEditor() }
