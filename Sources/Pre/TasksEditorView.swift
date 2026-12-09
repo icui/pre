@@ -90,7 +90,13 @@ struct EditableTaskDraft: Identifiable, Equatable {
 final class TasksEditorState: ObservableObject {
     @Published var scope: TaskSource = .workspace
     @Published var drafts: [EditableTaskDraft] = []
-    @Published var selectedID: UUID?
+    /// Selecting a draft ends any detected-task selection.
+    @Published var selectedID: UUID? {
+        didSet { if selectedID != nil { selectedDetectedLabel = nil } }
+    }
+    /// Label of the detected task shown read-only in the inspector, when one is selected
+    /// instead of a draft.
+    @Published var selectedDetectedLabel: String?
     @Published var statusError: String?
     @Published var statusNotice: String?
 
@@ -118,6 +124,7 @@ final class TasksEditorState: ObservableObject {
         scope = .workspace
         drafts = []
         selectedID = nil
+        selectedDetectedLabel = nil
         statusError = nil
         statusNotice = nil
         loadedSource = nil
@@ -141,6 +148,10 @@ final class TasksEditorState: ObservableObject {
         statusError = nil
         if switchingScope { statusNotice = nil }
 
+        if selectingLabel == nil, selectedDetectedLabel != nil {
+            selectedID = nil
+            return
+        }
         let desiredLabel = selectingLabel ?? previousLabel
         if let desiredLabel, let match = drafts.first(where: { $0.label == desiredLabel }) {
             selectedID = match.id
@@ -183,6 +194,12 @@ final class TasksEditorState: ObservableObject {
         selectedID = draft.id
         statusError = nil
         statusNotice = nil
+    }
+
+    /// Shows a detected task read-only in the inspector.
+    func selectDetected(_ label: String) {
+        selectedID = nil
+        selectedDetectedLabel = label
     }
 
     /// Copies a detected task into the drafts so it can be edited and saved to `tasks.json`.
@@ -344,6 +361,12 @@ struct TasksEditorView: View {
         guard activeScope == .workspace, !activeLayer.isMalformed else { return [] }
         let labels = Set(state.drafts.map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) })
         return window.tasksCatalog.detected.filter { !labels.contains($0.label) }
+    }
+
+    /// The detected task selected for read-only viewing, while it is still offered.
+    private var selectedDetected: TaskDefinition? {
+        guard let label = state.selectedDetectedLabel else { return nil }
+        return addableDetected.first { $0.label == label }
     }
 
     var body: some View {
@@ -523,7 +546,7 @@ struct TasksEditorView: View {
         }
     }
 
-    /// Detected tasks below the configured ones; clicking one adds it as an editable draft.
+    /// Detected tasks below the configured ones; clicking one shows it read-only.
     private var detectedSection: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Detected")
@@ -533,43 +556,46 @@ struct TasksEditorView: View {
                 .padding(.top, 10)
                 .padding(.bottom, 2)
             ForEach(addableDetected, id: \.label) { task in
-                Button {
-                    state.addDetected(task)
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "plus.circle")
-                            .foregroundStyle(.paneSecondary)
-                        Text(task.label)
-                            .font(.system(.callout, design: .monospaced))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
+                listRow(
+                    title: task.label,
+                    command: task.commandPreview == task.label ? "" : task.commandPreview,
+                    systemImage: "hammer",
+                    isSelected: state.selectedDetectedLabel == task.label
+                ) {
+                    state.selectDetected(task.label)
                 }
-                .buttonStyle(.plain)
-                .help("Add “\(task.label)” to workspace tasks")
                 .accessibilityIdentifier("PreTasksEditorDetected-\(task.label)")
             }
         }
     }
 
     private func taskRow(_ draft: EditableTaskDraft) -> some View {
-        let isSelected = state.selectedID == draft.id
         let title = draft.label.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cmd = draft.command.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Button {
+        return listRow(
+            title: title.isEmpty ? "Untitled Task" : title,
+            command: draft.command.trimmingCharacters(in: .whitespacesAndNewlines),
+            systemImage: "hammer",
+            isSelected: state.selectedID == draft.id
+        ) {
             state.selectedID = draft.id
-        } label: {
+        }
+    }
+
+    private func listRow(
+        title: String,
+        command cmd: String,
+        systemImage: String,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: "hammer")
+                Image(systemName: systemImage)
                     .font(.system(size: 13))
                     .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title.isEmpty ? "Untitled Task" : title)
+                    Text(title)
                         .font(.callout.weight(.medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
@@ -638,7 +664,9 @@ struct TasksEditorView: View {
     @ViewBuilder
     private var taskDetailColumn: some View {
         VStack(spacing: 0) {
-            if let draft = state.selectedDraft {
+            if let task = selectedDetected {
+                detectedDetail(task)
+            } else if let draft = state.selectedDraft {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         fieldSection("Label", caption: "Shown in the sidebar, Tasks menu, and unified input box.") {
@@ -695,6 +723,43 @@ struct TasksEditorView: View {
             Divider()
 
             footerActionBar
+        }
+    }
+
+    /// Read-only inspector for a detected task, with Customize to copy it into the drafts.
+    private func detectedDetail(_ task: TaskDefinition) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .top, spacing: 10) {
+                    Text("Detected from the workspace’s build files. Customize to copy it into .pre/tasks.json and edit it there.")
+                        .font(.callout)
+                        .foregroundStyle(.paneSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Customize") {
+                        state.addDetected(task)
+                    }
+                    .buttonStyle(.bordered)
+                    .help("Copy “\(task.label)” to workspace tasks to edit it")
+                    .accessibilityIdentifier("PreTasksEditorCustomizeButton")
+                }
+                readOnlyField("Label", task.label)
+                readOnlyField("Command", task.commandPreview, monospaced: true)
+                readOnlyField("Working Directory", task.cwd ?? ".", monospaced: true)
+            }
+            .padding(16)
+        }
+        .id(task.label)
+    }
+
+    private func readOnlyField(_ title: String, _ value: String, monospaced: Bool = false) -> some View {
+        fieldSection(title) {
+            Text(value)
+                .font(monospaced ? .system(.body, design: .monospaced) : .body)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .paneCardSurface(cornerRadius: 6)
         }
     }
 
@@ -905,7 +970,17 @@ struct TasksEditorView: View {
                 .controlSize(.small)
             }
 
-            if let draft = state.selectedDraft {
+            if let task = selectedDetected {
+                Button {
+                    window.runTask(task)
+                } label: {
+                    Label("Run", systemImage: "play.fill")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(window.mainFolder == nil)
+                .accessibilityIdentifier("PreTasksEditorRunButton")
+            } else if let draft = state.selectedDraft {
                 let targetLabel = draft.label.trimmingCharacters(in: .whitespacesAndNewlines)
                 Button {
                     if state.hasUnsavedChanges {

@@ -562,7 +562,13 @@ extension WorkspaceWindowModel {
         }
         tasksEditorState.scope = resolvedScope
         let layer = resolvedScope == .workspace ? tasksCatalog.workspace : tasksCatalog.global
-        tasksEditorState.sync(from: layer, selectingLabel: selectingLabel, force: false)
+        if scope == .detected, let selectingLabel {
+            tasksEditorState.selectDetected(selectingLabel)
+            tasksEditorState.sync(from: layer, force: false)
+        } else {
+            tasksEditorState.selectedDetectedLabel = nil
+            tasksEditorState.sync(from: layer, selectingLabel: selectingLabel, force: false)
+        }
 
         markTasksEditorShown()
         sidebarClose.unhide(SmartEntry.configureBuildID)

@@ -1,10 +1,6 @@
 # Pre design
 
-This is a high-level design. It covers direction, structure and principles. Specific details (shortcuts, sizes, exact states, schemas) are decided when each feature is built in its plan step and recorded there.
-
-**Status**: **Decided** items are agreed. **Proposed** items are open for discussion. **Deferred** items are set aside for a later discussion.
-
-**Version 1** (decided 2026-11-21; input box moved to the title bar 2026-11-22; Workspaces dropped for Worktrees). Earlier layouts and review notes are in `docs/archive/DESIGN-history.md`.
+This is a high-level design reference for Pre. It covers direction, structure and principles. Earlier layouts and version 1 review notes are archived in `docs/archive/DESIGN-history.md`.
 
 ## Premise
 
@@ -21,9 +17,11 @@ Everything the user can look at is a smart entry in one sidebar. A deterministic
 
 **Pane toolbars and inline controls.** Use monochrome symbols in the system secondary label color for pane and popup actions, with neutral rounded-rectangle fills on hover and press. Disabled actions use the system disabled appearance, menu selections use the native checkmark, and keyboard focus uses the system focus indicator. Segmented controls across panes (file view modes, Settings scope, Working/Branch Changes, run-revert overlap choices) share a recessed capsule track with a subtle hairline border and no outer shadow; the active segment renders as an elevated thumb (bright surface, hairline border, faint shadow) with primary label color in both light and dark modes. Menu buttons in headers and bars may also use this elevated active surface while their menu is open. Inline search option toggles (case, whole-word, regex, symbols in the editor find bar and Find in Files) sit as standalone compact rounded-rectangle toggles without an outer capsule track, using an accent-tinted fill and hairline accent border when active; match navigation buttons use flat rounded-rectangle icon buttons.
 
+**Result lists.** Prioritize modern native controls and follow the existing Find result rows when building or updating result lists. Problems uses compact grouped rows, secondary location text, severity symbols and rounded hover feedback. New task diagnostics surface Problems as a dynamic sidebar entry without taking focus.
+
 ## Planning, project management and review
 
-**Decided.** Pre should help a developer decide what to build, keep track of the project across sessions, and judge whether the work achieved its goal.
+Pre should help a developer decide what to build, keep track of the project across sessions, and judge whether the work achieved its goal.
 
 - **AI-assisted planning.** Bring a goal to a coding agent and work out a plan together. The agent can surface open questions, suggest an order of work and propose how to tell when a step is done. The developer can revise the plan before choosing a step to delegate.
 - **Project management.** When returning to a project, the developer should be able to see the agreed goal, current priority, blocked work and next decision without reconstructing them from chat history. When priorities change, unfinished work stays visible.
@@ -31,7 +29,7 @@ Everything the user can look at is a smart entry in one sidebar. A deterministic
 
 ### Reviewing an agent’s work
 
-**Decided.** When an agent changes code, the developer should be able to follow one question through the workspace. From “What did I ask for?” in the chat, open the run’s diff, inspect the relevant code, and see the result of a build run to check that work. The developer should have enough context to accept the change, ask for a revision, or keep investigating. A run can finish while that decision is still pending.
+When an agent changes code, the developer should be able to follow one question through the workspace. From “What did I ask for?” in the chat, open the run’s diff, inspect the relevant code, and see the result of a build run to check that work. The developer should have enough context to accept the change, ask for a revision, or keep investigating. A run can finish while that decision is still pending.
 
 - **Keep the developer’s place.** After inspecting a diff or build failure, the developer can return to the file and passage they were editing, even if the agent has since touched a dozen files and the sidebar has reordered.
 - **Make the first session work with clicks and the unified input.** Opening work, reviewing it and returning to the editor should be discoverable on first use. Gestures, Just type and the intent preview can speed up a familiar workflow.
@@ -49,7 +47,7 @@ Everything the user can look at is a smart entry in one sidebar. A deterministic
 
 ## On-device model
 
-**Decided.** The interface model is Apple's on-device Foundation Model, version 3 (AFM3), used locally through the Foundation Models framework. No workspace content leaves the Mac for these decisions. Coding agents (Claude Code, Codex, Antigravity) are separate and keep their own providers.
+The interface model is Apple's on-device Foundation Model, version 3 (AFM3), used locally through the Foundation Models framework. No workspace content leaves the Mac for these decisions. Coding agents (Claude Code, Codex, Antigravity) are separate and keep their own providers.
 
 - **Where it is used.** Bounded local interface decisions only: the unified input box's **intent preview** and **Ask about Pre** answers in its popover sheet (always confirmed by the user before anything happens), **find in files** (proposing a search from a natural-language question), **chat context** suggestions, **commit message** and **pull request** drafts (PR drafts can also be delegated to an installed coding agent CLI), **chat** and **past terminal** titles, and optional **extra hidden sidebar entries** beyond row limits. Deterministic sidebar ranking, search, and command matching in the unified input box never wait on it.
 - **Model variant.** The system picks the AFM3 variant; Pre doesn't choose a size. Behavior that depends on the variant or on macOS 27 is gated, and the deployment target stays macOS 26.
@@ -57,9 +55,9 @@ Everything the user can look at is a smart entry in one sidebar. A deterministic
 
 ## Window layout
 
-**Decided.** Two parts fill the window: one **sidebar** on the left and the **main area** for the rest. There are no tabs and no sidebar pages.
+Two parts fill the window: one **sidebar** on the left and the **main area** for the rest. There are no tabs and no sidebar pages.
 
-**Decided (2026-11-22).** The main area's title bar holds the unified input box in the center, so it stays in view when the sidebar is collapsed. Like VS Code's command center, the idle box shows the window title, so the title isn't repeated beside it. Clicking outside it ends editing and keeps the text; Esc clears it. Beside the box, the title bar shows window-wide orientation (**Branch & Worktree** in Git workspaces) and on-demand ambient status that disappears when idle (**Pull Request & Checks**, **Live Activity** for running or attention-needing chats and builds, and **Problems**). Optional action and layout buttons (**Run Task**, **New Chat**, **New Terminal**, **Layout Menu**, **Split Right**, **Split Below**) are off by default. Every title bar item (including **Sidebar Toggle**) can be shown or hidden by right-clicking the title bar or in Settings › General › Title Bar.
+The main area's title bar holds the unified input box in the center, so it stays in view when the sidebar is collapsed. Like VS Code's command center, the idle box shows the window title, so the title isn't repeated beside it. Clicking outside it ends editing and keeps the text; Esc clears it. Beside the box, the title bar shows window-wide orientation (**Branch & Worktree** in Git workspaces) and on-demand ambient status that disappears when idle (**Pull Request & Checks**, **Live Activity** for running or attention-needing chats and builds, and **Problems**). Optional action and layout buttons (**Run Task**, **New Chat**, **New Terminal**, **Layout Menu**, **Split Right**, **Split Below**) are off by default. Every title bar item (including **Sidebar Toggle**) can be shown or hidden by right-clicking the title bar or in Settings › General › Title Bar.
 
 ```
 ┌─────────────────────────┬──────────────────────────────────────────┐
@@ -86,15 +84,13 @@ Everything the user can look at is a smart entry in one sidebar. A deterministic
 
 ### 1. Sidebar
 
-**Decided.** The sidebar holds only **smart entries**: rounded rectangles, like a Finder sidebar item in macOS 27. **Anything that can open in the main area is a smart entry**: files, folders, the file explorer, changes, diffs, chats, terminals, builds, commits, worktrees and future content types. Each entry carries its own state badge (unsaved, running, needs you, change count).
+The sidebar holds only **smart entries**: rounded rectangles, like a Finder sidebar item in macOS 27. **Anything that can open in the main area is a smart entry**: files, folders, the file explorer, changes, diffs, chats, terminals, builds, commits, worktrees and future content types. Each entry carries its own state badge (unsaved, running, needs you, change count).
 
 Entry icons are all neutral gray, regardless of kind or the system accent color. The symbol shape identifies the kind. Color appears only for state, such as selection, focus, drop targets, badges and Git status, so a colored mark always means something needs attention or has changed.
 
 Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 
 ### 2. Smart entry interactions
-
-**Decided.**
 
 | Action | Result |
 | --- | --- |
@@ -120,13 +116,13 @@ Nothing else lives in the sidebar: no section pages, no toolbars, no input box.
 
 ### 3. Persistent smart entries
 
-**Decided.** Always available by default, and always listed at the top of the sidebar. Including, but not limited to:
+Always available by default, and always listed at the top of the sidebar. Including, but not limited to:
 
 - **Folders**: the window's **main folder**, named after the folder, then one entry per **reference folder**. Click one to open its file explorer.
 - **Changes**: the workspace's Git changes.
-- **Worktrees**: the Git worktrees of the main folder's repository, so separate lines of work (a branch, an isolated agent run) are listed in one place. Appears automatically as a persistent entry once the repository has at least one linked worktree (`count > 1`); in single-checkout repos it stays out of the sidebar by default (reachable from the title bar's Branch & Worktree menu, Workspace › Worktrees, or `⌘L`, and pinnable once opened). Opening a worktree opens its own window with the worktree as main folder (decided 2026-11-23).
+- **Worktrees**: the Git worktrees of the main folder's repository, so separate lines of work (a branch, an isolated agent run) are listed in one place. Appears automatically as a persistent entry once the repository has at least one linked worktree (`count > 1`); in single-checkout repos it stays out of the sidebar by default (reachable from the title bar's Branch & Worktree menu, Workspace › Worktrees, or `⌘L`, and pinnable once opened). Opening a worktree opens its own window with the worktree as main folder.
 - **Active chats**: agent conversations in progress.
-- **Terminal sessions**: running terminals. While none runs, a persistent **Terminal** entry stands in their place (like Home without a folder); opening it starts a shell in the main folder, whose entry replaces it (decided 2026-11-24).
+- **Terminal sessions**: running terminals. While none runs, a persistent **Terminal** entry stands in their place (like Home without a folder); opening it starts a shell in the main folder, whose entry replaces it.
 - **Configured tasks and running builds**: workspace tasks defined in `.pre/tasks.json` (builds, tests, scripts) appear as persistent entries by default (clicking opens a ready-to-run view; a trailing quick action runs or stops in place, reusing the entry while running or finished). When `.pre/tasks.json` is absent or has no tasks, a persistent **Configure Task** entry takes their place and opens the GUI `tasks.json` editor (with direct raw JSON editing). Pre also detects tasks from common build files at the top of the main folder (Swift packages, `package.json` scripts, Cargo, Go, Make and CMake) using tools already installed on the Mac; it bundles no toolchain. Detected tasks run from the unified input, the Tasks menu and the Run Task button, need the same first-run trust as workspace tasks, and can be added to `.pre/tasks.json` to customize them. Ad-hoc runs (global tasks or concurrent runs) also appear as persistent running-build entries until closed.
 
 Rules:
@@ -140,7 +136,7 @@ Rules:
 
 ### 4. Non-persistent smart entries
 
-**Decided.** Entries that come and go with activity, listed below the persistent entries. Including, but not limited to:
+Entries that come and go with activity, listed below the persistent entries. Including, but not limited to:
 
 - **Recently closed panes** (not those closed by a left swipe).
 - **Recently edited or changed files** (by the user or an agent).
@@ -149,7 +145,7 @@ Rules:
 
 **Dynamic ordering settings.** Settings › Sidebar defaults to Groups by Recent Activity. New diagnostics promote Problems, followed by the associated build when it is dynamic. Entries by Recent Activity ranks each visible row individually. Custom Group Order uses an editable sequence independent of persistent rows. Terminal History is a separate group and archiving a terminal adds no activity. Activity is local to the open window. All three modes default to eight recent files, three recent folders, one past terminal, three recent commits and three past chats below the divider; terminals, commits and chats keep the newest. Global and workspace visibility settings accept zero through the retention maximum, or Unlimited. Settings › Sidebar › Where Entries Open sets, for each entry group, whether choosing an entry from the sidebar, the Go menu, ⌘L sidebar matches, a menu command or its shortcut, New Chat, New Terminal, or a running build opens in a **Pane** or as a **Popup**. Opens from inside another view (Projects, Find matches, Problems, Changes, history) keep their own placement; Find has its own Open Find Results In. Pinned rows have their own section, and the unified input searches the full retained history. Other dynamic groups have no sidebar limit.
 
-**History.** Go › History (⌘Y) opens one History entry, a pane by default (under Navigation), with **Chats** and **Terminals** segments and a filter. It lists everything retained, while the sidebar shows only the newest few of each group (decided 2026-12-01; commits moved to Changes). It is one entry with segments rather than one pane per kind, so the sidebar stays short. Opening an item follows Find's automatic rule: from a History popup the item opens in the main area, and from a History pane it opens as a popup.
+**History.** Go › History (⌘Y) opens one History entry, a pane by default (under Navigation), with **Chats** and **Terminals** segments and a filter. It lists everything retained, while the sidebar shows only the newest few of each group (commits live in Changes). It is one entry with segments rather than one pane per kind, so the sidebar stays short. Opening an item follows Find's automatic rule: from a History popup the item opens in the main area, and from a History pane it opens as a popup.
 
 **Ordering.** Whether an entry turns up, and in what order, is decided by a **curated algorithm**: deterministic, explainable signals such as recency, frequency, Git status, agent activity and errors in output. AFM3 doesn't reorder entries. It can optionally surface one related hidden entry per limited group beyond its row limit, never invents entries, and can be turned off.
 
@@ -158,7 +154,7 @@ Rules:
 
 ### 5. Unified input box
 
-**Decided.** The single place to type commands, searches and free-form intent, centered in the main area's title bar and focused by Just type, with ⌘L (the browser address-bar shortcut) as the one fallback; ⌘K is not an input-box shortcut, and in a terminal it clears the screen as in Terminal (decided 2026-11-24: the habit should be Just type). A bare line number such as `42` or `42:7` ranks Go to Line first while a file is open, so ⌘L, a number and Return goes to that line as in Xcode. The box stays in view when the sidebar collapses. On focus or typing, AppKit presents the results in a rounded menu panel centered beneath the field, with compact two-line rows and an accent-colored selection. Both use a fixed 480-point content width, reduced when needed to fit a narrow main area. Filtering changes the height.
+The single place to type commands, searches and free-form intent, centered in the main area's title bar and focused by Just type, with ⌘L (the browser address-bar shortcut) as the one fallback; ⌘K is not an input-box shortcut, and in a terminal it clears the screen as in Terminal (the habit should be Just type). A bare line number such as `42` or `42:7` ranks Go to Line first while a file is open, so ⌘L, a number and Return goes to that line as in Xcode. The box stays in view when the sidebar collapses. On focus or typing, AppKit presents the results in a rounded menu panel centered beneath the field, with compact two-line rows and an accent-colored selection. Both use a fixed 480-point content width, reduced when needed to fit a narrow main area. Filtering changes the height.
 
 - **Instant deterministic results (no model).** Searches smart entries (including hidden persistent entries and anything not currently shown), creates smart entries (new file, chat or terminal), and executes commands, ordered by a curated algorithm. Because AFM3 is not in the loop for these matches, results are instant and predictable.
 - **Just type.** Typing while no text input has focus focuses the box and keeps what was typed, so lookup never needs ⌘L first. Keys a focused pane handles itself (the editor, a terminal, a pane's own shortcuts) never reach it; lists (sidebar, explorer) give up type-to-select so typed text reaches it, and Esc returns focus to where it was.
@@ -169,7 +165,7 @@ Rules:
 
 Everything that can be looked at: code editor, diff, chat, terminal, file explorer, Changes, and future content types.
 
-**Decided (2026-11-29): terminology.** Each tile of the main area is a **pane**, which shows one smart entry; a **popup** floats the entry over the panes instead; a **split** divides panes. Use these words in UI text, help, docs and code (`MainAreaLayout.PaneID`, `focusedPane`, Close Pane). Reserve "view" for SwiftUI and AppKit views, the View menu and view modes (File, Unstaged, Staged).
+**Terminology.** Each tile of the main area is a **pane**, which shows one smart entry; a **popup** floats the entry over the panes instead; a **split** divides panes. Use these words in UI text, help, docs and code (`MainAreaLayout.PaneID`, `focusedPane`, Close Pane). Reserve "view" for SwiftUI and AppKit views, the View menu and view modes (File, Unstaged, Staged).
 
 When adding a new way to view a file, prefer adding a segment to the existing file pane. Unstaged changes, Staged changes, Conflicts, and Preview follow this pattern. A compact, symbol-only segmented capsule on the trailing side of the pane header offers File and the available Unstaged, Staged, Conflicts, and Preview modes using the shared recessed track and elevated active thumb (see Pane toolbars and inline controls). Each segment has a tooltip and an accessibility label. Opening a Changes row selects the corresponding segment in the same file card, including in a popup. If the selected side becomes empty, keep it visible until the user leaves it. File › Compare with Last Commit opens the combined patch as a temporary Comparison segment.
 
@@ -188,7 +184,7 @@ When adding a new way to view a file, prefer adding a segment to the existing fi
 
 ### Terminal lifetime
 
-Running terminals appear as terminal-session entries. A shell the user ends leaves the sidebar; a command that ends on its own (a build, a test run) stays marked Exited with its exit code, output and Rerun until closed. Closed terminals appear as dynamic sidebar entries. Search the unified input by command, title, folder or output. Opening history shows selectable output and New Terminal Here starts a fresh shell in the recorded folder. The workspace keeps the latest 20 closed terminals by default, with up to 64 KiB of plain text each. Settings › Environment controls retention. Agents' own commands belong to their chat's transcript. Show Terminal (⌘J, also ⌃`) brings up the last-used terminal, or a new one, and pressed in a terminal goes back to where it came from (decided 2026-11-24).
+Running terminals appear as terminal-session entries. A shell the user ends leaves the sidebar; a command that ends on its own (a build, a test run) stays marked Exited with its exit code, output and Rerun until closed. Closed terminals appear as dynamic sidebar entries. Search the unified input by command, title, folder or output. Opening history shows selectable output and New Terminal Here starts a fresh shell in the recorded folder. The workspace keeps the latest 20 closed terminals by default, with up to 64 KiB of plain text each. Settings › Environment controls retention. Agents' own commands belong to their chat's transcript. Show Terminal (⌘J, also ⌃`) brings up the last-used terminal, or a new one, and pressed in a terminal goes back to where it came from.
 
 ## Intelligence
 
@@ -256,7 +252,7 @@ On by default; the human can choose to turn it off.
   - The on-device model may rank an approval request higher, but never answers it.
   - The current autonomy level is always visible.
   - Stopping is always one step away.
-  - Agent changes can always be reverted (within the limits in "Design review around overlapping edits").
+  - Agent changes can be reverted from preserved pre-run file versions; when the developer has edited the same lines afterward, Pre shows the pre-run, post-run and current versions to resolve the overlap without losing later work.
 
 ## Built to change
 
@@ -282,31 +278,6 @@ Common things to avoid: dense status bars, panels nested inside panels, non-nati
 
 ## Open questions
 
-1. **Isolated agent runs in worktrees.** A worktree opens in its own window (decided 2026-11-23). Still open: whether an agent's isolated run uses one, how its result comes back (see Guidance from the version 1 review), and what happens to uncommitted edits.
+1. **Isolated agent runs in worktrees.** A worktree opens in its own window, and writing runs currently queue one at a time per workspace (with Send Now and Cancel). Still open: whether an isolated parallel agent run uses a worktree, how its result comes back, and what happens to pre-existing uncommitted edits.
 2. **Narrow windows.** How splits give way in a half-width or tiled window.
 3. **Default autonomy and built-in profiles.** Parallel-agent isolation and built-in permission presets beyond the default supervised mode.
-
-## Guidance from the version 1 review
-
-Design and test every surface with the model off first, so a model regression can't break the editor.
-
-### Make delegation predictable
-
-- Let a first-time user send a selection with an installed provider before asking them to create a profile. Remember their choice per workspace. Show the file and selected lines beside the draft as removable attachments. On a provider switch, preview exactly which transcript excerpt and attachments the next provider will receive.
-- Start with one supervised preset. Before Send, describe its effective permissions in ordinary language, including whether edits can happen immediately and which actions can prompt. Base that description on capabilities verified for the installed provider. If the provider cannot enforce a requested restriction, explain that before launch and let the user choose how to proceed.
-- Show separate answers to "Is it running?" and "Have I reviewed its edits?" A stopped or failed run can still have changes worth reviewing. Keep its transcript, changed files and last reported action reachable together after Stop.
-
-### Design review around overlapping edits
-
-- Distinguish a run's review from the workspace's Git changes. For example, if a developer had already edited a file before sending a prompt, the run review should start at the pre-run version. Git Changes should still show everything available to stage. Label a change "observed during this run" when its author is uncertain.
-- Narrow the promise that agent changes can always be reverted. Preserve recoverable file versions and make a clean revert one action. If the developer edits the same lines afterward, show the pre-run, post-run and current versions and let them resolve the overlap without losing later work. Spell out which effects file recovery covers.
-- Begin with one writing run per workspace and queue a second one with a visible reason (decided 2026-12-02: a chat that edits without asking waits for the other to finish, with Send Now and Cancel). Revisit isolated parallel runs when users need two independent changes underway. Any worktree design should explain where the result lives and how the developer brings it back, including what happens to pre-existing uncommitted edits.
-
-### Test the layout before settling it
-
-- Run the same short workflow in a wide window and a half-width window, with the model on and off. Select a function, ask for an edit, keep typing elsewhere, answer an approval, review two changed files, run a build and jump to its first error. Check whether the user can tell which chat needs them, predict where each click will open, get back to their editing position, and explain exactly what they are about to commit. Change whichever surface causes the first confusion.
-- Count how often the user drags an entry to a new location, swipes away an entry and then searches for it again, and digs past the non-persistent entries. Those numbers show whether the curated order is helping.
-
-### Result lists
-
-Prioritize modern native controls and follow the existing Find result rows when building or updating result lists. Problems uses compact grouped rows, secondary location text, severity symbols and rounded hover feedback. New task diagnostics surface Problems as a dynamic sidebar entry without taking focus.

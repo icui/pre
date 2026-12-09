@@ -48,7 +48,7 @@ Pre finds ready-made tasks in the main folder's build files, so you can run a bu
 
 Pre doesn't install any of these tools; it uses the ones on your `PATH`. Detected tasks appear in **⌘L**, the **Tasks** menu and the **Run Task** button's menu under **Detected**. Like workspace tasks, Pre asks you to trust each one before its first run. A workspace or global task with the same label replaces the detected one.
 
-To change a detected task, open **Tasks → Configure Tasks**, click it under **Detected** (or choose it from **Add Detected Task**), edit it and save. It becomes a workspace task in `.pre/tasks.json` with its own sidebar entry.
+To see a detected task, open **Tasks → Configure Tasks** and click it under **Detected**. Pre shows its label, command and working directory read-only, with **Run** to run it as is. To change it, click **Customize**: Pre copies it into your workspace tasks, where you edit it and click **Save**. It becomes a workspace task in `.pre/tasks.json` with its own sidebar entry. With no workspace tasks yet, choose one from **Add Detected Task** to copy it straight in.
 
 ## Run and inspect
 
