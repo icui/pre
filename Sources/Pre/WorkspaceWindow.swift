@@ -159,7 +159,9 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Running and exited tasks, listed as persistent running-build smart entries.
     @Published var taskRuns = TaskRuns()
     /// Selected workspace task label for the title bar Run Task button; nil falls back to the first task.
-    @Published var selectedTitlebarTaskLabel: String?
+    @Published var selectedTitlebarTaskLabel: String? {
+        didSet { if selectedTitlebarTaskLabel != oldValue { saveArea() } }
+    }
     /// Detected `path:line[:column]` problems collected from task runs.
     @Published var problems = WindowProblems() {
         didSet { intelligence.scheduleSidebarExtrasIfNeeded(in: self) }
@@ -1811,6 +1813,7 @@ final class WorkspaceWindowModel: ObservableObject {
         // Whatever showed before the folder (Home) gives way to its saved layout, or to nothing.
         guard let file = MainAreaStore.load(main: main) else {
             sidebarPins = SidebarPins()
+            selectedTitlebarTaskLabel = nil
             area = MainAreaState()
             return
         }
@@ -1887,6 +1890,7 @@ final class WorkspaceWindowModel: ObservableObject {
         }
         sidebarPins = restoredPins
         sidebarClose = SidebarClose(hidden: Set(file.hidden))
+        selectedTitlebarTaskLabel = file.selectedTask
         area = state
     }
 
@@ -1918,7 +1922,8 @@ final class WorkspaceWindowModel: ObservableObject {
                                          pinned: sidebarPins.pinned,
                                          unpinned: Array(sidebarPins.unpinned),
                                          persistentOrder: sidebarPins.order,
-                                         unread: unreadEntries.filter { id in recentFiles.index(of: id) != nil }),
+                                         unread: unreadEntries.filter { id in recentFiles.index(of: id) != nil },
+                                         selectedTask: selectedTitlebarTaskLabel),
                                    main: main, keepOutOfGit: keepsDotPreOutOfGit)
         } catch {
             NSLog("Pre: couldn't save the main area: \(error)")

@@ -321,9 +321,12 @@ public enum MainAreaStore {
         /// Recent file and folder entries added by Open All and not yet opened, in selection order.
         /// Absent when there are none.
         public var unread: [String]?
+        /// Last selected task label for the title bar Run Task button. Absent when none was selected.
+        public var selectedTask: String?
 
         public init(state: MainAreaState, recentFiles: [String], recentFolders: [String] = [], hidden: [String] = [],
-                    pinned: [String] = [], unpinned: [String] = [], persistentOrder: [String] = [], unread: [String] = []) {
+                    pinned: [String] = [], unpinned: [String] = [], persistentOrder: [String] = [], unread: [String] = [],
+                    selectedTask: String? = nil) {
             self.state = state
             self.recentFiles = recentFiles
             self.recentFolders = recentFolders
@@ -332,6 +335,7 @@ public enum MainAreaStore {
             self.unpinned = unpinned.sorted()
             self.persistentOrder = persistentOrder.isEmpty ? nil : persistentOrder
             self.unread = unread.isEmpty ? nil : unread
+            self.selectedTask = selectedTask?.isEmpty == true ? nil : selectedTask
         }
     }
 
@@ -376,7 +380,7 @@ public enum MainAreaStore {
     public static func save(_ file: File, main: URL, keepOutOfGit: Bool = true) throws {
         let url = fileURL(main: main)
         if file.state.layout.isEmpty, file.recentFiles.isEmpty, file.recentFolders.isEmpty, file.hidden.isEmpty,
-           file.pinned.isEmpty, file.unpinned.isEmpty, file.persistentOrder == nil,
+           file.pinned.isEmpty, file.unpinned.isEmpty, file.persistentOrder == nil, file.selectedTask == nil,
            !FileManager.default.fileExists(atPath: url.path) { return }
         try PreFolder.prepare(main: main, keepOutOfGit: keepOutOfGit)
         let encoder = JSONEncoder()

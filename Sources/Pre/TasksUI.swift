@@ -243,6 +243,9 @@ extension WorkspaceWindowModel {
         } else {
             taskToRun = run.task
         }
+        if tasksCatalog.workspaceAndDetected.contains(where: { $0.label == taskToRun.label }) {
+            selectedTitlebarTaskLabel = taskToRun.label
+        }
 
         let resolved: ResolvedTaskLaunch
         do {
