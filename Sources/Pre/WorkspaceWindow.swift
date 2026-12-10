@@ -1586,6 +1586,9 @@ final class WorkspaceWindowModel: ObservableObject {
             intelligence.recordPaneClosed(id)
         }
         area.close(pane, collapseSlot: collapseSlot)
+        if collapseSlot {
+            dismissedSlots.removeValue(forKey: pane)
+        }
         if area.layout.focusedPane == nil, isPaneFocused { isPaneFocused = false }
         if let id = closedID, SmartEntry.isUntitledID(id) {
             discardUntitledFile(id)

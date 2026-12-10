@@ -236,6 +236,7 @@ struct EntryCardContent: View {
     /// Non-nil when peeking a file's Git diff in a popup (omits the mode picker and leaves `fileModes` unchanged).
     var peekMode: FileViewMode? = nil
     let close: () -> Void
+    var closeSplit: (() -> Void)? = nil
     var minimize: (() -> Void)?
     var expand: (() -> Void)?
     var beginDrag: () -> Void = {}
@@ -438,6 +439,7 @@ struct EntryCardContent: View {
                     isPopup: isPopup,
                     window: window,
                     close: close,
+                    closeSplit: closeSplit,
                     minimize: minimize,
                     expand: expand
                 )
@@ -484,6 +486,8 @@ struct EntryCard: View {
     var deferNativeEditor: Bool = false
     var peekMode: FileViewMode? = nil
     let close: () -> Void
+    /// Panes only: closes the pane and removes its split slot when other splits remain.
+    var closeSplit: (() -> Void)? = nil
     /// Panes only: minimizes the pane directly into the sidebar without closing its buffer.
     var minimize: (() -> Void)?
     /// Popups only: turns the popup into a pane.
@@ -508,6 +512,7 @@ struct EntryCard: View {
                     deferNativeEditor: deferNativeEditor,
                     peekMode: peekMode,
                     close: close,
+                    closeSplit: closeSplit,
                     minimize: minimize,
                     expand: expand,
                     beginDrag: beginDrag,

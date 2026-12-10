@@ -84,6 +84,16 @@ extension WorkspaceWindowModel {
         return FileNode.canonical(url)
     }
 
+    /// File › Close Split (⌥⇧⌘W): closes the pane and removes its slot from the split layout
+    /// without leaving an empty pane behind.
+    func requestCloseSplit(_ pane: MainAreaLayout.PaneID? = nil) {
+        guard area.layout.slots.count > 1,
+              let pane = pane ?? area.layout.focusedPane else { return }
+        withAnimation(Motion.spring) {
+            requestClosePane(pane, collapseSlot: true)
+        }
+    }
+
     /// File › Close Other Panes (⌥⌘W): closes every pane but the focused one, each as ⌘W would.
     /// Panes that need a question (unsaved file, running command or reply) ask in turn, since
     /// the window queues their sheets; Cancel keeps just that pane.

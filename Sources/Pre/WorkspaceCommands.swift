@@ -218,7 +218,7 @@ struct FindCommands: Commands {
     }
 }
 
-/// File › Close Pane (⌘W), Close Other Panes (⌥⌘W), Close Window (⇧⌘W), Save (⌘S) and Save All (⌥⌘S). Panes are the
+/// File › Close Pane (⌘W), Close Split (⌥⇧⌘W), Close Other Panes (⌥⌘W), Close Window (⇧⌘W), Save (⌘S) and Save All (⌥⌘S). Panes are the
 /// window's tabs, so ⌘W closes the open popup or the focused pane first, and the window only
 /// once no pane is left, as closing the last tab does in Safari.
 struct CloseAndSaveCommands: Commands {
@@ -230,6 +230,7 @@ struct CloseAndSaveCommands: Commands {
         CommandGroup(replacing: .saveItem) {
             Button(closeTitle) { close() }
                 .commandShortcut(.close, window?.commands ?? CommandRegistry())
+            windowCommandButton(.closeSplit, window)
             windowCommandButton(.closeOtherPanes, window)
             windowCommandButton(.reopenClosedPane, window)
             Button(EditorCommand.closeWindow.descriptor.title) { NSApp.keyWindow?.performClose(nil) }

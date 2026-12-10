@@ -729,6 +729,8 @@ private struct TitlebarLayoutMenuControl: View {
             Button("Split Below") { model.splitBlank(.bottom) }
             Divider()
             Button("Reset Split Sizes") { model.resetSplitSizes() }
+            Button("Close Split") { model.requestCloseSplit() }
+                .disabled(model.area.layout.focusedPane == nil || model.area.layout.slots.count <= 1)
             Button("Close Other Panes") { model.requestCloseOtherPanes() }
                 .disabled(model.area.layout.slots.count <= 1)
         } label: {

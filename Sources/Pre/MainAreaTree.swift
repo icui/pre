@@ -297,6 +297,7 @@ private struct PaneLeaf: View {
                       deferNativeEditor: deferNativeEditor,
                       peekMode: popup?.peekMode,
                       close: { if let pane { model.requestClosePane(pane) } else { controller.dismissPopup() } },
+                      closeSplit: (!isFloatingPopup && pane != nil) ? { if let pane { model.requestCloseSplit(pane) } } : nil,
                       minimize: (!isFloatingPopup && entry != nil) ? { if let entry { controller.minimizePane(entry) } } : nil,
                       expand: isFloatingPopup ? { controller.expandPopup() } : nil,
                       beginDrag: isFloatingPopup ? { controller.beginPopupDrag() } : {},

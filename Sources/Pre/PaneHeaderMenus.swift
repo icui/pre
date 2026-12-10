@@ -9,6 +9,7 @@ struct PaneHeaderContextMenu: View {
     let isPopup: Bool
     @ObservedObject var window: WorkspaceWindowModel
     let close: () -> Void
+    var closeSplit: (() -> Void)?
     var minimize: (() -> Void)?
     var expand: (() -> Void)?
 
@@ -149,6 +150,10 @@ struct PaneHeaderContextMenu: View {
             }
         }
         Button(isPopup ? "Close Popup" : "Close Pane", action: close)
+        if !isPopup, let closeSplit {
+            Button(EditorCommand.closeSplit.descriptor.title, action: closeSplit)
+                .disabled(window.layout.slots.count <= 1)
+        }
     }
 }
 
