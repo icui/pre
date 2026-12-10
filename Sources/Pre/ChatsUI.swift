@@ -2331,16 +2331,18 @@ private struct ChatReplyView: View {
     private func block(_ block: ChatMarkdownBlock) -> some View {
         switch block {
         case let .table(header, rows):
+            let widths = tableColumnWidths(header: header, rows: rows)
             ScrollView(.horizontal) {
-                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                VStack(alignment: .leading, spacing: 6) {
                     if !header.isEmpty {
-                        GridRow { ForEach(header.indices, id: \.self) { Text(header[$0].mathStyled()).bold() } }
+                        tableRow(header, widths: widths, isHeader: true)
                         Divider()
                     }
                     ForEach(rows.indices, id: \.self) { row in
-                        GridRow { ForEach(rows[row].indices, id: \.self) { Text(rows[row][$0].mathStyled()) } }
+                        tableRow(rows[row], widths: widths)
                     }
                 }
+                .fixedSize()
                 .padding(10)
                 .textSelection(.enabled)
             }
@@ -2351,6 +2353,31 @@ private struct ChatReplyView: View {
             Divider().padding(.vertical, 4)
         case .paragraph, .heading, .listItem:
             EmptyView()
+        }
+    }
+
+    private func tableColumnWidths(header: [AttributedString], rows: [[AttributedString]]) -> [CGFloat] {
+        var widths: [CGFloat] = []
+        for (index, row) in ([header] + rows).enumerated() {
+            let font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: index == 0 ? .bold : .regular)
+            for (column, cell) in row.enumerated() {
+                if column == widths.count { widths.append(0) }
+                let width = (String(cell.characters) as NSString).size(withAttributes: [.font: font]).width
+                widths[column] = max(widths[column], min(280, ceil(width) + 4))
+            }
+        }
+        return widths
+    }
+
+    private func tableRow(_ cells: [AttributedString], widths: [CGFloat], isHeader: Bool = false) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            ForEach(cells.indices, id: \.self) { column in
+                Text(cells[column].mathStyled())
+                    .bold(isHeader)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: widths[column], alignment: .leading)
+            }
         }
     }
 }
