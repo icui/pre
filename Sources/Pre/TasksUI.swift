@@ -220,8 +220,14 @@ extension WorkspaceWindowModel {
         return run
     }
 
-    /// Opens a task run's output, as its sidebar entry would.
+    /// Opens a task run's output: pushes onto the popup stack when called from a popup,
+    /// otherwise opens as its sidebar entry would.
     func openTaskRun(_ id: SmartEntry.ID) {
+        if area.popup != nil, let run = taskRuns.run(id) {
+            openFromView(run.entry)
+            focusTaskTerminal(id)
+            return
+        }
         showTaskRun(id)
     }
 
@@ -671,9 +677,6 @@ extension WorkspaceWindowModel {
                 keepOutOfGit: keepsDotPreOutOfGit
             )
             reloadTasks()
-            if area.popup?.entry == SmartEntry.configureBuildID {
-                _ = dismissPopupForEscape()
-            }
             openFile(url, relativeTo: mainFolder)
             window?.makeKeyAndOrderFront(nil)
         } catch {
@@ -689,9 +692,6 @@ extension WorkspaceWindowModel {
             try TasksFile.ensureExists(at: url)
             TasksManager.shared.reloadGlobal()
             reloadTasks()
-            if area.popup?.entry == SmartEntry.configureBuildID {
-                _ = dismissPopupForEscape()
-            }
             openFile(url, relativeTo: nil)
             window?.makeKeyAndOrderFront(nil)
         } catch {

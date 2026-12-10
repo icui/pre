@@ -226,7 +226,8 @@ final class WorkspaceIntelligenceState: ObservableObject {
         }
 
         let candidates: [SidebarRankingCandidate] = recentEntries.map { entry in
-            let isOpen = window.area.layout.pane(containing: entry.id) != nil || window.area.popup?.entry == entry.id
+            let isOpen = window.area.layout.pane(containing: entry.id) != nil
+                || window.area.popups.contains { $0.entry == entry.id }
             let isFocused = focusedID == entry.id
             let isUnsaved = window.unsavedEntries.contains(entry.id)
             let gitStatus: String? = {

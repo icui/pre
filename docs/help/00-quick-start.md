@@ -18,7 +18,7 @@ Clicking an entry that is already visible focuses it rather than opening a dupli
 
 **Panes** tile the main area in a fixed layout that only changes when you drag to a pane edge or use **View → Layout** split commands. By default, **Utilities** (Find in Files, Settings, Help) open as a **Popup**, and everything else opens in a **Pane**—filling a blank slot or replacing the least recently used pane (customize this under **Settings → Sidebar → Where Entries Open**).
 
-**Popups** float over your panes for a quick look—Settings (**⌘,**), History (**⌘Y**), the User Guide, or any entry you peek at—without disturbing your splits.
+**Popups** float over your panes for a quick look—Settings (**⌘,**), History (**⌘Y**), the User Guide, or any entry you peek at—without disturbing your splits. Opening a link from inside a popup stacks a new popup in front of it; earlier popups scale down and step upward behind it. Press **Esc** (or click the backdrop) to dismiss the top popup, click a peeking card behind it to jump back, or press **⌘Return** to expand the top popup into a pane.
 
 | Action | Shortcut |
 | --- | --- |
@@ -37,7 +37,7 @@ Every gesture also has a keyboard, menu, or right-click equivalent.
 | Swipe left | Pane title bar | Float the pane as a popup |
 | Swipe left | Sidebar row | Close or hide the entry (asks on live work; **⌘Z** undoes) |
 | Pinch in | Over a pane or popup | Minimize into its sidebar row |
-| Two-finger swipe right / left | Inside a pane or popup body | Go back / forward in pane or popup history (scrolls wide content to its edge first) |
+| Two-finger swipe right / left | Inside a pane body | Go back / forward in pane history (scrolls wide content to its edge first) |
 
 ## Drag to split and drag to sidebar
 

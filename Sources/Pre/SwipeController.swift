@@ -143,7 +143,7 @@ final class SwipeController: ObservableObject {
     /// Transient card presentations, observed only by `MainAreaTree`.
     @MainActor
     final class PopupState: ObservableObject {
-        @Published var popup: Popup?
+        @Published var popups: [Popup] = []
         @Published var paneOpening: PaneOpening?
     }
 
@@ -199,13 +199,25 @@ final class SwipeController: ObservableObject {
     private(set) var offset: Double = 0
     private(set) var progress: Double = 0
 
-    var popup: Popup? {
-        get { popupState.popup }
+    var popups: [Popup] {
+        get { popupState.popups }
         set {
-            if popupState.popup != newValue { popupState.popup = newValue }
-            let presented = newValue?.isPresented == true
+            if popupState.popups != newValue { popupState.popups = newValue }
+            let presented = newValue.contains(where: \.isPresented)
             if commandState.isPopupPresented != presented { commandState.isPopupPresented = presented }
         }
+    }
+
+    /// The topmost active (non-dismissing) popup, if any.
+    var popup: Popup? {
+        popups.last(where: { !$0.isDismissing })
+    }
+
+    private func mutatePopup(id: UUID, _ body: (inout Popup) -> Void) {
+        guard let index = popups.firstIndex(where: { $0.id == id }) else { return }
+        var updated = popups
+        body(&updated[index])
+        popups = updated
     }
 
     var mainAreaFrame: CGRect {
@@ -273,10 +285,13 @@ final class SwipeController: ObservableObject {
     }
 
     func renamePopupEntry(from oldID: SmartEntry.ID, to entry: SmartEntry) {
-        if var current = popup, current.entry.id == oldID {
-            current.entry = entry
-            popup = current
+        var updated = popups
+        var changed = false
+        for index in updated.indices where updated[index].entry.id == oldID {
+            updated[index].entry = entry
+            changed = true
         }
+        if changed { popups = updated }
     }
 
     private func syncRowStates() {
@@ -358,6 +373,7 @@ final class SwipeController: ObservableObject {
     /// the entry back. Expanding turns it into a pane.
     var popupOpened: (SmartEntry, _ keepsPane: Bool) -> Void = { _, _ in }
     var popupDismissed: () -> Void = {}
+    var popupPoppedTo: (SmartEntry.ID) -> Void = { _ in }
     var popupExpanded: (_ peekMode: FileViewMode?) -> Void = { _ in }
     /// What a committed left swipe reveals instead of closing immediately: inline Save and
     /// Discard buttons on an edited file, or a Hide (Remove) button on a persistent entry.
@@ -583,36 +599,48 @@ final class SwipeController: ObservableObject {
                       width: width, height: height)
     }
 
-    /// Opens `entry` as a popup: when a popup is already open, replaces its entry in place
-    /// (pushing the previous entry onto the popup's Back history); otherwise floats from its pane
-    /// if open in one, or grows out of its sidebar row. When `peekMode` is non-nil, grows out of
-    /// the sidebar row as a diff peek without disturbing an already-open file pane.
+    /// Opens `entry` as a popup: when popups are already open, pushes a new popup onto the stack
+    /// (or pops back to `entry` if it is already earlier in the stack); otherwise floats from its
+    /// pane if open in one, or grows out of its sidebar row. When `peekMode` is non-nil, grows out
+    /// of the sidebar row as a diff peek without disturbing an already-open file pane.
     func presentPopup(_ entry: SmartEntry, from frame: CGRect? = nil, peekMode: FileViewMode? = nil,
                       origin: Popup.Origin = .sidebar) {
         cancelRevealedClose()
         clearAllSidebarHover()
-        if let open = popup, open.entry.id == entry.id, open.peekMode == peekMode, !open.isDismissing {
+        if let open = popup, open.entry.id == entry.id, open.peekMode == peekMode {
             return
         }
-        if var open = popup, !open.isDismissing {
-            if open.isOpeningWithCA { finishOpeningAnimation(id: open.id) }
+        // Deduplicate: if `entry` is already in the stack, update its peekMode if needed and pop back to it.
+        if let existing = popups.first(where: { !$0.isDismissing && $0.entry.id == entry.id }) {
+            if existing.peekMode != peekMode {
+                mutatePopup(id: existing.id) { $0.peekMode = peekMode }
+            }
+            popToPopup(id: existing.id)
+            return
+        }
+        // Stacking on top of an existing popup: anchor to the shared resting frame and fade/zoom in.
+        if let top = popup {
+            if top.isOpeningWithCA { finishOpeningAnimation(id: top.id) }
             let keepsPane = peekMode != nil && paneFrames[entry.id] != nil
             popupOpened(entry, keepsPane)
-            var transaction = Transaction(animation: nil)
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                open.entry = entry
-                open.peekMode = peekMode
-                open.keepsPane = keepsPane
-                open.origin = origin
-                open.fraction = 1
-                open.paneFraction = 0
-                open.isOpeningWithCA = false
-                if let row = frame ?? rowFrames[entry.id] {
-                    open.sourceFrame = row
-                    open.hasRowSource = true
+            var next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 0,
+                             origin: .command, isOpeningWithCA: true,
+                             peekMode: peekMode, keepsPane: keepsPane)
+            let target = targetFrame(for: next)
+            next.sourceFrame = target.insetBy(dx: target.width * 0.02, dy: target.height * 0.02)
+            let id = next.id
+            withAnimation(Motion.spring) {
+                popups.append(next)
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let current = self.popups.first(where: { $0.id == id }), !current.isDismissing else { return }
+                let motion = self.nextPopupMotion(.spring)
+                withAnimation(Motion.spring) {
+                    self.mutatePopup(id: id) {
+                        $0.fraction = 1
+                        $0.motion = motion
+                    }
                 }
-                popup = open
             }
             return
         }
@@ -629,18 +657,20 @@ final class SwipeController: ObservableObject {
                          isOpeningWithCA: !fromPane, peekMode: peekMode, keepsPane: keepsPane)
         if row == nil { next.sourceFrame = targetFrame(for: next) }
         let id = next.id
-        popup = next
+        popups.append(next)
         // Render once at the starting frame, then animate to the popup frame.
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.popup?.id == id, self.popup?.isDismissing == false else { return }
+            guard let self, let current = self.popups.first(where: { $0.id == id }), !current.isDismissing else { return }
             let motion = self.nextPopupMotion(.spring)
             withAnimation(Motion.spring) {
-                if fromPane {
-                    self.popup?.paneFraction = 0
-                } else {
-                    self.popup?.fraction = 1
+                self.mutatePopup(id: id) {
+                    if fromPane {
+                        $0.paneFraction = 0
+                    } else {
+                        $0.fraction = 1
+                    }
+                    $0.motion = motion
                 }
-                self.popup?.motion = motion
             }
         }
     }
@@ -654,7 +684,6 @@ final class SwipeController: ObservableObject {
             presentPopup(entry, peekMode: peekMode)
             return
         }
-        if let open = popup, !open.isDismissing { popupDismissed() }
         popupOpened(entry, keepsPane)
         var next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 0,
                          origin: origin, isOpeningWithCA: true,
@@ -662,13 +691,15 @@ final class SwipeController: ObservableObject {
         let target = targetFrame(for: next)
         next.sourceFrame = target.insetBy(dx: target.width * 0.02, dy: target.height * 0.02)
         let id = next.id
-        popup = next
+        popups.append(next)
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.popup?.id == id, self.popup?.isDismissing == false else { return }
+            guard let self, let current = self.popups.first(where: { $0.id == id }), !current.isDismissing else { return }
             let motion = self.nextPopupMotion(.spring)
             withAnimation(Motion.spring) {
-                self.popup?.fraction = 1
-                self.popup?.motion = motion
+                self.mutatePopup(id: id) {
+                    $0.fraction = 1
+                    $0.motion = motion
+                }
             }
         }
     }
@@ -718,103 +749,117 @@ final class SwipeController: ObservableObject {
         cancelRevealedClose()
         let pane = paneFrames[entry.id]
         let row = rowFrames[entry.id]
-        if let open = popup, !open.isDismissing { popupDismissed() }
+        if popup != nil { popupDismissed() }
         popupOpened(entry, false)
         popupDismissed()
         guard let pane, let row else {
-            popup = nil
+            popups.removeAll()
             return
         }
         let next = Popup(entry: entry, sourceFrame: row, hasRowSource: true,
                          fraction: 1, paneFraction: 0,
                          fixedTarget: pane, isDismissing: true)
         let id = next.id
-        popup = next
+        popups = [next]
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.popup?.id == id, self.popup?.isDismissing == true else { return }
-            withAnimation(Motion.spring) { self.popup?.fraction = 0 }
+            guard let self, let current = self.popups.first(where: { $0.id == id }), current.isDismissing else { return }
+            withAnimation(Motion.spring) {
+                self.mutatePopup(id: id) { $0.fraction = 0 }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + Motion.duration) { [weak self] in
-                guard let self, self.popup?.id == id, self.popup?.isDismissing == true else { return }
-                self.popup = nil
+                guard let self else { return }
+                self.popups.removeAll { $0.id == id && $0.isDismissing }
             }
         }
     }
 
-    /// Replaces the currently open popup's entry in place (used for popup Back/Forward navigation).
-    func replacePopupEntry(_ entry: SmartEntry) {
-        guard var open = popup, !open.isDismissing else { return }
-        if open.isOpeningWithCA { finishOpeningAnimation(id: open.id) }
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            open.entry = entry
-            open.peekMode = nil
-            open.keepsPane = false
-            open.fraction = 1
-            open.paneFraction = 0
-            open.isOpeningWithCA = false
-            if let row = rowFrames[entry.id] {
-                open.sourceFrame = row
-                open.hasRowSource = true
-            }
-            popup = open
-        }
-    }
-
-    /// Shrinks the popup back into its sidebar row.
+    /// Pops the top popup. When popups sit beneath it, it fades/zooms out in place while the
+    /// underlying stack springs forward; the final base popup shrinks back into its sidebar row.
     func dismissPopup() {
-        guard var current = popup, !current.isDismissing else { return }
+        guard let topIndex = popups.lastIndex(where: { !$0.isDismissing }) else { return }
+        var current = popups[topIndex]
         if SwipeDebug.enabled { SwipeDebug.log("dismiss") }
-        if let frame = rowFrames[current.entry.id] {
+        let hasUnderlying = popups[..<topIndex].contains { !$0.isDismissing }
+        if !hasUnderlying, let frame = rowFrames[current.entry.id] {
             current.sourceFrame = frame
             current.hasRowSource = true
         } else {
-            current.sourceFrame = targetFrame(for: current)
+            let target = targetFrame(for: current)
+            current.sourceFrame = target.insetBy(dx: target.width * 0.02, dy: target.height * 0.02)
             current.hasRowSource = false
         }
         current.isDismissing = true
         let id = current.id
-        popup = current
-        popupDismissed()
         let duration = Motion.duration
         let motion = nextPopupMotion(.spring)
+        popupDismissed()
         withAnimation(Motion.spring) {
-            popup?.fraction = 0
-            popup?.motion = motion
+            var updated = popups
+            if let idx = updated.firstIndex(where: { $0.id == id }) {
+                updated[idx] = current
+                updated[idx].fraction = 0
+                updated[idx].motion = motion
+            }
+            popups = updated
         }
         // The animation's completion callback didn't fire reliably here; remove the card
         // after the spring's duration instead, unless it was replaced meanwhile.
         DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
-            guard let self, let popup = self.popup, popup.id == id, popup.isDismissing else { return }
-            self.popup = nil
+            guard let self else { return }
+            self.popups.removeAll { $0.id == id && $0.isDismissing }
         }
     }
 
-    /// Hands a popup (including a dismissing one) directly to the layout when its entry is open in a pane.
+    /// Pops every popup above `id`, bringing that popup back to the top of the stack.
+    func popToPopup(id: UUID) {
+        guard let targetIndex = popups.firstIndex(where: { $0.id == id && !$0.isDismissing }) else { return }
+        let aboveIDs = popups[(targetIndex + 1)...].filter { !$0.isDismissing }.map(\.id)
+        guard !aboveIDs.isEmpty else { return }
+        let targetEntryID = popups[targetIndex].entry.id
+        popupPoppedTo(targetEntryID)
+        let motion = nextPopupMotion(.spring)
+        let aboveSet = Set(aboveIDs)
+        withAnimation(Motion.spring) {
+            var updated = popups
+            for idx in updated.indices where aboveSet.contains(updated[idx].id) {
+                let target = targetFrame(for: updated[idx])
+                updated[idx].sourceFrame = target.insetBy(dx: target.width * 0.02, dy: target.height * 0.02)
+                updated[idx].hasRowSource = false
+                updated[idx].isDismissing = true
+                updated[idx].fraction = 0
+                updated[idx].motion = motion
+            }
+            popups = updated
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.duration) { [weak self] in
+            guard let self else { return }
+            self.popups.removeAll { aboveSet.contains($0.id) && $0.isDismissing }
+        }
+    }
+
+    /// Clears all popups immediately (when expanding or opening in a pane).
     func clearPopup() {
-        popup = nil
+        popups.removeAll()
     }
 
     func endPopupIfShownInLayout(_ layout: MainAreaLayout) {
-        if let popup, !popup.keepsPane, layout.pane(containing: popup.entry.id) != nil {
-            self.popup = nil
-        }
+        popups.removeAll { !$0.keepsPane && layout.pane(containing: $0.entry.id) != nil }
     }
 
     func expandPopup() {
         guard let current = popup, current.isPresented else { return }
         popupExpanded(current.peekMode)
-        popup = nil
+        popups.removeAll()
     }
 
     /// Hands a finished (or interacted-with) Core Animation opening popup over to the live SwiftUI
     /// `EntryCard` on the same frame without triggering an implicit SwiftUI animation.
     func finishOpeningAnimation(id: UUID) {
-        guard popup?.id == id, popup?.isOpeningWithCA == true else { return }
+        guard let current = popups.first(where: { $0.id == id }), current.isOpeningWithCA else { return }
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            popup?.isOpeningWithCA = false
+            mutatePopup(id: id) { $0.isOpeningWithCA = false }
         }
     }
 
@@ -1314,7 +1359,7 @@ final class SwipeController: ObservableObject {
         return (SidebarReorderTarget.Slot(beforeID: beforeID, lineY: resolved.lineY), localY, false)
     }
 
-    /// Temporarily hides the popup and scrim so the user can see and drop onto the panes behind it.
+    /// Temporarily hides the popup stack and scrim so the user can see and drop onto the panes behind it.
     func beginPopupDrag() {
         cancelRevealedClose()
         swallowingMomentum = false
@@ -1322,7 +1367,7 @@ final class SwipeController: ObservableObject {
         guard let id = popup?.id, popup?.isPresented == true else { return }
         if popup?.isOpeningWithCA == true { finishOpeningAnimation(id: id) }
         withAnimation(.easeInOut(duration: 0.14)) {
-            popup?.isDragging = true
+            mutatePopup(id: id) { $0.isDragging = true }
         }
     }
 
@@ -1332,7 +1377,7 @@ final class SwipeController: ObservableObject {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.popup?.id == id, self.popup?.isDragging == true else { return }
             withAnimation(.easeInOut(duration: 0.14)) {
-                self.popup?.isDragging = false
+                self.mutatePopup(id: id) { $0.isDragging = false }
             }
         }
     }

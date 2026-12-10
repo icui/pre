@@ -122,7 +122,6 @@ final class SettingsManager: ObservableObject {
             return
         }
         if let window {
-            window.dismissSettingsPopupIfOpen()
             window.openFile(globalURL, relativeTo: nil)
             window.window?.makeKeyAndOrderFront(nil)
         } else {
@@ -144,7 +143,6 @@ final class SettingsManager: ObservableObject {
             window.settingsViewState.workspaceWriteError = error.localizedDescription
             return
         }
-        window.dismissSettingsPopupIfOpen()
         window.openFile(url, relativeTo: mainFolder)
         window.window?.makeKeyAndOrderFront(nil)
     }

@@ -1964,7 +1964,7 @@ private struct RunReviewCard: View {
                 .popover(isPresented: $state.showCommitPopover, arrowEdge: .bottom) {
                     RunCommitPopover(model: window, repo: repo) {
                         state.showCommitPopover = false
-                        window.open(repo.changes)
+                        window.openFromView(repo.changes)
                     }
                 }
             }

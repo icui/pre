@@ -162,17 +162,45 @@ import Testing
         #expect(state.layout.leaves.map(\.entry) == ["b", "a"])
     }
 
-    @Test func aSecondPopupClosesTheFirst() {
+    @Test func aSecondPopupStacksAndExpandingDismissesTheRest() {
         var state = MainAreaState()
         let a = state.open(file("a"))
         state.open(file("b"), at: .split(a, .right))
         state.openPopup(file("b"))
         state.openPopup(file("a"))
+        #expect(state.popups.map(\.entry) == ["b", "a"])
         #expect(state.popup?.entry == "a")
         #expect(state.layout.leaves.isEmpty)
-        // Expanding goes back to the layout it left, with b's slot still blank.
+        // Expanding the top popup opens it in the layout and dismisses the remaining stack.
         state.expandPopup()
+        #expect(state.popups.isEmpty)
         #expect(state.layout.leaves.map(\.entry) == ["a"])
+    }
+
+    @Test func stackedPopupsPopOneAtATimeAndDeduplicateByPoppingBack() {
+        var state = MainAreaState()
+        state.openPopup(file("a"))
+        state.openPopup(file("b"))
+        state.openPopup(file("c"))
+        #expect(state.popups.map(\.entry) == ["a", "b", "c"])
+        #expect(state.activeEntry == "c")
+
+        // Opening an entry already earlier in the stack pops back to it.
+        state.openPopup(file("a"))
+        #expect(state.popups.map(\.entry) == ["a"])
+        #expect(state.activeEntry == "a")
+
+        // Closing pops only the top popup.
+        state.openPopup(file("b"))
+        state.openPopup(file("c"))
+        state.closePopup()
+        #expect(state.popups.map(\.entry) == ["a", "b"])
+        #expect(state.activeEntry == "b")
+
+        // Jumping directly to an earlier popup pops everything above it.
+        state.openPopup(file("c"))
+        state.popPopups(to: "a")
+        #expect(state.popups.map(\.entry) == ["a"])
     }
 
     @Test func thePopupIsNotSaved() throws {

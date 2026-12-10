@@ -1780,7 +1780,7 @@ struct GitContent: View {
                         ForEach(entries) { diff in
                             let change = repo.status.changes.first { $0.path == diff.title }
                             HStack {
-                                Button { if change.map({ !model.openChanges(of: $0, group: group) }) ?? true { model.open(diff) } } label: {
+                                Button { if change.map({ !model.openChanges(of: $0, group: group) }) ?? true { model.openFromView(diff) } } label: {
                                     HStack(spacing: 6) {
                                         GitStatusLabel(code: repo.code(for: diff), compact: true)
                                         Text(diff.title)

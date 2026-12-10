@@ -105,11 +105,11 @@ extension WorkspaceWindowModel {
         chats.sessions.filter(\.isFinished).sorted { $0.finished! > $1.finished! }
     }
 
-    /// Opens an item chosen in History or Commit History. Like Find's automatic mode: from a popup
-    /// the item opens in the main area where its kind is configured to go; from a pane it opens as a popup.
+    /// Opens an item chosen in History or Commit History. From a popup, pushes a new popup onto
+    /// the stack; from a pane, focuses an existing pane or opens as a popup.
     func openFromHistory(_ entry: SmartEntry, sourceID: SmartEntry.ID = SmartEntry.historyID) {
-        if area.popup?.entry == sourceID {
-            open(entry, asConfigured: true)
+        if area.popup != nil {
+            openFromView(entry)
         } else if area.layout.pane(containing: entry.id) != nil {
             open(entry)
         } else {

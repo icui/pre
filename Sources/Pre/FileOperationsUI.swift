@@ -778,7 +778,7 @@ extension WorkspaceWindowModel {
     // MARK: - Internal helpers
 
     private var isAnyExplorerVisible: Bool {
-        let openIDs = area.layout.leaves.map(\.entry) + [area.popup?.entry].compactMap { $0 }
+        let openIDs = area.layout.leaves.map(\.entry) + area.popups.map(\.entry)
         return openIDs.contains { $0.hasPrefix("folder:") }
     }
 

@@ -272,11 +272,11 @@ extension WorkspaceWindowModel {
                     let match = file.isFolder
                         ? UnifiedMatch(id: CommandInvocation("folder.open", ["path": file.url.path]), title: file.path,
                                        category: "Folder · " + file.root.lastPathComponent) {
-                            self.openFolder(file.url)
+                            self.openFolder(file.url, inPane: true)
                         }
                         : UnifiedMatch(id: CommandInvocation("file.open", ["path": file.url.path]), title: file.path,
                                        category: file.root.lastPathComponent) {
-                            self.openFile(file.url, relativeTo: file.root)
+                            self.openFile(file.url, relativeTo: file.root, inPane: true)
                         }
                     ranked.append((score, match))
                 }

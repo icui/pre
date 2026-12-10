@@ -52,11 +52,11 @@ The main area is divided into **panes**, each showing one sidebar entry. A **pop
 | --- | --- |
 | Split or swap panes | Click **Split Right** (`⌘D`) or **Split Below** (`⇧⌘D`) in the title bar—splits the focused pane if one has focus, or the full window otherwise; drag a sidebar entry, pane header, or **Projects** item onto a pane edge to split, or drop in the middle to replace (dropping an already-open pane onto another occupied pane swaps them); or choose **View → Layout → Split Left / Right / Above / Below** (`⌥⇧⌘←/→/↑/↓`) |
 | Pin or reorder in sidebar | Drag a pane title or **Projects** item into the pinned section, or drop in the lower section to put it first in the dynamic list |
-| Peek as a popup | Swipe right on a sidebar row, or right-click → **Open as Popup** (`Esc` dismisses, `⌘Return` expands to a pane) |
+| Peek as a popup | Swipe right on a sidebar row, or right-click → **Open as Popup** (`Esc` pops the top popup, click a peeking card behind it to jump back, `⌘Return` expands to a pane) |
 | Minimize to sidebar | Click **−** in the pane header, or pinch in over the pane or popup |
 | Close or hide | Swipe left on a sidebar row, or click **×** / press `⌘W` (`⌘Z` undoes a sidebar close/hide); click **×** or press `⌘W` again on an empty slot to remove it |
 | Close split | **File → Close Split** (`⌥⇧⌘W`) or right-click the pane header to close the pane and remove its slot without leaving an empty pane |
-| Back / forward in a pane or popup | Click **‹** / **›** in the header (press and hold for history), or two-finger swipe right (back) / left (forward) inside the body; popup history resets when closed |
+| Back / forward in a pane | Click **‹** / **›** in the pane header (press and hold for history), or two-finger swipe right (back) / left (forward) inside the body |
 | Reopen last closed pane | **File → Reopen Last Closed Pane** (`⇧⌘T`); press repeatedly for earlier panes |
 | Close other panes | **File → Close Other Panes** (`⌥⌘W`) |
 | Reset split sizes | **View → Layout → Reset Split Sizes** |
@@ -83,7 +83,7 @@ The sidebar shows only the newest past chats and closed terminals. Press **⌘Y*
 
 1. Choose **Chats** or **Terminals** at the top.
 2. Type in the filter field to narrow results—every word must match (title, provider, terminal folder, command, or output).
-3. Click a row to open it (from a History popup it opens in the main area; from a History pane it opens as a popup so the list stays visible). Right-click a row for **Open** or **Open as Popup**.
+3. Click a row to open it (from a History popup it stacks a new popup; from a History pane it opens as a popup so the list stays visible). Right-click a row for **Open** or **Open as Popup**.
 
 You can also right-click any past chat or closed terminal in the sidebar and choose **Show All in History**. For commit history, open **Changes** (or right-click a commit in the sidebar and choose **Show Commit History in Changes**).
 

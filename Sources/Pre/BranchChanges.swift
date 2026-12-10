@@ -183,7 +183,7 @@ struct BranchChangesList: View {
     private func row(_ file: GitBranchDiff.File, stat: GitLineStat?) -> some View {
         let entry = SmartEntry.branchDiff(path: file.path)
         return HStack {
-            Button { model.open(entry) } label: {
+            Button { model.openFromView(entry) } label: {
                 HStack(spacing: 6) {
                     GitStatusLabel(code: String(file.status), compact: true)
                     Text(file.path).lineLimit(1).truncationMode(.middle)

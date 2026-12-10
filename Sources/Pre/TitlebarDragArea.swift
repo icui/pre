@@ -25,10 +25,12 @@ struct TitlebarContent: View {
                 if main.width > 0 {
                     let edgeMargin: CGFloat = 12
                     let gap: CGFloat = 10
-                    let showLeading = main.width >= 320
+                    let leadingStart = max(main.minX + edgeMargin, minLeadingX(edgeMargin: edgeMargin))
+                    let leadingInset = leadingStart - main.minX
+                    let showLeading = main.width - leadingInset >= 308
                     let leadingW = showLeading ? metrics.leadingWidth : 0
                     let trailingW = metrics.trailingWidth
-                    let leadingReserve = leadingW > 0 ? edgeMargin + leadingW + gap : edgeMargin
+                    let leadingReserve = leadingW > 0 ? leadingInset + leadingW + gap : leadingInset
                     let trailingReserve = trailingW > 0 ? edgeMargin + trailingW + gap : edgeMargin
                     let available = max(1, main.width - leadingReserve - trailingReserve)
                     let boxWidth = max(1, min(480, available))
@@ -45,7 +47,7 @@ struct TitlebarContent: View {
                                 }
                             }
                             .frame(height: 28, alignment: .leading)
-                            .offset(x: main.minX + edgeMargin, y: (height - 28) / 2)
+                            .offset(x: leadingStart, y: (height - 28) / 2)
                     }
 
                     UnifiedInputBox(model: model, text: $model.inputText, title: model.windowDisplayTitle,
@@ -67,6 +69,27 @@ struct TitlebarContent: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .ignoresSafeArea()
         }
+    }
+
+    /// Minimum X coordinate in window space that clears the traffic lights and, when visible,
+    /// the collapsed sidebar toggle button beside them.
+    private func minLeadingX(edgeMargin: CGFloat) -> CGFloat {
+        let window = model.window
+        let isFullScreen = window?.styleMask.contains(.fullScreen) == true
+        let trafficLightsMaxX: CGFloat
+        if isFullScreen {
+            trafficLightsMaxX = 0
+        } else if let zoom = window?.standardWindowButton(.zoomButton), !zoom.isHidden {
+            trafficLightsMaxX = zoom.convert(zoom.bounds, to: nil).maxX
+        } else {
+            trafficLightsMaxX = 73
+        }
+        let leadingChromeStart = trafficLightsMaxX > 0 ? trafficLightsMaxX + edgeMargin : edgeMargin
+        if model.showsTitlebarItem(.sidebarToggle) {
+            // The collapsed sidebar toggle toolbar item is 36 pt wide; leave an 8 pt gap after it.
+            return leadingChromeStart + 36 + 8
+        }
+        return leadingChromeStart
     }
 }
 

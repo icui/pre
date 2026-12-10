@@ -1868,7 +1868,6 @@ private struct AgentSkillsSection: View {
             _ = try? PreFolder.prepare(main: mainFolder, keepOutOfGit: window.keepsDotPreOutOfGit)
         }
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        window.dismissSettingsPopupIfOpen()
         window.openFolder(url)
         window.window?.makeKeyAndOrderFront(nil)
     }
@@ -1906,7 +1905,6 @@ private struct AgentSkillsSection: View {
                                 .help(sourceHelp(skill.source))
                             if skill.source != .bundled, let url = skill.fileURL {
                                 Button("Open") {
-                                    window.dismissSettingsPopupIfOpen()
                                     window.openFile(url, relativeTo: window.mainFolder ?? url.deletingLastPathComponent())
                                     window.window?.makeKeyAndOrderFront(nil)
                                 }

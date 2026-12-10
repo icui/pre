@@ -627,11 +627,15 @@ struct FileExplorer: View {
                 // A click browses into a folder; Open makes it a sidebar entry.
                 Button("Open") { window.openFolder(node.url) }
                 Button("Open in Background") { window.openInBackground([node.url]) }
-                Button("Open as Popup") {
-                    let entry = window.folderEntry(node.url)
-                    window.sidebarClose.unhide(entry.id)
-                    if entry.kind == .folder { window.recordRecent(entry) }
-                    window.presentPointerPopup(entry, nil)
+                if window.area.popup != nil {
+                    Button("Open in Pane") { window.openFolder(node.url, inPane: true) }
+                } else {
+                    Button("Open as Popup") {
+                        let entry = window.folderEntry(node.url)
+                        window.sidebarClose.unhide(entry.id)
+                        if entry.kind == .folder { window.recordRecent(entry) }
+                        window.presentPointerPopup(entry, nil)
+                    }
                 }
                 if window.canPinFolderToEmptyPane(node.url) {
                     Button(window.isFolderPinnedToEmptyPane(node.url) ? "Unpin from Empty Pane" : "Pin to Empty Pane") {
@@ -641,11 +645,15 @@ struct FileExplorer: View {
             } else {
                 Button("Open") { window.openFile(node.url, relativeTo: model.root) }
                 Button("Open in Background") { window.openInBackground([node.url]) }
-                Button("Open as Popup") {
-                    let entry = SmartEntry.file(node.url, relativeTo: model.root)
-                    window.sidebarClose.unhide(entry.id)
-                    window.recordRecent(entry)
-                    window.presentPointerPopup(entry, nil)
+                if window.area.popup != nil {
+                    Button("Open in Pane") { window.openFile(node.url, relativeTo: model.root, inPane: true) }
+                } else {
+                    Button("Open as Popup") {
+                        let entry = SmartEntry.file(node.url, relativeTo: model.root)
+                        window.sidebarClose.unhide(entry.id)
+                        window.recordRecent(entry)
+                        window.presentPointerPopup(entry, nil)
+                    }
                 }
                 if FilePreviewCatalog.builtIn.canPreviewTextFile(node.url) {
                     Button("Preview as Popup") {
@@ -1027,16 +1035,28 @@ private struct FileExplorerPreviewPane: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
-                Button("Popup") {
-                    let entry = isDirectory
-                        ? window.folderEntry(url)
-                        : SmartEntry.file(url, relativeTo: explorer.root)
-                    window.sidebarClose.unhide(entry.id)
-                    if entry.kind == .folder || entry.kind == .file { window.recordRecent(entry) }
-                    window.presentPointerPopup(entry, nil)
+                if window.area.popup != nil {
+                    Button("Open in Pane") {
+                        if isDirectory {
+                            window.openFolder(url, inPane: true)
+                        } else {
+                            window.openFile(url, relativeTo: explorer.root, inPane: true)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                } else {
+                    Button("Popup") {
+                        let entry = isDirectory
+                            ? window.folderEntry(url)
+                            : SmartEntry.file(url, relativeTo: explorer.root)
+                        window.sidebarClose.unhide(entry.id)
+                        if entry.kind == .folder || entry.kind == .file { window.recordRecent(entry) }
+                        window.presentPointerPopup(entry, nil)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
 
                 Spacer(minLength: 0)
 
