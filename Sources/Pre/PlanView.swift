@@ -998,7 +998,7 @@ private struct PlanStepDetailView: View {
                     }
                     .menuStyle(.button)
                     .buttonStyle(.borderedProminent)
-                    .task { await models.refreshCodexCatalog() }
+                    .task { await models.refreshCodexCatalog(codexHome: window.agentProfile?.configFolder(for: .codex)) }
                     .controlSize(.small)
                 }
 

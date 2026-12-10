@@ -398,7 +398,10 @@ final class WorkspaceWindowModel: ObservableObject {
             globalFolder: SkillCatalog.defaultGlobalFolder(),
             workspaceFolder: mainFolder
         )
-        catalog.setNativeSkills(ClaudeNativeSkills.scan(workspace: mainFolder), for: .claude)
+        // Claude's own skills come from the config folder of this window's profile.
+        let claudeHome = agentProfile?.configFolder(for: .claude).map { URL(filePath: $0, directoryHint: .isDirectory) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude", isDirectory: true)
+        catalog.setNativeSkills(ClaudeNativeSkills.scan(claudeHome: claudeHome, workspace: mainFolder), for: .claude)
         if let codexNativeSkills, codexSkillsFolder == mainFolder {
             catalog.setNativeSkills(codexNativeSkills, for: .codex)
         }

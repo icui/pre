@@ -108,7 +108,8 @@ extension WorkspaceWindowModel {
             }
             let spec = AgentLaunchSpec.codex(executable: agentExecutable(.codex),
                                              configProfile: settings.string(for: .agentCodexProfile),
-                                             skillFolders: skillCatalog.hostRootFolders)
+                                             skillFolders: skillCatalog.hostRootFolders,
+                                             profile: agentProfile)
             return CodexChatAdapter(connection: agentConnection(spec, in: mainFolder),
                                     additionalDirectories: folders.references,
                                     sandbox: configuredCodexSandbox,
@@ -120,7 +121,8 @@ extension WorkspaceWindowModel {
                 return UnavailableChatAdapter(provider: .antigravity, message: descriptor.openFolderPrompt ?? "")
             }
             let spec = AgentLaunchSpec.antigravity(executable: agentExecutable(.antigravity),
-                                                   additionalDirectories: folders.references)
+                                                   additionalDirectories: folders.references,
+                                                   profile: agentProfile)
             return AntigravityChatAdapter(connection: agentConnection(spec, in: mainFolder),
                                           model: modelSetting(.antigravity),
                                           effort: effortSetting(.antigravity),
@@ -164,9 +166,10 @@ extension WorkspaceWindowModel {
         let connection = AgentConnection<Client>(spec: spec, workingDirectory: folder,
                                                  environment: { await AppEnvironmentStore.shared.environment() },
                                                  idleTimeout: timeout)
+        let profileName = agentProfile?.name
         connection.onRateLimits = { snapshot in
             Task { @MainActor in
-                AgentUsageStore.shared.record(snapshot)
+                AgentUsageStore.shared.record(snapshot, profile: profileName)
             }
         }
         agentConnections[spec.provider] = connection
@@ -181,7 +184,8 @@ extension WorkspaceWindowModel {
         let spec = AgentLaunchSpec.codex(
             executable: executable,
             configProfile: profile.isEmpty ? nil : profile,
-            skillFolders: skillCatalog.hostRootFolders
+            skillFolders: skillCatalog.hostRootFolders,
+            profile: agentProfile
         )
         let connection: CodexAgentConnection = agentConnection(spec, in: folder)
         return await connection.fetchRateLimits(timeout: 10)
@@ -197,7 +201,8 @@ extension WorkspaceWindowModel {
         let profile = settings.string(for: .agentCodexProfile)
         let spec = AgentLaunchSpec.codex(executable: agentExecutable(.codex),
                                          configProfile: profile.isEmpty ? nil : profile,
-                                         skillFolders: skillCatalog.hostRootFolders)
+                                         skillFolders: skillCatalog.hostRootFolders,
+                                         profile: agentProfile)
         let connection: CodexAgentConnection = agentConnection(spec, in: folder)
         codexSkillsTask = Task { [weak self] in
             let skills = await connection.fetchSkills(timeout: 15)
@@ -224,7 +229,7 @@ extension WorkspaceWindowModel {
 
     /// The window's Claude processes (one per chat), replaced when the binary or main folder changes.
     func claudeSessions(executable: String, in folder: URL) -> ClaudeSessionPool {
-        let spec = AgentLaunchSpec.claude(executable: executable)
+        let spec = AgentLaunchSpec.claude(executable: executable, profile: agentProfile)
         let timeout = agentIdleTimeout(for: .claude)
         if let existing = agentConnections[.claude] as? ClaudeSessionPool, existing.spec == spec, existing.workingDirectory == folder {
             existing.updateIdleTimeout(timeout)
@@ -278,10 +283,29 @@ extension WorkspaceWindowModel {
         return Self.fixtureGuarded(resolved)
     }
 
-    /// Signed out: runs `claude auth login` in a Pre terminal.
+    /// The agent profile for this window's main folder (Settings › Agents › Profiles), or nil for
+    /// the CLIs' default accounts. Read from global settings only.
+    var agentProfile: AgentProfile? {
+        AgentProfile.profile(for: mainFolder, in: AgentProfile.list(settings.resolve(key: AgentProfile.settingKey)?.value))
+    }
+
+    /// The login-shell environment with `profile`'s variables for `provider` on top.
+    func agentEnvironment(for provider: AgentProvider, profile: AgentProfile?) -> @Sendable () async -> [String: String] {
+        let extra = profile?.environment(for: provider) ?? [:]
+        return { await AppEnvironmentStore.shared.environment().merging(extra) { $1 } }
+    }
+
+    /// Signed out: runs `claude auth login` in a Pre terminal, under this window's profile.
     func signInToChatProvider(_ provider: ChatProvider) {
         guard let agent = provider.agentProvider else { return }
-        runInTerminal(executable: agentExecutable(provider), arguments: Array(agent.signInCommand.dropFirst()))
+        let profile = agentProfile
+        var arguments = Array(agent.signInCommand.dropFirst())
+        if let extra = profile?.arguments(for: agent), !extra.isEmpty {
+            // Global flags go after the subcommand for agy (`agy acp --gemini-dir … --login`).
+            arguments.insert(contentsOf: extra, at: min(1, arguments.count))
+        }
+        runInTerminal(executable: agentExecutable(provider), arguments: arguments,
+                      environmentAdditions: profile?.environment(for: agent) ?? [:])
     }
 
     /// File › New Chat (⌘K): opens a chat, auto-attaching only explicit focus context (active selection,
@@ -602,6 +626,7 @@ extension WorkspaceWindowModel {
                                       planServer: planServer(for: session))
         let provider = session.provider
         let turnStartedAt = Date()
+        let profileName = agentProfile?.name
         let control = ChatTurnControl(permission: draft.permission, skills: draft.skills)
         chatControls[id] = control
         // Every turn snapshots the folder before the prompt goes out (step 20b); even Plan can
@@ -641,7 +666,7 @@ extension WorkspaceWindowModel {
                     break
                 }
                 if case let .modelsReported(models) = event { AgentModelStore.shared.update(models, for: provider) }
-                if case let .rateLimitsReported(snapshot) = event { AgentUsageStore.shared.record(snapshot) }
+                if case let .rateLimitsReported(snapshot) = event { AgentUsageStore.shared.record(snapshot, profile: profileName) }
                 if case let .fileEdited(edits) = event { self.runStarts[id]?.reported.formUnion(edits.map(\.path)) }
                 if case let .approvalRequested(approval) = event,
                    let session = self.chats.session(id),
@@ -680,7 +705,7 @@ extension WorkspaceWindowModel {
             // Compare before the next queued message runs, so its edits aren't counted here.
             let edited = await self.finishRun(id)
             self.nameChatAfterFirstTurn(id)
-            let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: provider, since: turnStartedAt)
+            let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: provider, profile: profileName, since: turnStartedAt)
             self.refreshAgentUsage(for: provider, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))
             // Chats already waiting to write go before this chat's own follow-ups.
             self.startWaitingWrites()
@@ -1657,6 +1682,18 @@ struct ChatView: View {
                                     composer.choosingModel.toggle()
                                 })
             }
+            if let session, session.provider.agentProvider != nil, let profile = window.agentProfile {
+                Text(profile.name)
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.quaternary, in: Capsule())
+                    .fixedSize()
+                    .help("Agent profile \u{201C}\(profile.name)\u{201D} for this folder (Settings › Agents › Profiles)")
+                    .accessibilityLabel("Agent profile \(profile.name)")
+            }
             permissionMenu
         }
     }
@@ -1884,7 +1921,7 @@ private struct RunReviewCard: View {
         }
         .menuStyle(.button)
         .fixedSize()
-        .task { await models.refreshCodexCatalog() }
+        .task { await models.refreshCodexCatalog(codexHome: window.agentProfile?.configFolder(for: .codex)) }
     }
 
     @ViewBuilder
@@ -2476,18 +2513,25 @@ final class AgentModelStore: ObservableObject {
         catalogs[provider] ?? AgentModelOption.builtInModels(for: provider)
     }
 
-    func refreshCodexCatalog() async {
+    /// Reads `models_cache.json` from `codexHome` (the window's profile), else `CODEX_HOME`, else `~/.codex`.
+    func refreshCodexCatalog(codexHome: String? = nil) async {
         let environment = await AppEnvironmentStore.shared.environment()
-        let home = environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+        let home = (codexHome ?? environment["CODEX_HOME"]).flatMap { $0.isEmpty ? nil : $0 }
             .map { URL(filePath: ($0 as NSString).expandingTildeInPath) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".codex")
+        let cache = home.appending(path: "models_cache.json")
         let models = await Task.detached(priority: .utility) { () -> [AgentModelOption]? in
-            guard let data = try? Data(contentsOf: home.appending(path: "models_cache.json")) else {
-                return nil
-            }
+            guard let data = try? Data(contentsOf: cache) else { return nil }
             return AgentModelOption.decodedCodexCatalog(from: data)
         }.value
         guard !Task.isCancelled else { return }
+        if models == nil, !FileManager.default.fileExists(atPath: cache.path) {
+            // This account (profile) has no catalog yet: don't keep offering another account's
+            // models. Hidden choices stay as they are.
+            catalogs[.codex] = nil
+            UserDefaults.standard.removeObject(forKey: Self.key(.codex))
+            return
+        }
         guard let models else { return }
         let options = AgentModelOption.builtInModels(for: .codex) + models
         update(options, for: .codex)
@@ -2590,7 +2634,7 @@ private struct ChatModelPicker: View {
         .accessibilityLabel("Model: \(current.option.displayName), effort \(AgentModelOption.effortLabel(current.effort))")
         .task(id: composer.choosingModel) {
             if session.provider == .codex || (composer.choosingModel && session.canChangeProvider) {
-                await store.refreshCodexCatalog()
+                await store.refreshCodexCatalog(codexHome: window.agentProfile?.configFolder(for: .codex))
             }
         }
     }

@@ -515,6 +515,7 @@ public struct AgentUsageRefreshPolicy: Equatable, Sendable {
 public enum AntigravityUsageFetcher {
     public static func fetch(
         executable: String,
+        arguments: [String] = [],
         workingDirectory: URL,
         environment: @escaping @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment },
         runner: ProcessRunner = .shared,
@@ -523,7 +524,7 @@ public enum AntigravityUsageFetcher {
         let env = await environment()
         let request = ProcessRequest(
             executable: executable,
-            arguments: ["-p", "/usage", "--output-format", "json"],
+            arguments: arguments + ["-p", "/usage", "--output-format", "json"],
             workingDirectory: workingDirectory,
             environment: env
         )

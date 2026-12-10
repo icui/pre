@@ -172,3 +172,8 @@ Common types in `AgentEvents.swift`: `AgentUserInputRequest`, `AgentUserInputQue
 - Codex `turn/start` `input`: `{"type":"localImage","path":"<abs>"}` (offline schema `LocalImageUserInput`, codex-cli 0.171.0). Not yet checked live.
 - Antigravity: every recorded `initialize` reports `promptCapabilities.image: true`; `session/prompt` gets `{"type":"image","mimeType","data"}` after the text block. Not yet checked live.
 - `fake-claude-server.sh` appends ` (<n> images)` to its reply text for array content.
+
+## Agent profiles (accounts per folder)
+
+- None of the CLIs has an account profile of its own; an account is whatever is signed in under its config folder. Claude Code reads `CLAUDE_CONFIG_DIR` (default `~/.claude`), Codex reads `CODEX_HOME` (default `~/.codex`; `codex --profile` only layers `$CODEX_HOME/<name>.config.toml` and never switches account), and Antigravity takes `--gemini-dir <path>` (default `~/.gemini`; a global flag, so `agy acp --gemini-dir … --login` and `agy --gemini-dir … -p /usage` both work). Found offline with `--help` (agy 1.5.28); not yet checked live whether each folder really keeps its own sign-in (Claude may use a Keychain entry).
+- `AgentProfile` (`AgentProfiles.swift`, global-only setting `agent.profiles`) picks a profile by the window's main folder (longest folder wins; reference folders don't count). It goes into `AgentLaunchSpec.environment`/`arguments`, so a profile change replaces the window's connection, and a resumed chat whose session isn't in the new folder falls back to the existing `sessionNotFound` retry. Usage is cached per `provider@profile` (`AgentUsageStore`).

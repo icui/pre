@@ -796,6 +796,12 @@ public struct SettingsRegistry: Equatable, Sendable {
             agentPolicy: .readOnly
         ),
         SettingDescriptor(
+            key: AgentProfile.settingKey, title: "Profiles",
+            description: "Named agent accounts: a list of {\"name\": \"Acme\", \"folders\": [\"~/work\"], \"claudeConfigDir\": \"~/.claude-acme\", \"codexHome\": \"~/.codex-acme\", \"antigravityDir\": \"~/.gemini-acme\", \"environment\": {}}. A window whose main folder is inside one of a profile's folders runs its agents with that profile's config folders; the longest matching folder wins. Empty folders keep that agent's default account.",
+            section: .agents, valueType: .objectList, defaultValue: .array([]), scope: .global,
+            agentPolicy: .readOnly
+        ),
+        SettingDescriptor(
             key: SettingKey.agentClaudeBinary.rawValue,
             title: "Claude Binary",
             description: "Optional path to the claude executable (empty resolves from PATH).",

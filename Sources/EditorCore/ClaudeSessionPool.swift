@@ -406,7 +406,7 @@ public final class ClaudeSessionPool: AgentProcessConnection, @unchecked Sendabl
                                      workingDirectory: workingDirectory, stdin: input, terminationGracePeriod: 2)
         request.keepsStdinOpen = true
         let id = process.id
-        process.run = runner.startRaw(request, environmentProvider: environment, onData: { [weak self] stream, chunk in
+        process.run = runner.startRaw(request, environmentProvider: spec.environmentProvider(environment), onData: { [weak self] stream, chunk in
             self?.received(stream, chunk, process: id)
         }, onFinished: { [weak self] outcome in
             self?.exited(outcome, process: id)

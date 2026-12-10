@@ -590,10 +590,14 @@ extension WorkspaceWindowModel {
             .appending(path: "pre-pr-draft-\(UUID().uuidString).txt")
         defer { try? FileManager.default.removeItem(at: outputFile) }
         let promptText = PullRequestCLIDraft.prompt(for: request, diff: diff)
+        // The window's agent profile picks the account, as in chats.
+        let profile = chatProvider.agentProvider.flatMap { agent in agentProfile.map { (agent, $0) } }
         let output = await runProcess(agentExecutable(chatProvider),
-                                      arguments: PullRequestCLIDraft.arguments(for: drafter, model: model,
-                                                                               outputFile: outputFile, prompt: promptText),
+                                      arguments: (profile.map { $1.arguments(for: $0) } ?? [])
+                                          + PullRequestCLIDraft.arguments(for: drafter, model: model,
+                                                                          outputFile: outputFile, prompt: promptText),
                                       workingDirectory: folder,
+                                      environmentAdditions: profile.map { $1.environment(for: $0) } ?? [:],
                                       stdin: drafter == .antigravity ? nil : Data(promptText.utf8),
                                       refreshStatus: false, timeout: 180)
         let name = chatProvider.descriptor.displayName

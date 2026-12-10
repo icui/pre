@@ -8,88 +8,93 @@ import SwiftUI
 final class AgentUsageStore: ObservableObject {
     static let shared = AgentUsageStore()
 
-    @Published private(set) var snapshots: [ChatProvider: AgentRateLimitSnapshot] = [:]
-    @Published private(set) var refreshing: Set<ChatProvider> = []
+    /// Keyed by provider and agent profile (`claude`, `claude@Acme`): each profile is its own account.
+    @Published private(set) var snapshots: [String: AgentRateLimitSnapshot] = [:]
+    @Published private(set) var refreshing: Set<String> = []
 
-    private var lastAttemptAt: [ChatProvider: Date] = [:]
-    private var lastPassiveUpdateAt: [ChatProvider: Date] = [:]
+    private var lastAttemptAt: [String: Date] = [:]
+    private var lastPassiveUpdateAt: [String: Date] = [:]
 
-    private static func defaultsKey(_ provider: ChatProvider) -> String {
-        "PreAgentUsage.\(provider.rawValue)"
+    private static let defaultsPrefix = "PreAgentUsage."
+
+    static func key(_ provider: ChatProvider, profile: String?) -> String {
+        profile.map { "\(provider.rawValue)@\($0)" } ?? provider.rawValue
     }
 
     private init() {
         let decoder = JSONDecoder()
-        for provider in ChatProvider.allCases {
-            if let data = UserDefaults.standard.data(forKey: Self.defaultsKey(provider)),
-               let snapshot = try? decoder.decode(AgentRateLimitSnapshot.self, from: data) {
-                snapshots[provider] = snapshot
+        for (name, value) in UserDefaults.standard.dictionaryRepresentation() where name.hasPrefix(Self.defaultsPrefix) {
+            if let data = value as? Data, let snapshot = try? decoder.decode(AgentRateLimitSnapshot.self, from: data) {
+                snapshots[String(name.dropFirst(Self.defaultsPrefix.count))] = snapshot
             }
         }
     }
 
-    func snapshot(for provider: ChatProvider) -> AgentRateLimitSnapshot? {
-        snapshots[provider]
+    func snapshot(for provider: ChatProvider, profile: String?) -> AgentRateLimitSnapshot? {
+        snapshots[Self.key(provider, profile: profile)]
     }
 
-    func isRefreshing(_ provider: ChatProvider) -> Bool {
-        refreshing.contains(provider)
+    func isRefreshing(_ provider: ChatProvider, profile: String?) -> Bool {
+        refreshing.contains(Self.key(provider, profile: profile))
     }
 
-    func record(_ snapshot: AgentRateLimitSnapshot) {
-        let merged = snapshots[snapshot.provider]?.merging(snapshot) ?? snapshot
-        snapshots[snapshot.provider] = merged
-        lastPassiveUpdateAt[snapshot.provider] = Date()
+    func record(_ snapshot: AgentRateLimitSnapshot, profile: String?) {
+        let key = Self.key(snapshot.provider, profile: profile)
+        let merged = snapshots[key]?.merging(snapshot) ?? snapshot
+        snapshots[key] = merged
+        lastPassiveUpdateAt[key] = Date()
         if let data = try? JSONEncoder().encode(merged) {
-            UserDefaults.standard.set(data, forKey: Self.defaultsKey(snapshot.provider))
+            UserDefaults.standard.set(data, forKey: Self.defaultsPrefix + key)
         }
     }
 
-    func receivedUpdate(for provider: ChatProvider, since date: Date) -> Bool {
-        guard let last = lastPassiveUpdateAt[provider] else { return false }
+    func receivedUpdate(for provider: ChatProvider, profile: String?, since date: Date) -> Bool {
+        guard let last = lastPassiveUpdateAt[Self.key(provider, profile: profile)] else { return false }
         return last >= date
     }
 
     func refreshIfNeeded(for provider: ChatProvider, trigger: AgentUsageRefreshTrigger, using window: WorkspaceWindowModel) {
         let now = Date()
+        let profile = window.agentProfile
+        let key = Self.key(provider, profile: profile?.name)
         guard AgentUsageRefreshPolicy.default.shouldRefresh(
             provider: provider,
             trigger: trigger,
-            snapshot: snapshots[provider],
-            lastAttemptAt: lastAttemptAt[provider],
-            isRefreshing: refreshing.contains(provider),
+            snapshot: snapshots[key],
+            lastAttemptAt: lastAttemptAt[key],
+            isRefreshing: refreshing.contains(key),
             now: now
         ) else { return }
 
-        refreshing.insert(provider)
-        lastAttemptAt[provider] = now
+        refreshing.insert(key)
+        lastAttemptAt[key] = now
 
         Task { [weak self, weak window] in
-            defer { self?.refreshing.remove(provider) }
+            defer { self?.refreshing.remove(key) }
             guard let window else { return }
             let fetched: AgentRateLimitSnapshot?
+            let folder = window.mainFolder ?? FileManager.default.homeDirectoryForCurrentUser
             switch provider {
             case .codex:
                 fetched = await window.fetchCodexRateLimits()
             case .antigravity:
-                let executable = window.agentExecutable(.antigravity)
-                let folder = window.mainFolder ?? FileManager.default.homeDirectoryForCurrentUser
                 fetched = await AntigravityUsageFetcher.fetch(
-                    executable: executable,
+                    executable: window.agentExecutable(.antigravity),
+                    arguments: profile?.arguments(for: .antigravity) ?? [],
                     workingDirectory: folder,
-                    environment: { await AppEnvironmentStore.shared.environment() }
+                    environment: window.agentEnvironment(for: .antigravity, profile: profile)
                 )
             case .claude:
                 fetched = await ClaudeUsageFetcher.fetch(
                     executable: window.agentExecutable(.claude),
-                    workingDirectory: window.mainFolder ?? FileManager.default.homeDirectoryForCurrentUser,
-                    environment: { await AppEnvironmentStore.shared.environment() }
+                    workingDirectory: folder,
+                    environment: window.agentEnvironment(for: .claude, profile: profile)
                 )
             case .fixture:
                 fetched = nil
             }
             if let fetched {
-                self?.record(fetched)
+                self?.record(fetched, profile: profile?.name)
             }
         }
     }
@@ -108,8 +113,8 @@ struct ChatUsageBadge: View {
     @StateObject private var popover = PopoverState()
 
     var body: some View {
-        let snapshot = store.snapshot(for: session.provider)
-        let isRefreshing = store.isRefreshing(session.provider)
+        let snapshot = store.snapshot(for: session.provider, profile: window.agentProfile?.name)
+        let isRefreshing = store.isRefreshing(session.provider, profile: window.agentProfile?.name)
         let modelValue = window.chatModel(session).option.value
 
         if session.provider.agentProvider != nil || snapshot != nil {
@@ -309,13 +314,13 @@ struct AgentUsagePopover: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let now = context.date
-            let snapshot = store.snapshot(for: provider)
-            let isRefreshing = store.isRefreshing(provider)
+            let snapshot = store.snapshot(for: provider, profile: window.agentProfile?.name)
+            let isRefreshing = store.isRefreshing(provider, profile: window.agentProfile?.name)
             let canRefresh = AgentUsageRefreshPolicy.supportsActiveRefresh(provider)
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 8) {
-                    Text("\(provider.displayName) Usage")
+                    Text("\(provider.displayName) Usage" + (window.agentProfile.map { " · \($0.name)" } ?? ""))
                         .font(.headline)
                     Spacer(minLength: 12)
                     if canRefresh {
@@ -510,7 +515,7 @@ struct AgentUsageSettingsSection: View {
     private static let providers: [ChatProvider] = [.claude, .codex, .antigravity]
 
     var body: some View {
-        Section("Usage") {
+        Section(window.agentProfile.map { "Usage · \($0.name)" } ?? "Usage") {
             ForEach(Self.providers, id: \.self) { provider in
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     providerRow(for: provider, now: context.date)
@@ -521,8 +526,8 @@ struct AgentUsageSettingsSection: View {
 
     @ViewBuilder
     private func providerRow(for provider: ChatProvider, now: Date) -> some View {
-        let snapshot = store.snapshot(for: provider)
-        let isRefreshing = store.isRefreshing(provider)
+        let snapshot = store.snapshot(for: provider, profile: window.agentProfile?.name)
+        let isRefreshing = store.isRefreshing(provider, profile: window.agentProfile?.name)
         let canRefresh = AgentUsageRefreshPolicy.supportsActiveRefresh(provider)
 
         VStack(alignment: .leading, spacing: 8) {

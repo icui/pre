@@ -304,8 +304,9 @@ private struct InputTextField: NSViewRepresentable {
 
             refresh()
             if parent.model.mainFolder != nil {
+                let codexHome = parent.model.agentProfile?.configFolder(for: .codex)
                 catalogRefresh = Task {
-                    await AgentModelStore.shared.refreshCodexCatalog()
+                    await AgentModelStore.shared.refreshCodexCatalog(codexHome: codexHome)
                     guard !Task.isCancelled, !dismissed else { return }
                     refresh(preserveSelection: true)
                 }

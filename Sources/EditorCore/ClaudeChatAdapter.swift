@@ -99,7 +99,7 @@ public struct ClaudeChatAdapter: ChatAdapter {
         }
         let process = processRequest(for: request)
         let runner = runner
-        let environment = environment
+        let environment = sessions.spec.environmentProvider(environment)
         return AsyncStream { continuation in
             let decoder = LockedDecoder(AgentStreamDecoder(parser: ClaudeStreamEventParser()))
             @Sendable func emit(_ events: [AgentEvent]) {

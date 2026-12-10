@@ -20,30 +20,46 @@ public struct AgentLaunchSpec: Sendable, Equatable {
     public var wireProtocol: WireProtocol
     /// Host skill roots to expose to the CLI process (e.g. bundled `Skills/` via Codex `skills/extraRoots/set`).
     public var skillFolders: [URL]
+    /// Added to the login-shell environment (the window's agent profile: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`…).
+    public var environment: [String: String]
 
     public init(provider: AgentProvider, executable: String, arguments: [String], wireProtocol: WireProtocol,
-                skillFolders: [URL] = []) {
+                skillFolders: [URL] = [], environment: [String: String] = [:]) {
         self.provider = provider
         self.executable = executable.isEmpty ? provider.defaultExecutableName : executable
         self.arguments = arguments
         self.wireProtocol = wireProtocol
         self.skillFolders = skillFolders
+        self.environment = environment
+    }
+
+    /// `base` with this spec's environment on top.
+    public func environment(over base: [String: String]) -> [String: String] {
+        base.merging(environment) { $1 }
+    }
+
+    /// An environment provider that adds this spec's environment to `base`.
+    public func environmentProvider(_ base: @escaping @Sendable () async -> [String: String]) -> @Sendable () async -> [String: String] {
+        let extra = environment
+        guard !extra.isEmpty else { return base }
+        return { await base().merging(extra) { $1 } }
     }
 
     public static func antigravity(executable: String, skillFolders: [URL] = [],
-                                   additionalDirectories: [URL] = []) -> AgentLaunchSpec {
+                                   additionalDirectories: [URL] = [], profile: AgentProfile? = nil) -> AgentLaunchSpec {
         AgentProviderDescriptor.antigravity.launchSpec(executable: executable, skillFolders: skillFolders,
-                                                       additionalDirectories: additionalDirectories)!
+                                                       additionalDirectories: additionalDirectories, profile: profile)!
     }
 
-    public static func claude(executable: String, skillFolders: [URL] = []) -> AgentLaunchSpec {
-        AgentProviderDescriptor.claude.launchSpec(executable: executable, skillFolders: skillFolders)!
+    public static func claude(executable: String, skillFolders: [URL] = [], profile: AgentProfile? = nil) -> AgentLaunchSpec {
+        AgentProviderDescriptor.claude.launchSpec(executable: executable, skillFolders: skillFolders, profile: profile)!
     }
 
     /// `codex app-server`, with the named config profile (`-c profile=…`) when there is one.
-    public static func codex(executable: String, configProfile: String? = nil, skillFolders: [URL] = []) -> AgentLaunchSpec {
+    public static func codex(executable: String, configProfile: String? = nil, skillFolders: [URL] = [],
+                             profile: AgentProfile? = nil) -> AgentLaunchSpec {
         AgentProviderDescriptor.codex.launchSpec(executable: executable, configProfile: configProfile,
-                                                 skillFolders: skillFolders)!
+                                                 skillFolders: skillFolders, profile: profile)!
     }
 
     /// The spec without skill folders or `--add-dir` reference folders, so changing them
@@ -571,7 +587,7 @@ public final class AgentConnection<Client: AgentSessionClient>: AgentProcessConn
         var request = ProcessRequest(executable: spec.executable, arguments: spec.arguments, workingDirectory: workingDirectory,
                                      stdin: Client.initializeRequest(), terminationGracePeriod: 2)
         request.keepsStdinOpen = true
-        let run = runner.startRaw(request, environmentProvider: environment, onData: { [weak self] stream, chunk in
+        let run = runner.startRaw(request, environmentProvider: spec.environmentProvider(environment), onData: { [weak self] stream, chunk in
             self?.received(stream, chunk, generation: generation)
         }, onFinished: { [weak self] outcome in
             self?.exited(outcome, generation: generation)

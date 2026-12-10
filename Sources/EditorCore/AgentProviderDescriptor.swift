@@ -101,9 +101,9 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
 
     /// Builds an `AgentLaunchSpec` for CLI providers from this descriptor's wire protocol and defaults.
     public func launchSpec(executable: String, configProfile: String? = nil, skillFolders: [URL] = [],
-                           additionalDirectories: [URL] = []) -> AgentLaunchSpec? {
+                           additionalDirectories: [URL] = [], profile: AgentProfile? = nil) -> AgentLaunchSpec? {
         guard let agentProvider, let wireProtocol else { return nil }
-        var args = defaultLaunchArguments
+        var args = defaultLaunchArguments + (profile?.arguments(for: agentProvider) ?? [])
         if agentProvider == .codex, let configProfile, !configProfile.isEmpty {
             args += ["-c", "profile=" + AgentLaunchSpec.tomlString(configProfile)]
         }
@@ -113,7 +113,8 @@ public struct AgentProviderDescriptor: Equatable, Sendable {
             }
         }
         return AgentLaunchSpec(provider: agentProvider, executable: executable, arguments: args,
-                               wireProtocol: wireProtocol, skillFolders: skillFolders)
+                               wireProtocol: wireProtocol, skillFolders: skillFolders,
+                               environment: profile?.environment(for: agentProvider) ?? [:])
     }
 
     /// User-facing guidance when the configured executable isn't found on launch.

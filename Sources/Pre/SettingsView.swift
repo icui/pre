@@ -1205,6 +1205,9 @@ private struct SettingsContent: View {
                 SettingDefaultModelRow(context: editContext)
             }
         }
+        if !filtering || matchesKeywords(Self.profileSearchKeywords) {
+            AgentProfilesSections(settings: settings, window: window)
+        }
         if !filtering || matchesKeywords(Self.usageSearchKeywords) {
             AgentUsageSettingsSection(window: window)
         }
@@ -1380,6 +1383,7 @@ private struct SettingsContent: View {
     }
 
     private static let skillsSearchKeywords = ["skill", "skills", "instruction", "plan", ".agents", ".pre"]
+    private static let profileSearchKeywords = ["profile", "account", "work", "sign in", "config", "claude_config_dir", "codex_home", "environment"]
     private static let usageSearchKeywords = ["usage", "rate", "limit", "quota", "5-hour", "weekly"]
 
     private func matchesKeywords(_ keywords: [String]) -> Bool {

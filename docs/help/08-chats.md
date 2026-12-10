@@ -227,6 +227,31 @@ When Antigravity asks before an edit or a command, the chat shows **Allow**, **D
 
 If the chat shows **Sign In…**, click it to run `agy acp --login` in a terminal, then send your message again. If the CLI isn’t on your PATH, set **Settings → Agents → Antigravity Binary**.
 
+## Use another account in some folders
+
+Agent profiles let you use, say, a work account in your work folders and your own account everywhere else. Open **Settings → Agents → Profiles**, click **Add Profile**, give it a name, and click **Add Folder…** to choose the folders it covers. Each profile has its own config folder for each agent: Claude Code (`CLAUDE_CONFIG_DIR`), Codex (`CODEX_HOME`) and Antigravity (`--gemini-dir`). Pre suggests folders such as `~/.claude-<name>`, never one another profile uses or that already exists. Until an agent has created its folder, renaming the profile renames the suggestion too; after that, renaming keeps the folder, so you stay signed in. Leave a config folder empty to keep that agent on its default account.
+
+A window uses the profile whose folder contains its main folder; the most specific folder wins. Reference folders don't count. With no match, agents use their default accounts. The chat shows the profile's name beside the model picker, and **Settings → Agents → Profiles → This Window** shows it too.
+
+A new config folder starts signed out and empty: the first chat shows **Sign In…**, which signs in under that profile. Settings, MCP servers, history and Claude Code’s own skills and plugins come from the profile’s folder, not the default one. Pull request drafts use the profile too. Usage is tracked for each profile separately.
+
+Profiles are stored only in your global settings, so a repository's `.pre/settings.json` can't choose an account. To add environment variables for a profile, click **Open JSON**:
+
+```json
+"agent.profiles": [
+  {
+    "name": "Acme",
+    "folders": ["~/work"],
+    "claudeConfigDir": "~/.claude-acme",
+    "codexHome": "~/.codex-acme",
+    "antigravityDir": "~/.gemini-acme",
+    "environment": { "HTTPS_PROXY": "http://proxy.acme:8080" }
+  }
+]
+```
+
+If you change a window's profile, an existing chat continues in a new session under the new profile, with its recent history.
+
 ## Agent usage
 
 Each chat’s top toolbar shows compact dual-ring gauges labeled `5h` (5-hour) and `7d` (weekly): the outer ring shows token usage and the inner ring shows elapsed time within the window. The outer ring tints orange when usage runs ahead of elapsed time (10+ percentage points ahead) and red when well ahead (25+ points) or at the limit, switching to a dashed ring once the window resets. Hover for exact usage and elapsed percentages, click to see progress bars with elapsed-time markers, reset countdowns, and a **Refresh** button, or open **Settings → Agents → Usage** to view all providers together.
