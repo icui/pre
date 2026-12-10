@@ -121,6 +121,35 @@ import Testing
         """)
     }
 
+    @Test func nonASCIITextSurvives() {
+        let paragraph = "<p><b>Hi</b>\u{A0}there\u{A0}— “café” 日本 👍</p><pre>naïve</pre>"
+        let expected = "**Hi** there — “café” 日本 👍\n\n```\nnaïve\n```"
+        #expect(ClipboardMarkdown.markdown(fromHTML: paragraph) == expected)
+        #expect(ClipboardMarkdown.markdown(fromHTML: "<meta charset='utf-8'>" + paragraph) == expected)
+        #expect(ClipboardMarkdown.markdown(fromHTML: "<html><head><meta http-equiv='Content-Type' content='text/html; charset=windows-1252'></head><body>\(paragraph)</body></html>") == expected)
+        #expect(ClipboardMarkdown.markdown(fromHTML: "<html><head><meta charset=\"utf-8\"></head><body>\(paragraph)</body></html>") == expected)
+    }
+
+    @Test func urlOverSelectionBecomesLink() {
+        #expect(ClipboardMarkdown.link(over: "the docs", pasting: "https://e.com/a_(b)\n") == "[the docs](https://e.com/a_%28b%29)")
+        #expect(ClipboardMarkdown.link(over: "", pasting: "https://e.com") == nil)
+        #expect(ClipboardMarkdown.link(over: "https://old.com", pasting: "https://e.com") == nil)
+        #expect(ClipboardMarkdown.link(over: "two\nlines", pasting: "https://e.com") == nil)
+        #expect(ClipboardMarkdown.link(over: "docs", pasting: "see https://e.com") == nil)
+        #expect(ClipboardMarkdown.link(over: "docs", pasting: "note: text") == nil)
+    }
+
+    @Test func displayMathKeepsItsLaTeX() {
+        #expect(ClipboardMarkdown.markdown(fromParagraphs: [
+            .init(runs: [.init("Bold", bold: true), .init(" a*b")]),
+            .init(runs: [.init(#"$$\frac{a_{1}}{[b]}$$ and *"#)]),
+        ]) == #"""
+        **Bold** a\*b
+
+        $$\frac{a_{1}}{[b]}$$ and \*
+        """#)
+    }
+
     @Test func plainOrAllCodeRichTextFallsBack() {
         #expect(ClipboardMarkdown.markdown(fromParagraphs: [.init(runs: [.init("plain")])]) == nil)
         #expect(ClipboardMarkdown.markdown(fromParagraphs: [

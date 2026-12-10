@@ -46,6 +46,7 @@ struct ChatProseText: NSViewRepresentable {
     let images: [String: NSImage]
     @Environment(\.isOccludedByPopup) private var isOccluded
     @Environment(\.chatFindHighlight) private var findHighlight
+    @Environment(\.chatReplyMarkdown) private var replyMarkdown
 
     func makeNSView(context: Context) -> ProseTextView {
         let view = ProseTextView(usingTextLayoutManager: false)
@@ -66,6 +67,7 @@ struct ChatProseText: NSViewRepresentable {
 
     func updateNSView(_ view: ProseTextView, context: Context) {
         view.isOccludedByPopup = isOccluded
+        view.replyMarkdown = replyMarkdown
         context.coordinator.openURL = context.environment.openURL
         let shown = Shown(items: items, images: images.mapValues(ObjectIdentifier.init))
         if context.coordinator.shown != shown {
@@ -118,6 +120,8 @@ struct ChatProseText: NSViewRepresentable {
 
     final class ProseTextView: NSTextView, PopupOccludableView {
         var isOccludedByPopup = false
+        /// The whole reply's Markdown source, for Copy Reply as Markdown.
+        var replyMarkdown: String?
         /// The width the equation attachments were last scaled for.
         var fittedWidth: CGFloat?
 
@@ -145,8 +149,8 @@ struct ChatProseText: NSViewRepresentable {
             }
         }
 
-        /// Copies plain text, with each equation as its LaTeX. Rich text would carry the pane's
-        /// text colours (white in Dark Mode) into other apps.
+        /// Copies plain text, with each equation as its LaTeX, and rich text without the pane's
+        /// colors (white in Dark Mode).
         override func copy(_ sender: Any?) {
             guard let storage = textStorage else { return }
             let text = selectedRanges.map { value -> String in
@@ -165,12 +169,80 @@ struct ChatProseText: NSViewRepresentable {
             }.joined(separator: "\n")
             guard !text.isEmpty else { return }
             NSPasteboard.general.clearContents()
+            if let rtf = RichTextCopy.rtf(richSelection(in: storage)) {
+                NSPasteboard.general.setData(rtf, forType: .rtf)
+            }
             NSPasteboard.general.setString(text, forType: .string)
         }
 
-        /// Adds Copy LaTeX when right-clicking an equation.
+        /// The selection with real lists, and text in place of equation and checkbox images.
+        private func richSelection(in storage: NSTextStorage) -> NSAttributedString {
+            let string = storage.string as NSString
+            let result = NSMutableAttributedString()
+            var lists: [NSTextList] = []
+            for selection in selectedRanges.map(\.rangeValue) where selection.length > 0 {
+                if result.length > 0 { result.append(NSAttributedString(string: "\n")) }
+                string.enumerateSubstrings(in: selection, options: [.byParagraphs, .substringNotRequired]) { _, range, enclosing, _ in
+                    let piece = NSMutableAttributedString()
+                    var includesMarker = false
+                    var lastLatex: String?
+                    storage.enumerateAttributes(in: range) { attributes, run, _ in
+                        if attributes[ChatProseText.listMarker] != nil {
+                            includesMarker = true
+                        } else if let latex = attributes[ChatProseText.latex] as? String {
+                            if latex != lastLatex {
+                                piece.append(NSAttributedString(string: "$$\(latex.replacingOccurrences(of: "\n", with: " "))$$",
+                                                                attributes: [.font: ChatProseText.bodyFont]))
+                            }
+                            lastLatex = latex
+                        } else {
+                            piece.append(storage.attributedSubstring(from: run))
+                            lastLatex = nil
+                        }
+                    }
+                    // Part of a single item is just text; items copied whole or together are a list.
+                    if range.length > 0,
+                       let item = storage.attribute(ChatProseText.listItem, at: range.location, effectiveRange: nil) as? ListItem,
+                       includesMarker || selection.length > range.length {
+                        lists = Array(lists.prefix(item.depth))
+                        if lists.count == item.depth, lists.last?.isOrdered != item.isOrdered { lists.removeLast() }
+                        while lists.count < item.depth {
+                            let list = NSTextList(markerFormat: item.isOrdered ? NSTextList.MarkerFormat(rawValue: "{decimal}.") : .disc, options: 0)
+                            if let number = item.number { list.startingItemNumber = number }
+                            lists.append(list)
+                        }
+                        let style = NSMutableParagraphStyle()
+                        let indent = CGFloat(item.depth) * 36
+                        style.textLists = lists
+                        style.headIndent = indent
+                        style.tabStops = [NSTextTab(textAlignment: .left, location: indent - 25),
+                                          NSTextTab(textAlignment: .left, location: indent)]
+                        let marker = item.number.map { "\($0)." } ?? "•"
+                        let box = item.checked.map { $0 ? "☑ " : "☐ " } ?? ""
+                        piece.insert(NSAttributedString(string: "\t\(marker)\t\(box)", attributes: [.font: ChatProseText.bodyFont]), at: 0)
+                        piece.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: piece.length))
+                    } else {
+                        lists = []
+                    }
+                    if NSMaxRange(enclosing) > NSMaxRange(range) {
+                        let style = piece.length > 0 ? piece.attribute(.paragraphStyle, at: piece.length - 1, effectiveRange: nil) : nil
+                        piece.append(NSAttributedString(string: "\n", attributes: style.map { [.paragraphStyle: $0] } ?? [:]))
+                    }
+                    result.append(piece)
+                }
+            }
+            return result
+        }
+
+        /// Adds Copy Reply as Markdown, and Copy LaTeX when right-clicking an equation.
         override func menu(for event: NSEvent) -> NSMenu? {
             let menu = super.menu(for: event) ?? NSMenu()
+            if replyMarkdown != nil {
+                let item = NSMenuItem(title: "Copy Reply as Markdown", action: #selector(copyReplyMarkdown(_:)), keyEquivalent: "")
+                item.target = self
+                menu.insertItem(item, at: 0)
+                menu.insertItem(.separator(), at: 1)
+            }
             let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
             guard let storage = textStorage, storage.length > 0 else { return menu }
             let latex = [index, index - 1].lazy.filter { $0 >= 0 && $0 < storage.length }
@@ -180,8 +252,14 @@ struct ChatProseText: NSViewRepresentable {
             item.target = self
             item.representedObject = latex
             menu.insertItem(item, at: 0)
-            menu.insertItem(.separator(), at: 1)
+            if replyMarkdown == nil { menu.insertItem(.separator(), at: 1) }
             return menu
+        }
+
+        @objc private func copyReplyMarkdown(_ sender: NSMenuItem) {
+            guard let replyMarkdown else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(replyMarkdown, forType: .string)
         }
 
         @objc private func copyLatex(_ sender: NSMenuItem) {
@@ -234,6 +312,24 @@ struct ChatProseText: NSViewRepresentable {
     fileprivate static let quoteDepth = NSAttributedString.Key("PreChatQuoteDepth")
     /// Marks a display equation (image or text fallback) with its LaTeX source.
     fileprivate static let latex = NSAttributedString.Key("PreChatLaTeX")
+    /// Marks a list item's paragraph (`ListItem`), and the bullet, number or checkbox that starts it.
+    fileprivate static let listItem = NSAttributedString.Key("PreChatListItem")
+    fileprivate static let listMarker = NSAttributedString.Key("PreChatListMarker")
+
+    fileprivate final class ListItem: NSObject {
+        let depth: Int
+        /// The item's number in a numbered list.
+        let number: Int?
+        let checked: Bool?
+        var isOrdered: Bool { number != nil }
+
+        init(depth: Int, number: Int?, checked: Bool?) {
+            self.depth = max(depth, 1)
+            self.number = number
+            self.checked = checked
+        }
+    }
+
     fileprivate static let quoteIndent: CGFloat = 13
     private static let listIndent: CGFloat = 18
     private static let markerWidth: CGFloat = 20
@@ -294,7 +390,15 @@ struct ChatProseText: NSViewRepresentable {
                 } else {
                     paragraph.firstLineHeadIndent = start + effectiveMarkerWidth
                 }
+                if marker != nil {
+                    piece.addAttribute(listMarker, value: true, range: NSRange(location: 0, length: piece.length))
+                }
                 piece.append(inline(text, base: bodyFont))
+                if let marker {
+                    let number = marker == "•" ? nil : Int(marker.dropLast())
+                    piece.addAttribute(listItem, value: ListItem(depth: depth, number: number, checked: checked),
+                                       range: NSRange(location: 0, length: piece.length))
+                }
             case .block(.table), .block(.code), .block(.rule):
                 continue
             }
@@ -335,7 +439,7 @@ struct ChatProseText: NSViewRepresentable {
 
     private static var latexKey: NSAttributedString.Key { latex }
 
-    private static var bodyFont: NSFont { .systemFont(ofSize: NSFont.systemFontSize) }
+    fileprivate static var bodyFont: NSFont { .systemFont(ofSize: NSFont.systemFontSize) }
 
     private static func headingFont(_ level: Int) -> NSFont {
         let style: NSFont.TextStyle = level == 1 ? .title2 : level == 2 ? .title3 : .headline
@@ -382,5 +486,17 @@ struct ChatProseText: NSViewRepresentable {
         if bold { traits.insert(.bold) }
         if italic { traits.insert(.italic) }
         return NSFont(descriptor: font.fontDescriptor.withSymbolicTraits(traits), size: font.pointSize) ?? font
+    }
+}
+
+private struct ChatReplyMarkdownKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    /// The Markdown source of the reply a view belongs to.
+    var chatReplyMarkdown: String? {
+        get { self[ChatReplyMarkdownKey.self] }
+        set { self[ChatReplyMarkdownKey.self] = newValue }
     }
 }

@@ -6,6 +6,8 @@ import EditorCore
 enum PasteboardMarkdown {
     /// Markdown for the pasteboard's formatted text, or `nil` when its plain text should be pasted.
     static func markdown(from pasteboard: NSPasteboard) -> String? {
+        // Copied links often come with an HTML version too; a lone address pastes as it is.
+        if let string = pasteboard.string(forType: .string), ClipboardMarkdown.isBareURL(string) { return nil }
         if let html = pasteboard.string(forType: .html) {
             return ClipboardMarkdown.markdown(fromHTML: html)
         }

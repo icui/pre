@@ -34,6 +34,10 @@ Right-click in an editor, on a Find match, or on a Problems row and choose **Add
 
 Click **+** beside the message field to attach a skill, the last editor selection, current Find results, current Problems, uncommitted Git changes (the changed files and a shortened diff), a terminal or build, or a workspace file. Type part of a name or path to narrow the list. Choosing a text file captures its current text, including unsaved editor changes; choosing an image file attaches the image. Any other file, such as a PDF, is attached by its path, and the agent opens it with its own tools. The agent always sees an attached file's workspace path, so when a long file is cut off it can read the rest.
 
+## Pasting formatted text
+
+Press **⌘V** in the message field to paste text copied from a web page or document as Markdown, so the agent gets its links, lists and code. **Edit › Paste** and **Paste and Match Style** (**⌥⇧⌘V**) paste plain text.
+
 ## Images
 
 Attach an image file from **+**, an open image pane's suggested pill, **Add to Context** / **Add to Chat**, or **New Chat with File**, or copy a screenshot or image (or image files in Finder) and press ⌘V in the message field. Each image becomes a pill with a thumbnail; click **×** to remove it, or click the pill to pin it for later messages. You can send an image with or without text. The sent message shows the images above your text; click one to open it.
@@ -44,7 +48,7 @@ Pre saves attached images in `.pre/chats/images/`, downscaled to at most 2000 pi
 
 Press Return to send. While a reply is streaming, anything you send is queued and goes out when the reply finishes. Antigravity and Codex are the exceptions: they take the message into the running reply (see below), unless you change permissions or skills mid-reply, in which case the message queues with the permission and skills selected when you pressed Return. Later changes apply to later messages. Press Stop (⌘.) to end a reply early. The partial reply stays, and any queued messages return to the message field.
 
-Replies written in Markdown are formatted: headings, bulleted and numbered lists, quotes, tables and dividers appear as they would in a document, and code has a **Copy** button. A code block whose fence names a language the editor knows, such as `swift` or `py`, is colored with the editor theme. A reply without Markdown structure keeps its line breaks as written. Drag across paragraphs, headings, list items and equations to select them together and copy them as plain text; each equation copies as its LaTeX between `$$…$$`. Tables and code blocks are selected separately. Long table cells wrap onto multiple lines; scroll horizontally to see columns that extend beyond the chat.
+Replies written in Markdown are formatted: headings, bulleted and numbered lists, quotes, tables and dividers appear as they would in a document, and code has a **Copy** button. A code block whose fence names a language the editor knows, such as `swift` or `py`, is colored with the editor theme. A reply without Markdown structure keeps its line breaks as written. Drag across paragraphs, headings, list items and equations to select them together and copy them; each equation copies as its LaTeX between `$$…$$`. Links, bold, italic, code and lists are kept when you paste into apps such as Pages, Mail or Notes, without Pre's colors. Right-click a reply and choose **Copy Reply as Markdown** to copy its whole source. Tables and code blocks are selected separately. Long table cells wrap onto multiple lines; scroll horizontally to see columns that extend beyond the chat.
 
 Math written in LaTeX is formatted. An equation on its own lines, between `$$…$$` or `\[…\]`, is typeset with KaTeX and centred: stacked fractions and limits, matrices, `aligned`, `cases` and most other LaTeX math. An equation wider than the chat is scaled down to fit. If KaTeX can't read an equation, it's shown as text the same way as inline math.
 

@@ -46,7 +46,11 @@ Read the [full docs](https://example.com/docs) or run `swift build`.
 - Second
 ```
 
+Select some text and paste a web address over it to make a link: `[selected text](https://example.com)`. With nothing selected, the address pastes as it is.
+
 Choose **Edit › Paste and Match Style** (**⌥⇧⌘V**) to paste plain text instead. Text copied from a code editor and files in other languages always paste as plain text.
+
+Copying from the Markdown preview works the other way: pasted into Pages, Mail or Notes, the text keeps its links, bold, italic and code, without Pre's colors.
 
 ## Context menu and chat handoff
 

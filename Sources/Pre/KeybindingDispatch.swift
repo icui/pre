@@ -66,10 +66,16 @@ enum KeybindingDispatch {
             return true
         }
         guard let key = shortcut(for: event) else { return false }
-        // ⌘V with an image on the pasteboard in a focused chat composer attaches the image.
-        if key == "cmd+v", model.imagePasteChat != nil, window.firstResponder is NSTextView,
-           !(window.firstResponder is CodeEditorTextView), model.pasteChatImages(.general) {
-            return true
+        // ⌘V in a focused chat composer attaches an image, and pastes formatted text as Markdown.
+        if key == "cmd+v", model.imagePasteChat != nil, let editor = window.firstResponder as? NSTextView,
+           !(editor is CodeEditorTextView) {
+            if model.pasteChatImages(.general) { return true }
+            if editor.isEditable, !editor.hasMarkedText(), let markdown = PasteboardMarkdown.markdown(from: .general) {
+                editor.breakUndoCoalescing()
+                editor.insertText(markdown, replacementRange: editor.selectedRange())
+                editor.breakUndoCoalescing()
+                return true
+            }
         }
         let registry = model.commands
         guard let binding = registry.binding(forKey: key, in: model.keyContext) else { return false }

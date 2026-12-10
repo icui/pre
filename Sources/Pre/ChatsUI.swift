@@ -2353,6 +2353,7 @@ private struct ChatMessageView: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         case .assistant:
             ChatReplyView(text: message.text)
+            .environment(\.chatReplyMarkdown, message.text)
             .frame(maxWidth: .infinity, alignment: .leading)
         case .notice, .activity:
             ChatFindText(text: message.text)

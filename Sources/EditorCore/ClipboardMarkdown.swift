@@ -13,8 +13,8 @@ public enum ClipboardMarkdown {
     public static func markdown(fromHTML html: String) -> String? {
         let source = html.range(of: "<html", options: .caseInsensitive) == nil
             ? "<html><body>\(html)</body></html>" : html
-        guard let data = source.data(using: .utf8),
-              let document = try? XMLDocument(data: data, options: [.documentTidyHTML]),
+        // Parse the string, not its bytes: from bytes the parser guesses Latin-1 ("Â" at every no-break space).
+        guard let document = try? XMLDocument(xmlString: source, options: [.documentTidyHTML]),
               let root = document.rootElement() else { return nil }
         let body = root.elements(forName: "body").first ?? root
         var walker = HTMLWalker()
@@ -22,6 +22,28 @@ public enum ClipboardMarkdown {
         guard walker.significant, !walker.codeEditorCopy else { return nil }
         let markdown = render(blocks)
         return markdown.isEmpty ? nil : markdown
+    }
+
+    // MARK: - URLs
+
+    /// Whether the text is nothing but one web or mail address.
+    public static func isBareURL(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.contains(where: \.isWhitespace), let url = URL(string: trimmed) else { return false }
+        switch url.scheme?.lowercased() {
+        case "http", "https": return url.host()?.isEmpty == false
+        case "mailto": return trimmed.count > "mailto:".count
+        default: return false
+        }
+    }
+
+    /// `[selection](url)` when a bare URL is pasted over selected text on one line. `nil` otherwise,
+    /// including over another URL, which the paste should replace.
+    public static func link(over selection: String, pasting text: String) -> String? {
+        guard isBareURL(text), let url = linkTarget(text), !isBareURL(selection),
+              !selection.contains(where: \.isNewline),
+              !selection.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return "[\(selection)](\(url))"
     }
 
     // MARK: - Runs (from RTF)
@@ -510,7 +532,12 @@ public enum ClipboardMarkdown {
     private static func escapeInline(_ text: String) -> String {
         var out = ""
         let characters = Array(text)
+        let math = displayMath(in: characters)
         for (index, character) in characters.enumerated() {
+            if math.contains(index) {
+                out.append(character)
+                continue
+            }
             switch character {
             case "\\", "*", "`", "[", "]":
                 out.append("\\")
@@ -528,6 +555,22 @@ public enum ClipboardMarkdown {
             out.append(character)
         }
         return out
+    }
+
+    /// Positions inside `$$…$$`, where escaping would break the LaTeX.
+    private static func displayMath(in characters: [Character]) -> IndexSet {
+        let marks = characters.indices.dropLast().filter { characters[$0] == "$" && characters[$0 + 1] == "$" }
+        var result = IndexSet()
+        var open: Int?
+        for mark in marks {
+            if let start = open, mark >= start + 2 {
+                result.insert(integersIn: start..<(mark + 2))
+                open = nil
+            } else if open == nil, !result.contains(mark) {
+                open = mark
+            }
+        }
+        return result
     }
 
     /// Escapes a line start that Markdown would read as a heading, quote, list item or rule.

@@ -545,12 +545,16 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         return true
     }
 
-    /// ⌘V in a Markdown file pastes formatted text (a web page, a document) as Markdown, in one
-    /// undoable edit. Returns false to let the plain-text paste run.
+    /// ⌘V in a Markdown file pastes formatted text (a web page, a document) as Markdown, and a URL
+    /// over selected text as a link, in one undoable edit. Returns false to let the plain-text paste run.
     func pasteFormattedAsMarkdown() -> Bool {
-        guard failure == nil, languageID == "markdown", let textView, textView.isEditable, !textView.hasMarkedText(),
-              let markdown = PasteboardMarkdown.markdown(from: .general) else { return false }
+        guard failure == nil, languageID == "markdown", let textView, textView.isEditable, !textView.hasMarkedText() else { return false }
         let range = textView.selectedRange()
+        let pasteboard = NSPasteboard.general
+        let link = pasteboard.string(forType: .string).flatMap {
+            ClipboardMarkdown.link(over: storage.mutableString.substring(with: range), pasting: $0)
+        }
+        guard let markdown = link ?? PasteboardMarkdown.markdown(from: pasteboard) else { return false }
         let end = NSRange(location: range.location + (markdown as NSString).length, length: 0)
         return applyEdit(TextEdit(range: range, replacement: markdown, selection: end), actionName: "Paste")
     }
