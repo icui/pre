@@ -82,6 +82,7 @@ extension WorkspaceWindowModel {
         case .previousCursorPosition: return canGoToPreviousCursorPosition
         case .nextCursorPosition: return canGoToNextCursorPosition
         case .toggleComment: return activeEditorBuffer?.canToggleComment == true
+        case .pasteAndMatchStyle: return (window?.firstResponder as? NSTextView)?.isEditable == true
         case .find, .findNext, .findPrevious: return activeFindController != nil
         case .findSelection: return activeFindController?.supportsUseSelectionForFind == true
         case .previousConflict, .nextConflict: return activeConflictNavigator?.regions.isEmpty == false
@@ -238,6 +239,9 @@ extension WorkspaceWindowModel {
         case .findSelection:
             guard let controller = activeFindController, controller.supportsUseSelectionForFind else { return false }
             controller.useSelectionForFind()
+        case .pasteAndMatchStyle:
+            guard let textView = window?.firstResponder as? NSTextView, textView.isEditable else { return false }
+            textView.pasteAsPlainText(nil)
         case .toggleComment: guard let buffer, buffer.canToggleComment else { return false }; buffer.toggleComment()
         case .indent: guard let buffer else { return false }; buffer.indent()
         case .outdent: guard let buffer else { return false }; buffer.outdent()

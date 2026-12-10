@@ -159,7 +159,7 @@ extension WorkspaceWindowModel {
             return .init(isBusy: session.state == .busy, isLive: true)
         }
         if let chat = chats.session(id) {
-            return .init(isBusy: chat.isRunning, isLive: !chat.isFinished)
+            return .init(isBusy: chat.isRunning || !backgroundTasks(chat).isEmpty, isLive: !chat.isFinished)
         }
         if entry.kind == .build, let run = taskRuns.run(id) {
             return .init(isBusy: run.isRunning, isLive: true)
@@ -220,7 +220,7 @@ extension WorkspaceWindowModel {
     /// has saved or discarded (a cancel never calls it).
     func confirmWindowClose(proceed: @escaping () -> Void) -> Bool {
         let unsaved = unsavedBuffers
-        let busy = busyTerminals.map(\.id) + runningTaskRuns.map(\.id)
+        let busy = busyTerminals.map(\.id) + runningTaskRuns.map(\.id) + chatsWithBackgroundTasks.map(\.id)
         guard !unsaved.isEmpty || !busy.isEmpty else { return true }
         // Then running terminal commands and tasks, once the files are dealt with.
         let confirmTerminals = { [weak self] in
@@ -382,7 +382,7 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
-            let busy = windows.flatMap { $0.busyTerminals.map(\.title) + $0.runningTaskRuns.map(\.title) }
+            let busy = windows.flatMap { $0.busyTerminals.map(\.title) + $0.runningTaskRuns.map(\.title) + $0.chatsWithBackgroundTasks.map(\.title) }
             if !busy.isEmpty,
                WorkspaceWindowModel.terminateAlert(for: busy, scope: .app).runModal() != .alertFirstButtonReturn {
                 return .terminateCancel

@@ -211,6 +211,7 @@ extension WorkspaceWindowModel {
         let openWin = WorkspaceRegistry.shared.window(for: worktree.url)
         let unsavedCount = openWin?.unsavedBuffers.count ?? 0
         let busyCount = (openWin?.busyTerminals.count ?? 0) + (openWin?.runningTaskRuns.count ?? 0)
+            + (openWin?.chatsWithBackgroundTasks.count ?? 0)
 
         if cachedUncommitted > 0 || unsavedCount > 0 || busyCount > 0 {
             var reasons: [String] = []

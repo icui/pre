@@ -92,8 +92,7 @@ public struct ClaudeChatAdapter: ChatAdapter {
 
     public func stream(_ request: ChatTurnRequest, control: ChatTurnControl) -> AsyncStream<AgentEvent> {
         let executable = executable
-        // Claude reports real paths (`/private/tmp/…` for `/tmp/…`), so compare against both.
-        let folders = Set([workingDirectory.standardizedFileURL.path, workingDirectory.resolvingSymlinksInPath().path].map { $0 + "/" })
+        let folders = folders
         if interactiveApprovals {
             return persistentStream(request, control: control, folders: folders)
         }
@@ -123,23 +122,51 @@ public struct ClaudeChatAdapter: ChatAdapter {
         }
     }
 
+    /// Claude reports real paths (`/private/tmp/…` for `/tmp/…`), so paths are compared against both.
+    private var folders: Set<String> {
+        Set([workingDirectory.standardizedFileURL.path, workingDirectory.resolvingSymlinksInPath().path].map { $0 + "/" })
+    }
+
     /// An interactive turn in the chat's long-lived process.
     private func persistentStream(_ request: ChatTurnRequest, control: ChatTurnControl, folders: Set<String>) -> AsyncStream<AgentEvent> {
         let sessions = sessions
         let options = options(for: request)
         let prompt = AgentPromptBuilder.prompt(for: request, delivery: .claudePluginDir, skillCatalog: skillCatalog)
         let message = ClaudeControlCodec.userMessage(prompt, images: ChatImages.payloads(in: request.message.attachments)) ?? Data()
+        return turnStream(control: control, folders: folders) { emit, finish in
+            sessions.startTurn(options, message: message, emit: emit, finish: finish)
+        }
+    }
+
+    /// Whether sending `request` would end the chat's process, and its background work with it.
+    public func needsRelaunch(_ request: ChatTurnRequest) -> Bool {
+        interactiveApprovals && sessions.needsRelaunch(options(for: request))
+    }
+
+    /// The turn Claude started by itself in `sessionID` (a background command finished), if one is waiting.
+    public func selfStartedStream(session sessionID: String, control: ChatTurnControl) -> AsyncStream<AgentEvent> {
+        let sessions = sessions
+        return turnStream(control: control, folders: folders) { emit, finish in
+            sessions.claimSelfStartedTurn(session: sessionID, emit: emit, finish: finish)
+        }
+    }
+
+    /// A pool turn's events, with the chat's answers and Stop wired back to it. Empty when `start` returns nil.
+    private func turnStream(control: ChatTurnControl, folders: Set<String>,
+                            start: (@escaping @Sendable (AgentEvent) -> Void, @escaping @Sendable () -> Void) -> ClaudeSessionPool.TurnHandle?) -> AsyncStream<AgentEvent> {
+        let sessions = sessions
         let executable = executable
         return AsyncStream { continuation in
-            let turn = sessions.startTurn(options, message: message, emit: { event in
+            let turn = start({ event in
                 continuation.yield(event
                     .relativized(to: folders)
                     .mappingMissingExecutable(provider: .claude, executable: executable))
-            }, finish: {
+            }, {
                 control.onAnswer(nil)
                 control.onUserInput(nil)
                 continuation.finish()
             })
+            guard let turn else { return continuation.finish() }
             control.onAnswer { id, decision in
                 guard sessions.answer(turn, id, decision) else { return false }
                 continuation.yield(.approvalResolved(id: id))

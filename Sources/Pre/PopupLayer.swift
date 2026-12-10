@@ -292,6 +292,9 @@ struct EntryCardContent: View {
                         .fixedSize()
                 } else if let entry, entry.kind == .chat, let session = window.chats.session(entry.id) {
                     HStack(spacing: 4) {
+                        if window.showsPaneHeaderItem(.chatBackgroundTasks) {
+                            ChatBackgroundTasksButton(tasks: window.backgroundTasks(session))
+                        }
                         if window.showsPaneHeaderItem(.chatUsage) {
                             ChatUsageBadge(window: window, session: session)
                         }

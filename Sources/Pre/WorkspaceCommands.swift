@@ -106,11 +106,15 @@ struct SidebarPinCommands: Commands {
     }
 }
 
-/// Edit › Toggle Comment, Indent, Outdent; View › Toggle Word Wrap.
+/// Edit › Paste and Match Style, Toggle Comment, Indent, Outdent; View › Toggle Word Wrap.
 struct EditorCommands: Commands {
     @FocusedObject private var window: WorkspaceWindowModel?
 
     var body: some Commands {
+        CommandGroup(after: .pasteboard) {
+            windowCommandButton(.pasteAndMatchStyle, window)
+        }
+
         CommandGroup(after: .textEditing) {
             Divider()
             windowCommandButton(.toggleComment, window)

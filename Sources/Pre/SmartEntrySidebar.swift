@@ -648,7 +648,7 @@ struct SidebarEntryRow: View {
                     if chat.isFinished {
                         Button("Remove Chat") { window.removeChat(entry.id) }
                     } else {
-                        Button("Finish Chat") { window.finishChat(entry.id) }
+                        Button("Finish Chat") { window.confirmStopChat(entry.id) { window.finishChat(entry.id) } }
                     }
                 }
                 if entry.id != SmartEntry.chatLauncherID, entry.id != SmartEntry.terminalLauncherID {
@@ -1499,6 +1499,9 @@ struct SmartEntryBadge: View {
                 .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.85)) : AnyShapeStyle(.secondary))
         case .running:
             ProgressView().controlSize(.mini)
+        case .backgroundWork:
+            Image(systemName: "clock")
+                .foregroundStyle(emphasized ? AnyShapeStyle(Color.white.opacity(0.8)) : AnyShapeStyle(.secondary))
         case .needsYou:
             Image(systemName: "exclamationmark.bubble.fill")
                 .foregroundStyle(emphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.tint))
@@ -1562,6 +1565,7 @@ extension SmartEntry.Badge {
         case .unsaved: "unsaved"
         case .running: "running"
         case .needsYou: "needs you"
+        case .backgroundWork: "background work running"
         case .exited(let code): code == 0 ? "succeeded" : "failed with exit code \(code)"
         case .stopped: "stopped"
         case .review: "ready for review"

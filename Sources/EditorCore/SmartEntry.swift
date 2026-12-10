@@ -25,6 +25,8 @@ public struct SmartEntry: Identifiable, Hashable, Sendable {
         case review
         /// A chat's last turn failed.
         case failed
+        /// A chat that isn't replying has background commands running.
+        case backgroundWork
     }
 
     public let id: String

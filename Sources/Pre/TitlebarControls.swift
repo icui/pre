@@ -350,7 +350,7 @@ struct TitlebarTrailingControls: View {
 }
 
 private struct TitlebarActivityItem: Identifiable {
-    enum Kind { case needsYou, runningChat, runningTask, review }
+    enum Kind { case needsYou, runningChat, runningTask, background, review }
     let id: SmartEntry.ID
     let kind: Kind
     let title: String
@@ -365,6 +365,7 @@ private struct TitlebarActivityControl: View {
     private var items: [TitlebarActivityItem] {
         var needsYou: [TitlebarActivityItem] = []
         var running: [TitlebarActivityItem] = []
+        var background: [TitlebarActivityItem] = []
         var review: [TitlebarActivityItem] = []
 
         for chat in model.chats.sessions where !chat.isFinished {
@@ -386,6 +387,11 @@ private struct TitlebarActivityControl: View {
                     running.append(TitlebarActivityItem(
                         id: chat.id, kind: .runningChat, title: chat.title,
                         subtitle: "Running · \(chat.provider.shortName)", entry: chat.entry))
+                } else if !model.backgroundTasks(chat).isEmpty {
+                    let count = model.backgroundTasks(chat).count
+                    background.append(TitlebarActivityItem(
+                        id: chat.id, kind: .background, title: chat.title,
+                        subtitle: count == 1 ? "1 background task" : "\(count) background tasks", entry: chat.entry))
                 }
             }
         }
@@ -396,7 +402,7 @@ private struct TitlebarActivityControl: View {
                 subtitle: "Running task", entry: run.entry))
         }
 
-        return needsYou + running + review
+        return needsYou + running + background + review
     }
 
     var body: some View {
@@ -467,6 +473,10 @@ private struct TitlebarActivityControl: View {
         case .runningChat, .runningTask:
             ProgressView()
                 .controlSize(.mini)
+        case .background:
+            Image(systemName: "clock")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
         case .review:
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 11.5))
@@ -478,6 +488,7 @@ private struct TitlebarActivityControl: View {
         switch primary {
         case .needsYou: total > 1 ? "Needs You · \(total)" : "Needs You"
         case .runningChat, .runningTask: total > 1 ? "\(total) Running" : "Running"
+        case .background: total > 1 ? "Background · \(total)" : "Background"
         case .review: total > 1 ? "\(total) to Review" : "Review"
         }
     }

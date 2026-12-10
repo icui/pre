@@ -47,6 +47,7 @@ public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable, HeaderItem
     case explorerView
     case newFile
     case newFolder
+    case chatBackgroundTasks
     case chatUsage
     case chatOutline
     case terminalRerun
@@ -67,6 +68,7 @@ public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable, HeaderItem
         case .explorerView: "Explorer View"
         case .newFile: "New File"
         case .newFolder: "New Folder"
+        case .chatBackgroundTasks: "Background Tasks"
         case .chatUsage: "Usage"
         case .chatOutline: "Outline"
         case .terminalRerun: "Rerun"
@@ -89,7 +91,7 @@ public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable, HeaderItem
         case .settings: items.append(.settingsControls)
         case .tasksEditor: items.append(.tasksEditorControls)
         case .find: items.append(.findControls)
-        case .chat: items += [.chatUsage, .chatOutline]
+        case .chat: items += [.chatBackgroundTasks, .chatUsage, .chatOutline]
         case .terminal: items.append(.terminalRerun)
         case .build: items += [.taskRun, .taskProblems, .taskEdit]
         case let kind? where kind.showsExplorer: items += [.explorerView, .newFile, .newFolder]

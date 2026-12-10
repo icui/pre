@@ -1,0 +1,5 @@
+{"type": "control_request", "request_id": "pre-init", "request": {"subtype": "initialize"}}
+{"type": "user", "message": {"role": "user", "content": "Run `sleep 12; echo ready` with run_in_background, then end your reply. When it finishes, run `touch finished.txt` and tell me."}}
+{"type": "control_response", "response": {"subtype": "success", "request_id": "c435f9b8-8e7b-41a8-85d9-a40566496769", "response": {"behavior": "deny", "message": "Not allowed in this test."}}}
+{"type": "user", "message": {"role": "user", "content": "Run `sleep 8; echo second` with run_in_background, then end your reply. When it finishes, write 150 words about rivers."}}
+{"type": "user", "message": {"role": "user", "content": "Reply with exactly PINEAPPLE."}}

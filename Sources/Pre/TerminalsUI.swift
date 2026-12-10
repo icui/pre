@@ -238,11 +238,12 @@ extension WorkspaceWindowModel {
 
     var busyTerminals: [TerminalSession] { terminals.busy }
 
-    /// Asks before ending running terminal commands or running tasks. `terminate` runs only on confirmation.
+    /// Asks before ending running terminal commands, running tasks or chats' background work. `terminate` runs only on confirmation.
     func confirmTerminate(_ ids: [SmartEntry.ID], scope: UnsavedChanges.Scope, terminate: @escaping () -> Void) {
         let busyTerminalTitles = terminals.busy.filter { ids.contains($0.id) }.map(\.title)
         let runningTaskTitles = taskRuns.running.filter { ids.contains($0.id) }.map(\.title)
-        let titles = busyTerminalTitles + runningTaskTitles
+        let chatTitles = chatsWithBackgroundTasks.filter { ids.contains($0.id) }.map(\.title)
+        let titles = busyTerminalTitles + runningTaskTitles + chatTitles
         guard !titles.isEmpty else { return terminate() }
         let alert = Self.terminateAlert(for: titles, scope: scope)
         if let window {

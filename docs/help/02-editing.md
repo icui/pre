@@ -35,6 +35,19 @@ In **Projects** (or any folder pane), a live preview column appears automaticall
 
 When a file changes on disk while you have no unsaved edits, Pre reloads it automatically (press **⌘Z** to undo back to the previous contents). If you have unsaved edits, a banner lets you choose **Keep Mine** to keep your buffer or **Use Disk Version** to load the external changes.
 
+## Pasting formatted text into Markdown
+
+In a Markdown file, **⌘V** turns formatted text copied from a web page, Google Docs, Pages, TextEdit or Notes into Markdown. Headings, bold, italic, code, links, lists, quotes, rules and simple tables are kept, and colors and fonts are dropped. Web images become `![alt](url)` links; embedded images are left out (paste images into a chat instead). **⌘Z** undoes the whole paste.
+
+```
+Read the [full docs](https://example.com/docs) or run `swift build`.
+
+- First
+- Second
+```
+
+Choose **Edit › Paste and Match Style** (**⌥⇧⌘V**) to paste plain text instead. Text copied from a code editor and files in other languages always paste as plain text.
+
 ## Context menu and chat handoff
 
 Right-click in the editor for **New Chat with Selection** (or **New Chat with File**), **Add to Chat**, **Cut**, **Copy**, and **Paste**. Standard system items such as Font, Spelling, Writing Tools, and AutoFill stay in the menu bar to keep the editor menu focused.

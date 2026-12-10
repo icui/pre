@@ -1,0 +1,6 @@
+{"type": "control_request", "request_id": "pre-init", "request": {"subtype": "initialize"}}
+{"type": "user", "message": {"role": "user", "content": "Run `sleep 30; echo ready` with run_in_background, then end your reply. When it finishes, reply DONE."}}
+{"type": "control_request", "request_id": "set-model", "request": {"subtype": "set_model", "model": "sonnet"}}
+{"type": "control_request", "request_id": "set-mode", "request": {"subtype": "set_permission_mode", "mode": "acceptEdits"}}
+{"type": "control_request", "request_id": "set-effort", "request": {"subtype": "apply_flag_settings", "settings": {"effortLevel": "low"}}}
+{"type": "user", "message": {"role": "user", "content": "Create a file a.txt containing hi with the Write tool, then say which model you are."}}

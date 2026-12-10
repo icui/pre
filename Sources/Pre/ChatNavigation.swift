@@ -284,6 +284,54 @@ struct ChatActivityGroup: View {
     }
 }
 
+/// Header toolbar button shown while Claude runs background commands or agents: their count, and
+/// a popover listing them.
+struct ChatBackgroundTasksButton: View {
+    let tasks: [String]
+
+    @MainActor
+    private final class PopoverState: ObservableObject {
+        @Published var isPresented = false
+    }
+
+    @StateObject private var popover = PopoverState()
+
+    var body: some View {
+        if !tasks.isEmpty {
+            let title = tasks.count == 1 ? "1 background task running" : "\(tasks.count) background tasks running"
+            Button {
+                popover.isPresented.toggle()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "clock")
+                    Text("\(tasks.count)").font(.callout).monospacedDigit()
+                }
+            }
+            .buttonStyle(FlatToolbarButtonStyle(isSelected: popover.isPresented, flexibleWidth: true))
+            .fixedSize()
+            .help(title)
+            .accessibilityLabel(title)
+            .accessibilityIdentifier("PreChatBackgroundTasksButton")
+            .popover(isPresented: $popover.isPresented, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(tasks.count == 1 ? "Background Task" : "Background Tasks").font(.headline)
+                    ForEach(Array(tasks.enumerated()), id: \.offset) { _, task in
+                        Label(task, systemImage: "clock")
+                            .font(.callout)
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("Claude reports back here when the work is done.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(14)
+                .frame(width: 300, alignment: .leading)
+            }
+        }
+    }
+}
+
 /// Header toolbar button opening `ChatOutlinePopover`: unresolved reviews/proposals/requests and
 /// a scannable, filterable list of user prompts with current-position tracking and quick jumps.
 struct ChatOutlineButton: View {

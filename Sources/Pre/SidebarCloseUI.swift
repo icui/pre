@@ -53,7 +53,7 @@ extension WorkspaceWindowModel {
     func swipeActions(_ entryID: SmartEntry.ID) -> SidebarSwipeActions? {
         guard let entry = entry(id: entryID) else { return nil }
         let isBusy = terminals.session(entryID)?.state == .busy || taskRuns.run(entryID)?.isRunning == true
-            || chats.session(entryID)?.isRunning == true
+            || chats.session(entryID).map { $0.isRunning || !backgroundTasks($0).isEmpty } == true
         return SidebarSwipeActions.for(entry, isUnsaved: unsavedEntries.contains(entryID), isBusy: isBusy)
     }
 
@@ -66,7 +66,7 @@ extension WorkspaceWindowModel {
             // popup, like a terminal; closing a past chat removes it.
             if chat.isFinished {
                 if bySwipe { removeChat(entry.id) } else { withAnimation(Motion.spring) { removeChat(entry.id) } }
-            } else if !bySwipe, chat.isRunning {
+            } else if !bySwipe, chat.isRunning || !backgroundTasks(chat).isEmpty {
                 // A swipe has already confirmed; the context menu asks.
                 confirmStopChat(entry.id) { [weak self] in
                     withAnimation(Motion.spring) { self?.finishAndCloseChat(entry.id) }

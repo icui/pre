@@ -44,7 +44,13 @@ extension WorkspaceWindowModel {
     /// The sidebar's chat rows: chats, led by the Chat entry while none is active (with a main folder, as Terminal).
     var chatSidebarEntries: [SmartEntry] {
         guard fixture == nil else { return [] }
-        return mainFolder == nil ? chats.entries : [planEntry] + chats.sidebarEntries
+        let working = Set(chatsWithBackgroundTasks.map(\.id))
+        let rows = (mainFolder == nil ? chats.entries : chats.sidebarEntries).map { entry in
+            var entry = entry
+            if entry.badge == nil, working.contains(entry.id) { entry.badge = .backgroundWork }
+            return entry
+        }
+        return mainFolder == nil ? rows : [planEntry] + rows
     }
 
     func chatComposer(for id: SmartEntry.ID) -> ChatComposer {
@@ -239,6 +245,19 @@ extension WorkspaceWindowModel {
         let pool = ClaudeSessionPool(spec: spec, workingDirectory: folder,
                                      environment: { await AppEnvironmentStore.shared.environment() },
                                      idleTimeout: timeout)
+        pool.onSelfStartedTurn = { [weak self] sessionID in
+            Task { @MainActor in
+                guard let self, let chat = self.chats.active.first(where: { $0.provider == .claude && $0.agentSessionID == sessionID })
+                else { return }
+                self.followSelfStartedTurn(chat.id)
+            }
+        }
+        pool.onBackgroundTasksChanged = { [weak self, weak pool] sessionID in
+            Task { @MainActor in
+                let tasks = pool?.backgroundTasks(session: sessionID) ?? []
+                self?.claudeBackgroundTasks[sessionID] = tasks.isEmpty ? nil : tasks
+            }
+        }
         agentConnections[.claude] = pool
         return pool
     }
@@ -507,7 +526,7 @@ extension WorkspaceWindowModel {
     }
 
     /// Sends the composer's text, or queues it while a turn runs.
-    func sendChat(_ id: SmartEntry.ID) {
+    func sendChat(_ id: SmartEntry.ID, stopBackgroundWork: Bool = false) {
         let composer = chatComposer(for: id)
         let text = composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let session = chats.session(id),
@@ -516,6 +535,7 @@ extension WorkspaceWindowModel {
         let attached = session.pinnedContext.map(\.attachment) + composer.attachments
         let draft = ChatDraft(text: text, attachments: attached,
                               permission: session.permission, skills: sendableSkills(session))
+        guard stopBackgroundWork || !asksBeforeSending(draft, in: session) else { return }
         composer.text = ""
         composer.attachments = []
         if session.writeWait != nil {
@@ -535,6 +555,38 @@ extension WorkspaceWindowModel {
         } else {
             startChatTurn(id, draft)
         }
+    }
+
+    /// Asks when sending would restart Claude and so end the chat's background work (for example
+    /// after switching to Full Access). True when it asked; Send and Stop Work then sends.
+    private func asksBeforeSending(_ draft: ChatDraft, in session: ChatSession) -> Bool {
+        guard !backgroundTasks(session).isEmpty, let adapter = chatAdapter(for: session.provider) as? ClaudeChatAdapter,
+              adapter.needsRelaunch(ChatTurnRequest(history: [], message: draft, permission: draft.permission,
+                                                    resumeSessionID: session.agentSessionID, model: session.model,
+                                                    effort: session.effort, planServer: planServer(for: session)))
+        else { return false }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Stop the background work in “\(session.title)”?"
+        alert.informativeText = "Claude has to restart to use this chat’s new settings, which stops this work:\n"
+            + Self.taskList(backgroundTasks(session))
+        alert.addButton(withTitle: "Send and Stop Work").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        let id = session.id
+        if let window {
+            alert.beginSheetModal(for: window) { [weak self] in
+                if $0 == .alertFirstButtonReturn { self?.sendChat(id, stopBackgroundWork: true) }
+            }
+        } else if alert.runModal() == .alertFirstButtonReturn {
+            return false
+        }
+        return true
+    }
+
+    /// Background work as bullets, for an alert.
+    private static func taskList(_ tasks: [String]) -> String {
+        tasks.prefix(5).map { "• \(ChatSession.title(for: $0, limit: 80))" }.joined(separator: "\n")
+            + (tasks.count > 5 ? "\n…and \(tasks.count - 5) more" : "")
     }
 
     /// Whether sending a message right now steers the running turn instead of queueing it.
@@ -586,8 +638,22 @@ extension WorkspaceWindowModel {
         startChatTurn(id, next, waitForWrites: false)
     }
 
+    /// Shows the turn Claude started by itself in an idle chat (a background command finished) as
+    /// a new reply. In a running chat, it's picked up when the reply ends or by the next message.
+    private func followSelfStartedTurn(_ id: SmartEntry.ID) {
+        guard let session = chats.session(id), !session.isFinished, !session.isRunning, chatTasks[id] == nil,
+              session.queue.isEmpty || session.writeWait != nil,
+              let sessionID = session.agentSessionID,
+              let pool = agentConnections[.claude] as? ClaudeSessionPool, pool.hasUnclaimedTurn(session: sessionID) else { return }
+        // Claude runs it with the last message's permission, whatever the composer shows now.
+        let last = session.messages.last { $0.role == .user }
+        startChatTurn(id, ChatDraft(text: "", permission: last?.permission ?? session.permission, skills: last?.skills ?? []),
+                      waitForWrites: false, selfStarted: sessionID)
+    }
+
+    /// `selfStarted` is the session of a turn Claude started by itself: no message is sent.
     private func startChatTurn(_ id: SmartEntry.ID, _ draft: ChatDraft, retryHistory: [ChatMessage]? = nil,
-                               waitForWrites: Bool = true) {
+                               waitForWrites: Bool = true, selfStarted: String? = nil) {
         guard let session = chats.session(id) else { return }
         // One run that edits without asking per workspace (step 20e): a second waits, with its reason.
         if waitForWrites, retryHistory == nil, draft.permission.writesWithoutAsking,
@@ -602,7 +668,12 @@ extension WorkspaceWindowModel {
         }
         let help = helpSelector.passage(for: draft.text)
         let history = retryHistory ?? session.messages
-        if retryHistory == nil {
+        if selfStarted != nil {
+            chats.update(id) {
+                $0.streamingMessageID = nil
+                $0.run.apply(.turnStarted(turnID: nil))
+            }
+        } else if retryHistory == nil {
             chats.update(id) { $0.send(draft, helpTopic: help.map { "\($0.topicTitle) › \($0.heading)" }) }
         } else {
             chats.update(id) {
@@ -614,7 +685,7 @@ extension WorkspaceWindowModel {
             pendingAutoCommitMessageAfterAgentEdit = false
             cancelAutoCommitMessageGeneration()
         }
-        sidebarActivity.record(id)
+        if selfStarted == nil { sidebarActivity.record(id) }
         let adapter = chatAdapter(for: session.provider)
         let sandbox = (adapter as? CodexChatAdapter)?.sandbox(for: draft.permission)
         let resumeID = retryHistory == nil ? session.agentSessionID : nil
@@ -629,6 +700,7 @@ extension WorkspaceWindowModel {
         let profileName = agentProfile?.name
         let control = ChatTurnControl(permission: draft.permission, skills: draft.skills)
         chatControls[id] = control
+        let selfStartedStream = selfStarted.flatMap { (adapter as? ClaudeChatAdapter)?.selfStartedStream(session: $0, control: control) }
         // Every turn snapshots the folder before the prompt goes out (step 20b); even Plan can
         // write once you click Allow. A turn that changes nothing adds no review card.
         let snapshotRoot = mainFolder
@@ -657,7 +729,7 @@ extension WorkspaceWindowModel {
                     }
                 }
             }
-            let stream = adapter.stream(request, control: control)
+            let stream = selfStartedStream ?? adapter.stream(request, control: control)
             var retryFresh = false
             for await event in stream {
                 guard let self, !Task.isCancelled else { return }
@@ -713,6 +785,8 @@ extension WorkspaceWindowModel {
                let next = self.chats.session(id).flatMap({ var copy = $0; return copy.dequeue() }) {
                 self.chats.update(id) { _ = $0.dequeue() }
                 self.startChatTurn(id, next)
+            } else {
+                self.followSelfStartedTurn(id)
             }
             if edited {
                 self.scheduleAutoCommitMessageAfterAgentEdit()
@@ -941,13 +1015,30 @@ extension WorkspaceWindowModel {
         withAnimation(Motion.spring) { chats.finish(id) }
     }
 
-    /// Runs `stop` now if the chat is idle; while a reply is running, asks first.
+    /// Descriptions of the background commands and agents Claude is running for this chat.
+    func backgroundTasks(_ session: ChatSession) -> [String] {
+        session.agentSessionID.flatMap { claudeBackgroundTasks[$0] } ?? []
+    }
+
+    /// Chats whose background work ends when the window closes.
+    var chatsWithBackgroundTasks: [ChatSession] {
+        chats.active.filter { !backgroundTasks($0).isEmpty }
+    }
+
+    /// Runs `stop` now if the chat is idle; while a reply or background work is running, asks first.
     func confirmStopChat(_ id: SmartEntry.ID, stop: @escaping () -> Void) {
-        guard let session = chats.session(id), session.isRunning else { return stop() }
+        guard let session = chats.session(id) else { return stop() }
+        let tasks = backgroundTasks(session)
+        guard session.isRunning || !tasks.isEmpty else { return stop() }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Stop the reply in “\(session.title)”?"
-        alert.informativeText = "Closing the chat stops the running reply. The chat moves to past chats."
+        if tasks.isEmpty {
+            alert.messageText = "Stop the reply in “\(session.title)”?"
+            alert.informativeText = "Closing the chat stops the running reply. The chat moves to past chats."
+        } else {
+            alert.messageText = "Stop the background work in “\(session.title)”?"
+            alert.informativeText = "Closing the chat stops \(session.isRunning ? "the running reply and " : "")this work:\n\(Self.taskList(tasks))"
+        }
         alert.addButton(withTitle: "Stop").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         if let window {

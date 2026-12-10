@@ -545,6 +545,16 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         return true
     }
 
+    /// ⌘V in a Markdown file pastes formatted text (a web page, a document) as Markdown, in one
+    /// undoable edit. Returns false to let the plain-text paste run.
+    func pasteFormattedAsMarkdown() -> Bool {
+        guard failure == nil, languageID == "markdown", let textView, textView.isEditable, !textView.hasMarkedText(),
+              let markdown = PasteboardMarkdown.markdown(from: .general) else { return false }
+        let range = textView.selectedRange()
+        let end = NSRange(location: range.location + (markdown as NSString).length, length: 0)
+        return applyEdit(TextEdit(range: range, replacement: markdown, selection: end), actionName: "Paste")
+    }
+
     // MARK: - In-Page Find & Replace
 
     /// Opens or refocuses the modern in-page Find & Replace bar (`⌘F` / `⌥⌘F`), optionally
@@ -1227,6 +1237,12 @@ private final class EditorTextView: NSTextView, CodeEditorTextView {
         let column = max(0, selection.location - lineStart)
         let spacesCount = tabSize - (column % tabSize)
         insertText(String(repeating: " ", count: spacesCount), replacementRange: selection)
+    }
+
+    /// Formatted text pastes as Markdown in Markdown files; Paste and Match Style stays plain.
+    override func paste(_ sender: Any?) {
+        if (delegate as? FileBuffer)?.pasteFormattedAsMarkdown() == true { return }
+        super.paste(sender)
     }
 
     /// Shift-Tab outdents the current line or selected lines.

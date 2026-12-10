@@ -122,6 +122,22 @@ public enum ClaudeControlCodec {
         ])
     }
 
+    /// A change to a running session.
+    public enum Switch: Equatable, Sendable {
+        case model(String)
+        case permissionMode(ClaudePermissionMode)
+    }
+
+    /// Changes a running session's model or permission mode, keeping its background work. Verified
+    /// live with 2.1.329 (`claude-live-switch.jsonl`): applies to the next message.
+    public static func switchRequest(requestID: String, _ change: Switch) -> Data? {
+        let request = switch change {
+        case let .model(model): ["subtype": "set_model", "model": model]
+        case let .permissionMode(mode): ["subtype": "set_permission_mode", "mode": mode.rawValue]
+        }
+        return AgentJSON.encodeLine(["type": "control_request", "request_id": requestID, "request": request])
+    }
+
     /// A `user` line: plain text, or with images an array of base64 `image` blocks followed by the text.
     public static func userMessage(_ text: String, images: [ChatImages.Payload] = []) -> Data? {
         var content: Any = text

@@ -17,8 +17,8 @@ import Testing
         func remove() { for url in [launches, stdin] { try? FileManager.default.removeItem(at: url) } }
     }
 
-    func adapter(_ logs: Logs, model: String? = nil, sessions: ClaudeSessionPool? = nil) -> ClaudeChatAdapter {
-        ClaudeChatAdapter(executable: folder.appending(path: "fake-claude-server.sh").path, workingDirectory: folder, model: model,
+    func adapter(_ logs: Logs, model: String? = nil, effort: String? = nil, sessions: ClaudeSessionPool? = nil) -> ClaudeChatAdapter {
+        ClaudeChatAdapter(executable: folder.appending(path: "fake-claude-server.sh").path, workingDirectory: folder, model: model, effort: effort,
                           environment: { ["FAKE_CLAUDE_LAUNCH_LOG": logs.launches.path, "FAKE_CLAUDE_STDIN_LOG": logs.stdin.path,
                                           "PATH": "/usr/bin:/bin"] },
                           sessions: sessions)
@@ -100,6 +100,48 @@ import Testing
         await send("Still here", in: &second, with: adapter)
         #expect(second.messages.last?.text.hasPrefix("Reply 2 from") == true)
         #expect(adapter.sessions.processIdentifier(session: secondSession) == secondPID && adapter.sessions.launchCount == 2)
+    }
+
+    /// Claude reporting back after a background command is a new turn the chat can claim, and the
+    /// idle timeout waits for the background work.
+    @Test func selfStartedTurnIsClaimed() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        defer { adapter.sessions.shutdown() }
+        adapter.sessions.updateIdleTimeout(1)
+        let (started, continuation) = AsyncStream<String>.makeStream()
+        adapter.sessions.onSelfStartedTurn = { continuation.yield($0) }
+        var chat = ChatSession(id: "chat:1", title: "One", provider: .claude)
+        await send("background then ask", in: &chat, with: adapter)
+        #expect(chat.messages.last?.text == "Started." && !chat.isRunning)
+        let session = try #require(await started.first { _ in true })
+        #expect(session == chat.agentSessionID)
+        let control = ChatTurnControl()
+        chat.run.apply(.turnStarted(turnID: nil))
+        for await event in adapter.selfStartedStream(session: session, control: control) {
+            if case let .approvalRequested(approval) = event { #expect(control.answer(approval.id, .approveOnce)) }
+            chat.apply(event)
+        }
+        #expect(chat.messages.last?.text == "Answered allow." && !chat.isRunning)
+        #expect(adapter.sessions.launchCount == 1 && !adapter.sessions.hasUnclaimedTurn(session: session))
+    }
+
+    /// A message sent before the chat claims Claude's own turn gets that turn's output, then its reply.
+    @Test func messageDuringSelfStartedTurnRunsAfterIt() async throws {
+        let logs = Logs()
+        defer { logs.remove() }
+        let adapter = adapter(logs)
+        defer { adapter.sessions.shutdown() }
+        let (started, continuation) = AsyncStream<String>.makeStream()
+        adapter.sessions.onSelfStartedTurn = { continuation.yield($0) }
+        var chat = ChatSession(id: "chat:1", title: "One", provider: .claude)
+        await send("background", in: &chat, with: adapter)
+        _ = await started.first { _ in true }
+        await send("Hello", in: &chat, with: adapter)
+        #expect(chat.messages.suffix(2).first?.text.hasPrefix("Background done") == true)
+        #expect(chat.messages.last?.text.hasPrefix("Reply 2 from") == true && !chat.isRunning)
+        #expect(adapter.sessions.launchCount == 1)
     }
 
     @Test func approvalsGoToTheChatsProcess() async {
@@ -307,10 +349,36 @@ import Testing
         var chat = ChatSession(id: "chat:1", title: "One", provider: .claude)
         await send("Hello", in: &chat, with: adapter(logs, sessions: pool))
         let session = chat.agentSessionID ?? ""
-        await send("Again", in: &chat, with: adapter(logs, model: "opus", sessions: pool))
+        await send("Again", in: &chat, with: adapter(logs, effort: "high", sessions: pool))
         #expect(pool.launchCount == 2)
-        #expect(logs.launchLines.last?.contains("--model opus") == true && logs.launchLines.last?.contains("--resume \(session)") == true)
+        #expect(logs.launchLines.last?.contains("--effort high") == true && logs.launchLines.last?.contains("--resume \(session)") == true)
         #expect(chat.messages.last?.text.contains("in \(session):") == true)
+    }
+
+    /// A new model goes to the running process, so its background work goes on; when Claude
+    /// refuses, the session moves to a new process.
+    @Test(arguments: [false, true]) func modelSwitchKeepsTheProcessUnlessRefused(refused: Bool) async {
+        let logs = Logs()
+        defer { logs.remove() }
+        var environment = ["FAKE_CLAUDE_LAUNCH_LOG": logs.launches.path, "FAKE_CLAUDE_STDIN_LOG": logs.stdin.path, "PATH": "/usr/bin:/bin"]
+        if refused { environment["FAKE_CLAUDE_REFUSE_SWITCH"] = "1" }
+        let pool = ClaudeSessionPool(spec: .claude(executable: folder.appending(path: "fake-claude-server.sh").path), workingDirectory: folder,
+                                     environment: { [environment] in environment })
+        defer { pool.shutdown() }
+        var chat = ChatSession(id: "chat:1", title: "One", provider: .claude)
+        await send("background", in: &chat, with: adapter(logs, sessions: pool))
+        let session = chat.agentSessionID ?? ""
+        #expect(pool.backgroundTasks(session: session) == ["Sleep"])
+        await send("Again", in: &chat, with: adapter(logs, model: "opus", sessions: pool))
+        #expect(logs.written.contains { $0.contains("\"subtype\":\"set_model\"") && $0.contains("\"opus\"") })
+        #expect(chat.messages.last?.text.hasPrefix(refused ? "Reply 1 from" : "Reply 2 from") == true && !chat.isRunning)
+        #expect(pool.launchCount == (refused ? 2 : 1))
+        #expect(pool.backgroundTasks(session: session) == (refused ? [] : ["Sleep"]))
+        // Leaving the model to Claude, or Full Access, still needs a new process.
+        var full = ClaudeLaunchOptions(model: "opus", permissionMode: .bypassPermissions, resumeSessionID: session)
+        #expect(pool.needsRelaunch(full))
+        full.permissionMode = .acceptEdits
+        #expect(!pool.needsRelaunch(full))
     }
 
     @Test func idleTimeoutStopsIdleProcessAndNextTurnResumes() async throws {

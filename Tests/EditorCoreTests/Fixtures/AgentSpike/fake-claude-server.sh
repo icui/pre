@@ -5,6 +5,8 @@
 # each line Pre writes as it arrives and keeps running until stdin closes:
 #   initialize control_request → control_response success
 #   get_usage control_request → claude-live-get-usage.jsonl with the request's id
+#   set_model / set_permission_mode control_request → control_response success, or an error with
+#     FAKE_CLAUDE_REFUSE_SWITCH
 #   user message → system init (session fake-<pid>, or the --resume id), then
 #     "Reply <n> from <pid> in <session>: <text>" as a text delta and a success result (content
 #     with images adds " (<count> images)" to the text), except:
@@ -20,6 +22,9 @@
 #     text with "question" → a can_use_tool control_request for AskUserQuestion with single-select
 #                         and multi-select questions; the host's control_response gets the answers
 #                         back as a reply and a result
+#     text with "background" → replies, and FAKE_CLAUDE_BACKGROUND (3) seconds later (background_tasks_changed in
+#                         between) starts a turn by itself, as in claude-live-background-task.jsonl:
+#                         "Background done in <session>", or with "then ask" a Bash can_use_tool
 #     text with "crash" → exits 1
 #     text with "later" → waits three seconds, then replies as usual (a turn that ends while
 #                         the chat is hidden, for the unread badge)
@@ -96,6 +101,14 @@ while IFS= read -r line; do
         printf '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]},"session_id":"%s"}\n' "$sid"
         printf '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Interrupted","session_id":"%s"}\n' "$sid"
       fi ;;
+    *'"subtype":"set_model"'*|*'"subtype":"set_permission_mode"'*)
+      rid=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+      mode=$(printf '%s' "$line" | sed -n 's/.*"mode":"\([^"]*\)".*/\1/p')
+      if [ -n "${FAKE_CLAUDE_REFUSE_SWITCH:-}" ]; then
+        printf '{"type":"control_response","response":{"subtype":"error","request_id":"%s","error":"refused"}}\n' "$rid"
+      else
+        printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"mode":"%s"}}}\n' "$rid" "$mode"
+      fi ;;
     *'"type":"control_response"'*)
       behavior=$(printf '%s' "$line" | sed -n 's/.*"behavior":"\([a-z]*\)".*/\1/p')
       waiting=
@@ -121,6 +134,25 @@ while IFS= read -r line; do
       printf '{"type":"system","subtype":"init","cwd":"%s","session_id":"%s","model":"claude-fake","permissionMode":"default"}\n' "$PWD" "$sid"
       case "$text" in
         *crash*) exit 1 ;;
+        *background*)
+          tasks() { printf '{"type":"system","subtype":"background_tasks_changed","tasks":[%s],"session_id":"%s"}\n' "$1" "$sid"; }
+          tasks '{"task_id":"b1","task_type":"local_bash","description":"Sleep"}'
+          text_delta "Started."
+          result "Started."
+          (
+            trap - EXIT TERM
+            sleep ${FAKE_CLAUDE_BACKGROUND:-3}
+            tasks ''
+            n="$n-wake"
+            printf '{"type":"system","subtype":"init","cwd":"%s","session_id":"%s","model":"claude-fake","permissionMode":"default"}\n' "$PWD" "$sid"
+            case "$text" in
+              *'then ask'*) printf '{"type":"control_request","request_id":"perm-%s","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo hi"},"tool_use_id":"tu-%s"}}\n' "$n" "$n" ;;
+              *)
+                text_delta "Background done in ${sid}"
+                sleep 1
+                result "Background done in ${sid}" ;;
+            esac
+          ) & ;;
         *'exit next'*)
           dying=1
           text_delta "Reply ${n} from $$ in ${sid}: ${text}"

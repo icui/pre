@@ -131,6 +131,8 @@ final class WorkspaceWindowModel: ObservableObject {
     var lastRunSnapshot: RunSnapshot?
     /// Long-lived agent processes shared by this window's chats (PLAN step 19d), one per provider.
     var agentConnections: [AgentProvider: any AgentProcessConnection] = [:]
+    /// Background commands and agents running in Claude's sessions, by session ID.
+    @Published var claudeBackgroundTasks: [String: [String]] = [:]
     var lastChatSelection: ChatAttachment?
     var chatComposers: [SmartEntry.ID: ChatComposer] = [:]
     /// The chat whose composer has keyboard focus, so pasting an image attaches it there.
@@ -2661,6 +2663,7 @@ struct WorkspaceWindow: View {
             }
             .onChange(of: model.problems) { refreshEntries() }
             .onChange(of: model.chats.sidebarEntries) { refreshEntries() }
+            .onChange(of: model.claudeBackgroundTasks) { refreshEntries() }
     }
 
     var body: some View {
