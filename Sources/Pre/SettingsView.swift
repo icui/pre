@@ -1202,7 +1202,7 @@ private struct SettingsContent: View {
         if !filtering || matches(key: .agentDefaultProvider) {
             Section("Default") {
                 SettingEnumPickerRow(key: .agentDefaultProvider, context: editContext)
-                SettingDefaultModelRow(context: editContext)
+                SettingModelPickerRow(provider: nil, context: editContext)
             }
         }
         if !filtering || matchesKeywords(Self.profileSearchKeywords) {
@@ -1226,7 +1226,7 @@ private struct SettingsContent: View {
                     SettingTextRow(key: .agentClaudeBinary, context: editContext, monospaced: true)
                 }
                 if showClaudeModel {
-                    SettingTextRow(key: .agentClaudeModel, context: editContext, monospaced: true)
+                    SettingModelPickerRow(provider: .claude, context: editContext)
                 }
                 if showClaudeInteractive {
                     SettingToggleRow(key: .agentClaudeInteractiveApprovals, context: editContext)
@@ -1253,7 +1253,7 @@ private struct SettingsContent: View {
                     SettingTextRow(key: .agentCodexBinary, context: editContext, monospaced: true)
                 }
                 if showCodexModel {
-                    SettingTextRow(key: .agentCodexModel, context: editContext, monospaced: true)
+                    SettingModelPickerRow(provider: .codex, context: editContext)
                 }
                 if showCodexEffort {
                     SettingEnumPickerRow(key: .agentCodexEffort, context: editContext)
@@ -1281,7 +1281,7 @@ private struct SettingsContent: View {
                     SettingTextRow(key: .agentAntigravityBinary, context: editContext, monospaced: true)
                 }
                 if showAntigravityModel {
-                    SettingTextRow(key: .agentAntigravityModel, context: editContext, monospaced: true)
+                    SettingModelPickerRow(provider: .antigravity, context: editContext)
                 }
                 if showAntigravityEffort {
                     SettingEnumPickerRow(key: .agentAntigravityEffort, context: editContext)
@@ -1790,22 +1790,24 @@ private struct SettingEnumPickerRow: View {
     }
 }
 
-/// Settings › Agents › Default › Model: the default provider's model, from the models its CLI last
-/// reported. Writes that provider's model setting (`agent.claude.model`, …), so it matches the
-/// provider section's text field, which still takes any model ID.
-private struct SettingDefaultModelRow: View {
+/// A provider's model setting (`agent.claude.model`, …) as a picker over every model its CLI last
+/// reported, so nobody has to know model IDs. `provider == nil` is Settings › Agents › Default ›
+/// Model, which follows the default provider. A value the catalog doesn't list (set in
+/// settings.json) still shows as its own row.
+private struct SettingModelPickerRow: View {
+    let provider: ChatProvider?
     let context: SettingsEditContext
     @ObservedObject private var store = AgentModelStore.shared
 
     var body: some View {
-        let provider = ChatProvider(rawValue: context.stringValue(for: .agentDefaultProvider)) ?? .claude
+        let provider = provider ?? ChatProvider(rawValue: context.stringValue(for: .agentDefaultProvider)) ?? .claude
+        let isDefaultRow = self.provider == nil
         if let key = provider.descriptor.modelSettingKey,
            let descriptor = context.settings.registry.descriptor(forKey: key.rawValue) {
             let resolved = context.effective.resolve(descriptor: descriptor)
             let stored = context.stringValue(for: key).trimmingCharacters(in: .whitespaces)
             let current = stored.isEmpty ? AgentModelOption.defaultValue : stored
-            let catalog = store.models(for: provider)
-            let options = catalog.filter { store.shows($0, for: provider) || $0.value == current }
+            let options = store.models(for: provider)
             let isReadOnly = context.isReadOnly(descriptor)
             let binding = Binding<String>(
                 get: { current },
@@ -1814,7 +1816,7 @@ private struct SettingDefaultModelRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Picker("Default Model", selection: binding) {
+                    Picker(isDefaultRow ? "Default Model" : descriptor.title, selection: binding) {
                         if !options.contains(where: { $0.value == AgentModelOption.defaultValue }) {
                             Text("CLI Default").tag(AgentModelOption.defaultValue)
                         }
@@ -1839,11 +1841,18 @@ private struct SettingDefaultModelRow: View {
                         .controlSize(.small)
                     }
                 }
-                Text("The model new \(provider.shortName) chats start with. Change it per chat in the composer.")
+                Text(isDefaultRow
+                     ? "The model new \(provider.shortName) chats start with. Change it per chat in the composer."
+                     : "Models your \(provider.shortName) CLI last reported. Change it per chat in the composer.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             .settingRowHighlight(key: key.rawValue, highlightedKey: context.highlightedKey)
+            .task(id: provider) {
+                if provider == .codex {
+                    await store.refreshCodexCatalog(codexHome: context.window.agentProfile?.configFolder(for: .codex))
+                }
+            }
         }
     }
 }
