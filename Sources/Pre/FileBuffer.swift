@@ -77,6 +77,10 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     let findState = EditorFindState()
     private var isUpdatingFindSelection = false
     private var deferredFindRefreshTask: Task<Void, Never>?
+    /// Whether the pending deferred re-scan should jump to the nearest match (query typing) or not (edits).
+    private var deferredFindJumps = false
+    /// Above this many UTF-16 units, live re-scans (query typing, edits) are debounced so keystrokes stay responsive.
+    private static let deferredFindThreshold = 200_000
     /// Deferred Go to Line / history / Find jump waiting for this buffer's text view to join a window.
     private struct PendingJump {
         let line: Int
@@ -597,6 +601,10 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     /// Closes the in-page Find & Replace bar, clearing match highlights and optionally
     /// returning keyboard focus to the editor text view.
     func closeFindBar(restoreEditorFocus: Bool = true) {
+        if deferredFindRefreshTask != nil && deferredFindJumps && findState.isPresented {
+            // A debounced query change (large file) hasn't jumped yet: land on its match before closing.
+            updateFindMatches(jumpToNearest: true)
+        }
         deferredFindRefreshTask?.cancel()
         deferredFindRefreshTask = nil
         guard findState.isPresented else { return }
@@ -610,7 +618,11 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     /// Called when the user edits the Find query text.
     func findQueryChanged() {
         Self.writeFindPasteboard(findState.queryText)
-        updateFindMatches(jumpToNearest: true)
+        if storage.length > Self.deferredFindThreshold && !findState.queryText.isEmpty {
+            scheduleDeferredFindRefresh(jumpToNearest: true)
+        } else {
+            updateFindMatches(jumpToNearest: true)
+        }
     }
 
     /// Recomputes in-page matches for `findState.queryText` and updates editor highlights.
@@ -774,7 +786,10 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     }
 
     private func ensureMatchesLoaded() {
-        if findState.matches.isEmpty && findState.errorMessage == nil && !findState.queryText.isEmpty {
+        if deferredFindRefreshTask != nil {
+            // A debounced re-scan is pending (large file): run it now so stepping or replacing sees current matches.
+            updateFindMatches(jumpToNearest: deferredFindJumps)
+        } else if findState.matches.isEmpty && findState.errorMessage == nil && !findState.queryText.isEmpty {
             updateFindMatches(jumpToNearest: false)
         } else if !findState.isPresented && !findState.queryText.isEmpty {
             // Re-scan when stepping via ⌘G while the bar is hidden so edits since last search stay accurate.
@@ -783,7 +798,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
     }
 
     private func refreshFindMatchesAfterEdit() {
-        if storage.length <= 200_000 {
+        if storage.length <= Self.deferredFindThreshold {
             updateFindMatches(jumpToNearest: false)
             return
         }
@@ -792,11 +807,17 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         if hasBuiltScrollView, let manager = storage.layoutManagers.first as? SyntaxLayoutManager {
             manager.setFindMatches([], activeIndex: nil)
         }
+        scheduleDeferredFindRefresh(jumpToNearest: false)
+    }
+
+    /// Debounces a full-document re-scan on large files; a query edit keeps its jump even if an edit refresh follows.
+    private func scheduleDeferredFindRefresh(jumpToNearest: Bool) {
+        deferredFindJumps = (deferredFindRefreshTask != nil && deferredFindJumps) || jumpToNearest
         deferredFindRefreshTask?.cancel()
         deferredFindRefreshTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(70))
             guard !Task.isCancelled, let self, self.findState.isPresented else { return }
-            self.updateFindMatches(jumpToNearest: false)
+            self.updateFindMatches(jumpToNearest: self.deferredFindJumps)
         }
     }
 

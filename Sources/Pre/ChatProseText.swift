@@ -85,7 +85,9 @@ struct ChatProseText: NSViewRepresentable {
         guard let container = view.textContainer, let layout = view.layoutManager else { return nil }
         let proposed = proposal.width.flatMap { $0.isFinite ? $0 : nil }
         view.fitAttachments(to: proposed)
-        container.containerSize = NSSize(width: proposed ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        let size = NSSize(width: proposed ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        // Every reply is measured on each layout pass, so only a new width should invalidate layout.
+        if container.containerSize != size { container.containerSize = size }
         layout.ensureLayout(for: container)
         let used = layout.usedRect(for: container)
         return CGSize(width: proposed ?? ceil(used.width), height: ceil(used.height))

@@ -47,6 +47,15 @@ final class ChatNavigator: ObservableObject, FindBarController {
         findState.activeMatchIndex.flatMap { matchMessages.indices.contains($0) ? matchMessages[$0] : nil }
     }
 
+    /// How far into its message the current match starts, from 0 (start) to 1 (end), so a jump
+    /// can land on the match inside a long reply rather than at the reply's top.
+    var activeMatchFraction: Double {
+        guard let index = findState.activeMatchIndex, findState.matches.indices.contains(index),
+              let id = activeMatchMessage, let message = messages().first(where: { $0.id == id }) else { return 0 }
+        let length = (message.text as NSString).length
+        return length > 0 ? min(1, Double(findState.matches[index].location) / Double(length)) : 0
+    }
+
     /// What the transcript highlights: the query and options while the find bar is open.
     var highlight: ChatFindHighlight? {
         guard findState.isPresented, !findState.queryText.isEmpty, findState.errorMessage == nil else { return nil }

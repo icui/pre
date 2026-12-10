@@ -1086,7 +1086,10 @@ struct ChatView: View {
 
     private func transcriptScrollView(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
+            // Not lazy: a lazy stack guesses the height of rows it hasn't laid out (prose text views,
+            // equations), so scrolling made the view jump as the guesses were corrected and left rows
+            // blank while they were rebuilt. Transcripts are a few hundred rows at most.
+            VStack(alignment: .leading, spacing: 14) {
                 if transcriptGate.ready, let session {
                     transcriptBody(session)
                 }
@@ -1100,7 +1103,9 @@ struct ChatView: View {
                 window.openChatLink(url) ? .handled : .systemAction
             })
         }
-        .scrollPosition(id: Binding(get: { navigator.topItemID }, set: { navigator.topItemID = $0 }), anchor: .top)
+        // While following, no item is pinned to the top, or growing output would fight the bottom anchor.
+        .scrollPosition(id: Binding(get: { navigator.following ? nil : navigator.topItemID },
+                                    set: { navigator.topItemID = $0 }), anchor: .top)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         // While following, keep the end in view as rows arrive or the pane resizes; the rows
         // come after the initial offset is set, so that anchor alone would leave the top showing.
@@ -1260,8 +1265,13 @@ struct ChatView: View {
         if case .activity = item, let group = item, !navigator.expandedGroups.contains(group.id) {
             navigator.expandedGroups.insert(group.id)
         }
-        // Rows inside a group aren't the lazy stack's own rows, so scroll to the group.
-        scrollFar(to: item?.id ?? target, proxy)
+        // Align the match's point in its message with the same point in the view: the match is
+        // then on screen even in a reply taller than the pane. Lines in a group carry their own id.
+        let anchor = UnitPoint(x: 0, y: navigator.activeMatchFraction)
+        DispatchQueue.main.async {
+            proxy.scrollTo(target, anchor: anchor)
+            DispatchQueue.main.async { proxy.scrollTo(target, anchor: anchor) }
+        }
     }
 
     @ViewBuilder
