@@ -155,7 +155,7 @@ struct TaskRunView: View {
 
             Divider()
 
-            TerminalHostView(controller: controller)
+            SearchableTerminalView(controller: controller, title: "Find in Task Output")
                 .id(ObjectIdentifier(controller))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 

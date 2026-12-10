@@ -1075,76 +1075,16 @@ private final class SyntaxLayoutManager: NSLayoutManager {
     }
 
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
-        let textLength = textStorage?.length ?? 0
-        var passiveRects: [NSRect] = []
-        var activeRects: [NSRect] = []
-
-        if !findMatches.isEmpty, glyphsToShow.length > 0, let container = textContainers.first, textLength > 0 {
-            let visibleChars = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
-            let visibleStart = visibleChars.location
-            let visibleEnd = NSMaxRange(visibleChars)
-
-            var low = 0
-            var high = findMatches.count
-            while low < high {
-                let mid = (low + high) / 2
-                if NSMaxRange(findMatches[mid]) <= visibleStart {
-                    low = mid + 1
-                } else {
-                    high = mid
-                }
-            }
-
-            var index = low
-            while index < findMatches.count {
-                let match = findMatches[index]
-                if match.location >= visibleEnd { break }
-                if match.location >= 0, match.length > 0, NSMaxRange(match) <= textLength {
-                    let clipped = NSIntersectionRange(match, visibleChars)
-                    if clipped.length > 0 {
-                        let glyphRange = glyphRange(forCharacterRange: clipped, actualCharacterRange: nil)
-                        let isActive = index == activeFindMatchIndex
-                        enumerateEnclosingRects(
-                            forGlyphRange: glyphRange,
-                            withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
-                            in: container
-                        ) { rect, _ in
-                            let shifted = rect.offsetBy(dx: origin.x, dy: origin.y)
-                            if isActive {
-                                activeRects.append(shifted)
-                            } else {
-                                passiveRects.append(shifted)
-                            }
-                        }
-                    }
-                }
-                index += 1
-            }
-        }
-
-        if !passiveRects.isEmpty {
-            NSColor.findHighlightColor.withAlphaComponent(0.24).setFill()
-            for rect in passiveRects {
-                NSBezierPath(roundedRect: rect.insetBy(dx: -1, dy: 0), xRadius: 2.5, yRadius: 2.5).fill()
-            }
-        }
-
+        let rects = FindMatchHighlighter.collectRects(
+            matches: findMatches,
+            activeIndex: activeFindMatchIndex,
+            in: self,
+            glyphsToShow: glyphsToShow,
+            origin: origin
+        )
+        FindMatchHighlighter.drawPassive(rects.passive)
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
-
-        if !activeRects.isEmpty {
-            let textView = firstTextView
-            let editorFocused = MainActor.assumeIsolated { textView?.window?.firstResponder === textView }
-            let fillColor = NSColor.findHighlightColor.withAlphaComponent(editorFocused ? 0.30 : 0.48)
-            let strokeColor = NSColor.findHighlightColor.withAlphaComponent(0.85)
-            for rect in activeRects {
-                let path = NSBezierPath(roundedRect: rect.insetBy(dx: -1, dy: 0), xRadius: 2.5, yRadius: 2.5)
-                fillColor.setFill()
-                path.fill()
-                strokeColor.setStroke()
-                path.lineWidth = 1
-                path.stroke()
-            }
-        }
+        FindMatchHighlighter.drawActive(rects.active, in: self)
     }
 
     func setLanguage(_ language: SyntaxLanguage?, registry: SyntaxRegistry) {

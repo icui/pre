@@ -27,7 +27,8 @@ struct MainArea: View {
                     buffer: model.existingBuffer(for: entry),
                     presentation: .pane,
                     window: model,
-                    deferNativeView: deferNativeEditor
+                    deferNativeView: deferNativeEditor,
+                    entryID: entry.id
                 )
                 .id("preview:\(entry.id)")
             } else if mode == .conflicts {
@@ -38,12 +39,13 @@ struct MainArea: View {
                 }
             } else if let change = model.change(for: entry), let url = entry.url {
                 if mode == .comparison {
-                    FileChangesView(url: url, model: model).id(entry.id)
+                    FileChangesView(url: url, entryID: entry.id, model: model).id(entry.id)
                 } else {
                     let group = mode == .staged ? "Staged" :
                         (change.conflicted ? "Conflicts" : change.worktree == "?" ? "Untracked" : "Unstaged")
                     let diff = SmartEntry.gitDiff(group: group, path: change.path)
-                    GitContent(entry: diff, model: model, openWindowAction: openWindowAction, showsConflictResolver: false).id(diff.id)
+                    GitContent(entry: diff, model: model, openWindowAction: openWindowAction,
+                               showsConflictResolver: false, findEntryID: entry.id).id(diff.id)
                 }
             } else {
                 Text(mode.emptyMessage).foregroundStyle(.paneSecondary)
@@ -55,7 +57,8 @@ struct MainArea: View {
                 buffer: nil,
                 presentation: .pane,
                 window: model,
-                deferNativeView: deferNativeEditor
+                deferNativeView: deferNativeEditor,
+                entryID: entry.id
             )
             .id("binary-preview:\(entry.id)")
         } else if let entry, entry.kind == .file, let buffer = model.buffer(for: entry) {
@@ -66,7 +69,8 @@ struct MainArea: View {
                         buffer: nil,
                         presentation: .pane,
                         window: model,
-                        deferNativeView: deferNativeEditor
+                        deferNativeView: deferNativeEditor,
+                        entryID: entry.id
                     )
                     .id("fallback-preview:\(entry.id)")
                 } else {
@@ -86,22 +90,28 @@ struct MainArea: View {
         } else if let entry, model.fixture == nil, entry.kind == .github {
             GitHubPaneView(model: model, state: model.gitHubViewState)
         } else if entry?.kind == .help {
-            UserGuide(library: model.guideLibrary)
+            UserGuide(library: model.guideLibrary, window: model)
         } else if let entry, entry.kind == .settings {
             SettingsView(window: model, store: .shared)
         } else if let entry, let history = model.terminalHistory.first(where: { $0.id == entry.id }) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text(history.directory.path).lineLimit(1).truncationMode(.middle)
                     Spacer()
                     Button("New Terminal Here") { model.newTerminal(in: history.directory) }
                         .disabled(!FileManager.default.fileExists(atPath: history.directory.path))
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
                 Divider()
-                ScrollView([.horizontal, .vertical]) {
-                    Text(verbatim: history.output).font(.system(.body, design: .monospaced)).textSelection(.enabled)
-                }
-            }.padding()
+                SearchablePatchView(
+                    text: AttributedString(history.output),
+                    entryID: entry.id,
+                    title: "Find in Terminal History",
+                    window: model
+                )
+            }
+            .id(entry.id)
         } else if let entry, entry.id == SmartEntry.terminalLauncherID {
             ContentUnavailableView {
                 Label("Terminal", systemImage: entry.kind.symbolName)
@@ -112,7 +122,7 @@ struct MainArea: View {
                     .buttonStyle(.borderedProminent)
             }
         } else if let entry, entry.kind == .terminal, let controller = model.terminalControllers[entry.id] {
-            TerminalHostView(controller: controller)
+            SearchableTerminalView(controller: controller)
                 .id(ObjectIdentifier(controller))
         } else if let entry, entry.id == SmartEntry.chatLauncherID {
             ContentUnavailableView {

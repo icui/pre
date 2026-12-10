@@ -288,33 +288,29 @@ extension WorkspaceWindowModel {
             return $0.1.category < $1.1.category
         }
 
-        let activeBuffer = activeEditorBuffer
+        let activeFind = activeFindController
         let findActions = CommandRegistry.findActions(
             for: query,
             commandsOnly: commandsOnly,
-            canFindInPage: activeBuffer != nil,
+            canFindInPage: activeFind != nil,
             canFindInFiles: mainFolder != nil,
-            inPageMatchCount: activeBuffer.map { buffer in
+            inPageMatchCount: activeFind.map { controller in
                 { term in
-                    try? DocumentSearch.countMatches(
-                        pattern: term,
-                        in: buffer.storage.mutableString,
-                        options: buffer.findState.options,
-                        maxMatches: 1_000
-                    )
+                    controller.countMatchesForUnifiedInput(pattern: term)
                 }
             }
         )
         func makeFindMatch(_ action: UnifiedFindAction) -> UnifiedMatch? {
             switch action.command {
             case .find:
-                guard let buffer = activeBuffer else { return nil }
+                guard let controller = activeFind else { return nil }
                 let detail = action.matchCount?.summary ?? "Find in Page"
+                let name = controller.findDisplayName ?? area.activeEntry.flatMap(entry(id:))?.title ?? "Page"
                 return UnifiedMatch(id: action.invocation,
                                     title: action.title,
-                                    category: "\(buffer.displayName) · \(detail)") { [weak self] in
-                    guard let self, let target = self.activeEditorBuffer else { NSSound.beep(); return }
-                    target.presentFindBar(showReplace: false, query: action.query)
+                                    category: "\(name) · \(detail)") { [weak self] in
+                    guard let self, let target = self.activeFindController else { NSSound.beep(); return }
+                    target.presentFind(query: action.query)
                 }
             case .findInFiles:
                 guard let root = mainFolder else { return nil }

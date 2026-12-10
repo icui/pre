@@ -235,7 +235,7 @@ struct BranchFileDiffView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
             Divider()
-            PatchText(text: content.text)
+            SearchablePatchView(text: content.text, entryID: entry.id, title: "Find in Diff", window: model)
         }
         .task(id: "\(model.gitRevision)\n\(model.gitHub.pullRequest?.baseRefName ?? "")\n\(base ?? "")\n\(state.snapshot?.key ?? "")") {
             // Re-resolves the base after a branch switch or a new pull request even while Changes is closed.

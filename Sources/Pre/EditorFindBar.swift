@@ -15,6 +15,7 @@ final class EditorFindState: ObservableObject {
     @Published var isRegex: Bool = false
 
     @Published private(set) var matches: [NSRange] = []
+    @Published private(set) var matchCount: Int = 0
     @Published private(set) var wasTruncated: Bool = false
     @Published var activeMatchIndex: Int? = nil
     @Published private(set) var errorMessage: String? = nil
@@ -37,16 +38,25 @@ final class EditorFindState: ObservableObject {
 
     var matchStatusText: String? {
         guard !queryText.isEmpty, errorMessage == nil else { return nil }
-        guard !matches.isEmpty else { return "No matches" }
+        guard matchCount > 0 else { return "No matches" }
         let suffix = wasTruncated ? "+" : ""
-        if let index = activeMatchIndex, matches.indices.contains(index) {
-            return "\(index + 1) of \(matches.count)\(suffix)"
+        if let index = activeMatchIndex, index >= 0, index < matchCount {
+            return "\(index + 1) of \(matchCount)\(suffix)"
         }
-        return "\(matches.count)\(suffix)"
+        return "\(matchCount)\(suffix)"
     }
 
     func updateResults(matches: [NSRange], wasTruncated: Bool, activeIndex: Int?, error: String?) {
         self.matches = matches
+        self.matchCount = matches.count
+        self.wasTruncated = wasTruncated
+        self.activeMatchIndex = activeIndex
+        self.errorMessage = error
+    }
+
+    func updateMatchCount(_ count: Int, wasTruncated: Bool, activeIndex: Int?, error: String?) {
+        self.matches = []
+        self.matchCount = count
         self.wasTruncated = wasTruncated
         self.activeMatchIndex = activeIndex
         self.errorMessage = error
@@ -72,24 +82,66 @@ final class EditorFindState: ObservableObject {
     }
 }
 
-/// What the in-page find bar drives: a file buffer (Find & Replace) or a chat (Find only).
+/// Shared macOS `.find` pasteboard sync across all in-page Find bars.
+enum FindPasteboard {
+    static func read() -> String? {
+        NSPasteboard(name: .find).string(forType: .string)
+    }
+
+    static func write(_ string: String) {
+        guard !string.isEmpty else { return }
+        let pasteboard = NSPasteboard(name: .find)
+        pasteboard.clearContents()
+        pasteboard.setString(string, forType: .string)
+    }
+}
+
+/// What the in-page find bar drives: a file buffer (Find & Replace) or any searchable pane (Find only).
 @MainActor
 protocol FindBarController: AnyObject {
     var findState: EditorFindState { get }
     /// False hides the Replace toggle and row.
     var supportsReplace: Bool { get }
+    /// True when the pane has a text selection that can seed `⌘E` (Use Selection for Find).
+    var supportsUseSelectionForFind: Bool { get }
+    /// Optional pane title shown in the unified input box's Find in Page match.
+    var findDisplayName: String? { get }
+    func presentFind(query: String?)
     func findQueryChanged()
     func updateFindMatches(jumpToNearest: Bool)
     func findNext()
     func findPrevious()
     func closeFind()
+    func useSelectionForFind()
     func replaceCurrentMatch()
     func replaceAllMatches()
+    func countMatchesForUnifiedInput(pattern: String) -> DocumentMatchCount?
+}
+
+extension FindBarController {
+    var supportsReplace: Bool { false }
+    var supportsUseSelectionForFind: Bool { false }
+    var findDisplayName: String? { nil }
+    func useSelectionForFind() {}
+    func replaceCurrentMatch() {}
+    func replaceAllMatches() {}
+    func countMatchesForUnifiedInput(pattern: String) -> DocumentMatchCount? { nil }
 }
 
 extension FileBuffer: FindBarController {
     var supportsReplace: Bool { true }
+    var supportsUseSelectionForFind: Bool { true }
+    var findDisplayName: String? { displayName }
+    func presentFind(query: String?) { presentFindBar(showReplace: false, query: query) }
     func closeFind() { closeFindBar() }
+    func countMatchesForUnifiedInput(pattern: String) -> DocumentMatchCount? {
+        try? DocumentSearch.countMatches(
+            pattern: pattern,
+            in: storage.mutableString,
+            options: findState.options,
+            maxMatches: 1_000
+        )
+    }
 }
 
 /// Modern in-page Find & Replace bar placed above `TextEditorView` inside `FileEditor` (and
@@ -180,7 +232,7 @@ struct EditorFindBar: View {
             if let status = state.matchStatusText {
                 Text(status)
                     .font(.caption)
-                    .foregroundStyle(state.matches.isEmpty ? .tertiary : .secondary)
+                    .foregroundStyle(state.matchCount == 0 ? .tertiary : .secondary)
                     .monospacedDigit()
                     .lineLimit(1)
                     .fixedSize()
@@ -219,7 +271,7 @@ struct EditorFindBar: View {
                     help: "Previous Match (⇧⌘G)",
                     accessibilityLabel: "Previous Match",
                     accessibilityID: "PreEditorFindPreviousButton",
-                    isDisabled: state.matches.isEmpty
+                    isDisabled: state.matchCount == 0
                 ) {
                     buffer.findPrevious()
                 }
@@ -230,7 +282,7 @@ struct EditorFindBar: View {
                     help: "Next Match (⌘G)",
                     accessibilityLabel: "Next Match",
                     accessibilityID: "PreEditorFindNextButton",
-                    isDisabled: state.matches.isEmpty
+                    isDisabled: state.matchCount == 0
                 ) {
                     buffer.findNext()
                 }
@@ -296,7 +348,7 @@ struct EditorFindBar: View {
             .padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.fill.quaternary))
 
-            let replaceDisabled = state.matches.isEmpty || state.queryText.isEmpty || state.errorMessage != nil
+            let replaceDisabled = state.matchCount == 0 || state.queryText.isEmpty || state.errorMessage != nil
             FindBarTextButton(
                 title: "Replace",
                 help: "Replace Current Match",

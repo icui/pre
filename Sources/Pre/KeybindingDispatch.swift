@@ -96,12 +96,15 @@ enum KeybindingDispatch {
         }
         if owner is UnifiedInputField { return false }
         if let field = owner as? OccludableTextField, field.handlesEscape { return false }
-        if let buffer = model.activeEditorBuffer, buffer.findState.isPresented,
-           let view = owner as? NSView,
-           let findField = buffer.findState.findField,
-           let bar = findField.superview?.superview,
-           view.isDescendant(of: bar) {
-            return false
+        if let find = model.activeFindController, find.findState.isPresented {
+            if let view = owner as? NSView,
+               let findField = find.findState.findField,
+               let bar = findField.superview?.superview,
+               view.isDescendant(of: bar) {
+                return false
+            }
+            find.closeFind()
+            return true
         }
         model.escape()
         return true

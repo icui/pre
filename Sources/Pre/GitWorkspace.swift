@@ -1243,11 +1243,12 @@ extension WorkspaceWindowModel {
 /// A file's changes since the last commit, shown in place of its editor.
 struct FileChangesView: View {
     let url: URL
+    let entryID: SmartEntry.ID
     @ObservedObject var model: WorkspaceWindowModel
     @StateObject private var patch = PatchContent()
 
     var body: some View {
-        PatchText(text: patch.text)
+        SearchablePatchView(text: patch.text, entryID: entryID, title: "Find in Comparison", window: model)
             .task(id: model.gitRevision) {
                 guard let repo = model.git, let change = repo.change(for: url) else { return }
                 let text = GitColors.patch(await model.filePatch(change, in: repo))
@@ -1257,11 +1258,49 @@ struct FileChangesView: View {
     }
 }
 
+/// Hosts `EditorFindBar` (when presented) above `PatchText` and registers its
+/// `ReadOnlyTextFindController` with the workspace window.
+struct SearchablePatchView: View {
+    let text: AttributedString
+    let entryID: SmartEntry.ID
+    var title: String = "Find in Diff"
+    @ObservedObject var window: WorkspaceWindowModel
+    @StateObject private var findController = ReadOnlyTextFindController()
+
+    var body: some View {
+        SearchablePatchContent(
+            text: text,
+            title: title,
+            findController: findController,
+            findState: findController.findState
+        )
+        .registerPaneFind(findController, entryID: entryID, in: window)
+    }
+}
+
+private struct SearchablePatchContent: View {
+    let text: AttributedString
+    let title: String
+    let findController: ReadOnlyTextFindController
+    @ObservedObject var findState: EditorFindState
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if findState.isPresented {
+                EditorFindBar(buffer: findController, state: findState, title: title)
+                Divider()
+            }
+            PatchText(text: text, findController: findController)
+        }
+    }
+}
+
 /// A read-only, selectable patch. It uses an `NSTextView` because one SwiftUI `Text` holding a
 /// large commit (hundreds of lines, or a very long line) exceeds what a single layer can draw
 /// and shows nothing; the text view draws only the visible part.
 struct PatchText: NSViewRepresentable {
     let text: AttributedString
+    var findController: ReadOnlyTextFindController? = nil
     @Environment(\.isOccludedByPopup) private var isOccluded
 
     func makeNSView(context: Context) -> ScrollView {
@@ -1270,7 +1309,15 @@ struct PatchText: NSViewRepresentable {
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
-        let textView = ReadOnlyTextView()
+
+        let storage = NSTextStorage()
+        let layoutManager = FindHighlightLayoutManager()
+        storage.addLayoutManager(layoutManager)
+        let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = false
+        layoutManager.addTextContainer(container)
+
+        let textView = ReadOnlyTextView(frame: .zero, textContainer: container)
         textView.isEditable = false
         textView.isSelectable = true
         textView.drawsBackground = false
@@ -1280,23 +1327,30 @@ struct PatchText: NSViewRepresentable {
         textView.isVerticallyResizable = true
         textView.autoresizingMask = [.width]
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        textView.textContainer?.widthTracksTextView = false
-        textView.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         scroll.documentView = textView
+
+        context.coordinator.layoutManager = layoutManager
+        findController?.attach(textView: textView, layoutManager: layoutManager)
         return scroll
     }
 
     func updateNSView(_ scroll: ScrollView, context: Context) {
         scroll.isOccludedByPopup = isOccluded
-        guard let textView = scroll.documentView as? NSTextView, context.coordinator.shown != text else { return }
+        guard let textView = scroll.documentView as? NSTextView else { return }
+        if let layoutManager = context.coordinator.layoutManager, findController?.textView !== textView {
+            findController?.attach(textView: textView, layoutManager: layoutManager)
+        }
+        guard context.coordinator.shown != text else { return }
         context.coordinator.shown = text
         textView.textStorage?.setAttributedString(Self.appKitString(text))
+        findController?.textDidChange()
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator {
         var shown: AttributedString?
+        var layoutManager: FindHighlightLayoutManager?
     }
 
     final class ScrollView: NSScrollView, PopupOccludableView {
@@ -1331,6 +1385,98 @@ private final class PatchContent: ObservableObject {
     @Published var text = AttributedString()
     @Published var hunks: GitHunkPatch?
     @Published var hunkLineNumberWidth = 0
+    @Published var renderedHeader = AttributedString()
+    @Published var renderedHunks: [AttributedString] = []
+}
+
+private struct HunkDiffView: View {
+    let entry: SmartEntry
+    let findEntryID: SmartEntry.ID
+    let hunks: GitHunkPatch
+    let renderedHeader: AttributedString
+    let renderedHunks: [AttributedString]
+    @ObservedObject var model: WorkspaceWindowModel
+    @StateObject private var findController = SegmentedFindController()
+
+    var body: some View {
+        HunkDiffContent(
+            entry: entry,
+            hunks: hunks,
+            renderedHeader: renderedHeader,
+            renderedHunks: renderedHunks,
+            model: model,
+            findController: findController,
+            findState: findController.findState
+        )
+        .registerPaneFind(findController, entryID: findEntryID, in: model)
+    }
+}
+
+private struct HunkDiffContent: View {
+    let entry: SmartEntry
+    let hunks: GitHunkPatch
+    let renderedHeader: AttributedString
+    let renderedHunks: [AttributedString]
+    @ObservedObject var model: WorkspaceWindowModel
+    @ObservedObject var findController: SegmentedFindController
+    @ObservedObject var findState: EditorFindState
+
+    var body: some View {
+        let _ = findController.highlightRevision
+        VStack(spacing: 0) {
+            if findState.isPresented {
+                EditorFindBar(buffer: findController, state: findState, title: "Find in Diff")
+                Divider()
+            }
+            ScrollViewReader { proxy in
+                ScrollView([.vertical, .horizontal]) {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        Text(findController.highlighted(renderedHeader, segment: 0))
+                            .id(0)
+                        ForEach(hunks.hunks.indices, id: \.self) { index in
+                            HStack {
+                                Button(entry.detail == "Staged" ? "Unstage Hunk" : "Stage Hunk") {
+                                    let reverse = entry.detail == "Staged" ? ["-R"] : []
+                                    Task {
+                                        await model.runGitAction(["apply", "--cached", "--whitespace=nowarn"] + reverse + ["-"],
+                                                                 stdin: hunks.patch(for: index))
+                                    }
+                                }
+                                if entry.detail == "Unstaged" {
+                                    Button("Discard Hunk…") { model.discardHunk(hunks.patch(for: index), file: entry.title) }
+                                }
+                            }
+                            if renderedHunks.indices.contains(index) {
+                                Text(findController.highlighted(renderedHunks[index], segment: index + 1))
+                                    .id(index + 1)
+                            }
+                        }
+                    }
+                    .font(.body.monospaced()).popupSafeTextSelection().forwardReadOnlyTyping().padding()
+                }
+                .onChange(of: findController.scrollRequest) {
+                    if let target = findController.activeMatchSegment {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            proxy.scrollTo(target, anchor: .center)
+                        }
+                    }
+                }
+            }
+        }
+        .onAppear { syncSegments() }
+        .onChange(of: renderedHunks) {
+            syncSegments()
+            if findState.isPresented {
+                findController.updateFindMatches(jumpToNearest: false)
+            }
+        }
+    }
+
+    private func syncSegments() {
+        let headerString = String(renderedHeader.characters)
+        let hunkStrings = renderedHunks.map { String($0.characters) }
+        findController.segments = { [headerString] + hunkStrings }
+    }
 }
 
 private final class ChangesHistoryFilter: ObservableObject {
@@ -1345,10 +1491,13 @@ struct GitContent: View {
     /// diff entry (only for files outside the main folder, which have no file entry) shows the resolver.
     var showsConflictResolver = true
     var deferNativeEditor = false
+    /// When showing a `.file` entry's Staged/Unstaged diff, registers Find under the `.file` entry's ID.
+    var findEntryID: SmartEntry.ID? = nil
     @Environment(\.openWindow) private var envOpenWindow
     @StateObject private var patch = PatchContent()
 
     private var openWindow: OpenWindowAction { openWindowAction ?? envOpenWindow }
+    private var effectiveFindEntryID: SmartEntry.ID { findEntryID ?? entry.id }
 
     var body: some View {
         if let repo = model.git {
@@ -1362,33 +1511,23 @@ struct GitContent: View {
                                 deferNativeEditor: deferNativeEditor)
                     .id(entry.id)
             } else {
-                Group {
+                VStack(spacing: 0) {
                     if let hunks = patch.hunks {
-                        ScrollView([.vertical, .horizontal]) {
-                            LazyVStack(alignment: .leading, spacing: 8) {
-                                Text(GitColors.patch(String(decoding: hunks.header, as: UTF8.self)))
-                                ForEach(hunks.hunks.indices, id: \.self) { index in
-                                    HStack {
-                                        Button(entry.detail == "Staged" ? "Unstage Hunk" : "Stage Hunk") {
-                                            let reverse = entry.detail == "Staged" ? ["-R"] : []
-                                            Task {
-                                                await model.runGitAction(["apply", "--cached", "--whitespace=nowarn"] + reverse + ["-"],
-                                                                         stdin: hunks.patch(for: index))
-                                            }
-                                        }
-                                        if entry.detail == "Unstaged" {
-                                            Button("Discard Hunk…") { model.discardHunk(hunks.patch(for: index), file: entry.title) }
-                                        }
-                                    }
-                                    Text(GitColors.patch(String(decoding: hunks.hunks[index], as: UTF8.self),
-                                                         insideFile: true,
-                                                         minLineNumberWidth: patch.hunkLineNumberWidth))
-                                }
-                            }
-                            .font(.body.monospaced()).popupSafeTextSelection().forwardReadOnlyTyping().padding()
-                        }
+                        HunkDiffView(
+                            entry: entry,
+                            findEntryID: effectiveFindEntryID,
+                            hunks: hunks,
+                            renderedHeader: patch.renderedHeader,
+                            renderedHunks: patch.renderedHunks,
+                            model: model
+                        )
                     } else {
-                        PatchText(text: patch.text)
+                        SearchablePatchView(
+                            text: patch.text,
+                            entryID: effectiveFindEntryID,
+                            title: entry.kind == .commit ? "Find in Commit" : "Find in Diff",
+                            window: model
+                        )
                     }
                     if let error = model.gitActionError {
                         Text(error).foregroundStyle(.red).popupSafeTextSelection()
@@ -1397,9 +1536,20 @@ struct GitContent: View {
                 .task(id: model.gitRevision) {
                     let (text, hunks) = await model.patch(entry, in: repo)
                     guard !Task.isCancelled else { return }
+                    let width = hunks.map { GitColors.lineNumberWidth(forHunks: $0.hunks) } ?? 0
                     patch.hunks = hunks
-                    patch.hunkLineNumberWidth = hunks.map { GitColors.lineNumberWidth(forHunks: $0.hunks) } ?? 0
-                    patch.text = hunks == nil ? GitColors.patch(text) : AttributedString()
+                    patch.hunkLineNumberWidth = width
+                    if let hunks {
+                        patch.renderedHeader = GitColors.patch(String(decoding: hunks.header, as: UTF8.self))
+                        patch.renderedHunks = hunks.hunks.map {
+                            GitColors.patch(String(decoding: $0, as: UTF8.self), insideFile: true, minLineNumberWidth: width)
+                        }
+                        patch.text = AttributedString()
+                    } else {
+                        patch.renderedHeader = AttributedString()
+                        patch.renderedHunks = []
+                        patch.text = GitColors.patch(text)
+                    }
                 }
                 .id(entry.id)
             }

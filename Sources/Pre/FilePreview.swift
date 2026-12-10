@@ -29,6 +29,8 @@ struct FilePreviewContext {
     let window: WorkspaceWindowModel
     /// True while a Core Animation popup/pane opener owns the card, so heavy AppKit/WebKit/QL views defer mounting.
     let deferNativeView: Bool
+    /// Entry ID when rendered inside a pane or popup (for registering pane Find in Page).
+    var entryID: SmartEntry.ID? = nil
 }
 
 /// Extension point for file preview renderers.
@@ -236,6 +238,7 @@ struct FilePreviewHostView: View {
     let presentation: FilePreviewPresentation
     @ObservedObject var window: WorkspaceWindowModel
     var deferNativeView: Bool = false
+    var entryID: SmartEntry.ID? = nil
 
     @StateObject private var observer = FilePreviewObserver()
 
@@ -256,7 +259,8 @@ struct FilePreviewHostView: View {
         let context = FilePreviewContext(
             presentation: presentation,
             window: window,
-            deferNativeView: deferNativeView
+            deferNativeView: deferNativeView,
+            entryID: entryID
         )
 
         renderer.makeView(source: source, context: context)

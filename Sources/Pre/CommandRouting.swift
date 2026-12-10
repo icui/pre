@@ -82,10 +82,11 @@ extension WorkspaceWindowModel {
         case .previousCursorPosition: return canGoToPreviousCursorPosition
         case .nextCursorPosition: return canGoToNextCursorPosition
         case .toggleComment: return activeEditorBuffer?.canToggleComment == true
-        case .find, .findNext, .findPrevious: return activeEditorBuffer != nil || activeChatNavigator != nil
+        case .find, .findNext, .findPrevious: return activeFindController != nil
+        case .findSelection: return activeFindController?.supportsUseSelectionForFind == true
         case .previousConflict, .nextConflict: return activeConflictNavigator?.regions.isEmpty == false
         case .previousPrompt, .nextPrompt: return activeChatNavigator != nil
-        case .goToLine, .findAndReplace, .findSelection,
+        case .goToLine, .findAndReplace,
              .indent, .outdent, .toggleWordWrap: return activeEditorBuffer != nil
         case .togglePreview: return canTogglePreview
         case .zoomIn, .zoomOut, .resetZoom: return activePreviewZoomTarget != nil
@@ -227,15 +228,16 @@ extension WorkspaceWindowModel {
         case .unifiedInput: inputFocusRequest += 1
         case .goToLine: guard buffer != nil else { return false }; beginGoToLine()
         case .findInFiles: showFindInFiles()
-        case .find:
-            if let buffer { buffer.presentFindBar(showReplace: false) } else { activeChatNavigator?.showFind() }
+        case .find: activeFindController?.presentFind(query: nil)
         case .findAndReplace: guard let buffer else { return false }; buffer.presentFindBar(showReplace: true)
-        case .findNext: if let buffer { buffer.findNext() } else { activeChatNavigator?.findNext() }
-        case .findPrevious: if let buffer { buffer.findPrevious() } else { activeChatNavigator?.findPrevious() }
+        case .findNext: activeFindController?.findNext()
+        case .findPrevious: activeFindController?.findPrevious()
         case .previousConflict, .nextConflict: activeConflictNavigator?.move(forward: command == .nextConflict)
         case .previousPrompt: activeChatNavigator?.jumpToPrompt(forward: false)
         case .nextPrompt: activeChatNavigator?.jumpToPrompt(forward: true)
-        case .findSelection: guard let buffer else { return false }; buffer.useSelectionForFind()
+        case .findSelection:
+            guard let controller = activeFindController, controller.supportsUseSelectionForFind else { return false }
+            controller.useSelectionForFind()
         case .toggleComment: guard let buffer, buffer.canToggleComment else { return false }; buffer.toggleComment()
         case .indent: guard let buffer else { return false }; buffer.indent()
         case .outdent: guard let buffer else { return false }; buffer.outdent()

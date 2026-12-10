@@ -205,13 +205,39 @@ private struct MarkdownPreviewView: View {
     let context: FilePreviewContext
     @ObservedObject var zooms: PreviewZoomStore
 
-    private final class StateModel: ObservableObject {
+    fileprivate final class StateModel: ObservableObject {
         @Published var segments: [MarkdownPreviewSegment] = []
         @Published var isEmpty = false
         var lastKey: String = ""
     }
 
     @StateObject private var state = StateModel()
+    @StateObject private var findController = SegmentedFindController()
+
+    var body: some View {
+        let content = MarkdownPreviewContent(
+            source: source,
+            context: context,
+            zooms: zooms,
+            state: state,
+            findController: findController,
+            findState: findController.findState
+        )
+        if context.presentation == .pane, let entryID = context.entryID {
+            content.registerPaneFind(findController, entryID: entryID, in: context.window)
+        } else {
+            content
+        }
+    }
+}
+
+private struct MarkdownPreviewContent: View {
+    let source: FilePreviewSource
+    let context: FilePreviewContext
+    @ObservedObject var zooms: PreviewZoomStore
+    @ObservedObject var state: MarkdownPreviewView.StateModel
+    @ObservedObject var findController: SegmentedFindController
+    @ObservedObject var findState: EditorFindState
 
     /// Text scale: the pane's zoom; the explorer column always shows 100%.
     private var scale: Double {
@@ -225,24 +251,40 @@ private struct MarkdownPreviewView: View {
     }
 
     var body: some View {
+        let _ = findController.highlightRevision
         let padding: CGFloat = context.presentation == .explorer ? 12 : 20
-        ScrollView {
-            if state.isEmpty {
-                Text("Empty Markdown file")
-                    .foregroundStyle(.paneSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(padding)
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(state.segments.indices, id: \.self) { index in
-                        segmentView(state.segments[index])
+        VStack(spacing: 0) {
+            if context.presentation == .pane, findState.isPresented {
+                EditorFindBar(buffer: findController, state: findState, title: "Find in Preview")
+                Divider()
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    if state.isEmpty {
+                        Text("Empty Markdown file")
+                            .foregroundStyle(.paneSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(padding)
+                    } else {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(state.segments.indices, id: \.self) { index in
+                                segmentView(state.segments[index], index: index)
+                            }
+                        }
+                        .font(font(.body))
+                        .popupSafeTextSelection()
+                        .padding(padding)
+                        .frame(maxWidth: context.presentation == .pane ? 820 * scale : .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .font(font(.body))
-                .popupSafeTextSelection()
-                .padding(padding)
-                .frame(maxWidth: context.presentation == .pane ? 820 * scale : .infinity, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .onChange(of: findController.scrollRequest) {
+                    if let target = findController.activeMatchTarget {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            proxy.scrollTo(target, anchor: .center)
+                        }
+                    }
+                }
             }
         }
         .environment(\.openURL, OpenURLAction { url in
@@ -259,6 +301,25 @@ private struct MarkdownPreviewView: View {
         state.lastKey = key
         state.isEmpty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         state.segments = state.isEmpty ? [] : MarkdownPreviewParser.parse(text)
+        findController.findDisplayName = source.url.lastPathComponent
+        var structured: [SegmentedFindController.Segment] = []
+        for (index, segment) in state.segments.enumerated() {
+            switch segment {
+            case let .block(block):
+                structured.append(contentsOf: block.findSegments(blockIndex: index))
+            case let .fencedCode(_, code):
+                structured.append(MarkdownCodeChunks.segment(for: code, blockIndex: index))
+            case let .image(alt, _):
+                structured.append(SegmentedFindController.Segment(
+                    id: AnyHashable(MarkdownFindTarget.block(index)),
+                    text: alt
+                ))
+            }
+        }
+        findController.structuredSegments = { structured }
+        if findState.isPresented {
+            findController.updateFindMatches(jumpToNearest: false)
+        }
     }
 
     private func handleLink(_ url: URL) -> OpenURLAction.Result {
@@ -289,11 +350,13 @@ private struct MarkdownPreviewView: View {
     }
 
     @ViewBuilder
-    private func segmentView(_ segment: MarkdownPreviewSegment) -> some View {
+    private func segmentView(_ segment: MarkdownPreviewSegment, index: Int) -> some View {
         switch segment {
         case let .block(block):
-            blockView(block)
+            blockView(block, index: index)
         case let .fencedCode(language, code):
+            let chunks = MarkdownCodeChunks.chunks(for: code)
+            let blockTarget = AnyHashable(MarkdownFindTarget.block(index))
             VStack(alignment: .leading, spacing: 0) {
                 if let language, !language.isEmpty {
                     Text(language)
@@ -303,32 +366,41 @@ private struct MarkdownPreviewView: View {
                         .padding(.top, 6)
                 }
                 ScrollView(.horizontal, showsIndicators: true) {
-                    Text(verbatim: code)
-                        .font(font(.callout, design: .monospaced))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(chunks, id: \.index) { chunk in
+                            Text(findController.highlighted(AttributedString(chunk.text), id: blockTarget, sliceUTF16Range: chunk.utf16Range))
+                                .font(font(.callout, design: .monospaced))
+                                .id(AnyHashable(MarkdownFindTarget.codeChunk(block: index, chunk: chunk.index)))
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         case let .image(alt, src):
             MarkdownLocalImageView(alt: alt, source: src, baseURL: source.url.deletingLastPathComponent(), scale: scale)
+                .id(AnyHashable(MarkdownFindTarget.block(index)))
         }
     }
 
     @ViewBuilder
-    private func blockView(_ block: ChatMarkdownBlock) -> some View {
+    private func blockView(_ block: ChatMarkdownBlock, index: Int) -> some View {
+        let blockTarget = AnyHashable(MarkdownFindTarget.block(index))
         switch block {
         case let .heading(text, level):
-            Text(text)
+            Text(findController.highlighted(text, id: blockTarget))
                 .font(level == 1 ? font(.title1) : (level == 2 ? font(.title2, weight: .semibold)
                       : (level == 3 ? font(.title3, weight: .semibold) : font(.headline, weight: .bold))))
                 .padding(.top, level == 1 ? 2 : (level == 2 ? 8 : 4))
                 .accessibilityAddTraits(.isHeader)
+                .id(blockTarget)
         case let .paragraph(text, quoteDepth):
             quoted(depth: quoteDepth) {
-                Text(text).fixedSize(horizontal: false, vertical: true)
+                Text(findController.highlighted(text, id: blockTarget)).fixedSize(horizontal: false, vertical: true)
             }
+            .id(blockTarget)
         case let .listItem(text, marker, checked, depth, quoteDepth):
             quoted(depth: quoteDepth) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -347,17 +419,21 @@ private struct MarkdownPreviewView: View {
                             .foregroundStyle(.secondary)
                             .frame(minWidth: marker == "•" ? 10 : 18, alignment: .trailing)
                     }
-                    Text(text).fixedSize(horizontal: false, vertical: true)
+                    Text(findController.highlighted(text, id: blockTarget)).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.leading, CGFloat(max(depth - 1, 0)) * 16)
             }
+            .id(blockTarget)
         case let .table(header, rows):
             ScrollView(.horizontal, showsIndicators: true) {
                 Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 6) {
                     if !header.isEmpty {
                         GridRow {
                             ForEach(header.indices, id: \.self) { col in
-                                Text(header[col]).bold()
+                                let target = AnyHashable(MarkdownFindTarget.tableHeader(block: index, col: col))
+                                Text(findController.highlighted(header[col], id: target))
+                                    .bold()
+                                    .id(target)
                             }
                         }
                         Divider()
@@ -365,7 +441,10 @@ private struct MarkdownPreviewView: View {
                     ForEach(rows.indices, id: \.self) { row in
                         GridRow {
                             ForEach(rows[row].indices, id: \.self) { col in
-                                Text(rows[row][col]).fixedSize(horizontal: false, vertical: true)
+                                let target = AnyHashable(MarkdownFindTarget.tableCell(block: index, row: row, col: col))
+                                Text(findController.highlighted(rows[row][col], id: target))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .id(target)
                             }
                         }
                     }
@@ -375,10 +454,16 @@ private struct MarkdownPreviewView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.separator))
         case let .code(text):
+            let chunks = MarkdownCodeChunks.chunks(for: text)
             ScrollView(.horizontal, showsIndicators: true) {
-                Text(verbatim: text)
-                    .font(font(.callout, design: .monospaced))
-                    .padding(10)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(chunks, id: \.index) { chunk in
+                        Text(findController.highlighted(AttributedString(chunk.text), id: blockTarget, sliceUTF16Range: chunk.utf16Range))
+                            .font(font(.callout, design: .monospaced))
+                            .id(AnyHashable(MarkdownFindTarget.codeChunk(block: index, chunk: chunk.index)))
+                    }
+                }
+                .padding(10)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -893,15 +978,45 @@ private struct PDFPreviewView: View {
     let context: FilePreviewContext
     @ObservedObject var zooms: PreviewZoomStore
 
-    private final class StateModel: ObservableObject {
+    fileprivate final class StateModel: ObservableObject {
         @Published var pageCount: Int = 0
         @Published var currentPage: Int = 1
     }
 
     @StateObject private var state = StateModel()
+    @StateObject private var findController = PDFFindController()
+
+    var body: some View {
+        let content = PDFPreviewContent(
+            source: source,
+            context: context,
+            zooms: zooms,
+            state: state,
+            findController: findController,
+            findState: findController.findState
+        )
+        if context.presentation == .pane, let entryID = context.entryID {
+            content.registerPaneFind(findController, entryID: entryID, in: context.window)
+        } else {
+            content
+        }
+    }
+}
+
+private struct PDFPreviewContent: View {
+    let source: FilePreviewSource
+    let context: FilePreviewContext
+    @ObservedObject var zooms: PreviewZoomStore
+    @ObservedObject var state: PDFPreviewView.StateModel
+    let findController: PDFFindController
+    @ObservedObject var findState: EditorFindState
 
     var body: some View {
         VStack(spacing: 0) {
+            if context.presentation == .pane, findState.isPresented {
+                EditorFindBar(buffer: findController, state: findState, title: "Find in PDF")
+                Divider()
+            }
             if context.deferNativeView {
                 Color.clear
             } else {
@@ -910,6 +1025,7 @@ private struct PDFPreviewView: View {
                     revision: source.revision,
                     compact: context.presentation == .explorer,
                     zoom: context.presentation == .pane ? zooms.zoom(for: source.url, default: .fit) : .fit,
+                    findController: context.presentation == .pane ? findController : nil,
                     onPageInfo: { current, total in
                         if state.currentPage != current { state.currentPage = current }
                         if state.pageCount != total { state.pageCount = total }
@@ -946,6 +1062,9 @@ private struct PDFPreviewView: View {
                 }
             }
         }
+        .onAppear {
+            findController.findDisplayName = source.url.lastPathComponent
+        }
     }
 }
 
@@ -954,6 +1073,7 @@ private struct PDFKitRepresentable: NSViewRepresentable {
     let revision: Int
     let compact: Bool
     let zoom: PreviewZoom
+    var findController: PDFFindController? = nil
     let onPageInfo: (Int, Int) -> Void
     let onScaleChanged: (PDFView) -> Void
 
@@ -967,12 +1087,16 @@ private struct PDFKitRepresentable: NSViewRepresentable {
         view.displaysPageBreaks = !compact
         view.backgroundColor = .clear
         context.coordinator.observe(view)
+        findController?.attach(pdfView: view)
         return view
     }
 
     func updateNSView(_ view: PDFView, context: Context) {
         context.coordinator.onPageInfo = onPageInfo
         context.coordinator.onScaleChanged = onScaleChanged
+        if findController?.pdfView !== view {
+            findController?.attach(pdfView: view)
+        }
         let key = "\(url.path)|\(revision)"
         if context.coordinator.loadedKey != key {
             context.coordinator.loadedKey = key
@@ -981,6 +1105,7 @@ private struct PDFKitRepresentable: NSViewRepresentable {
             // A reload (the file changed on disk) keeps a fixed zoom.
             if let scale { view.scaleFactor = scale } else { view.autoScales = true }
             context.coordinator.reportPage(view)
+            findController?.documentDidReload()
         }
         switch zoom {
         case .fit:

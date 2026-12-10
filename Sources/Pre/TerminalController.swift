@@ -6,9 +6,12 @@ import SwiftUI
 /// One terminal's SwiftTerm view and PTY. The window model owns it for the session's lifetime,
 /// so the view (and its scrollback) survives moving between panes, popups and the sidebar.
 @MainActor
-final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalViewDelegate {
+final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalViewDelegate, FindBarController {
     let id: SmartEntry.ID
     let view: PreTerminalView
+    let findState = EditorFindState()
+    var supportsUseSelectionForFind: Bool { true }
+    let findDisplayName: String?
     /// The foreground job started or ended.
     var stateChanged: (TerminalSession.State) -> Void = { _ in }
     /// The shell or command exited on its own (`exit`, ⌃D, the command finished) or was
@@ -47,15 +50,20 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
     private var shellPid: pid_t = 0
     private var isClosing = false
     private var isStopping = false
+    private var deferredFindRefreshTask: Task<Void, Never>?
 
     init(id: SmartEntry.ID, title: String) {
         self.id = id
+        self.findDisplayName = title
         view = PreTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
         super.init()
         view.processDelegate = self
         view.sessionID = id
         view.setAccessibilityLabel("Terminal \(title)")
         view.setAccessibilityRoleDescription("terminal")
+        view.onOutputReceived = { [weak self] in
+            self?.scheduleFindRefresh()
+        }
     }
 
     /// `pollsForeground`: interactive shells report busy while a job holds the foreground;
@@ -121,6 +129,8 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         isClosing = true
         poll?.invalidate()
         poll = nil
+        deferredFindRefreshTask?.cancel()
+        deferredFindRefreshTask = nil
         let pid = shellPid
         let fd = view.process.childfd
         let foreground = fd >= 0 ? tcgetpgrp(fd) : -1
@@ -128,6 +138,7 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         if pid > 0 { kill(-pid, SIGHUP); kill(-pid, SIGTERM); kill(pid, SIGHUP) }
         view.processDelegate = nil
         view.onDataReceived = nil
+        view.onOutputReceived = nil
         view.onOpenLink = nil
         if view.process.running { view.process.terminate() }
         guard pid > 0 else { return }
@@ -162,12 +173,174 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
         } else {
             view.feed(text: "\u{1b}[H\u{1b}[2J")
         }
+        refreshFindAfterClear()
     }
 
     /// Edit › Clear Scrollback (⌥⌘K): keeps the screen, drops the lines above it.
     func clearScrollback() {
         view.getTerminal().clearScrollback()
         view.needsDisplay = true
+        refreshFindAfterClear()
+    }
+
+    private func refreshFindAfterClear() {
+        guard findState.isPresented else { return }
+        view.clearSearch()
+        if !findState.queryText.isEmpty {
+            updateFindMatches(jumpToNearest: false)
+            scheduleFindRefresh()
+        }
+    }
+
+    private func scheduleFindRefresh() {
+        guard findState.isPresented, !findState.queryText.isEmpty else { return }
+        guard deferredFindRefreshTask == nil else { return }
+        deferredFindRefreshTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard let self else { return }
+            self.deferredFindRefreshTask = nil
+            guard !Task.isCancelled, self.findState.isPresented, !self.findState.queryText.isEmpty else { return }
+            self.view.invalidateSearchCache()
+            self.updateFindMatches(jumpToNearest: false)
+        }
+    }
+
+    // MARK: In-Page Find (`FindBarController`)
+
+    private static let terminalFindLimit = 1_000
+
+    private var terminalSearchOptions: SwiftTerm.SearchOptions {
+        SwiftTerm.SearchOptions(
+            caseSensitive: findState.isCaseSensitive,
+            regex: findState.isRegex,
+            wholeWord: findState.isWholeWord
+        )
+    }
+
+    private func validateRegexIfNeeded(_ pattern: String) -> String? {
+        guard findState.isRegex, !pattern.isEmpty else { return nil }
+        var opts: NSRegularExpression.Options = [.anchorsMatchLines]
+        if !findState.isCaseSensitive { opts.insert(.caseInsensitive) }
+        do {
+            _ = try NSRegularExpression(pattern: pattern, options: opts)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func presentFind(query: String? = nil) {
+        let wasPresented = findState.isPresented
+        let wasFindFocused = findState.isFindFieldFocused(view.window?.firstResponder)
+
+        if let query {
+            findState.queryText = query
+            FindPasteboard.write(query)
+        } else if let selected = view.selectedText, !selected.contains("\n"), !selected.contains("\r"),
+                  (!wasPresented || !wasFindFocused) {
+            findState.queryText = selected
+            FindPasteboard.write(selected)
+        } else if !wasPresented, findState.queryText.isEmpty, let shared = FindPasteboard.read(), !shared.isEmpty {
+            findState.queryText = shared
+        }
+
+        findState.isPresented = true
+        updateFindMatches(jumpToNearest: !wasPresented || query != nil)
+        findState.findFocusRequest += 1
+    }
+
+    func findQueryChanged() {
+        FindPasteboard.write(findState.queryText)
+        updateFindMatches(jumpToNearest: true)
+    }
+
+    func updateFindMatches(jumpToNearest: Bool) {
+        let pattern = findState.queryText
+        guard !pattern.isEmpty else {
+            view.clearSearch()
+            findState.updateMatchCount(0, wasTruncated: false, activeIndex: nil, error: nil)
+            return
+        }
+        if let regexError = validateRegexIfNeeded(pattern) {
+            view.clearSearch()
+            findState.updateMatchCount(0, wasTruncated: false, activeIndex: nil, error: regexError)
+            return
+        }
+        let options = terminalSearchOptions
+        if jumpToNearest {
+            view.clearSearch()
+            _ = view.findNext(pattern, options: options, scrollToResult: true)
+        } else {
+            view.invalidateSearchCache()
+        }
+        let summary = view.searchMatchSummary(pattern, options: options, limit: Self.terminalFindLimit)
+        findState.updateMatchCount(
+            summary.total,
+            wasTruncated: summary.total >= Self.terminalFindLimit,
+            activeIndex: summary.index > 0 ? summary.index - 1 : nil,
+            error: nil
+        )
+    }
+
+    func findNext() { stepFind(forward: true) }
+    func findPrevious() { stepFind(forward: false) }
+
+    private func stepFind(forward: Bool) {
+        if findState.queryText.isEmpty, let shared = FindPasteboard.read(), !shared.isEmpty {
+            findState.queryText = shared
+        }
+        guard !findState.queryText.isEmpty else {
+            presentFind(query: nil)
+            return
+        }
+        let pattern = findState.queryText
+        if let regexError = validateRegexIfNeeded(pattern) {
+            view.clearSearch()
+            findState.updateMatchCount(0, wasTruncated: false, activeIndex: nil, error: regexError)
+            NSSound.beep()
+            return
+        }
+        let options = terminalSearchOptions
+        view.invalidateSearchCache()
+        let found = forward
+            ? view.findNext(pattern, options: options, scrollToResult: true)
+            : view.findPrevious(pattern, options: options, scrollToResult: true)
+        let summary = view.searchMatchSummary(pattern, options: options, limit: Self.terminalFindLimit)
+        findState.updateMatchCount(
+            summary.total,
+            wasTruncated: summary.total >= Self.terminalFindLimit,
+            activeIndex: summary.index > 0 ? summary.index - 1 : nil,
+            error: nil
+        )
+        if !found { NSSound.beep() }
+    }
+
+    func useSelectionForFind() {
+        guard let selected = view.selectedText, !selected.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        findState.queryText = selected
+        FindPasteboard.write(selected)
+        updateFindMatches(jumpToNearest: false)
+    }
+
+    func closeFind() {
+        deferredFindRefreshTask?.cancel()
+        deferredFindRefreshTask = nil
+        guard findState.isPresented else { return }
+        findState.isPresented = false
+        view.clearSearch()
+        if let window = view.window {
+            window.makeFirstResponder(view)
+        }
+    }
+
+    func countMatchesForUnifiedInput(pattern: String) -> DocumentMatchCount? {
+        guard !pattern.isEmpty else { return DocumentMatchCount(count: 0) }
+        if validateRegexIfNeeded(pattern) != nil { return nil }
+        let summary = view.searchMatchSummary(pattern, options: terminalSearchOptions, limit: Self.terminalFindLimit)
+        return DocumentMatchCount(count: summary.total, wasTruncated: summary.total >= Self.terminalFindLimit)
     }
 
     // MARK: LocalProcessTerminalViewDelegate
@@ -190,6 +363,8 @@ final class TerminalController: NSObject, @preconcurrency LocalProcessTerminalVi
 final class PreTerminalView: LocalProcessTerminalView {
     var sessionID: SmartEntry.ID?
     var onDataReceived: ((ArraySlice<UInt8>) -> Void)?
+    /// Internal hook for `TerminalController` to refresh open in-page Find when output arrives.
+    var onOutputReceived: (() -> Void)?
     var onOpenLink: ((DetectedOutputLink) -> Void)?
     var linkWorkingDirectory: URL?
     /// The selection started, changed or cleared (chat suggestions follow it).
@@ -252,6 +427,7 @@ final class PreTerminalView: LocalProcessTerminalView {
     override func dataReceived(slice: ArraySlice<UInt8>) {
         super.dataReceived(slice: slice)
         onDataReceived?(slice)
+        onOutputReceived?()
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -469,6 +645,31 @@ final class PreTerminalView: LocalProcessTerminalView {
             combined += segment
         }
         return (combined, logicalCol)
+    }
+}
+
+/// Wraps `TerminalHostView` with `EditorFindBar` when Find in Page is open.
+struct SearchableTerminalView: View {
+    let controller: TerminalController
+    var title: String = "Find in Terminal"
+    @ObservedObject var findState: EditorFindState
+
+    init(controller: TerminalController, title: String = "Find in Terminal") {
+        self.controller = controller
+        self.title = title
+        self.findState = controller.findState
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if findState.isPresented {
+                EditorFindBar(buffer: controller, state: findState, title: title)
+                Divider()
+            }
+            TerminalHostView(controller: controller)
+                .id(ObjectIdentifier(controller))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 

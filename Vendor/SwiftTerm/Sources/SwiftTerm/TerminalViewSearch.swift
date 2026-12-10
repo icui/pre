@@ -73,6 +73,12 @@ extension TerminalView {
         selection?.selectNone()
     }
 
+    /// Drops cached terminal lines so subsequent searches see newly written output
+    /// without clearing the current selection or active match state.
+    public func invalidateSearchCache () {
+        search?.invalidateLineCache()
+    }
+
     private func applySearchResult (_ result: SearchResult, selection: SelectionService, scrollToResult: Bool) -> Bool {
         let range = search?.selectionRange(for: result) ?? (start: Position(col: result.col, row: result.row),
                                                            end: Position(col: result.col, row: result.row))

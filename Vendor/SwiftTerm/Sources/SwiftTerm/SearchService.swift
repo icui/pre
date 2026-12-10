@@ -38,6 +38,10 @@ final class SearchService {
         lastSelection = nil
     }
 
+    func invalidateLineCache () {
+        lineCache.invalidate()
+    }
+
     func reset () {
         lineCache.invalidate()
         state.reset()

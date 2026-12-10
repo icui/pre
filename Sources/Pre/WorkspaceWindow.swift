@@ -168,6 +168,7 @@ final class WorkspaceWindowModel: ObservableObject {
     }
     /// Each task run's SwiftTerm view and PTY, kept while the build entry stays open.
     var taskControllers: [SmartEntry.ID: TerminalController] = [:]
+    var paneFindControllers: [PaneFindRegistrationKey: any FindBarController] = [:]
     /// Last resolved launch for each task run, used as fallback on Rerun.
     var taskLaunches: [SmartEntry.ID: ResolvedTaskLaunch] = [:]
     /// Line scanner per task run for incremental `path:line[:column]` detection.
@@ -1645,6 +1646,64 @@ final class WorkspaceWindowModel: ObservableObject {
     func syncSelection() {
         if selection != area.focusedEntry { selection = area.focusedEntry }
         recordActiveFileNavigation()
+    }
+
+    func registerPaneFindController(_ controller: any FindBarController, for key: PaneFindRegistrationKey) {
+        paneFindControllers[key] = controller
+        if area.activeEntry == key.entryID {
+            DispatchQueue.main.async { [weak self] in self?.objectWillChange.send() }
+        }
+    }
+
+    func unregisterPaneFindController(_ controller: any FindBarController, for key: PaneFindRegistrationKey) {
+        if let existing = paneFindControllers[key], existing === controller {
+            paneFindControllers.removeValue(forKey: key)
+            if area.activeEntry == key.entryID {
+                DispatchQueue.main.async { [weak self] in self?.objectWillChange.send() }
+            }
+        }
+    }
+
+    /// The active in-page Find controller for the focused control or active pane/popup.
+    /// Powers `⌘F`, `⌘G`, `⇧⌘G`, `⌘E`, Escape, and unified input Find in Page.
+    var activeFindController: (any FindBarController)? {
+        if let responder = window?.firstResponder {
+            if let buffer = openBuffers.first(where: { $0.failure == nil && $0.findState.ownsFirstResponder(responder) }) {
+                return buffer
+            }
+            if let terminal = terminalControllers.values.first(where: { $0.findState.ownsFirstResponder(responder) })
+                ?? taskControllers.values.first(where: { $0.findState.ownsFirstResponder(responder) }) {
+                return terminal
+            }
+            if let chat = chatComposers.values.first(where: { $0.navigator.findState.ownsFirstResponder(responder) }) {
+                return chat.navigator
+            }
+            if let pane = paneFindControllers.values.first(where: { $0.findState.ownsFirstResponder(responder) }) {
+                return pane
+            }
+            if let textView = responder as? NSTextView,
+               let buffer = openBuffers.first(where: { $0.textView === textView && $0.failure == nil }) {
+                return buffer
+            }
+            if let termView = responder as? PreTerminalView, let id = termView.sessionID,
+               let terminal = terminalControllers[id] ?? taskControllers[id] {
+                return terminal
+            }
+        }
+
+        guard let id = area.activeEntry else { return nil }
+        let isPopup = area.popup != nil
+        if let registered = paneFindControllers[PaneFindRegistrationKey(entryID: id, isPopup: isPopup)] {
+            return registered
+        }
+        if let buffer = activeEditorBuffer { return buffer }
+        if let chat = activeChatNavigator { return chat }
+        if let terminal = terminalControllers[id] ?? taskControllers[id] { return terminal }
+        if let entry = entry(id: id), entry.kind == .file, (fileModes[entry.id] ?? .file) == .conflicts,
+           let buffer = existingBuffer(for: entry), buffer.failure == nil {
+            return buffer
+        }
+        return nil
     }
 
     /// The editable file buffer for editor commands (Go to Line, Toggle Comment, Indent, Outdent,

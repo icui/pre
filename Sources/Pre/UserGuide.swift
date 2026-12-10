@@ -41,6 +41,8 @@ final class GuideLibrary: ObservableObject {
 
 struct UserGuide: View {
     @ObservedObject var library: GuideLibrary
+    @ObservedObject var window: WorkspaceWindowModel
+    @StateObject private var findController = SegmentedFindController(displayName: "Pre User Guide")
 
     private var topics: [GuideTopic] {
         library.filter.isEmpty ? library.topics : library.topics.filter { $0.score(library.filter) != nil }
@@ -109,6 +111,7 @@ struct UserGuide: View {
             }
         }
         .accessibilityIdentifier("PreUserGuide")
+        .registerPaneFind(findController, entryID: SmartEntry.userGuide.id, in: window)
     }
 
     private var search: some View {
@@ -122,36 +125,79 @@ struct UserGuide: View {
     @ViewBuilder
     private var article: some View {
         if let topic = selected {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(topic.blocks.indices, id: \.self) { index in
-                        block(topic.blocks[index])
-                    }
-                }
-                .popupSafeTextSelection()
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .id(topic.id)
+            UserGuideArticleView(topic: topic, findController: findController, findState: findController.findState)
         } else {
             Text(library.error ?? "No matching topics").foregroundStyle(.paneSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
+}
+
+private struct UserGuideArticleView: View {
+    let topic: GuideTopic
+    @ObservedObject var findController: SegmentedFindController
+    @ObservedObject var findState: EditorFindState
+
+    var body: some View {
+        let _ = findController.highlightRevision
+        VStack(spacing: 0) {
+            if findState.isPresented {
+                EditorFindBar(buffer: findController, state: findState, title: "Find in User Guide")
+                Divider()
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(topic.blocks.indices, id: \.self) { index in
+                            block(topic.blocks[index], index: index)
+                        }
+                    }
+                    .popupSafeTextSelection()
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .id(topic.id)
+                .onChange(of: findController.scrollRequest) {
+                    if let target = findController.activeMatchTarget {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            proxy.scrollTo(target, anchor: .center)
+                        }
+                    }
+                }
+            }
+        }
+        .onAppear { syncSegments() }
+        .onChange(of: topic.id) {
+            syncSegments()
+            if findState.isPresented {
+                findController.updateFindMatches(jumpToNearest: true)
+            }
+        }
+    }
+
+    private func syncSegments() {
+        let structured = topic.blocks.enumerated().flatMap { index, block in
+            block.findSegments(blockIndex: index)
+        }
+        findController.structuredSegments = { structured }
+    }
 
     @ViewBuilder
-    private func block(_ block: ChatMarkdownBlock) -> some View {
+    private func block(_ block: ChatMarkdownBlock, index: Int) -> some View {
+        let blockTarget = AnyHashable(MarkdownFindTarget.block(index))
         switch block {
         case let .heading(text, level):
-            Text(text)
+            Text(findController.highlighted(text, id: blockTarget))
                 .font(level == 1 ? .title : (level == 2 ? .title3.weight(.semibold) : .headline))
                 .padding(.top, level == 1 ? 0 : (level == 2 ? 6 : 2))
                 .accessibilityAddTraits(.isHeader)
+                .id(blockTarget)
         case let .paragraph(text, quoteDepth):
             quoted(depth: quoteDepth) {
-                Text(text)
+                Text(findController.highlighted(text, id: blockTarget))
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .id(blockTarget)
         case let .listItem(text, marker, checked, depth, quoteDepth):
             quoted(depth: quoteDepth) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -170,17 +216,21 @@ struct UserGuide: View {
                             .foregroundStyle(.secondary)
                             .frame(minWidth: marker == "•" ? 10 : 18, alignment: .trailing)
                     }
-                    Text(text)
+                    Text(findController.highlighted(text, id: blockTarget))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.leading, CGFloat(max(depth - 1, 0)) * 16)
             }
+            .id(blockTarget)
         case let .table(header, rows):
             Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 6) {
                 if !header.isEmpty {
                     GridRow {
                         ForEach(header.indices, id: \.self) { col in
-                            Text(header[col]).bold()
+                            let target = AnyHashable(MarkdownFindTarget.tableHeader(block: index, col: col))
+                            Text(findController.highlighted(header[col], id: target))
+                                .bold()
+                                .id(target)
                         }
                     }
                     Divider()
@@ -188,8 +238,10 @@ struct UserGuide: View {
                 ForEach(rows.indices, id: \.self) { row in
                     GridRow {
                         ForEach(rows[row].indices, id: \.self) { col in
-                            Text(rows[row][col])
+                            let target = AnyHashable(MarkdownFindTarget.tableCell(block: index, row: row, col: col))
+                            Text(findController.highlighted(rows[row][col], id: target))
                                 .fixedSize(horizontal: false, vertical: true)
+                                .id(target)
                         }
                     }
                 }
@@ -198,10 +250,16 @@ struct UserGuide: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
         case let .code(text):
+            let chunks = MarkdownCodeChunks.chunks(for: text)
             ScrollView(.horizontal, showsIndicators: true) {
-                Text(text)
-                    .font(.system(.body, design: .monospaced))
-                    .padding(10)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(chunks, id: \.index) { chunk in
+                        Text(findController.highlighted(AttributedString(chunk.text), id: blockTarget, sliceUTF16Range: chunk.utf16Range))
+                            .font(.system(.body, design: .monospaced))
+                            .id(AnyHashable(MarkdownFindTarget.codeChunk(block: index, chunk: chunk.index)))
+                    }
+                }
+                .padding(10)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))

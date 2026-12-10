@@ -448,6 +448,7 @@ struct EntryCardContent: View {
             MainArea(entry: entry, model: window, openWindowAction: openWindowAction,
                      deferNativeEditor: deferNativeEditor, fileModeOverride: peekMode)
                 .id(window.mainAreaContentID(for: entry, fileModeOverride: peekMode))
+                .environment(\.isInsidePopup, isPopup)
                 .environment(\.popupContentDrag, isPopup ? PopupContentDrag(begin: beginDrag, end: endDrag) : nil)
                 .transition(.opacity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -589,7 +590,8 @@ struct CoreAnimationCardOpener: View {
                 expand: presentation.isPane ? nil : { controller.expandPopup() }
             )
             .environmentObject(model)
-            .environment(\.isOccludedByPopup, true),
+            .environment(\.isOccludedByPopup, true)
+            .environment(\.isCardOpenerClone, true),
             onOpenFinished: { id in
                 if presentation.isPane { controller.finishPaneOpening(id: id) }
                 else { controller.finishOpeningAnimation(id: id) }

@@ -93,6 +93,10 @@ final class ChatNavigator: ObservableObject, FindBarController {
         promptJumpRequest += 1
     }
 
+    func presentFind(query: String?) {
+        showFind(query: query)
+    }
+
     func showFind(query: String? = nil) {
         let nextQuery = query?.trimmingCharacters(in: .whitespacesAndNewlines)
         let queryChanged = nextQuery.map { !$0.isEmpty && $0 != findState.queryText } ?? false
