@@ -183,7 +183,7 @@ struct BranchChangesList: View {
     private func row(_ file: GitBranchDiff.File, stat: GitLineStat?) -> some View {
         let entry = SmartEntry.branchDiff(path: file.path)
         return HStack {
-            Button { model.openFromView(entry) } label: {
+            Button { model.openLink(entry, placement: .forClick) } label: {
                 HStack(spacing: 6) {
                     GitStatusLabel(code: String(file.status), compact: true)
                     Text(file.path).lineLimit(1).truncationMode(.middle)
@@ -199,8 +199,8 @@ struct BranchChangesList: View {
             if let stat, stat.isNonZero { GitLineStatLabel(stat: stat) }
         }
         .contextMenu {
-            Button("Open") { model.open(entry) }
-            Button("Open as Popup") { model.presentPanePopup(entry, nil) }
+            Button("Open") { model.openLink(entry) }
+            Button("Open in Pane") { model.openLink(entry, placement: .pane) }
             Divider()
             AddToChatAction(window: model, title: "Add to Context") { await model.sidebarChatContext(entry) }
             if file.status != "D" {

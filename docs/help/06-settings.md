@@ -29,19 +29,7 @@ The newest commits, terminals, and chats appear first, along with the most recen
 
 ### Where entries open
 
-Under **Settings → Sidebar → Where Entries Open**, choose whether each group opens in a **Pane** or as a **Popup** when it isn’t already visible. This applies to sidebar clicks, the Go menu, the unified input box, and menu commands and their shortcuts (such as **⇧⌘F** or **⌘,**).
-
-| Group | Entries | Default |
-| --- | --- | --- |
-| **Files** | Files, folders, explorers | **Pane** |
-| **Chats** | Chats and the project plan | **Pane** |
-| **Terminal** | Terminals, task output, Tasks, Problems | **Pane** |
-| **Source Control** | Changes, diffs, commits, Worktrees | **Pane** |
-| **Utilities** | Find in Files, Settings, Help | **Popup** |
-| **Navigation** | Home, History, Recently Closed | **Pane** |
-
-- **Pane** fills a blank slot or replaces the least recently used pane without changing your split layout.
-- **Popup** floats the entry above the panes.
+Find in Files, Settings, and Help open as popups; everything else opens in a pane, filling a blank slot or replacing the least recently used pane. To open those three in panes too, turn off **Settings → Sidebar → Open Utilities as Popups**.
 
 An entry that is already open is simply focused. Dragging to a pane edge and **View → Layout** split commands explicitly add or remove splits.
 

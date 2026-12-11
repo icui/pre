@@ -1849,7 +1849,7 @@ struct GitContent: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Commit History").font(.headline).padding(.horizontal, 12).padding(.top, 6)
             CommitHistoryView(window: model, state: model.commitHistoryState,
-                              query: $historyFilter.query, sourceID: entry.id)
+                              query: $historyFilter.query)
         }
     }
 
@@ -1977,7 +1977,7 @@ struct GitContent: View {
                         ForEach(entries) { diff in
                             let change = repo.status.changes.first { $0.path == diff.title }
                             HStack {
-                                Button { if change.map({ !model.openChanges(of: $0, group: group) }) ?? true { model.openFromView(diff) } } label: {
+                                Button { model.openChanges(diff, of: change, group: group, placement: .forClick) } label: {
                                     HStack(spacing: 6) {
                                         GitStatusLabel(code: repo.code(for: diff), compact: true)
                                         Text(diff.title)
@@ -2005,6 +2005,9 @@ struct GitContent: View {
                                 }
                             }
                                 .contextMenu {
+                                    Button("Open") { model.openChanges(diff, of: change, group: group, placement: .popup) }
+                                    Button("Open in Pane") { model.openChanges(diff, of: change, group: group, placement: .pane) }
+                                    Divider()
                                     if let change {
                                         ForEach(GitFileCommand.available(in: group), id: \.self) { command in
                                             Button(command == .discard ? "Discard Changes…" : command.title) {
@@ -2013,10 +2016,6 @@ struct GitContent: View {
                                         }
                                         Divider()
                                     }
-                                    Button("Open as Popup") {
-                                        if change.map({ !model.openChanges(of: $0, group: group, asPopup: true) }) ?? true { model.presentPanePopup(diff, nil) }
-                                    }
-                                    Divider()
                                     AddToChatAction(window: model, title: "Add to Context") { await model.sidebarChatContext(diff) }
                                     if let change {
                                         Divider()

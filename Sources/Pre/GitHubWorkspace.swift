@@ -320,7 +320,7 @@ extension WorkspaceWindowModel {
         if let pane = area.layout.pane(containing: SmartEntry.githubID) {
             focusPane(pane)
         } else if area.popup?.entry != SmartEntry.githubID {
-            open(entry(id: SmartEntry.githubID) ?? gitHubEntry, asConfigured: true)
+            open(entry(id: SmartEntry.githubID) ?? gitHubEntry)
         }
         refreshGitHubLists()
     }

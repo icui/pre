@@ -16,7 +16,7 @@ Clicking an entry that is already visible focuses it rather than opening a dupli
 
 ## Popups vs. panes
 
-**Panes** tile the main area in a fixed layout that only changes when you drag to a pane edge or use **View → Layout** split commands. By default, **Utilities** (Find in Files, Settings, Help) open as a **Popup**, and everything else opens in a **Pane**—filling a blank slot or replacing the least recently used pane (customize this under **Settings → Sidebar → Where Entries Open**).
+**Panes** tile the main area in a fixed layout that only changes when you drag to a pane edge or use **View → Layout** split commands. By default, **Utilities** (Find in Files, Settings, Help) open as a **Popup**, and everything else opens in a **Pane**—filling a blank slot or replacing the least recently used pane (to open utilities in panes too, turn off **Settings → Sidebar → Open Utilities as Popups**).
 
 **Popups** float over your panes for a quick look—Settings (**⌘,**), History (**⌘Y**), the User Guide, or any entry you peek at—without disturbing your splits. Opening a link from inside a popup stacks a new popup in front of it; earlier popups scale down and step upward behind it. Press **Esc** (or click the backdrop) to dismiss the top popup, click a peeking card behind it to jump back, or press **⌘Return** to expand the top popup into a pane.
 

@@ -52,7 +52,7 @@ The main area is divided into **panes**, each showing one sidebar entry. A **pop
 | --- | --- |
 | Split or swap panes | Click **Split Right** (`⌘D`) or **Split Below** (`⇧⌘D`) in the title bar—splits the focused pane if one has focus, or the full window otherwise; drag a sidebar entry, pane header, or **Projects** item onto a pane edge to split, or drop in the middle to replace (dropping an already-open pane onto another occupied pane swaps them); or choose **View → Layout → Split Left / Right / Above / Below** (`⌥⇧⌘←/→/↑/↓`) |
 | Pin or reorder in sidebar | Drag a pane title or **Projects** item into the pinned section, or drop in the lower section to put it first in the dynamic list |
-| Peek as a popup | Swipe right on a sidebar row, or right-click → **Open as Popup** (`Esc` pops the top popup, click a peeking card behind it to jump back, `⌘Return` expands to a pane) |
+| Peek as a popup | Swipe right on a sidebar row, or right-click → **Open as Popup** (`Esc` pops the top popup, click a peeking card behind it to jump back, `⌘Return` expands to a pane). Closing a stacked popup puts its entry back in the pane it came from |
 | Minimize to sidebar | Click **−** in the pane header, or pinch in over the pane or popup |
 | Close or hide | Swipe left on a sidebar row, or click **×** / press `⌘W` (`⌘Z` undoes a sidebar close/hide); click **×** or press `⌘W` again on an empty slot to remove it |
 | Close split | **File → Close Split** (`⌥⇧⌘W`) or right-click the pane header to close the pane and remove its slot without leaving an empty pane |
@@ -65,7 +65,9 @@ Pre uses a **fixed layout**: your pane splits never change unless you drag to a 
 
 To choose the empty pane's shortcut tiles and how many columns they use (2 to 6), open its **⋯** menu (or right-click it) and pick **Shortcuts** (including **Shortcuts → Columns**), or go to **Settings → General → Empty Pane**. Besides the defaults you can add New Claude Chat, New Codex Chat, New Antigravity Chat, Changes, Worktrees, Plan, Home, Find in Files and History. Tiles that need a folder or a Git repository stay hidden where they can't run. To pin a workspace folder as a tile in the empty pane, right-click it in **Projects**, the sidebar, or a folder pane header and choose **Pin to Empty Pane** (saved per workspace; right-click the tile or the folder again to unpin).
 
-By default, **Utilities** (Find in Files, Settings, Help) open as a **Popup** and everything else opens in a **Pane** (customize under **Settings → Sidebar → Where Entries Open**).
+By default, **Utilities** (Find in Files, Settings, Help) open as a **Popup** and everything else opens in a **Pane** (to open utilities in panes too, turn off **Settings → Sidebar → Open Utilities as Popups**).
+
+Links and rows inside a view—Find matches, History, Changes, Problems, and file links in chats and terminals—open as popups. If the item is already in another pane, Pre goes there instead. In lists, **⌥-click** opens a pane and **⌘-click** opens a split to the right; right-click for **Open** or **Open in Pane**.
 
 **× (Close / ⌘W)** ends what the pane shows—a terminal exits, an active chat finishes, a running task stops and clears its output, and utilities (Projects, Changes, Find, Settings, Guide) start fresh next time. Unsaved files and running work ask first. **− (Minimize)** puts the pane away without stopping or resetting anything. Closing a popup only dismisses it.
 
@@ -79,11 +81,11 @@ Right-click the title bar to show or hide its items. By default, Pre shows **Sid
 
 ## Browse history
 
-The sidebar shows only the newest past chats and closed terminals. Press **⌘Y** (**Go → History**) to open the full list in a pane (change this under **Where Entries Open → Navigation**).
+The sidebar shows only the newest past chats and closed terminals. Press **⌘Y** (**Go → History**) to open the full list in a pane.
 
 1. Choose **Chats** or **Terminals** at the top.
 2. Type in the filter field to narrow results—every word must match (title, provider, terminal folder, command, or output).
-3. Click a row to open it (from a History popup it stacks a new popup; from a History pane it opens as a popup so the list stays visible). Right-click a row for **Open** or **Open as Popup**.
+3. Click a row to open it as a popup, or right-click it and choose **Open in Pane**.
 
 You can also right-click any past chat or closed terminal in the sidebar and choose **Show All in History**. For commit history, open **Changes** (or right-click a commit in the sidebar and choose **Show Commit History in Changes**).
 

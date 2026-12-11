@@ -215,10 +215,10 @@ extension WorkspaceWindowModel {
     }
 
     /// Ensures the Plan pane is visible when a Plan command is triggered from menus or ⌘L.
-    func showPlan(asConfigured: Bool = true) {
+    func showPlan() {
         guard mainFolder != nil else { return }
         sidebarClose.unhide(SmartEntry.planID)
-        open(planEntry, asConfigured: asConfigured)
+        open(planEntry)
     }
 
     @discardableResult
@@ -248,7 +248,7 @@ extension WorkspaceWindowModel {
 
     func createPlanFromCommand() {
         guard mainFolder != nil else { return }
-        showPlan(asConfigured: false)
+        showPlan()
         if projectPlan == nil {
             let draft = planEmptyGoalDraft.trimmingCharacters(in: .whitespacesAndNewlines)
             if createPlan(goal: draft), draft.isEmpty {
@@ -359,7 +359,7 @@ extension WorkspaceWindowModel {
 
     func addPlanStepFromCommand() {
         guard let plan = projectPlan else { return }
-        showPlan(asConfigured: false)
+        showPlan()
         let id = PlanStepOrdering.nextSuggestedStepID(in: plan)
         if applyPlanOperation(.addStep(id: id, title: "New Step"), resignTextFocus: false) != nil {
             selectedPlanSection = .steps
@@ -517,7 +517,7 @@ extension WorkspaceWindowModel {
             resignTextFocus: true
         ) != nil
         if ok && linkedStepID == nil {
-            showPlan(asConfigured: false)
+            showPlan()
             selectedPlanSection = .docs
         }
         return ok
@@ -536,7 +536,7 @@ extension WorkspaceWindowModel {
 
     func addPlanDecisionFromCommand() {
         guard let plan = projectPlan else { return }
-        showPlan(asConfigured: false)
+        showPlan()
         let id = PlanStepOrdering.slugID(from: "", prefix: "dec", existing: plan.decisions.map(\.id))
         let today = PlanJSON.isoCalendarDate(Date())
         if applyPlanOperation(
@@ -549,7 +549,7 @@ extension WorkspaceWindowModel {
 
     func addPlanQuestionFromCommand() {
         guard let plan = projectPlan else { return }
-        showPlan(asConfigured: false)
+        showPlan()
         let id = PlanStepOrdering.slugID(from: "", prefix: "q", existing: plan.openQuestions.map(\.id))
         if applyPlanOperation(
             .addOpenQuestion(id: id, question: "New Open Question", notes: "", stepIDs: []),
@@ -561,7 +561,7 @@ extension WorkspaceWindowModel {
 
     func addPlanLogEntryFromCommand() {
         guard let plan = projectPlan else { return }
-        showPlan(asConfigured: false)
+        showPlan()
         let today = PlanJSON.isoCalendarDate(Date())
         let id = PlanStepOrdering.slugID(from: today, prefix: "log", existing: plan.logEntries.map(\.id))
         if applyPlanOperation(
@@ -591,7 +591,7 @@ extension WorkspaceWindowModel {
             alert.runModal()
             return
         }
-        openFile(url, relativeTo: mainFolder)
+        openLink(.file(url, relativeTo: mainFolder))
     }
 
     func planDocExists(_ doc: PlanDoc) -> Bool {

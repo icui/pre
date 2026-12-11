@@ -69,7 +69,7 @@ private struct TitlebarBranchControl: View {
             }
             Button("New Branch…") { model.newBranch() }
             Divider()
-            Button("Open Changes") { model.open(repo.changes, asConfigured: true) }
+            Button("Open Changes") { model.open(repo.changes) }
             if repo.worktrees.count > 1 {
                 Menu("Worktrees") {
                     ForEach(repo.worktrees) { worktree in
@@ -81,10 +81,10 @@ private struct TitlebarBranchControl: View {
                         ))
                     }
                     Divider()
-                    Button("Manage Worktrees…") { model.open(repo.worktreesEntry, asConfigured: true) }
+                    Button("Manage Worktrees…") { model.open(repo.worktreesEntry) }
                 }
             } else {
-                Button("Worktrees…") { model.open(repo.worktreesEntry, asConfigured: true) }
+                Button("Worktrees…") { model.open(repo.worktreesEntry) }
             }
         } label: {
             HStack(spacing: 4) {
@@ -261,7 +261,7 @@ private struct TitlebarPullRequestPopover: View {
                     helpText: "Open Changes"
                 ) {
                     dismiss()
-                    model.open(repo.changes, asConfigured: true)
+                    model.open(repo.changes)
                 }
             }
             Spacer()
@@ -411,7 +411,7 @@ private struct TitlebarActivityControl: View {
             let primary = active[0]
             Button {
                 if active.count == 1 {
-                    model.open(primary.entry, asConfigured: true, unhide: primary.kind != .runningTask)
+                    model.open(primary.entry, unhide: primary.kind != .runningTask)
                 } else {
                     popover.isOpen.toggle()
                 }
@@ -434,7 +434,7 @@ private struct TitlebarActivityControl: View {
                     ForEach(active) { item in
                         Button {
                             popover.isOpen = false
-                            model.open(item.entry, asConfigured: true, unhide: item.kind != .runningTask)
+                            model.open(item.entry, unhide: item.kind != .runningTask)
                         } label: {
                             HStack(spacing: 8) {
                                 statusGlyph(for: item.kind)

@@ -230,90 +230,12 @@ public struct SettingKey<Value: Sendable>: Hashable, Sendable {
     }
 }
 
-/// Where an entry that isn't shown yet opens from the sidebar, the Go menu, the input box,
-/// or New Chat / New Terminal / running builds.
-public enum EntryPlacement: String, CaseIterable, Sendable {
-    case pane, popup
-
-    public var label: String {
-        switch self {
-        case .pane: "Pane"
-        case .popup: "Popup"
-        }
-    }
-}
-
-/// Groups of entry kinds in Settings › Sidebar › Where Entries Open, by what the entries are.
-public enum EntryPlacementGroup: String, CaseIterable, Sendable {
-    case files
-    case chats
-    case terminal
-    case sourceControl
-    case utilities
-    case navigation
-
-    public var key: SettingKey<String> { SettingKey<String>("sidebar.placement.\(rawValue)") }
-
-    public var title: String {
-        switch self {
-        case .files: "Files"
-        case .chats: "Chats"
-        case .terminal: "Terminal"
-        case .sourceControl: "Source Control"
-        case .utilities: "Utilities"
-        case .navigation: "Navigation"
-        }
-    }
-
-    public var detail: String {
-        switch self {
-        case .files: "Files, folders, and the main and reference folder explorers."
-        case .chats: "New Chat, past chats, and the workspace project plan."
-        case .terminal: "New Terminal, past terminals, task output, Tasks, and Problems."
-        case .sourceControl: "Changes, file diffs, commits, and Worktrees."
-        case .utilities: "Find in Files, Settings, and Help."
-        case .navigation: "Home, History, and Recently Closed."
-        }
-    }
-
-    public var defaultPlacement: EntryPlacement {
-        switch self {
-        case .utilities: .popup
-        case .files, .chats, .terminal, .sourceControl, .navigation: .pane
-        }
-    }
-}
-
 public extension SmartEntry.Kind {
-    var placementGroup: EntryPlacementGroup {
+    /// Find in Files, Settings and Help, which open as popups by default.
+    var isUtility: Bool {
         switch self {
-        case .file, .folder, .mainFolder, .referenceFolder: .files
-        case .chat, .plan: .chats
-        case .terminal, .build, .tasksEditor, .problems: .terminal
-        case .changes, .diff, .commit, .worktrees, .github: .sourceControl
-        case .find, .settings, .help: .utilities
-        case .home, .history, .recentlyClosed: .navigation
-        }
-    }
-}
-
-/// Where clicking or activating a match in Find in Files opens the target file by default.
-public enum FindResultOpenMode: String, CaseIterable, Equatable, Hashable, Sendable {
-    /// Opens matches in a pane when Find is a popup, and as a popup when Find is a pane.
-    case automatic
-    /// Opens the matched file as a popup (already-open panes focus in place).
-    case popup
-    /// Opens the matched file in a pane.
-    case mainArea
-
-    /// Resolves `.automatic` into a concrete placement (`.mainArea` when Find is a popup,
-    /// `.popup` when Find is a docked pane); explicit modes return themselves unchanged.
-    public func resolved(findIsPopup: Bool) -> FindResultOpenMode {
-        switch self {
-        case .automatic:
-            return findIsPopup ? .mainArea : .popup
-        case .popup, .mainArea:
-            return self
+        case .find, .settings, .help: true
+        default: false
         }
     }
 }
@@ -330,7 +252,6 @@ public extension SettingKey where Value == String {
     static let intelligencePullRequestDrafter = SettingKey<String>("intelligence.pullRequestDrafter")
     static let sidebarOrder = SettingKey<String>("sidebar.order")
     static let editorTheme = SettingKey<String>("editor.theme")
-    static let findOpenResultIn = SettingKey<String>("find.openResultIn")
     static let planFolder = SettingKey<String>("plan.folder")
     static let editorFontFamily = SettingKey<String>("editor.fontFamily")
     static let editorDiffLayout = SettingKey<String>("editor.diffLayout")
@@ -375,6 +296,7 @@ public extension SettingKey where Value == Int {
 
 public extension SettingKey where Value == Bool {
     static let sidebarSuggestExtras = SettingKey<Bool>("sidebar.suggestExtraEntries")
+    static let utilitiesOpenAsPopups = SettingKey<Bool>("sidebar.utilitiesOpenAsPopups")
     static let editorInsertSpaces = SettingKey<Bool>("editor.insertSpaces")
     static let editorDetectIndentation = SettingKey<Bool>("editor.detectIndentation")
     static let editorWordWrap = SettingKey<Bool>("editor.wordWrap")
@@ -651,13 +573,10 @@ public struct SettingsRegistry: Equatable, Sendable {
             description: "Uses the on-device model to show one more entry in a limited group when it relates to your current work. Hover the entry to see why.",
             section: .sidebar, valueType: .bool, defaultValue: .bool(true),
             scope: .workspace, agentPolicy: .proposeChange),
-    ] + EntryPlacementGroup.allCases.map { group in
-        SettingDescriptor(key: group.key.rawValue, title: group.title,
-            description: group.detail,
-            section: .sidebar, valueType: .enumeration(EntryPlacement.allCases.map {
-                SettingEnumOption(value: $0.rawValue, label: $0.label)
-            }), defaultValue: .string(group.defaultPlacement.rawValue), scope: .workspace, agentPolicy: .proposeChange)
-    } + [
+        SettingDescriptor(key: SettingKey.utilitiesOpenAsPopups.rawValue, title: "Open Utilities as Popups",
+            description: "Find in Files, Settings, and Help open as popups. Turn off to open them in panes.",
+            section: .sidebar, valueType: .bool, defaultValue: .bool(true),
+            scope: .workspace, agentPolicy: .proposeChange),
         SettingDescriptor(key: SettingKey.sidebarOrder.rawValue, title: "Dynamic Entry Order",
             description: "Order the sidebar entries below the divider.",
             section: .sidebar, valueType: .enumeration(DynamicSidebarMode.allCases.map {
@@ -700,20 +619,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .workspace,
             valueType: .bool,
             defaultValue: .bool(true),
-            scope: .workspace,
-            agentPolicy: .proposeChange
-        ),
-        SettingDescriptor(
-            key: SettingKey.findOpenResultIn.rawValue,
-            title: "Open Find Results In",
-            description: "Where clicking or pressing Return on a Find in Files match opens the file. Automatic opens in the main area from a Find popup, and as a popup from a Find pane (already-open panes focus in place).",
-            section: .workspace,
-            valueType: .enumeration([
-                SettingEnumOption(value: FindResultOpenMode.automatic.rawValue, label: "Automatic"),
-                SettingEnumOption(value: FindResultOpenMode.popup.rawValue, label: "Popup"),
-                SettingEnumOption(value: FindResultOpenMode.mainArea.rawValue, label: "Pane")
-            ]),
-            defaultValue: .string(FindResultOpenMode.automatic.rawValue),
             scope: .workspace,
             agentPolicy: .proposeChange
         ),

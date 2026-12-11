@@ -345,8 +345,7 @@ extension WorkspaceWindowModel {
         sidebarClose.unhide(session.id)
         if let popup = area.popup, popup.entry != session.id { _ = dismissPopupForEscape() }
         // A pane showing the Chat entry becomes this chat in place.
-        if edge == nil, configuredPlacement(for: session.entry) == .pane,
-           let pane = area.layout.pane(containing: SmartEntry.chatLauncherID) {
+        if edge == nil, let pane = area.layout.pane(containing: SmartEntry.chatLauncherID) {
             ensureListedInSidebar(session.entry)
             sidebarActivity.record(session.entry.id)
             intelligence.recordEntryOpened(session.entry.id)
@@ -354,7 +353,7 @@ extension WorkspaceWindowModel {
             syncSelection()
             intelligence.scheduleSidebarExtrasIfNeeded(in: self)
         } else {
-            open(session.entry, splitting: edge, asConfigured: true)
+            open(session.entry, splitting: edge)
         }
         if let explicitContext {
             composer.attachments.append(explicitContext)
@@ -1975,7 +1974,7 @@ private struct RunReviewCard: View {
                 .popover(isPresented: $state.showCommitPopover, arrowEdge: .bottom) {
                     RunCommitPopover(model: window, repo: repo) {
                         state.showCommitPopover = false
-                        window.openFromView(repo.changes)
+                        window.openLink(repo.changes)
                     }
                 }
             }

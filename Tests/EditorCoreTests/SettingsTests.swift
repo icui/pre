@@ -458,51 +458,8 @@ struct SettingsTests {
         #expect(!close.hidden.contains(SmartEntry.settingsID))
         #expect(area.popup?.entry == SmartEntry.settingsID)
 
-        // Settings belongs to Utilities, which defaults to Popup.
-        #expect(SmartEntry.Kind.settings.placementGroup == .utilities)
-        #expect(EntryPlacementGroup.utilities.defaultPlacement == .popup)
-    }
-
-    @Test("find.openResultIn defaults to automatic, resolves popup vs pane context, validates values, and supports workspace overrides")
-    func findOpenResultInSetting() {
-        let defaults = ResolvedSettings(registry: .builtIn)
-        #expect(defaults.string(for: .findOpenResultIn) == FindResultOpenMode.automatic.rawValue)
-
-        // Automatic resolves to mainArea when Find is a popup and popup when Find is a docked pane
-        #expect(FindResultOpenMode.automatic.resolved(findIsPopup: true) == .mainArea)
-        #expect(FindResultOpenMode.automatic.resolved(findIsPopup: false) == .popup)
-        // Explicit overrides remain strict regardless of Find's container
-        #expect(FindResultOpenMode.popup.resolved(findIsPopup: true) == .popup)
-        #expect(FindResultOpenMode.popup.resolved(findIsPopup: false) == .popup)
-        #expect(FindResultOpenMode.mainArea.resolved(findIsPopup: true) == .mainArea)
-        #expect(FindResultOpenMode.mainArea.resolved(findIsPopup: false) == .mainArea)
-
-        let globalLayer = SettingsLayer.parse(
-            raw: ["find.openResultIn": .string("popup")],
-            kind: .global,
-            registry: .builtIn
-        )
-        let workspaceLayer = SettingsLayer.parse(
-            raw: ["find.openResultIn": .string("mainArea")],
-            kind: .workspace,
-            registry: .builtIn
-        )
-        #expect(globalLayer.diagnostics.isEmpty)
-        #expect(workspaceLayer.diagnostics.isEmpty)
-
-        let globalOnly = ResolvedSettings(registry: .builtIn, global: globalLayer)
-        #expect(globalOnly.string(for: .findOpenResultIn) == FindResultOpenMode.popup.rawValue)
-
-        let overridden = ResolvedSettings(registry: .builtIn, global: globalLayer, workspace: workspaceLayer)
-        #expect(overridden.string(for: .findOpenResultIn) == FindResultOpenMode.mainArea.rawValue)
-
-        let invalid = SettingsLayer.parse(
-            raw: ["find.openResultIn": .string("floating")],
-            kind: .global,
-            registry: .builtIn
-        )
-        #expect(!invalid.diagnostics.isEmpty)
-        let fallback = ResolvedSettings(registry: .builtIn, global: invalid)
-        #expect(fallback.string(for: .findOpenResultIn) == FindResultOpenMode.automatic.rawValue)
+        // Settings is a utility, and utilities open as popups by default.
+        #expect(SmartEntry.Kind.settings.isUtility)
+        #expect(ResolvedSettings(registry: .builtIn).bool(for: .utilitiesOpenAsPopups))
     }
 }

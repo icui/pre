@@ -14,8 +14,6 @@ Run interactive shells, define repeatable build or test tasks, and jump straight
 
 With the on-device model on, a finished command or a closed shell gets a short title from the commands it ran. The title replaces the terminal's name in the sidebar, Past Terminals and the chat Context picker once you move focus and the pointer out of the sidebar.
 
-Choose whether terminals, task output, **Tasks** and **Problems** open in a **Pane** or as a **Popup** under **Settings → Sidebar → Where Entries Open → Terminal** (defaults to **Pane**).
-
 ## Define a task
 
 Choose **Tasks → Configure Tasks** to add a task in the form editor, or **Tasks → Edit Workspace Tasks** to edit `.pre/tasks.json` directly. Workspace tasks override global tasks with the same label.

@@ -77,7 +77,7 @@ extension WorkspaceWindowModel {
         if let pane = area.layout.pane(containing: SmartEntry.historyID) {
             focusPane(pane)
         } else if area.popup?.entry != SmartEntry.historyID {
-            open(entry(id: SmartEntry.historyID) ?? .history(), asConfigured: true)
+            open(entry(id: SmartEntry.historyID) ?? .history())
         }
     }
 
@@ -89,7 +89,7 @@ extension WorkspaceWindowModel {
         if let pane = area.layout.pane(containing: changes.id) {
             focusPane(pane)
         } else if area.popup?.entry != changes.id {
-            open(changes, asConfigured: true)
+            open(changes)
         }
     }
 
@@ -103,18 +103,6 @@ extension WorkspaceWindowModel {
     /// Past chats, newest finished first.
     var pastChats: [ChatSession] {
         chats.sessions.filter(\.isFinished).sorted { $0.finished! > $1.finished! }
-    }
-
-    /// Opens an item chosen in History or Commit History. From a popup, pushes a new popup onto
-    /// the stack; from a pane, focuses an existing pane or opens as a popup.
-    func openFromHistory(_ entry: SmartEntry, sourceID: SmartEntry.ID = SmartEntry.historyID) {
-        if area.popup != nil {
-            openFromView(entry)
-        } else if area.layout.pane(containing: entry.id) != nil {
-            open(entry)
-        } else {
-            presentPopup(entry)
-        }
     }
 }
 
@@ -153,10 +141,10 @@ struct HistoryView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         ForEach(rows) { row in
-                            HistoryRow(row: row) { window.openFromHistory(row.entry) }
+                            HistoryRow(row: row) { window.openLink(row.entry, placement: .forClick) }
                                 .contextMenu {
-                                    Button(EditorCommand.openEntry.descriptor.title) { window.open(row.entry, asConfigured: true) }
-                                    Button(EditorCommand.peekEntry.descriptor.title) { window.presentPopup(row.entry) }
+                                    Button("Open") { window.openLink(row.entry) }
+                                    Button("Open in Pane") { window.openLink(row.entry, placement: .pane) }
                                     Divider()
                                     AddToChatAction(window: window, title: "Add to Context") { await window.sidebarChatContext(row.entry) }
                                 }
@@ -222,7 +210,6 @@ struct CommitHistoryView: View {
     @ObservedObject var window: WorkspaceWindowModel
     @ObservedObject var state: CommitHistoryState
     @Binding var query: String
-    let sourceID: SmartEntry.ID
 
     var body: some View {
         VStack(spacing: 0) {
@@ -246,10 +233,10 @@ struct CommitHistoryView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         ForEach(rows) { row in
-                            HistoryRow(row: row) { window.openFromHistory(row.entry, sourceID: sourceID) }
+                            HistoryRow(row: row) { window.openLink(row.entry, placement: .forClick) }
                                 .contextMenu {
-                                    Button(EditorCommand.openEntry.descriptor.title) { window.open(row.entry, asConfigured: true) }
-                                    Button(EditorCommand.peekEntry.descriptor.title) { window.presentPopup(row.entry) }
+                                    Button("Open") { window.openLink(row.entry) }
+                                    Button("Open in Pane") { window.openLink(row.entry, placement: .pane) }
                                     Divider()
                                     AddToChatAction(window: window, title: "Add to Context") { await window.sidebarChatContext(row.entry) }
                                     Divider()

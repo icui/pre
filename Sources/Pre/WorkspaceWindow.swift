@@ -2,6 +2,24 @@ import Combine
 import EditorCore
 import SwiftUI
 
+/// Where a link or list row inside a view opens its destination.
+enum LinkPlacement: Equatable {
+    /// A popup, stacked on the open one if any.
+    case popup
+    /// A pane, dismissing any popups.
+    case pane
+    /// A split on the given edge of the focused pane.
+    case split(MainAreaLayout.Edge)
+
+    /// For the click or Return being handled: ⌥ opens a pane, ⌘ a split to the right.
+    @MainActor static var forClick: LinkPlacement {
+        let flags = NSApp.currentEvent?.modifierFlags ?? []
+        if flags.contains(.option) { return .pane }
+        if flags.contains(.command) { return .split(.right) }
+        return .popup
+    }
+}
+
 /// Per-window state. `@State` is a macro in the macOS 27 SDK and the Command Line Tools ship
 /// no SwiftUI macro plugin, so window state lives in an `ObservableObject` held by `@StateObject`.
 /// It is also the focused scene object that the File and Go menus act on.
@@ -218,18 +236,15 @@ final class WorkspaceWindowModel: ObservableObject {
         return SmartEntry.file(url, relativeTo: mainFolder)
     }
 
-    /// Changes rows: opens the file with its changes showing (as a pane, or as a popup).
-    func openChanges(of change: GitChange, group: String, asPopup: Bool = false) -> Bool {
-        guard let entry = changedFileEntry(change), let url = entry.url else { return false }
-        fileModes[entry.id] = group == "Staged" ? .staged : group == "Conflicts" ? .conflicts : .unstaged
-        if asPopup {
-            sidebarClose.unhide(entry.id)
-            recordRecent(entry)
-            presentPanePopup(entry, nil)
-        } else {
-            openFile(url, relativeTo: mainFolder)
+    /// Changes rows: opens the file with its changes showing, or `diff` when the file isn't in
+    /// the main folder.
+    func openChanges(_ diff: SmartEntry, of change: GitChange?, group: String, placement: LinkPlacement) {
+        guard let change, let entry = changedFileEntry(change) else {
+            openLink(diff, placement: placement)
+            return
         }
-        return true
+        fileModes[entry.id] = group == "Staged" ? .staged : group == "Conflicts" ? .conflicts : .unstaged
+        openLink(entry, placement: placement)
     }
 
     var gitFiles: [SmartEntry] {
@@ -807,7 +822,7 @@ final class WorkspaceWindowModel: ObservableObject {
                                 defaultSaveDirectory: newItemTargetFolder ?? mainFolder)
         configureBuffer(buffer)
         untitledBuffers[entry.id] = buffer
-        open(entry, asConfigured: true)
+        open(entry)
         DispatchQueue.main.async {
             buffer.goToLine(1, column: 1)
         }
@@ -998,7 +1013,24 @@ final class WorkspaceWindowModel: ObservableObject {
         open(entry)
     }
 
-    /// Opens an entry from a link inside a pane or popup. When a popup is open (and `inPane` is
+    /// Opens an entry from a link or list row inside a view (a Find match, a changed file, a chat
+    /// link). As a popup it stacks on any open popup; from a pane, an entry already in another
+    /// pane is focused there instead of leaving it.
+    func openLink(_ entry: SmartEntry, placement: LinkPlacement = .popup, from source: SmartEntry.ID? = nil) {
+        switch placement {
+        case .popup:
+            if area.popup == nil, area.layout.pane(containing: entry.id) != nil {
+                open(entry)
+            } else {
+                presentPanePopup(entry, source)
+                syncSelection()
+            }
+        case .pane: open(entry)
+        case let .split(edge): open(entry, splitting: edge)
+        }
+    }
+
+    /// Opens an entry chosen in Projects, Settings or another menu. When a popup is open (and `inPane` is
     /// false), pushes the destination onto the popup stack instead of mutating the main area.
     func openFromView(_ entry: SmartEntry, inPane: Bool = false) {
         if !inPane, area.popup != nil {
@@ -1235,29 +1267,18 @@ final class WorkspaceWindowModel: ObservableObject {
         activatePaneFocus()
     }
 
-    /// The Settings › Sidebar › Where Entries Open choice for an entry's group.
-    func configuredPlacement(for entry: SmartEntry) -> EntryPlacement {
-        let group = entry.kind.placementGroup
-        return EntryPlacement(rawValue: settings.string(for: group.key)) ?? group.defaultPlacement
-    }
-
-    /// True when `entry` isn't in a pane or the popup stack yet, so a configured placement applies.
-    /// The Chat and Terminal entries start a session instead.
-    private func isUnshown(_ entry: SmartEntry) -> Bool {
-        ![SmartEntry.terminalLauncherID, SmartEntry.chatLauncherID].contains(entry.id)
+    /// True when choosing `entry` by name opens it as a popup: a utility that isn't in a pane or
+    /// the popup stack yet, with Settings › Sidebar › Open Utilities as Popups on.
+    func opensAsPopup(_ entry: SmartEntry) -> Bool {
+        entry.kind.isUtility && settings.bool(for: .utilitiesOpenAsPopups)
             && area.layout.pane(containing: entry.id) == nil
             && !area.popups.contains { $0.entry == entry.id }
     }
 
-    /// True when opening `entry` from the sidebar should show it as a popup.
-    func opensAsPopup(_ entry: SmartEntry) -> Bool {
-        configuredPlacement(for: entry) == .popup && isUnshown(entry)
-    }
-
     /// Open, Open to the Right/Left/Above/Below: splits the focused pane on that side (a
     /// drop on its edge, by menu), or only focuses an entry that is already in a pane there.
-    /// `asConfigured` (a sidebar row, the Go menu, the input box's Sidebar matches, a new
-    /// session) applies the entry group's placement setting when no edge is given.
+    /// `asConfigured` (a sidebar row, the Go menu, the input box's Sidebar matches, a utility's
+    /// own command) lets utilities open as popups when no edge is given.
     func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false, unhide: Bool = true) {
         // Go › Terminal restores a dismissed launcher so it can be used again.
         if unhide, sidebarClose.hidden.contains(entry.id) {
@@ -1269,8 +1290,7 @@ final class WorkspaceWindowModel: ObservableObject {
         ensureListedInSidebar(entry, unhide: unhide)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
-        let placement = asConfigured && edge == nil ? configuredPlacement(for: entry) : .pane
-        if placement == .popup, isUnshown(entry) {
+        if asConfigured, edge == nil, opensAsPopup(entry) {
             if !area.popups.isEmpty { area.closeAllPopups() }
             presentCommandPopup(entry)
             syncSelection()
@@ -1281,8 +1301,6 @@ final class WorkspaceWindowModel: ObservableObject {
         let previousEntry = area.focusedEntry
         if let edge, let focused = area.layout.focusedPane {
             area.open(entry, at: .split(focused, edge))
-        } else if asConfigured {
-            area.open(entry, placement: placement)
         } else if area.popup?.entry == entry.id {
             area.expandPopup()
         } else {
@@ -1576,7 +1594,7 @@ final class WorkspaceWindowModel: ObservableObject {
             let id = shortcut == .changes ? "persistent.changes" : SmartEntry.worktreesID
             guard let entry = entry(id: id) else { return }
             sidebarClose.unhide(id)
-            open(entry, asConfigured: true)
+            open(entry)
         case .plan: showPlan()
         case .home: showHome()
         case .find: showFindInFiles()
@@ -2047,7 +2065,7 @@ final class WorkspaceWindowModel: ObservableObject {
     func showHome() {
         if folders.main != nil { folders.isHomeShown = true }
         sidebarClose.unhide(SmartEntry.homeID)
-        open(entry(id: SmartEntry.homeID) ?? .home(pinned: folders.main == nil), asConfigured: true)
+        open(entry(id: SmartEntry.homeID) ?? .home(pinned: folders.main == nil))
     }
 
     func showQuickStart() {
@@ -2127,25 +2145,9 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
-    /// True when the Find smart entry is currently presented as a floating popup.
-    var isFindPresentedAsPopup: Bool {
-        area.popup?.entry == SmartEntry.findID
-    }
-
-    /// Resolved `find.openResultIn` setting for this window (global -> `.pre/settings.json`).
-    var findResultOpenMode: FindResultOpenMode {
-        FindResultOpenMode(rawValue: settings.string(for: .findOpenResultIn)) ?? .automatic
-    }
-
-    /// Concrete Find result open mode after resolving `.automatic` against whether Find is a popup.
-    var effectiveFindResultOpenMode: FindResultOpenMode {
-        findResultOpenMode.resolved(findIsPopup: isFindPresentedAsPopup)
-    }
-
-    /// Opens a Find in Files match using the configured default open mode (or an explicit popup,
-    /// main-area, or split placement), jumps to the matched line/column, highlights the match,
+    /// Opens a Find in Files match as a popup (or in a pane or split), jumps to the matched line/column, highlights the match,
     /// and records Back/Forward navigation.
-    func openSearchMatch(_ result: SearchFileResult, match: SearchMatch, placement: SearchOpenPlacement = .configuredDefault) {
+    func openSearchMatch(_ result: SearchFileResult, match: SearchMatch, placement: LinkPlacement = .popup) {
         if let departureBuffer = activeEditorBuffer ?? focusedLayoutEditorBuffer {
             let pos = departureBuffer.currentLineAndColumn
             recordNavigation(url: departureBuffer.url, line: pos.line, column: pos.column)
@@ -2158,30 +2160,7 @@ final class WorkspaceWindowModel: ObservableObject {
         saveArea()
 
         isNavigatingHistory = true
-        let alreadyOpenInMainArea = area.layout.pane(containing: fileEntry.id) != nil
-        switch placement {
-        case .configuredDefault:
-            if area.popup != nil {
-                presentPanePopup(fileEntry, SmartEntry.findID)
-            } else {
-                switch effectiveFindResultOpenMode {
-                case .popup:
-                    if alreadyOpenInMainArea {
-                        open(fileEntry)
-                    } else {
-                        presentPanePopup(fileEntry, SmartEntry.findID)
-                    }
-                case .mainArea, .automatic:
-                    open(fileEntry)
-                }
-            }
-        case .mainArea:
-            open(fileEntry)
-        case .popup:
-            presentPanePopup(fileEntry, SmartEntry.findID)
-        case .split(let edge):
-            open(fileEntry, splitting: edge)
-        }
+        openLink(fileEntry, placement: placement, from: SmartEntry.findID)
 
         let targetBuffer = buffer(for: canonical)
         // Continue the search in the file: its Find bar takes the same query and options, with

@@ -16,7 +16,7 @@ extension WorkspaceWindowModel {
                                           fallbackShell: ShellEnvironment.defaultUserShell())
         let session = terminals.add(shell: launch.executable, workingDirectory: folder)
         start(session, launch: launch)
-        show(session.id, splitting: edge, asConfigured: true)
+        show(session.id, splitting: edge)
     }
 
     /// Runs a shell command line in a new terminal (`$ swift build` in the input box; tasks
@@ -30,7 +30,7 @@ extension WorkspaceWindowModel {
         let session = terminals.add(shell: launch.executable, workingDirectory: folder, command: command)
         commandAdditions[session.id] = environmentAdditions
         start(session, launch: launch)
-        if shows { show(session.id, asConfigured: true) }
+        if shows { show(session.id) }
         return session.id
     }
 
@@ -109,17 +109,16 @@ extension WorkspaceWindowModel {
             ?? candidates.last { $0.command == nil }
             ?? candidates.first { $0.id == lastTerminalID }
             ?? candidates.last
-        if let target { show(target.id, asConfigured: true) } else { newTerminal() }
+        if let target { show(target.id) } else { newTerminal() }
         showTerminalReturn = from.map { ($0, responder) }
     }
 
-    private func show(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false) {
+    private func show(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil) {
         guard let session = terminals.session(id) else { return }
         if let popup = area.popup, popup.entry != id { _ = dismissPopupForEscape() }
         // A pane showing the Terminal entry becomes this terminal in place (unless already open).
         if area.layout.pane(containing: id) == nil,
-           let pane = area.layout.pane(containing: SmartEntry.terminalLauncherID), edge == nil,
-           !asConfigured || configuredPlacement(for: session.entry) == .pane {
+           let pane = area.layout.pane(containing: SmartEntry.terminalLauncherID), edge == nil {
             ensureListedInSidebar(session.entry)
             sidebarActivity.record(session.entry.id)
             intelligence.recordEntryOpened(session.entry.id)
@@ -127,7 +126,7 @@ extension WorkspaceWindowModel {
             syncSelection()
             intelligence.scheduleSidebarExtrasIfNeeded(in: self)
         } else {
-            open(session.entry, splitting: edge, asConfigured: asConfigured)
+            open(session.entry, splitting: edge)
         }
         focusTerminal(id)
     }

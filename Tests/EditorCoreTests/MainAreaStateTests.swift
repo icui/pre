@@ -7,46 +7,6 @@ import Testing
     private func folder(_ name: String) -> SmartEntry { SmartEntry(id: name, kind: .mainFolder, title: name) }
     private let size = CGSize(width: 400, height: 200)
 
-    @Test func configuredPlacementAppliesGroupSetting() {
-        let terminal = SmartEntry(id: "terminal:1", kind: .terminal, title: "Terminal")
-        let newTerminal = SmartEntry(id: "terminal:2", kind: .terminal, title: "Terminal")
-        var original = MainAreaState()
-        let editor = original.open(file("notes"))
-        let previous = original.open(terminal, at: .split(editor, .bottom))
-        original.focus(editor)
-        for placement in EntryPlacement.allCases {
-            var state = original
-            state.open(newTerminal, placement: placement)
-            switch placement {
-            case .pane:
-                // Replaces the least recently used pane (`previous`), keeping `editor`.
-                #expect(state.layout.entry(in: editor) == "notes")
-                #expect(state.layout.entry(in: previous) == newTerminal.id)
-                #expect(state.layout.slots.count == 2)
-            case .popup:
-                #expect(state.layout == original.layout)
-                #expect(state.popup?.entry == newTerminal.id)
-            }
-            // An entry already in a pane is only focused, whatever the setting.
-            var shown = original
-            shown.open(terminal, placement: placement)
-            #expect(shown.layout.leaves.map(\.entry) == original.layout.leaves.map(\.entry))
-            #expect(shown.layout.focusedPane == previous)
-        }
-        // Every placement group has a built-in setting with expected defaults.
-        for group in EntryPlacementGroup.allCases {
-            let descriptor = SettingsRegistry.builtIn.descriptor(forKey: group.key.rawValue)
-            #expect(descriptor != nil)
-            #expect(descriptor?.defaultValue == .string(group.defaultPlacement.rawValue))
-        }
-        #expect(EntryPlacementGroup.chats.defaultPlacement == .pane)
-        #expect(EntryPlacementGroup.terminal.defaultPlacement == .pane)
-        #expect(EntryPlacementGroup.files.defaultPlacement == .pane)
-        #expect(EntryPlacementGroup.sourceControl.defaultPlacement == .pane)
-        #expect(EntryPlacementGroup.utilities.defaultPlacement == .popup)
-        #expect(EntryPlacementGroup.navigation.defaultPlacement == .pane)
-    }
-
     // MARK: Drop zones
 
     @Test func centerReplacesAndEdgesSplit() {

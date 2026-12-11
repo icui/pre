@@ -220,15 +220,11 @@ extension WorkspaceWindowModel {
         return run
     }
 
-    /// Opens a task run's output: pushes onto the popup stack when called from a popup,
-    /// otherwise opens as its sidebar entry would.
+    /// Opens a task run's output from a link.
     func openTaskRun(_ id: SmartEntry.ID) {
-        if area.popup != nil, let run = taskRuns.run(id) {
-            openFromView(run.entry)
-            focusTaskTerminal(id)
-            return
-        }
-        showTaskRun(id)
+        guard let run = taskRuns.run(id) else { return }
+        openLink(run.entry)
+        focusTaskTerminal(id)
     }
 
     /// Stops a running task and its entire process group while keeping its output view open.
@@ -415,7 +411,7 @@ extension WorkspaceWindowModel {
     private func showTaskRun(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil, unhide: Bool = true) {
         guard let run = taskRuns.run(id) else { return }
         if let popup = area.popup, popup.entry != id { _ = dismissPopupForEscape() }
-        open(run.entry, splitting: edge, asConfigured: true, unhide: unhide)
+        open(run.entry, splitting: edge, unhide: unhide)
         focusTaskTerminal(id)
     }
 
@@ -491,17 +487,19 @@ extension WorkspaceWindowModel {
             return true
         }
         if isFolder.boolValue {
-            openFolder(link.fileURL)
+            openLink(folderEntry(link.fileURL))
         } else if let line = link.line {
             openProblemLocation(link.fileURL, line: line, column: link.column)
         } else {
-            openFile(FileNode.canonical(link.fileURL), relativeTo: containingFolder(of: FileNode.canonical(link.fileURL)))
+            let url = FileNode.canonical(link.fileURL)
+            openLink(.file(url, relativeTo: containingFolder(of: url)))
         }
         return true
     }
 
     /// `showsProblems` shows the task problems on that line in a popover after the jump.
-    func openProblemLocation(_ url: URL, line: Int, column: Int? = nil, showsProblems: Bool = false) {
+    func openProblemLocation(_ url: URL, line: Int, column: Int? = nil, showsProblems: Bool = false,
+                             placement: LinkPlacement = .popup) {
         let canonical = FileNode.canonical(url)
         guard FileManager.default.fileExists(atPath: canonical.path) else {
             NSSound.beep()
@@ -518,7 +516,7 @@ extension WorkspaceWindowModel {
         saveArea()
 
         isNavigatingHistory = true
-        open(fileEntry)
+        openLink(fileEntry, placement: placement)
         let targetBuffer = buffer(for: canonical)
         targetBuffer.goToLine(line, column: column)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self, weak targetBuffer] in
@@ -526,7 +524,11 @@ extension WorkspaceWindowModel {
             targetBuffer.goToLine(line, column: column)
             self.isNavigatingHistory = false
             self.recordNavigation(url: canonical, line: line, column: column ?? 1, forceNew: true)
-            if showsProblems {
+            guard showsProblems else { return }
+            // An opening popup shows its editor once the animation ends.
+            let delay = self.area.popup == nil ? 0 : Motion.duration + 0.1
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self else { return }
                 let gutter = targetBuffer.editorView.gutter
                 gutter.problems = self.problems.all.filter { $0.fileURL == canonical }
                 gutter.showProblems(atLine: line)
@@ -553,7 +555,7 @@ extension WorkspaceWindowModel {
         } else if area.popup?.entry == SmartEntry.problemsID {
             // Already open as a popup; keep presented.
         } else {
-            open(problemsEntry, asConfigured: true)
+            open(problemsEntry)
         }
     }
 
@@ -589,7 +591,7 @@ extension WorkspaceWindowModel {
         } else if area.popup?.entry == SmartEntry.configureBuildID {
             // Already open as a popup; keep presented.
         } else {
-            open(editorEntry, asConfigured: true)
+            open(editorEntry)
         }
     }
 

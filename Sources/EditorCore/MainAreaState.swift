@@ -44,8 +44,7 @@ public enum DropZone: Equatable, Sendable {
 /// One place at a time: an entry shows in a pane or in the popup stack, never both, so a file's
 /// single text view always has one owner. Opening a popup takes the entry out of its pane.
 /// Closing pops the top popup; expanding turns the top popup into a pane (and dismisses the rest
-/// of the stack), returning where it came from if it was the base popup and the layout hasn't
-/// changed meanwhile.
+/// of the stack), returning where it came from if the layout hasn't changed meanwhile.
 public struct MainAreaState: Equatable, Sendable, Codable {
     public private(set) var layout = MainAreaLayout()
     /// Stacked popups, oldest at index 0 and active top popup at `last`. Not saved: a restored
@@ -57,13 +56,15 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     public struct Popup: Equatable, Sendable {
         public var entry: String
         var kind: SmartEntry.Kind
-        /// The layout before the base popup's entry left its pane, and right after. If nothing
-        /// changed while the popup was open, expanding it restores the first exactly (same pane IDs).
+        /// The layout before the entry left its pane, and right after. If nothing changed while
+        /// the popup was open, going back to the pane restores the first exactly (same pane IDs).
         var layoutBefore: MainAreaLayout?
         var layoutAfter: MainAreaLayout?
         /// True when peeking a read-only representation (such as a Git diff) over an
         /// already-open pane without taking that pane out of the layout.
         public var keepsPane = false
+        /// Opened on top of another popup, so closing it gives its entry back to its pane.
+        var isStacked = false
         /// It left a pane to become the popup; expanding it goes back there.
         public var cameFromPane: Bool { layoutBefore != nil }
     }
@@ -85,53 +86,54 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     /// Pushes `entry` onto the popup stack. If `entry` is already earlier in the stack, pops back
     /// to it instead of duplicating. Unless `keepsPane` is true (a read-only peek such as a Git
     /// diff), an entry shown in a pane leaves it: the split collapses and focus moves to its
-    /// sibling. Only the base popup records `layoutBefore`/`layoutAfter` for exact pane restore.
+    /// sibling.
     public mutating func openPopup(_ entry: SmartEntry, keepsPane: Bool = false) {
         if popups.last?.entry == entry.id && popups.last?.keepsPane == keepsPane { return }
-        if let existingIndex = popups.firstIndex(where: { $0.entry == entry.id }) {
-            popups.removeSubrange((existingIndex + 1)..<popups.count)
+        if popups.contains(where: { $0.entry == entry.id }) {
+            popPopups(to: entry.id)
             return
         }
-        var next = Popup(entry: entry.id, kind: entry.kind, keepsPane: keepsPane)
+        var next = Popup(entry: entry.id, kind: entry.kind, keepsPane: keepsPane, isStacked: !popups.isEmpty)
         if !keepsPane, let pane = layout.pane(containing: entry.id) {
-            let recordRestore = popups.isEmpty
-            if recordRestore { next.layoutBefore = layout }
+            next.layoutBefore = layout
             layout.close(pane)
-            if recordRestore { next.layoutAfter = layout }
+            next.layoutAfter = layout
         }
         popups.append(next)
     }
 
-    /// Pops the top popup. Its entry stays out of the main area.
+    /// Pops the top popup. A stacked popup's entry goes back to the pane it left, unless the
+    /// layout changed meanwhile; otherwise the entry stays out of the main area.
     public mutating func closePopup() {
-        if !popups.isEmpty { popups.removeLast() }
+        guard let closed = popups.popLast() else { return }
+        if closed.isStacked { returnToPane(closed) }
+    }
+
+    /// Undoes `popup`'s entry leaving its pane, if the layout hasn't changed since. Popups close
+    /// last-in first-out, so each one finds the layout as it left it.
+    private mutating func returnToPane(_ popup: Popup) {
+        if let before = popup.layoutBefore, layout == popup.layoutAfter { layout = before }
     }
 
     /// Dismisses every popup in the stack.
     public mutating func closeAllPopups() {
-        popups.removeAll()
+        while !popups.isEmpty { closePopup() }
     }
 
     /// Pops every popup above the one showing `entryID`, bringing that popup to the top.
     public mutating func popPopups(to entryID: String) {
-        guard let index = popups.firstIndex(where: { $0.entry == entryID }) else { return }
-        popups.removeSubrange((index + 1)..<popups.count)
+        guard popups.contains(where: { $0.entry == entryID }) else { return }
+        while popups.last?.entry != entryID { closePopup() }
     }
 
     /// Expands the top popup into a pane, dismissing any remaining popups behind it. An entry that
-    /// came from a pane as the base popup goes back exactly where it was if the layout hasn't
-    /// changed meanwhile; otherwise it opens in the fixed layout (blank slot or least recently
+    /// came from a pane goes back exactly where it was if the layout hasn't changed meanwhile; otherwise it opens in the fixed layout (blank slot or least recently
     /// used pane).
     @discardableResult
     public mutating func expandPopup() -> MainAreaLayout.PaneID? {
-        guard let current = popups.last else { return nil }
-        popups.removeAll()
-        if let before = current.layoutBefore, layout == current.layoutAfter,
-           let pane = before.pane(containing: current.entry) {
-            layout = before
-            layout.focus(pane)
-            return pane
-        }
+        guard let current = popups.popLast() else { return nil }
+        returnToPane(current)
+        closeAllPopups()
         if let existing = layout.pane(containing: current.entry) {
             layout.focus(existing)
             return existing
@@ -174,25 +176,6 @@ public struct MainAreaState: Equatable, Sendable, Codable {
     public mutating func open(_ entry: SmartEntry) -> MainAreaLayout.PaneID {
         popups.removeAll { $0.entry == entry.id }
         return layout.open(entry.id)
-    }
-
-    /// Opens an entry according to its group's configured placement (`pane` or `popup`).
-    /// An entry already in a pane is focused; an entry already in the popup expands into a pane.
-    public mutating func open(_ entry: SmartEntry, placement: EntryPlacement) {
-        if let existing = layout.pane(containing: entry.id) {
-            layout.focus(existing)
-            return
-        }
-        if popup?.entry == entry.id {
-            expandPopup()
-            return
-        }
-        if placement == .popup {
-            openPopup(entry)
-        } else {
-            popups.removeAll { $0.entry == entry.id }
-            layout.open(entry.id)
-        }
     }
 
     /// Opens an entry at an explicit location (a drop or a directional menu command). An entry

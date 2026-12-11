@@ -203,6 +203,54 @@ import Testing
         #expect(state.popups.map(\.entry) == ["a"])
     }
 
+    @Test func closingAStackedPopupReturnsItsEntryToItsPane() {
+        var state = MainAreaState()
+        let a = state.open(file("a"))
+        state.open(file("b"), at: .split(a, .right))
+        let before = state.layout
+
+        // One at a time.
+        state.openPopup(file("find"))
+        state.openPopup(file("a"))
+        state.openPopup(file("b"))
+        #expect(state.layout.leaves.isEmpty)
+        state.closePopup()
+        #expect(state.layout.leaves.map(\.entry) == ["b"])
+        state.closePopup()
+        #expect(state.popups.map(\.entry) == ["find"])
+        #expect(state.layout == before)
+
+        // Jumping back, and dismissing the whole stack.
+        state.openPopup(file("a"))
+        state.openPopup(file("b"))
+        state.popPopups(to: "find")
+        #expect(state.layout == before)
+        state.openPopup(file("a"))
+        state.closeAllPopups()
+        #expect(state.layout == before)
+
+        // Expanding the top one puts the others back too.
+        state.openPopup(file("find"))
+        state.openPopup(file("a"))
+        state.openPopup(file("x"))
+        state.openPopup(file("b"))
+        state.expandPopup()
+        #expect(state.popups.isEmpty)
+        #expect(state.layout.root == before.root)
+        #expect(state.layout.focusedEntry == "b")
+    }
+
+    @Test func aStackedPopupStaysOutIfTheLayoutChangedMeanwhile() {
+        var state = MainAreaState()
+        let a = state.open(file("a"))
+        state.openPopup(file("find"))
+        state.openPopup(file("a"))
+        state.splitBlank(from: a, edge: .right)
+        state.closePopup()
+        #expect(state.layout.pane(containing: "a") == nil)
+        #expect(state.popups.map(\.entry) == ["find"])
+    }
+
     @Test func thePopupIsNotSaved() throws {
         var state = MainAreaState()
         let a = state.open(file("a"))

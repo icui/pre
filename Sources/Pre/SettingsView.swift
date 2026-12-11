@@ -621,16 +621,9 @@ private struct SettingsContent: View {
                     .disabled(!window.settings.bool(for: .intelligenceEnabled))
             }
         }
-        let placementKeys = EntryPlacementGroup.allCases.map(\.key)
-        if !filtering || placementKeys.contains(where: { matches(key: $0) }) {
-            Section {
-                ForEach(placementKeys.filter { !filtering || matches(key: $0) }, id: \.rawValue) { key in
-                    SettingEnumPickerRow(key: key, context: editContext)
-                }
-            } header: {
-                Text("Where Entries Open")
-            } footer: {
-                Text("Choose whether an entry opens in a pane or as a popup when it isn't already visible. Applies to sidebar clicks, the Go menu, the unified input box, menu commands and their shortcuts, and new chats, terminals or builds.\n• Pane fills a blank slot or replaces the least recently used pane without changing your split layout.\n• Popup floats over the window.\nTo choose where Find in Files opens matched files, see General › Open Find Results In.")
+        if !filtering || matches(key: .utilitiesOpenAsPopups) {
+            Section("Where Entries Open") {
+                SettingToggleRow(key: .utilitiesOpenAsPopups, context: editContext)
             }
         }
     }
@@ -709,19 +702,12 @@ private struct SettingsContent: View {
     @ViewBuilder
     private func generalSections(filtering: Bool) -> some View {
         let showKeepPreOutOfGit = !filtering || matches(key: .workspaceKeepPreOutOfGit)
-        let showFindOpenResultIn = !filtering || matches(key: .findOpenResultIn)
         let showPlanFolder = !filtering || matches(key: .planFolder)
-        if showKeepPreOutOfGit || showFindOpenResultIn || showPlanFolder {
+        if showKeepPreOutOfGit || showPlanFolder {
             Section("Workspace") {
                 if showKeepPreOutOfGit {
                     SettingToggleRow(
                         key: .workspaceKeepPreOutOfGit,
-                        context: editContext
-                    )
-                }
-                if showFindOpenResultIn {
-                    SettingEnumPickerRow(
-                        key: .findOpenResultIn,
                         context: editContext
                     )
                 }

@@ -50,7 +50,7 @@ Switch sections using the bar at the top of the Plan pane:
 | Section | What you manage there |
 | --- | --- |
 | **Overview** | Edit the goal title in place and expand **Intent** for longer Markdown notes |
-| **Docs** | Link workspace-relative Markdown files (such as `DESIGN.md`); click to open in an editor pane |
+| **Docs** | Link workspace-relative Markdown files (such as `DESIGN.md`); click to open as a popup |
 | **Decisions** | Record **Decisions** (**Decided**, **Proposed**, **Deferred**) and **Open Questions** linked to steps |
 | **Log** | Edit **Current State** (**Summary**, **Next**, **Needs Human Check**) and add dated **Handoff Log** entries |
 | **Archive** | Browse archived steps, docs, decisions, questions, and log entries; **Restore** or **Delete** them |

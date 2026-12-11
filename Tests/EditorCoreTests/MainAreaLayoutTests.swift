@@ -160,7 +160,7 @@ import Testing
         let p2 = area.open(b, at: .split(p1, .right))
         // Focus p1 so p2 becomes least recently used.
         area.focus(p1)
-        area.open(c, placement: .pane)
+        area.open(c)
         #expect(area.layout.slots.count == 2)
         #expect(area.layout.entry(in: p1) == "a")
         #expect(area.layout.entry(in: p2) == "c")
@@ -173,7 +173,7 @@ import Testing
         #expect(area.layout.entry(in: p2) == "c")
 
         // Next non-popup open fills the blank slot rather than evicting p2.
-        area.open(d, placement: .pane)
+        area.open(d)
         #expect(area.layout.slots.count == 2)
         #expect(area.layout.entry(in: p1) == "d")
         #expect(area.layout.entry(in: p2) == "c")
@@ -194,7 +194,7 @@ import Testing
         let p1 = area.open(a)
 
         // Popups still float.
-        area.open(settings, placement: .popup)
+        area.openPopup(settings)
         #expect(area.popup?.entry == "settings")
         #expect(area.layout.slots.count == 1)
         area.closePopup()

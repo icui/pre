@@ -2,18 +2,6 @@ import AppKit
 import EditorCore
 import SwiftUI
 
-/// How clicking or activating a match in Find in Files opens the target file.
-enum SearchOpenPlacement: Equatable {
-    /// Opens using the window's configured `find.openResultIn` setting (default: popup).
-    case configuredDefault
-    /// Opens in the main area (closing the Find popup if open).
-    case mainArea
-    /// Opens the matched file directly as a popup card.
-    case popup
-    /// Opens the matched file in a split on the given edge of the focused pane.
-    case split(MainAreaLayout.Edge)
-}
-
 /// Per-window state for the Find in Files smart entry (`⇧⌘F`), including streaming results,
 /// cancellation, filter options, keyboard selection, and Step 16 AFM3 hooks.
 @MainActor
@@ -1095,16 +1083,10 @@ struct FindInFilesView: View {
             let scope = refCount == 0
                 ? (window.mainFolder?.lastPathComponent ?? "workspace")
                 : "\(window.mainFolder?.lastPathComponent ?? "workspace") and \(refCount) reference \(refCount == 1 ? "folder" : "folders")"
-            let openHint: String = switch window.effectiveFindResultOpenMode {
-            case .popup:
-                "Press Return to open a match as a popup, or Option-click to open in a pane."
-            case .mainArea, .automatic:
-                "Press Return to open a match in a pane, or Option-click to open as a popup."
-            }
             ContentUnavailableView(
                 "Find in Files",
                 systemImage: "magnifyingglass.circle",
-                description: Text("Search across \(scope). \(openHint)")
+                description: Text("Search across \(scope). Press Return to open a match as a popup, or Option-click to open it in a pane.")
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if state.errorMessage != nil {
@@ -1163,7 +1145,6 @@ struct FindInFilesView: View {
                                         file: file,
                                         match: match,
                                         isSelected: state.selectedMatchID == rowID,
-                                        defaultOpenMode: window.effectiveFindResultOpenMode,
                                         onSelect: { state.selectedMatchID = rowID },
                                         onOpen: { placement in
                                             state.selectedMatchID = rowID
@@ -1224,24 +1205,12 @@ struct FindInFilesView: View {
 
     private func submitFromSearchField() {
         if let target = state.selectedTarget(), !state.isSearching {
-            let placement = placementFromCurrentModifiers(defaultMode: window.effectiveFindResultOpenMode)
+            let placement = LinkPlacement.forClick
             window.openSearchMatch(target.file, match: target.match, placement: placement)
         } else {
             state.scheduleSearch(in: window, immediate: true)
         }
     }
-}
-
-@MainActor
-private func placementFromCurrentModifiers(defaultMode: FindResultOpenMode) -> SearchOpenPlacement {
-    let flags = NSApp.currentEvent?.modifierFlags.intersection(.deviceIndependentFlagsMask) ?? []
-    if flags.contains(.option) {
-        return defaultMode == .popup ? .mainArea : .popup
-    }
-    if flags.contains(.command) {
-        return .split(.right)
-    }
-    return .configuredDefault
 }
 
 // MARK: - File Group Header & Match Rows
@@ -1299,7 +1268,7 @@ private struct FindFileGroupHeader: View {
     let isCollapsed: Bool
     let showRootLabel: Bool
     let onToggle: () -> Void
-    let onOpenFile: (SearchOpenPlacement) -> Void
+    let onOpenFile: (LinkPlacement) -> Void
     let onOpenFolder: () -> Void
     let onOpenInBackground: () -> Void
     let onRevealInFinder: () -> Void
@@ -1359,9 +1328,8 @@ private struct FindFileGroupHeader: View {
             .onTapGesture { onToggle() }
             .onHover { hover.isHovering = $0 }
             .contextMenu {
-                Button("Open First Match") { onOpenFile(.configuredDefault) }
-                Button("Open as Popup") { onOpenFile(.popup) }
-                Button("Open in Main Area") { onOpenFile(.mainArea) }
+                Button("Open First Match") { onOpenFile(.popup) }
+                Button("Open in Pane") { onOpenFile(.pane) }
                 Button("Open in Background") { onOpenInBackground() }
                 Divider()
                 Button("Open to the Right") { onOpenFile(.split(.right)) }
@@ -1379,9 +1347,8 @@ private struct FindMatchRow: View {
     let file: SearchFileResult
     let match: SearchMatch
     let isSelected: Bool
-    let defaultOpenMode: FindResultOpenMode
     let onSelect: () -> Void
-    let onOpen: (SearchOpenPlacement) -> Void
+    let onOpen: (LinkPlacement) -> Void
     let onOpenFolder: () -> Void
     let onRevealInFinder: () -> Void
     @StateObject private var hover = ResultRowHoverState()
@@ -1404,7 +1371,7 @@ private struct FindMatchRow: View {
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .onTapGesture {
-                onOpen(placementFromCurrentModifiers(defaultMode: defaultOpenMode))
+                onOpen(.forClick)
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(file.fileName), line \(match.line): \(match.previewText)")
@@ -1412,24 +1379,12 @@ private struct FindMatchRow: View {
 
             if hover.isHovering || isSelected {
                 HStack(spacing: 4) {
-                    if defaultOpenMode != .popup {
-                        quickOpenButton(
-                            symbol: "rectangle.center.inset.filled",
-                            help: "Open Match as Popup (⌥-Click)",
-                            label: "Open Match as Popup",
-                            placement: .popup
-                        )
-                    }
-                    if defaultOpenMode != .mainArea {
-                        quickOpenButton(
-                            symbol: "rectangle",
-                            help: defaultOpenMode == .popup
-                                ? "Open Match in Main Area (⌥-Click)"
-                                : "Open Match in Main Area (⌘-Click)",
-                            label: "Open Match in Main Area",
-                            placement: .mainArea
-                        )
-                    }
+                    quickOpenButton(
+                        symbol: "rectangle",
+                        help: "Open Match in Pane (⌥-Click)",
+                        label: "Open Match in Pane",
+                        placement: .pane
+                    )
                     quickOpenButton(
                         symbol: "rectangle.split.2x1",
                         help: "Open Match to the Right (⌘-Click)",
@@ -1458,9 +1413,8 @@ private struct FindMatchRow: View {
             AddToChatAction(window: window) {
                 .selection(match.previewText, path: window.chatPath(for: file.fileURL), firstLine: match.line, lastLine: match.line)
             }
-            Button("Open") { onOpen(.configuredDefault) }
-            Button("Open as Popup") { onOpen(.popup) }
-            Button("Open in Main Area") { onOpen(.mainArea) }
+            Button("Open") { onOpen(.popup) }
+            Button("Open in Pane") { onOpen(.pane) }
             Divider()
             Button("Open to the Right") { onOpen(.split(.right)) }
             Button("Open to the Left") { onOpen(.split(.left)) }
@@ -1476,7 +1430,7 @@ private struct FindMatchRow: View {
         symbol: String,
         help: String,
         label: String,
-        placement: SearchOpenPlacement
+        placement: LinkPlacement
     ) -> some View {
         Button {
             onOpen(placement)

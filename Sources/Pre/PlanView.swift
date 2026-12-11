@@ -1386,7 +1386,7 @@ private struct PlanStepDetailView: View {
                         Text("Chats").font(.caption2).foregroundStyle(.paneSecondary)
                         ForEach(relatedChats) { chat in
                             Button {
-                                window.open(chat.entry)
+                                window.openLink(chat.entry, placement: .forClick)
                             } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: SmartEntry.Kind.chat.symbolName)

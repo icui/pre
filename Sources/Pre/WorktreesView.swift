@@ -78,7 +78,7 @@ extension WorkspaceWindowModel {
     /// Opens the Worktrees entry (according to Source Control placement) and lists it in the sidebar.
     func showWorktrees() {
         guard let git else { return }
-        open(git.worktreesEntry, asConfigured: true)
+        open(git.worktreesEntry)
     }
 
     /// Opens the Worktrees entry and expands the inline New Worktree form.

@@ -167,7 +167,7 @@ struct TaskRunView: View {
                             ForEach(runProblems.prefix(20)) { problem in
                                 Button {
                                     window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column,
-                                                                   showsProblems: true)
+                                                                   showsProblems: true, placement: .forClick)
                                 } label: {
                                     HStack(spacing: 4) {
                                         Image(systemName: problem.severity.symbolName)
@@ -365,9 +365,18 @@ struct ProblemsView: View {
                                 ForEach(group.problems) { problem in
                                     ProblemRow(problem: problem) {
                                         window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column,
-                                                                   showsProblems: true)
+                                                                   showsProblems: true, placement: .forClick)
                                     }
                                     .contextMenu {
+                                        Button("Open") {
+                                            window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column,
+                                                                       showsProblems: true)
+                                        }
+                                        Button("Open in Pane") {
+                                            window.openProblemLocation(problem.fileURL, line: problem.line, column: problem.column,
+                                                                       showsProblems: true, placement: .pane)
+                                        }
+                                        Divider()
                                         AddToChatAction(window: window) { .problems([problem]) }
                                         Divider()
                                         Button(EditorCommand.openContainingFolder.descriptor.title) {
