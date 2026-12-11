@@ -2077,11 +2077,7 @@ private struct RunReviewCard: View {
                                 .font(.caption)
                                 .help("Open \(change.path) at line \(hunk.focusLine); Back (⌃⌘←) returns to where you were")
                         }
-                        ScrollView(.horizontal) {
-                            Text(GitColors.patch(hunk.text, insideFile: true, minLineNumberWidth: gutterWidth))
-                                .font(.callout.monospaced())
-                                .popupSafeTextSelection()
-                        }
+                        InlineHunkDiffView(hunkText: hunk.text, gutterWidth: gutterWidth, window: window)
                     }
                 }
             }

@@ -18,6 +18,13 @@ Choose what **Commit** includes from the menu beside the commit field (Pre remem
 | **All Tracked Changes** | Every modified or deleted tracked file |
 | **All Including New Files** | Tracked changes plus untracked files |
 
+## Diff layout (Split and Unified)
+
+Diff views — working changes, file comparisons, commits, branch changes, and chat change reviews — support both a GitHub-style **Split** (side-by-side two-column) layout and a single-column **Unified** layout.
+
+- Choose **Split** (default) or **Unified** under **Settings → Editor → Diffs → Diff Layout** (`editor.diffLayout`). You can set it globally or override it per workspace.
+- In **Split** mode, wide panes show old and new code side by side with aligned line numbers and intraline change highlights. Narrow panes, splits, and popups automatically fall back to **Unified** without changing your setting.
+
 ## Browse commit history
 
 Open **Changes** to see working changes and commit history together. Wide panes show them side by side. Narrow or tall panes stack them. Drag the divider to resize the sections, or click the clock button at the top right of **Changes** to hide or show commit history. Pre remembers the divider position separately for each layout, even after you quit. Filter commits by subject, author or hash, click **Load More Commits** to load past the initial 200, and click a commit to inspect its patch (right-click a row for **Open**, **Open as Popup**, or **Copy Commit Hash**). You can also right-click any commit in the sidebar and choose **Show Commit History in Changes**.

@@ -333,6 +333,7 @@ public extension SettingKey where Value == String {
     static let findOpenResultIn = SettingKey<String>("find.openResultIn")
     static let planFolder = SettingKey<String>("plan.folder")
     static let editorFontFamily = SettingKey<String>("editor.fontFamily")
+    static let editorDiffLayout = SettingKey<String>("editor.diffLayout")
     static let environmentPathOverride = SettingKey<String>("environment.pathOverride")
     static let agentDefaultProvider = SettingKey<String>("agent.defaultProvider")
     static let agentPermissionLevel = SettingKey<String>("agent.permissionLevel")
@@ -606,6 +607,19 @@ public struct SettingsRegistry: Equatable, Sendable {
             valueType: .bool,
             defaultValue: .bool(true),
             scope: .language,
+            agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
+            key: SettingKey.editorDiffLayout.rawValue,
+            title: "Diff Layout",
+            description: "Show diffs side by side in two columns when the pane is wide enough (falling back to unified in narrow panes and popups), or always use a single-column unified layout.",
+            section: .editor,
+            valueType: .enumeration([
+                SettingEnumOption(value: "split", label: "Split"),
+                SettingEnumOption(value: "unified", label: "Unified")
+            ]),
+            defaultValue: .string("split"),
+            scope: .workspace,
             agentPolicy: .proposeChange
         ),
 

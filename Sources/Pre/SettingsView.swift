@@ -1011,6 +1011,15 @@ private struct SettingsContent: View {
                 }
             }
         }
+
+        if !filtering || matches(key: .editorDiffLayout) {
+            Section("Diffs") {
+                SettingEnumPickerRow(
+                    key: .editorDiffLayout,
+                    context: editContext
+                )
+            }
+        }
     }
 
     @ViewBuilder

@@ -6,7 +6,7 @@ Press **⌘,** and start typing—the filter field already has focus, so your te
 
 - **Workspace** (**Settings → General → Workspace**): configure whether `.pre/` stays out of Git, where **Find in Files** opens matches, and the **Plan Folder** (`plan.folder`) for committed plans (such as `docs/plan`). Use **Move Plan…** there or in the **Plan** menu to move an existing plan.
 - **Title Bar** and **Pane Headers** (**Settings → General**): choose which title bar items and header controls show (`titlebar.hiddenItems`, `paneHeader.hiddenItems`). By default, the title bar shows Sidebar Toggle, Branch & Worktree, and on-demand Pull Request, Live Activity, and Problems indicators, while optional action and layout buttons (Run Task, New Chat, New Terminal, Layout Menu, Split Right, Split Below) are off. Right-clicking the title bar or a pane header changes the same settings.
-- **Editor**: adjust font, tab width, line numbers, and word wrap.
+- **Editor**: adjust font, tab width, line numbers, word wrap, and **Diff Layout** (**Split** or **Unified**, `editor.diffLayout`).
 - **Keyboard Shortcuts**: rebind commands; shortcuts can be scoped to which pane has focus.
 - **On-Device Intelligence** (**Settings → General**): turn the **On-Device Model** on or off, and choose whether it predicts intent while you type and auto-generates commit messages. **Pull Requests → Draft Pull Requests With** picks who drafts new pull requests (the on-device model or an agent CLI).
 - **Diagnostics**: if a settings file contains an unknown key or invalid value, Pre ignores that entry and reports it in **Problems** and under **Settings → General → Settings Diagnostics**.

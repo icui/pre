@@ -1248,13 +1248,24 @@ struct FileChangesView: View {
     @StateObject private var patch = PatchContent()
 
     var body: some View {
-        SearchablePatchView(text: patch.text, entryID: entryID, title: "Find in Comparison", window: model)
-            .task(id: model.gitRevision) {
-                guard let repo = model.git, let change = repo.change(for: url) else { return }
-                let text = GitColors.patch(await model.filePatch(change, in: repo))
-                if !Task.isCancelled { patch.text = text }
+        DiffPatchView(
+            document: patch.splitDocument,
+            unifiedText: patch.text,
+            entryID: entryID,
+            title: "Find in Comparison",
+            window: model
+        )
+        .task(id: model.gitRevision) {
+            guard let repo = model.git, let change = repo.change(for: url) else { return }
+            let raw = await model.filePatch(change, in: repo)
+            let text = GitColors.patch(raw)
+            let split = SplitDiffDocument.parse(raw)
+            if !Task.isCancelled {
+                patch.text = text
+                patch.splitDocument = split
             }
-            .id(url)
+        }
+        .id(url)
     }
 }
 
@@ -1383,18 +1394,22 @@ struct PatchText: NSViewRepresentable {
 
 private final class PatchContent: ObservableObject {
     @Published var text = AttributedString()
+    @Published var splitDocument = SplitDiffDocument(preamble: [], files: [], hasSplitContent: false)
     @Published var hunks: GitHunkPatch?
     @Published var hunkLineNumberWidth = 0
     @Published var renderedHeader = AttributedString()
     @Published var renderedHunks: [AttributedString] = []
+    @Published var splitHunks: [SplitDiffDocument.Hunk] = []
 }
 
 private struct HunkDiffView: View {
     let entry: SmartEntry
     let findEntryID: SmartEntry.ID
     let hunks: GitHunkPatch
+    let hunkLineNumberWidth: Int
     let renderedHeader: AttributedString
     let renderedHunks: [AttributedString]
+    let splitHunks: [SplitDiffDocument.Hunk]
     @ObservedObject var model: WorkspaceWindowModel
     @StateObject private var findController = SegmentedFindController()
 
@@ -1402,8 +1417,10 @@ private struct HunkDiffView: View {
         HunkDiffContent(
             entry: entry,
             hunks: hunks,
+            hunkLineNumberWidth: hunkLineNumberWidth,
             renderedHeader: renderedHeader,
             renderedHunks: renderedHunks,
+            splitHunks: splitHunks,
             model: model,
             findController: findController,
             findState: findController.findState
@@ -1415,67 +1432,179 @@ private struct HunkDiffView: View {
 private struct HunkDiffContent: View {
     let entry: SmartEntry
     let hunks: GitHunkPatch
+    let hunkLineNumberWidth: Int
     let renderedHeader: AttributedString
     let renderedHunks: [AttributedString]
+    let splitHunks: [SplitDiffDocument.Hunk]
     @ObservedObject var model: WorkspaceWindowModel
     @ObservedObject var findController: SegmentedFindController
     @ObservedObject var findState: EditorFindState
 
+    private var prefersSplit: Bool {
+        DiffLayoutMode.from(model.settings) == .split
+    }
+
     var body: some View {
         let _ = findController.highlightRevision
-        VStack(spacing: 0) {
-            if findState.isPresented {
-                EditorFindBar(buffer: findController, state: findState, title: "Find in Diff")
-                Divider()
-            }
-            ScrollViewReader { proxy in
-                ScrollView([.vertical, .horizontal]) {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        Text(findController.highlighted(renderedHeader, segment: 0))
-                            .id(0)
-                        ForEach(hunks.hunks.indices, id: \.self) { index in
-                            HStack {
-                                Button(entry.detail == "Staged" ? "Unstage Hunk" : "Stage Hunk") {
-                                    let reverse = entry.detail == "Staged" ? ["-R"] : []
-                                    Task {
-                                        await model.runGitAction(["apply", "--cached", "--whitespace=nowarn"] + reverse + ["-"],
-                                                                 stdin: hunks.patch(for: index))
-                                    }
-                                }
-                                if entry.detail == "Unstaged" {
-                                    Button("Discard Hunk…") { model.discardHunk(hunks.patch(for: index), file: entry.title) }
-                                }
-                            }
-                            if renderedHunks.indices.contains(index) {
-                                Text(findController.highlighted(renderedHunks[index], segment: index + 1))
-                                    .id(index + 1)
-                            }
-                        }
-                    }
-                    .font(.body.monospaced()).popupSafeTextSelection().forwardReadOnlyTyping().padding()
+        GeometryReader { geometry in
+            let showSplit = prefersSplit
+                && geometry.size.width >= DiffLayoutMode.splitMinimumWidth
+                && splitHunks.count == hunks.hunks.count
+                && !splitHunks.isEmpty
+            VStack(spacing: 0) {
+                if findState.isPresented {
+                    EditorFindBar(buffer: findController, state: findState, title: "Find in Diff")
+                    Divider()
                 }
-                .onChange(of: findController.scrollRequest) {
-                    if let target = findController.activeMatchSegment {
-                        withAnimation(.easeInOut(duration: 0.15)) {
-                            proxy.scrollTo(target, anchor: .center)
-                        }
-                    }
+                if showSplit {
+                    splitBody
+                } else {
+                    unifiedBody
                 }
             }
-        }
-        .onAppear { syncSegments() }
-        .onChange(of: renderedHunks) {
-            syncSegments()
-            if findState.isPresented {
-                findController.updateFindMatches(jumpToNearest: false)
+            .onAppear { syncSegments(showSplit: showSplit) }
+            .onChange(of: renderedHunks) {
+                syncSegments(showSplit: showSplit)
+                if findState.isPresented {
+                    findController.updateFindMatches(jumpToNearest: false)
+                }
+            }
+            .onChange(of: showSplit) { _, newValue in
+                syncSegments(showSplit: newValue)
+                if findState.isPresented {
+                    findController.updateFindMatches(jumpToNearest: false)
+                }
             }
         }
     }
 
-    private func syncSegments() {
-        let headerString = String(renderedHeader.characters)
-        let hunkStrings = renderedHunks.map { String($0.characters) }
-        findController.segments = { [headerString] + hunkStrings }
+    @ViewBuilder
+    private func hunkActionButtons(index: Int) -> some View {
+        HStack(spacing: 6) {
+            Button(entry.detail == "Staged" ? "Unstage Hunk" : "Stage Hunk") {
+                let reverse = entry.detail == "Staged" ? ["-R"] : []
+                Task {
+                    await model.runGitAction(["apply", "--cached", "--whitespace=nowarn"] + reverse + ["-"],
+                                             stdin: hunks.patch(for: index))
+                }
+            }
+            .controlSize(.small)
+            if entry.detail == "Unstaged" {
+                Button("Discard Hunk…") { model.discardHunk(hunks.patch(for: index), file: entry.title) }
+                    .controlSize(.small)
+            }
+        }
+    }
+
+    private var splitBody: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(hunks.hunks.indices, id: \.self) { index in
+                        if index > 0 {
+                            SplitDiffColors.divider.frame(height: 1)
+                        }
+                        let hunk = splitHunks[index]
+                        SplitDiffHunkHeaderRow(
+                            header: hunk.header,
+                            fragmentLength: hunk.fragmentLength,
+                            segmentID: SplitDiffSegmentID.hunkHeader(file: 0, hunk: index),
+                            findController: findController
+                        ) {
+                            hunkActionButtons(index: index)
+                        }
+                        SplitDiffColors.divider.frame(height: 1)
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(hunk.rows, id: \.id) { row in
+                                SplitDiffRowView(
+                                    row: row,
+                                    fileID: 0,
+                                    hunkID: index,
+                                    lineNumberWidth: hunkLineNumberWidth,
+                                    findController: findController
+                                )
+                            }
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(SplitDiffColors.border, lineWidth: 0.75)
+                )
+                .padding(12)
+                .popupSafeTextSelection()
+                .forwardReadOnlyTyping()
+            }
+            .onChange(of: findController.scrollRequest) {
+                if let target = findController.activeMatchTarget {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        proxy.scrollTo(target, anchor: .center)
+                    }
+                }
+            }
+        }
+    }
+
+    private var unifiedBody: some View {
+        ScrollViewReader { proxy in
+            ScrollView([.vertical, .horizontal]) {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    Text(findController.highlighted(renderedHeader, segment: 0))
+                        .id(0)
+                    ForEach(hunks.hunks.indices, id: \.self) { index in
+                        hunkActionButtons(index: index)
+                        if renderedHunks.indices.contains(index) {
+                            Text(findController.highlighted(renderedHunks[index], segment: index + 1))
+                                .id(index + 1)
+                        }
+                    }
+                }
+                .font(.body.monospaced()).popupSafeTextSelection().forwardReadOnlyTyping().padding()
+            }
+            .onChange(of: findController.scrollRequest) {
+                if let target = findController.activeMatchSegment {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        proxy.scrollTo(target, anchor: .center)
+                    }
+                }
+            }
+        }
+    }
+
+    private func syncSegments(showSplit: Bool) {
+        if showSplit {
+            let hunksCopy = splitHunks
+            findController.structuredSegments = {
+                var segments: [SegmentedFindController.Segment] = []
+                for (hunkIndex, hunk) in hunksCopy.enumerated() {
+                    segments.append(.init(
+                        id: SplitDiffSegmentID.hunkHeader(file: 0, hunk: hunkIndex),
+                        text: hunk.header
+                    ))
+                    for row in hunk.rows {
+                        if let left = row.left, !left.text.isEmpty {
+                            segments.append(.init(
+                                id: SplitDiffSegmentID.cell(file: 0, hunk: hunkIndex, row: row.id, isRight: false),
+                                text: left.text
+                            ))
+                        }
+                        if let right = row.right, !right.text.isEmpty {
+                            segments.append(.init(
+                                id: SplitDiffSegmentID.cell(file: 0, hunk: hunkIndex, row: row.id, isRight: true),
+                                text: right.text
+                            ))
+                        }
+                    }
+                }
+                return segments
+            }
+        } else {
+            findController.structuredSegments = nil
+            let headerString = String(renderedHeader.characters)
+            let hunkStrings = renderedHunks.map { String($0.characters) }
+            findController.segments = { [headerString] + hunkStrings }
+        }
     }
 }
 
@@ -1517,13 +1646,16 @@ struct GitContent: View {
                             entry: entry,
                             findEntryID: effectiveFindEntryID,
                             hunks: hunks,
+                            hunkLineNumberWidth: patch.hunkLineNumberWidth,
                             renderedHeader: patch.renderedHeader,
                             renderedHunks: patch.renderedHunks,
+                            splitHunks: patch.splitHunks,
                             model: model
                         )
                     } else {
-                        SearchablePatchView(
-                            text: patch.text,
+                        DiffPatchView(
+                            document: patch.splitDocument,
+                            unifiedText: patch.text,
                             entryID: effectiveFindEntryID,
                             title: entry.kind == .commit ? "Find in Commit" : "Find in Diff",
                             window: model
@@ -1544,11 +1676,19 @@ struct GitContent: View {
                         patch.renderedHunks = hunks.hunks.map {
                             GitColors.patch(String(decoding: $0, as: UTF8.self), insideFile: true, minLineNumberWidth: width)
                         }
+                        patch.splitHunks = hunks.hunks.compactMap { data in
+                            let raw = String(decoding: data, as: UTF8.self)
+                            return SplitDiffDocument.parse(raw, insideFile: true, minLineNumberWidth: width)
+                                .files.first?.hunks.first
+                        }
                         patch.text = AttributedString()
+                        patch.splitDocument = SplitDiffDocument(preamble: [], files: [], hasSplitContent: false)
                     } else {
                         patch.renderedHeader = AttributedString()
                         patch.renderedHunks = []
+                        patch.splitHunks = []
                         patch.text = GitColors.patch(text)
+                        patch.splitDocument = SplitDiffDocument.parse(text)
                     }
                 }
                 .id(entry.id)

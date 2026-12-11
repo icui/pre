@@ -212,6 +212,7 @@ struct BranchChangesList: View {
 
 private final class BranchPatchContent: ObservableObject {
     @Published var text = AttributedString()
+    @Published var splitDocument = SplitDiffDocument(preamble: [], files: [], hasSplitContent: false)
 }
 
 /// One file's combined diff over the branch's commits, read-only.
@@ -235,13 +236,20 @@ struct BranchFileDiffView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
             Divider()
-            SearchablePatchView(text: content.text, entryID: entry.id, title: "Find in Diff", window: model)
+            DiffPatchView(
+                document: content.splitDocument,
+                unifiedText: content.text,
+                entryID: entry.id,
+                title: "Find in Diff",
+                window: model
+            )
         }
         .task(id: "\(model.gitRevision)\n\(model.gitHub.pullRequest?.baseRefName ?? "")\n\(base ?? "")\n\(state.snapshot?.key ?? "")") {
             // Re-resolves the base after a branch switch or a new pull request even while Changes is closed.
             await state.refresh(in: model)
             guard let repo = model.git, let base = state.base(for: repo.status.branch) else {
                 content.text = AttributedString("Choose a base branch in Changes › Branch Changes.")
+                content.splitDocument = SplitDiffDocument(preamble: [], files: [], hasSplitContent: false)
                 return
             }
             let file = state.snapshot?.files.first { $0.path == entry.title }
@@ -259,6 +267,7 @@ struct BranchFileDiffView: View {
                 patch = output.stdoutText
             }
             content.text = GitColors.patch(patch)
+            content.splitDocument = SplitDiffDocument.parse(patch)
         }
         .id(entry.id)
     }
