@@ -507,38 +507,34 @@ private struct AgentUsageWindowRow: View {
     }
 }
 
-/// Settings › Agents › Usage section listing all three CLI providers with Refresh controls.
-struct AgentUsageSettingsSection: View {
+/// Single-provider usage block for Settings › Agents (and search results), with Refresh control.
+struct AgentProviderUsageView: View {
     @ObservedObject var window: WorkspaceWindowModel
+    let provider: ChatProvider
+    var showProviderTitle: Bool = false
     @ObservedObject private var store = AgentUsageStore.shared
 
-    private static let providers: [ChatProvider] = [.claude, .codex, .antigravity]
-
     var body: some View {
-        Section(window.agentProfile.map { "Usage · \($0.name)" } ?? "Usage") {
-            ForEach(Self.providers, id: \.self) { provider in
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    providerRow(for: provider, now: context.date)
-                }
-            }
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            content(now: context.date)
         }
     }
 
     @ViewBuilder
-    private func providerRow(for provider: ChatProvider, now: Date) -> some View {
+    private func content(now: Date) -> some View {
         let snapshot = store.snapshot(for: provider, profile: window.agentProfile?.name)
         let isRefreshing = store.isRefreshing(provider, profile: window.agentProfile?.name)
         let canRefresh = AgentUsageRefreshPolicy.supportsActiveRefresh(provider)
 
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(provider.displayName)
-                    .font(.headline)
+            HStack(spacing: 8) {
+                Text(showProviderTitle ? provider.displayName : usageLabel)
+                    .font(showProviderTitle ? .headline : .callout.weight(.medium))
                 Spacer()
                 if let snapshot {
                     Text("Updated \(AgentUsagePopover.relativeTime(snapshot.updatedAt, relativeTo: now))")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.paneSecondary)
                 }
                 if canRefresh {
                     if isRefreshing {
@@ -558,9 +554,16 @@ struct AgentUsageSettingsSection: View {
                      ? "No usage recorded yet."
                      : "Updates automatically during \(provider.displayName) replies.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.paneSecondary)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
+    }
+
+    private var usageLabel: String {
+        if let profile = window.agentProfile {
+            return "Usage · \(profile.name)"
+        }
+        return "Usage"
     }
 }

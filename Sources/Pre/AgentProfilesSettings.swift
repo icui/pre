@@ -2,11 +2,34 @@ import AppKit
 import EditorCore
 import SwiftUI
 
-/// Settings › Agents › Profiles: named agent accounts chosen by the window's main folder.
+@MainActor
+private final class ProfileExpansion: ObservableObject {
+    @Published var expandedNames: Set<String> = []
+
+    func isExpanded(_ name: String) -> Bool {
+        expandedNames.contains(name)
+    }
+
+    func binding(for name: String) -> Binding<Bool> {
+        Binding(
+            get: { self.expandedNames.contains(name) },
+            set: { expanded in
+                if expanded {
+                    self.expandedNames.insert(name)
+                } else {
+                    self.expandedNames.remove(name)
+                }
+            }
+        )
+    }
+}
+
+/// Settings › Profiles: named agent accounts chosen by the window's main folder.
 /// Always edits the global settings file, because a repository must not pick your account.
 struct AgentProfilesSections: View {
     @ObservedObject var settings: SettingsManager
     @ObservedObject var window: WorkspaceWindowModel
+    @StateObject private var expansion = ProfileExpansion()
 
     private var profiles: [AgentProfile] {
         AgentProfile.list(settings.globalLayer.values[AgentProfile.settingKey])
@@ -36,6 +59,7 @@ struct AgentProfilesSections: View {
             profile.folders = [Self.display(folder)]
         }
         write(profiles + [profile])
+        expansion.expandedNames.insert(profile.name)
     }
 
     private func chooseFolder(for index: Int) {
@@ -61,80 +85,119 @@ struct AgentProfilesSections: View {
         return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
+    private func folderSummary(for profile: AgentProfile) -> String {
+        switch profile.folders.count {
+        case 0: return "No folders"
+        case 1: return profile.folders[0]
+        default: return "\(profile.folders[0]) +\(profile.folders.count - 1)"
+        }
+    }
+
     var body: some View {
         let profiles = profiles
+        let activeName = window.agentProfile?.name
+
         Section {
             LabeledContent("This Window") {
-                Text(window.agentProfile?.name ?? "Default")
+                Text(activeName ?? "Default")
                     .foregroundStyle(.paneSecondary)
             }
-            Button("Add Profile") { addProfile() }
         } header: {
-            Text("Profiles")
+            HStack {
+                Text("Profiles")
+                Spacer()
+                Button("Add Profile") { addProfile() }
+                    .controlSize(.small)
+            }
         } footer: {
-            Text("A profile runs Claude Code, Codex and Antigravity with their own config folders, so each keeps its own sign-in, settings and history. A window uses the profile listing the most specific folder containing its main folder; otherwise each agent uses its default account. An empty config folder keeps that agent's default account. Profiles are stored only in your global settings; add extra environment variables with Open JSON.")
+            Text("Profiles run Claude Code, Codex, and Antigravity with separate config folders for sign-in, settings, and history. The most specific matching folder wins; empty fields keep that agent's default account. Stored in global settings only.")
                 .font(.caption)
                 .foregroundStyle(.paneSecondary)
         }
-        ForEach(Array(profiles.enumerated()), id: \.offset) { index, profile in
-            Section {
-                ProfileTextRow(title: "Name", value: profile.name, placeholder: "Name", monospaced: false) { value in
-                    let trimmed = value.trimmingCharacters(in: .whitespaces)
-                    guard !trimmed.isEmpty, !profiles.enumerated().contains(where: { $0.offset != index && $0.element.name == trimmed })
-                    else { return }
-                    let others = profiles.enumerated().filter { $0.offset != index }.map(\.element)
-                    update(index) { $0 = $0.renamed(to: trimmed, avoiding: AgentProfile.configFolders(of: others)) }
-                }
-                LabeledContent("Folders") {
-                    VStack(alignment: .trailing, spacing: 4) {
-                        ForEach(profile.folders, id: \.self) { folder in
-                            HStack(spacing: 6) {
-                                Text(folder)
-                                    .font(.system(.body, design: .monospaced))
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .popupSafeTextSelection()
-                                Button {
-                                    update(index) { $0.folders.removeAll { $0 == folder } }
-                                } label: {
-                                    Image(systemName: "minus.circle")
+
+        if !profiles.isEmpty {
+            Section("Configured Profiles") {
+                ForEach(Array(profiles.enumerated()), id: \.offset) { index, profile in
+                    DisclosureGroup(isExpanded: expansion.binding(for: profile.name)) {
+                        ProfileTextRow(title: "Name", value: profile.name, placeholder: "Name", monospaced: false) { value in
+                            let trimmed = value.trimmingCharacters(in: .whitespaces)
+                            guard !trimmed.isEmpty, !profiles.enumerated().contains(where: { $0.offset != index && $0.element.name == trimmed })
+                            else { return }
+                            let wasExpanded = expansion.expandedNames.remove(profile.name) != nil
+                            let others = profiles.enumerated().filter { $0.offset != index }.map(\.element)
+                            update(index) { $0 = $0.renamed(to: trimmed, avoiding: AgentProfile.configFolders(of: others)) }
+                            if wasExpanded { expansion.expandedNames.insert(trimmed) }
+                        }
+                        LabeledContent("Folders") {
+                            VStack(alignment: .trailing, spacing: 4) {
+                                ForEach(profile.folders, id: \.self) { folder in
+                                    HStack(spacing: 6) {
+                                        Text(folder)
+                                            .font(.system(.body, design: .monospaced))
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                            .popupSafeTextSelection()
+                                        Button {
+                                            update(index) { $0.folders.removeAll { $0 == folder } }
+                                        } label: {
+                                            Image(systemName: "minus.circle")
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .help("Remove \(folder)")
+                                        .accessibilityLabel("Remove \(folder)")
+                                    }
                                 }
-                                .buttonStyle(.borderless)
-                                .help("Remove \(folder)")
-                                .accessibilityLabel("Remove \(folder)")
+                                Button("Add Folder…") { chooseFolder(for: index) }
+                                    .controlSize(.small)
                             }
                         }
-                        Button("Add Folder…") { chooseFolder(for: index) }
+                        ProfileTextRow(title: "Claude Code Folder", value: profile.claudeConfigDir, placeholder: "Default (~/.claude)") { value in
+                            update(index) { $0.claudeConfigDir = value }
+                        }
+                        ProfileTextRow(title: "Codex Folder", value: profile.codexHome, placeholder: "Default (~/.codex)") { value in
+                            update(index) { $0.codexHome = value }
+                        }
+                        ProfileTextRow(title: "Antigravity Folder", value: profile.antigravityDir, placeholder: "Default (~/.gemini)") { value in
+                            update(index) { $0.antigravityDir = value }
+                        }
+                        if !profile.environment.isEmpty {
+                            LabeledContent("Environment") {
+                                Text(profile.environment.keys.sorted().joined(separator: ", "))
+                                    .font(.system(.body, design: .monospaced))
+                                    .foregroundStyle(.paneSecondary)
+                                    .lineLimit(2)
+                            }
+                        }
+                        HStack {
+                            Spacer()
+                            Button("Remove Profile", role: .destructive) {
+                                expansion.expandedNames.remove(profile.name)
+                                var list = profiles
+                                list.remove(at: index)
+                                write(list)
+                            }
                             .controlSize(.small)
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(profile.name)
+                                .fontWeight(.medium)
+                            if activeName == profile.name {
+                                Text("Active")
+                                    .font(.caption2)
+                                    .foregroundStyle(Color.accentColor)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(Color.accentColor.opacity(0.12), in: Capsule())
+                            }
+                            Spacer()
+                            Text(folderSummary(for: profile))
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundStyle(.paneSecondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
                     }
-                }
-                ProfileTextRow(title: "Claude Code Folder", value: profile.claudeConfigDir, placeholder: "Default (~/.claude)") { value in
-                    update(index) { $0.claudeConfigDir = value }
-                }
-                ProfileTextRow(title: "Codex Folder", value: profile.codexHome, placeholder: "Default (~/.codex)") { value in
-                    update(index) { $0.codexHome = value }
-                }
-                ProfileTextRow(title: "Antigravity Folder", value: profile.antigravityDir, placeholder: "Default (~/.gemini)") { value in
-                    update(index) { $0.antigravityDir = value }
-                }
-                if !profile.environment.isEmpty {
-                    LabeledContent("Environment") {
-                        Text(profile.environment.keys.sorted().joined(separator: ", "))
-                            .font(.system(.body, design: .monospaced))
-                            .foregroundStyle(.paneSecondary)
-                            .lineLimit(2)
-                    }
-                }
-            } header: {
-                HStack {
-                    Text(profile.name)
-                    Spacer()
-                    Button("Remove Profile", role: .destructive) {
-                        var list = profiles
-                        list.remove(at: index)
-                        write(list)
-                    }
-                    .controlSize(.small)
                 }
             }
         }

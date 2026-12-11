@@ -2,7 +2,7 @@ import AVFoundation
 import EditorCore
 import SwiftUI
 
-/// Sidebar categories in the in-window Settings view.
+/// Sidebar categories in the in-window Settings view, grouped into Workspace/App and Agents.
 enum SettingsCategory: String, CaseIterable, Identifiable {
     case general
     case sidebar
@@ -10,29 +10,51 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case keyboard
     case environment
     case agents
+    case profiles
+    case skills
+    case voice
+
+    static let appCategories: [SettingsCategory] = [.general, .sidebar, .editor, .keyboard, .environment]
+    static let agentCategories: [SettingsCategory] = [.agents, .profiles, .skills, .voice]
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .sidebar: "Sidebar"
         case .general: "General"
+        case .sidebar: "Sidebar"
         case .editor: "Editor"
         case .keyboard: "Keyboard"
         case .environment: "Environment"
         case .agents: "Agents"
+        case .profiles: "Profiles"
+        case .skills: "Skills"
+        case .voice: "Voice"
         }
     }
 
     var symbolName: String {
         switch self {
-        case .sidebar: "sidebar.left"
         case .general: "gearshape"
+        case .sidebar: "sidebar.left"
         case .editor: "text.alignleft"
         case .keyboard: "keyboard"
         case .environment: "terminal"
         case .agents: "cpu"
+        case .profiles: "person.crop.rectangle.stack"
+        case .skills: "wand.and.stars"
+        case .voice: "waveform"
         }
+    }
+
+    static func category(for descriptor: SettingDescriptor) -> SettingsCategory {
+        if descriptor.key == AgentProfile.settingKey {
+            return .profiles
+        }
+        if descriptor.key.hasPrefix("agent.voice.") {
+            return .voice
+        }
+        return category(for: descriptor.section)
     }
 
     static func category(for section: SettingSection) -> SettingsCategory {
@@ -53,6 +75,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 @MainActor
 final class SettingsViewState: ObservableObject {
     @Published var selectedCategory: SettingsCategory = .general
+    @Published var selectedAgentProvider: ChatProvider = .claude
+    @Published var advancedExpansion: [ChatProvider: Bool] = [:]
     @Published var scope: SettingsLayerKind = .global
     @Published var searchQuery: String = ""
     /// Optional setting key to scroll to and highlight in the form (hook for Step 16 AFM3).
@@ -69,6 +93,8 @@ final class SettingsViewState: ObservableObject {
         clearHighlightTask?.cancel()
         clearHighlightTask = nil
         selectedCategory = .general
+        selectedAgentProvider = .claude
+        advancedExpansion = [:]
         scope = .global
         searchQuery = ""
         highlightedKey = nil
@@ -78,8 +104,18 @@ final class SettingsViewState: ObservableObject {
 
     func focus(key: String, in registry: SettingsRegistry) {
         if let descriptor = registry.descriptor(forKey: key) {
-            selectedCategory = SettingsCategory.category(for: descriptor.section)
+            selectedCategory = SettingsCategory.category(for: descriptor)
             searchQuery = ""
+        }
+        if key.hasPrefix("agent.claude.") {
+            selectedAgentProvider = .claude
+            if Self.advancedAgentKeys.contains(key) { advancedExpansion[.claude] = true }
+        } else if key.hasPrefix("agent.codex.") {
+            selectedAgentProvider = .codex
+            if Self.advancedAgentKeys.contains(key) { advancedExpansion[.codex] = true }
+        } else if key.hasPrefix("agent.antigravity.") {
+            selectedAgentProvider = .antigravity
+            if Self.advancedAgentKeys.contains(key) { advancedExpansion[.antigravity] = true }
         }
         highlightedKey = key
         clearHighlightTask?.cancel()
@@ -91,6 +127,17 @@ final class SettingsViewState: ObservableObject {
             }
         }
     }
+
+    private static let advancedAgentKeys: Set<String> = [
+        SettingKey.agentClaudeBinary.rawValue,
+        SettingKey.agentClaudeInteractiveApprovals.rawValue,
+        SettingKey.agentClaudeIdleTimeoutMinutes.rawValue,
+        SettingKey.agentCodexBinary.rawValue,
+        SettingKey.agentCodexProfile.rawValue,
+        SettingKey.agentCodexIdleTimeoutMinutes.rawValue,
+        SettingKey.agentAntigravityBinary.rawValue,
+        SettingKey.agentAntigravityIdleTimeoutMinutes.rawValue
+    ]
 
     func presentProposal(_ proposal: ProposedSettingChange, in registry: SettingsRegistry) {
         scope = proposal.scope
@@ -351,7 +398,22 @@ private struct SettingsContent: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(SettingsCategory.allCases) { category in
+                    ForEach(SettingsCategory.appCategories) { category in
+                        categoryRow(category)
+                    }
+
+                    Divider()
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 6)
+
+                    Text("Agents")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.paneTertiary)
+                        .textCase(.uppercase)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 2)
+
+                    ForEach(SettingsCategory.agentCategories) { category in
                         categoryRow(category)
                     }
                 }
@@ -536,6 +598,12 @@ private struct SettingsContent: View {
             environmentSections(filtering: filtering)
         case .agents:
             agentsSections(filtering: filtering)
+        case .profiles:
+            profilesSections(filtering: filtering)
+        case .skills:
+            skillsSections(filtering: filtering)
+        case .voice:
+            voiceSections(filtering: filtering)
         }
     }
 
@@ -549,13 +617,9 @@ private struct SettingsContent: View {
             }
         }
         Section {
-            HStack {
-                Text("Shortcuts apply in every window. A shortcut for a specific place (Text Editor, Terminal…) wins over one for Everywhere, and yours win over the built-in ones.")
-                    .font(.callout)
-                    .foregroundStyle(.paneSecondary)
-                Spacer()
-                Button("Open JSON") { settings.openGlobalSettings(in: window) }
-            }
+            Text("Shortcuts apply in every window. A shortcut for a specific place (Text Editor, Terminal…) wins over one for Everywhere, and yours win over the built-in ones.")
+                .font(.callout)
+                .foregroundStyle(.paneSecondary)
         }
         if let descriptor = settings.registry.descriptor(forKey: "commands.keybindings") {
             KeyboardShortcutsSections(settings: settings, query: filtering ? trimmedQuery : "")
@@ -599,28 +663,64 @@ private struct SettingsContent: View {
 
     @ViewBuilder
     private func sidebarSections(filtering: Bool) -> some View {
-        if !filtering || matches(key: .sidebarOrder) || matches(key: .sidebarGroupOrder)
-            || matches(key: .sidebarFileLimit) || matches(key: .sidebarFolderLimit) || matches(key: .sidebarHistoryLimit)
-            || matches(key: .sidebarCommitLimit) || matches(key: .sidebarChatLimit) || matches(key: .sidebarSuggestExtras) {
-            Section("Sidebar") {
-                SettingEnumPickerRow(key: .sidebarOrder, context: editContext)
-                if editContext.stringValue(for: .sidebarOrder) == DynamicSidebarMode.custom.rawValue {
-                    groupOrderControls
+        let showOrder = !filtering || matches(key: .sidebarOrder) || matches(key: .sidebarGroupOrder)
+        let showSuggest = !filtering || matches(key: .sidebarSuggestExtras)
+        if showOrder || showSuggest {
+            Section("Layout") {
+                if showOrder {
+                    SettingEnumPickerRow(key: .sidebarOrder, context: editContext)
+                    if editContext.stringValue(for: .sidebarOrder) == DynamicSidebarMode.custom.rawValue {
+                        groupOrderControls
+                    }
                 }
-                SettingIntStepperRow(key: .sidebarFileLimit, unitSingular: "file", unitPlural: "files",
-                    range: -1...20, context: editContext, unlimitedValue: -1)
-                SettingIntStepperRow(key: .sidebarFolderLimit, unitSingular: "folder", unitPlural: "folders",
-                    range: -1...20, context: editContext, unlimitedValue: -1)
-                SettingIntStepperRow(key: .sidebarHistoryLimit, unitSingular: "terminal", unitPlural: "terminals",
-                    range: -1...100, context: editContext, unlimitedValue: -1)
-                SettingIntStepperRow(key: .sidebarCommitLimit, unitSingular: "commit", unitPlural: "commits",
-                    range: 0...SettingKey.loadedCommitCount, context: editContext)
-                SettingIntStepperRow(key: .sidebarChatLimit, unitSingular: "chat", unitPlural: "chats",
-                    range: -1...100, context: editContext, unlimitedValue: -1)
-                SettingToggleRow(key: .sidebarSuggestExtras, context: editContext)
-                    .disabled(!window.settings.bool(for: .intelligenceEnabled))
+                if showSuggest {
+                    SettingToggleRow(key: .sidebarSuggestExtras, context: editContext)
+                        .disabled(!window.settings.bool(for: .intelligenceEnabled))
+                }
             }
         }
+
+        let showFiles = !filtering || matches(key: .sidebarFileLimit)
+        let showFolders = !filtering || matches(key: .sidebarFolderLimit)
+        let showTerminals = !filtering || matches(key: .sidebarHistoryLimit)
+        let showCommits = !filtering || matches(key: .sidebarCommitLimit)
+        let showChats = !filtering || matches(key: .sidebarChatLimit)
+        if showFiles || showFolders || showTerminals || showCommits || showChats {
+            Section {
+                if showFiles {
+                    SettingIntStepperRow(key: .sidebarFileLimit, titleOverride: "Recent Files",
+                                         unitSingular: "file", unitPlural: "files",
+                                         range: -1...20, context: editContext, showDescription: false, unlimitedValue: -1)
+                }
+                if showFolders {
+                    SettingIntStepperRow(key: .sidebarFolderLimit, titleOverride: "Recent Folders",
+                                         unitSingular: "folder", unitPlural: "folders",
+                                         range: -1...20, context: editContext, showDescription: false, unlimitedValue: -1)
+                }
+                if showTerminals {
+                    SettingIntStepperRow(key: .sidebarHistoryLimit, titleOverride: "Past Terminals",
+                                         unitSingular: "terminal", unitPlural: "terminals",
+                                         range: -1...100, context: editContext, showDescription: false, unlimitedValue: -1)
+                }
+                if showCommits {
+                    SettingIntStepperRow(key: .sidebarCommitLimit, titleOverride: "Recent Commits",
+                                         unitSingular: "commit", unitPlural: "commits",
+                                         range: 0...SettingKey.loadedCommitCount, context: editContext, showDescription: false)
+                }
+                if showChats {
+                    SettingIntStepperRow(key: .sidebarChatLimit, titleOverride: "Past Chats",
+                                         unitSingular: "chat", unitPlural: "chats",
+                                         range: -1...100, context: editContext, showDescription: false, unlimitedValue: -1)
+                }
+            } header: {
+                Text("Visible History")
+            } footer: {
+                Text("How many closed, unpinned entries appear in the sidebar. Open panes and unsaved files always appear, and hidden items remain searchable in ⌘L.")
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+            }
+        }
+
         if !filtering || matches(key: .utilitiesOpenAsPopups) {
             Section("Where Entries Open") {
                 SettingToggleRow(key: .utilitiesOpenAsPopups, context: editContext)
@@ -679,8 +779,9 @@ private struct SettingsContent: View {
         let showIntelligenceEnabled = !filtering || matches(key: .intelligenceEnabled)
         let showIntentAutoTrigger = !filtering || matches(key: .intelligenceIntentAutoTrigger)
         let showAutoGenerateCommitMessage = !filtering || matches(key: .intelligenceAutoGenerateCommitMessage)
-        if showIntelligenceEnabled || showIntentAutoTrigger || showAutoGenerateCommitMessage {
-            Section("On-Device Intelligence") {
+        let showPullRequestDrafter = !filtering || matches(key: .intelligencePullRequestDrafter)
+        if showIntelligenceEnabled || showIntentAutoTrigger || showAutoGenerateCommitMessage || showPullRequestDrafter {
+            Section("Intelligence") {
                 if showIntelligenceEnabled {
                     SettingToggleRow(
                         key: .intelligenceEnabled,
@@ -699,6 +800,12 @@ private struct SettingsContent: View {
                         context: editContext
                     )
                 }
+                if showPullRequestDrafter {
+                    SettingEnumPickerRow(
+                        key: .intelligencePullRequestDrafter,
+                        context: editContext
+                    )
+                }
                 if showIntelligenceEnabled {
                     let availability = window.intelligenceAvailability
                     LabeledContent("Model Status") {
@@ -710,67 +817,8 @@ private struct SettingsContent: View {
                 }
             }
         }
-        if !filtering || matches(key: .intelligencePullRequestDrafter) {
-            Section("Pull Requests") {
-                SettingEnumPickerRow(key: .intelligencePullRequestDrafter, context: editContext)
-            }
-        }
 
         if !filtering {
-            Section("Settings Files") {
-                LabeledContent("Global Settings") {
-                    HStack(spacing: 8) {
-                        Button("Open Global Settings") {
-                            settings.openGlobalSettings(in: window)
-                        }
-                        .controlSize(.small)
-                        .accessibilityIdentifier("PreOpenGlobalSettingsButton")
-
-                        Button("Reveal in Finder") {
-                            settings.revealGlobalSettingsInFinder()
-                        }
-                        .controlSize(.small)
-                    }
-                }
-
-                Text(settings.globalURL.path)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.paneSecondary)
-                    .popupSafeTextSelection()
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-
-                if let mainFolder = window.mainFolder {
-                    let workspaceURL = SettingsFile.workspaceURL(mainFolder: mainFolder)
-                    LabeledContent("Workspace Settings") {
-                        HStack(spacing: 8) {
-                            Button("Open Workspace Settings") {
-                                settings.openWorkspaceSettings(in: window)
-                            }
-                            .controlSize(.small)
-                            .accessibilityIdentifier("PreOpenWorkspaceSettingsButton")
-
-                            Button("Reveal in Finder") {
-                                settings.revealWorkspaceSettingsInFinder(in: window)
-                            }
-                            .controlSize(.small)
-                        }
-                    }
-                    Text(workspaceURL.path)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.paneSecondary)
-                        .popupSafeTextSelection()
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                } else {
-                    LabeledContent("Workspace Settings") {
-                        Text("Open a folder to edit .pre/settings.json")
-                            .font(.caption)
-                            .foregroundStyle(.paneSecondary)
-                    }
-                }
-            }
-
             workspaceOverridesSection
 
             if !allProblems.isEmpty {
@@ -879,9 +927,10 @@ private struct SettingsContent: View {
 
         let showTabSize = !filtering || matches(key: .editorTabSize)
         let showInsertSpaces = !filtering || matches(key: .editorInsertSpaces)
+        let showDetectIndentation = !filtering || matches(key: .editorDetectIndentation)
         let showWordWrap = !filtering || matches(key: .editorWordWrap)
         let showLineNumbers = !filtering || matches(key: .editorLineNumbers)
-        if showTabSize || showInsertSpaces || showWordWrap || showLineNumbers {
+        if showTabSize || showInsertSpaces || showDetectIndentation || showWordWrap || showLineNumbers {
             Section("Indentation & Display") {
                 if showTabSize {
                     SettingIntStepperRow(
@@ -898,6 +947,12 @@ private struct SettingsContent: View {
                         key: .editorInsertSpaces,
                         context: editContext,
                         accessibilityID: "PreEditorInsertSpacesToggle"
+                    )
+                }
+                if showDetectIndentation {
+                    SettingToggleRow(
+                        key: .editorDetectIndentation,
+                        context: editContext
                     )
                 }
                 if showWordWrap {
@@ -939,31 +994,37 @@ private struct SettingsContent: View {
             )
 
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Picker("Theme", selection: binding) {
-                        Text("Built-in").tag("")
-                        ForEach(syntax.choices.keys.sorted(), id: \.self) { Text($0).tag($0) }
-                        if !current.isEmpty && syntax.choices[current] == nil {
-                            Text("\(current) (unavailable)").tag(current)
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Picker("Theme", selection: binding) {
+                            Text("Built-in").tag("")
+                            ForEach(syntax.choices.keys.sorted(), id: \.self) { Text($0).tag($0) }
+                            if !current.isEmpty && syntax.choices[current] == nil {
+                                Text("\(current) (unavailable)").tag(current)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        .disabled(editContext.isReadOnly(descriptor))
+
+                        SettingScopePill(
+                            descriptor: descriptor,
+                            resolved: resolved,
+                            context: editContext,
+                            onOpenWorkspace: { state.scope = .workspace }
+                        )
+
+                        if editContext.hasExplicitValue(forKey: key.rawValue) && !editContext.isReadOnly(descriptor) {
+                            Button("Reset") {
+                                editContext.reset(key: key.rawValue)
+                            }
+                            .controlSize(.small)
                         }
                     }
-                    .disabled(editContext.isReadOnly(descriptor))
-
-                    SettingScopePill(
-                        descriptor: descriptor,
-                        resolved: resolved,
-                        context: editContext,
-                        onOpenWorkspace: { state.scope = .workspace }
-                    )
-
-                    if editContext.hasExplicitValue(forKey: key.rawValue) && !editContext.isReadOnly(descriptor) {
-                        Button("Reset") {
-                            editContext.reset(key: key.rawValue)
-                        }
-                        .controlSize(.small)
-                    }
+                } label: {
+                    SettingRowLabel(title: descriptor.title, descriptor: descriptor, context: editContext)
                 }
-                SettingCaptionRow(descriptor: descriptor, context: editContext)
+                SettingCaptionRow(descriptor: descriptor)
 
                 if !syntax.problems.isEmpty {
                     ScrollView {
@@ -987,7 +1048,7 @@ private struct SettingsContent: View {
         let showTools = !filtering || matchesKeywords(["tools", "command-line", "cli", "git", "gh", "claude", "codex", "agy", "antigravity"])
 
         if !filtering || matches(key: .terminalHistoryLimit) {
-            Section("Terminal History") {
+            Section("Terminal") {
                 SettingIntStepperRow(key: .terminalHistoryLimit, unitSingular: "terminal", unitPlural: "terminals",
                                      range: 0...100, context: editContext, accessibilityID: "PreTerminalHistoryLimit")
             }
@@ -1005,8 +1066,8 @@ private struct SettingsContent: View {
         let isGlobalOnlyDisabled = descriptor.map { editContext.isGlobalOnlyInWorkspace($0) } ?? false
         let isDisabled = editContext.isActiveFileMalformed || isGlobalOnlyDisabled
 
-        return Section("Environment") {
-            LabeledContent("Shell Environment") {
+        return Section("Shell Environment") {
+            LabeledContent("Login Shell") {
                 HStack(spacing: 10) {
                     if store.isCapturingShell {
                         ProgressView()
@@ -1025,8 +1086,8 @@ private struct SettingsContent: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                LabeledContent("PATH Override") {
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent {
                     HStack(spacing: 8) {
                         TextField(
                             "PATH Override",
@@ -1045,16 +1106,22 @@ private struct SettingsContent: View {
                         .accessibilityIdentifier("PrePathOverrideField")
 
                         if !store.pathOverride.isEmpty && !isDisabled {
-                            Button("Clear") {
+                            Button("Reset") {
                                 store.clearPathOverride()
                             }
                             .controlSize(.small)
                         }
                     }
+                } label: {
+                    if let descriptor {
+                        SettingRowLabel(title: descriptor.title, descriptor: descriptor, context: editContext)
+                    } else {
+                        Text("PATH Override")
+                    }
                 }
 
                 if let descriptor {
-                    SettingCaptionRow(descriptor: descriptor, context: editContext)
+                    SettingCaptionRow(descriptor: descriptor)
                 }
             }
             .settingRowHighlight(key: SettingKey.environmentPathOverride.rawValue, highlightedKey: state.highlightedKey)
@@ -1106,29 +1173,237 @@ private struct SettingsContent: View {
 
     // MARK: - Agents Category
 
+    private static let agentProviders: [ChatProvider] = [.claude, .codex, .antigravity]
+
+    private func advancedExpandedBinding(for provider: ChatProvider) -> Binding<Bool> {
+        Binding(
+            get: {
+                state.advancedExpansion[provider] ?? hasExplicitAdvancedValue(for: provider)
+            },
+            set: { expanded in
+                state.advancedExpansion[provider] = expanded
+            }
+        )
+    }
+
+    private func hasExplicitAdvancedValue(for provider: ChatProvider) -> Bool {
+        switch provider {
+        case .claude:
+            return editContext.hasExplicitValue(forKey: SettingKey.agentClaudeBinary.rawValue)
+                || editContext.hasExplicitValue(forKey: SettingKey.agentClaudeInteractiveApprovals.rawValue)
+                || editContext.hasExplicitValue(forKey: SettingKey.agentClaudeIdleTimeoutMinutes.rawValue)
+        case .codex:
+            return editContext.hasExplicitValue(forKey: SettingKey.agentCodexBinary.rawValue)
+                || editContext.hasExplicitValue(forKey: SettingKey.agentCodexProfile.rawValue)
+                || editContext.hasExplicitValue(forKey: SettingKey.agentCodexIdleTimeoutMinutes.rawValue)
+        case .antigravity:
+            return editContext.hasExplicitValue(forKey: SettingKey.agentAntigravityBinary.rawValue)
+                || editContext.hasExplicitValue(forKey: SettingKey.agentAntigravityIdleTimeoutMinutes.rawValue)
+        case .fixture:
+            return false
+        }
+    }
+
     @ViewBuilder
     private func agentsSections(filtering: Bool) -> some View {
-        if !filtering || matches(key: .agentPermissionLevel) {
-            Section("Permissions") {
-                SettingEnumPickerRow(key: .agentPermissionLevel, context: editContext)
+        let showDefaultProvider = !filtering || matches(key: .agentDefaultProvider)
+        let showPermission = !filtering || matches(key: .agentPermissionLevel)
+        if showDefaultProvider || showPermission {
+            Section("Defaults") {
+                if showDefaultProvider {
+                    SettingEnumPickerRow(key: .agentDefaultProvider, context: editContext)
+                }
+                if showPermission {
+                    SettingEnumPickerRow(key: .agentPermissionLevel, context: editContext)
+                }
             }
-        }
-        if !filtering || matches(key: .agentDefaultProvider) {
-            Section("Default") {
-                SettingEnumPickerRow(key: .agentDefaultProvider, context: editContext)
-                SettingModelPickerRow(provider: nil, context: editContext)
-            }
-        }
-        if !filtering || matchesKeywords(Self.profileSearchKeywords) {
-            AgentProfilesSections(settings: settings, window: window)
-        }
-        if !filtering || matchesKeywords(Self.usageSearchKeywords) {
-            AgentUsageSettingsSection(window: window)
-        }
-        if !filtering || matchesKeywords(Self.skillsSearchKeywords) {
-            AgentSkillsSection(window: window)
         }
 
+        if filtering {
+            filteredProviderSections
+            if matchesKeywords(Self.usageSearchKeywords) {
+                Section(window.agentProfile.map { "Usage · \($0.name)" } ?? "Usage") {
+                    ForEach(Self.agentProviders, id: \.self) { provider in
+                        AgentProviderUsageView(window: window, provider: provider, showProviderTitle: true)
+                    }
+                }
+            }
+        } else {
+            let provider = state.selectedAgentProvider
+            Section("Provider") {
+                Picker("Provider", selection: $state.selectedAgentProvider) {
+                    ForEach(Self.agentProviders, id: \.self) { item in
+                        Text(item.displayName).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityIdentifier("PreSettingsAgentProviderPicker")
+
+                providerPrimaryRows(for: provider)
+
+                DisclosureGroup("Advanced", isExpanded: advancedExpandedBinding(for: provider)) {
+                    providerAdvancedRows(for: provider)
+                }
+            }
+
+            Section {
+                AgentProviderUsageView(window: window, provider: provider)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func providerPrimaryRows(for provider: ChatProvider) -> some View {
+        switch provider {
+        case .claude:
+            SettingModelPickerRow(provider: .claude, titleOverride: "Model", context: editContext)
+            SettingEnumPickerRow(key: .agentClaudeEffort, titleOverride: "Reasoning Effort", context: editContext)
+        case .codex:
+            SettingModelPickerRow(provider: .codex, titleOverride: "Model", context: editContext)
+            SettingEnumPickerRow(key: .agentCodexEffort, titleOverride: "Reasoning Effort", context: editContext)
+            SettingEnumPickerRow(key: .agentCodexSandbox, titleOverride: "Sandbox", context: editContext)
+        case .antigravity:
+            SettingModelPickerRow(provider: .antigravity, titleOverride: "Model", context: editContext)
+            SettingEnumPickerRow(key: .agentAntigravityEffort, titleOverride: "Reasoning Effort", context: editContext)
+        case .fixture:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func providerAdvancedRows(for provider: ChatProvider) -> some View {
+        switch provider {
+        case .claude:
+            SettingToggleRow(key: .agentClaudeInteractiveApprovals, titleOverride: "Interactive Approvals", context: editContext)
+            SettingTextRow(key: .agentClaudeBinary, titleOverride: "Binary", context: editContext, monospaced: true)
+            SettingIntStepperRow(key: .agentClaudeIdleTimeoutMinutes, titleOverride: "Idle Timeout",
+                                 unitSingular: "minute", unitPlural: "minutes",
+                                 range: 0...1440, step: 5, context: editContext, offValue: 0)
+        case .codex:
+            SettingTextRow(key: .agentCodexProfile, titleOverride: "Config Profile", context: editContext, monospaced: true)
+            SettingTextRow(key: .agentCodexBinary, titleOverride: "Binary", context: editContext, monospaced: true)
+            SettingIntStepperRow(key: .agentCodexIdleTimeoutMinutes, titleOverride: "Idle Timeout",
+                                 unitSingular: "minute", unitPlural: "minutes",
+                                 range: 0...1440, step: 5, context: editContext, offValue: 0)
+        case .antigravity:
+            SettingTextRow(key: .agentAntigravityBinary, titleOverride: "Binary", context: editContext, monospaced: true)
+            SettingIntStepperRow(key: .agentAntigravityIdleTimeoutMinutes, titleOverride: "Idle Timeout",
+                                 unitSingular: "minute", unitPlural: "minutes",
+                                 range: 0...1440, step: 5, context: editContext, offValue: 0)
+        case .fixture:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var filteredProviderSections: some View {
+        let showClaudeBinary = matches(key: .agentClaudeBinary)
+        let showClaudeModel = matches(key: .agentClaudeModel)
+        let showClaudeInteractive = matches(key: .agentClaudeInteractiveApprovals)
+        let showClaudeEffort = matches(key: .agentClaudeEffort)
+        let showClaudeIdle = matches(key: .agentClaudeIdleTimeoutMinutes)
+        if showClaudeBinary || showClaudeModel || showClaudeInteractive || showClaudeEffort || showClaudeIdle {
+            Section("Claude Code") {
+                if showClaudeModel {
+                    SettingModelPickerRow(provider: .claude, titleOverride: "Model", context: editContext)
+                }
+                if showClaudeEffort {
+                    SettingEnumPickerRow(key: .agentClaudeEffort, titleOverride: "Reasoning Effort", context: editContext)
+                }
+                if showClaudeInteractive {
+                    SettingToggleRow(key: .agentClaudeInteractiveApprovals, titleOverride: "Interactive Approvals", context: editContext)
+                }
+                if showClaudeBinary {
+                    SettingTextRow(key: .agentClaudeBinary, titleOverride: "Binary", context: editContext, monospaced: true)
+                }
+                if showClaudeIdle {
+                    SettingIntStepperRow(key: .agentClaudeIdleTimeoutMinutes, titleOverride: "Idle Timeout",
+                                         unitSingular: "minute", unitPlural: "minutes",
+                                         range: 0...1440, step: 5, context: editContext, offValue: 0)
+                }
+            }
+        }
+
+        let showCodexBinary = matches(key: .agentCodexBinary)
+        let showCodexModel = matches(key: .agentCodexModel)
+        let showCodexEffort = matches(key: .agentCodexEffort)
+        let showCodexSandbox = matches(key: .agentCodexSandbox)
+        let showCodexProfile = matches(key: .agentCodexProfile)
+        let showCodexIdle = matches(key: .agentCodexIdleTimeoutMinutes)
+        if showCodexBinary || showCodexModel || showCodexEffort || showCodexSandbox || showCodexProfile || showCodexIdle {
+            Section("Codex") {
+                if showCodexModel {
+                    SettingModelPickerRow(provider: .codex, titleOverride: "Model", context: editContext)
+                }
+                if showCodexEffort {
+                    SettingEnumPickerRow(key: .agentCodexEffort, titleOverride: "Reasoning Effort", context: editContext)
+                }
+                if showCodexSandbox {
+                    SettingEnumPickerRow(key: .agentCodexSandbox, titleOverride: "Sandbox", context: editContext)
+                }
+                if showCodexProfile {
+                    SettingTextRow(key: .agentCodexProfile, titleOverride: "Config Profile", context: editContext, monospaced: true)
+                }
+                if showCodexBinary {
+                    SettingTextRow(key: .agentCodexBinary, titleOverride: "Binary", context: editContext, monospaced: true)
+                }
+                if showCodexIdle {
+                    SettingIntStepperRow(key: .agentCodexIdleTimeoutMinutes, titleOverride: "Idle Timeout",
+                                         unitSingular: "minute", unitPlural: "minutes",
+                                         range: 0...1440, step: 5, context: editContext, offValue: 0)
+                }
+            }
+        }
+
+        let showAntigravityBinary = matches(key: .agentAntigravityBinary)
+        let showAntigravityModel = matches(key: .agentAntigravityModel)
+        let showAntigravityEffort = matches(key: .agentAntigravityEffort)
+        let showAntigravityIdle = matches(key: .agentAntigravityIdleTimeoutMinutes)
+        if showAntigravityBinary || showAntigravityModel || showAntigravityEffort || showAntigravityIdle {
+            Section("Antigravity") {
+                if showAntigravityModel {
+                    SettingModelPickerRow(provider: .antigravity, titleOverride: "Model", context: editContext)
+                }
+                if showAntigravityEffort {
+                    SettingEnumPickerRow(key: .agentAntigravityEffort, titleOverride: "Reasoning Effort", context: editContext)
+                }
+                if showAntigravityBinary {
+                    SettingTextRow(key: .agentAntigravityBinary, titleOverride: "Binary", context: editContext, monospaced: true)
+                }
+                if showAntigravityIdle {
+                    SettingIntStepperRow(key: .agentAntigravityIdleTimeoutMinutes, titleOverride: "Idle Timeout",
+                                         unitSingular: "minute", unitPlural: "minutes",
+                                         range: 0...1440, step: 5, context: editContext, offValue: 0)
+                }
+            }
+        }
+    }
+
+    // MARK: - Profiles Category
+
+    @ViewBuilder
+    private func profilesSections(filtering: Bool) -> some View {
+        if !filtering || matchesKeywords(Self.profileSearchKeywords)
+            || (settings.registry.descriptor(forKey: AgentProfile.settingKey).map(matchesDescriptor) ?? false) {
+            AgentProfilesSections(settings: settings, window: window)
+        }
+    }
+
+    // MARK: - Skills Category
+
+    @ViewBuilder
+    private func skillsSections(filtering: Bool) -> some View {
+        let query = filtering ? trimmedQuery : ""
+        if !filtering || matchesKeywords(Self.skillsSearchKeywords) || AgentSkillsSection.hasMatchingSkill(in: window.skillCatalog.skills, query: query) {
+            AgentSkillsSection(window: window, query: matchesKeywords(Self.skillsSearchKeywords) ? "" : query)
+        }
+    }
+
+    // MARK: - Voice Category
+
+    @ViewBuilder
+    private func voiceSections(filtering: Bool) -> some View {
         let showVoiceEnabled = !filtering || matches(key: .agentVoiceEnabled)
         let showVoiceIdentifier = !filtering || matches(key: .agentVoiceIdentifier)
         let showVoiceRate = !filtering || matches(key: .agentVoiceRate)
@@ -1161,84 +1436,6 @@ private struct SettingsContent: View {
                         context: editContext
                     )
                     .disabled(!voiceEnabled)
-                }
-            }
-        }
-
-        let showClaudeBinary = !filtering || matches(key: .agentClaudeBinary)
-        let showClaudeModel = !filtering || matches(key: .agentClaudeModel)
-        let showClaudeInteractive = !filtering || matches(key: .agentClaudeInteractiveApprovals)
-        let showClaudeEffort = !filtering || matches(key: .agentClaudeEffort)
-        let showClaudeIdle = !filtering || matches(key: .agentClaudeIdleTimeoutMinutes)
-        if showClaudeBinary || showClaudeModel || showClaudeInteractive || showClaudeEffort || showClaudeIdle {
-            Section("Claude Code") {
-                if showClaudeBinary {
-                    SettingTextRow(key: .agentClaudeBinary, context: editContext, monospaced: true)
-                }
-                if showClaudeModel {
-                    SettingModelPickerRow(provider: .claude, context: editContext)
-                }
-                if showClaudeInteractive {
-                    SettingToggleRow(key: .agentClaudeInteractiveApprovals, context: editContext)
-                }
-                if showClaudeEffort {
-                    SettingEnumPickerRow(key: .agentClaudeEffort, context: editContext)
-                }
-                if showClaudeIdle {
-                    SettingIntStepperRow(key: .agentClaudeIdleTimeoutMinutes, unitSingular: "minute", unitPlural: "minutes",
-                                         range: 0...1440, step: 5, context: editContext, offValue: 0)
-                }
-            }
-        }
-
-        let showCodexBinary = !filtering || matches(key: .agentCodexBinary)
-        let showCodexModel = !filtering || matches(key: .agentCodexModel)
-        let showCodexEffort = !filtering || matches(key: .agentCodexEffort)
-        let showCodexSandbox = !filtering || matches(key: .agentCodexSandbox)
-        let showCodexProfile = !filtering || matches(key: .agentCodexProfile)
-        let showCodexIdle = !filtering || matches(key: .agentCodexIdleTimeoutMinutes)
-        if showCodexBinary || showCodexModel || showCodexEffort || showCodexSandbox || showCodexProfile || showCodexIdle {
-            Section("Codex") {
-                if showCodexBinary {
-                    SettingTextRow(key: .agentCodexBinary, context: editContext, monospaced: true)
-                }
-                if showCodexModel {
-                    SettingModelPickerRow(provider: .codex, context: editContext)
-                }
-                if showCodexEffort {
-                    SettingEnumPickerRow(key: .agentCodexEffort, context: editContext)
-                }
-                if showCodexSandbox {
-                    SettingEnumPickerRow(key: .agentCodexSandbox, context: editContext)
-                }
-                if showCodexProfile {
-                    SettingTextRow(key: .agentCodexProfile, context: editContext, monospaced: true)
-                }
-                if showCodexIdle {
-                    SettingIntStepperRow(key: .agentCodexIdleTimeoutMinutes, unitSingular: "minute", unitPlural: "minutes",
-                                         range: 0...1440, step: 5, context: editContext, offValue: 0)
-                }
-            }
-        }
-
-        let showAntigravityBinary = !filtering || matches(key: .agentAntigravityBinary)
-        let showAntigravityModel = !filtering || matches(key: .agentAntigravityModel)
-        let showAntigravityEffort = !filtering || matches(key: .agentAntigravityEffort)
-        let showAntigravityIdle = !filtering || matches(key: .agentAntigravityIdleTimeoutMinutes)
-        if showAntigravityBinary || showAntigravityModel || showAntigravityEffort || showAntigravityIdle {
-            Section("Antigravity") {
-                if showAntigravityBinary {
-                    SettingTextRow(key: .agentAntigravityBinary, context: editContext, monospaced: true)
-                }
-                if showAntigravityModel {
-                    SettingModelPickerRow(provider: .antigravity, context: editContext)
-                }
-                if showAntigravityEffort {
-                    SettingEnumPickerRow(key: .agentAntigravityEffort, context: editContext)
-                }
-                if showAntigravityIdle {
-                    SettingIntStepperRow(key: .agentAntigravityIdleTimeoutMinutes, unitSingular: "minute", unitPlural: "minutes",
-                                         range: 0...1440, step: 5, context: editContext, offValue: 0)
                 }
             }
         }
@@ -1353,7 +1550,7 @@ private struct SettingsContent: View {
 
     private func matchCount(in category: SettingsCategory) -> Int {
         var count = settings.registry.descriptors.filter {
-            SettingsCategory.category(for: $0.section) == category && !Self.menuOnlyKeys.contains($0.key) && matchesDescriptor($0)
+            SettingsCategory.category(for: $0) == category && !Self.menuOnlyKeys.contains($0.key) && matchesDescriptor($0)
         }.count
         if category == .keyboard {
             let registry = CommandRegistry(overrides: settings.globalLayer.values["commands.keybindings"])
@@ -1367,8 +1564,18 @@ private struct SettingsContent: View {
                 count += 1
             }
         }
-        if category == .agents, matchesKeywords(Self.skillsSearchKeywords) || matchesKeywords(Self.usageSearchKeywords) {
+        if category == .agents, matchesKeywords(Self.usageSearchKeywords) {
             count += 1
+        }
+        if category == .profiles, count == 0, matchesKeywords(Self.profileSearchKeywords) {
+            count += 1
+        }
+        if category == .skills {
+            if matchesKeywords(Self.skillsSearchKeywords) {
+                count += max(1, window.skillCatalog.skills.count)
+            } else {
+                count += window.skillCatalog.skills.filter { AgentSkillsSection.matches($0, query: trimmedQuery) }.count
+            }
         }
         return count
     }
@@ -1511,15 +1718,14 @@ private struct SettingScopePill: View {
     }
 }
 
-private struct SettingCaptionRow: View {
+private struct SettingRowLabel: View {
+    let title: String
     let descriptor: SettingDescriptor
     let context: SettingsEditContext
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(descriptor.description)
-                .font(.caption)
-                .foregroundStyle(.paneSecondary)
+            Text(title)
             if descriptor.scope == .global {
                 Text("Global only")
                     .font(.caption2)
@@ -1539,9 +1745,31 @@ private struct SettingCaptionRow: View {
     }
 }
 
+private struct SettingCaptionRow: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    init(descriptor: SettingDescriptor) {
+        self.text = descriptor.description
+    }
+
+    var body: some View {
+        if !text.isEmpty {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.paneSecondary)
+        }
+    }
+}
+
 private struct SettingToggleRow: View {
     let key: SettingKey<Bool>
+    var titleOverride: String? = nil
     let context: SettingsEditContext
+    var showDescription: Bool = true
     var accessibilityID: String? = nil
 
     var body: some View {
@@ -1549,29 +1777,38 @@ private struct SettingToggleRow: View {
             let resolved = context.effective.resolve(descriptor: descriptor)
             let current = context.boolValue(for: key)
             let isReadOnly = context.isReadOnly(descriptor)
+            let title = titleOverride ?? descriptor.title
             let binding = Binding<Bool>(
                 get: { current },
                 set: { context.set(.bool($0), forKey: key.rawValue) }
             )
 
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    toggleView(title: descriptor.title, binding: binding)
-                        .disabled(isReadOnly)
-                    SettingScopePill(
-                        descriptor: descriptor,
-                        resolved: resolved,
-                        context: context,
-                        onOpenWorkspace: { context.window.settingsViewState.scope = .workspace }
-                    )
-                    if context.scope == .workspace && context.hasExplicitValue(forKey: key.rawValue) && !isReadOnly {
-                        Button("Reset") {
-                            context.reset(key: key.rawValue)
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        SettingScopePill(
+                            descriptor: descriptor,
+                            resolved: resolved,
+                            context: context,
+                            onOpenWorkspace: { context.window.settingsViewState.scope = .workspace }
+                        )
+                        if context.hasExplicitValue(forKey: key.rawValue) && !isReadOnly {
+                            Button("Reset") {
+                                context.reset(key: key.rawValue)
+                            }
+                            .controlSize(.small)
                         }
-                        .controlSize(.small)
+                        toggleView(title: title, binding: binding)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .disabled(isReadOnly)
                     }
+                } label: {
+                    SettingRowLabel(title: title, descriptor: descriptor, context: context)
                 }
-                SettingCaptionRow(descriptor: descriptor, context: context)
+                if showDescription {
+                    SettingCaptionRow(descriptor: descriptor)
+                }
             }
             .settingRowHighlight(key: key.rawValue, highlightedKey: context.highlightedKey)
         }
@@ -1589,11 +1826,13 @@ private struct SettingToggleRow: View {
 
 private struct SettingIntStepperRow: View {
     let key: SettingKey<Int>
+    var titleOverride: String? = nil
     let unitSingular: String
     let unitPlural: String
     let range: ClosedRange<Int>
     var step: Int = 1
     let context: SettingsEditContext
+    var showDescription: Bool = true
     var accessibilityID: String? = nil
     var unlimitedValue: Int? = nil
     var offValue: Int? = nil
@@ -1603,13 +1842,14 @@ private struct SettingIntStepperRow: View {
             let resolved = context.effective.resolve(descriptor: descriptor)
             let current = context.intValue(for: key)
             let isReadOnly = context.isReadOnly(descriptor)
+            let title = titleOverride ?? descriptor.title
             let binding = Binding<Int>(
                 get: { current },
                 set: { context.set(.int($0), forKey: key.rawValue) }
             )
 
             VStack(alignment: .leading, spacing: 4) {
-                LabeledContent(descriptor.title) {
+                LabeledContent {
                     HStack(spacing: 8) {
                         stepperView(value: current, binding: binding)
                             .disabled(isReadOnly)
@@ -1626,8 +1866,12 @@ private struct SettingIntStepperRow: View {
                             .controlSize(.small)
                         }
                     }
+                } label: {
+                    SettingRowLabel(title: title, descriptor: descriptor, context: context)
                 }
-                SettingCaptionRow(descriptor: descriptor, context: context)
+                if showDescription {
+                    SettingCaptionRow(descriptor: descriptor)
+                }
             }
             .settingRowHighlight(key: key.rawValue, highlightedKey: context.highlightedKey)
         }
@@ -1652,10 +1896,12 @@ private struct SettingIntStepperRow: View {
 
 private struct SettingDoubleStepperRow: View {
     let key: SettingKey<Double>
+    var titleOverride: String? = nil
     let unit: String
     let range: ClosedRange<Double>
     let step: Double
     let context: SettingsEditContext
+    var showDescription: Bool = true
     var accessibilityID: String? = nil
 
     var body: some View {
@@ -1663,13 +1909,14 @@ private struct SettingDoubleStepperRow: View {
             let resolved = context.effective.resolve(descriptor: descriptor)
             let current = context.doubleValue(for: key)
             let isReadOnly = context.isReadOnly(descriptor)
+            let title = titleOverride ?? descriptor.title
             let binding = Binding<Double>(
                 get: { current },
                 set: { context.set(.double($0), forKey: key.rawValue) }
             )
 
             VStack(alignment: .leading, spacing: 4) {
-                LabeledContent(descriptor.title) {
+                LabeledContent {
                     HStack(spacing: 8) {
                         stepperView(value: current, binding: binding)
                             .disabled(isReadOnly)
@@ -1686,8 +1933,12 @@ private struct SettingDoubleStepperRow: View {
                             .controlSize(.small)
                         }
                     }
+                } label: {
+                    SettingRowLabel(title: title, descriptor: descriptor, context: context)
                 }
-                SettingCaptionRow(descriptor: descriptor, context: context)
+                if showDescription {
+                    SettingCaptionRow(descriptor: descriptor)
+                }
             }
             .settingRowHighlight(key: key.rawValue, highlightedKey: context.highlightedKey)
         }
@@ -1708,7 +1959,9 @@ private struct SettingDoubleStepperRow: View {
 
 private struct SettingEnumPickerRow: View {
     let key: SettingKey<String>
+    var titleOverride: String? = nil
     let context: SettingsEditContext
+    var showDescription: Bool = true
 
     var body: some View {
         if let descriptor = context.settings.registry.descriptor(forKey: key.rawValue),
@@ -1716,33 +1969,42 @@ private struct SettingEnumPickerRow: View {
             let resolved = context.effective.resolve(descriptor: descriptor)
             let current = context.stringValue(for: key)
             let isReadOnly = context.isReadOnly(descriptor)
+            let title = titleOverride ?? descriptor.title
             let binding = Binding<String>(
                 get: { current },
                 set: { context.set(.string($0), forKey: key.rawValue) }
             )
 
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Picker(descriptor.title, selection: binding) {
-                        ForEach(options, id: \.value) { option in
-                            Text(option.label).tag(option.value)
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Picker(title, selection: binding) {
+                            ForEach(options, id: \.value) { option in
+                                Text(option.label).tag(option.value)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        .disabled(isReadOnly)
+                        SettingScopePill(
+                            descriptor: descriptor,
+                            resolved: resolved,
+                            context: context,
+                            onOpenWorkspace: { context.window.settingsViewState.scope = .workspace }
+                        )
+                        if context.hasExplicitValue(forKey: key.rawValue) && !isReadOnly {
+                            Button("Reset") {
+                                context.reset(key: key.rawValue)
+                            }
+                            .controlSize(.small)
                         }
                     }
-                    .disabled(isReadOnly)
-                    SettingScopePill(
-                        descriptor: descriptor,
-                        resolved: resolved,
-                        context: context,
-                        onOpenWorkspace: { context.window.settingsViewState.scope = .workspace }
-                    )
-                    if context.hasExplicitValue(forKey: key.rawValue) && !isReadOnly {
-                        Button("Reset") {
-                            context.reset(key: key.rawValue)
-                        }
-                        .controlSize(.small)
-                    }
+                } label: {
+                    SettingRowLabel(title: title, descriptor: descriptor, context: context)
                 }
-                SettingCaptionRow(descriptor: descriptor, context: context)
+                if showDescription {
+                    SettingCaptionRow(descriptor: descriptor)
+                }
             }
             .settingRowHighlight(key: key.rawValue, highlightedKey: context.highlightedKey)
         }
@@ -1750,17 +2012,15 @@ private struct SettingEnumPickerRow: View {
 }
 
 /// A provider's model setting (`agent.claude.model`, …) as a picker over every model its CLI last
-/// reported, so nobody has to know model IDs. `provider == nil` is Settings › Agents › Default ›
-/// Model, which follows the default provider. A value the catalog doesn't list (set in
+/// reported, so nobody has to know model IDs. A value the catalog doesn't list (set in
 /// settings.json) still shows as its own row.
 private struct SettingModelPickerRow: View {
-    let provider: ChatProvider?
+    let provider: ChatProvider
+    var titleOverride: String? = nil
     let context: SettingsEditContext
     @ObservedObject private var store = AgentModelStore.shared
 
     var body: some View {
-        let provider = provider ?? ChatProvider(rawValue: context.stringValue(for: .agentDefaultProvider)) ?? .claude
-        let isDefaultRow = self.provider == nil
         if let key = provider.descriptor.modelSettingKey,
            let descriptor = context.settings.registry.descriptor(forKey: key.rawValue) {
             let resolved = context.effective.resolve(descriptor: descriptor)
@@ -1768,43 +2028,46 @@ private struct SettingModelPickerRow: View {
             let current = stored.isEmpty ? AgentModelOption.defaultValue : stored
             let options = store.models(for: provider)
             let isReadOnly = context.isReadOnly(descriptor)
+            let title = titleOverride ?? descriptor.title
             let binding = Binding<String>(
                 get: { current },
                 set: { context.set(.string($0 == AgentModelOption.defaultValue ? "" : $0), forKey: key.rawValue) }
             )
 
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Picker(isDefaultRow ? "Default Model" : descriptor.title, selection: binding) {
-                        if !options.contains(where: { $0.value == AgentModelOption.defaultValue }) {
-                            Text("CLI Default").tag(AgentModelOption.defaultValue)
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Picker(title, selection: binding) {
+                            if !options.contains(where: { $0.value == AgentModelOption.defaultValue }) {
+                                Text("CLI Default").tag(AgentModelOption.defaultValue)
+                            }
+                            ForEach(options) { option in
+                                Text(option.displayName).tag(option.value)
+                            }
+                            if !options.contains(where: { $0.value == current }), current != AgentModelOption.defaultValue {
+                                Text(current).tag(current)
+                            }
                         }
-                        ForEach(options) { option in
-                            Text(option.displayName).tag(option.value)
-                        }
-                        if !options.contains(where: { $0.value == current }), current != AgentModelOption.defaultValue {
-                            Text(current).tag(current)
+                        .labelsHidden()
+                        .fixedSize()
+                        .disabled(isReadOnly)
+                        SettingScopePill(
+                            descriptor: descriptor,
+                            resolved: resolved,
+                            context: context,
+                            onOpenWorkspace: { context.window.settingsViewState.scope = .workspace }
+                        )
+                        if context.hasExplicitValue(forKey: key.rawValue) && !isReadOnly {
+                            Button("Reset") {
+                                context.reset(key: key.rawValue)
+                            }
+                            .controlSize(.small)
                         }
                     }
-                    .disabled(isReadOnly)
-                    SettingScopePill(
-                        descriptor: descriptor,
-                        resolved: resolved,
-                        context: context,
-                        onOpenWorkspace: { context.window.settingsViewState.scope = .workspace }
-                    )
-                    if context.hasExplicitValue(forKey: key.rawValue) && !isReadOnly {
-                        Button("Reset") {
-                            context.reset(key: key.rawValue)
-                        }
-                        .controlSize(.small)
-                    }
+                } label: {
+                    SettingRowLabel(title: title, descriptor: descriptor, context: context)
                 }
-                Text(isDefaultRow
-                     ? "The model new \(provider.shortName) chats start with. Change it per chat in the composer."
-                     : "Models your \(provider.shortName) CLI last reported. Change it per chat in the composer.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                SettingCaptionRow("Models your \(provider.shortName) CLI last reported. Change it per chat in the composer.")
             }
             .settingRowHighlight(key: key.rawValue, highlightedKey: context.highlightedKey)
             .task(id: provider) {
@@ -1818,9 +2081,41 @@ private struct SettingModelPickerRow: View {
 
 // MARK: - Skills
 
-/// Settings › Agents › Skills: lists loaded `SKILL.md` skills and opens the global, `.agents/skills`, and `.pre/skills` folders in Pre.
+/// Settings › Skills: lists loaded `SKILL.md` skills grouped by source and opens skill folders in Pre.
 private struct AgentSkillsSection: View {
     @ObservedObject var window: WorkspaceWindowModel
+    var query: String = ""
+
+    private enum SkillGroup: String, CaseIterable, Identifiable {
+        case workspace = "Workspace"
+        case global = "Global"
+        case provider = "Provider"
+        case bundled = "Bundled"
+
+        var id: String { rawValue }
+
+        static func group(for source: AgentSkill.Source) -> SkillGroup {
+            switch source {
+            case .pre, .agents: return .workspace
+            case .global: return .global
+            case .claude, .codex: return .provider
+            case .bundled: return .bundled
+            }
+        }
+    }
+
+    static func matches(_ skill: AgentSkill, query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return true }
+        return skill.name.lowercased().contains(q)
+            || skill.description.lowercased().contains(q)
+            || skill.source.displayName.lowercased().contains(q)
+            || (skill.plugin?.lowercased().contains(q) ?? false)
+    }
+
+    static func hasMatchingSkill(in skills: [AgentSkill], query: String) -> Bool {
+        skills.contains { matches($0, query: query) }
+    }
 
     private func openSkillFolder(_ url: URL, preparePreFolder: Bool = false) {
         if preparePreFolder, let mainFolder = window.mainFolder {
@@ -1846,22 +2141,78 @@ private struct AgentSkillsSection: View {
         skill.plugin.map { "\(skill.source.displayName) · \($0)" } ?? skill.source.displayName
     }
 
+    private var filteredSkills: [AgentSkill] {
+        window.skillCatalog.skills.filter { Self.matches($0, query: query) }
+    }
+
     var body: some View {
+        let skills = filteredSkills
+        let grouped: [(SkillGroup, [AgentSkill])] = SkillGroup.allCases.compactMap { group in
+            let items = skills.filter { SkillGroup.group(for: $0.source) == group }
+            return items.isEmpty ? nil : (group, items)
+        }
+
         Section {
-            if window.skillCatalog.skills.isEmpty {
-                Text("No skills found.")
+            if skills.isEmpty {
+                Text(query.isEmpty ? "No skills found." : "No matching skills.")
                     .foregroundStyle(.paneSecondary)
             } else {
-                ForEach(window.skillCatalog.skills) { skill in
+                LabeledContent("Loaded Skills") {
+                    Text("\(skills.count)")
+                        .foregroundStyle(.paneSecondary)
+                        .monospacedDigit()
+                }
+            }
+        } header: {
+            HStack(spacing: 8) {
+                Text("Skills")
+                Spacer()
+                if SkillCatalog.defaultGlobalFolder() != nil || window.mainFolder != nil {
+                    Menu("Open Folder") {
+                        if let globalFolder = SkillCatalog.defaultGlobalFolder() {
+                            Button("Global Skills") {
+                                openSkillFolder(globalFolder)
+                            }
+                        }
+                        if let mainFolder = window.mainFolder {
+                            Button(".agents/skills (Shared)") {
+                                openSkillFolder(mainFolder.appendingPathComponent(".agents/skills", isDirectory: true))
+                            }
+                            Button(".pre/skills (Personal)") {
+                                openSkillFolder(mainFolder.appendingPathComponent(".pre/skills", isDirectory: true),
+                                                preparePreFolder: true)
+                            }
+                        }
+                    }
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+                Button("Reload") {
+                    window.reloadSkills()
+                    if window.codexNativeSkills != nil { window.loadCodexSkillsIfNeeded(force: true) }
+                }
+                .controlSize(.small)
+            }
+        } footer: {
+            Text("Attach skills from the + button in any chat. Personal (.pre/skills/) overrides shared (.agents/skills/) and global skills. Provider skills appear only in that provider's chats.")
+                .font(.caption)
+                .foregroundStyle(.paneSecondary)
+        }
+
+        ForEach(grouped, id: \.0) { group, items in
+            Section(group.rawValue) {
+                ForEach(items) { skill in
                     LabeledContent {
                         HStack(spacing: 6) {
-                            Text(sourceLabel(skill))
-                                .font(.caption2)
-                                .foregroundStyle(.paneSecondary)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(.quaternary, in: Capsule())
-                                .help(sourceHelp(skill.source))
+                            if group == .workspace || group == .provider {
+                                Text(sourceLabel(skill))
+                                    .font(.caption2)
+                                    .foregroundStyle(.paneSecondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(.quaternary, in: Capsule())
+                                    .help(sourceHelp(skill.source))
+                            }
                             if skill.source != .bundled, let url = skill.fileURL {
                                 Button("Open") {
                                     window.openFile(url, relativeTo: window.mainFolder ?? url.deletingLastPathComponent())
@@ -1878,44 +2229,6 @@ private struct AgentSkillsSection: View {
                     }
                 }
             }
-            LabeledContent("Open Folder") {
-                HStack(spacing: 8) {
-                    if let globalFolder = SkillCatalog.defaultGlobalFolder() {
-                        Button("Global") {
-                            openSkillFolder(globalFolder)
-                        }
-                        .controlSize(.small)
-                        .help("Open ~/Library/Application Support/\(AppSupport.folderName)/skills/ in Pre")
-                    }
-                    if let mainFolder = window.mainFolder {
-                        Button(".agents/skills") {
-                            openSkillFolder(mainFolder.appendingPathComponent(".agents/skills", isDirectory: true))
-                        }
-                        .controlSize(.small)
-                        .help("Open shared project skills (.agents/skills/) in Pre")
-                        Button(".pre/skills") {
-                            openSkillFolder(mainFolder.appendingPathComponent(".pre/skills", isDirectory: true),
-                                            preparePreFolder: true)
-                        }
-                        .controlSize(.small)
-                        .help("Open personal workspace skills (.pre/skills/) in Pre")
-                    }
-                }
-            }
-        } header: {
-            HStack {
-                Text("Skills")
-                Spacer()
-                Button("Reload") {
-                    window.reloadSkills()
-                    if window.codexNativeSkills != nil { window.loadCodexSkillsIfNeeded(force: true) }
-                }
-                    .controlSize(.small)
-            }
-        } footer: {
-            Text("Attach skills from the + button in any chat. Pre loads SKILL.md files from bundled skills, ~/Library/Application Support/\(AppSupport.folderName)/skills/, .agents/skills/ (shared), and .pre/skills/ (personal, highest priority). Skills installed for Claude Code or loaded by Codex, including their plugins' skills, appear only in that provider's chats.")
-                .font(.caption)
-                .foregroundStyle(.paneSecondary)
         }
     }
 }
@@ -1959,15 +2272,19 @@ private final class SettingTextDraft: ObservableObject {
 
 private struct SettingTextRow: View {
     let key: SettingKey<String>
+    var titleOverride: String? = nil
     let context: SettingsEditContext
     var monospaced: Bool = false
+    var showDescription: Bool = true
     var accessibilityID: String? = nil
 
     var body: some View {
         SettingTextRowInner(
             key: key,
+            titleOverride: titleOverride,
             context: context,
             monospaced: monospaced,
+            showDescription: showDescription,
             accessibilityID: accessibilityID
         )
         .id("\(key.rawValue).\(context.scope.rawValue)")
@@ -1976,21 +2293,27 @@ private struct SettingTextRow: View {
 
 private struct SettingTextRowInner: View {
     let key: SettingKey<String>
+    let titleOverride: String?
     let context: SettingsEditContext
     let monospaced: Bool
+    let showDescription: Bool
     let accessibilityID: String?
 
     @StateObject private var draft: SettingTextDraft
 
     init(
         key: SettingKey<String>,
+        titleOverride: String?,
         context: SettingsEditContext,
         monospaced: Bool,
+        showDescription: Bool,
         accessibilityID: String?
     ) {
         self.key = key
+        self.titleOverride = titleOverride
         self.context = context
         self.monospaced = monospaced
+        self.showDescription = showDescription
         self.accessibilityID = accessibilityID
         self._draft = StateObject(wrappedValue: SettingTextDraft(
             initial: context.stringValue(for: key)
@@ -2002,11 +2325,12 @@ private struct SettingTextRowInner: View {
             let resolved = context.effective.resolve(descriptor: descriptor)
             let current = context.stringValue(for: key)
             let isReadOnly = context.isReadOnly(descriptor)
+            let title = titleOverride ?? descriptor.title
 
             VStack(alignment: .leading, spacing: 4) {
-                LabeledContent(descriptor.title) {
+                LabeledContent {
                     HStack(spacing: 8) {
-                        fieldView(descriptor: descriptor)
+                        fieldView(descriptor: descriptor, title: title)
                             .labelsHidden()
                             .multilineTextAlignment(.leading)
                             .paneTextField()
@@ -2039,24 +2363,28 @@ private struct SettingTextRowInner: View {
                         )
 
                         if context.hasExplicitValue(forKey: key.rawValue) && !isReadOnly {
-                            Button(context.scope == .workspace ? "Reset" : "Clear") {
+                            Button("Reset") {
                                 draft.cancelPending()
                                 context.reset(key: key.rawValue)
                             }
                             .controlSize(.small)
                         }
                     }
+                } label: {
+                    SettingRowLabel(title: title, descriptor: descriptor, context: context)
                 }
-                SettingCaptionRow(descriptor: descriptor, context: context)
+                if showDescription {
+                    SettingCaptionRow(descriptor: descriptor)
+                }
             }
             .settingRowHighlight(key: key.rawValue, highlightedKey: context.highlightedKey)
         }
     }
 
     @ViewBuilder
-    private func fieldView(descriptor: SettingDescriptor) -> some View {
+    private func fieldView(descriptor: SettingDescriptor, title: String) -> some View {
         let base = TextField(
-            descriptor.title,
+            title,
             text: $draft.text,
             prompt: Text(descriptor.placeholder ?? "")
         )
@@ -2176,7 +2504,7 @@ private struct SettingVoicePickerRow: View {
             let voices = sortedVoices
 
             VStack(alignment: .leading, spacing: 4) {
-                LabeledContent(descriptor.title) {
+                LabeledContent {
                     HStack(spacing: 8) {
                         Picker("", selection: binding) {
                             Text("System Default").tag("")
@@ -2211,8 +2539,10 @@ private struct SettingVoicePickerRow: View {
                             .controlSize(.small)
                         }
                     }
+                } label: {
+                    SettingRowLabel(title: descriptor.title, descriptor: descriptor, context: context)
                 }
-                SettingCaptionRow(descriptor: descriptor, context: context)
+                SettingCaptionRow(descriptor: descriptor)
             }
             .settingRowHighlight(key: key.rawValue, highlightedKey: context.highlightedKey)
             .onDisappear {
@@ -2263,7 +2593,7 @@ private struct SettingVoiceRateRow: View {
             )
 
             VStack(alignment: .leading, spacing: 4) {
-                LabeledContent(descriptor.title) {
+                LabeledContent {
                     HStack(spacing: 8) {
                         Slider(value: binding, in: 0.5...2.0, step: 0.1)
                             .frame(width: 140)
@@ -2285,8 +2615,10 @@ private struct SettingVoiceRateRow: View {
                             .controlSize(.small)
                         }
                     }
+                } label: {
+                    SettingRowLabel(title: descriptor.title, descriptor: descriptor, context: context)
                 }
-                SettingCaptionRow(descriptor: descriptor, context: context)
+                SettingCaptionRow(descriptor: descriptor)
             }
             .settingRowHighlight(key: key.rawValue, highlightedKey: context.highlightedKey)
         }

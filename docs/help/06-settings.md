@@ -6,9 +6,10 @@ Press **⌘,** and start typing—the filter field already has focus, so your te
 
 - **Workspace** (**Settings → General → Workspace**): configure whether `.pre/` stays out of Git, where **Find in Files** opens matches, and the **Plan Folder** (`plan.folder`) for committed plans (such as `docs/plan`). Use **Move Plan…** there or in the **Plan** menu to move an existing plan.
 - **Title bar, pane header, and empty pane buttons**: right-click the title bar, a pane header, or an empty pane to choose what shows.
-- **Editor**: adjust font, tab width, line numbers, word wrap, and **Diff Layout** (**Split** or **Unified**, `editor.diffLayout`).
+- **Editor**: adjust font, tab width, indentation detection, line numbers, word wrap, and **Diff Layout** (**Split** or **Unified**, `editor.diffLayout`).
 - **Keyboard Shortcuts**: rebind commands; shortcuts can be scoped to which pane has focus.
-- **On-Device Intelligence** (**Settings → General**): turn the **On-Device Model** on or off, and choose whether it predicts intent while you type and auto-generates commit messages. **Pull Requests → Draft Pull Requests With** picks who drafts new pull requests (the on-device model or an agent CLI).
+- **Intelligence** (**Settings → General → Intelligence**): turn the **On-Device Model** on or off, choose whether it predicts intent while you type and auto-generates commit messages, and pick **Draft Pull Requests With** (the on-device model or an agent CLI).
+- **Agents, Profiles, Skills, and Voice**: configure default provider and permission level plus per-provider models, reasoning effort, advanced CLI options, and usage under **Settings → Agents**; manage folder-based account profiles under **Profiles**; inspect or open skill folders under **Skills**; and adjust Voice Mode under **Voice**. Click **Advanced** to show or hide the selected provider’s CLI options, including ones you’ve customized.
 - **Diagnostics**: if a settings file contains an unknown key or invalid value, Pre ignores that entry and reports it in **Problems** and under **Settings → General → Settings Diagnostics**.
 
 ## Sidebar
