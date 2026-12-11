@@ -18,7 +18,7 @@ struct MainAreaTree: View {
     @ObservedObject var layoutState: SwipeController.LayoutState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let minimizeFadeEndFraction = 0.55
+    fileprivate static let minimizeFadeEndFraction = 0.55
     /// Maximum number of recessed cards shown behind the active top popup (4 cards total).
     private static let maxVisibleRecessedDepth = 3
 
@@ -128,56 +128,81 @@ struct MainAreaTree: View {
                 let openingWithCA = !reduceMotion && floating?.isOpeningWithCA == true
                 let openingPane = opening?.entry.id == card.entryID
                 let hidingForDrag = floating != nil && isAnyPopupDragging
+                let isFloatingPopup = floating != nil && floating?.fixedTarget == nil
+                let isMinimizing = floating?.fixedTarget != nil
+                let isDismissingInPlace = isFloatingPopup && floating?.isDismissing == true && floating?.hasRowSource == false
+                let target = floating.map { controller.targetFrame(for: $0) } ?? card.frame
                 let stackScale: CGFloat = (floating != nil && depth > 0 && !reduceMotion)
                     ? CGFloat(pow(0.95, Double(depth))) : 1
                 let stackOffsetY: CGFloat = (floating != nil && depth > 0 && !reduceMotion)
-                    ? Self.stackYOffset(depth: depth, target: controller.targetFrame(for: floating!), bounds: main) : 0
-                // Standard SwiftUI card motion drives docked panes, expanding a popup to a pane,
-                // pane-to-popup transitions, and settled popups. While opening from a sidebar row
-                // via Core Animation (`openingWithCA`), hold the live SwiftUI card quietly at its
-                // resting target frame so it is pre-warmed for a zero-flash handoff.
-                PopupMotion(fraction: openingWithCA ? 1 : (floating?.fraction ?? 1),
-                            paneFraction: openingWithCA ? 0 : (floating?.paneFraction ?? 1)) { fraction, paneFraction in
-                    let animated = floating.map { popup -> SwipeController.Popup in
-                        var popup = popup
-                        popup.fraction = fraction
-                        popup.paneFraction = paneFraction
-                        return popup
-                    }
-                    let frame = animated.map { popupCard($0, stackIndex: card.stackIndex, stackDepth: depth, area: area).frame } ?? card.frame
-                    ZStack {
-                        PaneLeaf(pane: card.pane, entry: floating?.entry ?? model.entry(id: card.entryID),
-                                 model: model, controller: controller, popup: animated,
-                                 fraction: reduceMotion ? 1 : min(max(animated?.fraction ?? 1, 0), 1),
-                                 paneFraction: animated?.paneFraction ?? 1,
-                                 deferNativeEditor: openingWithCA || openingPane)
-                            .environment(\.isOccludedByPopup, (floating == nil && !allowBackgroundHits) || depth > 0)
-                            .allowsHitTesting(depth == 0 ? (floating?.isPresented ?? allowBackgroundHits) : false)
-                        if floating != nil, depth > 0 {
-                            RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
-                                .fill(Color.black.opacity(min(0.06 * Double(depth), 0.18)))
-                                .allowsHitTesting(false)
-                            if let popup = floating, !isAnyPopupDragging {
-                                RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
-                                    .fill(Color.clear)
-                                    .contentShape(RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius))
-                                    .onTapGesture { controller.popToPopup(id: popup.id) }
-                            }
-                        }
-                    }
-                    .scaleEffect(stackScale, anchor: .top)
-                    .offset(y: stackOffsetY)
-                    .animation(reduceMotion ? nil : Motion.spring, value: depth)
-                    // Fade the whole minimizing pane before it reaches the sidebar row.
-                    .opacity(floating?.fixedTarget != nil ? PopupHandoff.ramp(fraction, Self.minimizeFadeEndFraction, 1) : 1)
-                    .frame(width: frame.width, height: frame.height)
-                    .position(x: frame.midX, y: frame.midY)
+                    ? Self.stackYOffset(depth: depth, target: target, bounds: main) : 0
+                let entry = floating?.entry ?? model.entry(id: card.entryID)
+                let motionFraction: Double = (openingWithCA || isDismissingInPlace) ? 1 : (floating?.fraction ?? 1)
+                let motionPaneFraction: Double = openingWithCA ? 0 : (floating?.paneFraction ?? 1)
+                let insertionAnchor = UnitPoint(
+                    x: main.maxX > 0 ? target.midX / main.maxX : 0.5,
+                    y: main.maxY > 0 ? target.midY / main.maxY : 0.5
+                )
+                let inPlaceOpenTransition: AnyTransition = reduceMotion
+                    ? .opacity
+                    : .asymmetric(
+                        insertion: .scale(scale: 0.96, anchor: insertionAnchor).combined(with: .opacity),
+                        removal: .identity
+                    )
+                let cardTransition: AnyTransition = if let floating {
+                    (!openingWithCA && floating.paneFraction == 0 && floating.fixedTarget == nil)
+                        ? inPlaceOpenTransition : .identity
+                } else if openingPane {
+                    .identity
+                } else {
+                    reduceMotion ? .opacity : .scale(scale: Motion.paneInsertionScale).combined(with: .opacity)
                 }
-                    .opacity((hidingForDrag || openingWithCA || openingPane) ? 0 : (reduceMotion ? min(floating?.fraction ?? 1, 1) : 1))
-                    .allowsHitTesting(hidingForDrag ? false : (floating != nil ? (depth > 0 ? !isAnyPopupDragging : floating!.isPresented) : allowBackgroundHits))
-                    .transition(floating != nil || openingPane ? .identity : (reduceMotion ? .opacity : .scale(scale: Motion.paneInsertionScale).combined(with: .opacity)))
-                    // Keep the focused destination above its neighbors as the popup lands; drop a dragged popup behind panes so every drop zone underneath is reachable.
-                    .zIndex(hidingForDrag ? -1 : (floating != nil ? (2.0 + Double(card.stackIndex) * 0.01) : (card.pane == model.layout.focusedPane ? 0.5 : 0)))
+
+                // `CardMotionChrome` is an `Animatable` `ViewModifier`, so frame/opacity/scale
+                // animations never re-evaluate `EntryCardContent` or `MainArea` per frame.
+                EntryCardContent(
+                    entry: entry,
+                    isPopup: isFloatingPopup,
+                    window: model,
+                    deferNativeEditor: openingWithCA || openingPane,
+                    peekMode: floating?.peekMode,
+                    close: { if let pane = card.pane { model.requestClosePane(pane) } else { controller.dismissPopup() } },
+                    closeSplit: (!isFloatingPopup && card.pane != nil) ? { if let pane = card.pane { model.requestCloseSplit(pane) } } : nil,
+                    minimize: (!isFloatingPopup && entry != nil) ? { if let entry { controller.minimizePane(entry) } } : nil,
+                    expand: isFloatingPopup ? { controller.expandPopup() } : nil,
+                    beginDrag: isFloatingPopup ? { controller.beginPopupDrag() } : {},
+                    endDrag: isFloatingPopup ? { controller.endPopupDrag() } : {}
+                )
+                .environment(\.isOccludedByPopup, (floating == nil && !allowBackgroundHits) || depth > 0)
+                .allowsHitTesting(depth == 0 ? (floating?.isPresented ?? allowBackgroundHits) : false)
+                .modifier(CardMotionChrome(
+                    fraction: motionFraction,
+                    paneFraction: motionPaneFraction,
+                    isFloatingPopup: isFloatingPopup,
+                    isMinimizing: isMinimizing,
+                    reduceMotion: reduceMotion,
+                    sourceFrame: floating?.sourceFrame ?? card.frame,
+                    targetFrame: target,
+                    restingFrame: card.frame,
+                    sourcePaneFrame: floating?.sourcePaneFrame,
+                    stackScale: stackScale,
+                    stackOffsetY: stackOffsetY,
+                    depth: depth,
+                    isDismissingInPlace: isDismissingInPlace,
+                    isAnyPopupDragging: isAnyPopupDragging,
+                    hasFocusBorder: model.hasFocusBorder(pane: card.pane, controller: controller),
+                    accessibilityLabel: "\(isFloatingPopup ? "Popup" : "Pane"): \(entry?.title ?? "Pane")",
+                    pane: card.pane,
+                    entryID: entry?.id,
+                    model: model,
+                    controller: controller,
+                    onTapRecessed: floating.map { popup in { controller.popToPopup(id: popup.id) } }
+                ))
+                .opacity((hidingForDrag || openingWithCA || openingPane) ? 0 : (reduceMotion && !isDismissingInPlace ? min(floating?.fraction ?? 1, 1) : 1))
+                .allowsHitTesting(hidingForDrag ? false : (floating != nil ? (depth > 0 ? !isAnyPopupDragging : floating!.isPresented) : allowBackgroundHits))
+                .transition(cardTransition)
+                // Keep the focused destination above its neighbors as the popup lands; drop a dragged popup behind panes so every drop zone underneath is reachable.
+                .zIndex(hidingForDrag ? -1 : (floating != nil ? (2.0 + Double(card.stackIndex) * 0.01) : (card.pane == model.layout.focusedPane ? 0.5 : 0)))
             }
             if !reduceMotion {
                 ForEach(visiblePopups.filter { $0.popup.isOpeningWithCA }, id: \.popup.id) { item in
@@ -295,20 +320,11 @@ struct MainAreaTree: View {
             frame = CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2,
                            width: size.width, height: size.height)
         }
-        if popup.paneFraction > 0, let pane = projectedPaneFrame(in: area) {
+        if popup.paneFraction > 0, let pane = popup.sourcePaneFrame {
             frame = interpolate(target, pane, popup.paneFraction)
         }
         return Card(id: cardID, entryID: popup.entry.id, pane: nil, popup: popup,
                     stackIndex: stackIndex, stackDepth: stackDepth, frame: frame)
-    }
-
-    private func projectedPaneFrame(in area: CGRect) -> CGRect? {
-        guard !area.isEmpty else { return nil }
-        var preview = model.area
-        guard let pane = preview.expandPopup() else { return nil }
-        let geometry = SplitGeometry(root: preview.layout.root, size: area.size,
-                                     fractions: preview.layout.splitFractionsCGFloat)
-        return geometry.panes.first(where: { $0.id == pane })?.frame.offsetBy(dx: area.minX, dy: area.minY)
     }
 
     private func interpolate(_ a: CGRect, _ b: CGRect, _ t: Double) -> CGRect {
@@ -318,12 +334,31 @@ struct MainAreaTree: View {
     }
 }
 
-/// Hands its content the animation's interpolated popup fractions on every frame, so the
-/// content is laid out (not just drawn) at each intermediate size.
-private struct PopupMotion<Content: View>: View, Animatable {
+/// Animates card frame, radius, scale, shadow, and opacity around an opaque `EntryCardContent`
+/// child so frame-driven animations (row-shrinking dismiss, pane minimize, pane-to-popup) never
+/// re-evaluate `EntryCardContent` or `MainArea` per frame.
+private struct CardMotionChrome: ViewModifier, Animatable {
     var fraction: Double
     var paneFraction: Double
-    @ViewBuilder let content: (Double, Double) -> Content
+    let isFloatingPopup: Bool
+    let isMinimizing: Bool
+    let reduceMotion: Bool
+    let sourceFrame: CGRect
+    let targetFrame: CGRect
+    let restingFrame: CGRect
+    let sourcePaneFrame: CGRect?
+    let stackScale: CGFloat
+    let stackOffsetY: CGFloat
+    let depth: Int
+    let isDismissingInPlace: Bool
+    let isAnyPopupDragging: Bool
+    let hasFocusBorder: Bool
+    let accessibilityLabel: String
+    let pane: MainAreaLayout.PaneID?
+    let entryID: SmartEntry.ID?
+    let model: WorkspaceWindowModel
+    let controller: SwipeController
+    let onTapRecessed: (() -> Void)?
 
     nonisolated var animatableData: AnimatablePair<Double, Double> {
         get { AnimatablePair(fraction, paneFraction) }
@@ -333,65 +368,112 @@ private struct PopupMotion<Content: View>: View, Animatable {
         }
     }
 
-    var body: some View { content(fraction, paneFraction) }
-}
+    private func interpolate(_ a: CGRect, _ b: CGRect, _ t: Double) -> CGRect {
+        func mix(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x + (y - x) * t }
+        return CGRect(x: mix(a.minX, b.minX), y: mix(a.minY, b.minY),
+                      width: mix(a.width, b.width), height: mix(a.height, b.height))
+    }
 
-private struct PaneLeaf: View {
-    let pane: MainAreaLayout.PaneID?
-    let entry: SmartEntry?
-    @ObservedObject var model: WorkspaceWindowModel
+    func body(content: Content) -> some View {
+        let clampedFraction = reduceMotion ? 1 : min(max(fraction, 0), 1)
+        let frame: CGRect = {
+            guard isFloatingPopup || isMinimizing else { return restingFrame }
+            if reduceMotion { return targetFrame }
+            var rect = fraction == 1 ? targetFrame : interpolate(sourceFrame, targetFrame, fraction)
+            if isMinimizing {
+                let progress = min(max((1 - fraction) / (1 - MainAreaTree.minimizeFadeEndFraction), 0), 1)
+                let scale = 1 - 0.5 * progress
+                let size = CGSize(width: targetFrame.width * scale, height: targetFrame.height * scale)
+                rect = CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2,
+                              width: size.width, height: size.height)
+            }
+            if paneFraction > 0, let pane = sourcePaneFrame {
+                rect = interpolate(targetFrame, pane, paneFraction)
+            }
+            return rect
+        }()
+        let fullSize: CGSize = (isFloatingPopup || isMinimizing) && paneFraction == 0
+            ? targetFrame.size
+            : frame.size
+        let radius = 6 + (PopupMetrics.cornerRadius - 6) * clampedFraction
+        let rawScale = fullSize.width > 0 ? frame.width / fullSize.width : 1
+        let contentScale = min(rawScale, 1)
+        let surface = PopupHandoff.ramp(clampedFraction, 0, 0.25)
+        let contentOpacity = PopupHandoff.ramp(clampedFraction, 0.1, 0.45)
+        let floatWeight = isFloatingPopup ? (1 - min(max(paneFraction, 0), 1)) : 0
+        let minimizeOpacity = isMinimizing ? PopupHandoff.ramp(fraction, MainAreaTree.minimizeFadeEndFraction, 1) : 1
+        let cardScale: CGFloat = reduceMotion ? 1 : (isDismissingInPlace ? 0.96 : stackScale)
+        let cardScaleAnchor: UnitPoint = isDismissingInPlace ? .center : .top
 
-    let controller: SwipeController
-    let popup: SwipeController.Popup?
-    let fraction: Double
-    let paneFraction: Double
-    var deferNativeEditor: Bool = false
-
-    static let dropFill = Color.accentColor.opacity(0.22)
-
-    var body: some View {
-        let isFloatingPopup = popup != nil && popup?.fixedTarget == nil
-        GeometryReader { proxy in
-            EntryCard(entry: entry, isPopup: isFloatingPopup, fraction: fraction,
-                      paneFraction: isFloatingPopup ? paneFraction : 1,
-                      size: proxy.size,
-                      fullSize: popup.flatMap { $0.paneFraction == 0 ? controller.targetFrame(for: $0).size : nil } ?? proxy.size,
-                      deferNativeEditor: deferNativeEditor,
-                      peekMode: popup?.peekMode,
-                      close: { if let pane { model.requestClosePane(pane) } else { controller.dismissPopup() } },
-                      closeSplit: (!isFloatingPopup && pane != nil) ? { if let pane { model.requestCloseSplit(pane) } } : nil,
-                      minimize: (!isFloatingPopup && entry != nil) ? { if let entry { controller.minimizePane(entry) } } : nil,
-                      expand: isFloatingPopup ? { controller.expandPopup() } : nil,
-                      beginDrag: isFloatingPopup ? { controller.beginPopupDrag() } : {},
-                      endDrag: isFloatingPopup ? { controller.endPopupDrag() } : {})
-                .overlay {
+        ZStack(alignment: .topLeading) {
+            // Draw the drop shadow on a bare RoundedRectangle so Core Animation never
+            // offscreen-renders or alpha-blurs the embedded AppKit/SwiftUI content tree.
+            RoundedRectangle(cornerRadius: radius)
+                .fill(Color(nsColor: .entryCardBackground).opacity(surface))
+                .shadow(color: .black.opacity((0.10 + 0.12 * floatWeight) * clampedFraction),
+                        radius: (3 + 13 * floatWeight) * clampedFraction,
+                        y: (1 + 5 * floatWeight) * clampedFraction)
+            content
+                .frame(width: fullSize.width, height: fullSize.height)
+                .scaleEffect(contentScale, anchor: .topLeading)
+                .frame(width: frame.width, height: frame.height, alignment: rawScale > 1 ? .center : .topLeading)
+                .opacity(contentOpacity)
+                .clipShape(.rect(cornerRadius: radius))
+            RoundedRectangle(cornerRadius: radius)
+                .strokeBorder(.separator, lineWidth: 0.5)
+                .opacity(surface)
+                .allowsHitTesting(false)
+            if hasFocusBorder {
+                RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
+                    .strokeBorder(Color.accentColor, lineWidth: 1)
+                    .opacity(0.65)
+                    .allowsHitTesting(false)
+            }
+            if isFloatingPopup, depth > 0 {
+                RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
+                    .fill(Color.black.opacity(min(0.06 * Double(depth), 0.18)))
+                    .allowsHitTesting(false)
+                if !isAnyPopupDragging, let onTapRecessed {
                     RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius)
-                        .strokeBorder(Color.accentColor, lineWidth: 1)
-                        .opacity(model.hasFocusBorder(pane: pane, controller: controller) ? 0.65 : 0)
-                        .allowsHitTesting(false)
+                        .fill(Color.clear)
+                        .contentShape(RoundedRectangle(cornerRadius: PopupMetrics.cornerRadius))
+                        .onTapGesture(perform: onTapRecessed)
                 }
-                .overlay {
-                    if let entry {
-                        PaneHistoryHint(entry: entry.id, hint: controller.historyHint)
-                            .allowsHitTesting(false)
-                    }
-                }
-                .contentShape(Rectangle())
-                .overlay { dropHighlight(size: proxy.size) }
-                .onDrop(of: popup == nil ? [.preSmartEntry] : [], delegate: PaneDropDelegate(pane: pane, size: proxy.size, model: model, controller: controller))
+            }
         }
+        .overlay {
+            if let entryID {
+                PaneHistoryHint(entry: entryID, hint: controller.historyHint)
+                    .allowsHitTesting(false)
+            }
+        }
+        .contentShape(Rectangle())
+        .overlay {
+            if !isFloatingPopup && !isMinimizing {
+                PaneDropHighlight(pane: pane, size: frame.size, model: model)
+            }
+        }
+        .onDrop(of: (!isFloatingPopup && !isMinimizing) ? [.preSmartEntry] : [],
+                delegate: PaneDropDelegate(pane: pane, size: frame.size, model: model, controller: controller))
         .background(FocusOnClick {
             guard let pane,
                   controller.popup == nil || controller.popup?.isDismissing == true else { return false }
             model.focusPane(pane)
             return true
         } escape: { model.escape() })
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(accessibilityLabel)
+        .scaleEffect(cardScale, anchor: cardScaleAnchor)
+        .offset(y: isDismissingInPlace ? 0 : stackOffsetY)
+        .animation(reduceMotion ? nil : Motion.spring, value: depth)
+        .opacity(isDismissingInPlace ? 0 : minimizeOpacity)
+        .frame(width: frame.width, height: frame.height)
+        .position(x: frame.midX, y: frame.midY)
     }
+}
 
-    @ViewBuilder
-    private func dropHighlight(size: CGSize) -> some View {
-        PaneDropHighlight(pane: pane, size: size, model: model)
-    }
+private enum PaneLeaf {
+    static let dropFill = Color.accentColor.opacity(0.22)
 }
 
 private struct BlankSlotLeaf: View {

@@ -503,37 +503,36 @@ struct EntryCard: View {
         let surface = PopupHandoff.ramp(fraction, 0, 0.25)
         let contentOpacity = PopupHandoff.ramp(fraction, 0.1, 0.45)
         let floatWeight = isPopup ? (1 - min(max(paneFraction, 0), 1)) : 0
-        RoundedRectangle(cornerRadius: radius)
-            .fill(Color(nsColor: .entryCardBackground).opacity(surface))
-            .overlay(alignment: .topLeading) {
-                EntryCardContent(
-                    entry: entry,
-                    isPopup: isPopup,
-                    window: window,
-                    deferNativeEditor: deferNativeEditor,
-                    peekMode: peekMode,
-                    close: close,
-                    closeSplit: closeSplit,
-                    minimize: minimize,
-                    expand: expand,
-                    beginDrag: beginDrag,
-                    endDrag: endDrag
-                )
-                .frame(width: fullSize.width, height: fullSize.height)
-                .scaleEffect(scale, anchor: .topLeading)
-                .frame(width: size.width, height: size.height, alignment: rawScale > 1 ? .center : .topLeading)
-                .opacity(contentOpacity)
-            }
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: radius)
+                .fill(Color(nsColor: .entryCardBackground).opacity(surface))
+                .shadow(color: .black.opacity((0.10 + 0.12 * floatWeight) * fraction),
+                        radius: (3 + 13 * floatWeight) * fraction, y: (1 + 5 * floatWeight) * fraction)
+            EntryCardContent(
+                entry: entry,
+                isPopup: isPopup,
+                window: window,
+                deferNativeEditor: deferNativeEditor,
+                peekMode: peekMode,
+                close: close,
+                closeSplit: closeSplit,
+                minimize: minimize,
+                expand: expand,
+                beginDrag: beginDrag,
+                endDrag: endDrag
+            )
+            .frame(width: fullSize.width, height: fullSize.height)
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: size.width, height: size.height, alignment: rawScale > 1 ? .center : .topLeading)
+            .opacity(contentOpacity)
             .clipShape(.rect(cornerRadius: radius))
-            .overlay {
-                RoundedRectangle(cornerRadius: radius)
-                    .strokeBorder(.separator, lineWidth: 0.5)
-                    .opacity(surface)
-            }
-            .shadow(color: .black.opacity((0.10 + 0.12 * floatWeight) * fraction),
-                    radius: (3 + 13 * floatWeight) * fraction, y: (1 + 5 * floatWeight) * fraction)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("\(isPopup ? "Popup" : "Pane"): \(entry?.title ?? "Pane")")
+            RoundedRectangle(cornerRadius: radius)
+                .strokeBorder(.separator, lineWidth: 0.5)
+                .opacity(surface)
+                .allowsHitTesting(false)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(isPopup ? "Popup" : "Pane"): \(entry?.title ?? "Pane")")
     }
 }
 
@@ -772,7 +771,9 @@ private struct CoreAnimationPopupOpenerHost<Content: View>: NSViewRepresentable 
         }
 
         func update(entryID: SmartEntry.ID, rootView: AnyView, presentation: PopupOpenPresentation) {
-            hostingView.rootView = rootView
+            if lastEntryID != nil && (lastEntryID != entryID || lastPresentation?.popupID != presentation.popupID) {
+                hostingView.rootView = rootView
+            }
             lastEntryID = entryID
 
             let targetState = LayerState.make(for: presentation)

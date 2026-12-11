@@ -14,7 +14,11 @@ struct MainArea: View {
     var fileModeOverride: FileViewMode? = nil
 
     var body: some View {
-        if entry?.kind == .home || (entry == nil && model.mainFolder == nil) {
+        if deferNativeEditor {
+            // While `CoreAnimationCardOpener` owns the visible card during a sidebar-row or
+            // direct pane open, skip building a duplicate SwiftUI/AppKit tree in the hidden card.
+            Color.clear
+        } else if entry?.kind == .home || (entry == nil && model.mainFolder == nil) {
             HomeView(model: model, openWindowAction: openWindowAction)
         } else if let entry, entry.kind.showsExplorer, let url = entry.url {
             let explorer = model.explorer(for: url)

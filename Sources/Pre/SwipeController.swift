@@ -51,6 +51,8 @@ final class SwipeController: ObservableObject {
         var fraction: Double
         /// Interpolation from the floating card to its actual split destination.
         var paneFraction: Double = 0
+        /// Original pane frame when floating a docked pane into a popup (`paneFraction` 1 → 0).
+        var sourcePaneFrame: CGRect? = nil
         /// Non-nil when minimizing a pane straight from its pane frame into its sidebar row.
         var fixedTarget: CGRect? = nil
         /// How it was opened, which decides where it opens and how it moves there.
@@ -618,29 +620,17 @@ final class SwipeController: ObservableObject {
             popToPopup(id: existing.id)
             return
         }
-        // Stacking on top of an existing popup: anchor to the shared resting frame and fade/zoom in.
+        // Stacking on top of an existing popup: anchor to the shared resting frame and fade/zoom in
+        // directly on the live card (no CA clone or double-mount).
         if let top = popup {
             if top.isOpeningWithCA { finishOpeningAnimation(id: top.id) }
             let keepsPane = peekMode != nil && paneFrames[entry.id] != nil
             popupOpened(entry, keepsPane)
-            var next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 0,
-                             origin: .command, isOpeningWithCA: true,
+            let next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 1,
+                             origin: .command, isOpeningWithCA: false,
                              peekMode: peekMode, keepsPane: keepsPane)
-            let target = targetFrame(for: next)
-            next.sourceFrame = target.insetBy(dx: target.width * 0.02, dy: target.height * 0.02)
-            let id = next.id
             withAnimation(Motion.spring) {
                 popups.append(next)
-            }
-            DispatchQueue.main.async { [weak self] in
-                guard let self, let current = self.popups.first(where: { $0.id == id }), !current.isDismissing else { return }
-                let motion = self.nextPopupMotion(.spring)
-                withAnimation(Motion.spring) {
-                    self.mutatePopup(id: id) {
-                        $0.fraction = 1
-                        $0.motion = motion
-                    }
-                }
             }
             return
         }
@@ -649,11 +639,13 @@ final class SwipeController: ObservableObject {
             return
         }
         let row = frame ?? rowFrames[entry.id]
-        let fromPane = peekMode == nil && paneFrames[entry.id] != nil
-        let keepsPane = peekMode != nil && paneFrames[entry.id] != nil
+        let paneFrame = paneFrames[entry.id]
+        let fromPane = peekMode == nil && paneFrame != nil
+        let keepsPane = peekMode != nil && paneFrame != nil
         popupOpened(entry, keepsPane)
         var next = Popup(entry: entry, sourceFrame: row ?? .zero, hasRowSource: row != nil,
                          fraction: fromPane ? 1 : 0, paneFraction: fromPane ? 1 : 0,
+                         sourcePaneFrame: fromPane ? paneFrame : nil,
                          isOpeningWithCA: !fromPane, peekMode: peekMode, keepsPane: keepsPane)
         if row == nil { next.sourceFrame = targetFrame(for: next) }
         let id = next.id
@@ -676,8 +668,8 @@ final class SwipeController: ObservableObject {
     }
 
     /// Opens a popup that didn't come from the sidebar where it will rest, with no travel: it
-    /// fades in while zooming from 96% about its center. An entry already open in a pane still
-    /// floats out of that pane as before.
+    /// fades in while zooming from 96% about its center directly on the live card. An entry
+    /// already open in a pane still floats out of that pane as before.
     private func presentPopupInPlace(_ entry: SmartEntry, peekMode: FileViewMode?, origin: Popup.Origin) {
         let keepsPane = peekMode != nil && paneFrames[entry.id] != nil
         if peekMode == nil, paneFrames[entry.id] != nil {
@@ -685,22 +677,11 @@ final class SwipeController: ObservableObject {
             return
         }
         popupOpened(entry, keepsPane)
-        var next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 0,
-                         origin: origin, isOpeningWithCA: true,
+        let next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 1,
+                         origin: origin, isOpeningWithCA: false,
                          peekMode: peekMode, keepsPane: keepsPane)
-        let target = targetFrame(for: next)
-        next.sourceFrame = target.insetBy(dx: target.width * 0.02, dy: target.height * 0.02)
-        let id = next.id
-        popups.append(next)
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let current = self.popups.first(where: { $0.id == id }), !current.isDismissing else { return }
-            let motion = self.nextPopupMotion(.spring)
-            withAnimation(Motion.spring) {
-                self.mutatePopup(id: id) {
-                    $0.fraction = 1
-                    $0.motion = motion
-                }
-            }
+        withAnimation(Motion.spring) {
+            popups.append(next)
         }
     }
 
