@@ -41,6 +41,12 @@ public struct GitPatchLine: Equatable, Sendable {
 }
 
 public enum GitPatchColors {
+    /// Splits patch text into lines, dropping the carriage return of CRLF files. Swift treats
+    /// `\r\n` as one `Character`, so splitting on `"\n"` alone would join those lines together.
+    public static func splitLines(_ text: String) -> [Substring] {
+        text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" }
+    }
+
     /// Parses each line of `git diff` or `git show` output into its color tone and old/new
     /// 1-based line numbers. Tracks whether a line is inside a file header or a hunk, so a
     /// removed line reading `-- x` (shown as `--- x`) stays removed rather than becoming a header.

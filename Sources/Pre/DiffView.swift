@@ -16,56 +16,68 @@ enum DiffLayoutMode: String, CaseIterable {
     }
 }
 
-/// Adaptive light/dark colors for GitHub-style two-column diffs.
+/// Adaptive light/dark colors for GitHub-style split and unified diffs.
 enum SplitDiffColors {
-    static let removedRow = adaptive(
-        light: NSColor.systemRed.withAlphaComponent(0.10),
-        dark: NSColor.systemRed.withAlphaComponent(0.15)
-    )
-    static let removedGutter = adaptive(
-        light: NSColor.systemRed.withAlphaComponent(0.16),
-        dark: NSColor.systemRed.withAlphaComponent(0.22)
-    )
-    static let removedHighlight = adaptive(
-        light: NSColor.systemRed.withAlphaComponent(0.26),
-        dark: NSColor.systemRed.withAlphaComponent(0.36)
-    )
-    static let addedRow = adaptive(
-        light: NSColor.systemGreen.withAlphaComponent(0.10),
-        dark: NSColor.systemGreen.withAlphaComponent(0.15)
-    )
-    static let addedGutter = adaptive(
-        light: NSColor.systemGreen.withAlphaComponent(0.16),
-        dark: NSColor.systemGreen.withAlphaComponent(0.22)
-    )
-    static let addedHighlight = adaptive(
-        light: NSColor.systemGreen.withAlphaComponent(0.26),
-        dark: NSColor.systemGreen.withAlphaComponent(0.36)
-    )
-    static let emptyCell = adaptive(
-        light: NSColor.labelColor.withAlphaComponent(0.03),
-        dark: NSColor.labelColor.withAlphaComponent(0.045)
-    )
-    static let hunkHeader = adaptive(
-        light: NSColor(srgbRed: 0, green: 0.52, blue: 0.62, alpha: 0.08),
-        dark: NSColor.systemCyan.withAlphaComponent(0.11)
-    )
-    static let fileHeader = adaptive(
-        light: NSColor.windowBackgroundColor.withAlphaComponent(0.75),
-        dark: NSColor.controlBackgroundColor.withAlphaComponent(0.45)
-    )
+    enum NS {
+        static let removedRow = adaptiveNS(
+            light: NSColor.systemRed.withAlphaComponent(0.10),
+            dark: NSColor.systemRed.withAlphaComponent(0.15)
+        )
+        static let removedGutter = adaptiveNS(
+            light: NSColor.systemRed.withAlphaComponent(0.16),
+            dark: NSColor.systemRed.withAlphaComponent(0.22)
+        )
+        static let removedHighlight = adaptiveNS(
+            light: NSColor.systemRed.withAlphaComponent(0.26),
+            dark: NSColor.systemRed.withAlphaComponent(0.36)
+        )
+        static let addedRow = adaptiveNS(
+            light: NSColor.systemGreen.withAlphaComponent(0.10),
+            dark: NSColor.systemGreen.withAlphaComponent(0.15)
+        )
+        static let addedGutter = adaptiveNS(
+            light: NSColor.systemGreen.withAlphaComponent(0.16),
+            dark: NSColor.systemGreen.withAlphaComponent(0.22)
+        )
+        static let addedHighlight = adaptiveNS(
+            light: NSColor.systemGreen.withAlphaComponent(0.26),
+            dark: NSColor.systemGreen.withAlphaComponent(0.36)
+        )
+        static let emptyCell = adaptiveNS(
+            light: NSColor.labelColor.withAlphaComponent(0.03),
+            dark: NSColor.labelColor.withAlphaComponent(0.045)
+        )
+        static let hunkHeader = adaptiveNS(
+            light: NSColor(srgbRed: 0, green: 0.52, blue: 0.62, alpha: 0.08),
+            dark: NSColor.systemCyan.withAlphaComponent(0.11)
+        )
+        static let fileHeader = adaptiveNS(
+            light: NSColor.windowBackgroundColor.withAlphaComponent(0.75),
+            dark: NSColor.controlBackgroundColor.withAlphaComponent(0.45)
+        )
+
+        private static func adaptiveNS(light: NSColor, dark: NSColor) -> NSColor {
+            NSColor(name: nil) { appearance in
+                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            }
+        }
+    }
+
+    static let removedRow = Color(nsColor: NS.removedRow)
+    static let removedGutter = Color(nsColor: NS.removedGutter)
+    static let removedHighlight = Color(nsColor: NS.removedHighlight)
+    static let addedRow = Color(nsColor: NS.addedRow)
+    static let addedGutter = Color(nsColor: NS.addedGutter)
+    static let addedHighlight = Color(nsColor: NS.addedHighlight)
+    static let emptyCell = Color(nsColor: NS.emptyCell)
+    static let hunkHeader = Color(nsColor: NS.hunkHeader)
+    static let fileHeader = Color(nsColor: NS.fileHeader)
     static let divider = Color(nsColor: .separatorColor).opacity(0.65)
     static let border = Color(nsColor: .separatorColor).opacity(0.55)
-
-    private static func adaptive(light: NSColor, dark: NSColor) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-        })
-    }
 }
 
-/// Hosts either a GitHub-style two-column diff (when Split is selected in Settings and the pane
-/// is wide enough) or the unified `SearchablePatchView`, with ⌘F Find.
+/// Hosts a GitHub-style diff in either two-column (Split) or single-column (Unified) layout
+/// with ⌘F Find, falling back to `SearchablePatchView` for patches without standard hunks.
 struct DiffPatchView: View {
     let document: SplitDiffDocument
     let unifiedText: AttributedString
@@ -79,12 +91,14 @@ struct DiffPatchView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let showSplit = prefersSplit
-                && geometry.size.width >= DiffLayoutMode.splitMinimumWidth
-                && document.hasSplitContent
-            if showSplit {
+            if document.hasSplitContent {
+                let effectiveLayout: DiffLayoutMode = (prefersSplit
+                    && geometry.size.width >= DiffLayoutMode.splitMinimumWidth)
+                    ? .split
+                    : .unified
                 SearchableSplitDiffView(
                     document: document,
+                    layout: effectiveLayout,
                     entryID: entryID,
                     title: title,
                     window: window
@@ -101,18 +115,39 @@ struct DiffPatchView: View {
     }
 }
 
-// MARK: - Searchable Two-Column Diff
+// MARK: - Searchable Diff (Split & Unified)
 
-/// Segment IDs for `SegmentedFindController` in a two-column diff.
+/// Segment IDs for `SegmentedFindController` in split and unified diffs.
 enum SplitDiffSegmentID: Hashable {
+    /// Scroll-only ID of a Split row. It sits on the lazy stack's direct child, because
+    /// `ScrollViewReader` can't find an ID deeper inside a row that isn't drawn yet.
+    case row(file: Int, hunk: Int, row: Int)
+
     case preamble(Int)
     case fileHeader(Int)
     case hunkHeader(file: Int, hunk: Int)
     case cell(file: Int, hunk: Int, row: Int, isRight: Bool)
+    case unifiedHunk(file: Int, hunk: Int)
+}
+
+/// Scrolls to a find match. A unified hunk's text view reveals its own match. Unanimated, because
+/// animating across a lazy stack draws every row on the way.
+@MainActor
+func scrollToDiffMatch(_ target: AnyHashable, using proxy: ScrollViewProxy) {
+    guard let segment = target.base as? SplitDiffSegmentID else { return }
+    switch segment {
+    case .unifiedHunk:
+        break
+    case .cell(let file, let hunk, let row, _):
+        proxy.scrollTo(SplitDiffSegmentID.row(file: file, hunk: hunk, row: row), anchor: .center)
+    default:
+        proxy.scrollTo(segment, anchor: .center)
+    }
 }
 
 private struct SearchableSplitDiffView: View {
     let document: SplitDiffDocument
+    let layout: DiffLayoutMode
     let entryID: SmartEntry.ID
     let title: String
     @ObservedObject var window: WorkspaceWindowModel
@@ -121,6 +156,7 @@ private struct SearchableSplitDiffView: View {
     var body: some View {
         SearchableSplitDiffContent(
             document: document,
+            layout: layout,
             title: title,
             findController: findController,
             findState: findController.findState
@@ -131,6 +167,7 @@ private struct SearchableSplitDiffView: View {
 
 private struct SearchableSplitDiffContent: View {
     let document: SplitDiffDocument
+    let layout: DiffLayoutMode
     let title: String
     @ObservedObject var findController: SegmentedFindController
     @ObservedObject var findState: EditorFindState
@@ -144,7 +181,8 @@ private struct SearchableSplitDiffContent: View {
             }
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
-                    LazyVStack(alignment: .leading, spacing: 12) {
+                    // Not lazy: scrolling to a match inside nested lazy stacks lands in the wrong place.
+                    VStack(alignment: .leading, spacing: 12) {
                         if !document.preamble.isEmpty {
                             SplitDiffPreambleView(
                                 lines: document.preamble,
@@ -154,8 +192,10 @@ private struct SearchableSplitDiffContent: View {
                         ForEach(document.files, id: \.id) { file in
                             SplitDiffFileCard(
                                 file: file,
+                                layout: layout,
                                 showFileHeader: document.files.count > 1 || file.displayPath != nil,
-                                findController: findController
+                                findController: findController,
+                                scrollRequest: findController.scrollRequest
                             )
                         }
                     }
@@ -165,9 +205,7 @@ private struct SearchableSplitDiffContent: View {
                 }
                 .onChange(of: findController.scrollRequest) {
                     if let target = findController.activeMatchTarget {
-                        withAnimation(.easeInOut(duration: 0.15)) {
-                            proxy.scrollTo(target, anchor: .center)
-                        }
+                        scrollToDiffMatch(target, using: proxy)
                     }
                 }
             }
@@ -179,10 +217,17 @@ private struct SearchableSplitDiffContent: View {
                 findController.updateFindMatches(jumpToNearest: false)
             }
         }
+        .onChange(of: layout) {
+            syncSegments()
+            if findState.isPresented {
+                findController.updateFindMatches(jumpToNearest: false)
+            }
+        }
     }
 
     private func syncSegments() {
         let doc = document
+        let currentLayout = layout
         findController.structuredSegments = {
             var segments: [SegmentedFindController.Segment] = []
             for (idx, line) in doc.preamble.enumerated() where !line.text.isEmpty {
@@ -197,17 +242,28 @@ private struct SearchableSplitDiffContent: View {
                         id: SplitDiffSegmentID.hunkHeader(file: file.id, hunk: hunk.id),
                         text: hunk.header
                     ))
-                    for row in hunk.rows {
-                        if let left = row.left, !left.text.isEmpty {
-                            segments.append(.init(
-                                id: SplitDiffSegmentID.cell(file: file.id, hunk: hunk.id, row: row.id, isRight: false),
-                                text: left.text
-                            ))
+                    switch currentLayout {
+                    case .split:
+                        for row in hunk.rows {
+                            if let left = row.left, !left.text.isEmpty {
+                                segments.append(.init(
+                                    id: SplitDiffSegmentID.cell(file: file.id, hunk: hunk.id, row: row.id, isRight: false),
+                                    text: left.text
+                                ))
+                            }
+                            if let right = row.right, !right.text.isEmpty {
+                                segments.append(.init(
+                                    id: SplitDiffSegmentID.cell(file: file.id, hunk: hunk.id, row: row.id, isRight: true),
+                                    text: right.text
+                                ))
+                            }
                         }
-                        if let right = row.right, !right.text.isEmpty {
+                    case .unified:
+                        let joined = hunk.unifiedRows.map(\.text).joined(separator: "\n")
+                        if !joined.isEmpty {
                             segments.append(.init(
-                                id: SplitDiffSegmentID.cell(file: file.id, hunk: hunk.id, row: row.id, isRight: true),
-                                text: right.text
+                                id: SplitDiffSegmentID.unifiedHunk(file: file.id, hunk: hunk.id),
+                                text: joined
                             ))
                         }
                     }
@@ -248,9 +304,12 @@ private struct SplitDiffPreambleView: View {
 
 struct SplitDiffFileCard: View {
     let file: SplitDiffDocument.FileSection
+    var layout: DiffLayoutMode = .split
     var showFileHeader: Bool = true
     var findController: SegmentedFindController? = nil
+    var scrollRequest = 0
     var font: Font = .body.monospaced()
+    var textStyle: NSFont.TextStyle = .body
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -271,13 +330,31 @@ struct SplitDiffFileCard: View {
                             .padding(.vertical, 1)
                             .background(Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.25)))
                     }
+                    if file.isBinary {
+                        Text("Binary")
+                            .font(.caption)
+                            .foregroundStyle(.paneSecondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.25)))
+                    }
+                    if let modeChange = file.modeChange {
+                        Text(modeChange)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.paneSecondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.25)))
+                    }
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(SplitDiffColors.fileHeader)
                 .id(id)
-                SplitDiffColors.divider.frame(height: 1)
+                if !file.hunks.isEmpty {
+                    SplitDiffColors.divider.frame(height: 1)
+                }
             }
 
             ForEach(file.hunks, id: \.id) { hunk in
@@ -292,17 +369,32 @@ struct SplitDiffFileCard: View {
                     font: font
                 )
                 SplitDiffColors.divider.frame(height: 1)
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(hunk.rows, id: \.id) { row in
-                        SplitDiffRowView(
-                            row: row,
-                            fileID: file.id,
-                            hunkID: hunk.id,
-                            lineNumberWidth: file.lineNumberWidth,
-                            findController: findController,
-                            font: font
-                        )
+                switch layout {
+                case .split:
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(hunk.rows, id: \.id) { row in
+                            SplitDiffRowView(
+                                row: row,
+                                fileID: file.id,
+                                hunkID: hunk.id,
+                                lineNumberWidth: file.lineNumberWidth,
+                                findController: findController,
+                                font: font
+                            )
+                            .id(SplitDiffSegmentID.row(file: file.id, hunk: hunk.id, row: row.id))
+                        }
                     }
+                case .unified:
+                    let segmentID = SplitDiffSegmentID.unifiedHunk(file: file.id, hunk: hunk.id)
+                    UnifiedHunkTextView(
+                        rows: hunk.unifiedRows,
+                        lineNumberWidth: file.lineNumberWidth,
+                        segmentID: segmentID,
+                        findController: findController,
+                        scrollRequest: scrollRequest,
+                        textStyle: textStyle
+                    )
+                    .id(segmentID)
                 }
             }
         }
@@ -455,7 +547,6 @@ private struct SplitDiffCellView: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .padding(.trailing, 8)
                 .padding(.vertical, 1)
-                .id(segmentID)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(rowBackground)
@@ -530,6 +621,365 @@ private struct SplitDiffCellView: View {
     }
 }
 
+/// Renders a single-column (unified) hunk in a selectable `NSTextView` so users can drag-select
+/// and copy across multiple lines, while matching `SplitDiffRowView`'s dual line-number gutters,
+/// full-width row shading, `−`/`+` signs, and intraline highlights.
+struct UnifiedHunkTextView: NSViewRepresentable {
+    let rows: [SplitDiffDocument.UnifiedRow]
+    let lineNumberWidth: Int
+    let segmentID: SplitDiffSegmentID
+    var findController: SegmentedFindController? = nil
+    var scrollRequest: Int
+    var textStyle: NSFont.TextStyle = .body
+    @Environment(\.isOccludedByPopup) private var isOccluded
+
+    struct FindMatch: Equatable {
+        let range: NSRange
+        let isActive: Bool
+    }
+
+    private var activeFindMatches: [FindMatch] {
+        guard let findController, findController.isHighlighting else { return [] }
+        let activeGlobal = findController.findState.activeMatchIndex
+        let targetID = AnyHashable(segmentID)
+        var result: [FindMatch] = []
+        for (idx, match) in findController.segmentMatches.enumerated() where match.id == targetID {
+            result.append(FindMatch(range: match.range, isActive: idx == activeGlobal))
+        }
+        return result
+    }
+
+    func makeNSView(context: Context) -> UnifiedHunkNSTextView {
+        let storage = NSTextStorage()
+        let layoutManager = NSLayoutManager()
+        storage.addLayoutManager(layoutManager)
+        let container = NSTextContainer(size: NSSize(width: 600, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = false
+        container.lineFragmentPadding = 0
+        layoutManager.addTextContainer(container)
+
+        let textView = UnifiedHunkNSTextView(frame: .zero, textContainer: container)
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.drawsBackground = false
+        textView.isRichText = true
+        textView.isHorizontallyResizable = false
+        textView.isVerticallyResizable = false
+        textView.textContainerInset = .zero
+        return textView
+    }
+
+    func updateNSView(_ textView: UnifiedHunkNSTextView, context: Context) {
+        let matches = activeFindMatches
+        let fontSize = NSFont.preferredFont(forTextStyle: textStyle).pointSize
+        let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+
+        textView.isOccludedByPopup = isOccluded
+        textView.isSelectable = !isOccluded
+
+        let coordinator = context.coordinator
+        let contentChanged = coordinator.rows != rows
+            || coordinator.lineNumberWidth != lineNumberWidth
+            || coordinator.fontSize != fontSize
+            || coordinator.findMatches != matches
+
+        if contentChanged {
+            coordinator.rows = rows
+            coordinator.lineNumberWidth = lineNumberWidth
+            coordinator.fontSize = fontSize
+            coordinator.findMatches = matches
+            textView.apply(
+                rows: rows,
+                lineNumberWidth: lineNumberWidth,
+                font: font,
+                findMatches: matches
+            )
+            textView.invalidateIntrinsicContentSize()
+        }
+
+        if coordinator.scrollRequest != scrollRequest {
+            coordinator.scrollRequest = scrollRequest
+            if scrollRequest > 0, let match = matches.first(where: { $0.isActive }) {
+                DispatchQueue.main.async { [weak textView, weak findController] in
+                    guard findController?.scrollRequest == scrollRequest,
+                          findController?.activeMatchTarget == AnyHashable(segmentID),
+                          findController?.isHighlighting == true else { return }
+                    textView?.revealMatch(match.range)
+                }
+            }
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: UnifiedHunkNSTextView, context: Context) -> CGSize? {
+        let width = max(120, proposal.width ?? 600)
+        return nsView.preferredSize(forWidth: width)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        var rows: [SplitDiffDocument.UnifiedRow]?
+        var lineNumberWidth: Int = -1
+        var scrollRequest = 0
+        var fontSize: CGFloat = 0
+        var findMatches: [FindMatch] = []
+    }
+}
+
+final class UnifiedHunkNSTextView: NSTextView, PopupOccludableView {
+    var isOccludedByPopup = false
+    private var rows: [SplitDiffDocument.UnifiedRow] = []
+    private var rowRanges: [NSRange] = []
+    private var lineNumberWidth: Int = 0
+    private var codeFont: NSFont = NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+
+    private var gutterColumnWidth: CGFloat {
+        lineNumberWidth > 0 ? CGFloat(max(2, lineNumberWidth)) * 8.2 + 10 : 0
+    }
+
+    private var gutterWidth: CGFloat {
+        lineNumberWidth > 0 ? gutterColumnWidth * 2 : 0
+    }
+
+    private let signWidth: CGFloat = 18
+    private let trailingPadding: CGFloat = 8
+
+    override var textContainerOrigin: NSPoint {
+        NSPoint(x: gutterWidth + signWidth, y: 0)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if !event.forwardToUnifiedInput() { super.keyDown(with: event) }
+    }
+
+    func apply(
+        rows: [SplitDiffDocument.UnifiedRow],
+        lineNumberWidth: Int,
+        font: NSFont,
+        findMatches: [UnifiedHunkTextView.FindMatch]
+    ) {
+        self.rows = rows
+        self.lineNumberWidth = lineNumberWidth
+        self.codeFont = font
+
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byCharWrapping
+        paragraph.paragraphSpacingBefore = 1
+        paragraph.paragraphSpacing = 1
+
+        let attributed = NSMutableAttributedString()
+        var ranges: [NSRange] = []
+        ranges.reserveCapacity(rows.count)
+
+        for (index, row) in rows.enumerated() {
+            if index > 0 {
+                attributed.append(NSAttributedString(string: "\n", attributes: [
+                    .font: font,
+                    .paragraphStyle: paragraph,
+                ]))
+            }
+            let startUTF16 = attributed.length
+            let textColor: NSColor = row.kind == .note ? .paneSecondaryLabel : .labelColor
+            let lineAttr = NSMutableAttributedString(string: row.text, attributes: [
+                .font: font,
+                .foregroundColor: textColor,
+                .paragraphStyle: paragraph,
+            ])
+            if let range = row.highlightRange {
+                let nsRange = NSRange(range, in: row.text)
+                if nsRange.length > 0 {
+                    let color = row.kind == .removed
+                        ? SplitDiffColors.NS.removedHighlight
+                        : SplitDiffColors.NS.addedHighlight
+                    lineAttr.addAttribute(.backgroundColor, value: color, range: nsRange)
+                }
+            }
+            attributed.append(lineAttr)
+            ranges.append(NSRange(location: startUTF16, length: attributed.length - startUTF16))
+        }
+
+        let totalLength = attributed.length
+        for match in findMatches where match.range.location >= 0 && NSMaxRange(match.range) <= totalLength {
+            let color = NSColor.findHighlightColor.withAlphaComponent(match.isActive ? 0.62 : 0.26)
+            attributed.addAttribute(.backgroundColor, value: color, range: match.range)
+        }
+
+        self.rowRanges = ranges
+        let savedSelection = selectedRanges
+        textStorage?.setAttributedString(attributed)
+        // Preserve selection only if still within bounds (e.g. when find highlights update).
+        let validSelection = savedSelection.filter {
+            let r = $0.rangeValue
+            return r.location >= 0 && NSMaxRange(r) <= totalLength
+        }
+        if !validSelection.isEmpty, validSelection != selectedRanges {
+            setSelectedRanges(validSelection, affinity: selectionAffinity, stillSelecting: false)
+        }
+        needsDisplay = true
+    }
+
+    /// Centers `range` in the diff's scroll view. `scrollRangeToVisible` can stop short of the match
+    /// here, so ask for a viewport-tall area around it.
+    func revealMatch(_ range: NSRange) {
+        guard let layoutManager, let textContainer, NSMaxRange(range) <= (textStorage?.length ?? 0) else { return }
+        let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        let match = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
+        let viewport = enclosingScrollView?.contentView.bounds.height ?? match.height
+        let margin = max(0, (viewport - match.height) / 2)
+        // Full width so the horizontal position never matters.
+        scrollToVisible(NSRect(x: 0, y: match.minY - margin, width: bounds.width, height: match.height + margin * 2))
+    }
+
+    func preferredSize(forWidth width: CGFloat) -> CGSize {
+        guard let layoutManager, let textContainer else {
+            return CGSize(width: width, height: 20)
+        }
+        let contentWidth = max(40, width - textContainerOrigin.x - trailingPadding)
+        if abs(textContainer.containerSize.width - contentWidth) > 0.5 {
+            textContainer.containerSize = NSSize(width: contentWidth, height: CGFloat.greatestFiniteMagnitude)
+        }
+        layoutManager.ensureLayout(for: textContainer)
+        var used = layoutManager.usedRect(for: textContainer)
+        let extra = layoutManager.extraLineFragmentRect
+        if !extra.isEmpty {
+            used = used.union(extra)
+        }
+        let minLineHeight = ceil(codeFont.ascender - codeFont.descender + codeFont.leading) + 2
+        return CGSize(width: width, height: max(minLineHeight, ceil(used.height)))
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if let textContainer {
+            let contentWidth = max(40, newSize.width - textContainerOrigin.x - trailingPadding)
+            if abs(textContainer.containerSize.width - contentWidth) > 0.5 {
+                textContainer.containerSize = NSSize(width: contentWidth, height: CGFloat.greatestFiniteMagnitude)
+            }
+        }
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        guard let layoutManager, let textContainer else { return }
+        layoutManager.ensureLayout(for: textContainer)
+
+        let numberParagraph = NSMutableParagraphStyle()
+        numberParagraph.alignment = .right
+        let numberAttrs: [NSAttributedString.Key: Any] = [
+            .font: codeFont,
+            .foregroundColor: NSColor.paneSecondaryLabel,
+            .paragraphStyle: numberParagraph,
+        ]
+        let removedSignAttrs: [NSAttributedString.Key: Any] = [
+            .font: codeFont,
+            .foregroundColor: NSColor.systemRed,
+        ]
+        let addedSignAttrs: [NSAttributedString.Key: Any] = [
+            .font: codeFont,
+            .foregroundColor: NSColor.systemGreen,
+        ]
+
+        let totalGlyphs = layoutManager.numberOfGlyphs
+        let originY = textContainerOrigin.y
+        let currentGutterWidth = gutterWidth
+        let currentGutterColWidth = gutterColumnWidth
+
+        for (index, row) in rows.enumerated() where index < rowRanges.count {
+            let charRange = rowRanges[index]
+            let bandMinY: CGFloat
+            let bandMaxY: CGFloat
+            let firstLineY: CGFloat
+            let firstLineHeight: CGFloat
+
+            if charRange.length == 0 {
+                if index == rows.count - 1 {
+                    let extra = layoutManager.extraLineFragmentRect
+                    guard !extra.isEmpty else { continue }
+                    bandMinY = extra.minY + originY
+                    bandMaxY = extra.maxY + originY
+                    firstLineY = bandMinY
+                    firstLineHeight = extra.height
+                } else {
+                    let glyphIdx = layoutManager.glyphIndexForCharacter(at: charRange.location)
+                    guard glyphIdx < totalGlyphs else { continue }
+                    let frag = layoutManager.lineFragmentRect(forGlyphAt: glyphIdx, effectiveRange: nil)
+                    bandMinY = frag.minY + originY
+                    bandMaxY = frag.maxY + originY
+                    firstLineY = bandMinY
+                    firstLineHeight = frag.height
+                }
+            } else {
+                let glyphRange = layoutManager.glyphRange(forCharacterRange: charRange, actualCharacterRange: nil)
+                guard glyphRange.length > 0 else { continue }
+                var minY = CGFloat.greatestFiniteMagnitude
+                var maxY = -CGFloat.greatestFiniteMagnitude
+                var firstY: CGFloat = 0
+                var firstH: CGFloat = 0
+                var sawFirst = false
+                layoutManager.enumerateLineFragments(forGlyphRange: glyphRange) { fragRect, _, _, _, _ in
+                    let y = fragRect.minY + originY
+                    if !sawFirst {
+                        firstY = y
+                        firstH = fragRect.height
+                        sawFirst = true
+                    }
+                    minY = min(minY, y)
+                    maxY = max(maxY, fragRect.maxY + originY)
+                }
+                guard sawFirst else { continue }
+                bandMinY = minY
+                bandMaxY = maxY
+                firstLineY = firstY
+                firstLineHeight = firstH
+            }
+
+            let bandRect = NSRect(x: 0, y: bandMinY, width: bounds.width, height: bandMaxY - bandMinY)
+            guard bandRect.intersects(rect) else { continue }
+
+            switch row.kind {
+            case .removed:
+                SplitDiffColors.NS.removedRow.setFill()
+                bandRect.fill()
+                if currentGutterWidth > 0 {
+                    SplitDiffColors.NS.removedGutter.setFill()
+                    NSRect(x: 0, y: bandMinY, width: currentGutterWidth, height: bandRect.height).fill()
+                }
+            case .added:
+                SplitDiffColors.NS.addedRow.setFill()
+                bandRect.fill()
+                if currentGutterWidth > 0 {
+                    SplitDiffColors.NS.addedGutter.setFill()
+                    NSRect(x: 0, y: bandMinY, width: currentGutterWidth, height: bandRect.height).fill()
+                }
+            case .context, .note:
+                break
+            }
+
+            // Center text vertically within the first line fragment (matching paragraphSpacingBefore = 1).
+            let textY = firstLineY + 1
+
+            if currentGutterWidth > 0 {
+                if let oldNum = row.oldLineNumber {
+                    let r = NSRect(x: 6, y: textY, width: currentGutterColWidth - 10, height: firstLineHeight)
+                    (String(oldNum) as NSString).draw(in: r, withAttributes: numberAttrs)
+                }
+                if let newNum = row.newLineNumber {
+                    let r = NSRect(x: currentGutterColWidth + 4, y: textY, width: currentGutterColWidth - 10, height: firstLineHeight)
+                    (String(newNum) as NSString).draw(in: r, withAttributes: numberAttrs)
+                }
+            }
+
+            switch row.kind {
+            case .removed:
+                ("−" as NSString).draw(at: NSPoint(x: currentGutterWidth + 4, y: textY), withAttributes: removedSignAttrs)
+            case .added:
+                ("+" as NSString).draw(at: NSPoint(x: currentGutterWidth + 4, y: textY), withAttributes: addedSignAttrs)
+            case .context, .note:
+                break
+            }
+        }
+    }
+}
+
 /// Inline single-hunk diff view for Chat run-review cards. Follows the `editor.diffLayout`
 /// setting and automatically switches to two columns when the chat pane is wide enough.
 struct InlineHunkDiffView: View {
@@ -544,16 +994,18 @@ struct InlineHunkDiffView: View {
 
     var body: some View {
         let doc = SplitDiffDocument.parse(hunkText, insideFile: true, minLineNumberWidth: gutterWidth)
-        let showSplit = prefersSplit
-            && widthTracker.width >= DiffLayoutMode.splitMinimumWidth
-            && doc.hasSplitContent
-            && !doc.files.isEmpty
+        let effectiveLayout: DiffLayoutMode = (prefersSplit
+            && widthTracker.width >= DiffLayoutMode.splitMinimumWidth)
+            ? .split
+            : .unified
         Group {
-            if showSplit, let file = doc.files.first {
+            if doc.hasSplitContent, let file = doc.files.first {
                 SplitDiffFileCard(
                     file: file,
+                    layout: effectiveLayout,
                     showFileHeader: false,
-                    font: .callout.monospaced()
+                    font: .callout.monospaced(),
+                    textStyle: .callout
                 )
                 .popupSafeTextSelection()
             } else {

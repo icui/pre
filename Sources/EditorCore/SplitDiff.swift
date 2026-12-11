@@ -52,17 +52,51 @@ public struct SplitDiffDocument: Equatable, Sendable {
         }
     }
 
+    public struct UnifiedRow: Equatable, Sendable {
+        public let id: Int
+        public let oldLineNumber: Int?
+        public let newLineNumber: Int?
+        public let text: String
+        public let kind: CellKind
+        /// Sub-range of `text` that changed when paired with an opposite-side line.
+        public let highlightRange: Range<String.Index>?
+
+        public init(
+            id: Int,
+            oldLineNumber: Int?,
+            newLineNumber: Int?,
+            text: String,
+            kind: CellKind,
+            highlightRange: Range<String.Index>? = nil
+        ) {
+            self.id = id
+            self.oldLineNumber = oldLineNumber
+            self.newLineNumber = newLineNumber
+            self.text = text
+            self.kind = kind
+            self.highlightRange = highlightRange
+        }
+    }
+
     public struct Hunk: Equatable, Sendable {
         public let id: Int
         public let header: String
         public let fragmentLength: Int
         public let rows: [Row]
+        public let unifiedRows: [UnifiedRow]
 
-        public init(id: Int, header: String, fragmentLength: Int, rows: [Row]) {
+        public init(
+            id: Int,
+            header: String,
+            fragmentLength: Int,
+            rows: [Row],
+            unifiedRows: [UnifiedRow] = []
+        ) {
             self.id = id
             self.header = header
             self.fragmentLength = fragmentLength
             self.rows = rows
+            self.unifiedRows = unifiedRows
         }
     }
 
@@ -70,6 +104,8 @@ public struct SplitDiffDocument: Equatable, Sendable {
         public let id: Int
         public let displayPath: String?
         public let statusLabel: String?
+        public let modeChange: String?
+        public let isBinary: Bool
         public let headerLines: [String]
         public let hunks: [Hunk]
         public let lineNumberWidth: Int
@@ -78,6 +114,8 @@ public struct SplitDiffDocument: Equatable, Sendable {
             id: Int,
             displayPath: String?,
             statusLabel: String?,
+            modeChange: String? = nil,
+            isBinary: Bool = false,
             headerLines: [String],
             hunks: [Hunk],
             lineNumberWidth: Int
@@ -85,6 +123,8 @@ public struct SplitDiffDocument: Equatable, Sendable {
             self.id = id
             self.displayPath = displayPath
             self.statusLabel = statusLabel
+            self.modeChange = modeChange
+            self.isBinary = isBinary
             self.headerLines = headerLines
             self.hunks = hunks
             self.lineNumberWidth = lineNumberWidth
@@ -108,7 +148,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
         guard !text.isEmpty else {
             return SplitDiffDocument(preamble: [], files: [], hasSplitContent: false)
         }
-        var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        var lines = GitPatchColors.splitLines(text)
         // Drop a single trailing empty element produced by a final newline so we don't emit a bogus row.
         if lines.count > 1, lines.last?.isEmpty == true {
             lines.removeLast()
@@ -127,6 +167,7 @@ public struct SplitDiffDocument: Equatable, Sendable {
         var currentHunkHeader = ""
         var currentHunkFragmentLength = 0
         var currentRows: [Row] = []
+        var currentUnifiedRows: [UnifiedRow] = []
         var oldLine: Int?
         var newLine: Int?
 
@@ -136,6 +177,10 @@ public struct SplitDiffDocument: Equatable, Sendable {
         func flushPending() {
             guard !pendingRemoved.isEmpty || !pendingAdded.isEmpty else { return }
             let count = max(pendingRemoved.count, pendingAdded.count)
+            var removedCells: [Cell] = []
+            removedCells.reserveCapacity(pendingRemoved.count)
+            var addedCells: [Cell] = []
+            addedCells.reserveCapacity(pendingAdded.count)
             for i in 0..<count {
                 var left = i < pendingRemoved.count ? pendingRemoved[i] : nil
                 var right = i < pendingAdded.count ? pendingAdded[i] : nil
@@ -144,7 +189,29 @@ public struct SplitDiffDocument: Equatable, Sendable {
                     left = Cell(lineNumber: l.lineNumber, text: l.text, kind: l.kind, highlightRange: oldRange)
                     right = Cell(lineNumber: r.lineNumber, text: r.text, kind: r.kind, highlightRange: newRange)
                 }
+                if let left { removedCells.append(left) }
+                if let right { addedCells.append(right) }
                 currentRows.append(Row(id: currentRows.count, left: left, right: right))
+            }
+            for cell in removedCells {
+                currentUnifiedRows.append(UnifiedRow(
+                    id: currentUnifiedRows.count,
+                    oldLineNumber: cell.lineNumber,
+                    newLineNumber: nil,
+                    text: cell.text,
+                    kind: cell.kind,
+                    highlightRange: cell.highlightRange
+                ))
+            }
+            for cell in addedCells {
+                currentUnifiedRows.append(UnifiedRow(
+                    id: currentUnifiedRows.count,
+                    oldLineNumber: nil,
+                    newLineNumber: cell.lineNumber,
+                    text: cell.text,
+                    kind: cell.kind,
+                    highlightRange: cell.highlightRange
+                ))
             }
             pendingRemoved.removeAll(keepingCapacity: true)
             pendingAdded.removeAll(keepingCapacity: true)
@@ -157,9 +224,11 @@ public struct SplitDiffDocument: Equatable, Sendable {
                 id: currentHunks.count,
                 header: currentHunkHeader,
                 fragmentLength: currentHunkFragmentLength,
-                rows: currentRows
+                rows: currentRows,
+                unifiedRows: currentUnifiedRows
             ))
             currentRows = []
+            currentUnifiedRows = []
             inHunk = false
             oldLine = nil
             newLine = nil
@@ -170,11 +239,13 @@ public struct SplitDiffDocument: Equatable, Sendable {
             guard inFile, !currentHeaderLines.isEmpty || !currentHunks.isEmpty else { return }
             let computedWidth = currentMaxLine > 0 ? max(2, String(currentMaxLine).count) : 0
             let width = max(minLineNumberWidth, computedWidth)
-            let (path, status) = parseFileMeta(headerLines: currentHeaderLines)
+            let meta = parseFileMeta(headerLines: currentHeaderLines)
             files.append(FileSection(
                 id: files.count,
-                displayPath: path,
-                statusLabel: status,
+                displayPath: meta.path,
+                statusLabel: meta.status,
+                modeChange: meta.modeChange,
+                isBinary: currentHeaderLines.contains { $0.hasPrefix("Binary files ") },
                 headerLines: currentHeaderLines,
                 hunks: currentHunks,
                 lineNumberWidth: width
@@ -245,6 +316,13 @@ public struct SplitDiffDocument: Equatable, Sendable {
                         left: Cell(lineNumber: o, text: body, kind: .context),
                         right: Cell(lineNumber: n, text: body, kind: .context)
                     ))
+                    currentUnifiedRows.append(UnifiedRow(
+                        id: currentUnifiedRows.count,
+                        oldLineNumber: o,
+                        newLineNumber: n,
+                        text: body,
+                        kind: .context
+                    ))
                 case "\\":
                     let noteCell = Cell(lineNumber: nil, text: line, kind: .note)
                     if !pendingAdded.isEmpty {
@@ -253,6 +331,13 @@ public struct SplitDiffDocument: Equatable, Sendable {
                         pendingRemoved.append(noteCell)
                     } else {
                         currentRows.append(Row(id: currentRows.count, left: noteCell, right: noteCell))
+                        currentUnifiedRows.append(UnifiedRow(
+                            id: currentUnifiedRows.count,
+                            oldLineNumber: nil,
+                            newLineNumber: nil,
+                            text: line,
+                            kind: .note
+                        ))
                     }
                 default:
                     flushPending()
@@ -260,6 +345,13 @@ public struct SplitDiffDocument: Equatable, Sendable {
                         id: currentRows.count,
                         left: Cell(lineNumber: nil, text: line, kind: .note),
                         right: nil
+                    ))
+                    currentUnifiedRows.append(UnifiedRow(
+                        id: currentUnifiedRows.count,
+                        oldLineNumber: nil,
+                        newLineNumber: nil,
+                        text: line,
+                        kind: .note
                     ))
                 }
             } else if inFile {
@@ -318,18 +410,29 @@ public struct SplitDiffDocument: Equatable, Sendable {
         return (oldRange, newRange)
     }
 
-    private static func parseFileMeta(headerLines: [String]) -> (path: String?, status: String?) {
+    private static func parseFileMeta(headerLines: [String]) -> (path: String?, status: String?, modeChange: String?) {
         var oldPath: String?
         var newPath: String?
         var status: String?
+        var renamedFrom: String?
+        var renamedTo: String?
+        var oldMode: String?
+        var newMode: String?
 
         for line in headerLines {
             if line.hasPrefix("new file mode ") {
                 status = "New file"
             } else if line.hasPrefix("deleted file mode ") {
                 status = "Deleted"
+            } else if line.hasPrefix("rename from ") {
+                renamedFrom = String(line.dropFirst("rename from ".count))
             } else if line.hasPrefix("rename to ") {
                 status = "Renamed"
+                renamedTo = String(line.dropFirst("rename to ".count))
+            } else if line.hasPrefix("old mode ") {
+                oldMode = String(line.dropFirst("old mode ".count))
+            } else if line.hasPrefix("new mode ") {
+                newMode = String(line.dropFirst("new mode ".count))
             } else if line.hasPrefix("--- ") {
                 let value = String(line.dropFirst(4))
                 if value != "/dev/null" {
@@ -343,16 +446,23 @@ public struct SplitDiffDocument: Equatable, Sendable {
             }
         }
 
-        if let newPath { return (newPath, status) }
-        if let oldPath { return (oldPath, status) }
+        let modeChange: String? = if let oldMode, let newMode, oldMode != newMode {
+            "\(oldMode) → \(newMode)"
+        } else {
+            nil
+        }
+
+        if let renamedFrom, let renamedTo { return ("\(renamedFrom) → \(renamedTo)", status, modeChange) }
+        if let newPath { return (newPath, status, modeChange) }
+        if let oldPath { return (oldPath, status, modeChange) }
 
         if let diffLine = headerLines.first, diffLine.hasPrefix("diff --git ") {
             let rest = diffLine.dropFirst("diff --git ".count)
             if let splitRange = rest.range(of: " b/") {
-                return (String(rest[splitRange.upperBound...]), status)
+                return (String(rest[splitRange.upperBound...]), status, modeChange)
             }
         }
-        return (nil, status)
+        return (nil, status, modeChange)
     }
 
     private static func stripGitPrefix(_ path: String) -> String {

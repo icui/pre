@@ -1444,33 +1444,44 @@ private struct HunkDiffContent: View {
         DiffLayoutMode.from(model.settings) == .split
     }
 
+    private var hasStructuredHunks: Bool {
+        splitHunks.count == hunks.hunks.count && !splitHunks.isEmpty
+    }
+
     var body: some View {
         let _ = findController.highlightRevision
         GeometryReader { geometry in
-            let showSplit = prefersSplit
-                && geometry.size.width >= DiffLayoutMode.splitMinimumWidth
-                && splitHunks.count == hunks.hunks.count
-                && !splitHunks.isEmpty
+            let effectiveLayout: DiffLayoutMode = (prefersSplit
+                && geometry.size.width >= DiffLayoutMode.splitMinimumWidth)
+                ? .split
+                : .unified
+            let structured = hasStructuredHunks
             VStack(spacing: 0) {
                 if findState.isPresented {
                     EditorFindBar(buffer: findController, state: findState, title: "Find in Diff")
                     Divider()
                 }
-                if showSplit {
-                    splitBody
+                if structured {
+                    structuredBody(layout: effectiveLayout)
                 } else {
-                    unifiedBody
+                    rawFallbackBody
                 }
             }
-            .onAppear { syncSegments(showSplit: showSplit) }
+            .onAppear { syncSegments(structured: structured, layout: effectiveLayout) }
             .onChange(of: renderedHunks) {
-                syncSegments(showSplit: showSplit)
+                syncSegments(structured: structured, layout: effectiveLayout)
                 if findState.isPresented {
                     findController.updateFindMatches(jumpToNearest: false)
                 }
             }
-            .onChange(of: showSplit) { _, newValue in
-                syncSegments(showSplit: newValue)
+            .onChange(of: effectiveLayout) { _, newLayout in
+                syncSegments(structured: structured, layout: newLayout)
+                if findState.isPresented {
+                    findController.updateFindMatches(jumpToNearest: false)
+                }
+            }
+            .onChange(of: structured) { _, newStructured in
+                syncSegments(structured: newStructured, layout: effectiveLayout)
                 if findState.isPresented {
                     findController.updateFindMatches(jumpToNearest: false)
                 }
@@ -1496,10 +1507,33 @@ private struct HunkDiffContent: View {
         }
     }
 
-    private var splitBody: some View {
+    private var headerModeChange: String? {
+        let headerText = String(decoding: hunks.header, as: UTF8.self)
+        return SplitDiffDocument.parse(headerText).files.first?.modeChange
+    }
+
+    private func structuredBody(layout: DiffLayoutMode) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
+                    if let modeChange = headerModeChange {
+                        HStack(spacing: 8) {
+                            Text("File mode")
+                                .font(.caption)
+                                .foregroundStyle(.paneSecondary)
+                            Text(modeChange)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.paneSecondary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.25)))
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(SplitDiffColors.fileHeader)
+                        SplitDiffColors.divider.frame(height: 1)
+                    }
                     ForEach(hunks.hunks.indices, id: \.self) { index in
                         if index > 0 {
                             SplitDiffColors.divider.frame(height: 1)
@@ -1514,16 +1548,30 @@ private struct HunkDiffContent: View {
                             hunkActionButtons(index: index)
                         }
                         SplitDiffColors.divider.frame(height: 1)
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(hunk.rows, id: \.id) { row in
-                                SplitDiffRowView(
-                                    row: row,
-                                    fileID: 0,
-                                    hunkID: index,
-                                    lineNumberWidth: hunkLineNumberWidth,
-                                    findController: findController
-                                )
+                        switch layout {
+                        case .split:
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                ForEach(hunk.rows, id: \.id) { row in
+                                    SplitDiffRowView(
+                                        row: row,
+                                        fileID: 0,
+                                        hunkID: index,
+                                        lineNumberWidth: hunkLineNumberWidth,
+                                        findController: findController
+                                    )
+                                    .id(SplitDiffSegmentID.row(file: 0, hunk: index, row: row.id))
+                                }
                             }
+                        case .unified:
+                            let segmentID = SplitDiffSegmentID.unifiedHunk(file: 0, hunk: index)
+                            UnifiedHunkTextView(
+                                rows: hunk.unifiedRows,
+                                lineNumberWidth: hunkLineNumberWidth,
+                                segmentID: segmentID,
+                                findController: findController,
+                                scrollRequest: findController.scrollRequest
+                            )
+                            .id(segmentID)
                         }
                     }
                 }
@@ -1538,15 +1586,13 @@ private struct HunkDiffContent: View {
             }
             .onChange(of: findController.scrollRequest) {
                 if let target = findController.activeMatchTarget {
-                    withAnimation(.easeInOut(duration: 0.15)) {
-                        proxy.scrollTo(target, anchor: .center)
-                    }
+                    scrollToDiffMatch(target, using: proxy)
                 }
             }
         }
     }
 
-    private var unifiedBody: some View {
+    private var rawFallbackBody: some View {
         ScrollViewReader { proxy in
             ScrollView([.vertical, .horizontal]) {
                 LazyVStack(alignment: .leading, spacing: 8) {
@@ -1572,8 +1618,8 @@ private struct HunkDiffContent: View {
         }
     }
 
-    private func syncSegments(showSplit: Bool) {
-        if showSplit {
+    private func syncSegments(structured: Bool, layout: DiffLayoutMode) {
+        if structured {
             let hunksCopy = splitHunks
             findController.structuredSegments = {
                 var segments: [SegmentedFindController.Segment] = []
@@ -1582,17 +1628,28 @@ private struct HunkDiffContent: View {
                         id: SplitDiffSegmentID.hunkHeader(file: 0, hunk: hunkIndex),
                         text: hunk.header
                     ))
-                    for row in hunk.rows {
-                        if let left = row.left, !left.text.isEmpty {
-                            segments.append(.init(
-                                id: SplitDiffSegmentID.cell(file: 0, hunk: hunkIndex, row: row.id, isRight: false),
-                                text: left.text
-                            ))
+                    switch layout {
+                    case .split:
+                        for row in hunk.rows {
+                            if let left = row.left, !left.text.isEmpty {
+                                segments.append(.init(
+                                    id: SplitDiffSegmentID.cell(file: 0, hunk: hunkIndex, row: row.id, isRight: false),
+                                    text: left.text
+                                ))
+                            }
+                            if let right = row.right, !right.text.isEmpty {
+                                segments.append(.init(
+                                    id: SplitDiffSegmentID.cell(file: 0, hunk: hunkIndex, row: row.id, isRight: true),
+                                    text: right.text
+                                ))
+                            }
                         }
-                        if let right = row.right, !right.text.isEmpty {
+                    case .unified:
+                        let joined = hunk.unifiedRows.map(\.text).joined(separator: "\n")
+                        if !joined.isEmpty {
                             segments.append(.init(
-                                id: SplitDiffSegmentID.cell(file: 0, hunk: hunkIndex, row: row.id, isRight: true),
-                                text: right.text
+                                id: SplitDiffSegmentID.unifiedHunk(file: 0, hunk: hunkIndex),
+                                text: joined
                             ))
                         }
                     }
@@ -2344,7 +2401,7 @@ enum GitColors {
     /// `git diff`/`git show` output colored the way git colors it in a terminal, with old/new
     /// line numbers in a muted gutter beside hunk lines.
     static func patch(_ text: String, insideFile: Bool = false, minLineNumberWidth: Int = 0) -> AttributedString {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        let lines = GitPatchColors.splitLines(text)
         let parsed = GitPatchColors.parseLines(lines, insideFile: insideFile)
         let width = max(minLineNumberWidth, GitPatchColors.lineNumberWidth(for: parsed))
         var result = AttributedString()

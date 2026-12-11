@@ -23,7 +23,11 @@ Choose what **Commit** includes from the menu beside the commit field (Pre remem
 Diff views — working changes, file comparisons, commits, branch changes, and chat change reviews — support both a GitHub-style **Split** (side-by-side two-column) layout and a single-column **Unified** layout.
 
 - Choose **Split** (default) or **Unified** under **Settings → Editor → Diffs → Diff Layout** (`editor.diffLayout`). You can set it globally or override it per workspace.
-- In **Split** mode, wide panes show old and new code side by side with aligned line numbers and intraline change highlights. Narrow panes, splits, and popups automatically fall back to **Unified** without changing your setting.
+- Both layouts show file cards (with status, binary and mode-change badges, and both names for a renamed file), tinted hunk headers, line-number gutters, row shading, and intraline change highlights.
+- **Split** places old and new code side by side in wide panes, and automatically falls back to **Unified** in narrow panes, splits, and popups without changing your setting.
+- **Unified** stacks removed and added lines in a single column with dual old/new line-number gutters and multi-line text selection for copying code.
+
+Press **⌘F** in a diff to search. Moving to the next or previous match scrolls it into view.
 
 ## Browse commit history
 

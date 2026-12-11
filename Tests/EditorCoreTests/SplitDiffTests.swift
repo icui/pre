@@ -67,6 +67,34 @@ struct SplitDiffTests {
         #expect(rows[3].left?.lineNumber == 3)
         #expect(rows[3].right?.lineNumber == 4)
         #expect(rows[3].left?.text == "print(greeting)")
+
+        // Unified rows preserve order (removed before added), dual line numbers, and intraline highlights
+        let unified = file.hunks[0].unifiedRows
+        #expect(unified.count == 5)
+        #expect(unified[0].oldLineNumber == 1)
+        #expect(unified[0].newLineNumber == 1)
+        #expect(unified[0].kind == .context)
+        #expect(unified[1].oldLineNumber == 2)
+        #expect(unified[1].newLineNumber == nil)
+        #expect(unified[1].kind == .removed)
+        if let range = unified[1].highlightRange {
+            #expect(String(unified[1].text[range]) == "ello")
+        } else {
+            Issue.record("Expected intraline highlight on unified removed row")
+        }
+        #expect(unified[2].oldLineNumber == nil)
+        #expect(unified[2].newLineNumber == 2)
+        #expect(unified[2].kind == .added)
+        if let range = unified[2].highlightRange {
+            #expect(String(unified[2].text[range]) == "i")
+        } else {
+            Issue.record("Expected intraline highlight on unified added row")
+        }
+        #expect(unified[3].oldLineNumber == nil)
+        #expect(unified[3].newLineNumber == 3)
+        #expect(unified[3].text == "let extra = true")
+        #expect(unified[4].oldLineNumber == 3)
+        #expect(unified[4].newLineNumber == 4)
     }
 
     @Test("Parses commit preamble and multiple files")
@@ -136,5 +164,25 @@ struct SplitDiffTests {
         #expect(doc.files[0].hunks[0].rows.count == 2)
         #expect(doc.files[0].hunks[0].rows[0].left?.lineNumber == 10)
         #expect(doc.files[0].hunks[0].rows[0].right?.lineNumber == 10)
+    }
+
+    @Test("Captures old mode / new mode changes alongside hunks")
+    func capturesModeChange() {
+        let patch = """
+        diff --git a/run.sh b/run.sh
+        old mode 100644
+        new mode 100755
+        index 1111111..2222222
+        --- a/run.sh
+        +++ b/run.sh
+        @@ -1 +1 @@
+        -echo old
+        +echo new
+        """
+        let doc = SplitDiffDocument.parse(patch)
+        #expect(doc.hasSplitContent)
+        #expect(doc.files.count == 1)
+        #expect(doc.files[0].displayPath == "run.sh")
+        #expect(doc.files[0].modeChange == "100644 → 100755")
     }
 }
