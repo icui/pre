@@ -630,75 +630,6 @@ private struct SettingsContent: View {
 
     // MARK: - General Category
 
-    /// Column count stepper plus one switch per empty pane shortcut, saved globally.
-    @ViewBuilder
-    private var emptyPaneShortcutsSection: some View {
-        let context = editContext
-        let key = SettingKey.emptyPaneShortcuts.rawValue
-        let chosen = EmptyPaneShortcut.resolved(settings.globalResolved().stringArray(for: .emptyPaneShortcuts))
-        if let descriptor = settings.registry.descriptor(forKey: key) {
-            Section {
-                SettingIntStepperRow(
-                    key: .emptyPaneShortcutColumns,
-                    unitSingular: "column",
-                    unitPlural: "columns",
-                    range: EmptyPaneShortcut.columnRange,
-                    context: context
-                )
-                Group {
-                    ForEach(EmptyPaneShortcut.allCases, id: \.self) { shortcut in
-                        Toggle(shortcut.title, isOn: Binding(
-                            get: { chosen.contains(shortcut) },
-                            set: { _ in
-                                let updated = EmptyPaneShortcut.toggled(shortcut, in: chosen)
-                                context.set(.array(updated.map(SettingValue.string)), forKey: key)
-                            }
-                        ))
-                        .toggleStyle(.switch)
-                    }
-                    if context.hasExplicitValue(forKey: key) {
-                        Button("Reset Shortcuts") { context.reset(key: key) }
-                    }
-                }
-                .disabled(context.isReadOnly(descriptor))
-            } header: {
-                Text("Empty Pane")
-            } footer: {
-                Text("Icon tiles shown in an empty pane slot. Shortcuts that need a folder or a Git repository hide when they can't run.")
-            }
-        }
-    }
-
-    /// One switch per item, saved as the list of hidden items under `key`.
-    @ViewBuilder
-    private func hiddenItemsSection<Item>(_ type: Item.Type, key: SettingKey<[String]>, header: String, footer: String) -> some View
-        where Item: RawRepresentable & CaseIterable & Hashable & HeaderItemTitled, Item.RawValue == String, Item.AllCases: RandomAccessCollection {
-        let context = editContext
-        let hidden: Set<Item> = HiddenHeaderItems.resolved(settings.globalResolved().stringArray(for: key))
-        if let descriptor = settings.registry.descriptor(forKey: key.rawValue) {
-            Section {
-                ForEach(Array(Item.allCases), id: \.self) { item in
-                    Toggle(item.title, isOn: Binding(
-                        get: { !hidden.contains(item) },
-                        set: { _ in
-                            let updated = HiddenHeaderItems.toggled(item, in: hidden)
-                            context.set(.array(updated.map(SettingValue.string)), forKey: key.rawValue)
-                        }
-                    ))
-                    .toggleStyle(.switch)
-                }
-                if context.hasExplicitValue(forKey: key.rawValue) {
-                    Button("Reset to Defaults") { context.reset(key: key.rawValue) }
-                }
-            } header: {
-                Text(header)
-            } footer: {
-                Text(footer)
-            }
-            .disabled(context.isReadOnly(descriptor))
-        }
-    }
-
     @ViewBuilder
     private func generalSections(filtering: Bool) -> some View {
         let showKeepPreOutOfGit = !filtering || matches(key: .workspaceKeepPreOutOfGit)
@@ -744,19 +675,6 @@ private struct SettingsContent: View {
                 }
             }
         }
-
-        if !filtering || matches(key: .emptyPaneShortcuts) || matches(key: .emptyPaneShortcutColumns) {
-            emptyPaneShortcutsSection
-        }
-        if !filtering || matches(key: .titlebarHiddenItems) {
-            hiddenItemsSection(TitlebarItem.self, key: .titlebarHiddenItems, header: "Title Bar",
-                               footer: "Buttons shown in the title bar. You can also right-click the title bar.")
-        }
-        if !filtering || matches(key: .paneHeaderHiddenItems) {
-            hiddenItemsSection(PaneHeaderItem.self, key: .paneHeaderHiddenItems, header: "Pane Headers",
-                               footer: "Controls shown in pane and popup headers when the entry has them. You can also right-click a pane header. Close always shows.")
-        }
-
 
         let showIntelligenceEnabled = !filtering || matches(key: .intelligenceEnabled)
         let showIntentAutoTrigger = !filtering || matches(key: .intelligenceIntentAutoTrigger)
@@ -1424,9 +1342,18 @@ private struct SettingsContent: View {
         return keywords.contains { $0.contains(q) || q.contains($0) }
     }
 
+    /// Settings changed from right-click menus, with no row here, so a search doesn't count them.
+    private static let menuOnlyKeys: Set<String> = [
+        SettingKey<[String]>.emptyPaneShortcuts.rawValue,
+        SettingKey<Int>.emptyPaneShortcutColumns.rawValue,
+        SettingKey<[String]>.emptyPanePinnedFolders.rawValue,
+        SettingKey<[String]>.titlebarHiddenItems.rawValue,
+        SettingKey<[String]>.paneHeaderHiddenItems.rawValue
+    ]
+
     private func matchCount(in category: SettingsCategory) -> Int {
         var count = settings.registry.descriptors.filter {
-            SettingsCategory.category(for: $0.section) == category && matchesDescriptor($0)
+            SettingsCategory.category(for: $0.section) == category && !Self.menuOnlyKeys.contains($0.key) && matchesDescriptor($0)
         }.count
         if category == .keyboard {
             let registry = CommandRegistry(overrides: settings.globalLayer.values["commands.keybindings"])

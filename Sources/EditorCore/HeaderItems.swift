@@ -1,8 +1,8 @@
 import Foundation
 
 /// A button or status control in the window's title bar that can be shown or hidden by
-/// right-clicking the title bar (as in VS Code) or under Settings › General › Title Bar.
-public enum TitlebarItem: String, CaseIterable, Hashable, Sendable, HeaderItemTitled {
+/// right-clicking the title bar (as in VS Code).
+public enum TitlebarItem: String, CaseIterable, Hashable, Sendable {
     case sidebarToggle
     case branch
     case pullRequest
@@ -38,9 +38,9 @@ public enum TitlebarItem: String, CaseIterable, Hashable, Sendable, HeaderItemTi
     ]
 }
 
-/// A control in a pane or popup header that can be hidden by right-clicking the header, or under
-/// Settings › General › Pane Headers. Close is always shown.
-public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable, HeaderItemTitled {
+/// A control in a pane or popup header that can be hidden by right-clicking the header.
+/// Close is always shown.
+public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable {
     case backForward
     case fileModes
     case reviewComments
@@ -100,11 +100,6 @@ public enum PaneHeaderItem: String, CaseIterable, Hashable, Sendable, HeaderItem
         items.append(isPopup ? .expand : .minimize)
         return items
     }
-}
-
-/// A header item with a display title for menus and Settings.
-public protocol HeaderItemTitled {
-    var title: String { get }
 }
 
 /// Helpers for settings that store hidden items, so items added later show by default.
