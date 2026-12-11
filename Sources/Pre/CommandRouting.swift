@@ -87,6 +87,9 @@ extension WorkspaceWindowModel {
         case .findSelection: return activeFindController?.supportsUseSelectionForFind == true
         case .previousConflict, .nextConflict: return activeConflictNavigator?.regions.isEmpty == false
         case .previousPrompt, .nextPrompt: return activeChatNavigator != nil
+        case .toggleVoiceMode:
+            return (settings.bool(for: .agentVoiceEnabled) && activeChatID != nil) || chatVoice.phase.isActive
+        case .toggleVoiceMute: return chatVoice.phase.isActive
         case .goToLine, .findAndReplace,
              .indent, .outdent, .toggleWordWrap: return activeEditorBuffer != nil
         case .togglePreview: return canTogglePreview
@@ -180,6 +183,17 @@ extension WorkspaceWindowModel {
         case .addReference: WorkspaceRegistry.shared.chooseReferences(for: self)
         case .newTerminal: newTerminal()
         case .newChat: newChat()
+        case .toggleVoiceMode:
+            if let id = activeChatID {
+                chatVoice.toggle(for: id)
+            } else if chatVoice.phase.isActive {
+                chatVoice.stop()
+            } else {
+                return false
+            }
+        case .toggleVoiceMute:
+            guard chatVoice.phase.isActive else { return false }
+            chatVoice.toggleMute()
         case .showTerminal: guard mainFolder != nil else { return false }; showTerminal()
         case .clearTerminal: guard let terminal = focusedTerminal else { return false }; terminal.clearScreen()
         case .clearTerminalScrollback: guard let terminal = focusedTerminal else { return false }; terminal.clearScrollback()

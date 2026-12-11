@@ -348,10 +348,13 @@ public extension SettingKey where Value == String {
     static let agentAntigravityBinary = SettingKey<String>("agent.antigravity.binary")
     static let agentAntigravityModel = SettingKey<String>("agent.antigravity.model")
     static let agentAntigravityEffort = SettingKey<String>("agent.antigravity.effort")
+    static let agentVoiceIdentifier = SettingKey<String>("agent.voice.identifier")
 }
 
 public extension SettingKey where Value == Double {
     static let editorFontSize = SettingKey<Double>("editor.fontSize")
+    static let agentVoiceRate = SettingKey<Double>("agent.voice.rate")
+    static let agentVoiceSilenceSeconds = SettingKey<Double>("agent.voice.silenceSeconds")
 }
 
 public extension SettingKey where Value == Int {
@@ -382,6 +385,7 @@ public extension SettingKey where Value == Bool {
     static let intelligenceIntentAutoTrigger = SettingKey<Bool>("intelligence.intentAutoTrigger")
     static let intelligenceAutoGenerateCommitMessage = SettingKey<Bool>("intelligence.autoGenerateCommitMessage")
     static let agentClaudeInteractiveApprovals = SettingKey<Bool>("agent.claude.interactiveApprovals")
+    static let agentVoiceEnabled = SettingKey<Bool>("agent.voice.enabled")
 }
 
 /// Open, extensible registry of setting descriptors (modeled after VS Code's configuration registry
@@ -992,6 +996,47 @@ public struct SettingsRegistry: Equatable, Sendable {
             section: .agents,
             valueType: .int(min: 0, max: 1440),
             defaultValue: .int(0),
+            scope: .global,
+            agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
+            key: SettingKey.agentVoiceEnabled.rawValue,
+            title: "Enable Voice Mode",
+            description: "Show the Voice Mode button in chat panes and enable hands-free voice shortcuts.",
+            section: .agents,
+            valueType: .bool,
+            defaultValue: .bool(true),
+            scope: .global,
+            agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
+            key: SettingKey.agentVoiceIdentifier.rawValue,
+            title: "Voice",
+            description: "Spoken voice for chat Voice Mode. Automatic uses your macOS System Voice and prefers its Enhanced or Premium variant.",
+            section: .agents,
+            valueType: .string,
+            defaultValue: .string(""),
+            scope: .global,
+            agentPolicy: .proposeChange,
+            placeholder: "System Default"
+        ),
+        SettingDescriptor(
+            key: SettingKey.agentVoiceRate.rawValue,
+            title: "Speaking Rate",
+            description: "Speech speed multiplier for Voice Mode replies (1.0× is the macOS default).",
+            section: .agents,
+            valueType: .double(min: 0.5, max: 2.0),
+            defaultValue: .double(1.0),
+            scope: .global,
+            agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
+            key: SettingKey.agentVoiceSilenceSeconds.rawValue,
+            title: "Silence Before Sending",
+            description: "Seconds of silence after you stop talking before Voice Mode automatically sends your message.",
+            section: .agents,
+            valueType: .double(min: 0.6, max: 4.0),
+            defaultValue: .double(1.6),
             scope: .global,
             agentPolicy: .proposeChange
         )

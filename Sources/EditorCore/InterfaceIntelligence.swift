@@ -1558,6 +1558,10 @@ public protocol InterfaceIntelligenceProvider: Sendable {
     /// Drafts a pull request title and bullet summary from the branch's commits and diff stat.
     func draftPullRequest(_ request: PullRequestDraftRequest) async -> PullRequestDraftText?
     func generateTerminalTitle(commands: String) async -> String?
+
+    /// Summarizes a long or code-heavy chat reply into 1–3 plain spoken sentences for voice mode.
+    /// Returns `nil` when off, unavailable, or generation fails; callers fall back deterministically.
+    func summarizeVoiceReply(_ request: VoiceReplySummaryRequest) async -> String?
 }
 
 public extension InterfaceIntelligenceProvider {
@@ -1566,6 +1570,7 @@ public extension InterfaceIntelligenceProvider {
     func prewarmSearchProposal(for request: SearchProposalRequest) async {}
     func suggestChatContext(_ request: ChatContextSuggestionRequest) async -> [ChatContextSuggestion] { [] }
     func draftPullRequest(_ request: PullRequestDraftRequest) async -> PullRequestDraftText? { nil }
+    func summarizeVoiceReply(_ request: VoiceReplySummaryRequest) async -> String? { nil }
 }
 
 /// Deterministic curated-only implementation used when on-device intelligence is turned off
@@ -1798,6 +1803,15 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
             if Task.isCancelled { return nil }
         }
         return defaultChatTitle.flatMap(ChatTitleValidator.format)
+    }
+
+    public func summarizeVoiceReply(_ request: VoiceReplySummaryRequest) async -> String? {
+        guard status.isAvailable, !request.replyText.isEmpty else { return nil }
+        if simulatedDelayNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: simulatedDelayNanoseconds)
+            if Task.isCancelled { return nil }
+        }
+        return VoiceReplyExtraction.deterministicSpokenFallback(from: request.replyText)
     }
 }
 

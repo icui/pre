@@ -700,6 +700,7 @@ extension WorkspaceWindowModel {
         let profileName = agentProfile?.name
         let control = ChatTurnControl(permission: draft.permission, skills: draft.skills)
         chatControls[id] = control
+        chatVoice.handleTurnStarted(for: id)
         let selfStartedStream = selfStarted.flatMap { (adapter as? ClaudeChatAdapter)?.selfStartedStream(session: $0, control: control) }
         // Every turn snapshots the folder before the prompt goes out (step 20b); even Plan can
         // write once you click Allow. A turn that changes nothing adds no review card.
@@ -755,6 +756,7 @@ extension WorkspaceWindowModel {
                     if case .sessionStarted = event { $0.codexSandbox = sandbox }
                     $0.apply(event, isShown: self.area.shownEntries.contains(id))
                 }
+                self.chatVoice.handleChatEvent(event, for: id, providerName: provider.displayName)
             }
             guard let self, !Task.isCancelled else { return }
             self.chatTasks[id] = nil
@@ -777,6 +779,7 @@ extension WorkspaceWindowModel {
             // Compare before the next queued message runs, so its edits aren't counted here.
             let edited = await self.finishRun(id)
             self.nameChatAfterFirstTurn(id)
+            self.chatVoice.handleTurnFinished(for: id)
             let receivedUsage = AgentUsageStore.shared.receivedUpdate(for: provider, profile: profileName, since: turnStartedAt)
             self.refreshAgentUsage(for: provider, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))
             // Chats already waiting to write go before this chat's own follow-ups.
@@ -976,6 +979,7 @@ extension WorkspaceWindowModel {
     /// A chat waiting to write stops waiting the same way.
     func stopChat(_ id: SmartEntry.ID) {
         guard let session = chats.session(id), session.isRunning || session.writeWait != nil else { return }
+        chatVoice.handleTurnStopped(for: id)
         let queued = session.queue
         if session.isRunning {
             chatTasks.removeValue(forKey: id)?.cancel()
@@ -1010,6 +1014,7 @@ extension WorkspaceWindowModel {
 
     /// Finish: an active chat becomes a past chat (stopping it first); its transcript stays.
     func finishChat(_ id: SmartEntry.ID) {
+        chatVoice.handleChatClosed(id)
         stopChat(id)
         if let session = chats.session(id) { closeAgentSession(for: session) }
         withAnimation(Motion.spring) { chats.finish(id) }
@@ -1050,6 +1055,7 @@ extension WorkspaceWindowModel {
 
     /// Closing a past chat removes it and its panes.
     func removeChat(_ id: SmartEntry.ID) {
+        chatVoice.handleChatClosed(id)
         stopChat(id)
         if let session = chats.session(id) { closeAgentSession(for: session) }
         chatComposers.removeValue(forKey: id)
@@ -1075,6 +1081,7 @@ extension WorkspaceWindowModel {
     }
 
     func closeAllChats() {
+        chatVoice.stop()
         for task in chatTasks.values { task.cancel() }
         chatTasks.removeAll()
         chatControls.removeAll()
@@ -1136,6 +1143,7 @@ struct ChatView: View {
                 Divider()
             }
             transcript
+            ChatVoiceBar(voice: window.chatVoice, chatID: chatID)
             Divider()
             composerBar
         }
@@ -1791,6 +1799,9 @@ struct ChatView: View {
 
     private var composerSendActions: some View {
         HStack(alignment: .center, spacing: 8) {
+            if window.settings.bool(for: .agentVoiceEnabled) || window.chatVoice.isActive(for: chatID) {
+                ChatVoiceToggleButton(voice: window.chatVoice, chatID: chatID)
+            }
             if session?.isRunning == true {
                 Button {
                     window.stopChat(chatID)
@@ -2348,8 +2359,9 @@ private struct ChatMessageView: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         case .assistant:
-            ChatReplyView(text: message.text)
-            .environment(\.chatReplyMarkdown, message.text)
+            let visible = VoiceReplyExtraction.extract(from: message.text).visible
+            ChatReplyView(text: visible)
+            .environment(\.chatReplyMarkdown, visible)
             .frame(maxWidth: .infinity, alignment: .leading)
         case .notice, .activity:
             ChatFindText(text: message.text)

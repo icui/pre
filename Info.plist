@@ -43,6 +43,10 @@
     <string>public.app-category.developer-tools</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Pre uses the microphone for hands-free voice mode in chats.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Pre uses on-device speech recognition to transcribe your voice in chats.</string>
     <key>UTExportedTypeDeclarations</key>
     <array>
         <dict>

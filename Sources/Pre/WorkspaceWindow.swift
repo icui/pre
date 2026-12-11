@@ -135,6 +135,8 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var claudeBackgroundTasks: [String: [String]] = [:]
     var lastChatSelection: ChatAttachment?
     var chatComposers: [SmartEntry.ID: ChatComposer] = [:]
+    /// Hands-free voice loop controller scoped to one active chat pane per window.
+    lazy var chatVoice = ChatVoiceController(window: self)
     /// The chat whose composer has keyboard focus, so pasting an image attaches it there.
     var imagePasteChat: SmartEntry.ID?
     /// What `.pre/chats/` holds, per chat, so only changed chats are rewritten.

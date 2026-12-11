@@ -1,3 +1,4 @@
+import AVFoundation
 import EditorCore
 import SwiftUI
 
@@ -1224,6 +1225,42 @@ private struct SettingsContent: View {
             AgentSkillsSection(window: window)
         }
 
+        let showVoiceEnabled = !filtering || matches(key: .agentVoiceEnabled)
+        let showVoiceIdentifier = !filtering || matches(key: .agentVoiceIdentifier)
+        let showVoiceRate = !filtering || matches(key: .agentVoiceRate)
+        let showVoiceSilence = !filtering || matches(key: .agentVoiceSilenceSeconds)
+        if showVoiceEnabled || showVoiceIdentifier || showVoiceRate || showVoiceSilence {
+            let voiceEnabled = editContext.boolValue(for: .agentVoiceEnabled)
+            Section("Voice Mode") {
+                if showVoiceEnabled {
+                    SettingToggleRow(key: .agentVoiceEnabled, context: editContext)
+                        .onChange(of: voiceEnabled) { _, enabled in
+                            if !enabled {
+                                window.chatVoice.stop()
+                            }
+                        }
+                }
+                if showVoiceIdentifier {
+                    SettingVoicePickerRow(context: editContext)
+                        .disabled(!voiceEnabled)
+                }
+                if showVoiceRate {
+                    SettingVoiceRateRow(context: editContext)
+                        .disabled(!voiceEnabled)
+                }
+                if showVoiceSilence {
+                    SettingDoubleStepperRow(
+                        key: .agentVoiceSilenceSeconds,
+                        unit: "s",
+                        range: 0.6...4.0,
+                        step: 0.2,
+                        context: editContext
+                    )
+                    .disabled(!voiceEnabled)
+                }
+            }
+        }
+
         let showClaudeBinary = !filtering || matches(key: .agentClaudeBinary)
         let showClaudeModel = !filtering || matches(key: .agentClaudeModel)
         let showClaudeInteractive = !filtering || matches(key: .agentClaudeInteractiveApprovals)
@@ -2187,6 +2224,158 @@ private struct ToolRow: View {
             return "\(detail) at \(path)"
         case .notFound:
             return "Not found"
+        }
+    }
+}
+
+// MARK: - Voice Mode Settings
+
+/// Voice picker for chat Voice Mode: Automatic (System Voice, Enhanced/Premium preferred) plus
+/// installed `AVSpeechSynthesisVoice` entries sorted by current language and quality, with Preview.
+private struct SettingVoicePickerRow: View {
+    let context: SettingsEditContext
+    @MainActor private static let previewSynthesizer = AVSpeechSynthesizer()
+
+    private var sortedVoices: [AVSpeechSynthesisVoice] {
+        let currentLang = Locale.current.language.languageCode?.identifier ?? "en"
+        return AVSpeechSynthesisVoice.speechVoices().sorted { lhs, rhs in
+            let lhsLocal = lhs.language.hasPrefix(currentLang)
+            let rhsLocal = rhs.language.hasPrefix(currentLang)
+            if lhsLocal != rhsLocal { return lhsLocal }
+            if lhs.quality.rawValue != rhs.quality.rawValue {
+                return lhs.quality.rawValue > rhs.quality.rawValue
+            }
+            if lhs.name != rhs.name { return lhs.name < rhs.name }
+            return lhs.language < rhs.language
+        }
+    }
+
+    var body: some View {
+        let key = SettingKey.agentVoiceIdentifier
+        if let descriptor = context.settings.registry.descriptor(forKey: key.rawValue) {
+            let resolved = context.effective.resolve(descriptor: descriptor)
+            let current = context.stringValue(for: key)
+            let isReadOnly = context.isReadOnly(descriptor)
+            let binding = Binding<String>(
+                get: { current },
+                set: { context.set(.string($0), forKey: key.rawValue) }
+            )
+            let voices = sortedVoices
+
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent(descriptor.title) {
+                    HStack(spacing: 8) {
+                        Picker("", selection: binding) {
+                            Text("System Default").tag("")
+                            Divider()
+                            ForEach(voices, id: \.identifier) { voice in
+                                Text(Self.label(for: voice)).tag(voice.identifier)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: 260)
+                        .disabled(isReadOnly)
+
+                        Button {
+                            previewVoice(identifier: current)
+                        } label: {
+                            Image(systemName: "play.fill")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Preview selected voice")
+                        .accessibilityLabel("Preview voice")
+
+                        SettingScopePill(
+                            descriptor: descriptor,
+                            resolved: resolved,
+                            context: context,
+                            onOpenWorkspace: { context.window.settingsViewState.scope = .workspace }
+                        )
+                        if context.hasExplicitValue(forKey: key.rawValue) && !isReadOnly {
+                            Button("Reset") {
+                                context.reset(key: key.rawValue)
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                }
+                SettingCaptionRow(descriptor: descriptor, context: context)
+            }
+            .settingRowHighlight(key: key.rawValue, highlightedKey: context.highlightedKey)
+            .onDisappear {
+                if Self.previewSynthesizer.isSpeaking {
+                    Self.previewSynthesizer.stopSpeaking(at: .immediate)
+                }
+            }
+        }
+    }
+
+    private func previewVoice(identifier: String) {
+        if Self.previewSynthesizer.isSpeaking {
+            Self.previewSynthesizer.stopSpeaking(at: .immediate)
+        }
+        let utterance = AVSpeechUtterance(string: "Voice mode is ready in Pre.")
+        utterance.voice = ChatVoiceController.preferredSpeechVoice(identifier: identifier)
+        utterance.rate = ChatVoiceController.speechRate(forMultiplier: context.doubleValue(for: .agentVoiceRate))
+        Self.previewSynthesizer.speak(utterance)
+    }
+
+    private static func label(for voice: AVSpeechSynthesisVoice) -> String {
+        let qualitySuffix: String
+        switch voice.quality {
+        case .premium: qualitySuffix = " (Premium)"
+        case .enhanced: qualitySuffix = " (Enhanced)"
+        default: qualitySuffix = ""
+        }
+        return "\(voice.name)\(qualitySuffix) — \(voice.language)"
+    }
+}
+
+/// Speaking rate slider row (`0.5×`...`2.0×`) for chat Voice Mode.
+private struct SettingVoiceRateRow: View {
+    let context: SettingsEditContext
+
+    var body: some View {
+        let key = SettingKey.agentVoiceRate
+        if let descriptor = context.settings.registry.descriptor(forKey: key.rawValue) {
+            let resolved = context.effective.resolve(descriptor: descriptor)
+            let current = context.doubleValue(for: key)
+            let isReadOnly = context.isReadOnly(descriptor)
+            let binding = Binding<Double>(
+                get: { min(max(current, 0.5), 2.0) },
+                set: {
+                    let rounded = ($0 * 10).rounded() / 10
+                    context.set(.double(rounded), forKey: key.rawValue)
+                }
+            )
+
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent(descriptor.title) {
+                    HStack(spacing: 8) {
+                        Slider(value: binding, in: 0.5...2.0, step: 0.1)
+                            .frame(width: 140)
+                            .disabled(isReadOnly)
+                        Text(String(format: "%.1f×", binding.wrappedValue))
+                            .monospacedDigit()
+                            .foregroundStyle(.paneSecondary)
+                            .frame(width: 38, alignment: .trailing)
+                        SettingScopePill(
+                            descriptor: descriptor,
+                            resolved: resolved,
+                            context: context,
+                            onOpenWorkspace: { context.window.settingsViewState.scope = .workspace }
+                        )
+                        if context.hasExplicitValue(forKey: key.rawValue) && !isReadOnly {
+                            Button("Reset") {
+                                context.reset(key: key.rawValue)
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                }
+                SettingCaptionRow(descriptor: descriptor, context: context)
+            }
+            .settingRowHighlight(key: key.rawValue, highlightedKey: context.highlightedKey)
         }
     }
 }

@@ -59,6 +59,8 @@ struct FolderCommands: Commands {
             }
             Divider()
             windowCommandButton(.newChat, window)
+            windowCommandButton(.toggleVoiceMode, window)
+            windowCommandButton(.toggleVoiceMute, window)
             windowCommandButton(.newTerminal, window)
             windowCommandButton(.showTerminal, window)
             windowCommandButton(.newFile, window)

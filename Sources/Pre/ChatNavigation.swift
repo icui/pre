@@ -194,9 +194,15 @@ struct ChatFindHighlight: Equatable {
 }
 
 extension WorkspaceWindowModel {
+    /// The chat ID in the focused pane or popup, if any.
+    var activeChatID: SmartEntry.ID? {
+        guard let id = area.activeEntry, entry(id: id)?.kind == .chat, chats.session(id) != nil else { return nil }
+        return id
+    }
+
     /// The navigator of the chat in the focused pane or popup, for Find and the prompt commands.
     var activeChatNavigator: ChatNavigator? {
-        guard let id = area.activeEntry, entry(id: id)?.kind == .chat, chats.session(id) != nil else { return nil }
+        guard let id = activeChatID else { return nil }
         return chatComposer(for: id).navigator
     }
 }

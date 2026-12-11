@@ -11,7 +11,7 @@ public enum EditorCommand: String, CaseIterable, Sendable {
     case splitRight, splitLeft, splitAbove, splitBelow, resetSplitSizes
     case previousConflict, nextConflict
     case stageAll, unstageAll, openEntry, peekEntry, fetch, pull, push, newBranch, showWorktrees, newWorktree, openMainCheckout, showGitHub
-    case newTerminal, showTerminal, clearTerminal, clearTerminalScrollback, newChat
+    case newTerminal, showTerminal, clearTerminal, clearTerminalScrollback, newChat, toggleVoiceMode, toggleVoiceMute
     case showProblems, configureTasks, editWorkspaceTasks, editGlobalTasks, createExampleTasks
     case showPlan, newPlan, draftPlanWithAgent, addPlanStep, deletePlanStep, movePlanStepUp, movePlanStepDown
     case markPlanStepTodo, markPlanStepStarted, markPlanStepBlocked, markPlanStepDone, markPlanStepDeferred
@@ -96,6 +96,8 @@ public enum EditorCommand: String, CaseIterable, Sendable {
         case .showGitHub: ("GitHub", "Git", nil)
         case .newTerminal: ("New Terminal", "File", "ctrl+shift+`")
         case .newChat: ("New Chat", "File", "cmd+k")
+        case .toggleVoiceMode: ("Toggle Voice Mode", "File", "cmd+opt+v")
+        case .toggleVoiceMute: ("Mute Voice Microphone", "File", "cmd+opt+m")
         case .showTerminal: ("Show Terminal", "File", "cmd+j")
         case .clearTerminal: ("Clear Screen", "Edit", "cmd+k")
         case .clearTerminalScrollback: ("Clear Scrollback", "Edit", "cmd+opt+k")

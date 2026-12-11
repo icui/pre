@@ -952,6 +952,55 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         #endif
     }
 
+    public func summarizeVoiceReply(_ request: VoiceReplySummaryRequest) async -> String? {
+        #if canImport(FoundationModels)
+        guard !request.replyText.isEmpty, availability().isAvailable else { return nil }
+        let start = ContinuousClock.now
+        var sections: [String] = []
+        if !request.userPrompt.isEmpty {
+            sections.append("User asked: \(request.userPrompt)")
+        }
+        if !request.editedFiles.isEmpty {
+            sections.append("Edited files: \(request.editedFiles.joined(separator: ", "))")
+        }
+        sections.append("Assistant reply:\n\(request.replyText)")
+        let prompt = sections.joined(separator: "\n\n")
+        let instructions = """
+            Summarize this coding assistant's reply so it can be spoken aloud to a developer in hands-free voice mode.
+            Write 1 to 3 short, natural plain-English sentences.
+            No markdown, no bullet points, no backticks, no code snippets, and no raw file paths.
+            If the assistant asked a question or needs a decision, state it clearly at the end.
+            """
+        do {
+            let rootSchema = DynamicGenerationSchema(
+                name: "SpokenSummary",
+                description: "A concise spoken summary of a chat reply",
+                properties: [
+                    .init(
+                        name: "spoken",
+                        description: "1 to 3 short plain-English sentences ready to read aloud",
+                        schema: DynamicGenerationSchema(type: String.self)
+                    )
+                ]
+            )
+            let schema = try GenerationSchema(root: rootSchema, dependencies: [])
+            let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
+            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 140)
+            let response = try await session.respond(to: prompt, schema: schema, options: options)
+            guard !Task.isCancelled else { return nil }
+            let raw = (try? response.content.value(String.self, forProperty: "spoken")) ?? ""
+            let cleaned = VoiceReplyExtraction.cleanForSpeech(raw)
+            log("summarizeVoiceReply chars=\(cleaned.count) ms=\(String(format: "%.1f", elapsedMilliseconds(since: start)))")
+            return cleaned.isEmpty ? nil : cleaned
+        } catch {
+            log("summarizeVoiceReply failed: \(error.localizedDescription)")
+            return nil
+        }
+        #else
+        return nil
+        #endif
+    }
+
     #if canImport(FoundationModels)
     private func generateTitle(prompt: String, instructions: String, description: String) async -> String? {
         let start = ContinuousClock.now
