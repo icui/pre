@@ -143,6 +143,12 @@ final class WorkspaceWindowModel: ObservableObject {
     var pendingChatTitles: [SmartEntry.ID: String] = [:]
     /// Where a running chat turn takes approval answers.
     var chatControls: [SmartEntry.ID: ChatTurnControl] = [:]
+    /// Running inline auto-reviews from `RunReviewCard` ("Review in…" auto mode), keyed by `RunReview.id`.
+    var reviewTasks: [UUID: Task<Void, Never>] = [:]
+    /// Controls for running inline auto-reviews, keyed by `RunReview.id`.
+    var reviewControls: [UUID: ChatTurnControl] = [:]
+    /// Pending approval request from an inline auto-review, keyed by `RunReview.id`.
+    @Published var reviewApprovals: [UUID: AgentApprovalRequest] = [:]
     /// Each running writable turn's pre-run snapshot and the paths its agent reported editing (step 20b).
     var runStarts: [SmartEntry.ID: RunStart] = [:]
     /// The newest snapshot of the main folder, so the next one rereads only files that changed.

@@ -206,12 +206,108 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
     public var revertedPaths: Set<String> = []
     /// The task last run from this card to check the run's changes (step 20d).
     public var verification: RunVerification?
+    /// An inline auto-review run from this card's "Review in…" menu.
+    public var agentReview: RunAgentReview?
 
     public init(id: UUID = UUID(), afterMessageID: UUID?, changes: [RunFileChange], isTruncated: Bool = false) {
         self.id = id
         self.afterMessageID = afterMessageID
         self.changes = changes
         self.isTruncated = isTruncated
+    }
+}
+
+/// An inline code review run from a `RunReviewCard` ("Review in…" with auto-send back enabled).
+/// Runs in an isolated read-only Plan session and hands its findings back to the origin chat.
+public struct RunAgentReview: Identifiable, Equatable, Codable, Sendable {
+    public enum Status: String, Codable, Equatable, Sendable {
+        case running, completed, stopped, failed
+    }
+
+    public let id: UUID
+    public let provider: ChatProvider
+    /// Display label for the reviewer (e.g. "Codex · GPT-5.4").
+    public let modelName: String
+    public var status: Status
+    /// Accumulated assistant review prose (Markdown).
+    public var text: String
+    /// Error message when `status == .failed`.
+    public var error: String?
+    /// Transient activity label while running (e.g. "Read: ChatsUI.swift").
+    public var activity: String?
+    /// True once the completed review has been sent (or queued) back to the origin chat.
+    public var sentBack: Bool
+
+    public init(id: UUID = UUID(), provider: ChatProvider, modelName: String,
+                status: Status = .running, text: String = "", error: String? = nil,
+                activity: String? = nil, sentBack: Bool = false) {
+        self.id = id
+        self.provider = provider
+        self.modelName = modelName
+        self.status = status
+        self.text = text
+        self.error = error
+        self.activity = activity
+        self.sentBack = sentBack
+    }
+}
+
+/// Reduces streaming `AgentEvent`s from an isolated inline review turn into a `RunAgentReview`.
+public struct RunAgentReviewReducer: Sendable {
+    private var segments: [String] = []
+    private var isStreamingSegment = false
+
+    public init() {}
+
+    public mutating func apply(_ event: AgentEvent, to review: inout RunAgentReview) {
+        switch event {
+        case let .assistantTextDelta(_, delta):
+            if isStreamingSegment, !segments.isEmpty {
+                segments[segments.count - 1] += delta
+            } else {
+                segments.append(delta)
+                isStreamingSegment = true
+            }
+            review.activity = nil
+            review.text = renderedText()
+        case let .assistantMessage(_, text):
+            if isStreamingSegment, !segments.isEmpty {
+                segments[segments.count - 1] = text
+            } else {
+                segments.append(text)
+                isStreamingSegment = true
+            }
+            review.activity = nil
+            review.text = renderedText()
+        case let .toolStarted(tool):
+            isStreamingSegment = false
+            review.activity = "\(tool.name): \(tool.summary)"
+        case let .approvalRequested(request):
+            isStreamingSegment = false
+            review.activity = "Waiting for approval: \(request.summary)"
+        case let .failed(_, message):
+            isStreamingSegment = false
+            review.status = .failed
+            review.error = message
+            review.activity = nil
+        case .cancelled:
+            isStreamingSegment = false
+            review.status = .stopped
+            review.activity = nil
+        case .turnCompleted:
+            isStreamingSegment = false
+            if review.status == .running { review.status = .completed }
+            review.activity = nil
+        default:
+            break
+        }
+    }
+
+    private func renderedText() -> String {
+        segments
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n\n")
     }
 }
 

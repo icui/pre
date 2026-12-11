@@ -165,6 +165,11 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
         return ChatAttachment(kind: .changes, title: title, text: text)
     }
 
+    /// An inline code review's output handed back to the origin chat.
+    public static func agentReview(_ text: String, reviewer: String, limit: Int = textLimit) -> ChatAttachment {
+        ChatAttachment(kind: .reviewComment, title: "Review · \(reviewer)", text: bounded(text, limit: limit))
+    }
+
     /// A pull request review comment thread, optionally paired with the referenced source lines.
     public static func reviewComment(
         _ thread: GitHubReviewThread,
@@ -580,6 +585,20 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     public mutating func setVerification(_ verification: RunVerification, in reviewID: UUID) {
         guard let index = reviews.firstIndex(where: { $0.id == reviewID }) else { return }
         reviews[index].verification = verification
+    }
+
+    /// Sets or updates the inline agent review on one run's card.
+    public mutating func setAgentReview(_ agentReview: RunAgentReview, in reviewID: UUID) {
+        guard let index = reviews.firstIndex(where: { $0.id == reviewID }) else { return }
+        reviews[index].agentReview = agentReview
+    }
+
+    /// Mutates the inline agent review on one run's card when present.
+    public mutating func updateAgentReview(in reviewID: UUID, _ mutate: (inout RunAgentReview) -> Void) {
+        guard let index = reviews.firstIndex(where: { $0.id == reviewID }),
+              var current = reviews[index].agentReview else { return }
+        mutate(&current)
+        reviews[index].agentReview = current
     }
 
     // MARK: Turns

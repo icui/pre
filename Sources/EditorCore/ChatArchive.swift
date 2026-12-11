@@ -75,7 +75,14 @@ public enum ChatArchive {
                                   stepID: stored.stepID, createdAt: Date(timeIntervalSince1970: stored.createdAt))
         session.pinnedContext = stored.pinnedContext
         session.messages = stored.messages
-        session.reviews = stored.reviews
+        session.reviews = stored.reviews.map { review in
+            var review = review
+            if review.agentReview?.status == .running {
+                review.agentReview?.status = .stopped
+                review.agentReview?.activity = nil
+            }
+            return review
+        }
         session.run.hasUnreviewedEdits = stored.reviews.contains { !$0.isReviewed }
         session.finished = stored.finished
         session.agentSessionID = stored.agentSessionID
