@@ -2016,7 +2016,10 @@ struct GitContent: View {
                                     Button("Open as Popup") {
                                         if change.map({ !model.openChanges(of: $0, group: group, asPopup: true) }) ?? true { model.presentPanePopup(diff, nil) }
                                     }
+                                    Divider()
+                                    AddToChatAction(window: model, title: "Add to Context") { await model.sidebarChatContext(diff) }
                                     if let change {
+                                        Divider()
                                         let fileURL = repo.root.appending(path: change.path)
                                         if FileManager.default.fileExists(atPath: fileURL.path) {
                                             Button("Open File in Background") { model.openInBackground([fileURL]) }

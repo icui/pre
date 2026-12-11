@@ -157,6 +157,8 @@ struct HistoryView: View {
                                 .contextMenu {
                                     Button(EditorCommand.openEntry.descriptor.title) { window.open(row.entry, asConfigured: true) }
                                     Button(EditorCommand.peekEntry.descriptor.title) { window.presentPopup(row.entry) }
+                                    Divider()
+                                    AddToChatAction(window: window, title: "Add to Context") { await window.sidebarChatContext(row.entry) }
                                 }
                         }
                     }
@@ -248,6 +250,8 @@ struct CommitHistoryView: View {
                                 .contextMenu {
                                     Button(EditorCommand.openEntry.descriptor.title) { window.open(row.entry, asConfigured: true) }
                                     Button(EditorCommand.peekEntry.descriptor.title) { window.presentPopup(row.entry) }
+                                    Divider()
+                                    AddToChatAction(window: window, title: "Add to Context") { await window.sidebarChatContext(row.entry) }
                                     Divider()
                                     Button("Copy Commit Hash") {
                                         NSPasteboard.general.clearContents()

@@ -28,7 +28,7 @@ Git and workspace panes also contribute structured snapshots when attached:
 
 When you press ⌘K with text selected in an editor, terminal, or build—or while Find or Problems is focused—that selection or list starts included (solid) for your first message. Manually added context starts pinned (solid with a pin icon), including items chosen through **+**, **New Chat with File**, **New Chat with Selection**, **Add to Context**, **Add to Chat**, and **Use Again**. Click a pinned manual item to keep it for the next message only.
 
-Right-click a sidebar entry and choose **Add to Context** to pin its current snapshot. This also works when the entry is closed. With several active chats, choose a chat title; with none, Pre opens a new draft.
+Right-click a sidebar entry—or an entry in the History or Changes pane—and choose **Add to Context** to pin its current snapshot. This also works when the entry is closed. With several active chats, choose a chat title; with none, Pre opens a new draft.
 
 Right-click in an editor, on a Find match, or on a Problems row and choose **Add to Chat**. Pre pins the item to the active chat. If several chats are active, choose a title. If none are active, Pre opens a new draft.
 

@@ -201,7 +201,10 @@ struct BranchChangesList: View {
         .contextMenu {
             Button("Open") { model.open(entry) }
             Button("Open as Popup") { model.presentPanePopup(entry, nil) }
+            Divider()
+            AddToChatAction(window: model, title: "Add to Context") { await model.sidebarChatContext(entry) }
             if file.status != "D" {
+                Divider()
                 let fileURL = repo.root.appending(path: file.path)
                 Button(EditorCommand.openContainingFolder.descriptor.title) { model.openContainingFolder(fileURL) }
                     .disabled(!model.canOpenContainingFolder(fileURL))
