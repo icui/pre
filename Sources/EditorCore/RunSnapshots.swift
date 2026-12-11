@@ -308,7 +308,8 @@ public enum LineDiff {
     }
 
     private static func line(_ kind: DiffLine.Kind, _ raw: String, old: Int?, new: Int?) -> DiffLine {
-        let ended = raw.hasSuffix("\n")
+        // As a Character, "\r\n" isn't "\n", so check both; dropLast removes the whole line ending.
+        let ended = raw.hasSuffix("\n") || raw.hasSuffix("\r\n")
         return DiffLine(kind: kind, text: ended ? String(raw.dropLast()) : raw, oldLine: old, newLine: new,
                         missingNewline: !ended)
     }
