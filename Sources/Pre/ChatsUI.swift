@@ -852,9 +852,36 @@ extension WorkspaceWindowModel {
     }
 
     /// Opens a changed passage in its file, recording where you were so Back (⌃⌘←) returns there.
-    func openRunChange(_ path: String, line: Int) {
+    func openRunChange(_ path: String, line: Int, placement: LinkPlacement = .popup) {
         guard let mainFolder else { return }
-        openProblemLocation(mainFolder.appending(path: path, directoryHint: .notDirectory), line: line)
+        openProblemLocation(mainFolder.appending(path: path, directoryHint: .notDirectory), line: line, placement: placement)
+    }
+
+    /// Resolves a `run-diff/` smart entry ID if its chat, review, and changed file still exist.
+    func runDiffEntry(_ id: SmartEntry.ID) -> SmartEntry? {
+        guard let ref = SmartEntry.parseRunDiff(id),
+              let review = chats.session(ref.chatID)?.reviews.first(where: { $0.id == ref.reviewID }),
+              review.changes.contains(where: { $0.path == ref.path }) else { return nil }
+        return SmartEntry.runDiff(chatID: ref.chatID, reviewID: ref.reviewID, path: ref.path)
+    }
+
+    /// Switches an open run-change diff popup or pane to another file in the same run in place.
+    func showRunChangeDiff(replacing currentID: SmartEntry.ID, with next: SmartEntry) {
+        if area.popup?.entry == currentID {
+            area.replaceTopPopup(next)
+            renamePopupEntry(currentID, next)
+            syncSelection()
+        } else if let pane = area.layout.pane(containing: currentID) {
+            if let existing = area.layout.pane(containing: next.id) {
+                area.focus(existing)
+            } else {
+                area.open(next, at: .replace(pane))
+            }
+            syncSelection()
+            saveArea()
+        } else {
+            openLink(next)
+        }
     }
 
     /// Plans reverting some of a run's files against the folder as it is now (step 20c). A file
@@ -1877,10 +1904,9 @@ private struct RunReviewCard: View {
     let chatID: SmartEntry.ID
     let isLatest: Bool
     @ObservedObject var window: WorkspaceWindowModel
-    @StateObject private var state = ExpandedFiles()
+    @StateObject private var state = CardState()
 
-    private final class ExpandedFiles: ObservableObject {
-        @Published var paths: Set<String> = []
+    private final class CardState: ObservableObject {
         @Published var revert: RunRevertRequest?
         @Published var showCommitPopover = false
     }
@@ -2027,15 +2053,11 @@ private struct RunReviewCard: View {
 
     @ViewBuilder
     private func fileRow(_ change: RunFileChange) -> some View {
-        let isOpen = state.paths.contains(change.path)
+        let diffEntry = SmartEntry.runDiff(chatID: chatID, reviewID: review.id, path: change.path)
         Button {
-            if isOpen { state.paths.remove(change.path) } else { state.paths.insert(change.path) }
+            window.openLink(diffEntry, placement: .forClick, from: chatID)
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .rotationEffect(.degrees(isOpen ? 90 : 0))
-                    .foregroundStyle(.paneSecondary)
                 GitStatusLabel(code: "." + change.kind.code, compact: true)
                 Text(change.path).lineLimit(1).truncationMode(.middle)
                 if !change.isReported {
@@ -2053,46 +2075,201 @@ private struct RunReviewCard: View {
                 }
             }
             .font(.callout)
+            .padding(.vertical, 2)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu {
+            Button("Open as Popup") { window.openLink(diffEntry, placement: .popup, from: chatID) }
+            Button("Open in Pane") { window.openLink(diffEntry, placement: .pane, from: chatID) }
+            Button("Open to the Right") { window.openLink(diffEntry, placement: .split(.right), from: chatID) }
+            if change.kind != .deleted {
+                Divider()
+                Button("Open File") { window.openRunChange(change.path, line: change.hunks.first?.focusLine ?? 1) }
+            }
+            Divider()
             Button("Revert File…") { startRevert([change.path]) }
                 .disabled(review.revertedPaths.contains(change.path))
         }
         .accessibilityLabel("\(change.path), \(change.kind.rawValue)\(change.isReported ? "" : ", observed during this run")\(review.revertedPaths.contains(change.path) ? ", reverted" : "")")
-        if isOpen {
-            VStack(alignment: .leading, spacing: 8) {
-                if !review.revertedPaths.contains(change.path) {
-                    Button("Revert File…") { startRevert([change.path]) }
-                        .help("Restore \(change.path) to its version from before this run")
-                }
-                if !change.hasDiff {
-                    Text("Binary or over 1 MB, so the earlier version wasn’t kept.")
-                        .font(.caption).foregroundStyle(.paneSecondary)
-                    if change.kind != .deleted {
-                        Button("Open in Context") { window.openRunChange(change.path, line: 1) }
+    }
+}
+
+extension SmartEntry {
+    static let runDiffPrefix = "run-diff/"
+    static let runDiffDetail = "Run Changes"
+
+    struct RunDiffRef: Equatable {
+        let chatID: SmartEntry.ID
+        let reviewID: UUID
+        let path: String
+    }
+
+    static func runDiff(chatID: SmartEntry.ID, reviewID: UUID, path: String) -> SmartEntry {
+        SmartEntry(
+            id: "\(runDiffPrefix)\(chatID)/\(reviewID.uuidString)/\(path)",
+            kind: .diff,
+            title: path,
+            detail: runDiffDetail
+        )
+    }
+
+    static func parseRunDiff(_ id: SmartEntry.ID) -> RunDiffRef? {
+        guard id.hasPrefix(runDiffPrefix) else { return nil }
+        let parts = id.split(separator: "/", maxSplits: 3, omittingEmptySubsequences: false)
+        guard parts.count == 4, parts[0] == "run-diff",
+              !parts[1].isEmpty,
+              let reviewID = UUID(uuidString: String(parts[2])),
+              !parts[3].isEmpty else { return nil }
+        return RunDiffRef(chatID: String(parts[1]), reviewID: reviewID, path: String(parts[3]))
+    }
+}
+
+/// Popup or pane view showing one file's snapshot diff from a chat run's Changes card.
+struct RunChangeDiffView: View {
+    let chatID: SmartEntry.ID
+    let reviewID: UUID
+    let path: String
+    let entryID: SmartEntry.ID
+    @ObservedObject var window: WorkspaceWindowModel
+    @StateObject private var state = ViewState()
+
+    private final class ViewState: ObservableObject {
+        @Published var revert: RunRevertRequest?
+    }
+
+    private var review: RunReview? {
+        window.chats.session(chatID)?.reviews.first(where: { $0.id == reviewID })
+    }
+
+    var body: some View {
+        if let review, let index = review.changes.firstIndex(where: { $0.path == path }) {
+            let change = review.changes[index]
+            let isReverted = review.revertedPaths.contains(change.path)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    GitStatusLabel(code: "." + change.kind.code, compact: true)
+                    Text(change.path)
+                        .font(.callout.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if !change.isReported {
+                        Text("observed during this run")
+                            .font(.caption)
+                            .foregroundStyle(.paneSecondary)
+                            .help("The agent didn’t report this edit. A command it ran, a build or you may have made it.")
                     }
-                }
-                let maxLine = change.hunks.reduce(0) { acc, hunk in
-                    max(acc, hunk.lines.reduce(0) { max($0, $1.oldLine ?? 0, $1.newLine ?? 0) })
-                }
-                let gutterWidth = maxLine > 0 ? max(2, String(maxLine).count) : 0
-                ForEach(change.hunks.indices, id: \.self) { index in
-                    let hunk = change.hunks[index]
-                    VStack(alignment: .leading, spacing: 2) {
-                        if change.kind != .deleted {
-                            Button("Open in Context") { window.openRunChange(change.path, line: hunk.focusLine) }
-                                .buttonStyle(.link)
+                    if isReverted {
+                        Text("Reverted")
+                            .font(.caption)
+                            .foregroundStyle(.paneSecondary)
+                    }
+                    if change.hasDiff {
+                        Text("+\(change.added)").font(.callout).foregroundStyle(.green)
+                        Text("−\(change.removed)").font(.callout).foregroundStyle(.red)
+                    }
+                    Spacer(minLength: 8)
+                    if review.changes.count > 1 {
+                        HStack(spacing: 2) {
+                            Text("\(index + 1) / \(review.changes.count)")
                                 .font(.caption)
-                                .help("Open \(change.path) at line \(hunk.focusLine); Back (⌃⌘←) returns to where you were")
+                                .foregroundStyle(.paneSecondary)
+                                .monospacedDigit()
+                                .padding(.trailing, 4)
+                            Button {
+                                navigate(in: review, to: index - 1)
+                            } label: {
+                                Image(systemName: "chevron.left")
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle())
+                            .disabled(index <= 0)
+                            .help(index > 0 ? "Previous: \(review.changes[index - 1].path)" : "Previous Changed File")
+                            .accessibilityLabel("Previous Changed File")
+                            Button {
+                                navigate(in: review, to: index + 1)
+                            } label: {
+                                Image(systemName: "chevron.right")
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle())
+                            .disabled(index >= review.changes.count - 1)
+                            .help(index < review.changes.count - 1 ? "Next: \(review.changes[index + 1].path)" : "Next Changed File")
+                            .accessibilityLabel("Next Changed File")
                         }
-                        InlineHunkDiffView(hunkText: hunk.text, gutterWidth: gutterWidth, window: window)
                     }
+                    if !isReverted {
+                        Button("Revert File…") {
+                            state.revert = RunRevertRequest(
+                                plans: window.planRevert(review, paths: [change.path]),
+                                changes: review.changes
+                            )
+                        }
+                        .controlSize(.small)
+                        .help("Restore \(change.path) to its version from before this run")
+                    }
+                    if change.kind != .deleted {
+                        Button("Open File") {
+                            window.openRunChange(change.path, line: change.hunks.first?.focusLine ?? 1, placement: .forClick)
+                        }
+                        .controlSize(.small)
+                        .help("Open \(change.path) in the editor")
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !change.hasDiff {
+                            Text("Binary or over 1 MB, so the earlier version wasn’t kept.")
+                                .font(.callout)
+                                .foregroundStyle(.paneSecondary)
+                        } else if change.hunks.isEmpty {
+                            Text("No textual differences.")
+                                .font(.callout)
+                                .foregroundStyle(.paneSecondary)
+                        } else {
+                            let maxLine = change.hunks.reduce(0) { acc, hunk in
+                                max(acc, hunk.lines.reduce(0) { max($0, $1.oldLine ?? 0, $1.newLine ?? 0) })
+                            }
+                            let gutterWidth = maxLine > 0 ? max(2, String(maxLine).count) : 0
+                            ForEach(change.hunks.indices, id: \.self) { hunkIndex in
+                                let hunk = change.hunks[hunkIndex]
+                                VStack(alignment: .leading, spacing: 4) {
+                                    if change.kind != .deleted {
+                                        Button("Open in Context") {
+                                            window.openRunChange(change.path, line: hunk.focusLine, placement: .forClick)
+                                        }
+                                        .buttonStyle(.link)
+                                        .font(.caption)
+                                        .help("Open \(change.path) at line \(hunk.focusLine); Back (⌃⌘←) returns to where you were")
+                                    }
+                                    InlineHunkDiffView(hunkText: hunk.text, gutterWidth: gutterWidth, window: window)
+                                }
+                            }
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(.leading, 18)
+            .sheet(item: $state.revert) { request in
+                RunRevertSheet(request: request) { choices in
+                    window.applyRevert(request.plans, choices: choices, reviewID: review.id, chatID: chatID)
+                }
+            }
+        } else {
+            ContentUnavailableView(
+                "Change Unavailable",
+                systemImage: "plus.forwardslash.minus",
+                description: Text("This run’s change record is no longer available.")
+            )
         }
+    }
+
+    private func navigate(in review: RunReview, to targetIndex: Int) {
+        guard review.changes.indices.contains(targetIndex) else { return }
+        let next = SmartEntry.runDiff(chatID: chatID, reviewID: review.id, path: review.changes[targetIndex].path)
+        window.showRunChangeDiff(replacing: entryID, with: next)
     }
 }
 

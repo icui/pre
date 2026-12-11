@@ -86,6 +86,9 @@ struct MainArea: View {
                 FileEditor(buffer: buffer, model: model)
                     .id(ObjectIdentifier(buffer))
             }
+        } else if let entry, let ref = SmartEntry.parseRunDiff(entry.id) {
+            RunChangeDiffView(chatID: ref.chatID, reviewID: ref.reviewID, path: ref.path, entryID: entry.id, window: model)
+                .id(entry.id)
         } else if let entry, model.fixture == nil, [.changes, .diff, .commit].contains(entry.kind) {
             GitContent(entry: entry, model: model, openWindowAction: openWindowAction,
                        deferNativeEditor: deferNativeEditor).id(entry.id)

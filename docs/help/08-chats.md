@@ -174,8 +174,8 @@ Claude Code, Codex and Antigravity chats can read the plan and propose changes, 
 
 When an agent that can edit files answers a message, Pre notes the workspace's files before the message goes out and compares them when the reply ends, stops or fails. A **Changed N files** card then appears below the reply. It lists each created (A), modified (M) or deleted (D) file with its added and removed line counts. This works in any folder, with or without Git. Edits you made before sending aren't counted as the agent's.
 
-- Click a file to show its diff against the version from before the message.
-- **Open in Context** opens the file at that change. Press **Go Back** (⌃⌘←) to return to where you were editing.
+- Click a file to open its diff against the version from before the message as a popup (**⌥-click** for a pane, **⌘-click** for a split to the right). Use the **‹** / **›** buttons in the diff header to step through the run's other changed files. When stepping from a pane, Pre focuses the destination diff if it’s already open in another pane.
+- **Open in Context** (or **Open File**) opens the file at that change. Press **Go Back** (⌃⌘←) to return to where you were editing.
 - **observed during this run** marks a change the agent didn't report as an edit, such as a file written by a shell command or a build, or one you saved yourself while it ran.
 - When two chats run at once, a file another chat's agent reported editing stays on that chat's card.
 - **Review in…** chooses a model and opens a Plan chat with this run’s changed files and diffs attached, ready to send for code review.
@@ -198,7 +198,7 @@ Plan and Ask chats never wait, because they ask before each edit. While the firs
 
 ## Revert a run's changes
 
-Click **Revert Run…** on a card to put every file it changed back to its version from before the message. To revert one file, expand it and click **Revert File…**, or right-click the file. A sheet says what will happen to each file before anything changes:
+Click **Revert Run…** on a card to put every file it changed back to its version from before the message. To revert one file, open its diff popup and click **Revert File…**, or right-click the file on the card. A sheet says what will happen to each file before anything changes:
 
 - A file still as the run left it gets its earlier version back. A file the run created is removed, and one it deleted is recreated.
 - If you edited the file after the run, your edits are kept and only the run's changes are undone.

@@ -109,6 +109,16 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         if closed.isStacked { returnToPane(closed) }
     }
 
+    /// Replaces the top popup's entry in place without adding another layer to the popup stack.
+    public mutating func replaceTopPopup(_ entry: SmartEntry) {
+        guard !popups.isEmpty else {
+            openPopup(entry)
+            return
+        }
+        popups[popups.count - 1].entry = entry.id
+        popups[popups.count - 1].kind = entry.kind
+    }
+
     /// Undoes `popup`'s entry leaving its pane, if the layout hasn't changed since. Popups close
     /// last-in first-out, so each one finds the layout as it left it.
     private mutating func returnToPane(_ popup: Popup) {

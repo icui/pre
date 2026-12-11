@@ -1128,6 +1128,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let found = fixture?.entries.first(where: { $0.id == id }) { return found }
         if let found = (folders.entries + recentFiles.entries).first(where: { $0.id == id }) { return found }
         if let entry = gitEntry(id) { return entry }
+        if let entry = runDiffEntry(id) { return entry }
         if let history = terminalHistory.first(where: { $0.id == id }) { return history.entry }
         if let session = terminals.session(id) { return session.entry }
         if let chat = chats.session(id) { return chat.entry }

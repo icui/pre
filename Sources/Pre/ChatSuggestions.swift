@@ -90,6 +90,13 @@ extension WorkspaceWindowModel {
             })
 
         case .diff:
+            if let ref = SmartEntry.parseRunDiff(entry.id) {
+                let name = (ref.path as NSString).lastPathComponent
+                let label = ChatAttachment(kind: .changes, title: "Run Diff · \(name)", text: "", path: ref.path)
+                return ChatSuggestion(id: entry.id, label: label, snapshot: { label }, loadSnapshot: {
+                    self.runDiffChatContext(for: ref)
+                })
+            }
             let name = (entry.title as NSString).lastPathComponent
             let isBranchDiff = entry.detail == SmartEntry.branchDiffDetail || entry.id.hasPrefix(SmartEntry.branchDiffPrefix)
             let prefix = isBranchDiff ? "Branch Diff" : (entry.detail ?? "Diff")

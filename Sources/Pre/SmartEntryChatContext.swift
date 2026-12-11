@@ -43,6 +43,26 @@ extension WorkspaceWindowModel {
         return "Commit \(short) · \(entry.title)"
     }
 
+    /// Bounded diff for a chat run's `RunFileChange` popup/pane.
+    func runDiffChatContext(for ref: SmartEntry.RunDiffRef) -> ChatAttachment {
+        let name = (ref.path as NSString).lastPathComponent
+        let title = "Run Diff · \(name)"
+        guard let review = chats.session(ref.chatID)?.reviews.first(where: { $0.id == ref.reviewID }),
+              let change = review.changes.first(where: { $0.path == ref.path }) else {
+            return ChatAttachment(kind: .changes, title: title, text: "Run diff for \(ref.path) is unavailable.", path: ref.path)
+        }
+        var text = "File: \(change.path) (\(change.kind.rawValue))"
+        if !change.hasDiff {
+            text += "\n\nBinary or over 1 MB; diff unavailable."
+        } else if change.hunks.isEmpty {
+            text += "\n\nNo textual differences."
+        } else {
+            let raw = change.hunks.map(\.text).joined(separator: "\n")
+            text += "\n\nDiff:\n" + CommitDiffBudgeter.budget(raw, maxTotalChars: 8000)
+        }
+        return ChatAttachment(kind: .changes, title: title, text: text, path: change.path)
+    }
+
     /// Bounded diff for a `.diff` smart entry (working-tree diff or branch diff).
     func gitDiffChatContext(for entry: SmartEntry) async -> ChatAttachment {
         let name = (entry.title as NSString).lastPathComponent
