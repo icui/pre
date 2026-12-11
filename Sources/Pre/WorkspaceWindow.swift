@@ -1267,12 +1267,10 @@ final class WorkspaceWindowModel: ObservableObject {
         activatePaneFocus()
     }
 
-    /// True when choosing `entry` by name opens it as a popup: a utility that isn't in a pane or
-    /// the popup stack yet, with Settings › Sidebar › Open Utilities as Popups on.
+    /// True when choosing `entry` by name opens it as a popup: a utility that isn't in a pane, with Settings › Sidebar › Open Utilities as Popups on.
     func opensAsPopup(_ entry: SmartEntry) -> Bool {
         entry.kind.isUtility && settings.bool(for: .utilitiesOpenAsPopups)
             && area.layout.pane(containing: entry.id) == nil
-            && !area.popups.contains { $0.entry == entry.id }
     }
 
     /// Open, Open to the Right/Left/Above/Below: splits the focused pane on that side (a
@@ -1291,8 +1289,12 @@ final class WorkspaceWindowModel: ObservableObject {
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
         if asConfigured, edge == nil, opensAsPopup(entry) {
-            if !area.popups.isEmpty { area.closeAllPopups() }
-            presentCommandPopup(entry)
+            if area.popups.contains(where: { $0.entry == entry.id }) {
+                presentPopup(entry)
+            } else {
+                area.closeAllPopups()
+                presentCommandPopup(entry)
+            }
             syncSelection()
             return
         }
@@ -2749,8 +2751,10 @@ struct WorkspaceWindow: View {
                 model.fileModes[entry.id] = mode == .file ? nil : mode
             }
             if edge == nil, model.opensAsPopup(entry) {
-                if !model.area.popups.isEmpty { model.area.closeAllPopups() }
-                swipe?.clearPopup()
+                if !model.area.popups.contains(where: { $0.entry == entry.id }) {
+                    model.area.closeAllPopups()
+                    swipe?.clearPopup()
+                }
                 swipe?.presentPopup(entry)
                 return
             }

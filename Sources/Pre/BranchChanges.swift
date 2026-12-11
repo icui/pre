@@ -201,6 +201,7 @@ struct BranchChangesList: View {
         .contextMenu {
             Button("Open") { model.openLink(entry) }
             Button("Open in Pane") { model.openLink(entry, placement: .pane) }
+            Button("Open to the Right") { model.openLink(entry, placement: .split(.right)) }
             Divider()
             AddToChatAction(window: model, title: "Add to Context") { await model.sidebarChatContext(entry) }
             if file.status != "D" {

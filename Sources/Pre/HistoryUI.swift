@@ -145,6 +145,7 @@ struct HistoryView: View {
                                 .contextMenu {
                                     Button("Open") { window.openLink(row.entry) }
                                     Button("Open in Pane") { window.openLink(row.entry, placement: .pane) }
+                                    Button("Open to the Right") { window.openLink(row.entry, placement: .split(.right)) }
                                     Divider()
                                     AddToChatAction(window: window, title: "Add to Context") { await window.sidebarChatContext(row.entry) }
                                 }
@@ -237,6 +238,7 @@ struct CommitHistoryView: View {
                                 .contextMenu {
                                     Button("Open") { window.openLink(row.entry) }
                                     Button("Open in Pane") { window.openLink(row.entry, placement: .pane) }
+                                    Button("Open to the Right") { window.openLink(row.entry, placement: .split(.right)) }
                                     Divider()
                                     AddToChatAction(window: window, title: "Add to Context") { await window.sidebarChatContext(row.entry) }
                                     Divider()

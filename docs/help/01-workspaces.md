@@ -67,7 +67,9 @@ To choose the empty pane's shortcut tiles and how many columns they use (2 to 6)
 
 By default, **Utilities** (Find in Files, Settings, Help) open as a **Popup** and everything else opens in a **Pane** (to open utilities in panes too, turn off **Settings → Sidebar → Open Utilities as Popups**).
 
-Links and rows inside a view—Find matches, History, Changes, Problems, and file links in chats and terminals—open as popups. If the item is already in another pane, Pre goes there instead. In lists, **⌥-click** opens a pane and **⌘-click** opens a split to the right; right-click for **Open** or **Open in Pane**.
+Reopening a utility already in the popup stack brings its card to the front.
+
+Links and rows inside a view—Find matches, History, Changes, Problems, and file links in chats and terminals—open as popups. If the item is already in another pane, Pre goes there instead. In lists, **⌥-click** opens a pane and **⌘-click** opens a split to the right. In Changes, Branch Changes, and History, the context menu also offers **Open to the Right**.
 
 **× (Close / ⌘W)** ends what the pane shows—a terminal exits, an active chat finishes, a running task stops and clears its output, and utilities (Projects, Changes, Find, Settings, Guide) start fresh next time. Unsaved files and running work ask first. **− (Minimize)** puts the pane away without stopping or resetting anything. Closing a popup only dismisses it.
 
