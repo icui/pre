@@ -33,10 +33,13 @@ struct MainAreaTree: View {
         return -(availableAbove * (desired / steps.last!))
     }
 
+    /// Gap between the title bar and the panes; the title bar's drag strip covers it too.
+    static let topInset: CGFloat = 6
+
     /// Avoid `CGRect.null` (`inf, inf`) before `mainAreaFrame` is measured or in tiny windows.
     private var innerArea: CGRect {
         let frame = layoutState.mainAreaFrame
-        let side: CGFloat = 10, top: CGFloat = 6, bottom: CGFloat = 10
+        let side: CGFloat = 10, top = Self.topInset, bottom: CGFloat = 10
         guard frame.width > side * 2, frame.height > top + bottom else {
             return CGRect(origin: frame.origin, size: .zero)
         }
