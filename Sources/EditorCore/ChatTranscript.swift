@@ -110,7 +110,7 @@ public enum ChatTranscript {
         return messages.compactMap { message in
             guard message.role == .user else { return nil }
             index += 1
-            let collapsed = message.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let collapsed = message.visibleText.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             let attachmentTitles = message.attachments.map(\.title)
             let text: String
             if !collapsed.isEmpty {

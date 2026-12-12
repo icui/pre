@@ -285,7 +285,7 @@ extension WorkspaceWindowModel {
     }
 
     /// The workspace model setting for a CLI provider.
-    private func modelSetting(_ provider: ChatProvider) -> String? {
+    fileprivate func modelSetting(_ provider: ChatProvider) -> String? {
         provider.descriptor.modelSettingKey.map { settings.string(for: $0) }
     }
 
@@ -658,7 +658,7 @@ extension WorkspaceWindowModel {
         if waitForWrites, retryHistory == nil, draft.permission.writesWithoutAsking,
            let holder = writeHolder(excluding: id) {
             chats.update(id) {
-                if $0.messages.isEmpty, $0.queue.isEmpty { $0.title = ChatSession.title(for: draft.text) }
+                if $0.messages.isEmpty, $0.queue.isEmpty { $0.title = ChatSession.title(for: draft.visibleText) }
                 $0.finished = nil
                 $0.queue.insert(draft, at: 0)
                 $0.writeWait = ChatWriteWait(holderID: holder.id, holderTitle: holder.title)
@@ -1056,6 +1056,7 @@ extension WorkspaceWindowModel {
         guard !trimmed.isEmpty else { return }
         let draft = ChatDraft(
             text: "Review feedback from \(agentReview.modelName). Evaluate each finding, fix what matters, and briefly note anything you choose not to change.",
+            displayText: "Sent review from \(agentReview.modelName)",
             attachments: [.agentReview(trimmed, reviewer: agentReview.modelName)],
             permission: session.permission,
             skills: session.pinnedSkills
@@ -1611,7 +1612,7 @@ struct ChatView: View {
             }
             .padding(10)
             .paneCardSurface(cornerRadius: 8)
-            let held = "“\(ChatSession.title(for: session.queue.first?.text ?? "", limit: 60))”"
+            let held = "“\(ChatSession.title(for: session.queue.first?.visibleText ?? "", limit: 60))”"
             Text(session.queue.count == 1 ? "\(held) sends when it finishes."
                                           : "\(held) and \(session.queue.count - 1) more send when it finishes.")
                 .font(.callout)
@@ -2180,18 +2181,43 @@ private struct RunReviewCard: View {
         window.chats.session(chatID)?.isFinished == true
     }
 
+    private var reviewInSelection: (provider: ChatProvider, model: AgentModelOption)? {
+        models.reviewInSelection(defaultProvider: window.defaultChatProvider) { window.modelSetting($0) }
+    }
+
+    private func reviewButtonLabel(_ selection: (provider: ChatProvider, model: AgentModelOption)?) -> String {
+        guard let selection else { return "Review" }
+        let modelLabel = ChatModelPicker.label(selection.model, nil, selection.provider)
+        return "Review · \(modelLabel)"
+    }
+
+    private func reviewButtonHelp(_ selection: (provider: ChatProvider, model: AgentModelOption)?) -> String {
+        guard let selection else { return "Choose a model to review this run’s changes" }
+        let target = selection.model.isDefault
+            ? selection.provider.shortName
+            : "\(selection.provider.shortName) · \(selection.model.displayName)"
+        if !isChatFinished && models.reviewInAutoSendBack {
+            return "Review in \(target) and auto-send findings back to this chat"
+        }
+        return "Open a Plan chat in \(target) to review this run’s changes"
+    }
+
+    private func runReview(_ selection: (provider: ChatProvider, model: AgentModelOption)) {
+        models.setReviewInSelection(provider: selection.provider, model: selection.model.value)
+        if !isChatFinished && models.reviewInAutoSendBack {
+            state.isAgentReviewExpanded = true
+            window.startAutoReview(review, chatID: chatID, provider: selection.provider,
+                                   model: selection.model.value, modelDisplayName: selection.model.displayName)
+        } else {
+            window.reviewRunChanges(review, provider: selection.provider, model: selection.model.value)
+        }
+    }
+
     private var reviewInMenu: some View {
-        Menu("Review in…") {
+        let selection = reviewInSelection
+        return Menu {
             if !isChatFinished {
-                Button {
-                    models.reviewInAutoSendBack.toggle()
-                } label: {
-                    if models.reviewInAutoSendBack {
-                        Label("Auto-send back to this chat", systemImage: "checkmark")
-                    } else {
-                        Text("Auto-send back to this chat")
-                    }
-                }
+                Toggle("Auto-send back to this chat", isOn: $models.reviewInAutoSendBack)
                 Divider()
             }
             ForEach([ChatProvider.claude, .codex, .antigravity], id: \.self) { provider in
@@ -2199,22 +2225,30 @@ private struct RunReviewCard: View {
                 if !choices.isEmpty {
                     Section(provider.shortName) {
                         ForEach(choices) { model in
-                            Button(model.displayName) {
-                                if !isChatFinished && models.reviewInAutoSendBack {
-                                    state.isAgentReviewExpanded = true
-                                    window.startAutoReview(review, chatID: chatID, provider: provider,
-                                                           model: model.value, modelDisplayName: model.displayName)
-                                } else {
-                                    window.reviewRunChanges(review, provider: provider, model: model.value)
+                            Toggle(model.displayName, isOn: Binding(
+                                get: { selection?.provider == provider && selection?.model.value == model.value },
+                                set: { _ in
+                                    models.setReviewInSelection(provider: provider, model: model.value)
                                 }
-                            }
+                            ))
                         }
                     }
                 }
             }
+        } label: {
+            Text(reviewButtonLabel(selection))
+                .lineLimit(1)
+                .truncationMode(.tail)
+        } primaryAction: {
+            if let selection {
+                runReview(selection)
+            }
         }
         .menuStyle(.button)
         .fixedSize()
+        .disabled(selection == nil)
+        .help(reviewButtonHelp(selection))
+        .accessibilityIdentifier("PreRunReviewButton")
         .task { await models.refreshCodexCatalog(codexHome: window.agentProfile?.configFolder(for: .codex)) }
     }
 
@@ -2770,13 +2804,44 @@ private struct ChatSkillPill: View {
 private struct ChatMessageView: View {
     let message: ChatMessage
     let reuse: (ChatAttachment) -> Void
+    @StateObject private var state = MessageViewState()
+
+    private final class MessageViewState: ObservableObject {
+        @Published var showOriginalPrompt = false
+    }
 
     var body: some View {
         switch message.role {
         case .user:
             VStack(alignment: .trailing, spacing: 6) {
                 ChatMessageImages(attachments: message.attachments.filter { $0.kind == .image })
-                if !message.text.isEmpty {
+                if let displayText = message.displayText, !displayText.isEmpty {
+                    ChatFindText(text: displayText)
+                        .font(.callout)
+                        .foregroundStyle(.paneSecondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.06)))
+                        .contentShape(RoundedRectangle(cornerRadius: 12))
+                        .contextMenu {
+                            Button("Show Original Prompt") { state.showOriginalPrompt = true }
+                        }
+                        .popover(isPresented: $state.showOriginalPrompt, arrowEdge: .bottom) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Original Prompt")
+                                    .font(.callout.weight(.medium))
+                                ScrollView {
+                                    Text(message.text)
+                                        .font(.callout)
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .frame(maxHeight: 220)
+                            }
+                            .padding(12)
+                            .frame(width: 360)
+                        }
+                } else if !message.text.isEmpty {
                     ChatFindText(text: message.text)
                         .textSelection(.enabled)
                         .padding(.horizontal, 12)
@@ -3046,13 +3111,70 @@ final class AgentModelStore: ObservableObject {
     @Published private var catalogs: [ChatProvider: [AgentModelOption]] = [:]
 
     @Published private var hidden: [ChatProvider: Set<String>] = [:]
-    /// Sticky toggle in the "Review in…" menu: when on, runs the review inline and sends findings
-    /// back to the origin chat instead of opening a separate Plan chat.
+    /// Sticky toggle in the Review split button's menu: when on, runs the review inline and sends
+    /// findings back to the origin chat instead of opening a separate Plan chat.
     @Published var reviewInAutoSendBack: Bool {
         didSet { UserDefaults.standard.set(reviewInAutoSendBack, forKey: Self.reviewInAutoKey) }
     }
+    /// Last-selected provider for the Review split button.
+    @Published var reviewInProvider: ChatProvider? {
+        didSet {
+            if let reviewInProvider {
+                UserDefaults.standard.set(reviewInProvider.rawValue, forKey: Self.reviewInProviderKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.reviewInProviderKey)
+            }
+        }
+    }
+    /// Last-selected model value for the Review split button.
+    @Published var reviewInModel: String? {
+        didSet {
+            if let reviewInModel {
+                UserDefaults.standard.set(reviewInModel, forKey: Self.reviewInModelKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.reviewInModelKey)
+            }
+        }
+    }
 
     private static let reviewInAutoKey = "PreReviewInAutoSendBack"
+    private static let reviewInProviderKey = "PreReviewInProvider"
+    private static let reviewInModelKey = "PreReviewInModel"
+
+    func setReviewInSelection(provider: ChatProvider, model: String) {
+        reviewInProvider = provider
+        reviewInModel = model
+    }
+
+    /// Resolves the saved Review button provider/model against visible catalog entries,
+    /// falling back to the window's default chat provider and its configured or first visible model.
+    func reviewInSelection(defaultProvider: ChatProvider,
+                           defaultModelFor: (ChatProvider) -> String?) -> (provider: ChatProvider, model: AgentModelOption)? {
+        let providers: [ChatProvider] = [.claude, .codex, .antigravity]
+        if let savedProvider = reviewInProvider, providers.contains(savedProvider) {
+            let visible = models(for: savedProvider).filter { shows($0, for: savedProvider) }
+            if let savedModel = reviewInModel, let match = visible.first(where: { $0.value == savedModel }) {
+                return (savedProvider, match)
+            }
+            if let first = visible.first {
+                return (savedProvider, first)
+            }
+        }
+        let preferred = providers.contains(defaultProvider) ? defaultProvider : .claude
+        let ordered = [preferred] + providers.filter { $0 != preferred }
+        for provider in ordered {
+            let visible = models(for: provider).filter { shows($0, for: provider) }
+            guard !visible.isEmpty else { continue }
+            let configured = AgentModelChoice.resolve(chat: nil, setting: defaultModelFor(provider))
+            if let configured, let match = visible.first(where: { $0.value == configured }) {
+                return (provider, match)
+            }
+            if let first = visible.first {
+                return (provider, first)
+            }
+        }
+        return nil
+    }
 
     private func saveHidden(_ values: Set<String>, for provider: ChatProvider) {
         guard hidden[provider] != values else { return }
@@ -3080,6 +3202,9 @@ final class AgentModelStore: ObservableObject {
 
     private init() {
         reviewInAutoSendBack = UserDefaults.standard.bool(forKey: Self.reviewInAutoKey)
+        reviewInProvider = UserDefaults.standard.string(forKey: Self.reviewInProviderKey)
+            .flatMap(ChatProvider.init(rawValue:))
+        reviewInModel = UserDefaults.standard.string(forKey: Self.reviewInModelKey)
         for provider in ChatProvider.allCases {
             hidden[provider] = Set(UserDefaults.standard.stringArray(forKey: "PreHiddenModels." + provider.rawValue) ?? [])
             if let data = UserDefaults.standard.data(forKey: Self.key(provider)),

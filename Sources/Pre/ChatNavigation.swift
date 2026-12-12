@@ -52,7 +52,7 @@ final class ChatNavigator: ObservableObject, FindBarController {
     var activeMatchFraction: Double {
         guard let index = findState.activeMatchIndex, findState.matches.indices.contains(index),
               let id = activeMatchMessage, let message = messages().first(where: { $0.id == id }) else { return 0 }
-        let length = (message.text as NSString).length
+        let length = (message.visibleText as NSString).length
         return length > 0 ? min(1, Double(findState.matches[index].location) / Double(length)) : 0
     }
 
@@ -133,7 +133,7 @@ final class ChatNavigator: ObservableObject, FindBarController {
         var truncated = false
         do {
             for message in messages where !findState.queryText.isEmpty {
-                let result = try DocumentSearch.findMatches(pattern: findState.queryText, in: message.text as NSString,
+                let result = try DocumentSearch.findMatches(pattern: findState.queryText, in: message.visibleText as NSString,
                                                             options: findState.options)
                 ranges += result.ranges
                 owners += Array(repeating: message.id, count: result.ranges.count)

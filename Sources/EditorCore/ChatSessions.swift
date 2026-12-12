@@ -299,6 +299,8 @@ public struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
     public var id: UUID
     public var role: Role
     public var text: String
+    /// Short user-facing label shown in the transcript instead of a generated prompt in `text`.
+    public var displayText: String?
     public var attachments: [ChatAttachment]
     /// The bundled Help topic passed to the model with this message, if any.
     public var helpTopic: String?
@@ -307,11 +309,16 @@ public struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
     /// Skill names (`SKILL.md`) pinned when a user message was sent.
     public var skills: [String]
 
-    public init(id: UUID = UUID(), role: Role, text: String, attachments: [ChatAttachment] = [], helpTopic: String? = nil,
+    /// What the transcript shows for this message.
+    public var visibleText: String { displayText ?? text }
+
+    public init(id: UUID = UUID(), role: Role, text: String, displayText: String? = nil,
+                attachments: [ChatAttachment] = [], helpTopic: String? = nil,
                 permission: AgentPermissionLevel? = nil, skills: [String] = []) {
         self.id = id
         self.role = role
         self.text = text
+        self.displayText = displayText
         self.attachments = attachments
         self.helpTopic = helpTopic
         self.permission = permission
@@ -322,15 +329,21 @@ public struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
 /// A queued follow-up, sent when the running turn ends.
 public struct ChatDraft: Hashable, Sendable {
     public var text: String
+    /// Short user-facing label shown in the transcript instead of a generated prompt in `text`.
+    public var displayText: String?
     public var attachments: [ChatAttachment]
     /// The permission level selected when the message was sent, so a queued message keeps it.
     public let permission: AgentPermissionLevel
     /// The skill names pinned when the message was sent.
     public let skills: [String]
 
-    public init(text: String, attachments: [ChatAttachment] = [],
+    /// What the transcript and queue notice show for this draft.
+    public var visibleText: String { displayText ?? text }
+
+    public init(text: String, displayText: String? = nil, attachments: [ChatAttachment] = [],
                 permission: AgentPermissionLevel = .ask, skills: [String] = []) {
         self.text = text
+        self.displayText = displayText
         self.attachments = attachments
         self.permission = permission
         self.skills = skills
@@ -612,10 +625,11 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             queue.append(draft)
             return false
         }
-        if messages.isEmpty { title = Self.title(for: draft.text) }
+        if messages.isEmpty { title = Self.title(for: draft.visibleText) }
         turnCount += 1
         finished = nil
-        messages.append(ChatMessage(role: .user, text: draft.text, attachments: draft.attachments, helpTopic: helpTopic,
+        messages.append(ChatMessage(role: .user, text: draft.text, displayText: draft.displayText,
+                                    attachments: draft.attachments, helpTopic: helpTopic,
                                     permission: draft.permission, skills: draft.skills))
         streamingMessageID = nil
         run.apply(.turnStarted(turnID: nil))
@@ -626,7 +640,8 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     /// assistant message below it.
     public mutating func steer(_ draft: ChatDraft) {
         recordUse()
-        messages.append(ChatMessage(role: .user, text: draft.text, attachments: draft.attachments,
+        messages.append(ChatMessage(role: .user, text: draft.text, displayText: draft.displayText,
+                                    attachments: draft.attachments,
                                     permission: draft.permission, skills: draft.skills))
         streamingMessageID = nil
     }
