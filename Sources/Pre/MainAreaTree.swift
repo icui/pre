@@ -53,8 +53,10 @@ struct MainAreaTree: View {
                                      fractions: model.layout.splitFractionsCGFloat)
         let popups = popupState.popups
         let activePopups = popups.filter { !$0.isDismissing }
-        let activeDepthByID: [UUID: Int] = Dictionary(uniqueKeysWithValues: activePopups.enumerated().map { index, item in
-            (item.id, (activePopups.count - 1) - index)
+        // A popup still waiting to zoom in doesn't push the stack back until its zoom starts.
+        let stackedPopups = activePopups.filter { !$0.awaitsZoom }
+        let activeDepthByID: [UUID: Int] = Dictionary(uniqueKeysWithValues: stackedPopups.enumerated().map { index, item in
+            (item.id, (stackedPopups.count - 1) - index)
         })
         let visiblePopups: [(index: Int, popup: SwipeController.Popup, depth: Int)] = popups.enumerated().compactMap { index, item in
             if item.isDismissing { return (index, item, 0) }
@@ -152,8 +154,9 @@ struct MainAreaTree: View {
                         insertion: .scale(scale: 0.96, anchor: insertionAnchor).combined(with: .opacity),
                         removal: .identity
                     )
+                let awaitsZoom = floating?.awaitsZoom == true
                 let cardTransition: AnyTransition = if let floating {
-                    (!openingWithCA && floating.paneFraction == 0 && floating.fixedTarget == nil)
+                    (!openingWithCA && !awaitsZoom && floating.paneFraction == 0 && floating.fixedTarget == nil)
                         ? inPlaceOpenTransition : .identity
                 } else if openingPane {
                     .identity
@@ -203,6 +206,8 @@ struct MainAreaTree: View {
                 ))
                 .opacity((hidingForDrag || openingWithCA || openingPane) ? 0 : (reduceMotion && !isDismissingInPlace ? min(floating?.fraction ?? 1, 1) : 1))
                 .allowsHitTesting(hidingForDrag ? false : (floating != nil ? (depth > 0 ? !isAnyPopupDragging : floating!.isPresented) : allowBackgroundHits))
+                .scaleEffect(awaitsZoom && !reduceMotion ? 0.96 : 1, anchor: insertionAnchor)
+                .opacity(awaitsZoom ? 0 : 1)
                 .transition(cardTransition)
                 // Keep the focused destination above its neighbors as the popup lands; drop a dragged popup behind panes so every drop zone underneath is reachable.
                 .zIndex(hidingForDrag ? -1 : (floating != nil ? (2.0 + Double(card.stackIndex) * 0.01) : (card.pane == model.layout.focusedPane ? 0.5 : 0)))

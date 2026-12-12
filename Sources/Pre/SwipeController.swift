@@ -78,6 +78,9 @@ final class SwipeController: ObservableObject {
         /// True while opening from a sidebar row via Core Animation; clears once settled so the
         /// settled popup and expanding to a pane use the standard SwiftUI card and layout motion.
         var isOpeningWithCA = false
+        /// True while a just-opened stacked or in-place popup is mounted invisible at 96%, so its
+        /// content (file reads, diffs, text views) is built before its main-thread zoom starts.
+        var awaitsZoom = false
         /// Non-nil when peeking a file's Git diff without mutating `WorkspaceWindowModel.fileModes`.
         var peekMode: FileViewMode? = nil
         /// True when peeking over an already-open pane without removing that pane from the layout.
@@ -624,12 +627,12 @@ final class SwipeController: ObservableObject {
             if top.isOpeningWithCA { finishOpeningAnimation(id: top.id) }
             let keepsPane = peekMode != nil && paneFrames[entry.id] != nil
             popupOpened(entry, keepsPane)
-            let next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 1,
+            var next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 1,
                              origin: .command, isOpeningWithCA: false,
                              peekMode: peekMode, keepsPane: keepsPane)
-            withAnimation(Motion.spring) {
-                popups.append(next)
-            }
+            next.awaitsZoom = true
+            popups.append(next)
+            zoomInAfterMount(id: next.id)
             return
         }
         if origin != .sidebar, peekMode == nil || paneFrames[entry.id] == nil {
@@ -675,11 +678,24 @@ final class SwipeController: ObservableObject {
             return
         }
         popupOpened(entry, keepsPane)
-        let next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 1,
+        var next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 1,
                          origin: origin, isOpeningWithCA: false,
                          peekMode: peekMode, keepsPane: keepsPane)
-        withAnimation(Motion.spring) {
-            popups.append(next)
+        next.awaitsZoom = true
+        popups.append(next)
+        zoomInAfterMount(id: next.id)
+    }
+
+    /// Starts a just-mounted popup's fade/zoom once its first frame (and content) is built, a
+    /// turn later still so work queued right after the mount (revealing a Find match) runs first.
+    private func zoomInAfterMount(id: UUID) {
+        DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.popups.first(where: { $0.id == id })?.awaitsZoom == true else { return }
+                withAnimation(Motion.spring) {
+                    self.mutatePopup(id: id) { $0.awaitsZoom = false }
+                }
+            }
         }
     }
 

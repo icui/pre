@@ -2206,7 +2206,9 @@ final class WorkspaceWindowModel: ObservableObject {
                                            query: query, lineFraction: lineFraction)
         }
         reveal()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+        // A popup's editor is in the window after one turn; reveal then, before its zoom starts.
+        let delay: TimeInterval = area.popup?.entry == fileEntry.id ? 0 : 0.08
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
             reveal()
             self.isNavigatingHistory = false

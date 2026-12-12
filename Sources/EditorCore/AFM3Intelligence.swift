@@ -159,19 +159,28 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
         #endif
     }
 
+    #if canImport(FoundationModels)
+    /// The model's variant name and context size, read once: each read takes ~15 ms, and views
+    /// call `availability()` from `body` (measured 2026-12-12).
+    private static let modelDetails: (variant: String?, contextSize: Int) = {
+        let model = SystemLanguageModel.default
+        let variantName: String?
+        if #available(macOS 27, *) {
+            variantName = model.variant.displayName
+        } else {
+            variantName = "AFM 3"
+        }
+        return (variantName, model.contextSize)
+    }()
+    #endif
+
     /// Re-checks `SystemLanguageModel.default.availability` dynamically; never caches unavailable.
     public func availability() -> InterfaceModelAvailability {
         #if canImport(FoundationModels)
-        let model = SystemLanguageModel.default
-        switch model.availability {
+        switch SystemLanguageModel.default.availability {
         case .available:
-            let variantName: String?
-            if #available(macOS 27, *) {
-                variantName = model.variant.displayName
-            } else {
-                variantName = "AFM 3"
-            }
-            return .available(variant: variantName, contextSize: model.contextSize)
+            let details = Self.modelDetails
+            return .available(variant: details.variant, contextSize: details.contextSize)
         case .unavailable(let reason):
             switch reason {
             case .deviceNotEligible:
