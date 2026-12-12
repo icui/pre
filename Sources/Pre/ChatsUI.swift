@@ -930,7 +930,7 @@ extension WorkspaceWindowModel {
         .runChanges(review, reply: chats.session(chatID)?.lastReply(for: review))
     }
 
-    private static let reviewPrompt = "Review changes. If you disagree with a decision the author’s reply states, name that decision and give a concrete reason."
+    private static let reviewPrompt = "Review changes. If you disagree with a decision the author’s reply states, name that decision and give a concrete reason. Don’t modify files or run commands that change the workspace; report findings only."
 
     /// Opens a Plan chat with the chosen model and a run's changed files attached for review.
     func reviewRunChanges(_ review: RunReview, chatID: SmartEntry.ID, provider: ChatProvider, model: String?) {
