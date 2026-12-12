@@ -8,6 +8,7 @@ Each Pre window belongs to one **main workspace folder** and any number of **ref
 | --- | --- |
 | Open a workspace folder | **File → Open Workspace Folder…** (`⇧⌘O`), or drag a folder from Finder onto the Pre app icon |
 | Open any file or folder in this window | **File → Open…** (`⌘O`), or drag items from Finder onto the window (a highlight shows the drop target) |
+| Reopen a recent workspace folder | **File → Open Recent**, or right-click Pre's Dock icon and choose a folder |
 | Add a reference folder | **File → Add Reference Folder…** (`⌥⌘O`) |
 | Open or manage files in **Projects** | Click to select (**⌘-click** / **⇧-click** to multi-select, **⌘A** to select all); double-click or press **⌘↓** to open, **⌘↑** for the enclosing folder, **Return** to rename, **Space** to preview as a popup, **⌘C** / **⌘V** / **⌥⌘V** to copy, paste, or move items (interoperable with Finder), **⌘⌫** to move to Trash, or right-click for more actions |
 | Preview files in **Projects** | Shown automatically when a file is selected (press **⇧⌘P** to toggle the preview pane on or off) |

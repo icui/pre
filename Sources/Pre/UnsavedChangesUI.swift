@@ -340,6 +340,28 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Lists File › Open Recent's workspace folders in the Dock icon's menu.
+    @MainActor func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let urls = WorkspaceRegistry.shared.recents.urls
+        guard !urls.isEmpty else { return nil }
+        let menu = NSMenu()
+        for url in urls {
+            let item = NSMenuItem(title: url.lastPathComponent, action: #selector(openRecentFromDock(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = url
+            item.toolTip = (url.path as NSString).abbreviatingWithTildeInPath
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @MainActor @objc private func openRecentFromDock(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL, let workspaceWindowAction else { return }
+        let registry = WorkspaceRegistry.shared
+        NSApp.activate()
+        registry.open(url, from: registry.activeWindow, openWindow: workspaceWindowAction)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
             AppEnvironmentStore.shared.startIfNeeded()
