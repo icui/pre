@@ -61,8 +61,9 @@ final class BranchChangesState: ObservableObject {
             remoteHead = await window.gitCommand(["symbolic-ref", "-q", "refs/remotes/\(remote)/HEAD"], at: root).stdoutText
         }
         let pullRequestBase = window.gitHub.branch == status.branch ? window.gitHub.pullRequest?.baseRefName : nil
-        let automatic = GitBranchDiff.automaticBase(pullRequestBase: pullRequestBase, remote: remote,
-                                                    remoteHead: remoteHead, refs: refs)
+        let automatic = GitBranchDiff.automaticBase(pullRequestBase: pullRequestBase,
+                                                    configuredDefaultBranch: window.configuredDefaultBranch,
+                                                    remote: remote, remoteHead: remoteHead, refs: refs)
         guard !Task.isCancelled else { return }
         self.refs = refs
         automaticBase = automatic?.ref
@@ -139,9 +140,10 @@ struct BranchChangesList: View {
         .task(id: refreshKey) { await state.refresh(in: model) }
     }
 
-    /// Re-reads after every Git refresh, a new pull request base, or another chosen base.
+    /// Re-reads after every Git refresh, a new pull request base, a default branch setting change, or another chosen base.
     private var refreshKey: String {
         [String(model.gitRevision), model.gitHub.pullRequest?.baseRefName ?? "",
+         model.configuredDefaultBranch ?? "",
          state.chosenBases[repo.status.branch] ?? ""].joined(separator: "\n")
     }
 
@@ -248,7 +250,7 @@ struct BranchFileDiffView: View {
                 window: model
             )
         }
-        .task(id: "\(model.gitRevision)\n\(model.gitHub.pullRequest?.baseRefName ?? "")\n\(base ?? "")\n\(state.snapshot?.key ?? "")") {
+        .task(id: "\(model.gitRevision)\n\(model.gitHub.pullRequest?.baseRefName ?? "")\n\(model.configuredDefaultBranch ?? "")\n\(base ?? "")\n\(state.snapshot?.key ?? "")") {
             // Re-resolves the base after a branch switch or a new pull request even while Changes is closed.
             await state.refresh(in: model)
             guard let repo = model.git, let base = state.base(for: repo.status.branch) else {

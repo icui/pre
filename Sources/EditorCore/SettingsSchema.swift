@@ -252,6 +252,7 @@ public extension SettingKey where Value == String {
     static let intelligencePullRequestDrafter = SettingKey<String>("intelligence.pullRequestDrafter")
     static let sidebarOrder = SettingKey<String>("sidebar.order")
     static let editorTheme = SettingKey<String>("editor.theme")
+    static let workspaceDefaultBranch = SettingKey<String>("workspace.defaultBranch")
     static let planFolder = SettingKey<String>("plan.folder")
     static let editorFontFamily = SettingKey<String>("editor.fontFamily")
     static let editorDiffLayout = SettingKey<String>("editor.diffLayout")
@@ -621,6 +622,17 @@ public struct SettingsRegistry: Equatable, Sendable {
             defaultValue: .bool(true),
             scope: .workspace,
             agentPolicy: .proposeChange
+        ),
+        SettingDescriptor(
+            key: SettingKey.workspaceDefaultBranch.rawValue,
+            title: "Default Branch",
+            description: "Branch to compare against in Branch Changes and target for new pull requests (for example develop or main). Leave empty to use the remote’s default branch.",
+            section: .workspace,
+            valueType: .string,
+            defaultValue: .string(""),
+            scope: .workspace,
+            agentPolicy: .proposeChange,
+            placeholder: "Auto (remote default)"
         ),
         SettingDescriptor(
             key: SettingKey.planFolder.rawValue,

@@ -262,11 +262,11 @@ struct GitHubPaneView: View {
             ContentUnavailableView {
                 Label("No Pull Request for “\(gh.branch)”", systemImage: "arrow.triangle.pull")
             } description: {
-                Text(gh.branch == gh.defaultBranch
+                Text(!model.canCreatePullRequest && gh.branch == gh.defaultBranch
                      ? "You’re on the repository’s default branch."
                      : "Create a pull request from this branch to see its checks and review comments here.")
             } actions: {
-                if gh.canCreatePullRequest, let repo = model.git {
+                if model.canCreatePullRequest, let repo = model.git {
                     Button("Create Pull Request…") { model.beginPullRequest() }
                         .buttonStyle(.borderedProminent)
                         .popover(isPresented: $model.showsCreatePullRequest, arrowEdge: .bottom) {

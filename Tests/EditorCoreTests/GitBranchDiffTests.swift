@@ -30,3 +30,65 @@ import Testing
     #expect(GitBranchDiff.automaticBase(pullRequestBase: nil, remote: nil, remoteHead: nil, refs: ["refs/heads/dev"]) == nil)
     #expect(GitBranchDiff.displayName("refs/remotes/origin/main") == "origin/main")
 }
+
+@Test func branchDiffConfiguredDefaultBranchAndNormalization() {
+    let refs = [
+        "refs/heads/main",
+        "refs/heads/develop",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/develop",
+        "refs/remotes/upstream/release/1.0",
+    ]
+    let configured = GitBranchDiff.automaticBase(
+        pullRequestBase: nil,
+        configuredDefaultBranch: "develop",
+        remote: "origin",
+        remoteHead: "refs/remotes/origin/main",
+        refs: refs
+    )
+    #expect(configured?.ref == "refs/remotes/origin/develop" && configured?.source == .defaultBranch)
+
+    let prWins = GitBranchDiff.automaticBase(
+        pullRequestBase: "main",
+        configuredDefaultBranch: "develop",
+        remote: "origin",
+        remoteHead: "refs/remotes/origin/main",
+        refs: refs
+    )
+    #expect(prWins?.ref == "refs/remotes/origin/main" && prWins?.source == .pullRequest)
+
+    let remotePrefixed = GitBranchDiff.automaticBase(
+        pullRequestBase: nil,
+        configuredDefaultBranch: "upstream/release/1.0",
+        remote: "origin",
+        remoteHead: "refs/remotes/origin/main",
+        refs: refs
+    )
+    #expect(remotePrefixed?.ref == "refs/remotes/upstream/release/1.0" && remotePrefixed?.source == .defaultBranch)
+
+    let explicitLocal = GitBranchDiff.automaticBase(
+        pullRequestBase: nil,
+        configuredDefaultBranch: "refs/heads/develop",
+        remote: "origin",
+        remoteHead: "refs/remotes/origin/main",
+        refs: refs
+    )
+    #expect(explicitLocal?.ref == "refs/heads/develop" && explicitLocal?.source == .defaultBranch)
+
+    let missingFallsBack = GitBranchDiff.automaticBase(
+        pullRequestBase: nil,
+        configuredDefaultBranch: "nonexistent",
+        remote: "origin",
+        remoteHead: "refs/remotes/origin/main",
+        refs: refs
+    )
+    #expect(missingFallsBack?.ref == "refs/remotes/origin/main" && missingFallsBack?.source == .defaultBranch)
+
+    #expect(GitBranchDiff.normalizedBranchName("  develop  ", remote: "origin") == "develop")
+    #expect(GitBranchDiff.normalizedBranchName("origin/develop", remote: "origin") == "develop")
+    #expect(GitBranchDiff.normalizedBranchName("upstream/release/1.0", remote: "origin", remotes: ["origin", "upstream"]) == "release/1.0")
+    #expect(GitBranchDiff.normalizedBranchName("release/1.0", remote: "origin", remotes: ["origin", "upstream"]) == "release/1.0")
+    #expect(GitBranchDiff.normalizedBranchName("refs/heads/release/1.0", remote: "origin") == "release/1.0")
+    #expect(GitBranchDiff.normalizedBranchName("refs/remotes/origin/release/1.0", remote: "origin") == "release/1.0")
+    #expect(GitBranchDiff.normalizedBranchName("   ", remote: "origin") == nil)
+}

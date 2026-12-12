@@ -448,7 +448,7 @@ struct ChatProseText: NSViewRepresentable {
 
     /// Converts inline Markdown (emphasis, code, links, strikethrough) and converted math to
     /// AppKit attributes on top of `base`.
-    private static func inline(_ text: AttributedString, base: NSFont) -> NSAttributedString {
+    fileprivate static func inline(_ text: AttributedString, base: NSFont) -> NSAttributedString {
         let result = NSMutableAttributedString()
         let baseBold = base.fontDescriptor.symbolicTraits.contains(.bold)
         for run in text.runs {
@@ -498,5 +498,437 @@ extension EnvironmentValues {
     var chatReplyMarkdown: String? {
         get { self[ChatReplyMarkdownKey.self] }
         set { self[ChatReplyMarkdownKey.self] = newValue }
+    }
+}
+
+// MARK: - Selectable and copyable chat tables
+
+/// Copies a whole chat table (or a multi-cell selection from one) as Markdown plain text,
+/// HTML `<table>`, and portable RTF table.
+@MainActor
+enum ChatTableCopy {
+    static func copy(header: [AttributedString], rows: [[AttributedString]]) {
+        let allRows: [(cells: [AttributedString], isHeader: Bool)] =
+            (header.isEmpty ? [] : [(header, true)]) + rows.map { ($0, false) }
+        let columns = allRows.map(\.cells.count).max() ?? 0
+        guard columns > 0 else { return }
+        let grid: [[NSAttributedString]] = allRows.map { row in
+            let base = row.isHeader ? NSFont.boldSystemFont(ofSize: NSFont.systemFontSize) : ChatProseText.bodyFont
+            return (0..<columns).map { col in
+                col < row.cells.count ? ChatProseText.inline(row.cells[col], base: base) : NSAttributedString()
+            }
+        }
+        let markdown = ChatMarkdownBlock.markdownTable(header: header, rows: rows)
+        write(grid: grid, firstRowIsHeader: !header.isEmpty, plainText: markdown)
+    }
+
+    static func write(grid: [[NSAttributedString]], firstRowIsHeader: Bool, plainText: String) {
+        guard !plainText.isEmpty else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(htmlTable(grid: grid, firstRowIsHeader: firstRowIsHeader), forType: .html)
+        if let rtf = RichTextCopy.rtf(rtfTable(grid: grid, firstRowIsHeader: firstRowIsHeader)) {
+            pasteboard.setData(rtf, forType: .rtf)
+        }
+        pasteboard.setString(plainText, forType: .string)
+    }
+
+    static func htmlTable(grid: [[NSAttributedString]], firstRowIsHeader: Bool) -> String {
+        func rowHTML(_ cells: [NSAttributedString], tag: String) -> String {
+            "<tr>" + cells.map { "<\(tag)>\(htmlInline($0))</\(tag)>" }.joined() + "</tr>"
+        }
+        var out = "<table>"
+        if firstRowIsHeader, let head = grid.first {
+            out += "<thead>" + rowHTML(head, tag: "th") + "</thead>"
+            if grid.count > 1 {
+                out += "<tbody>" + grid.dropFirst().map { rowHTML($0, tag: "td") }.joined() + "</tbody>"
+            }
+        } else {
+            out += "<tbody>" + grid.map { rowHTML($0, tag: "td") }.joined() + "</tbody>"
+        }
+        out += "</table>"
+        return out
+    }
+
+    static func rtfTable(grid: [[NSAttributedString]], firstRowIsHeader: Bool) -> NSAttributedString {
+        let columns = grid.map(\.count).max() ?? 0
+        guard columns > 0 else { return NSAttributedString() }
+        let table = NSTextTable()
+        table.numberOfColumns = columns
+        table.collapsesBorders = true
+        table.hidesEmptyCells = false
+        let borderColor = NSColor(white: 0.78, alpha: 1)
+        let result = NSMutableAttributedString()
+        for (rowIndex, cells) in grid.enumerated() {
+            let isHeader = firstRowIsHeader && rowIndex == 0
+            for col in 0..<columns {
+                let block = NSTextTableBlock(table: table, startingRow: rowIndex, rowSpan: 1, startingColumn: col, columnSpan: 1)
+                block.setWidth(4, type: .absoluteValueType, for: .padding)
+                block.setWidth(0.5, type: .absoluteValueType, for: .border)
+                block.setBorderColor(borderColor)
+                let style = NSMutableParagraphStyle()
+                style.textBlocks = [block]
+                let cell = col < cells.count ? NSMutableAttributedString(attributedString: cells[col]) : NSMutableAttributedString()
+                let baseFont = isHeader ? NSFont.boldSystemFont(ofSize: NSFont.systemFontSize) : ChatProseText.bodyFont
+                cell.append(NSAttributedString(string: "\n", attributes: [.font: baseFont]))
+                cell.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: cell.length))
+                result.append(cell)
+            }
+        }
+        return result
+    }
+
+    static func markdownInline(_ text: NSAttributedString, ignoreBold: Bool = false) -> String {
+        var result = ""
+        let ns = text.string as NSString
+        text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, range, _ in
+            var piece = ns.substring(with: range)
+            guard !piece.isEmpty else { return }
+            let font = attributes[.font] as? NSFont
+            let traits = font?.fontDescriptor.symbolicTraits ?? []
+            let mono = traits.contains(.monoSpace) || font?.isFixedPitch == true
+            let bold = !ignoreBold && traits.contains(.bold)
+            let italic = traits.contains(.italic)
+            let strike = (attributes[.strikethroughStyle] as? Int ?? 0) != 0
+            if mono {
+                let fence = piece.contains("`") ? "``" : "`"
+                let pad = piece.hasPrefix("`") || piece.hasSuffix("`") ? " " : ""
+                piece = "\(fence)\(pad)\(piece)\(pad)\(fence)"
+            } else {
+                if bold { piece = "**\(piece)**" }
+                if italic { piece = "*\(piece)*" }
+                if strike { piece = "~~\(piece)~~" }
+            }
+            if let url = portableURL(attributes[.link]) {
+                piece = "[\(piece)](\(url.absoluteString))"
+            }
+            result += piece
+        }
+        return result
+    }
+
+    private static func htmlInline(_ text: NSAttributedString) -> String {
+        var result = ""
+        let ns = text.string as NSString
+        text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, range, _ in
+            let raw = ns.substring(with: range)
+            guard !raw.isEmpty else { return }
+            var piece = escapeHTML(raw)
+            let font = attributes[.font] as? NSFont
+            let traits = font?.fontDescriptor.symbolicTraits ?? []
+            let mono = traits.contains(.monoSpace) || font?.isFixedPitch == true
+            if mono {
+                piece = "<code>\(piece)</code>"
+            } else {
+                if traits.contains(.bold) { piece = "<strong>\(piece)</strong>" }
+                if traits.contains(.italic) { piece = "<em>\(piece)</em>" }
+                if (attributes[.strikethroughStyle] as? Int ?? 0) != 0 { piece = "<s>\(piece)</s>" }
+            }
+            if let url = portableURL(attributes[.link]) {
+                piece = "<a href=\"\(escapeHTML(url.absoluteString))\">\(piece)</a>"
+            }
+            result += piece
+        }
+        return result
+    }
+
+    private static func portableURL(_ value: Any?) -> URL? {
+        let url = (value as? URL) ?? (value as? String).flatMap(URL.init(string:))
+        guard let url, ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+        return url
+    }
+
+    private static func escapeHTML(_ string: String) -> String {
+        string
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+    }
+}
+
+/// A Markdown table rendered in a single read-only `NSTextView` using `NSTextTable`, so the user
+/// can drag-select across cells and rows and copy any part (or the whole table) as Markdown, HTML,
+/// and rich text.
+struct ChatTableText: NSViewRepresentable {
+    let header: [AttributedString]
+    let rows: [[AttributedString]]
+    @Environment(\.isOccludedByPopup) private var isOccluded
+    @Environment(\.chatFindHighlight) private var findHighlight
+    @Environment(\.chatReplyMarkdown) private var replyMarkdown
+    @Environment(\.colorScheme) private var colorScheme
+
+    func makeNSView(context: Context) -> TableTextView {
+        let view = TableTextView(usingTextLayoutManager: false)
+        view.isEditable = false
+        view.isSelectable = true
+        view.isRichText = true
+        view.drawsBackground = false
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainer?.widthTracksTextView = false
+        view.isVerticallyResizable = false
+        view.isHorizontallyResizable = false
+        view.linkTextAttributes = [.foregroundColor: NSColor.linkColor, .cursor: NSCursor.pointingHand]
+        view.delegate = context.coordinator
+        return view
+    }
+
+    func updateNSView(_ view: TableTextView, context: Context) {
+        view.isOccludedByPopup = isOccluded
+        view.replyMarkdown = replyMarkdown
+        view.tableHeader = header
+        view.tableRows = rows
+        context.coordinator.openURL = context.environment.openURL
+        let shown = Shown(header: header, rows: rows, dark: colorScheme == .dark)
+        if context.coordinator.shown != shown {
+            context.coordinator.shown = shown
+            context.coordinator.highlighted = nil
+            let (attributed, width) = Self.appKitTable(header: header, rows: rows)
+            view.tableWidth = width
+            view.textStorage?.setAttributedString(attributed)
+            view.invalidateIntrinsicContentSize()
+        }
+        if context.coordinator.highlighted != findHighlight {
+            context.coordinator.highlighted = findHighlight
+            view.highlight(findHighlight)
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView view: TableTextView, context: Context) -> CGSize? {
+        guard let container = view.textContainer, let layout = view.layoutManager else { return nil }
+        let width = max(1, view.tableWidth)
+        let size = NSSize(width: width, height: .greatestFiniteMagnitude)
+        if container.containerSize != size { container.containerSize = size }
+        layout.ensureLayout(for: container)
+        let used = layout.usedRect(for: container)
+        return CGSize(width: ceil(max(width, used.width)), height: ceil(used.height))
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    struct Shown: Equatable {
+        let header: [AttributedString]
+        let rows: [[AttributedString]]
+        let dark: Bool
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var shown: Shown?
+        var openURL: OpenURLAction?
+        var highlighted: ChatFindHighlight??
+
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            let url = (link as? URL) ?? (link as? String).flatMap { URL(string: $0) }
+            guard let url, let openURL else { return false }
+            openURL(url)
+            return true
+        }
+    }
+
+    fileprivate static let cellKey = NSAttributedString.Key("PreChatTableCell")
+    private static let columnGap: CGFloat = 14
+
+    fileprivate final class CellCoord: NSObject {
+        let row: Int
+        let col: Int
+        let isHeader: Bool
+
+        init(row: Int, col: Int, isHeader: Bool) {
+            self.row = row
+            self.col = col
+            self.isHeader = isHeader
+        }
+    }
+
+    private struct CellIndex: Hashable {
+        let row: Int
+        let col: Int
+    }
+
+    final class TableTextView: NSTextView, PopupOccludableView {
+        var isOccludedByPopup = false
+        var replyMarkdown: String?
+        var tableHeader: [AttributedString] = []
+        var tableRows: [[AttributedString]] = []
+        var tableWidth: CGFloat = 1
+
+        func highlight(_ highlight: ChatFindHighlight?) {
+            guard let layout = layoutManager else { return }
+            let all = NSRange(location: 0, length: string.utf16.count)
+            layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: all)
+            for range in highlight?.ranges(in: string) ?? [] {
+                layout.addTemporaryAttribute(.backgroundColor, value: NSColor.findHighlightColor.withAlphaComponent(0.55),
+                                             forCharacterRange: range)
+            }
+        }
+
+        override func copy(_ sender: Any?) {
+            guard let storage = textStorage else { return }
+            var pieces: [CellIndex: NSMutableAttributedString] = [:]
+            var headerRows: Set<Int> = []
+            for selection in selectedRanges.map(\.rangeValue) where selection.length > 0 {
+                storage.enumerateAttribute(ChatTableText.cellKey, in: selection) { value, range, _ in
+                    guard let coord = value as? CellCoord else { return }
+                    let piece = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: range))
+                    while piece.string.hasSuffix("\n") {
+                        piece.deleteCharacters(in: NSRange(location: piece.length - 1, length: 1))
+                    }
+                    let key = CellIndex(row: coord.row, col: coord.col)
+                    if coord.isHeader { headerRows.insert(coord.row) }
+                    if let existing = pieces[key] {
+                        existing.append(piece)
+                    } else {
+                        pieces[key] = piece
+                    }
+                }
+            }
+            guard !pieces.isEmpty else { return }
+
+            // Drop trailing empty cell only if a single-cell selection dragged onto its newline
+            // and barely touched the next cell's newline.
+            let nonEmpty = pieces.filter { $0.value.length > 0 }
+            let active = nonEmpty.count == 1 && pieces.count > 1 ? nonEmpty : pieces
+
+            if active.count == 1, let only = active.values.first {
+                guard only.length > 0 else { return }
+                let clean = NSMutableAttributedString(attributedString: only)
+                let all = NSRange(location: 0, length: clean.length)
+                clean.removeAttribute(.paragraphStyle, range: all)
+                clean.removeAttribute(ChatTableText.cellKey, range: all)
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                if let rtf = RichTextCopy.rtf(clean) {
+                    pasteboard.setData(rtf, forType: .rtf)
+                }
+                pasteboard.setString(clean.string, forType: .string)
+                return
+            }
+
+            let orderedRows = Array(Set(active.keys.map(\.row))).sorted()
+            let orderedCols = Array(Set(active.keys.map(\.col))).sorted()
+            let firstRowIsHeader = orderedRows.first.map { headerRows.contains($0) } ?? false
+            let grid: [[NSAttributedString]] = orderedRows.map { r in
+                orderedCols.map { c in
+                    guard let cell = active[CellIndex(row: r, col: c)] else { return NSAttributedString() }
+                    let clean = NSMutableAttributedString(attributedString: cell)
+                    let all = NSRange(location: 0, length: clean.length)
+                    clean.removeAttribute(.paragraphStyle, range: all)
+                    clean.removeAttribute(ChatTableText.cellKey, range: all)
+                    return clean
+                }
+            }
+            let plainText: String
+            if orderedRows.count == 1 {
+                plainText = grid[0].map(\.string).joined(separator: "\t")
+            } else {
+                let mdRows = grid.enumerated().map { rowOffset, cells in
+                    let isHeader = firstRowIsHeader && rowOffset == 0
+                    return cells.map { ChatTableCopy.markdownInline($0, ignoreBold: isHeader) }
+                }
+                plainText = ChatMarkdownBlock.markdownTable(rows: mdRows)
+            }
+            ChatTableCopy.write(grid: grid, firstRowIsHeader: firstRowIsHeader, plainText: plainText)
+        }
+
+        override func menu(for event: NSEvent) -> NSMenu? {
+            let menu = super.menu(for: event) ?? NSMenu()
+            var insertAt = 0
+            let copyTableItem = NSMenuItem(title: "Copy Table", action: #selector(copyTable(_:)), keyEquivalent: "")
+            copyTableItem.target = self
+            menu.insertItem(copyTableItem, at: insertAt)
+            insertAt += 1
+            if replyMarkdown != nil {
+                let item = NSMenuItem(title: "Copy Reply as Markdown", action: #selector(copyReplyMarkdown(_:)), keyEquivalent: "")
+                item.target = self
+                menu.insertItem(item, at: insertAt)
+                insertAt += 1
+            }
+            menu.insertItem(.separator(), at: insertAt)
+            return menu
+        }
+
+        @objc private func copyTable(_ sender: NSMenuItem) {
+            ChatTableCopy.copy(header: tableHeader, rows: tableRows)
+        }
+
+        @objc private func copyReplyMarkdown(_ sender: NSMenuItem) {
+            guard let replyMarkdown else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(replyMarkdown, forType: .string)
+        }
+
+        override func cursorUpdate(with event: NSEvent) {
+            if isCovered(at: event.locationInWindow) { NSCursor.arrow.set() } else { super.cursorUpdate(with: event) }
+        }
+
+        override func mouseMoved(with event: NSEvent) {
+            if isCovered(at: event.locationInWindow) { NSCursor.arrow.set() } else { super.mouseMoved(with: event) }
+        }
+
+        private func isCovered(at windowPoint: NSPoint) -> Bool {
+            guard let frame = window?.contentView?.superview,
+                  let hit = frame.hitTest(frame.convert(windowPoint, from: nil)) else { return false }
+            return !hit.isDescendant(of: self)
+        }
+
+        override func keyDown(with event: NSEvent) {
+            if !event.forwardToUnifiedInput() { super.keyDown(with: event) }
+        }
+    }
+
+    private static func appKitTable(header: [AttributedString], rows: [[AttributedString]]) -> (NSAttributedString, CGFloat) {
+        let allRows: [(cells: [AttributedString], isHeader: Bool)] =
+            (header.isEmpty ? [] : [(header, true)]) + rows.map { ($0, false) }
+        let columnCount = allRows.map(\.cells.count).max() ?? 0
+        guard columnCount > 0 else { return (NSAttributedString(), 1) }
+
+        var widths = Array(repeating: CGFloat(24), count: columnCount)
+        for row in allRows {
+            let font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: row.isHeader ? .bold : .regular)
+            for (col, cell) in row.cells.enumerated() {
+                let measured = (String(cell.characters) as NSString).size(withAttributes: [.font: font]).width
+                widths[col] = max(widths[col], min(280, ceil(measured) + 8))
+            }
+        }
+
+        let table = NSTextTable()
+        table.numberOfColumns = columnCount
+        table.collapsesBorders = true
+        table.hidesEmptyCells = false
+        table.layoutAlgorithm = .fixedLayoutAlgorithm
+
+        let halfGap = columnGap / 2
+        let result = NSMutableAttributedString()
+        for (rowIndex, row) in allRows.enumerated() {
+            let isFirstBodyAfterHeader = !header.isEmpty && rowIndex == 1
+            let isLastRow = rowIndex == allRows.count - 1
+            let topPad: CGFloat = row.isHeader ? 0 : (isFirstBodyAfterHeader ? 6 : 3)
+            let bottomPad: CGFloat = row.isHeader ? 6 : (isLastRow ? 0 : 3)
+            let baseFont = row.isHeader ? NSFont.boldSystemFont(ofSize: NSFont.systemFontSize) : ChatProseText.bodyFont
+            for col in 0..<columnCount {
+                let block = NSTextTableBlock(table: table, startingRow: rowIndex, rowSpan: 1, startingColumn: col, columnSpan: 1)
+                block.setContentWidth(widths[col], type: .absoluteValueType)
+                block.setWidth(col == 0 ? 0 : halfGap, type: .absoluteValueType, for: .padding, edge: .minX)
+                block.setWidth(col == columnCount - 1 ? 0 : halfGap, type: .absoluteValueType, for: .padding, edge: .maxX)
+                block.setWidth(topPad, type: .absoluteValueType, for: .padding, edge: .minY)
+                block.setWidth(bottomPad, type: .absoluteValueType, for: .padding, edge: .maxY)
+                if row.isHeader {
+                    block.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
+                    block.setBorderColor(.separatorColor, for: .maxY)
+                }
+                let style = NSMutableParagraphStyle()
+                style.textBlocks = [block]
+                let cellAttr = col < row.cells.count ? row.cells[col] : AttributedString()
+                let piece = NSMutableAttributedString(attributedString: ChatProseText.inline(cellAttr, base: baseFont))
+                piece.append(NSAttributedString(string: "\n", attributes: [.font: baseFont]))
+                let fullRange = NSRange(location: 0, length: piece.length)
+                piece.addAttribute(.paragraphStyle, value: style, range: fullRange)
+                piece.addAttribute(cellKey, value: CellCoord(row: rowIndex, col: col, isHeader: row.isHeader), range: fullRange)
+                result.append(piece)
+            }
+        }
+        let totalWidth = widths.reduce(0, +) + CGFloat(max(columnCount - 1, 0)) * columnGap + 2
+        return (result, totalWidth)
     }
 }

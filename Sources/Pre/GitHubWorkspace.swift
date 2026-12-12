@@ -45,11 +45,11 @@ struct GitHubState: Equatable {
     var resolvedReviewCount: Int { reviewThreads.filter(\.isResolved).count }
     var hasAnyPRComments: Bool { !reviewThreads.isEmpty || !conversationComments.isEmpty }
 
-    /// Whether a pull request can be created from `branch`.
-    var canCreatePullRequest: Bool {
+    /// Whether a pull request can be created from `branch` against `defaultBase`.
+    func canCreatePullRequest(defaultBase: String?) -> Bool {
         guard case .signedIn = access, repository != nil, pullRequestLoaded, pullRequest?.state != .open,
               !branch.isEmpty, branch != "(detached)" else { return false }
-        return branch != defaultBranch
+        return branch != defaultBase
     }
 }
 
@@ -68,6 +68,29 @@ struct GitHubListsState: Equatable {
 }
 
 extension WorkspaceWindowModel {
+    /// Trimmed `workspace.defaultBranch` setting, or nil when empty (auto-detect).
+    var configuredDefaultBranch: String? {
+        let trimmed = settings.string(for: .workspaceDefaultBranch).trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Default base branch for new pull requests: `workspace.defaultBranch` when set and different
+    /// from the current branch, else the remote's default branch.
+    var defaultPullRequestBase: String? {
+        if let configured = GitBranchDiff.normalizedBranchName(
+            configuredDefaultBranch,
+            remote: gitHub.repository?.remote,
+            remotes: git?.remotes ?? []
+        ), configured != gitHub.branch {
+            return configured
+        }
+        return gitHub.defaultBranch
+    }
+
+    var canCreatePullRequest: Bool {
+        gitHub.canCreatePullRequest(defaultBase: defaultPullRequestBase)
+    }
+
     /// `gh`, or a fixture script set with `-PreGHExecutable` (docs/TEMPORARY.md).
     var ghExecutable: String {
         UserDefaults.standard.string(forKey: "PreGHExecutable").flatMap { $0.isEmpty ? nil : $0 } ?? "gh"
@@ -499,10 +522,10 @@ extension WorkspaceWindowModel {
     /// Opens the Create Pull Request popover, filling in the base and, when the fields are
     /// empty, a drafted title and summary.
     func beginPullRequest() {
-        guard gitHub.canCreatePullRequest else { return }
+        guard canCreatePullRequest else { return }
         let branch = gitHub.branch
         var draft = pullRequestDrafts[branch] ?? GitHubPullRequestDraft()
-        if draft.trimmedBase.isEmpty { draft.base = gitHub.defaultBranch ?? "" }
+        if draft.trimmedBase.isEmpty { draft.base = defaultPullRequestBase ?? "" }
         pullRequestDrafts[branch] = draft
         pullRequestError = nil
         showsCreatePullRequest = true
@@ -540,7 +563,7 @@ extension WorkspaceWindowModel {
         guard drafter != .onDevice || provider.availability().isAvailable else { return }
         let branch = gitHub.branch
         let starting = pullRequestDrafts[branch] ?? GitHubPullRequestDraft()
-        let base = starting.trimmedBase.isEmpty ? (gitHub.defaultBranch ?? "") : starting.trimmedBase
+        let base = starting.trimmedBase.isEmpty ? (defaultPullRequestBase ?? "") : starting.trimmedBase
         guard !base.isEmpty else { return }
         isDraftingPullRequest = true
         if drafter != .onDevice { pullRequestError = nil }
@@ -712,7 +735,7 @@ struct GitHubPullRequestRow: View {
                         model.showGitHub(.currentPR)
                     }
                 }
-                if pr.state != .open, state.canCreatePullRequest { createButton }
+                if pr.state != .open, model.canCreatePullRequest { createButton }
             } else if !state.pullRequestLoaded, state.error == nil {
                 Text("Looking for a pull request…").foregroundStyle(.paneSecondary)
             } else if let error = state.error {
@@ -721,7 +744,7 @@ struct GitHubPullRequestRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .help(error)
-            } else if state.canCreatePullRequest {
+            } else if model.canCreatePullRequest {
                 Text("No pull request").foregroundStyle(.paneSecondary)
                 createButton
             } else {
@@ -1419,7 +1442,7 @@ struct CreatePullRequestView: View {
         let branch = model.gitHub.branch
         let blocker = draft.blocker(branch: branch)
         let pushes = repo.status.upstream.isEmpty || repo.status.ahead > 0
-        let base = draft.trimmedBase.isEmpty ? (model.gitHub.defaultBranch ?? "the default branch") : draft.trimmedBase
+        let base = draft.trimmedBase.isEmpty ? (model.defaultPullRequestBase ?? "the default branch") : draft.trimmedBase
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Text("Create Pull Request").font(.headline)
@@ -1478,7 +1501,7 @@ struct CreatePullRequestView: View {
             .paneInputSurface(isFocused: focus == .body, cornerRadius: 6)
             HStack(spacing: 8) {
                 Text("\(branch) →").foregroundStyle(.paneSecondary).lineLimit(1).truncationMode(.middle)
-                TextField("Base", text: binding.base, prompt: Text(model.gitHub.defaultBranch ?? "Default branch"))
+                TextField("Base", text: binding.base, prompt: Text(model.defaultPullRequestBase ?? "Default branch"))
                     .textFieldStyle(.roundedBorder)
                     .focused($focus, equals: .base)
                     .accessibilityLabel("Base branch")

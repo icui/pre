@@ -733,13 +733,22 @@ private struct SettingsContent: View {
     @ViewBuilder
     private func generalSections(filtering: Bool) -> some View {
         let showKeepPreOutOfGit = !filtering || matches(key: .workspaceKeepPreOutOfGit)
+        let showDefaultBranch = !filtering || matches(key: .workspaceDefaultBranch)
         let showPlanFolder = !filtering || matches(key: .planFolder)
-        if showKeepPreOutOfGit || showPlanFolder {
+        if showKeepPreOutOfGit || showDefaultBranch || showPlanFolder {
             Section("Workspace") {
                 if showKeepPreOutOfGit {
                     SettingToggleRow(
                         key: .workspaceKeepPreOutOfGit,
                         context: editContext
+                    )
+                }
+                if showDefaultBranch {
+                    SettingTextRow(
+                        key: .workspaceDefaultBranch,
+                        context: editContext,
+                        monospaced: true,
+                        accessibilityID: "PreDefaultBranchField"
                     )
                 }
                 if showPlanFolder {

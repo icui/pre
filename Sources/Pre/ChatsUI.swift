@@ -2899,22 +2899,7 @@ private struct ChatReplyView: View {
     private func block(_ block: ChatMarkdownBlock) -> some View {
         switch block {
         case let .table(header, rows):
-            let widths = tableColumnWidths(header: header, rows: rows)
-            ScrollView(.horizontal) {
-                VStack(alignment: .leading, spacing: 6) {
-                    if !header.isEmpty {
-                        tableRow(header, widths: widths, isHeader: true)
-                        Divider()
-                    }
-                    ForEach(rows.indices, id: \.self) { row in
-                        tableRow(rows[row], widths: widths)
-                    }
-                }
-                .fixedSize()
-                .padding(10)
-                .textSelection(.enabled)
-            }
-            .background(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+            ChatTableBlock(header: header, rows: rows)
         case let .code(text):
             ChatCodeBlock(language: nil, code: text)
         case .rule:
@@ -2923,61 +2908,35 @@ private struct ChatReplyView: View {
             EmptyView()
         }
     }
-
-    private func tableColumnWidths(header: [AttributedString], rows: [[AttributedString]]) -> [CGFloat] {
-        var widths: [CGFloat] = []
-        for (index, row) in ([header] + rows).enumerated() {
-            let font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: index == 0 ? .bold : .regular)
-            for (column, cell) in row.enumerated() {
-                if column == widths.count { widths.append(0) }
-                let width = (String(cell.characters) as NSString).size(withAttributes: [.font: font]).width
-                widths[column] = max(widths[column], min(280, ceil(width) + 4))
-            }
-        }
-        return widths
-    }
-
-    private func tableRow(_ cells: [AttributedString], widths: [CGFloat], isHeader: Bool = false) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            ForEach(cells.indices, id: \.self) { column in
-                Text(cells[column].mathStyled())
-                    .bold(isHeader)
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: widths[column], alignment: .leading)
-            }
-        }
-    }
 }
 
-private extension AttributedString {
-    /// Gives converted math its italics, scripts and raw-source styling. Unscripted math inherits
-    /// the surrounding font; superscripts and subscripts shrink from `baseSize` and shift.
-    func mathStyled(baseSize: CGFloat = NSFont.systemFontSize) -> AttributedString {
-        var result = self
-        let math = result.runs.compactMap { run in run[MathStyleAttribute.self].map { (run.range, $0) } }
-        for (range, style) in math {
-            if style.scripts.isEmpty {
-                var intent = result[range].inlinePresentationIntent ?? []
-                if style.italic { intent.insert(.emphasized) }
-                if style.bold { intent.insert(.stronglyEmphasized) }
-                if style.raw { intent.insert(.code) }
-                result[range].inlinePresentationIntent = intent
-                continue
+private struct ChatTableBlock: View {
+    let header: [AttributedString]
+    let rows: [[AttributedString]]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Table").font(.caption).foregroundStyle(.paneSecondary)
+                Spacer()
+                Button {
+                    ChatTableCopy.copy(header: header, rows: rows)
+                } label: {
+                    Label("Copy", systemImage: "doc.on.doc")
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .help("Copy Table")
             }
-            var size = baseSize
-            var offset: CGFloat = 0
-            for script in style.scripts {
-                offset += script == .superscript ? size * 0.38 : -size * 0.22
-                size = max(size * 0.72, baseSize * 0.5)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            Divider()
+            ScrollView(.horizontal) {
+                ChatTableText(header: header, rows: rows)
+                    .padding(10)
             }
-            var font = style.raw ? Font.system(size: size, design: .monospaced) : Font.system(size: size)
-            if style.italic { font = font.italic() }
-            if style.bold { font = font.bold() }
-            result[range][AttributeScopes.SwiftUIAttributes.FontAttribute.self] = font
-            result[range][AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.self] = offset
         }
-        return result
+        .background(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
     }
 }
 

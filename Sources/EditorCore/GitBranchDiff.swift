@@ -30,16 +30,44 @@ public enum GitBranchDiff {
         case defaultBranch
     }
 
+    /// Normalizes a configured default branch (`develop`, `origin/develop`, `refs/heads/develop`,
+    /// or `refs/remotes/origin/develop`) to a bare branch name for pull requests and ref lookup.
+    public static func normalizedBranchName(_ configured: String?, remote: String? = nil,
+                                            remotes: [String] = []) -> String? {
+        guard var name = configured?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
+            return nil
+        }
+        if name.hasPrefix("refs/heads/") {
+            name = String(name.dropFirst("refs/heads/".count))
+        } else if let remote, name.hasPrefix("refs/remotes/\(remote)/") {
+            name = String(name.dropFirst("refs/remotes/\(remote)/".count))
+        } else if name.hasPrefix("refs/remotes/") {
+            let rest = name.dropFirst("refs/remotes/".count)
+            if let slash = rest.firstIndex(of: "/") {
+                name = String(rest[rest.index(after: slash)...])
+            }
+        } else {
+            let allRemotes = Set(remotes + (remote.map { [$0] } ?? []))
+            if let matched = allRemotes.filter({ name.hasPrefix($0 + "/") }).max(by: { $0.count < $1.count }) {
+                name = String(name.dropFirst(matched.count + 1))
+            }
+        }
+        return name.isEmpty ? nil : name
+    }
+
     /// The base to compare against when the person hasn't picked one: the pull request's base,
-    /// else the remote's default branch (`<remote>/HEAD`), else a local `main` or `master`.
+    /// else the configured default branch (`workspace.defaultBranch`), else the remote's default
+    /// branch (`<remote>/HEAD`), else a local `main` or `master`.
     /// The remote's copy of a branch wins over the local one, so local commits on the base
     /// don't count as the branch's.
     /// - Parameters:
     ///   - pullRequestBase: The current branch's pull request base branch name, if any.
+    ///   - configuredDefaultBranch: Optional `workspace.defaultBranch` override.
     ///   - remote: The selected remote (upstream's, else `origin` or the only one).
     ///   - remoteHead: `git symbolic-ref refs/remotes/<remote>/HEAD` output, a full refname.
     ///   - refs: Available refs from `refs(_:)`.
-    public static func automaticBase(pullRequestBase: String?, remote: String?, remoteHead: String?,
+    public static func automaticBase(pullRequestBase: String?, configuredDefaultBranch: String? = nil,
+                                     remote: String?, remoteHead: String?,
                                      refs: [String]) -> (ref: String, source: Source)? {
         let available = Set(refs)
         func branch(_ name: String) -> String? {
@@ -47,6 +75,13 @@ public enum GitBranchDiff {
             return available.contains("refs/heads/\(name)") ? "refs/heads/\(name)" : nil
         }
         if let base = pullRequestBase, !base.isEmpty, let ref = branch(base) { return (ref, .pullRequest) }
+        if let configured = configuredDefaultBranch?.trimmingCharacters(in: .whitespacesAndNewlines), !configured.isEmpty {
+            if available.contains(configured) { return (configured, .defaultBranch) }
+            if available.contains("refs/remotes/\(configured)") { return ("refs/remotes/\(configured)", .defaultBranch) }
+            if let name = normalizedBranchName(configured, remote: remote), let ref = branch(name) {
+                return (ref, .defaultBranch)
+            }
+        }
         if let head = remoteHead?.trimmingCharacters(in: .whitespacesAndNewlines), available.contains(head) {
             return (head, .defaultBranch)
         }

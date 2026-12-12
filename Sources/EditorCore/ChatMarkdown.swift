@@ -22,6 +22,57 @@ public enum ChatMarkdownBlock: Equatable, Sendable {
         return parseMarkdown(source).map { $0.mapText(placeholders.restore) }
     }
 
+    /// Formats a parsed table as GitHub-flavored Markdown, keeping inline formatting and web links.
+    public static func markdownTable(header: [AttributedString], rows: [[AttributedString]]) -> String {
+        let allRows: [[String]] = (header.isEmpty ? [] : [header.map(markdownCell)]) + rows.map { $0.map(markdownCell) }
+        return markdownTable(rows: allRows)
+    }
+
+    /// Formats a grid of pre-formatted cell strings (first row as header) as a GFM Markdown table.
+    public static func markdownTable(rows: [[String]]) -> String {
+        guard let first = rows.first else { return "" }
+        let columns = rows.map(\.count).max() ?? 0
+        guard columns > 0 else { return "" }
+        func escape(_ cell: String) -> String {
+            cell.replacingOccurrences(of: "|", with: "\\|")
+                .replacingOccurrences(of: "\r\n", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+                .replacingOccurrences(of: "\r", with: " ")
+        }
+        func line(_ cells: [String]) -> String {
+            let padded = cells.map(escape) + Array(repeating: "", count: max(0, columns - cells.count))
+            return "| " + padded.joined(separator: " | ") + " |"
+        }
+        var lines = [line(first), "|" + Array(repeating: " --- |", count: columns).joined()]
+        lines += rows.dropFirst().map(line)
+        return lines.joined(separator: "\n")
+    }
+
+    /// Converts an `AttributedString` table cell back to inline Markdown.
+    private static func markdownCell(_ text: AttributedString) -> String {
+        var result = ""
+        for run in text.runs {
+            var piece = String(text[run.range].characters)
+            guard !piece.isEmpty else { continue }
+            let intent = run.inlinePresentationIntent ?? []
+            if intent.contains(.code) {
+                let fence = piece.contains("`") ? "``" : "`"
+                let pad = piece.hasPrefix("`") || piece.hasSuffix("`") ? " " : ""
+                piece = "\(fence)\(pad)\(piece)\(pad)\(fence)"
+            } else {
+                if intent.contains(.stronglyEmphasized) { piece = "**\(piece)**" }
+                if intent.contains(.emphasized) { piece = "*\(piece)*" }
+                if intent.contains(.strikethrough) { piece = "~~\(piece)~~" }
+            }
+            if let url = run.link,
+               ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
+                piece = "[\(piece)](\(url.absoluteString))"
+            }
+            result += piece
+        }
+        return result
+    }
+
     private func mapText(_ transform: (AttributedString) -> AttributedString) -> ChatMarkdownBlock {
         switch self {
         case let .paragraph(text, quoteDepth): .paragraph(transform(text), quoteDepth: quoteDepth)
