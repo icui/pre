@@ -1245,7 +1245,14 @@ struct FileChangesView: View {
     let url: URL
     let entryID: SmartEntry.ID
     @ObservedObject var model: WorkspaceWindowModel
-    @StateObject private var patch = PatchContent()
+    @StateObject private var patch: PatchContent
+
+    init(url: URL, entryID: SmartEntry.ID, model: WorkspaceWindowModel) {
+        self.url = url
+        self.entryID = entryID
+        self.model = model
+        _patch = StateObject(wrappedValue: model.patchContent(for: "comparison:" + entryID, entryID: entryID))
+    }
 
     var body: some View {
         DiffPatchView(
@@ -1256,11 +1263,13 @@ struct FileChangesView: View {
             window: model
         )
         .task(id: model.gitRevision) {
-            guard let repo = model.git, let change = repo.change(for: url) else { return }
+            let key = String(model.gitRevision)
+            guard patch.loadedKey != key, let repo = model.git, let change = repo.change(for: url) else { return }
             let raw = await model.filePatch(change, in: repo)
             let text = GitColors.patch(raw)
             let split = SplitDiffDocument.parse(raw)
             if !Task.isCancelled {
+                patch.loadedKey = key
                 patch.text = text
                 patch.splitDocument = split
             }
@@ -1392,7 +1401,13 @@ struct PatchText: NSViewRepresentable {
     }
 }
 
-private final class PatchContent: ObservableObject {
+/// A loaded Git diff, shared through `WorkspaceWindowModel.patchContent(for:entryID:)`.
+final class PatchContent: ObservableObject {
+    let entryID: SmartEntry.ID
+    /// What the diff was loaded for (such as the Git revision); a view skips reloading it.
+    var loadedKey: String?
+    init(entryID: SmartEntry.ID) { self.entryID = entryID }
+
     @Published var text = AttributedString()
     @Published var splitDocument = SplitDiffDocument(preamble: [], files: [], hasSplitContent: false)
     @Published var hunks: GitHunkPatch?
@@ -1724,7 +1739,18 @@ struct GitContent: View {
     /// When showing a `.file` entry's Staged/Unstaged diff, registers Find under the `.file` entry's ID.
     var findEntryID: SmartEntry.ID? = nil
     @Environment(\.openWindow) private var envOpenWindow
-    @StateObject private var patch = PatchContent()
+    @StateObject private var patch: PatchContent
+
+    init(entry: SmartEntry, model: WorkspaceWindowModel, openWindowAction: OpenWindowAction? = nil,
+         showsConflictResolver: Bool = true, deferNativeEditor: Bool = false, findEntryID: SmartEntry.ID? = nil) {
+        self.entry = entry
+        self.model = model
+        self.openWindowAction = openWindowAction
+        self.showsConflictResolver = showsConflictResolver
+        self.deferNativeEditor = deferNativeEditor
+        self.findEntryID = findEntryID
+        _patch = StateObject(wrappedValue: model.patchContent(for: entry.id, entryID: findEntryID ?? entry.id))
+    }
 
     private var openWindow: OpenWindowAction { openWindowAction ?? envOpenWindow }
     private var effectiveFindEntryID: SmartEntry.ID { findEntryID ?? entry.id }
@@ -1768,8 +1794,11 @@ struct GitContent: View {
                     }
                 }
                 .task(id: model.gitRevision) {
+                    let key = String(model.gitRevision)
+                    guard patch.loadedKey != key else { return }
                     let (text, hunks) = await model.patch(entry, in: repo)
                     guard !Task.isCancelled else { return }
+                    patch.loadedKey = key
                     let width = hunks.map { GitColors.lineNumberWidth(forHunks: $0.hunks) } ?? 0
                     patch.hunks = hunks
                     patch.hunkLineNumberWidth = width

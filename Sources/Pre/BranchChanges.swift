@@ -216,17 +216,19 @@ struct BranchChangesList: View {
     }
 }
 
-private final class BranchPatchContent: ObservableObject {
-    @Published var text = AttributedString()
-    @Published var splitDocument = SplitDiffDocument(preamble: [], files: [], hasSplitContent: false)
-}
-
 /// One file's combined diff over the branch's commits, read-only.
 struct BranchFileDiffView: View {
     let entry: SmartEntry
     @ObservedObject var model: WorkspaceWindowModel
     @ObservedObject var state: BranchChangesState
-    @StateObject private var content = BranchPatchContent()
+    @StateObject private var content: PatchContent
+
+    init(entry: SmartEntry, model: WorkspaceWindowModel, state: BranchChangesState) {
+        self.entry = entry
+        self.model = model
+        self.state = state
+        _content = StateObject(wrappedValue: model.patchContent(for: "branch:" + entry.id, entryID: entry.id))
+    }
 
     var body: some View {
         let base = model.git.flatMap { state.base(for: $0.status.branch) }
@@ -250,7 +252,9 @@ struct BranchFileDiffView: View {
                 window: model
             )
         }
-        .task(id: "\(model.gitRevision)\n\(model.gitHub.pullRequest?.baseRefName ?? "")\n\(model.configuredDefaultBranch ?? "")\n\(base ?? "")\n\(state.snapshot?.key ?? "")") {
+        .task(id: loadKey(base: base)) {
+            let key = loadKey(base: base)
+            guard content.loadedKey != key else { return }
             // Re-resolves the base after a branch switch or a new pull request even while Changes is closed.
             await state.refresh(in: model)
             guard let repo = model.git, let base = state.base(for: repo.status.branch) else {
@@ -272,9 +276,15 @@ struct BranchFileDiffView: View {
             } else {
                 patch = output.stdoutText
             }
+            content.loadedKey = key
             content.text = GitColors.patch(patch)
             content.splitDocument = SplitDiffDocument.parse(patch)
         }
         .id(entry.id)
+    }
+
+    /// What the diff depends on; it reloads when any of these change.
+    private func loadKey(base: String?) -> String {
+        "\(model.gitRevision)\n\(model.gitHub.pullRequest?.baseRefName ?? "")\n\(model.configuredDefaultBranch ?? "")\n\(base ?? "")\n\(state.snapshot?.key ?? "")"
     }
 }

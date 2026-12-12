@@ -78,9 +78,6 @@ final class SwipeController: ObservableObject {
         /// True while opening from a sidebar row via Core Animation; clears once settled so the
         /// settled popup and expanding to a pane use the standard SwiftUI card and layout motion.
         var isOpeningWithCA = false
-        /// True while a just-opened stacked or in-place popup is mounted invisible at 96%, so its
-        /// content (file reads, diffs, text views) is built before its main-thread zoom starts.
-        var awaitsZoom = false
         /// Non-nil when peeking a file's Git diff without mutating `WorkspaceWindowModel.fileModes`.
         var peekMode: FileViewMode? = nil
         /// True when peeking over an already-open pane without removing that pane from the layout.
@@ -621,18 +618,15 @@ final class SwipeController: ObservableObject {
             popToPopup(id: existing.id)
             return
         }
-        // Stacking on top of an existing popup: anchor to the shared resting frame and fade/zoom in
-        // directly on the live card (no CA clone or double-mount).
+        // Stacking on top of an existing popup: fade/zoom in at the shared resting frame.
         if let top = popup {
             if top.isOpeningWithCA { finishOpeningAnimation(id: top.id) }
             let keepsPane = peekMode != nil && paneFrames[entry.id] != nil
             popupOpened(entry, keepsPane)
-            var next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 1,
-                             origin: .command, isOpeningWithCA: false,
+            let next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 0,
+                             origin: .command, isOpeningWithCA: true,
                              peekMode: peekMode, keepsPane: keepsPane)
-            next.awaitsZoom = true
-            popups.append(next)
-            zoomInAfterMount(id: next.id)
+            appendFadingIn(next, animatingStack: true)
             return
         }
         if origin != .sidebar, peekMode == nil || paneFrames[entry.id] == nil {
@@ -669,8 +663,8 @@ final class SwipeController: ObservableObject {
     }
 
     /// Opens a popup that didn't come from the sidebar where it will rest, with no travel: it
-    /// fades in while zooming from 96% about its center directly on the live card. An entry
-    /// already open in a pane still floats out of that pane as before.
+    /// fades in while zooming from 98% about its center. An entry already open in a pane still
+    /// floats out of that pane as before.
     private func presentPopupInPlace(_ entry: SmartEntry, peekMode: FileViewMode?, origin: Popup.Origin) {
         let keepsPane = peekMode != nil && paneFrames[entry.id] != nil
         if peekMode == nil, paneFrames[entry.id] != nil {
@@ -678,22 +672,33 @@ final class SwipeController: ObservableObject {
             return
         }
         popupOpened(entry, keepsPane)
-        var next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 1,
-                         origin: origin, isOpeningWithCA: false,
+        let next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 0,
+                         origin: origin, isOpeningWithCA: true,
                          peekMode: peekMode, keepsPane: keepsPane)
-        next.awaitsZoom = true
-        popups.append(next)
-        zoomInAfterMount(id: next.id)
+        appendFadingIn(next, animatingStack: false)
     }
 
-    /// Starts a just-mounted popup's fade/zoom once its first frame (and content) is built, a
-    /// turn later still so work queued right after the mount (revealing a Find match) runs first.
-    private func zoomInAfterMount(id: UUID) {
-        DispatchQueue.main.async {
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.popups.first(where: { $0.id == id })?.awaitsZoom == true else { return }
-                withAnimation(Motion.spring) {
-                    self.mutatePopup(id: id) { $0.awaitsZoom = false }
+    /// Adds `popup` and fades/zooms it in from 98% of its resting frame with the Core Animation
+    /// opener, which keeps animating while the main thread builds the content (a commit's diff
+    /// arriving from `git show`, a large file); a SwiftUI zoom stalled on that work.
+    /// `animatingStack` springs the popups behind it back as it stacks.
+    private func appendFadingIn(_ popup: Popup, animatingStack: Bool) {
+        var popup = popup
+        let target = targetFrame(for: popup)
+        popup.sourceFrame = target.insetBy(dx: target.width * 0.02, dy: target.height * 0.02)
+        let id = popup.id
+        if animatingStack {
+            withAnimation(Motion.spring) { popups.append(popup) }
+        } else {
+            popups.append(popup)
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let current = self.popups.first(where: { $0.id == id }), !current.isDismissing else { return }
+            let motion = self.nextPopupMotion(.spring)
+            withAnimation(Motion.spring) {
+                self.mutatePopup(id: id) {
+                    $0.fraction = 1
+                    $0.motion = motion
                 }
             }
         }

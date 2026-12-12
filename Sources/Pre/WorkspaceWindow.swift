@@ -521,6 +521,9 @@ final class WorkspaceWindowModel: ObservableObject {
     private var deferAreaSave = false
     /// One buffer per open file, kept so edits survive switching entries.
     private var buffers: [URL: FileBuffer] = [:]
+    /// Loaded Git diffs, one per diff view key, so every view of the same diff (a popup's Core
+    /// Animation opener and the live card it hands over to) shows it without reloading.
+    private var patchContents: [String: PatchContent] = [:]
     /// Blank unsaved file buffers created by New File (keyed by `SmartEntry.untitled` ID).
     private var untitledBuffers: [SmartEntry.ID: FileBuffer] = [:]
     /// Per-window Back/Forward cursor history across files (`⌃⌘←` / `⌃⌘→`).
@@ -804,6 +807,17 @@ final class WorkspaceWindowModel: ObservableObject {
                 self?.recordNavigation(url: buf.url, line: line, column: column)
             }
         }
+    }
+
+    /// The shared loaded diff for `key`. Diffs of entries no longer shown are dropped when a new
+    /// one is made.
+    func patchContent(for key: String, entryID: SmartEntry.ID) -> PatchContent {
+        if let content = patchContents[key] { return content }
+        let shown = area.shownEntries
+        patchContents = patchContents.filter { shown.contains($0.value.entryID) }
+        let content = PatchContent(entryID: entryID)
+        patchContents[key] = content
+        return content
     }
 
     func buffer(for url: URL) -> FileBuffer {
@@ -2206,9 +2220,7 @@ final class WorkspaceWindowModel: ObservableObject {
                                            query: query, lineFraction: lineFraction)
         }
         reveal()
-        // A popup's editor is in the window after one turn; reveal then, before its zoom starts.
-        let delay: TimeInterval = area.popup?.entry == fileEntry.id ? 0 : 0.08
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
             guard let self else { return }
             reveal()
             self.isNavigatingHistory = false
