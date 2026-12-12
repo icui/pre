@@ -925,11 +925,18 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// A run's changes with the author's last reply, for a reviewer chat.
+    private func reviewAttachment(_ review: RunReview, chatID: SmartEntry.ID) -> ChatAttachment {
+        .runChanges(review, reply: chats.session(chatID)?.lastReply(for: review))
+    }
+
+    private static let reviewPrompt = "Review changes. If you disagree with a decision the author’s reply states, name that decision and give a concrete reason."
+
     /// Opens a Plan chat with the chosen model and a run's changed files attached for review.
-    func reviewRunChanges(_ review: RunReview, provider: ChatProvider, model: String?) {
+    func reviewRunChanges(_ review: RunReview, chatID: SmartEntry.ID, provider: ChatProvider, model: String?) {
         newChat(
-            prompt: "Review changes",
-            attachments: [.runChanges(review)],
+            prompt: Self.reviewPrompt,
+            attachments: [reviewAttachment(review, chatID: chatID)],
             permission: .plan,
             provider: provider,
             model: model
@@ -947,7 +954,8 @@ extension WorkspaceWindowModel {
         chats.update(chatID) { $0.setAgentReview(initial, in: review.id) }
 
         let adapter = chatAdapter(for: provider)
-        let draft = ChatDraft(text: "Review changes", attachments: [.runChanges(review)], permission: .plan)
+        let draft = ChatDraft(text: Self.reviewPrompt, attachments: [reviewAttachment(review, chatID: chatID)],
+                              permission: .plan)
         let request = ChatTurnRequest(history: [], message: draft, permission: .plan,
                                       resumeSessionID: nil, model: model, effort: nil, planServer: nil)
         let control = ChatTurnControl(permission: .plan, skills: [])
@@ -1047,7 +1055,7 @@ extension WorkspaceWindowModel {
         let trimmed = agentReview.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let draft = ChatDraft(
-            text: "Review feedback from \(agentReview.modelName). Evaluate each finding, fix what matters, and briefly note anything you choose not to change.",
+            text: "Review feedback from \(agentReview.modelName). Evaluate each finding and fix what matters. Where you disagree with a finding, don’t settle it yourself: ask the person with your interactive question tool, giving the finding, your reason, and the choice to fix it or keep it as is.",
             displayText: "Sent review from \(agentReview.modelName)",
             attachments: [.agentReview(trimmed, reviewer: agentReview.modelName)],
             permission: session.permission,
@@ -2165,7 +2173,7 @@ private struct RunReviewCard: View {
             window.startAutoReview(review, chatID: chatID, provider: selection.provider,
                                    model: selection.model.value, modelDisplayName: selection.model.displayName)
         } else {
-            window.reviewRunChanges(review, provider: selection.provider, model: selection.model.value)
+            window.reviewRunChanges(review, chatID: chatID, provider: selection.provider, model: selection.model.value)
         }
     }
 

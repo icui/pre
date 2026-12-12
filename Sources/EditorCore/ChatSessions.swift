@@ -128,10 +128,18 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
 
     /// A run's changed files and diffs, for reviewing changes in another chat.
     /// Lists every changed file first, then includes diffs up to `limit`.
-    public static func runChanges(_ review: RunReview, limit: Int = textLimit) -> ChatAttachment {
+    /// The author's `reply` comes first, so a reviewer can answer its stated decisions instead of
+    /// re-raising them.
+    public static func runChanges(_ review: RunReview, reply: String? = nil,
+                                  limit: Int = textLimit) -> ChatAttachment {
         let count = review.changes.count
         let title = "Changed \(count) \(count == 1 ? "file" : "files")"
-        var text = title + ".\n"
+        var text = ""
+        if let reply = reply?.trimmingCharacters(in: .whitespacesAndNewlines), !reply.isEmpty {
+            text += "The author's final reply (its own account; check it against the diff):\n"
+                + bounded(reply, limit: 3_000) + "\n\n"
+        }
+        text += title + ".\n"
         if review.isTruncated {
             text += "The folder has more than 20,000 files; changes past those weren’t checked.\n"
         }
@@ -546,6 +554,18 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     }
 
     // MARK: Review
+
+    /// The agent's last reply in the run that led to `review`'s changes, or nil when that run
+    /// (since its user message) sent no text, such as one stopped before replying.
+    public func lastReply(for review: RunReview) -> String? {
+        guard let end = review.afterMessageID,
+              let endIndex = messages.firstIndex(where: { $0.id == end }) else { return nil }
+        for message in messages[...endIndex].reversed() {
+            if message.role == .user { return nil }
+            if message.role == .assistant { return message.text }
+        }
+        return nil
+    }
 
     /// Adds a finished run's changes below the transcript's current end; a run that changed
     /// nothing adds nothing.
