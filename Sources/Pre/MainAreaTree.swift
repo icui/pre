@@ -1032,8 +1032,12 @@ private struct FocusOnClick: NSViewRepresentable {
                             self.onInteract?()
                         }
                     case .keyDown:
+                        // Typing, ⌃ keys (terminal input, text navigation) and Paste count as
+                        // using the pane; other ⌘ shortcuts are commands, not interaction.
+                        let isPaste = event.modifierFlags.intersection([.command, .control, .option]) == .command
+                            && event.charactersIgnoringModifiers?.lowercased() == "v"
                         guard self.isProvisional, event.keyCode != 53,
-                              event.modifierFlags.intersection([.command, .control]).isEmpty,
+                              isPaste || !event.modifierFlags.contains(.command),
                               self.isResponderInside(window) else { return }
                         self.onInteract?()
                     default:
