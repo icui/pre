@@ -9,7 +9,7 @@ struct ChatArchiveTests {
         return url
     }
 
-    @Test func runReviewsComeBackWithRevertsAndVerification() throws {
+    @Test func runReviewsComeBackWithReverts() throws {
         var session = ChatSession(id: "chat:3", title: "Edit", provider: .claude, permission: .acceptEdits)
         session.send(ChatDraft(text: "edit files", permission: .acceptEdits))
         session.apply(.turnCompleted(summary: nil, usage: nil))
@@ -20,13 +20,11 @@ struct ChatArchiveTests {
         session.addReview(changes: [RunFileChange(path: "x.txt", kind: .deleted, before: .text("x"), after: nil, isReported: true)])
         let first = session.reviews[0].id
         session.markReverted(["notes.txt"], in: first)
-        session.setVerification(RunVerification(taskLabel: "Build", runID: "task:build", generation: 2), in: first)
         session.markReviewed(session.reviews[1].id)
 
         let loaded = try #require(ChatArchive.decode(ChatArchive.encode(session)))
         #expect(loaded.reviews == session.reviews)
         #expect(loaded.reviews[0].changes[0].hunks.count == 1)
-        #expect(loaded.reviews[0].verification?.isFromThisLaunch == true)
         #expect(loaded.run.hasUnreviewedEdits)
         #expect(!ChatArchive.sameStoredContent(loaded, { var s = loaded; s.markReviewed(); return s }()))
     }

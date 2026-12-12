@@ -204,8 +204,6 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
     public var isReviewed = false
     /// Files reverted to their pre-run version from this card (step 20c).
     public var revertedPaths: Set<String> = []
-    /// The task last run from this card to check the run's changes (step 20d).
-    public var verification: RunVerification?
     /// An inline auto-review run from this card's "Review in…" menu.
     public var agentReview: RunAgentReview?
 
@@ -309,29 +307,6 @@ public struct RunAgentReviewReducer: Sendable {
             .filter { !$0.isEmpty }
             .joined(separator: "\n\n")
     }
-}
-
-/// A task run started from a run review to check its changes. `generation` tells the run
-/// apart from later reruns in the same build entry. Task runs aren't saved, so after a relaunch
-/// `isFromThisLaunch` is false and the card shows the task without its output.
-public struct RunVerification: Equatable, Codable, Sendable {
-    public let taskLabel: String
-    public let runID: SmartEntry.ID
-    public let generation: UInt64
-    let launch: UUID
-
-    /// Identifies this app process, so a run ID and generation saved by an earlier launch
-    /// can't match a new run that reuses them.
-    static let thisLaunch = UUID()
-
-    public init(taskLabel: String, runID: SmartEntry.ID, generation: UInt64) {
-        self.taskLabel = taskLabel
-        self.runID = runID
-        self.generation = generation
-        launch = Self.thisLaunch
-    }
-
-    public var isFromThisLaunch: Bool { launch == Self.thisLaunch }
 }
 
 // MARK: - Line diff

@@ -843,14 +843,6 @@ extension WorkspaceWindowModel {
         return !changes.isEmpty
     }
 
-    /// Runs `task` to check one run's changes and records it on the run's review card.
-    func verifyRun(_ reviewID: UUID, chatID: SmartEntry.ID, with task: TaskDefinition) {
-        runTask(task) { [weak self] run in
-            let verification = RunVerification(taskLabel: task.label, runID: run.id, generation: run.generation)
-            self?.chats.update(chatID) { $0.setVerification(verification, in: reviewID) }
-        }
-    }
-
     /// Opens a changed passage in its file, recording where you were so Back (⌃⌘←) returns there.
     func openRunChange(_ path: String, line: Int, placement: LinkPlacement = .popup) {
         guard let mainFolder else { return }
@@ -2061,18 +2053,40 @@ private struct RunReviewCard: View {
                       systemImage: review.isReviewed ? "checkmark.circle" : "plus.forwardslash.minus")
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
-                Spacer()
+                if review.isReviewed {
+                    Text("Reviewed")
+                        .font(.caption)
+                        .foregroundStyle(.paneSecondary)
+                }
+                Spacer(minLength: 8)
                 let open = review.changes.filter { !review.revertedPaths.contains($0.path) }
-                if !open.isEmpty {
-                    Button("Revert Run…") { startRevert(Set(open.map(\.path))) }
-                        .help("Restore the files this run changed to their versions from before it")
+                if !open.isEmpty || !review.isReviewed {
+                    HStack(spacing: 2) {
+                        if !open.isEmpty {
+                            Button {
+                                startRevert(Set(open.map(\.path)))
+                            } label: {
+                                Image(systemName: "arrow.uturn.backward")
+                                    .font(.callout)
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle(isCompact: true))
+                            .help("Revert Run… — restore the files this run changed to their versions from before it")
+                            .accessibilityLabel("Revert Run…")
+                        }
+                        if !review.isReviewed {
+                            Button {
+                                window.chats.update(chatID) { $0.markReviewed(review.id) }
+                            } label: {
+                                Image(systemName: "checkmark")
+                                    .font(.callout)
+                            }
+                            .buttonStyle(FlatToolbarButtonStyle(isCompact: true))
+                            .help("Mark as Reviewed")
+                            .accessibilityLabel("Mark as Reviewed")
+                        }
+                    }
                 }
                 reviewInMenu
-                if review.isReviewed {
-                    Text("Reviewed").font(.callout).foregroundStyle(.paneSecondary)
-                } else {
-                    Button("Mark as Reviewed") { window.chats.update(chatID) { $0.markReviewed(review.id) } }
-                }
             }
             ForEach(review.changes) { change in
                 fileRow(change)
@@ -2081,7 +2095,7 @@ private struct RunReviewCard: View {
                 Text("The folder has more than 20,000 files; changes past those weren’t checked.")
                     .font(.caption).foregroundStyle(.paneSecondary)
             }
-            verificationRow
+            commitFooter
             if let agentReview = review.agentReview {
                 Divider()
                 agentReviewSection(agentReview)
@@ -2100,44 +2114,12 @@ private struct RunReviewCard: View {
         state.revert = RunRevertRequest(plans: window.planRevert(review, paths: paths), changes: review.changes)
     }
 
-    /// Runs a task to check the run's changes and keeps its outcome on the card, so the result
-    /// can be reopened after the task exits.
-    private var verificationRow: some View {
-        HStack(spacing: 8) {
-            if let verification = review.verification {
-                let run = verification.isFromThisLaunch ? window.taskRuns.run(verification.runID) : nil
-                let current = run?.generation == verification.generation ? run : nil
-                Label {
-                    Text(verificationStatus(verification, run: run, current: current))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                } icon: {
-                    Image(systemName: verificationSymbol(current))
-                        .foregroundStyle(verificationColor(current))
-                }
-                .font(.callout)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if run != nil {
-                    Button("Show Output") { window.openTaskRun(verification.runID) }
-                        .help(current == nil ? "This task ran again since; its output shows the latest run"
-                                             : "Open the task's output")
-                }
-            } else {
+    @ViewBuilder
+    private var commitFooter: some View {
+        if let repo = window.git,
+           (isLatest && !repo.status.changes.isEmpty) || state.showCommitPopover {
+            HStack(spacing: 8) {
                 Spacer(minLength: 0)
-            }
-            Menu(review.verification == nil ? "Verify with Task" : "Verify Again") {
-                let tasks = window.tasksCatalog.tasks
-                ForEach(tasks, id: \.label) { task in
-                    Button(task.label) { window.verifyRun(review.id, chatID: chatID, with: task) }
-                }
-                if !tasks.isEmpty { Divider() }
-                Button("Configure Tasks…") { window.showTasksEditor() }
-            }
-            .menuStyle(.button)
-            .fixedSize()
-            .help("Run one of your tasks to check this run's changes")
-            if let repo = window.git,
-               (isLatest && !repo.status.changes.isEmpty) || state.showCommitPopover {
                 Button("Commit…") {
                     state.showCommitPopover.toggle()
                 }
@@ -2150,30 +2132,6 @@ private struct RunReviewCard: View {
                     }
                 }
             }
-        }
-    }
-
-    private func verificationStatus(_ verification: RunVerification, run: TaskRun?, current: TaskRun?) -> String {
-        guard let run else { return "\(verification.taskLabel): output closed" }
-        guard let current else { return "\(verification.taskLabel): ran again since" }
-        return "\(verification.taskLabel): \(current.entry.detail ?? "")"
-    }
-
-    private func verificationSymbol(_ run: TaskRun?) -> String {
-        switch run?.state {
-        case .running: "clock"
-        case .exited(0): run!.problemCount > 0 ? "exclamationmark.triangle" : "checkmark.circle"
-        case .exited: "xmark.octagon"
-        case .stopped: "stop.circle"
-        case nil: "hammer"
-        }
-    }
-
-    private func verificationColor(_ run: TaskRun?) -> Color {
-        switch run?.state {
-        case .exited(0): run!.problemCount > 0 ? .orange : .green
-        case .exited: .red
-        default: .secondary
         }
     }
 
