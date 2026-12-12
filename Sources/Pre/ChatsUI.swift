@@ -1205,7 +1205,13 @@ extension WorkspaceWindowModel {
     }
 
     /// Finish: an active chat becomes a past chat (stopping it first); its transcript stays.
+    /// A chat with nothing in it (no messages, pinned context, draft or attachments) is removed
+    /// instead, so it never shows up in history.
     func finishChat(_ id: SmartEntry.ID) {
+        if let session = chats.session(id), session.messages.isEmpty, session.pinnedContext.isEmpty,
+           chatComposers[id].map({ $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.attachments.isEmpty }) ?? true {
+            return withAnimation(Motion.spring) { removeChat(id) }
+        }
         chatVoice.handleChatClosed(id)
         stopAutoReviews(for: id)
         stopChat(id)

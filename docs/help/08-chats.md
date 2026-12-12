@@ -219,7 +219,7 @@ While no chat is active, the sidebar shows a pinned **Chat** entry, just like **
 | Eye | Run changed files you haven’t reviewed yet (click **Mark as Reviewed** or commit them in Pre to clear) |
 | Warning | Last run failed or needs attention |
 
-Swipe left on a chat, choose **Close** from its context menu, or close its pane with ⌘W or ×, to move it to past chats below the separator and close its pane or popup, like closing a terminal. **Finish Chat** in the context menu moves it to past chats and keeps it open where it is. Click − (Minimize to Sidebar) to put the pane away and keep the chat active. Its transcript stays readable. If a reply is still running, swiping shows **Stop** and closing the pane asks first; confirm to stop the reply and finish the chat. Swiping left on a past chat removes it.
+Swipe left on a chat, choose **Close** from its context menu, or close its pane with ⌘W or ×, to move it to past chats below the separator and close its pane or popup, like closing a terminal. **Finish Chat** in the context menu moves it to past chats and keeps it open where it is. Click − (Minimize to Sidebar) to put the pane away and keep the chat active. Its transcript stays readable. If a reply is still running, swiping shows **Stop** and closing the pane asks first; confirm to stop the reply and finish the chat. Swiping left on a past chat removes it. A chat with nothing in it (no messages, pinned context, typed draft or attachments) is removed when you close or finish it, so it doesn't appear in past chats or History.
 
 Swiping left on the **Chat** entry shows **Hide**. Choose **File → New Chat** to get a chat again.
 
