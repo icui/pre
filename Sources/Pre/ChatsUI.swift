@@ -2059,33 +2059,6 @@ private struct RunReviewCard: View {
                         .foregroundStyle(.paneSecondary)
                 }
                 Spacer(minLength: 8)
-                let open = review.changes.filter { !review.revertedPaths.contains($0.path) }
-                if !open.isEmpty || !review.isReviewed {
-                    HStack(spacing: 2) {
-                        if !open.isEmpty {
-                            Button {
-                                startRevert(Set(open.map(\.path)))
-                            } label: {
-                                Image(systemName: "arrow.uturn.backward")
-                                    .font(.callout)
-                            }
-                            .buttonStyle(FlatToolbarButtonStyle(isCompact: true))
-                            .help("Revert Run… — restore the files this run changed to their versions from before it")
-                            .accessibilityLabel("Revert Run…")
-                        }
-                        if !review.isReviewed {
-                            Button {
-                                window.chats.update(chatID) { $0.markReviewed(review.id) }
-                            } label: {
-                                Image(systemName: "checkmark")
-                                    .font(.callout)
-                            }
-                            .buttonStyle(FlatToolbarButtonStyle(isCompact: true))
-                            .help("Mark as Reviewed")
-                            .accessibilityLabel("Mark as Reviewed")
-                        }
-                    }
-                }
                 reviewInMenu
             }
             ForEach(review.changes) { change in
@@ -2095,7 +2068,7 @@ private struct RunReviewCard: View {
                 Text("The folder has more than 20,000 files; changes past those weren’t checked.")
                     .font(.caption).foregroundStyle(.paneSecondary)
             }
-            commitFooter
+            actionsFooter
             if let agentReview = review.agentReview {
                 Divider()
                 agentReviewSection(agentReview)
@@ -2115,23 +2088,48 @@ private struct RunReviewCard: View {
     }
 
     @ViewBuilder
-    private var commitFooter: some View {
-        if let repo = window.git,
-           (isLatest && !repo.status.changes.isEmpty) || state.showCommitPopover {
+    private var actionsFooter: some View {
+        let open = review.changes.filter { !review.revertedPaths.contains($0.path) }
+        let commitRepo: GitWorkspace? = {
+            guard let repo = window.git,
+                  (isLatest && !repo.status.changes.isEmpty) || state.showCommitPopover else { return nil }
+            return repo
+        }()
+        if !open.isEmpty || !review.isReviewed || commitRepo != nil {
             HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                Button("Commit…") {
-                    state.showCommitPopover.toggle()
+                if !open.isEmpty {
+                    Button("Revert Run…") {
+                        startRevert(Set(open.map(\.path)))
+                    }
+                    .controlSize(.small)
+                    .fixedSize()
+                    .help("Restore the files this run changed to their versions from before it")
                 }
-                .fixedSize()
-                .help("Commit workspace changes")
-                .popover(isPresented: $state.showCommitPopover, arrowEdge: .bottom) {
-                    RunCommitPopover(model: window, repo: repo) {
-                        state.showCommitPopover = false
-                        window.openLink(repo.changes)
+                if !review.isReviewed {
+                    Button("Mark as Reviewed") {
+                        window.chats.update(chatID) { $0.markReviewed(review.id) }
+                    }
+                    .controlSize(.small)
+                    .fixedSize()
+                    .help("Mark this run’s changes as reviewed without modifying any files")
+                }
+                Spacer(minLength: 0)
+                if let repo = commitRepo {
+                    Button("Commit…") {
+                        state.showCommitPopover.toggle()
+                    }
+                    .controlSize(.small)
+                    .fixedSize()
+                    .help("Commit workspace changes")
+                    .popover(isPresented: $state.showCommitPopover, arrowEdge: .bottom) {
+                        RunCommitPopover(model: window, repo: repo) {
+                            state.showCommitPopover = false
+                            window.openLink(repo.changes)
+                        }
                     }
                 }
             }
+            .padding(.top, 2)
         }
     }
 

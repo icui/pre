@@ -180,7 +180,7 @@ When an agent that can edit files answers a message, Pre notes the workspace's f
 - When two chats run at once, a file another chat's agent reported editing stays on that chat's card.
 - **Review** opens a Plan chat with this run’s changed files and diffs attached, ready to send for code review using your last selected model. Use the arrow on the right to choose and save the model, and (in an active chat) toggle **Auto-send back to this chat** to run the Plan review inline on the card right away and automatically send its findings back to the current chat instead. Control-click the sent review message in the transcript and choose **Show Original Prompt** to inspect the exact instruction sent to the agent.
 - **Commit…** (on the latest card in a Git workspace with uncommitted changes) opens an inline commit popover with the pre-drafted commit message, scope controls, and **Open Changes** if you want to stage individual files or hunks first.
-- **Mark as Reviewed** (the checkmark button) marks that run's changes as reviewed. The review badge in the sidebar clears once every run has been reviewed. Committing a run's changed files in Pre also marks it reviewed once none of its unreverted files have uncommitted changes left.
+- **Mark as Reviewed** marks that run's changes as reviewed without changing any files. The review badge in the sidebar clears once every run has been reviewed. Committing a run's changed files in Pre also marks it reviewed once none of its unreverted files have uncommitted changes left.
 
 Files the agent changes update in open editors as it works, as with any change on disk. An editor without unsaved edits shows the new text right away, and ⌘Z brings back what it showed before. An editor with unsaved edits keeps them and shows a banner: **Use Disk Version** takes the agent's version (⌘Z brings yours back), and **Keep Mine** keeps your text and saves the agent's version in Pre's Recovered folder. Until you review a run, unreverted files the agent reported editing rank higher among the sidebar's recent entries.
 
@@ -197,7 +197,7 @@ Plan and Ask chats never wait, because they ask before each edit. While the firs
 
 ## Revert a run's changes
 
-Click **Revert Run…** (the undo arrow button) on a card to put every file it changed back to its version from before the message. To revert one file, open its diff popup and click **Revert File…**, or right-click the file on the card. A sheet says what will happen to each file before anything changes:
+Click **Revert Run…** on a card to put every file it changed back to its version from before the message. To revert one file, open its diff popup and click **Revert File…**, or right-click the file on the card. A sheet says what will happen to each file before anything changes:
 
 - A file still as the run left it gets its earlier version back. A file the run created is removed, and one it deleted is recreated.
 - If you edited the file after the run, your edits are kept and only the run's changes are undone.
