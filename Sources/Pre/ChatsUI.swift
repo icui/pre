@@ -925,6 +925,29 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// Merges the run card before `reviewID`'s into it, so both runs' changes are reviewed,
+    /// reverted and marked reviewed together. Not while either card's inline review runs.
+    func stackPreviousRun(_ reviewID: UUID, chatID: SmartEntry.ID) {
+        guard let session = chats.session(chatID),
+              let later = session.reviews.first(where: { $0.id == reviewID }),
+              let earlier = session.review(before: reviewID),
+              reviewTasks[later.id] == nil, reviewTasks[earlier.id] == nil else { return }
+        let conflicts = RunReview.stackConflicts(earlier, under: later)
+        guard conflicts.isEmpty else {
+            let names = conflicts.count == 1 ? conflicts[0] : "\(conflicts.count) files (\(conflicts.joined(separator: ", ")))"
+            chats.update(chatID) {
+                $0.messages.append(ChatMessage(role: .notice, text: "Couldn’t stack the runs: \(names) changed between them or was reverted on one card, so a stacked revert could undo the wrong edits. Review these runs separately."))
+            }
+            return
+        }
+        Task { [weak self] in
+            let stacked = await Task.detached(priority: .userInitiated) {
+                RunReview.stacking(earlier, under: later)
+            }.value
+            self?.chats.update(chatID) { $0.applyStack(stacked, earlier: earlier, later: later) }
+        }
+    }
+
     /// A run's changes with the author's last reply, for a reviewer chat.
     private func reviewAttachment(_ review: RunReview, chatID: SmartEntry.ID) -> ChatAttachment {
         .runChanges(review, reply: chats.session(chatID)?.lastReply(for: review))
@@ -2111,8 +2134,18 @@ private struct RunReviewCard: View {
                   (isLatest && !repo.status.changes.isEmpty) || state.showCommitPopover else { return nil }
             return repo
         }()
-        if !open.isEmpty || !review.isReviewed || commitRepo != nil {
+        let previous = window.chats.session(chatID)?.review(before: review.id)
+        if !open.isEmpty || !review.isReviewed || commitRepo != nil || previous != nil {
             HStack(spacing: 8) {
+                if let previous {
+                    Button("Stack Previous") {
+                        window.stackPreviousRun(review.id, chatID: chatID)
+                    }
+                    .controlSize(.small)
+                    .fixedSize()
+                    .disabled(review.agentReview?.status == .running || previous.agentReview?.status == .running)
+                    .help("Merge the previous run’s changes into this card, so both runs are reviewed, reverted and committed together")
+                }
                 if !open.isEmpty {
                     Button("Revert Run…") {
                         startRevert(Set(open.map(\.path)))

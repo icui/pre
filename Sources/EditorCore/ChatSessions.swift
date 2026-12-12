@@ -608,6 +608,24 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         return changed
     }
 
+    /// The run card just before `reviewID`'s, which Stack Previous would merge into it.
+    public func review(before reviewID: UUID) -> RunReview? {
+        guard let index = reviews.firstIndex(where: { $0.id == reviewID }), index > 0 else { return nil }
+        return reviews[index - 1]
+    }
+
+    /// Replaces `stacked`'s card and the one before it with `stacked` (see `RunReview.stacking`).
+    /// Does nothing if either card changed since `stacked` was made from them.
+    @discardableResult
+    public mutating func applyStack(_ stacked: RunReview, earlier: RunReview, later: RunReview) -> Bool {
+        guard let index = reviews.firstIndex(where: { $0.id == later.id }), index > 0,
+              reviews[index] == later, reviews[index - 1] == earlier else { return false }
+        reviews[index] = stacked
+        reviews.remove(at: index - 1)
+        if reviews.allSatisfy(\.isReviewed) { run.markEditsReviewed() } else { run.hasUnreviewedEdits = true }
+        return true
+    }
+
     /// Records files reverted from one run's card.
     public mutating func markReverted(_ paths: some Sequence<String>, in reviewID: UUID) {
         guard let index = reviews.firstIndex(where: { $0.id == reviewID }) else { return }

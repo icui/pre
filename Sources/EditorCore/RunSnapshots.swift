@@ -213,6 +213,59 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
         self.changes = changes
         self.isTruncated = isTruncated
     }
+
+    /// Files both runs changed that one card can't show correctly: the file changed between the
+    /// runs (you or another chat edited it), so reverting the stack would undo that edit too, or
+    /// one of the cards reverted it, so the outer versions no longer describe what's on disk.
+    public static func stackConflicts(_ earlier: RunReview, under later: RunReview) -> [String] {
+        let laterByPath = Dictionary(later.changes.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+        return earlier.changes.compactMap { first in
+            guard let last = laterByPath[first.path] else { return nil }
+            let conflict = first.after != last.before
+                || earlier.revertedPaths.contains(first.path) || later.revertedPaths.contains(first.path)
+            return conflict ? first.path : nil
+        }
+    }
+
+    /// `later` with `earlier`'s changes stacked under it, as one card: each file goes from its
+    /// version before `earlier` to its version after `later`. It keeps `later`'s ID and place.
+    /// Only for runs without `stackConflicts`. The inline agent reviews are dropped, because
+    /// they reviewed only one part. Recomputes hunks, so call it off the main thread.
+    public static func stacking(_ earlier: RunReview, under later: RunReview) -> RunReview {
+        let laterByPath = Dictionary(later.changes.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+        let earlierPaths = Set(earlier.changes.map(\.path))
+        var changes: [RunFileChange] = []
+        var reverted = Set<String>()
+        for first in earlier.changes {
+            guard let last = laterByPath[first.path] else {
+                changes.append(first)
+                if earlier.revertedPaths.contains(first.path) { reverted.insert(first.path) }
+                continue
+            }
+            let before = first.before
+            let after = last.after
+            let kind: RunFileChange.Kind
+            switch (before, after) {
+            case (nil, nil): continue
+            case (nil, _): kind = .created
+            case (_, nil): kind = .deleted
+            default:
+                if before == after, before != .unavailable { continue }
+                kind = .modified
+            }
+            changes.append(RunFileChange(path: first.path, kind: kind, before: before, after: after,
+                                         isReported: first.isReported || last.isReported))
+        }
+        for last in later.changes where !earlierPaths.contains(last.path) {
+            changes.append(last)
+            if later.revertedPaths.contains(last.path) { reverted.insert(last.path) }
+        }
+        var stacked = RunReview(id: later.id, afterMessageID: later.afterMessageID, changes: changes,
+                                isTruncated: earlier.isTruncated || later.isTruncated)
+        stacked.isReviewed = earlier.isReviewed && later.isReviewed
+        stacked.revertedPaths = reverted
+        return stacked
+    }
 }
 
 /// An inline code review run from a `RunReviewCard` ("Review in…" with auto-send back enabled).
