@@ -272,11 +272,24 @@ struct EntryCardContent: View {
                     if let url = entry.url, window.showsPaneHeaderItem(.reviewComments) {
                         FileReviewCommentsButton(entry: entry, url: url, model: window)
                     }
+                    if let outline = window.diffOutlineController(for: entry.id, isPopup: isPopup),
+                       window.showsPaneHeaderItem(.diffOutline) {
+                        DiffOutlineButton(controller: outline)
+                    }
                     if modes.count > 1, window.showsPaneHeaderItem(.fileModes) {
                         FileModePicker(modes: modes, selection: Binding(
                             get: { mode },
                             set: { window.fileModes[entry.id] = $0 }
                         )).fixedSize()
+                    }
+                } else if let entry, entry.kind == .file, peekMode != nil {
+                    if let outline = window.diffOutlineController(for: entry.id, isPopup: isPopup),
+                       window.showsPaneHeaderItem(.diffOutline) {
+                        DiffOutlineButton(controller: outline)
+                    }
+                } else if let entry, entry.kind == .commit || entry.kind == .diff {
+                    if window.showsPaneHeaderItem(.diffOutline) {
+                        DiffOutlineButton(controller: window.diffOutlineController(for: entry.id, isPopup: isPopup))
                     }
                 } else if let entry, entry.kind == .settings, window.showsPaneHeaderItem(.settingsControls) {
                     SettingsHeaderControls(window: window, state: window.settingsViewState)

@@ -2392,6 +2392,7 @@ struct RunChangeDiffView: View {
     let entryID: SmartEntry.ID
     @ObservedObject var window: WorkspaceWindowModel
     @StateObject private var state = ViewState()
+    @StateObject private var outlineController = DiffOutlineController()
 
     private final class ViewState: ObservableObject {
         @Published var revert: RunRevertRequest?
@@ -2476,41 +2477,66 @@ struct RunChangeDiffView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 Divider()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if !change.hasDiff {
-                            Text("Binary or over 1 MB, so the earlier version wasn’t kept.")
-                                .font(.callout)
-                                .foregroundStyle(.paneSecondary)
-                        } else if change.hunks.isEmpty {
-                            Text("No textual differences.")
-                                .font(.callout)
-                                .foregroundStyle(.paneSecondary)
-                        } else {
-                            let maxLine = change.hunks.reduce(0) { acc, hunk in
-                                max(acc, hunk.lines.reduce(0) { max($0, $1.oldLine ?? 0, $1.newLine ?? 0) })
-                            }
-                            let gutterWidth = maxLine > 0 ? max(2, String(maxLine).count) : 0
-                            ForEach(change.hunks.indices, id: \.self) { hunkIndex in
-                                let hunk = change.hunks[hunkIndex]
-                                VStack(alignment: .leading, spacing: 4) {
-                                    if change.kind != .deleted {
-                                        Button("Open in Context") {
-                                            window.openRunChange(change.path, line: hunk.focusLine, placement: .forClick)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Color.clear.frame(height: 0).id("top")
+                            if !change.hasDiff {
+                                Text("Binary or over 1 MB, so the earlier version wasn’t kept.")
+                                    .font(.callout)
+                                    .foregroundStyle(.paneSecondary)
+                            } else if change.hunks.isEmpty {
+                                Text("No textual differences.")
+                                    .font(.callout)
+                                    .foregroundStyle(.paneSecondary)
+                            } else {
+                                let maxLine = change.hunks.reduce(0) { acc, hunk in
+                                    max(acc, hunk.lines.reduce(0) { max($0, $1.oldLine ?? 0, $1.newLine ?? 0) })
+                                }
+                                let gutterWidth = maxLine > 0 ? max(2, String(maxLine).count) : 0
+                                ForEach(change.hunks.indices, id: \.self) { hunkIndex in
+                                    let hunk = change.hunks[hunkIndex]
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        if change.kind != .deleted {
+                                            Button("Open in Context") {
+                                                window.openRunChange(change.path, line: hunk.focusLine, placement: .forClick)
+                                            }
+                                            .buttonStyle(.link)
+                                            .font(.caption)
+                                            .help("Open \(change.path) at line \(hunk.focusLine); Back (⌃⌘←) returns to where you were")
                                         }
-                                        .buttonStyle(.link)
-                                        .font(.caption)
-                                        .help("Open \(change.path) at line \(hunk.focusLine); Back (⌃⌘←) returns to where you were")
+                                        InlineHunkDiffView(hunkText: hunk.text, gutterWidth: gutterWidth, window: window)
                                     }
-                                    InlineHunkDiffView(hunkText: hunk.text, gutterWidth: gutterWidth, window: window)
+                                    .id(hunkIndex)
                                 }
                             }
+                            Color.clear.frame(height: 0).id("bottom")
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .onChange(of: outlineController.scrollRequest) {
+                        guard let target = outlineController.pendingTarget else { return }
+                        switch target {
+                        case .top:
+                            proxy.scrollTo("top", anchor: .top)
+                        case .bottom:
+                            proxy.scrollTo("bottom", anchor: .bottom)
+                        case .runHunk(let hunkIndex):
+                            proxy.scrollTo(hunkIndex, anchor: .top)
+                        case .runFile(let targetPath):
+                            if let targetIndex = review.changes.firstIndex(where: { $0.path == targetPath }) {
+                                navigate(in: review, to: targetIndex)
+                            }
+                        default:
+                            break
                         }
                     }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            .onAppear { outlineController.update(from: review, currentPath: path) }
+            .onChange(of: review.changes.count) { outlineController.update(from: review, currentPath: path) }
+            .registerDiffOutline(outlineController, entryID: entryID, in: window)
             .sheet(item: $state.revert) { request in
                 RunRevertSheet(request: request) { choices in
                     window.applyRevert(request.plans, choices: choices, reviewID: review.id, chatID: chatID)

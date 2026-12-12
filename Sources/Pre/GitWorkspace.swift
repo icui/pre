@@ -1412,6 +1412,7 @@ private struct HunkDiffView: View {
     let splitHunks: [SplitDiffDocument.Hunk]
     @ObservedObject var model: WorkspaceWindowModel
     @StateObject private var findController = SegmentedFindController()
+    @StateObject private var outlineController = DiffOutlineController()
 
     var body: some View {
         HunkDiffContent(
@@ -1423,9 +1424,11 @@ private struct HunkDiffView: View {
             splitHunks: splitHunks,
             model: model,
             findController: findController,
-            findState: findController.findState
+            findState: findController.findState,
+            outlineController: outlineController
         )
         .registerPaneFind(findController, entryID: findEntryID, in: model)
+        .registerDiffOutline(outlineController, entryID: findEntryID, in: model)
     }
 }
 
@@ -1439,6 +1442,7 @@ private struct HunkDiffContent: View {
     @ObservedObject var model: WorkspaceWindowModel
     @ObservedObject var findController: SegmentedFindController
     @ObservedObject var findState: EditorFindState
+    @ObservedObject var outlineController: DiffOutlineController
 
     private var prefersSplit: Bool {
         DiffLayoutMode.from(model.settings) == .split
@@ -1467,9 +1471,13 @@ private struct HunkDiffContent: View {
                     rawFallbackBody
                 }
             }
-            .onAppear { syncSegments(structured: structured, layout: effectiveLayout) }
+            .onAppear {
+                syncSegments(structured: structured, layout: effectiveLayout)
+                syncOutline(structured: structured)
+            }
             .onChange(of: renderedHunks) {
                 syncSegments(structured: structured, layout: effectiveLayout)
+                syncOutline(structured: structured)
                 if findState.isPresented {
                     findController.updateFindMatches(jumpToNearest: false)
                 }
@@ -1482,6 +1490,7 @@ private struct HunkDiffContent: View {
             }
             .onChange(of: structured) { _, newStructured in
                 syncSegments(structured: newStructured, layout: effectiveLayout)
+                syncOutline(structured: newStructured)
                 if findState.isPresented {
                     findController.updateFindMatches(jumpToNearest: false)
                 }
@@ -1516,6 +1525,7 @@ private struct HunkDiffContent: View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
+                    Color.clear.frame(height: 0).id(SplitDiffSegmentID.top)
                     if let modeChange = headerModeChange {
                         HStack(spacing: 8) {
                             Text("File mode")
@@ -1574,6 +1584,7 @@ private struct HunkDiffContent: View {
                             .id(segmentID)
                         }
                     }
+                    Color.clear.frame(height: 0).id(SplitDiffSegmentID.bottom)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .overlay(
@@ -1587,6 +1598,19 @@ private struct HunkDiffContent: View {
             .onChange(of: findController.scrollRequest) {
                 if let target = findController.activeMatchTarget {
                     scrollToDiffMatch(target, using: proxy)
+                }
+            }
+            .onChange(of: outlineController.scrollRequest) {
+                guard let target = outlineController.pendingTarget else { return }
+                switch target {
+                case .top:
+                    proxy.scrollTo(SplitDiffSegmentID.top, anchor: .top)
+                case .bottom:
+                    proxy.scrollTo(SplitDiffSegmentID.bottom, anchor: .bottom)
+                case .segment(let segment):
+                    proxy.scrollTo(segment, anchor: .top)
+                default:
+                    break
                 }
             }
         }
@@ -1615,7 +1639,27 @@ private struct HunkDiffContent: View {
                     }
                 }
             }
+            .onChange(of: outlineController.scrollRequest) {
+                guard let target = outlineController.pendingTarget else { return }
+                switch target {
+                case .top:
+                    proxy.scrollTo(0, anchor: .top)
+                case .bottom:
+                    proxy.scrollTo(hunks.hunks.count, anchor: .bottom)
+                case .rawHunk(let index):
+                    proxy.scrollTo(index + 1, anchor: .top)
+                default:
+                    break
+                }
+            }
         }
+    }
+
+    private func syncOutline(structured: Bool) {
+        outlineController.onShowFind = { [weak findController] query in
+            findController?.presentFind(query: query)
+        }
+        outlineController.update(fromHunks: structured ? splitHunks : [], rawCount: hunks.hunks.count)
     }
 
     private func syncSegments(structured: Bool, layout: DiffLayoutMode) {
@@ -1715,6 +1759,7 @@ struct GitContent: View {
                             unifiedText: patch.text,
                             entryID: effectiveFindEntryID,
                             title: entry.kind == .commit ? "Find in Commit" : "Find in Diff",
+                            prefersFileOutline: entry.kind == .commit,
                             window: model
                         )
                     }

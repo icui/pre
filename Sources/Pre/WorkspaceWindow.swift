@@ -197,6 +197,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Each task run's SwiftTerm view and PTY, kept while the build entry stays open.
     var taskControllers: [SmartEntry.ID: TerminalController] = [:]
     var paneFindControllers: [PaneFindRegistrationKey: any FindBarController] = [:]
+    var diffOutlineControllers: [PaneFindRegistrationKey: DiffOutlineController] = [:]
     /// Last resolved launch for each task run, used as fallback on Rerun.
     var taskLaunches: [SmartEntry.ID: ResolvedTaskLaunch] = [:]
     /// Line scanner per task run for incremental `path:line[:column]` detection.
@@ -1699,6 +1700,22 @@ final class WorkspaceWindowModel: ObservableObject {
                 DispatchQueue.main.async { [weak self] in self?.objectWillChange.send() }
             }
         }
+    }
+
+    func registerDiffOutlineController(_ controller: DiffOutlineController, for key: PaneFindRegistrationKey) {
+        diffOutlineControllers[key] = controller
+        DispatchQueue.main.async { [weak self] in self?.objectWillChange.send() }
+    }
+
+    func unregisterDiffOutlineController(_ controller: DiffOutlineController, for key: PaneFindRegistrationKey) {
+        if let existing = diffOutlineControllers[key], existing === controller {
+            diffOutlineControllers.removeValue(forKey: key)
+            DispatchQueue.main.async { [weak self] in self?.objectWillChange.send() }
+        }
+    }
+
+    func diffOutlineController(for entryID: SmartEntry.ID, isPopup: Bool) -> DiffOutlineController? {
+        diffOutlineControllers[PaneFindRegistrationKey(entryID: entryID, isPopup: isPopup)]
     }
 
     /// The active in-page Find controller for the focused control or active pane/popup.

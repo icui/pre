@@ -29,6 +29,8 @@ Diff views — working changes, file comparisons, commits, branch changes, and c
 
 Press **⌘F** in a diff to search. Moving to the next or previous match scrolls it into view.
 
+Click the **Outline** button in the header bar of a commit, diff, file diff mode, or chat change review to jump between changed files or hunks (filterable when there are five or more items), or jump to the top, bottom, or Find. Right-click the header bar to show or hide it.
+
 ## Browse commit history
 
 Open **Changes** to see working changes and commit history together. Wide panes show them side by side. Narrow or tall panes stack them. Drag the divider to resize the sections, or click the clock button at the top right of **Changes** to hide or show commit history. Pre remembers the divider position separately for each layout, even after you quit. Filter commits by subject, author or hash, click **Load More Commits** to load past the initial 200, and click a commit to inspect its patch (right-click a row for **Open**, **Open as Popup**, or **Copy Commit Hash**). You can also right-click any commit in the sidebar and choose **Show Commit History in Changes**.

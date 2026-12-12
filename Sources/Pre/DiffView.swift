@@ -83,6 +83,7 @@ struct DiffPatchView: View {
     let unifiedText: AttributedString
     let entryID: SmartEntry.ID
     var title: String = "Find in Diff"
+    var prefersFileOutline: Bool = false
     @ObservedObject var window: WorkspaceWindowModel
 
     private var prefersSplit: Bool {
@@ -101,6 +102,7 @@ struct DiffPatchView: View {
                     layout: effectiveLayout,
                     entryID: entryID,
                     title: title,
+                    prefersFileOutline: prefersFileOutline,
                     window: window
                 )
             } else {
@@ -119,6 +121,8 @@ struct DiffPatchView: View {
 
 /// Segment IDs for `SegmentedFindController` in split and unified diffs.
 enum SplitDiffSegmentID: Hashable {
+    case top
+    case bottom
     /// Scroll-only ID of a Split row. It sits on the lazy stack's direct child, because
     /// `ScrollViewReader` can't find an ID deeper inside a row that isn't drawn yet.
     case row(file: Int, hunk: Int, row: Int)
@@ -150,18 +154,23 @@ private struct SearchableSplitDiffView: View {
     let layout: DiffLayoutMode
     let entryID: SmartEntry.ID
     let title: String
+    let prefersFileOutline: Bool
     @ObservedObject var window: WorkspaceWindowModel
     @StateObject private var findController = SegmentedFindController()
+    @StateObject private var outlineController = DiffOutlineController()
 
     var body: some View {
         SearchableSplitDiffContent(
             document: document,
             layout: layout,
             title: title,
+            prefersFileOutline: prefersFileOutline,
             findController: findController,
-            findState: findController.findState
+            findState: findController.findState,
+            outlineController: outlineController
         )
         .registerPaneFind(findController, entryID: entryID, in: window)
+        .registerDiffOutline(outlineController, entryID: entryID, in: window)
     }
 }
 
@@ -169,8 +178,10 @@ private struct SearchableSplitDiffContent: View {
     let document: SplitDiffDocument
     let layout: DiffLayoutMode
     let title: String
+    let prefersFileOutline: Bool
     @ObservedObject var findController: SegmentedFindController
     @ObservedObject var findState: EditorFindState
+    @ObservedObject var outlineController: DiffOutlineController
 
     var body: some View {
         let _ = findController.highlightRevision
@@ -183,6 +194,7 @@ private struct SearchableSplitDiffContent: View {
                 ScrollView(.vertical) {
                     // Not lazy: scrolling to a match inside nested lazy stacks lands in the wrong place.
                     VStack(alignment: .leading, spacing: 12) {
+                        Color.clear.frame(height: 0).id(SplitDiffSegmentID.top)
                         if !document.preamble.isEmpty {
                             SplitDiffPreambleView(
                                 lines: document.preamble,
@@ -198,6 +210,7 @@ private struct SearchableSplitDiffContent: View {
                                 scrollRequest: findController.scrollRequest
                             )
                         }
+                        Color.clear.frame(height: 0).id(SplitDiffSegmentID.bottom)
                     }
                     .padding(12)
                     .popupSafeTextSelection()
@@ -208,11 +221,28 @@ private struct SearchableSplitDiffContent: View {
                         scrollToDiffMatch(target, using: proxy)
                     }
                 }
+                .onChange(of: outlineController.scrollRequest) {
+                    guard let target = outlineController.pendingTarget else { return }
+                    switch target {
+                    case .top:
+                        proxy.scrollTo(SplitDiffSegmentID.top, anchor: .top)
+                    case .bottom:
+                        proxy.scrollTo(SplitDiffSegmentID.bottom, anchor: .bottom)
+                    case .segment(let segment):
+                        proxy.scrollTo(segment, anchor: .top)
+                    default:
+                        break
+                    }
+                }
             }
         }
-        .onAppear { syncSegments() }
+        .onAppear {
+            syncSegments()
+            syncOutline()
+        }
         .onChange(of: document) {
             syncSegments()
+            syncOutline()
             if findState.isPresented {
                 findController.updateFindMatches(jumpToNearest: false)
             }
@@ -223,6 +253,13 @@ private struct SearchableSplitDiffContent: View {
                 findController.updateFindMatches(jumpToNearest: false)
             }
         }
+    }
+
+    private func syncOutline() {
+        outlineController.onShowFind = { [weak findController] query in
+            findController?.presentFind(query: query)
+        }
+        outlineController.update(from: document, prefersFileOutline: prefersFileOutline)
     }
 
     private func syncSegments() {

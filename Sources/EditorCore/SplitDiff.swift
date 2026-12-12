@@ -98,6 +98,52 @@ public struct SplitDiffDocument: Equatable, Sendable {
             self.rows = rows
             self.unifiedRows = unifiedRows
         }
+
+        public var addedCount: Int { unifiedRows.count { $0.kind == .added } }
+        public var removedCount: Int { unifiedRows.count { $0.kind == .removed } }
+
+        /// Splits a unified hunk header (`@@ -old,count +new,count @@ context`) into a human-readable
+        /// line label and the trailing context heading, if any.
+        public var outlineSummary: (lineLabel: String, context: String) {
+            Self.parseOutlineSummary(header: header, fragmentLength: fragmentLength)
+        }
+
+        public static func parseOutlineSummary(header: String, fragmentLength: Int) -> (lineLabel: String, context: String) {
+            let clamped = min(max(fragmentLength, 0), header.count)
+            let splitIndex = header.index(header.startIndex, offsetBy: clamped)
+            let rangePart = String(header[..<splitIndex])
+            let context = String(header[splitIndex...]).trimmingCharacters(in: .whitespaces)
+            let lineLabel = formatLineLabel(from: rangePart)
+            return (lineLabel, context)
+        }
+
+        private static func formatLineLabel(from rangePart: String) -> String {
+            func parsePair(prefix: Character) -> (start: Int, count: Int)? {
+                guard let marker = rangePart.firstIndex(of: prefix) else { return nil }
+                let after = rangePart[rangePart.index(after: marker)...]
+                let token = after.prefix { $0.isNumber || $0 == "," }
+                guard !token.isEmpty else { return nil }
+                let parts = token.split(separator: ",", maxSplits: 1)
+                guard let start = Int(parts[0]) else { return nil }
+                let count = parts.count > 1 ? (Int(parts[1]) ?? 1) : 1
+                return (start, count)
+            }
+
+            if let newRange = parsePair(prefix: "+"), newRange.count > 0 {
+                return newRange.count == 1
+                    ? "Line \(newRange.start)"
+                    : "Lines \(newRange.start)–\(newRange.start + newRange.count - 1)"
+            }
+            if let oldRange = parsePair(prefix: "-"), oldRange.count > 0 {
+                return oldRange.count == 1
+                    ? "Line \(oldRange.start)"
+                    : "Lines \(oldRange.start)–\(oldRange.start + oldRange.count - 1)"
+            }
+            if let newRange = parsePair(prefix: "+") {
+                return "Line \(newRange.start)"
+            }
+            return rangePart.trimmingCharacters(in: .whitespaces)
+        }
     }
 
     public struct FileSection: Equatable, Sendable {
@@ -129,6 +175,9 @@ public struct SplitDiffDocument: Equatable, Sendable {
             self.hunks = hunks
             self.lineNumberWidth = lineNumberWidth
         }
+
+        public var addedCount: Int { hunks.reduce(0) { $0 + $1.addedCount } }
+        public var removedCount: Int { hunks.reduce(0) { $0 + $1.removedCount } }
     }
 
     public let preamble: [PreambleLine]
