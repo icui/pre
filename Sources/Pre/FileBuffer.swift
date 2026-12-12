@@ -364,18 +364,6 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         gutter?.needsDisplay = true
         textView.needsDisplay = true
 
-        if UserDefaults.standard.bool(forKey: "PreSettingsDebug") {
-            NSLog("PreSettings: buffer=%@ lang=%@ tabSize=%d insertSpaces=%@ detected=%@ wrap=%@ font=%@ %.1fpt lineNumbers=%@",
-                  url.lastPathComponent,
-                  languageID ?? "plain",
-                  newIndent.tabSize,
-                  newIndent.insertSpaces ? "true" : "false",
-                  detectedIndentation.map { "\($0.insertSpaces ? "spaces" : "tabs"):\($0.tabSize)" } ?? "none",
-                  wordWrap ? "true" : "false",
-                  font.fontName,
-                  Double(font.pointSize),
-                  newSettings.lineNumbers ? "true" : "false")
-        }
     }
 
     private func syncIndentationToTextView() {

@@ -397,8 +397,6 @@ final class SwipeController: ObservableObject {
                 if sidebarTable?.window !== window { sidebarTable = nil }
                 cacheSidebarTableIfNeeded()
             }
-            // `-PreSwipeDisabled YES` turns swipe handling off, as a control for testing.
-            guard !UserDefaults.standard.bool(forKey: "PreSwipeDisabled") else { return }
             if monitor == nil, window != nil { installMonitor() }
         }
     }

@@ -330,13 +330,12 @@ final class PreAppDelegate: NSObject, NSApplicationDelegate {
 
     var workspaceWindowAction: OpenWindowAction?
 
+    /// Finder, the Dock and the `pre` shell command: folders open as workspace windows, files in
+    /// the window whose folder holds them. Deferred a turn so a cold launch has its window action.
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let workspaceWindowAction else { return }
-        let registry = WorkspaceRegistry.shared
-        for url in urls where url.isFileURL {
-            guard (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType)?.conforms(to: .folder) == true
-            else { continue }
-            registry.open(url, from: registry.activeWindow, openWindow: workspaceWindowAction)
+        DispatchQueue.main.async { [weak self] in
+            guard let workspaceWindowAction = self?.workspaceWindowAction else { return }
+            WorkspaceRegistry.shared.openFromOutside(urls.filter(\.isFileURL), openWindow: workspaceWindowAction)
         }
     }
 

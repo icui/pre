@@ -44,6 +44,9 @@ for key in CFBundleExecutable CFBundleName CFBundleDisplayName; do
 done
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$CONTENTS_DIR/Info.plist"
 cp "$ROOT_DIR/Resources/Pre.icns" "$RESOURCES_DIR/Pre.icns"
+# The `pre` shell command (Settings › Environment › Shell Command links it onto the PATH).
+cp "$ROOT_DIR/Resources/pre" "$RESOURCES_DIR/pre"
+chmod +x "$RESOURCES_DIR/pre"
 cp -R "$ROOT_DIR/docs/help" "$RESOURCES_DIR/Help"
 cp -R "$ROOT_DIR/docs/skills" "$RESOURCES_DIR/Skills"
 # KaTeX and the page that typesets chat display equations (see Vendor/KaTeX/README.md).

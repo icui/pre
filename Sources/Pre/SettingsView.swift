@@ -1062,6 +1062,9 @@ private struct SettingsContent: View {
                                      range: 0...100, context: editContext, accessibilityID: "PreTerminalHistoryLimit")
             }
         }
+        if !filtering || matchesKeywords(["shell command", "pre", "path", "terminal", "cli", "install"]) {
+            ShellCommandSection(installer: .shared)
+        }
         if showEnv {
             environmentSection
         }
@@ -2403,6 +2406,55 @@ private struct SettingTextRowInner: View {
             base.accessibilityIdentifier(accessibilityID)
         } else {
             base
+        }
+    }
+}
+
+/// Install or remove the `pre` command that opens files and folders from a terminal.
+private struct ShellCommandSection: View {
+    @ObservedObject var installer: ShellCommandInstaller
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Text(statusText)
+                            .foregroundStyle(.paneSecondary)
+                        switch installer.status {
+                        case .installed:
+                            Button("Remove") { installer.remove() }
+                        case .notInstalled, .otherPre:
+                            Button("Add to PATH") { installer.install() }
+                        case .taken:
+                            EmptyView()
+                        }
+                    }
+                    .accessibilityIdentifier("PreShellCommandControls")
+                } label: {
+                    Text("`\(installer.commandName)` Command")
+                }
+                Text("Open folders and files from a terminal, such as `\(installer.commandName) .` or `\(installer.commandName) README.md`. Pre links it in \(installer.directory); macOS asks for an administrator password.")
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+                if let error = installer.errorMessage {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+        } header: {
+            Text("Shell Command")
+        }
+        .onAppear { installer.refresh() }
+    }
+
+    private var statusText: String {
+        switch installer.status {
+        case .installed: "Installed at \(installer.linkPath)"
+        case .notInstalled: "Not installed"
+        case .otherPre: "Points to another copy of Pre"
+        case .taken: "\(installer.linkPath) belongs to another program"
         }
     }
 }

@@ -2709,6 +2709,8 @@ struct WorkspaceWindow: View {
             WorkspaceRegistry.shared.window(model, holds: model.mainFolder)
             refreshEntries()
             model.refreshKeyResponder()
+            let pendingFiles = WorkspaceRegistry.shared.takePendingFiles(for: model)
+            if !pendingFiles.isEmpty { model.openAll(pendingFiles) }
             if let command = WorkspaceRegistry.shared.pendingUtility {
                 WorkspaceRegistry.shared.pendingUtility = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {

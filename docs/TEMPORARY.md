@@ -22,10 +22,7 @@ Set with `open "build/Pre Dev.app" --args -Key value` or `defaults write dev.ccu
 | `PreIntelligenceFixture` (any name, or `unavailable`) | `Sources/Pre/IntelligenceCoordinator.swift` | Replaces the on-device model with recorded intent and ranking answers, or simulates it being unavailable. | Keep. |
 | `PreGHExecutable` (absolute path) | `ghExecutable` in `Sources/Pre/GitHubWorkspace.swift` | Runs this script instead of `gh`, for GitHub checks with `Tests/EditorCoreTests/Fixtures/gh/fake-gh.sh`. | Keep (agent tool). |
 | `PreSwipeDebug` | `Sources/Pre/SwipeController.swift` | Logs swipe frames and state. | Keep. |
-| `PreSwipeDisabled` | `SwipeController.swift` | Turns sidebar swipes off for scripted runs. | Keep. |
 | `PreAnimationScale` | `SwipeController.swift` | Slows or speeds swipe animation for frame-by-frame captures. | Keep. |
-| `PreFindDebug` | `Sources/Pre/FindInFilesView.swift` | Logs Find in Files timing and counts. | Keep. |
-| `PreSettingsDebug` | `Sources/Pre/FileBuffer.swift` | Logs the editor settings applied to each buffer. | Keep. |
 | `PreIntelligenceDebug` | `IntelligenceCoordinator.swift` | Logs on-device model decisions and timing. | Keep. |
 
 ## Test-only switches

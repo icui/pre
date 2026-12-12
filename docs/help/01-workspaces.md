@@ -6,7 +6,8 @@ Each Pre window belongs to one **main workspace folder** and any number of **ref
 
 | Goal | How |
 | --- | --- |
-| Open a workspace folder | **File → Open Workspace Folder…** (`⇧⌘O`), or drag a folder from Finder onto the Pre app icon |
+| Open a workspace folder | **File → Open Workspace Folder…** (`⇧⌘O`), drag a folder from Finder onto the Pre app icon, or run `pre <folder>` in a terminal |
+| Open a file from Finder or a terminal | Drag it onto the Pre app icon, choose **Open With → Pre**, or run `pre <file>`; it opens in the window whose folder holds it, otherwise in the frontmost window |
 | Open any file or folder in this window | **File → Open…** (`⌘O`), or drag items from Finder onto the window (a highlight shows the drop target) |
 | Reopen a recent workspace folder | **File → Open Recent**, or right-click Pre's Dock icon and choose a folder |
 | Add a reference folder | **File → Add Reference Folder…** (`⌥⌘O`) |
@@ -14,6 +15,18 @@ Each Pre window belongs to one **main workspace folder** and any number of **ref
 | Preview files in **Projects** | Shown automatically when a file is selected (press **⇧⌘P** to toggle the preview pane on or off) |
 
 If a workspace folder is already open in another window, Pre brings that window forward. Opening the main folder, a reference folder, or a pinned item reopens its existing entry.
+
+## Open from a terminal
+
+Click **Add to PATH** in **Settings → Environment → Shell Command** once (macOS asks for an administrator password). Then:
+
+```sh
+pre .              # open the current folder as a workspace
+pre src/main.swift # open a file
+pre a.txt b.txt    # in each window, the first opens, the rest are added to the sidebar with a dot
+```
+
+Files go to the window whose folder holds them, including a folder named in the same command (`pre . README.md`); the window with the first file named ends up in front. `pre` with no paths brings Pre forward; `pre --help` lists the options. Click **Remove** in the same place to take it off the PATH.
 
 ## Open several items at once
 

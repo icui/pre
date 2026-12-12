@@ -15,6 +15,8 @@ final class WorkspaceRegistry: ObservableObject {
     @Published private(set) var activeWindow: WorkspaceWindowModel?
     /// App command to present after opening a Home window from a zero-window state.
     var pendingUtility: EditorCommand?
+    /// Files to open in the Home window that opening from outside started with no window open.
+    var pendingFiles: [URL] = []
     private var openFolders: [ObjectIdentifier: URL] = [:]
     private var resolvedFolders: [ObjectIdentifier: String] = [:]
     private let models = NSHashTable<WorkspaceWindowModel>.weakObjects()
@@ -144,6 +146,62 @@ final class WorkspaceRegistry: ObservableObject {
             // A window presenting this value is brought to the front instead of duplicated.
             openWindow(id: WorkspaceWindow.sceneID, value: url)
         }
+    }
+
+    /// Folders open as workspace windows; each file opens in the window whose main or reference
+    /// folder holds it (including a folder opened by this same call), else the frontmost window,
+    /// else a new Home window.
+    func openFromOutside(_ urls: [URL], openWindow: OpenWindowAction) {
+        var files: [URL] = []
+        var newFolders: [URL] = []
+        for url in urls.map(FileNode.canonical) {
+            if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                open(url, from: activeWindow, openWindow: openWindow)
+                // Its new window registers only once it appears.
+                if window(for: url) == nil { newFolders.append(url) }
+            } else if FileManager.default.fileExists(atPath: url.path) {
+                files.append(url)
+            }
+        }
+        guard !files.isEmpty else { return }
+        let fallback = activeWindow ?? windows.first
+        var byWindow: [(window: WorkspaceWindowModel, files: [URL])] = []
+        var needsHome = false
+        for file in files {
+            if let target = windows.first(where: { $0.containingFolder(of: file) != nil }) {
+                if let index = byWindow.firstIndex(where: { $0.window === target }) {
+                    byWindow[index].files.append(file)
+                } else {
+                    byWindow.append((target, [file]))
+                }
+            } else if newFolders.contains(where: { DiskChanges.url(file, isAtOrUnder: $0) }) {
+                pendingFiles.append(file)
+            } else if let fallback {
+                if let index = byWindow.firstIndex(where: { $0.window === fallback }) {
+                    byWindow[index].files.append(file)
+                } else {
+                    byWindow.append((fallback, [file]))
+                }
+            } else {
+                pendingFiles.append(file)
+                needsHome = true
+            }
+        }
+        // Last to the front is the window holding the first file named.
+        for (window, files) in byWindow.reversed() {
+            window.window?.makeKeyAndOrderFront(nil)
+            window.openAll(files)
+        }
+        if needsHome { openWindow(id: WorkspaceWindow.sceneID) }
+        NSApp.activate()
+    }
+
+    /// Takes the pending files a newly shown window should open: those under its folders, or
+    /// all of them for a Home window.
+    func takePendingFiles(for window: WorkspaceWindowModel) -> [URL] {
+        let mine = pendingFiles.filter { window.mainFolder == nil || window.containingFolder(of: $0) != nil }
+        pendingFiles.removeAll { mine.contains($0) }
+        return mine
     }
 
     func chooseItem(for window: WorkspaceWindowModel) {

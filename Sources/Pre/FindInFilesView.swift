@@ -565,19 +565,6 @@ final class WorkspaceFindState: ObservableObject {
                     if self.results.isEmpty && !query.isRegex {
                         self.requestSpellingSuggestion(for: query, roots: roots, openOverrides: openOverrides, gitPath: gitPath, environment: env, generation: generation)
                     }
-                    if UserDefaults.standard.bool(forKey: "PreFindDebug") {
-                        let firstMs = summary.timeToFirstResultMilliseconds.map { String(format: "%.1f", $0) } ?? "none"
-                        NSLog("PreFind: query=%@ files=%d matches=%d scanned=%d binSkip=%d largeSkip=%d firstMs=%@ totalMs=%.1f truncated=%@",
-                              query.pattern,
-                              summary.filesMatched,
-                              summary.totalMatches,
-                              summary.filesScanned,
-                              summary.skippedBinaryFiles,
-                              summary.skippedLargeFiles,
-                              firstMs,
-                              summary.durationMilliseconds,
-                              summary.wasTruncated ? "true" : "false")
-                    }
                 case .failed(let error):
                     self.isSearching = false
                     self.results = []

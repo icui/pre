@@ -1,0 +1,56 @@
+#!/bin/sh
+# pre: opens files and folders in Pre from a terminal. Installed as a link from
+# Settings › Environment › Shell Command; lives at Pre.app/Contents/Resources/pre.
+
+self=$0
+while [ -L "$self" ]; do
+    link=$(readlink "$self")
+    case $link in
+        /*) self=$link ;;
+        *) self=$(dirname "$self")/$link ;;
+    esac
+done
+app=$(cd "$(dirname "$self")/../.." && pwd -P)
+name=$(basename "$0")
+
+usage() {
+    cat <<EOF
+Usage: $name [<path> ...]
+
+Opens each folder as a workspace window, and each file in the window whose
+folder holds it (or the frontmost window). With no paths, brings Pre forward.
+
+  $name .              Open the current folder as a workspace
+  $name README.md      Open a file
+
+Options:
+  -h, --help       Show this help
+  -v, --version    Show Pre's version
+EOF
+}
+
+count=$#
+rest=
+while [ "$count" -gt 0 ]; do
+    arg=$1
+    shift
+    count=$((count - 1))
+    if [ -z "$rest" ]; then
+        case $arg in
+            -h|--help) usage; exit 0 ;;
+            -v|--version) plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist"; exit 0 ;;
+            --) rest=1; continue ;;
+            -*) echo "$name: unknown option: $arg" >&2; usage >&2; exit 64 ;;
+        esac
+    fi
+    if [ ! -e "$arg" ]; then
+        echo "$name: no such file or folder: $arg" >&2
+        exit 1
+    fi
+    # Absolute, so `open` never reads a path as an option.
+    case $arg in
+        /*) set -- "$@" "$arg" ;;
+        *) set -- "$@" "$PWD/$arg" ;;
+    esac
+done
+exec open -a "$app" "$@"
