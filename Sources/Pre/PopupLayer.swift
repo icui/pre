@@ -468,9 +468,16 @@ struct EntryCardContent: View {
         }
     }
 
+    private var isProvisionalPane: Bool {
+        guard !isPopup, let entry,
+              let pane = window.layout.pane(containing: entry.id) else { return false }
+        return window.layout.isProvisional(pane)
+    }
+
     private var title: some View {
         Label {
             Text(entry?.title ?? "Pane")
+                .italic(isProvisionalPane)
         } icon: {
             EntryIconView(entry: entry, isInPane: false, size: 13)
                 .symbolRenderingMode(.monochrome)

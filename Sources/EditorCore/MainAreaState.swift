@@ -164,6 +164,8 @@ public struct MainAreaState: Equatable, Sendable, Codable {
 
     public mutating func focus(_ pane: MainAreaLayout.PaneID) { layout.focus(pane) }
 
+    public mutating func commitProvisional(_ pane: MainAreaLayout.PaneID) { layout.commitProvisional(pane) }
+
     public mutating func setSplitFraction(_ fraction: Double, for divider: SplitGeometry.Divider.ID) {
         layout.setSplitFraction(fraction, for: divider)
     }
@@ -181,18 +183,19 @@ public struct MainAreaState: Equatable, Sendable, Codable {
         layout.splitBlank(from: pane, edge: edge, splitRoot: splitRoot)
     }
 
-    /// Opens an entry in the fixed layout (blank slot or least recently used pane).
+    /// Opens an entry in the fixed layout (blank slot, provisional pane, or least recently used pane).
     @discardableResult
-    public mutating func open(_ entry: SmartEntry) -> MainAreaLayout.PaneID {
+    public mutating func open(_ entry: SmartEntry, provisional: Bool = false) -> MainAreaLayout.PaneID {
         popups.removeAll { $0.entry == entry.id }
-        return layout.open(entry.id)
+        return layout.open(entry.id, provisional: provisional)
     }
 
     /// Opens an entry at an explicit location (a drop or a directional menu command). An entry
     /// already in another pane swaps when dropped onto the center of an occupied pane, moves when
     /// dropped onto a blank slot or split edge, and is only focused when dropped on its own pane.
     @discardableResult
-    public mutating func open(_ entry: SmartEntry, at location: MainAreaLayout.Location?) -> MainAreaLayout.PaneID {
+    public mutating func open(_ entry: SmartEntry, at location: MainAreaLayout.Location?,
+                              provisional: Bool = false) -> MainAreaLayout.PaneID {
         popups.removeAll { $0.entry == entry.id }
         if let existing = layout.pane(containing: entry.id) {
             guard let location, existing != location.pane, layout.contains(pane: location.pane) else {
@@ -209,7 +212,7 @@ public struct MainAreaState: Equatable, Sendable, Codable {
                 layout.removeSlot(existing)
             }
         }
-        return layout.open(entry.id, at: location)
+        return layout.open(entry.id, at: location, provisional: provisional)
     }
 
     public mutating func navigate(in pane: MainAreaLayout.PaneID, offset: Int) {

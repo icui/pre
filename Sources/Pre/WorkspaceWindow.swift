@@ -1254,7 +1254,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let existing = area.layout.pane(containing: entry.id) {
             area.focus(existing)
         } else {
-            area.open(entry, at: area.layout.focusedPane.map { .replace($0) })
+            area.open(entry, at: area.layout.focusedPane.map { .replace($0) }, provisional: true)
         }
         syncSelection()
         intelligence.scheduleSidebarExtrasIfNeeded(in: self)
@@ -1271,8 +1271,16 @@ final class WorkspaceWindowModel: ObservableObject {
             }
             syncSelection()
             intelligence.scheduleSidebarExtrasIfNeeded(in: self)
+        } else if area.layout.isProvisional(pane) {
+            area.commitProvisional(pane)
         }
         activatePaneFocus()
+    }
+
+    /// Promotes a provisional pane to kept when the user interacts with it (scrolls or types).
+    func commitProvisionalPane(_ pane: MainAreaLayout.PaneID) {
+        guard area.layout.isProvisional(pane) else { return }
+        area.commitProvisional(pane)
     }
 
     /// True when choosing `entry` by name opens it as a popup: a utility that isn't in a pane, with Settings › Sidebar › Open Utilities as Popups on.
@@ -1285,7 +1293,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// drop on its edge, by menu), or only focuses an entry that is already in a pane there.
     /// `asConfigured` (a sidebar row, the Go menu, the input box's Sidebar matches, a utility's
     /// own command) lets utilities open as popups when no edge is given.
-    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false, unhide: Bool = true) {
+    func open(_ entry: SmartEntry, splitting edge: MainAreaLayout.Edge? = nil, asConfigured: Bool = false, unhide: Bool = true, provisional: Bool = true) {
         // Go › Terminal restores a dismissed launcher so it can be used again.
         if unhide, sidebarClose.hidden.contains(entry.id) {
             sidebarClose.unhide(entry.id)
@@ -1314,7 +1322,7 @@ final class WorkspaceWindowModel: ObservableObject {
         } else if area.popup?.entry == entry.id {
             area.expandPopup()
         } else {
-            area.open(entry)
+            area.open(entry, provisional: provisional)
         }
         let switchedTarget = area.layout.focusedPane != previousPane || area.focusedEntry != previousEntry
         activatePaneFocus(resignResponder: isSidebarFocused || switchedTarget)
@@ -1492,7 +1500,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if area.layout.isBlank(pane) {
             area.focus(pane)
         }
-        open(entry)
+        open(entry, provisional: false)
     }
 
     /// The empty pane's quick-create buttons chosen in Settings, minus those this window can't run.

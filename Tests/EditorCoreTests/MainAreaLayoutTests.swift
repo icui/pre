@@ -210,4 +210,56 @@ import Testing
         #expect(area.layout.slots.count == 1)
         #expect(area.layout.entry(in: p1) == "a")
     }
+
+    @Test func provisionalPaneIsReplacedFirstUntilCommitted() {
+        var layout = MainAreaLayout()
+        let first = layout.open("a", provisional: true)
+        // Single-pane layout never marks a pane provisional.
+        #expect(!layout.isProvisional(first))
+
+        let second = layout.open("b", at: .split(first, .right))
+        #expect(!layout.isProvisional(second))
+
+        // Opening provisionally replaces the LRU pane (first) and marks it provisional.
+        let opened1 = layout.open("c", provisional: true)
+        #expect(opened1 == first)
+        #expect(layout.focusedPane == first)
+        #expect(layout.isProvisional(first))
+        #expect(layout.entry(in: second) == "b")
+
+        // Next provisional open reuses the provisional pane instead of clobbering `second`.
+        let opened2 = layout.open("d", provisional: true)
+        #expect(opened2 == first)
+        #expect(layout.entry(in: first) == "d")
+        #expect(layout.entry(in: second) == "b")
+        #expect(layout.isProvisional(first))
+        #expect(layout.destinations(in: first, forward: false) == ["c", "a"])
+
+        // Interacting commits the provisional pane so the next open replaces `second` instead.
+        layout.commitProvisional(first)
+        #expect(!layout.isProvisional(first))
+
+        let opened3 = layout.open("e", provisional: true)
+        #expect(opened3 == second)
+        #expect(layout.entry(in: first) == "d")
+        #expect(layout.entry(in: second) == "e")
+        #expect(layout.isProvisional(second))
+
+        // Closing down to one occupied pane clears provisional state.
+        layout.close(first)
+        #expect(!layout.isProvisional(second))
+    }
+
+    @Test func provisionalStateIsTransientAcrossCodable() throws {
+        var layout = MainAreaLayout()
+        let first = layout.open("a")
+        _ = layout.open("b", at: .split(first, .right))
+        _ = layout.open("c", provisional: true)
+        #expect(layout.isProvisional(first))
+
+        let data = try JSONEncoder().encode(layout)
+        let decoded = try JSONDecoder().decode(MainAreaLayout.self, from: data)
+        #expect(!decoded.isProvisional(first))
+        #expect(decoded.entry(in: first) == "c")
+    }
 }

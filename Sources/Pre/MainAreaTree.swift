@@ -458,12 +458,21 @@ private struct CardMotionChrome: ViewModifier, Animatable {
         }
         .onDrop(of: (!isFloatingPopup && !isMinimizing) ? [.preSmartEntry] : [],
                 delegate: PaneDropDelegate(pane: pane, size: frame.size, model: model, controller: controller))
-        .background(FocusOnClick {
-            guard let pane,
-                  controller.popup == nil || controller.popup?.isDismissing == true else { return false }
-            model.focusPane(pane)
-            return true
-        } escape: { model.escape() })
+        .background(FocusOnClick(
+            isProvisional: pane.map(model.layout.isProvisional) ?? false,
+            action: {
+                guard let pane,
+                      controller.popup == nil || controller.popup?.isDismissing == true else { return false }
+                model.focusPane(pane)
+                return true
+            },
+            onInteract: {
+                guard let pane,
+                      controller.popup == nil || controller.popup?.isDismissing == true else { return }
+                model.commitProvisionalPane(pane)
+            },
+            escape: { model.escape() }
+        ))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityLabel)
         .scaleEffect(cardScale, anchor: cardScaleAnchor)
@@ -965,36 +974,48 @@ private struct PaneDropDelegate: DropDelegate {
 }
 
 /// Reports a left mouse-down inside its bounds without consuming it, so clicking in any
-/// content (including AppKit text views) focuses the pane.
+/// content (including AppKit text views) focuses the pane. When the pane is provisional, also
+/// reports scrolling or typing inside it so the pane is kept.
 private struct FocusOnClick: NSViewRepresentable {
+    var isProvisional: Bool = false
     /// Focuses the pane; false when the click belongs to something above it (the popup).
     let action: () -> Bool
+    /// Called when the user scrolls or types inside a provisional pane.
+    var onInteract: () -> Void = {}
     /// Escape while this pane holds the keys: closes a popup, or lets go of the keys.
     var escape: () -> Void = {}
 
     func makeNSView(context: Context) -> MonitorView {
         let view = MonitorView()
+        view.isProvisional = isProvisional
         view.action = action
+        view.onInteract = onInteract
         view.escape = escape
         return view
     }
 
     func updateNSView(_ view: MonitorView, context: Context) {
+        view.isProvisional = isProvisional
         view.action = action
+        view.onInteract = onInteract
         view.escape = escape
     }
 
     final class MonitorView: NSView {
+        var isProvisional = false
         var action: (() -> Bool)?
+        var onInteract: (() -> Void)?
         nonisolated(unsafe) private var monitor: Any?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
             guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .scrollWheel, .keyDown]) { [weak self] event in
                 MainActor.assumeIsolated {
-                    if let self, let window = self.window, event.window === window {
+                    guard let self, let window = self.window, event.window === window else { return }
+                    switch event.type {
+                    case .leftMouseDown:
                         let point = self.convert(event.locationInWindow, from: nil)
                         if self.bounds.contains(point) {
                             guard self.action?() == true else { return }
@@ -1003,23 +1024,41 @@ private struct FocusOnClick: NSViewRepresentable {
                             // as focused and Escape works the same everywhere.
                             DispatchQueue.main.async { [weak self] in self?.takeKeysUnlessInside() }
                         }
+                    case .scrollWheel:
+                        guard self.isProvisional, event.momentumPhase == [],
+                              abs(event.scrollingDeltaX) + abs(event.scrollingDeltaY) > 0 else { return }
+                        let point = self.convert(event.locationInWindow, from: nil)
+                        if self.bounds.contains(point) {
+                            self.onInteract?()
+                        }
+                    case .keyDown:
+                        guard self.isProvisional, event.keyCode != 53,
+                              event.modifierFlags.intersection([.command, .control]).isEmpty,
+                              self.isResponderInside(window) else { return }
+                        self.onInteract?()
+                    default:
+                        break
                     }
                 }
                 return event
             }
         }
 
-        private func takeKeysUnlessInside() {
-            guard let window else { return }
+        private func isResponderInside(_ window: NSWindow) -> Bool {
             var responder = window.firstResponder
+            if responder === self { return true }
             if let editor = responder as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSView {
                 responder = field
             }
-            if let view = responder as? NSView, view !== self, view !== window.contentView,
-               !self.isDescendant(of: view) {
+            if let view = responder as? NSView, view !== window.contentView, !self.isDescendant(of: view) {
                 let rect = convert(view.convert(view.visibleRect, to: nil), from: nil)
-                if !rect.isEmpty, bounds.contains(CGPoint(x: rect.midX, y: rect.midY)) { return }
+                return !rect.isEmpty && bounds.contains(CGPoint(x: rect.midX, y: rect.midY))
             }
+            return false
+        }
+
+        private func takeKeysUnlessInside() {
+            guard let window, !isResponderInside(window) else { return }
             window.makeFirstResponder(self)
         }
 

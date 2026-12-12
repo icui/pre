@@ -66,6 +66,13 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     private var recency: [PaneID] = []
     /// Blank slots ordered from oldest emptied to most recently emptied.
     private var blankOrder: [PaneID] = []
+    /// Panes opened automatically (e.g. from the sidebar, Projects, or Next Unread) that haven't
+    /// been interacted with yet and should be replaced first on the next open. Transient: not persisted.
+    private var provisionalPanes: Set<PaneID> = []
+
+    private enum CodingKeys: String, CodingKey {
+        case root, focusedPane, nextPaneID, histories, fractions, recency, blankOrder
+    }
 
     public func destinations(in pane: PaneID, forward: Bool) -> [String] {
         guard let history = histories[pane] else { return [] }
@@ -162,6 +169,18 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         slots.first { $0.pane == pane }.map { $0.entry == nil } ?? false
     }
 
+    /// True when `pane` was opened automatically in a multi-pane layout and hasn't been interacted
+    /// with yet, so the next automatic open replaces it before older panes.
+    public func isProvisional(_ pane: PaneID) -> Bool {
+        leaves.count > 1 && provisionalPanes.contains(pane)
+    }
+
+    /// Marks a provisional pane as kept (most recently used) after the user interacts with it.
+    public mutating func commitProvisional(_ pane: PaneID) {
+        guard provisionalPanes.remove(pane) != nil, entry(in: pane) != nil else { return }
+        touch(pane)
+    }
+
     public func pane(containing entry: String) -> PaneID? {
         leaves.first { $0.entry == entry }?.pane
     }
@@ -194,12 +213,14 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     }
 
     /// Opens `entry` and focuses its pane, which is returned. An entry that already has a pane
-    /// is only focused. With no location, uses the fixed-layout rule: fills the focused blank
-    /// slot, else the most recently emptied blank slot, else replaces the least recently used
-    /// occupied pane (keeping its Back/Forward history). Explicit locations replace or split
-    /// the named slot.
+    /// is only focused (and committed if it was provisional). With no location, uses the
+    /// fixed-layout rule: fills the focused blank slot, else the most recently emptied blank slot,
+    /// else replaces a provisional pane, else replaces the least recently used occupied pane
+    /// (keeping its Back/Forward history). Explicit locations replace or split the named slot.
+    /// When `provisional` is true in a multi-pane layout, the pane stays replaceable until the
+    /// user interacts with it.
     @discardableResult
-    public mutating func open(_ entry: String, at location: Location? = nil) -> PaneID {
+    public mutating func open(_ entry: String, at location: Location? = nil, provisional: Bool = false) -> PaneID {
         if let existing = pane(containing: entry) {
             focusedPane = existing
             touch(existing)
@@ -230,7 +251,13 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         }
         self.root = Self.replacing(root, pane: target, entry: entry)
         focusedPane = target
-        touch(target)
+        if provisional && leaves.count > 1 {
+            blankOrder.removeAll { $0 == target }
+            recency.removeAll { $0 == target }
+            provisionalPanes.insert(target)
+        } else {
+            touch(target)
+        }
         return target
     }
 
@@ -242,6 +269,12 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
             return blank
         }
         let occupied = leaves.map(\.pane)
+        if let focusedPane, provisionalPanes.contains(focusedPane), occupied.contains(focusedPane) {
+            return focusedPane
+        }
+        if let provisional = occupied.first(where: { provisionalPanes.contains($0) }) {
+            return provisional
+        }
         let candidates = occupied.count > 1 ? occupied.filter { $0 != focusedPane } : occupied
         return candidates.min { a, b in
             let ia = recency.firstIndex(of: a) ?? -1
@@ -326,9 +359,11 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         guard let root, entry(in: pane) != nil else { return }
         histories[pane] = nil
         recency.removeAll { $0 == pane }
+        provisionalPanes.remove(pane)
         blankOrder.removeAll { $0 == pane }
         blankOrder.append(pane)
         self.root = Self.replacing(root, pane: pane, entry: nil)
+        if leaves.count <= 1 { provisionalPanes.removeAll() }
     }
 
     /// Closes a pane: closing an occupied pane leaves a blank slot; closing an already-blank
@@ -348,6 +383,7 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         guard let root, contains(pane: pane) else { return }
         histories[pane] = nil
         recency.removeAll { $0 == pane }
+        provisionalPanes.remove(pane)
         blankOrder.removeAll { $0 == pane }
         let wasFocused = focusedPane == pane
         var neighbor: PaneID?
@@ -359,6 +395,7 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
         if wasFocused || focusedPane == nil {
             focusedPane = neighbor
         }
+        if leaves.count <= 1 { provisionalPanes.removeAll() }
     }
 
     /// Closes the pane holding `entry`, if any.
@@ -369,6 +406,7 @@ public struct MainAreaLayout: Equatable, Sendable, Codable {
     // MARK: - Tree edits
 
     private mutating func touch(_ pane: PaneID) {
+        provisionalPanes.remove(pane)
         recency.removeAll { $0 == pane }
         recency.append(pane)
         blankOrder.removeAll { $0 == pane }
