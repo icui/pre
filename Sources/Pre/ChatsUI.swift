@@ -946,7 +946,7 @@ extension WorkspaceWindowModel {
     /// Runs an isolated read-only Plan review inline on the run's card and automatically sends the
     /// findings back to `chatID` when the review finishes.
     func startAutoReview(_ review: RunReview, chatID: SmartEntry.ID, provider: ChatProvider,
-                         model: String?, modelDisplayName: String) {
+                         model: String?, modelDisplayName: String, autoApproveCommands: Bool) {
         guard chats.session(chatID)?.isFinished != true else { return }
         stopAutoReview(review.id, chatID: chatID)
         let modelLabel = "\(provider.shortName) · \(modelDisplayName)"
@@ -977,6 +977,14 @@ extension WorkspaceWindowModel {
                 case let .rateLimitsReported(snapshot):
                     AgentUsageStore.shared.record(snapshot, profile: profileName)
                 case let .approvalRequested(approval):
+                    if autoApproveCommands, approval.kind == .command, control.answer(approval.id, .approveOnce) {
+                        self.chats.update(chatID) { session in
+                            session.updateAgentReview(in: reviewID) {
+                                $0.activity = "Allowed \(approval.toolName): \(approval.summary)"
+                            }
+                        }
+                        continue
+                    }
                     self.reviewApprovals[reviewID] = approval
                 case let .approvalResolved(requestID):
                     if self.reviewApprovals[reviewID]?.id == requestID {
@@ -2171,7 +2179,8 @@ private struct RunReviewCard: View {
         if !isChatFinished && models.reviewInAutoSendBack {
             state.isAgentReviewExpanded = true
             window.startAutoReview(review, chatID: chatID, provider: selection.provider,
-                                   model: selection.model.value, modelDisplayName: selection.model.displayName)
+                                   model: selection.model.value, modelDisplayName: selection.model.displayName,
+                                   autoApproveCommands: models.reviewInAutoApproveCommands)
         } else {
             window.reviewRunChanges(review, chatID: chatID, provider: selection.provider, model: selection.model.value)
         }
@@ -2182,6 +2191,8 @@ private struct RunReviewCard: View {
         return Menu {
             if !isChatFinished {
                 Toggle("Auto-send back to this chat", isOn: $models.reviewInAutoSendBack)
+                Toggle("Auto-approve commands", isOn: $models.reviewInAutoApproveCommands)
+                    .disabled(!models.reviewInAutoSendBack)
                 Divider()
             }
             ForEach([ChatProvider.claude, .codex, .antigravity], id: \.self) { provider in
@@ -3065,6 +3076,11 @@ final class AgentModelStore: ObservableObject {
     @Published var reviewInAutoSendBack: Bool {
         didSet { UserDefaults.standard.set(reviewInAutoSendBack, forKey: Self.reviewInAutoKey) }
     }
+    /// Sticky toggle in the Review split button's menu: when on, an inline auto-review's command
+    /// approval requests are allowed automatically; edits and other tools still wait on the card.
+    @Published var reviewInAutoApproveCommands: Bool {
+        didSet { UserDefaults.standard.set(reviewInAutoApproveCommands, forKey: Self.reviewInAutoApproveCommandsKey) }
+    }
     /// Last-selected provider for the Review split button.
     @Published var reviewInProvider: ChatProvider? {
         didSet {
@@ -3087,6 +3103,7 @@ final class AgentModelStore: ObservableObject {
     }
 
     private static let reviewInAutoKey = "PreReviewInAutoSendBack"
+    private static let reviewInAutoApproveCommandsKey = "PreReviewInAutoApproveCommands"
     private static let reviewInProviderKey = "PreReviewInProvider"
     private static let reviewInModelKey = "PreReviewInModel"
 
@@ -3151,6 +3168,7 @@ final class AgentModelStore: ObservableObject {
 
     private init() {
         reviewInAutoSendBack = UserDefaults.standard.bool(forKey: Self.reviewInAutoKey)
+        reviewInAutoApproveCommands = UserDefaults.standard.bool(forKey: Self.reviewInAutoApproveCommandsKey)
         reviewInProvider = UserDefaults.standard.string(forKey: Self.reviewInProviderKey)
             .flatMap(ChatProvider.init(rawValue:))
         reviewInModel = UserDefaults.standard.string(forKey: Self.reviewInModelKey)
