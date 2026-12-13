@@ -132,6 +132,26 @@ enum SplitDiffSegmentID: Hashable {
     case hunkHeader(file: Int, hunk: Int)
     case cell(file: Int, hunk: Int, row: Int, isRight: Bool)
     case unifiedHunk(file: Int, hunk: Int)
+
+    static func scrollItems(_ document: SplitDiffDocument, layout: DiffLayoutMode) -> [Self] {
+        var items: [Self] = [.top]
+        items.append(contentsOf: document.preamble.indices.map(Self.preamble))
+        for file in document.files {
+            if file.displayPath != nil || document.files.count > 1 { items.append(.fileHeader(file.id)) }
+            for hunk in file.hunks {
+                items.append(.hunkHeader(file: file.id, hunk: hunk.id))
+                switch layout {
+                case .split:
+                    items.append(contentsOf: hunk.rows.map { .row(file: file.id, hunk: hunk.id, row: $0.id) })
+                case .unified:
+                    items.append(.unifiedHunk(file: file.id, hunk: hunk.id))
+                }
+            }
+        }
+        items.append(.bottom)
+        return items
+    }
+
 }
 
 /// Scrolls to a find match. A unified hunk's text view reveals its own match. Unanimated, because
@@ -164,6 +184,7 @@ private struct SearchableSplitDiffView: View {
             document: document,
             layout: layout,
             title: title,
+            items: SplitDiffSegmentID.scrollItems(document, layout: layout),
             prefersFileOutline: prefersFileOutline,
             findController: findController,
             findState: findController.findState,
@@ -178,6 +199,7 @@ private struct SearchableSplitDiffContent: View {
     let document: SplitDiffDocument
     let layout: DiffLayoutMode
     let title: String
+    let items: [SplitDiffSegmentID]
     let prefersFileOutline: Bool
     @ObservedObject var findController: SegmentedFindController
     @ObservedObject var findState: EditorFindState
@@ -190,48 +212,41 @@ private struct SearchableSplitDiffContent: View {
                 EditorFindBar(buffer: findController, state: findState, title: title)
                 Divider()
             }
-            ScrollViewReader { proxy in
-                ScrollView(.vertical) {
-                    // Not lazy: scrolling to a match inside nested lazy stacks lands in the wrong place.
-                    VStack(alignment: .leading, spacing: 12) {
-                        Color.clear.frame(height: 0).id(SplitDiffSegmentID.top)
-                        if !document.preamble.isEmpty {
-                            SplitDiffPreambleView(
-                                lines: document.preamble,
-                                findController: findController
-                            )
-                        }
-                        ForEach(document.files, id: \.id) { file in
-                            SplitDiffFileCard(
-                                file: file,
-                                layout: layout,
-                                showFileHeader: document.files.count > 1 || file.displayPath != nil,
-                                findController: findController,
-                                scrollRequest: findController.scrollRequest
-                            )
-                        }
-                        Color.clear.frame(height: 0).id(SplitDiffSegmentID.bottom)
-                    }
-                    .padding(12)
-                    .popupSafeTextSelection()
-                    .forwardReadOnlyTyping()
+            if layout == .unified {
+                UnifiedPatchTable(document: document, items: items, findController: findController,
+                                  outlineController: outlineController, highlightRevision: findController.highlightRevision,
+                                  findRequest: findController.scrollRequest, outlineRequest: outlineController.scrollRequest) { item in
+                    AnyView(patchItem(item))
                 }
-                .onChange(of: findController.scrollRequest) {
-                    if let target = findController.activeMatchTarget {
-                        scrollToDiffMatch(target, using: proxy)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical) {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(items, id: \.self) { item in
+                                patchItem(item)
+                            }
+                        }
+                        .padding(12)
+                        .popupSafeTextSelection()
+                        .forwardReadOnlyTyping()
                     }
-                }
-                .onChange(of: outlineController.scrollRequest) {
-                    guard let target = outlineController.pendingTarget else { return }
-                    switch target {
-                    case .top:
-                        proxy.scrollTo(SplitDiffSegmentID.top, anchor: .top)
-                    case .bottom:
-                        proxy.scrollTo(SplitDiffSegmentID.bottom, anchor: .bottom)
-                    case .segment(let segment):
-                        proxy.scrollTo(segment, anchor: .top)
-                    default:
-                        break
+                    .onChange(of: findController.scrollRequest) {
+                        if let target = findController.activeMatchTarget {
+                            scrollToDiffMatch(target, using: proxy)
+                        }
+                    }
+                    .onChange(of: outlineController.scrollRequest) {
+                        guard let target = outlineController.pendingTarget else { return }
+                        switch target {
+                        case .top:
+                            proxy.scrollTo(SplitDiffSegmentID.top, anchor: .top)
+                        case .bottom:
+                            proxy.scrollTo(SplitDiffSegmentID.bottom, anchor: .bottom)
+                        case .segment(let segment):
+                            proxy.scrollTo(segment, anchor: .top)
+                        default:
+                            break
+                        }
                     }
                 }
             }
@@ -252,6 +267,36 @@ private struct SearchableSplitDiffContent: View {
             if findState.isPresented {
                 findController.updateFindMatches(jumpToNearest: false)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func patchItem(_ item: SplitDiffSegmentID) -> some View {
+        switch item {
+        case .top, .bottom:
+            Color.clear.frame(height: 1)
+        case .preamble(let index):
+            SplitDiffPreambleLine(line: document.preamble[index], index: index, findController: findController)
+                .padding(.horizontal, 4)
+        case .fileHeader(let index):
+            let file = document.files[index]
+            SplitDiffFileHeader(file: file, path: file.displayPath ?? "File \(index + 1)", findController: findController)
+                .padding(.top, 12)
+        case .hunkHeader(let file, let hunk):
+            let section = document.files[file].hunks[hunk]
+            SplitDiffHunkHeaderRow(header: section.header, fragmentLength: section.fragmentLength,
+                                   segmentID: item, findController: findController)
+                .overlay(alignment: .bottom) { SplitDiffColors.divider.frame(height: 1) }
+        case .row(let file, let hunk, let row):
+            let section = document.files[file]
+            SplitDiffRowView(row: section.hunks[hunk].rows[row], fileID: file, hunkID: hunk,
+                             lineNumberWidth: section.lineNumberWidth, findController: findController)
+        case .unifiedHunk(let file, let hunk):
+            let section = document.files[file]
+            UnifiedHunkTextView(rows: section.hunks[hunk].unifiedRows, lineNumberWidth: section.lineNumberWidth,
+                                segmentID: item, findController: findController, scrollRequest: findController.scrollRequest)
+        case .cell:
+            EmptyView() // Find addresses individual cells in the scrollable row.
         }
     }
 
@@ -313,29 +358,63 @@ private struct SearchableSplitDiffContent: View {
 
 // MARK: - Shared Building Blocks
 
-private struct SplitDiffPreambleView: View {
-    let lines: [SplitDiffDocument.PreambleLine]
-    var findController: SegmentedFindController? = nil
+private struct SplitDiffPreambleLine: View {
+    let line: SplitDiffDocument.PreambleLine
+    let index: Int
+    let findController: SegmentedFindController
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach(lines.indices, id: \.self) { idx in
-                let line = lines[idx]
-                let id = SplitDiffSegmentID.preamble(idx)
-                var base = AttributedString(line.text.isEmpty ? " " : line.text)
-                let _ = {
-                    if let color = GitColors.color(line.tone) {
-                        base.foregroundColor = color
-                    }
-                }()
-                let rendered = findController?.highlighted(base, id: id) ?? base
-                Text(rendered)
-                    .font(.body.monospaced())
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .id(id)
+        var text = AttributedString(line.text.isEmpty ? " " : line.text)
+        let _ = { text.foregroundColor = GitColors.color(line.tone) }()
+        Text(findController.highlighted(text, id: SplitDiffSegmentID.preamble(index)))
+            .font(.body.monospaced())
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct SplitDiffFileHeader: View {
+    let file: SplitDiffDocument.FileSection
+    let path: String
+    var findController: SegmentedFindController?
+
+    var body: some View {
+        let id = SplitDiffSegmentID.fileHeader(file.id)
+        let base = AttributedString(path)
+        let rendered = findController?.highlighted(base, id: id) ?? base
+        HStack(spacing: 8) {
+            Text(rendered)
+                .font(.callout.monospaced().weight(.semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if let status = file.statusLabel {
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.25)))
             }
+            if file.isBinary {
+                Text("Binary")
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.25)))
+            }
+            if let modeChange = file.modeChange {
+                Text(modeChange)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.paneSecondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.25)))
+            }
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(SplitDiffColors.fileHeader)
     }
 }
 
@@ -351,44 +430,7 @@ struct SplitDiffFileCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if showFileHeader, let path = file.displayPath {
-                let id = SplitDiffSegmentID.fileHeader(file.id)
-                let base = AttributedString(path)
-                let rendered = findController?.highlighted(base, id: id) ?? base
-                HStack(spacing: 8) {
-                    Text(rendered)
-                        .font(.callout.monospaced().weight(.semibold))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if let status = file.statusLabel {
-                        Text(status)
-                            .font(.caption)
-                            .foregroundStyle(.paneSecondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.25)))
-                    }
-                    if file.isBinary {
-                        Text("Binary")
-                            .font(.caption)
-                            .foregroundStyle(.paneSecondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.25)))
-                    }
-                    if let modeChange = file.modeChange {
-                        Text(modeChange)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.paneSecondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.25)))
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(SplitDiffColors.fileHeader)
-                .id(id)
+                SplitDiffFileHeader(file: file, path: path, findController: findController)
                 if !file.hunks.isEmpty {
                     SplitDiffColors.divider.frame(height: 1)
                 }
@@ -920,7 +962,20 @@ final class UnifiedHunkNSTextView: NSTextView, PopupOccludableView {
         let currentGutterWidth = gutterWidth
         let currentGutterColWidth = gutterColumnWidth
 
-        for (index, row) in rows.enumerated() where index < rowRanges.count {
+        // Ask TextKit which characters intersect this repaint. Row starts are already sorted.
+        let visibleBand = NSRect(x: 0, y: rect.minY - originY, width: textContainer.size.width, height: rect.height)
+        let glyphs = layoutManager.glyphRange(forBoundingRect: visibleBand, in: textContainer)
+        let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        var lower = 0
+        var upper = rowRanges.count
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2
+            if NSMaxRange(rowRanges[middle]) < characters.location { lower = middle + 1 }
+            else { upper = middle }
+        }
+        for index in lower..<rowRanges.count {
+            if rowRanges[index].location > NSMaxRange(characters) { break }
+            let row = rows[index]
             let charRange = rowRanges[index]
             let bandMinY: CGFloat
             let bandMaxY: CGFloat
