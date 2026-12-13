@@ -4,7 +4,7 @@ Each Pre window belongs to one **main workspace folder** and any number of **ref
 
 Use **View → Entry** to open the selected sidebar entry in a pane, a split or a popup, or to close it.
 
-Choose **View → Enter Full Screen** to expand the workspace. The unified input box and your selected title bar controls stay above the panes.
+Choose **View → Enter Full Screen** to expand the workspace. The sidebar and main area extend behind the title bar. The unified input box and your selected controls stay above the panes. Hover over the upper-left corner to reveal the window buttons, even with the sidebar hidden. Click green to exit full screen, or press ⌃⌘F.
 
 ## Open folders and files
 

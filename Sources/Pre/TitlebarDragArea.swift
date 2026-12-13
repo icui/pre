@@ -35,7 +35,7 @@ struct TitlebarContent: View {
                         SidebarToggleButton(columnVisibility: $model.columnVisibility)
                             .contextMenu { TitlebarItemsMenu(window: model) }
                             .frame(width: 36, height: height)
-                            .offset(x: max(12, main.minX - 40))
+                            .offset(x: max(FullScreenWindowButtons.width, main.minX - 40))
                     }
                     let edgeMargin: CGFloat = 12
                     let gap: CGFloat = 10
@@ -78,6 +78,10 @@ struct TitlebarContent: View {
                         }
                         .frame(height: 28, alignment: .trailing)
                         .offset(x: main.maxX - edgeMargin - trailingW, y: (height - 28) / 2)
+
+                    if model.isFullScreen {
+                        FullScreenWindowButtons()
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -90,20 +94,64 @@ struct TitlebarContent: View {
     private func minLeadingX(edgeMargin: CGFloat) -> CGFloat {
         let window = model.window
         let isFullScreen = window?.styleMask.contains(.fullScreen) == true
-        let trafficLightsMaxX: CGFloat
+        let leadingChromeStart: CGFloat
         if isFullScreen {
-            trafficLightsMaxX = 0
+            leadingChromeStart = FullScreenWindowButtons.width
         } else if let zoom = window?.standardWindowButton(.zoomButton), !zoom.isHidden {
-            trafficLightsMaxX = zoom.convert(zoom.bounds, to: nil).maxX
+            leadingChromeStart = zoom.convert(zoom.bounds, to: nil).maxX + edgeMargin
         } else {
-            trafficLightsMaxX = 73
+            leadingChromeStart = 73 + edgeMargin
         }
-        let leadingChromeStart = trafficLightsMaxX > 0 ? trafficLightsMaxX + edgeMargin : edgeMargin
         if model.showsTitlebarItem(.sidebarToggle) {
             // The collapsed sidebar toggle toolbar item is 36 pt wide; leave an 8 pt gap after it.
             return leadingChromeStart + 36 + 8
         }
         return leadingChromeStart
+    }
+}
+
+/// Keep the window toolbar hidden so revealing the buttons never moves the split view.
+private struct FullScreenWindowButtons: View {
+    static let width: CGFloat = 86
+    @StateObject private var hover = Hover()
+
+    private final class Hover: ObservableObject {
+        @Published var visible = false
+    }
+
+    var body: some View {
+        ZStack {
+            Color.clear
+            if hover.visible {
+                WindowButtons()
+            }
+        }
+        .frame(width: Self.width, height: TitlebarContent.fullScreenHeight)
+        .contentShape(Rectangle())
+        .onHover { hover.visible = $0 }
+    }
+
+    private struct WindowButtons: NSViewRepresentable {
+        func makeNSView(context: Context) -> NSView {
+            let strip = NSView(frame: NSRect(x: 0, y: 0, width: FullScreenWindowButtons.width, height: TitlebarContent.fullScreenHeight))
+            let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+            for (index, kind) in kinds.enumerated() {
+                guard let button = NSWindow.standardWindowButton(kind, for: [.titled, .closable, .miniaturizable, .resizable, .fullScreen]) else { continue }
+                button.frame.origin = NSPoint(x: 20 + CGFloat(index) * 23 - button.frame.width / 2,
+                                              y: (strip.bounds.height - button.frame.height) / 2)
+                switch kind {
+                case .closeButton: button.action = #selector(NSWindow.performClose(_:))
+                case .zoomButton:
+                    button.action = #selector(NSWindow.toggleFullScreen(_:))
+                    button.setAccessibilityLabel("Exit Full Screen")
+                default: button.isEnabled = false
+                }
+                strip.addSubview(button)
+            }
+            return strip
+        }
+
+        func updateNSView(_ view: NSView, context: Context) {}
     }
 }
 

@@ -2593,6 +2593,12 @@ struct WorkspaceWindow: View {
 
     private var list: SidebarList { model.sidebarList(source: sourceName) }
 
+    // Reserve the control row inside each column so their backgrounds and divider
+    // continue through the header, just as they do under the windowed title bar.
+    private var fullScreenHeaderInset: CGFloat {
+        model.isFullScreen ? TitlebarContent.fullScreenHeight : 0
+    }
+
     private var workspaceSplit: some View {
         NavigationSplitView(columnVisibility: $model.columnVisibility) {
             SidebarColumn(list: list, model: model, swipe: swipe, swipeSelection: swipe.selectionState)
@@ -2603,6 +2609,7 @@ struct WorkspaceWindow: View {
                 }
                 .onHover { model.updateSidebarHold(hovered: $0) }
                 .onDisappear { model.updateSidebarHold(hovered: false) }
+                .safeAreaPadding(.top, fullScreenHeaderInset)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 360)
                 // Without this, every window after the first opened with a 144 pt sidebar:
                 // the column width alone wasn't applied to new windows.
@@ -2624,10 +2631,11 @@ struct WorkspaceWindow: View {
         } detail: {
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(nsColor: .underPageBackgroundColor).ignoresSafeArea(edges: .top))
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                     swipe.mainAreaFrame = frame
                 }
+                .padding(.top, fullScreenHeaderInset)
+                .background(Color(nsColor: .underPageBackgroundColor).ignoresSafeArea(edges: .top))
                 // Opening a popup's entry in a pane (a menu, a drop) ends the popup stack.
                 .onChange(of: model.area.popups.map(\.entry)) { popupEntryChanged() }
                 .onChange(of: model.area.layout.root) { swipe.endPopupIfShownInLayout(model.area.layout) }
@@ -2650,7 +2658,7 @@ struct WorkspaceWindow: View {
         .toolbar(removing: .title)
         // Full-screen AppKit chrome covers controls drawn underneath the toolbar.
         .toolbarVisibility(model.isFullScreen ? .hidden : .automatic, for: .windowToolbar)
-        .padding(.top, model.isFullScreen ? TitlebarContent.fullScreenHeight : 0)
+        .windowToolbarFullScreenVisibility(.onHover)
         .ignoresSafeArea(edges: model.isFullScreen ? .top : [])
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .focusedSceneObject(model)
