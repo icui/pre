@@ -41,6 +41,9 @@ struct FolderCommands: Commands {
                 openWindow(id: WorkspaceWindow.sceneID)
             }
             .keyboardShortcut(newWindowShortcut)
+            windowCommandButton(.newFile, window)
+            windowCommandButton(.newFolder, window)
+            Divider()
             windowCommandButton(.openItem, window)
             Menu("Open Recent") {
                 ForEach(registry.recents.urls, id: \.self) { url in
@@ -53,16 +56,21 @@ struct FolderCommands: Commands {
                     .disabled(registry.recents.urls.isEmpty)
             }
             Divider()
-            windowCommandButton(.newFile, window)
-            windowCommandButton(.newFolder, window)
-
+            Button(EditorCommand.save.descriptor.title) { window?.saveActive() }
+                .commandShortcut(.save, window?.commands ?? CommandRegistry())
+                .disabled(window == nil)
+            Button(EditorCommand.saveAll.descriptor.title) { window?.saveAll() }
+                .commandShortcut(.saveAll, window?.commands ?? CommandRegistry())
+                .disabled(window == nil)
+            Divider()
             windowCommandButton(.renameFile, window)
             windowCommandButton(.duplicateFile, window)
-
             windowCommandButton(.moveToTrash, window)
-            Button(window?.openContainingFolderTarget?.isEnclosing == true
-                   ? "Open Enclosing Folder"
-                   : EditorCommand.openContainingFolder.descriptor.title) {
+            Divider()
+            let target = window?.openContainingFolderTarget
+            let folderTitle = target?.isEnclosing == true ? "Open Enclosing Folder"
+                : target?.select != nil ? "Open Containing Folder" : EditorCommand.openContainingFolder.descriptor.title
+            Button(folderTitle) {
                 _ = window?.perform(.openContainingFolder)
             }
             .commandShortcut(.openContainingFolder, window?.commands ?? CommandRegistry())
@@ -79,10 +87,9 @@ struct FolderCommands: Commands {
     }
 }
 
-/// View › Show / Hide Sidebar, titled from the window's sidebar state. AppKit's own item validated
-/// against the responder chain, so its title went stale. Full Screen is in `SidebarPinCommands`
-/// for the same reason (AppKit's item also vanished when SwiftUI rebuilt the menu).
+/// Keep the sidebar and full-screen titles in sync with the focused window.
 struct ViewCommands: Commands {
+    @FocusedObject private var swipeCommands: SwipeController.CommandState?
     @FocusedObject private var window: WorkspaceWindowModel?
 
     var body: some Commands {
@@ -95,17 +102,6 @@ struct ViewCommands: Commands {
             }
             .keyboardShortcut("s", modifiers: [.control, .command])
             .disabled(window == nil)
-        }
-    }
-}
-
-/// View › Pin in Sidebar / Unpin from Sidebar for the selected sidebar entry, and Enter / Exit
-/// Full Screen.
-struct SidebarPinCommands: Commands {
-    @FocusedObject private var window: WorkspaceWindowModel?
-
-    var body: some Commands {
-        CommandGroup(after: .sidebar) {
             let entry = window?.selectedEntry
             let canToggle = entry.map { window?.canTogglePin($0) ?? false } ?? false
             Button(entry?.isPersistent == true ? "Unpin from Sidebar" : "Pin in Sidebar") {
@@ -115,41 +111,7 @@ struct SidebarPinCommands: Commands {
             }
             .commandShortcut(.togglePin, window?.commands ?? CommandRegistry())
             .disabled(!canToggle)
-            Divider()
-            // With the View menu's other items in `ViewCommands`, a second `after: .sidebar`
-            // group there replaced this one, so Full Screen lives here.
-            Button(window?.isFullScreen == true ? "Exit Full Screen" : "Enter Full Screen") {
-                window?.window?.toggleFullScreen(nil)
-            }
-            .keyboardShortcut("f", modifiers: [.control, .command])
-            .disabled(window?.window == nil)
-        }
-    }
-}
-
-/// Edit › Paste and Match Style, Toggle Comment, Indent, Outdent; View › Toggle Word Wrap.
-struct EditorCommands: Commands {
-    @FocusedObject private var window: WorkspaceWindowModel?
-
-    var body: some Commands {
-        CommandGroup(after: .pasteboard) {
-            windowCommandButton(.pasteAndMatchStyle, window)
-        }
-
-        CommandGroup(after: .textEditing) {
-            Divider()
-            windowCommandButton(.toggleComment, window)
-            windowCommandButton(.indent, window)
-
-            windowCommandButton(.outdent, window)
-
-            Divider()
-            // Terminal's ⌘K; disabled outside a terminal.
-            windowCommandButton(.clearTerminal, window)
-            windowCommandButton(.clearTerminalScrollback, window)
-        }
-
-        CommandGroup(after: .sidebar) {
+            windowCommandButton(.restoreDefaultEntries, window)
             Divider()
             Menu("Entry") {
                 contextButtons([.openEntry, .peekEntry], window)
@@ -165,6 +127,11 @@ struct EditorCommands: Commands {
                 windowCommandButton(.splitBelow, window)
                 Divider()
                 windowCommandButton(.resetSplitSizes, window)
+                windowCommandButton(.closeSplit, window)
+                Divider()
+                Button(EditorCommand.expandPopup.descriptor.title) { swipeCommands?.controller?.expandPopup() }
+                    .commandShortcut(.expandPopup, window?.commands ?? CommandRegistry())
+                    .disabled(swipeCommands?.isPopupPresented != true)
             }
             Divider()
             windowCommandButton(.toggleWordWrap, window)
@@ -173,6 +140,35 @@ struct EditorCommands: Commands {
             windowCommandButton(.zoomIn, window)
             windowCommandButton(.zoomOut, window)
             windowCommandButton(.resetZoom, window)
+            Divider()
+            Button(window?.isFullScreen == true ? "Exit Full Screen" : "Enter Full Screen") {
+                window?.window?.toggleFullScreen(nil)
+            }
+            .keyboardShortcut("f", modifiers: [.control, .command])
+            .disabled(window?.window == nil)
+        }
+    }
+}
+
+/// Edit menu additions.
+struct EditorCommands: Commands {
+    @FocusedObject private var window: WorkspaceWindowModel?
+
+    var body: some Commands {
+        CommandGroup(after: .pasteboard) {
+            windowCommandButton(.pasteAndMatchStyle, window)
+        }
+
+        CommandGroup(after: .textEditing) {
+            Divider()
+            windowCommandButton(.toggleComment, window)
+            windowCommandButton(.indent, window)
+            windowCommandButton(.outdent, window)
+
+            Divider()
+            // Terminal's ⌘K; disabled outside a terminal.
+            windowCommandButton(.clearTerminal, window)
+            windowCommandButton(.clearTerminalScrollback, window)
         }
     }
 }
@@ -185,15 +181,18 @@ struct GoCommands: Commands {
 
     var body: some Commands {
         CommandMenu("Go") {
+            windowCommandButton(.unifiedInput, window)
+            windowCommandButton(.goToLine, window)
+            Divider()
             windowCommandButton(.previousCursorPosition, window)
             windowCommandButton(.nextCursorPosition, window)
+            Divider()
             windowCommandButton(.previousPrompt, window)
             windowCommandButton(.nextPrompt, window)
+            windowCommandButton(.nextUnread, window)
+            Divider()
             windowCommandButton(.previousConflict, window)
             windowCommandButton(.nextConflict, window)
-
-            windowCommandButton(.goToLine, window)
-
             Divider()
             // Finder's Home shortcut. Home is pinned only while the window has no folder.
             Button {
@@ -203,9 +202,7 @@ struct GoCommands: Commands {
             }
             .commandShortcut(.home, window?.commands ?? CommandRegistry())
             .disabled(window == nil)
-            windowCommandButton(.unifiedInput, window)
             windowCommandButton(.showHistory, window)
-            windowCommandButton(.nextUnread, window)
             Divider()
             let entries = (window?.persistentEntries ?? []).filter { $0.kind != .home }
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
@@ -221,8 +218,6 @@ struct GoCommands: Commands {
                     button
                 }
             }
-            Divider()
-            windowCommandButton(.restoreDefaultEntries, window)
         }
     }
 }
@@ -250,10 +245,10 @@ struct FindCommands: Commands {
     }
 }
 
-/// File › Close Pane (⌘W), Close Split (⌥⇧⌘W), Close Other Panes (⌥⌘W), Close Window (⇧⌘W), Save (⌘S) and Save All (⌥⌘S). Panes are the
+/// File › Close Pane (⌘W), Close Other Panes (⌥⌘W) and Close Window (⇧⌘W). Panes are the
 /// window's tabs, so ⌘W closes the open popup or the focused pane first, and the window only
 /// once no pane is left, as closing the last tab does in Safari.
-struct CloseAndSaveCommands: Commands {
+struct CloseCommands: Commands {
     @FocusedObject private var window: WorkspaceWindowModel?
     @FocusedObject private var swipeCommands: SwipeController.CommandState?
 
@@ -262,22 +257,10 @@ struct CloseAndSaveCommands: Commands {
         CommandGroup(replacing: .saveItem) {
             Button(closeTitle) { close() }
                 .commandShortcut(.close, window?.commands ?? CommandRegistry())
-            windowCommandButton(.closeSplit, window)
             windowCommandButton(.closeOtherPanes, window)
             windowCommandButton(.reopenClosedPane, window)
             Button(EditorCommand.closeWindow.descriptor.title) { NSApp.keyWindow?.performClose(nil) }
                 .commandShortcut(.closeWindow, window?.commands ?? CommandRegistry())
-            Button(EditorCommand.expandPopup.descriptor.title) { swipeCommands?.controller?.expandPopup() }
-                .commandShortcut(.expandPopup, window?.commands ?? CommandRegistry())
-                .disabled(swipeCommands?.isPopupPresented != true)
-            Divider()
-            windowCommandButton(.compare, window)
-            Button(EditorCommand.save.descriptor.title) { window?.saveActive() }
-                .commandShortcut(.save, window?.commands ?? CommandRegistry())
-                .disabled(window == nil)
-            Button(EditorCommand.saveAll.descriptor.title) { window?.saveAll() }
-                .commandShortcut(.saveAll, window?.commands ?? CommandRegistry())
-                .disabled(window == nil)
         }
     }
 

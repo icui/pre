@@ -1215,7 +1215,7 @@ final class WorkspaceWindowModel: ObservableObject {
         sidebarClose.hidden.filter { rawEntry(id: $0)?.isPersistent == true }
     }
 
-    /// Go › Restore Default Entries is available while a built-in persistent entry is hidden
+    /// View › Restore Default Entries is available while a built-in persistent entry is hidden
     /// or unpinned, or the persistent section has a custom order.
     var canRestoreDefaultEntries: Bool {
         !sidebarPins.unpinned.isEmpty || !sidebarPins.order.isEmpty || !hiddenDefaultEntryIDs.isEmpty

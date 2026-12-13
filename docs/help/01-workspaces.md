@@ -44,7 +44,7 @@ To keep a subfolder at hand, open it as its own **Projects** entry:
 
 - Drag the folder from **Projects** onto a pane edge (or the middle to replace it).
 - Right-click the folder in **Projects** and choose **Open** or **Open as Popup**.
-- Right-click a file in the sidebar, Find in Files, Changes, Problems, or **Projects** and choose **Open Folder** to open its containing folder with that file selected.
+- Choose **File → Open Containing Folder** for the active file, or right-click a file in the sidebar, Find in Files, Changes, Problems, or **Projects** and choose **Open Folder** to open its containing folder with that file selected.
 - Right-click any folder in the sidebar and choose **Open Enclosing Folder** to open its parent with that folder selected, or right-click the main folder for **Open .pre Folder**.
 - **⌘-click** a file or folder pane title for a Finder-style list of enclosing folders; right-click the header for **Enclosing Folders**, **Copy Path**, **Copy Relative Path**, and pane controls.
 - Press **⌘L** and type a folder path ending in `/`, such as `Sources/Pre/`.
@@ -68,10 +68,10 @@ The main area is divided into **panes**, each showing one sidebar entry. A **pop
 | --- | --- |
 | Split or swap panes | Click **Split Right** (`⌘D`) or **Split Below** (`⇧⌘D`) in the title bar—splits the focused pane if one has focus, or the full window otherwise; drag a sidebar entry, pane header, or **Projects** item onto a pane edge to split, or drop in the middle to replace (dropping an already-open pane onto another occupied pane swaps them); or choose **View → Layout → Split Left / Right / Above / Below** (`⌥⇧⌘←/→/↑/↓`) |
 | Pin or reorder in sidebar | Drag a pane title or **Projects** item into the pinned section, or drop in the lower section to put it first in the dynamic list |
-| Peek as a popup | Swipe right on a sidebar row, or right-click → **Open as Popup** (`Esc` pops the top popup, click a peeking card behind it to jump back, `⌘Return` expands to a pane). Closing a stacked popup puts its entry back in the pane it came from |
+| Peek as a popup | Swipe right on a sidebar row, or right-click → **Open as Popup** (`Esc` pops the top popup, click a peeking card behind it to jump back, **View → Layout → Expand Popup to Pane** or `⌘Return` expands it to a pane). Closing a stacked popup puts its entry back in the pane it came from |
 | Minimize to sidebar | Click **−** in the pane header, or pinch in over the pane or popup |
 | Close or hide | Swipe left on a sidebar row, or click **×** / press `⌘W` (`⌘Z` undoes a sidebar close/hide); click **×** or press `⌘W` again on an empty slot to remove it |
-| Close split | **File → Close Split** (`⌥⇧⌘W`) or right-click the pane header to close the pane and remove its slot without leaving an empty pane |
+| Close split | **View → Layout → Close Split** (`⌥⇧⌘W`) or right-click the pane header to close the pane and remove its slot without leaving an empty pane |
 | Back / forward in a pane | Click **‹** / **›** in the pane header (press and hold for history), or two-finger swipe right (back) / left (forward) inside the body |
 | Reopen last closed pane | **File → Reopen Last Closed Pane** (`⇧⌘T`); press repeatedly for earlier panes |
 | Close other panes | **File → Close Other Panes** (`⌥⌘W`) |
@@ -89,7 +89,7 @@ Links and rows inside a view—Find matches, History, Changes, Problems, and fil
 
 **× (Close / ⌘W)** ends what the pane shows—a terminal exits, an active chat finishes, a running task stops and clears its output, and utilities (Projects, Changes, Find, Settings, Guide) start fresh next time. Unsaved files and running work ask first. **− (Minimize)** puts the pane away without stopping or resetting anything. Closing a popup only dismisses it.
 
-When a file, chat, or terminal pane has focus, **⌘N** opens a new pane of that same type (New File, New Chat, or New Terminal); elsewhere, **⌘N** opens a new window. Choose **Go → Restore Default Entries** to restore built-in pinned entries you hid or unpinned.
+When a file, chat, or terminal pane has focus, **⌘N** opens a new pane of that same type (New File, New Chat, or New Terminal); elsewhere, **⌘N** opens a new window. Choose **View → Restore Default Entries** to restore built-in pinned entries you hid or unpinned.
 
 When you quit (**⌘Q**), Pre asks about unsaved files and running terminal commands, tasks or chat background work, then stops chat agents and background commands within a few seconds.
 

@@ -84,7 +84,7 @@ extension WorkspaceWindowModel {
         return FileNode.canonical(url)
     }
 
-    /// File › Close Split (⌥⇧⌘W): closes the pane and removes its slot from the split layout
+    /// View › Layout › Close Split (⌥⇧⌘W): closes the pane and removes its slot from the split layout
     /// without leaving an empty pane behind.
     func requestCloseSplit(_ pane: MainAreaLayout.PaneID? = nil) {
         guard area.layout.slots.count > 1,

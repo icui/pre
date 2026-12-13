@@ -12,7 +12,7 @@ struct PreApp: App {
     init() {
         // One window per folder, no window tabs: no Show Tab Bar / Show All Tabs.
         NSWindow.allowsAutomaticWindowTabbing = false
-        // View › Enter Full Screen comes from `SidebarPinCommands`.
+        // View › Enter Full Screen comes from `ViewCommands`.
         UserDefaults.standard.register(defaults: ["NSFullScreenMenuItemEverywhere": false])
     }
 
@@ -29,13 +29,11 @@ struct PreApp: App {
         .commands {
             SettingsCommands(registry: .shared)
             FolderCommands(registry: .shared)
-            CloseAndSaveCommands()
+            CloseCommands()
             UndoCommands()
-            // Before EditorCommands: replacing `.sidebar` after it drops its `after: .sidebar` items.
             ViewCommands()
-            EditorCommands()
-            SidebarPinCommands()
             FindCommands()
+            EditorCommands()
             GoCommands()
             ContextCommands(registry: .shared)
             GuideCommands()

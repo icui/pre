@@ -155,7 +155,7 @@ final class SwipeController: ObservableObject {
         @Published var mainAreaFrame: CGRect = .zero
     }
 
-    /// Observed only by `CloseAndSaveCommands` so menu bar items update only when a popup
+    /// Observed by `CloseCommands` and `ViewCommands` so menu bar items update only when a popup
     /// finishes opening or closes, never on trackpad scroll frames.
     @MainActor
     final class CommandState: ObservableObject {

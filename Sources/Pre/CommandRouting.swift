@@ -159,15 +159,17 @@ struct ContextCommands: Commands {
             windowCommandButton(.newChat, window)
             windowCommandButton(.toggleVoiceMode, window)
             windowCommandButton(.toggleVoiceMute, window)
+            Divider()
             windowCommandButton(.newTerminal, window)
             windowCommandButton(.showTerminal, window)
             Divider()
             TasksMenu(window: window)
             PlanMenu(window: window)
-            Divider()
             windowCommandButton(.showProblems, window)
         }
         CommandMenu("Git") {
+            windowCommandButton(.compare, window)
+            Divider()
             contextButtons([.stageAll, .unstageAll], window)
             Divider()
             contextButtons([.fetch, .pull, .push], window)

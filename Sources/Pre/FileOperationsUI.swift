@@ -133,7 +133,7 @@ extension WorkspaceWindowModel {
         enclosingFolderTarget(for: url) != nil
     }
 
-    /// Target for File › Open Folder (or Open Enclosing Folder) and `⌘L`.
+    /// Target for File › Open Containing Folder, Open Folder or Open Enclosing Folder and `⌘L`.
     var openContainingFolderTarget: (folder: URL, select: URL?, isEnclosing: Bool)? {
         if let explorer = activeExplorer {
             if let selected = explorer.singleSelection {
