@@ -18,40 +18,54 @@ final class HistoryViewState: ObservableObject {
 @MainActor
 final class CommitHistoryState: ObservableObject {
     @Published private(set) var commits: [HistoryCommit] = []
-    /// How many commits were asked for; fewer came back when the log is that short.
-    @Published private(set) var requestedCommits = HistoryCommit.pageSize
+    @Published var filePath: String?
+    @Published private(set) var canLoadMoreCommits = false
     @Published private(set) var isLoadingCommits = false
     @Published private(set) var commitError: String?
-    private var loadTask: Task<Void, Never>?
-
-    var canLoadMoreCommits: Bool { commits.count >= requestedCommits }
-
-    func reset() {
-        requestedCommits = HistoryCommit.pageSize
+    private struct Log: Equatable {
+        let root: URL
+        let head: String
+        let path: String?
     }
 
-    /// Reads the main folder's commit log. `more` adds another page.
+    private var currentLog: Log?
+    private var loadTask: Task<Void, Never>?
+
+    var hasLoadedLog: Bool { currentLog != nil && !isLoadingCommits || !commits.isEmpty }
+
     func loadCommits(in window: WorkspaceWindowModel, more: Bool = false) {
-        if more { requestedCommits += HistoryCommit.pageSize }
         guard let git = window.git, git.status.oid != "(initial)" else {
             loadTask?.cancel()
-            isLoadingCommits = false
+            currentLog = nil
             commits = []
+            canLoadMoreCommits = false
+            isLoadingCommits = false
             commitError = nil
             return
         }
-        let root = git.root
-        let count = requestedCommits
-        loadTask?.cancel()
+        let log = Log(root: git.root, head: git.status.oid, path: filePath)
+        if more {
+            guard currentLog == log, canLoadMoreCommits, !isLoadingCommits else { return }
+        } else {
+            guard currentLog != log || commitError != nil else { return }
+            loadTask?.cancel()
+            currentLog = log
+            commits = []
+            canLoadMoreCommits = false
+        }
+        commitError = nil
+        var arguments = HistoryCommit.arguments(count: HistoryCommit.pageSize + 1)
+        arguments += ["--skip=\(commits.count)", git.status.oid, "--"]
+        if let filePath { arguments.append(":(literal)" + filePath) }
         isLoadingCommits = true
-        loadTask = Task { [weak self, weak window] in
-            guard let window else { return }
-            let output = await window.gitCommand(HistoryCommit.arguments(count: count), at: root)
+        loadTask = Task { [weak self] in
+            let output = await window.gitCommand(arguments, at: git.root)
             guard !Task.isCancelled, let self else { return }
             self.isLoadingCommits = false
             if output.outcome.isSuccess {
-                self.commits = HistoryCommit.parse(output.stdout)
-                self.commitError = nil
+                let page = HistoryCommit.parse(output.stdout)
+                self.canLoadMoreCommits = page.count > HistoryCommit.pageSize
+                self.commits.append(contentsOf: page.prefix(HistoryCommit.pageSize))
             } else {
                 self.commitError = output.stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
             }
@@ -82,7 +96,8 @@ extension WorkspaceWindowModel {
     }
 
     /// Opens Changes with its Commit History section visible (from a sidebar commit row).
-    func showCommitHistory() {
+    func showCommitHistory(filePath: String? = nil) {
+        commitHistoryState.filePath = filePath
         guard let changes = git?.changes else { return }
         UserDefaults.standard.set(true, forKey: "changes.showCommitHistory")
         sidebarClose.unhide(changes.id)
@@ -213,27 +228,39 @@ struct CommitHistoryView: View {
     @Binding var query: String
 
     var body: some View {
-        VStack(spacing: 0) {
+        let commits = query.isEmpty ? state.commits : state.commits.filter {
+            HistoryFilter.matches(query, [$0.subject, $0.author], prefixes: [$0.hash])
+        }
+        return VStack(spacing: 0) {
+            if let path = state.filePath {
+                HStack {
+                    Text(path).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button("Show All Commits") { state.filePath = nil }
+                }.padding(.horizontal, 12)
+            }
             HStack(spacing: 10) {
                 PaneSearchField(placeholder: "Filter commits…", text: $query,
                                 accessibilityID: "PreCommitHistoryFilter")
 
-                Text(summary)
+                Text(commits.count == state.commits.count ? "\(commits.count)" : "\(commits.count) of \(state.commits.count)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.paneSecondary)
+                    .opacity(state.hasLoadedLog ? 1 : 0)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
 
             Divider()
 
-            if rows.isEmpty {
+            if commits.isEmpty {
                 emptyView
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(rows) { row in
+                        ForEach(commits) { commit in
+                            let row = historyRow(commit)
                             HistoryRow(row: row) { window.openLink(row.entry, placement: .forClick) }
                                 .contextMenu {
                                     Button("Open") { window.openLink(row.entry) }
@@ -264,6 +291,8 @@ struct CommitHistoryView: View {
                             Button(state.isLoadingCommits ? "Loading…" : "Load More Commits") {
                                 state.loadCommits(in: window, more: true)
                             }
+                            .id(state.commits.last?.id)
+                            .onAppear { if state.commitError == nil { state.loadCommits(in: window, more: true) } }
                             .disabled(state.isLoadingCommits)
                             .padding(8)
                         }
@@ -276,38 +305,27 @@ struct CommitHistoryView: View {
         }
         .onAppear { state.loadCommits(in: window) }
         // A new commit, checkout or pull changes the log's head.
-        .onChange(of: window.git?.commits.first?.id) { state.loadCommits(in: window) }
+        .onChange(of: state.filePath) { query = ""; state.loadCommits(in: window) }
+        .onChange(of: window.git?.status.oid) { state.loadCommits(in: window) }
         .onExitCommand { window.escape() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("PreCommitHistoryView")
     }
 
-    private var allRows: [HistoryRowModel] {
-        state.commits.map { commit in
-            HistoryRowModel(entry: commit.entry, symbol: SmartEntry.Kind.commit.symbolName, title: commit.entry.title,
-                            detail: String(commit.hash.prefix(8)) + " · " + commit.author, date: commit.date,
-                            searchText: [commit.subject, commit.author], prefixes: [commit.hash])
-        }
-    }
-
-    private var rows: [HistoryRowModel] {
-        allRows.filter { HistoryFilter.matches(query, $0.searchText, prefixes: $0.prefixes) }
-    }
-
-    private var summary: String {
-        let all = allRows.count
-        let shown = rows.count
-        return shown == all ? "\(all)" : "\(shown) of \(all)"
+    private func historyRow(_ commit: HistoryCommit) -> HistoryRowModel {
+        HistoryRowModel(entry: commit.entry, symbol: SmartEntry.Kind.commit.symbolName, title: commit.entry.title,
+                        detail: String(commit.hash.prefix(8)) + " · " + commit.author, date: commit.date,
+                        searchText: [], prefixes: [])
     }
 
     @ViewBuilder private var emptyView: some View {
-        if !query.isEmpty {
+        if let git = window.git, git.status.oid != "(initial)", !state.hasLoadedLog {
+            Color.clear
+        } else if !query.isEmpty {
             ContentUnavailableView.search(text: query)
         } else if let error = state.commitError {
             ContentUnavailableView("Can't Read Commits", systemImage: "exclamationmark.triangle",
                                    description: Text(error))
-        } else if state.isLoadingCommits {
-            ProgressView()
         } else {
             ContentUnavailableView("No Commits", systemImage: SmartEntry.Kind.commit.symbolName,
                                    description: Text(window.git == nil

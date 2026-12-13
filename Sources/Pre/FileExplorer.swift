@@ -655,6 +655,9 @@ struct FileExplorer: View {
                         window.presentPointerPopup(entry, nil)
                     }
                 }
+                if let root = window.git?.root, let path = FileOperations.relativePath(of: node.url, from: root) {
+                    Button("View File History") { window.showCommitHistory(filePath: path) }
+                }
                 if FilePreviewCatalog.builtIn.canPreviewTextFile(node.url) {
                     Button("Preview as Popup") {
                         let entry = SmartEntry.file(node.url, relativeTo: model.root)
