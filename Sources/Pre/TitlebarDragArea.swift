@@ -8,6 +8,8 @@ import SwiftUI
 /// toolbar item keeps the size AppKit gave it when it was created (the box was drawn 512 pt wide
 /// but only 160 pt of it took clicks), so the box and controls are laid out here instead.
 struct TitlebarContent: View {
+    static let fullScreenHeight: CGFloat = 40
+
     @ObservedObject var model: WorkspaceWindowModel
     @ObservedObject var layoutState: SwipeController.LayoutState
     @StateObject private var metrics = TitlebarMetrics()
@@ -17,7 +19,7 @@ struct TitlebarContent: View {
             model.map(TitlebarItemsMenu.nsMenu(for:))
         }
         GeometryReader { proxy in
-            let height = proxy.safeAreaInsets.top
+            let height = model.isFullScreen ? Self.fullScreenHeight : proxy.safeAreaInsets.top
             let main = layoutState.mainAreaFrame
             ZStack(alignment: .topLeading) {
                 DragStrip(clearFocus: model.escape, menu: makeMenu)
@@ -29,6 +31,12 @@ struct TitlebarContent: View {
                     DragStrip(clearFocus: model.escape, menu: makeMenu)
                         .frame(width: main.width, height: max(height, main.minY + MainAreaTree.topInset))
                         .offset(x: main.minX)
+                    if model.isFullScreen && model.showsTitlebarItem(.sidebarToggle) {
+                        SidebarToggleButton(columnVisibility: $model.columnVisibility)
+                            .contextMenu { TitlebarItemsMenu(window: model) }
+                            .frame(width: 36, height: height)
+                            .offset(x: max(12, main.minX - 40))
+                    }
                     let edgeMargin: CGFloat = 12
                     let gap: CGFloat = 10
                     let leadingStart = max(main.minX + edgeMargin, minLeadingX(edgeMargin: edgeMargin))

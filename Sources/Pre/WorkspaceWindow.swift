@@ -2648,6 +2648,10 @@ struct WorkspaceWindow: View {
         .navigationTitle(model.windowDisplayTitle)
         // The input box shows the title while idle; the window keeps it for the Window menu.
         .toolbar(removing: .title)
+        // Full-screen AppKit chrome covers controls drawn underneath the toolbar.
+        .toolbarVisibility(model.isFullScreen ? .hidden : .automatic, for: .windowToolbar)
+        .padding(.top, model.isFullScreen ? TitlebarContent.fullScreenHeight : 0)
+        .ignoresSafeArea(edges: model.isFullScreen ? .top : [])
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .focusedSceneObject(model)
         .focusedSceneObject(swipe.commandState)
