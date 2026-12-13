@@ -540,6 +540,14 @@ final class WorkspaceWindowModel: ObservableObject {
             responderObservation = window?.observe(\.firstResponder, options: [.initial, .new]) { [weak self] window, _ in
                 MainActor.assumeIsolated { self?.keyResponderChanged(in: window, isRefresh: false) }
             }
+            isFullScreen = window?.styleMask.contains(.fullScreen) == true
+            fullScreenObservers = [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification].map { name in
+                NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.isFullScreen = self?.window?.styleMask.contains(.fullScreen) == true
+                    }
+                }
+            }
             if let explorerKeyMonitor {
                 NSEvent.removeMonitor(explorerKeyMonitor)
                 self.explorerKeyMonitor = nil
@@ -562,6 +570,11 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
     private var responderObservation: NSKeyValueObservation?
+    /// For View › Enter / Exit Full Screen.
+    @Published private(set) var isFullScreen = false
+    private var fullScreenObservers: [NSObjectProtocol] = [] {
+        didSet { oldValue.forEach(NotificationCenter.default.removeObserver) }
+    }
     nonisolated(unsafe) private var explorerKeyMonitor: Any?
 
     deinit {

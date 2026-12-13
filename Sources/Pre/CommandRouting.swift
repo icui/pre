@@ -148,14 +148,33 @@ struct ContextCommands: Commands {
 
     var body: some Commands {
         CommandMenu("Workspace") {
-            ForEach([EditorCommand.openEntry, .peekEntry, .openRight, .openLeft, .openAbove, .openBelow, .closeEntry, .stageAll, .unstageAll, .fetch, .pull, .push, .newBranch, .showWorktrees, .newWorktree, .openMainCheckout, .showGitHub], id: \.self) { command in
-                Button(command.descriptor.title) { window?.runContextCommand(command, entry: window?.selectedEntry) }
-                    .commandShortcut(command, window?.commands ?? CommandRegistry())
-                    .disabled(window?.available(command, entry: window?.selectedEntry) != true)
+            Menu("Entry") {
+                buttons([.openEntry, .peekEntry])
+                Divider()
+                buttons([.openRight, .openLeft, .openAbove, .openBelow])
+                Divider()
+                buttons([.closeEntry])
+            }
+            Menu("Git") {
+                buttons([.stageAll, .unstageAll])
+                Divider()
+                buttons([.fetch, .pull, .push])
+                Divider()
+                buttons([.newBranch, .showWorktrees, .newWorktree, .openMainCheckout])
+                Divider()
+                buttons([.showGitHub])
             }
             Divider()
             TasksMenu(window: window)
             PlanMenu(window: window)
+        }
+    }
+
+    private func buttons(_ commands: [EditorCommand]) -> some View {
+        ForEach(commands, id: \.self) { command in
+            Button(command.descriptor.title) { window?.runContextCommand(command, entry: window?.selectedEntry) }
+                .commandShortcut(command, window?.commands ?? CommandRegistry())
+                .disabled(window?.available(command, entry: window?.selectedEntry) != true)
         }
     }
 }

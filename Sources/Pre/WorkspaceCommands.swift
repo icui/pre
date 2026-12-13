@@ -89,7 +89,28 @@ struct FolderCommands: Commands {
     }
 }
 
-/// View › Pin in Sidebar / Unpin from Sidebar for the selected sidebar entry.
+/// View › Show / Hide Sidebar, titled from the window's sidebar state. AppKit's own item validated
+/// against the responder chain, so its title went stale. Full Screen is in `SidebarPinCommands`
+/// for the same reason (AppKit's item also vanished when SwiftUI rebuilt the menu).
+struct ViewCommands: Commands {
+    @FocusedObject private var window: WorkspaceWindowModel?
+
+    var body: some Commands {
+        CommandGroup(replacing: .sidebar) {
+            Button(window?.columnVisibility == .detailOnly ? "Show Sidebar" : "Hide Sidebar") {
+                guard let window else { return }
+                withAnimation(.smooth) {
+                    window.columnVisibility = window.columnVisibility == .detailOnly ? .all : .detailOnly
+                }
+            }
+            .keyboardShortcut("s", modifiers: [.control, .command])
+            .disabled(window == nil)
+        }
+    }
+}
+
+/// View › Pin in Sidebar / Unpin from Sidebar for the selected sidebar entry, and Enter / Exit
+/// Full Screen.
 struct SidebarPinCommands: Commands {
     @FocusedObject private var window: WorkspaceWindowModel?
 
@@ -104,6 +125,14 @@ struct SidebarPinCommands: Commands {
             }
             .commandShortcut(.togglePin, window?.commands ?? CommandRegistry())
             .disabled(!canToggle)
+            Divider()
+            // With the View menu's other items in `ViewCommands`, a second `after: .sidebar`
+            // group there replaced this one, so Full Screen lives here.
+            Button(window?.isFullScreen == true ? "Exit Full Screen" : "Enter Full Screen") {
+                window?.window?.toggleFullScreen(nil)
+            }
+            .keyboardShortcut("f", modifiers: [.control, .command])
+            .disabled(window?.window == nil)
         }
     }
 }

@@ -7,6 +7,15 @@ struct PreApp: App {
 
     @Environment(\.openWindow) private var openWindow
 
+    /// Keeps AppKit from adding menu items Pre draws itself or doesn't support. Runs before
+    /// AppKit builds the menu; the app delegate's launch callbacks were too late on first launch.
+    init() {
+        // One window per folder, no window tabs: no Show Tab Bar / Show All Tabs.
+        NSWindow.allowsAutomaticWindowTabbing = false
+        // View › Enter Full Screen comes from `SidebarPinCommands`.
+        UserDefaults.standard.register(defaults: ["NSFullScreenMenuItemEverywhere": false])
+    }
+
     var body: some Scene {
         let _ = appDelegate.workspaceWindowAction = openWindow
         // One window per folder: the value is the folder, so opening a folder that already has
@@ -22,8 +31,9 @@ struct PreApp: App {
             FolderCommands(registry: .shared)
             CloseAndSaveCommands()
             UndoCommands()
+            // Before EditorCommands: replacing `.sidebar` after it drops its `after: .sidebar` items.
+            ViewCommands()
             EditorCommands()
-            SidebarCommands()
             SidebarPinCommands()
             FindCommands()
             GoCommands()
