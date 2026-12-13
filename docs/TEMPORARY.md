@@ -8,7 +8,7 @@ Scaffolding, prototype choices and developer switches that are in the app now an
 
 | Item | Where | Why it exists | Plan |
 |---|---|---|---|
-| **Prototype** menu › Sidebar Contents (Workspace, Mid-task, Overflow, Minimal) | `Sources/Pre/PreApp.swift` (`PrototypeCommands`), `Sources/EditorCore/SidebarFixtures.swift` | Swap the sidebar for sample rows to check layout, scrolling and selection. Kept from step 1, before real entries existed. | Hide the menu before release; keep the `-PreSidebarFixture` argument for agents. |
+| **Prototype** menu › Sidebar Contents (Workspace, Mid-task, Overflow, Minimal) | `Sources/Pre/PreApp.swift` (`PrototypeCommands`), `Sources/EditorCore/SidebarFixtures.swift` | Swap the sidebar for sample rows to check layout, scrolling and selection. Kept from step 1, before real entries existed. | Shown only in Pre Dev (bundle ID `dev.ccui.pre.dev`). Remove before release; keep the `-PreSidebarFixture` argument for agents. |
 | **Prototype** menu › Group Separator (Gap, Line, Gap with Line) | `PreApp.swift`, `SidebarSeparator` in `Sources/Pre/SmartEntrySidebar.swift` (`PreSidebarSeparator`) | Compare separator styles. Gap with Line was chosen and is the default. | Remove the menu item and the unused styles once the human confirms Gap with Line. |
 
 ## Launch arguments and defaults (not visible)

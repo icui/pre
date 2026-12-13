@@ -756,12 +756,12 @@ extension WorkspaceWindowModel {
     }
 }
 
-/// Plan menu: exposes Plan actions from `CommandRegistry` in the menu bar alongside ⌘L.
-struct PlanCommands: Commands {
-    @FocusedObject private var window: WorkspaceWindowModel?
+/// Workspace › Plan: exposes Plan actions from `CommandRegistry` in the menu bar alongside ⌘L.
+struct PlanMenu: View {
+    let window: WorkspaceWindowModel?
 
-    var body: some Commands {
-        CommandMenu("Plan") {
+    var body: some View {
+        Menu("Plan") {
             windowCommandButton(.showPlan, window)
             windowCommandButton(.newPlan, window)
             windowCommandButton(.draftPlanWithAgent, window)

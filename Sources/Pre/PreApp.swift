@@ -28,15 +28,16 @@ struct PreApp: App {
             FindCommands()
             GoCommands()
             ContextCommands()
-            TaskCommands()
-            PlanCommands()
             GuideCommands()
-            PrototypeCommands()
+            if Bundle.main.bundleIdentifier == "dev.ccui.pre.dev" {
+                PrototypeCommands()
+            }
         }
     }
 }
 
 /// Lets a person switch sidebar contents while the real entry sources don't exist yet.
+/// Shown only in Pre Dev.
 /// Also settable at launch: `open Pre.app --args -PreSidebarFixture overflow`; `workspace`,
 /// the default, shows the window's real entries.
 struct PrototypeCommands: Commands {

@@ -4,7 +4,7 @@ Track a workspace’s goal, prioritized steps, blockers, linked Markdown docs, d
 
 ## Open or create a plan
 
-**Plan** is a persistent entry near the top of the sidebar whenever a workspace folder is open, and appears in the **Go** and **Plan** menus. When a workspace has no plan yet, choose:
+**Plan** is a persistent entry near the top of the sidebar whenever a workspace folder is open, and appears in the **Go** menu and under **Workspace → Plan**. When a workspace has no plan yet, choose:
 
 - **New Plan** — creates an empty plan immediately (with an optional goal) so you can edit everything directly.
 - **Draft with Agent** — creates the plan and opens a Plan chat with the `plan` skill pinned so an agent can propose the goal, steps, and decisions. Use **+** in the composer to attach existing Markdown notes or specs.
@@ -20,7 +20,7 @@ Plans are stored as one JSON file per item, and external edits reload automatica
 
 To switch between local and committed storage:
 
-1. Choose **Plan → Move Plan…** (or click the folder label in the Plan pane header, or **Settings → General → Workspace → Move Plan…**).
+1. Choose **Workspace → Plan → Move Plan…** (or click the folder label in the Plan pane header, or **Settings → General → Workspace → Move Plan…**).
 2. Enter a workspace-relative folder such as `docs/plan` (or `.pre/plan` to move back to local storage).
 3. Fresh clones and `pre-mcp` discover `docs/plan/` and `plan/` automatically. For any other folder (such as `specs/roadmap/`), Pre writes a small committed `.pre-plan` pointer file at the repository root.
 
@@ -37,9 +37,9 @@ Active steps are grouped into four sections:
 | **Later** | **Low** or **Future** priority steps and **Deferred** steps |
 | **Done** | Completed steps (use **Archive Done** to move them to **Archive**) |
 
-Click a step to edit its **Title**, **Instruction**, **Completion Check**, and **Notes** in place, set **Status** and **Priority**, add **Blockers**, link **Docs**, and jump to related **Decisions**, **Open Questions**, **Log Entries**, and **Chats**. Drag a step onto another step or group header to reorder or move it across groups (or use **Move Step Up** / **Move Step Down** in the toolbar, context menu, **Plan** menu, or **⌘L**).
+Click a step to edit its **Title**, **Instruction**, **Completion Check**, and **Notes** in place, set **Status** and **Priority**, add **Blockers**, link **Docs**, and jump to related **Decisions**, **Open Questions**, **Log Entries**, and **Chats**. Drag a step onto another step or group header to reorder or move it across groups (or use **Move Step Up** / **Move Step Down** in the toolbar, context menu, **Workspace → Plan** menu, or **⌘L**).
 
-Click **Start in Chat** (or **Plan → Start Step in Chat**) to open a CLI-agent chat linked to that step; the agent reads the step’s full details and current state through `pre-mcp`. Use the arrow beside **Start in Chat** to pick a specific model for that chat.
+Click **Start in Chat** (or **Workspace → Plan → Start Step in Chat**) to open a CLI-agent chat linked to that step; the agent reads the step’s full details and current state through `pre-mcp`. Use the arrow beside **Start in Chat** to pick a specific model for that chat.
 
 When a **Next** handoff note or **Needs Your Check** items exist, a **Current State** card appears at the top of the **Steps** list. Check off items inline with their checkboxes, or click **Done** to clear **Next** (**⌘Z** undoes either). Click **Handoff Log ›** to edit the full **Summary** or add dated log entries.
 
@@ -80,4 +80,4 @@ Agents you run in an external terminal can use the same plan tools via the `pre-
 
 ## Undo and commands
 
-Every Plan action—adding, deleting, reordering, status changes, linking docs, decisions, questions, log entries, moving the plan folder, and archiving done steps—is available in the **Plan** menu and **⌘L**. Press **⌘Z** (and **⇧⌘Z** to redo) to undo Plan pane changes once focus leaves a text field.
+Every Plan action—adding, deleting, reordering, status changes, linking docs, decisions, questions, log entries, moving the plan folder, and archiving done steps—is available in **Workspace → Plan** and **⌘L**. Press **⌘Z** (and **⇧⌘Z** to redo) to undo Plan pane changes once focus leaves a text field.

@@ -153,6 +153,9 @@ struct ContextCommands: Commands {
                     .commandShortcut(command, window?.commands ?? CommandRegistry())
                     .disabled(window?.available(command, entry: window?.selectedEntry) != true)
             }
+            Divider()
+            TasksMenu(window: window)
+            PlanMenu(window: window)
         }
     }
 }

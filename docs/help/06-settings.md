@@ -4,7 +4,7 @@ Press **⌘,** and start typing—the filter field already has focus, so your te
 
 ## General, editor, and shortcuts
 
-- **Workspace** (**Settings → General → Workspace**): configure whether `.pre/` stays out of Git, the **Default Branch** (`workspace.defaultBranch`) to compare against in **Branch Changes** and target for new pull requests, and the **Plan Folder** (`plan.folder`) for committed plans (such as `docs/plan`). Use **Move Plan…** there or in the **Plan** menu to move an existing plan.
+- **Workspace** (**Settings → General → Workspace**): configure whether `.pre/` stays out of Git, the **Default Branch** (`workspace.defaultBranch`) to compare against in **Branch Changes** and target for new pull requests, and the **Plan Folder** (`plan.folder`) for committed plans (such as `docs/plan`). Use **Move Plan…** there or in **Workspace → Plan** to move an existing plan.
 - **Title bar, pane header, and empty pane buttons**: right-click the title bar, a pane header, or an empty pane to choose what shows.
 - **Editor**: adjust font, tab width, indentation detection, line numbers, word wrap, and **Diff Layout** (**Split** or **Unified**, `editor.diffLayout`).
 - **Keyboard Shortcuts**: rebind commands; shortcuts can be scoped to which pane has focus.

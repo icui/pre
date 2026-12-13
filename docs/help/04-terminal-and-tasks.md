@@ -16,7 +16,7 @@ With the on-device model on, a finished command or a closed shell gets a short t
 
 ## Define a task
 
-Choose **Tasks → Configure Tasks** to add a task in the form editor, or **Tasks → Edit Workspace Tasks** to edit `.pre/tasks.json` directly. Workspace tasks override global tasks with the same label.
+Choose **Workspace → Tasks → Configure Tasks** to add a task in the form editor, or **Workspace → Tasks → Edit Workspace Tasks** to edit `.pre/tasks.json` directly. Workspace tasks override global tasks with the same label.
 
 ```json
 {
@@ -44,9 +44,9 @@ Pre finds ready-made tasks in the main folder's build files, so you can run a bu
 | `CMakePresets.json` | `cmake --preset`, `cmake --build --preset` and `ctest --preset` for each preset |
 | `CMakeLists.txt` without presets | `cmake -S . -B build`, `cmake --build build`, `ctest --test-dir build` |
 
-Pre doesn't install any of these tools; it uses the ones on your `PATH`. Detected tasks appear in **⌘L**, the **Tasks** menu and the **Run Task** button's menu under **Detected**. Like workspace tasks, Pre asks you to trust each one before its first run. A workspace or global task with the same label replaces the detected one.
+Pre doesn't install any of these tools; it uses the ones on your `PATH`. Detected tasks appear in **⌘L**, **Workspace → Tasks** and the **Run Task** button's menu under **Detected**. Like workspace tasks, Pre asks you to trust each one before its first run. A workspace or global task with the same label replaces the detected one.
 
-To see a detected task, open **Tasks → Configure Tasks** and click it under **Detected**. Pre shows its label, command and working directory read-only, with **Run** to run it as is. To change it, click **Customize**: Pre copies it into your workspace tasks, where you edit it and click **Save**. It becomes a workspace task in `.pre/tasks.json` with its own sidebar entry. With no workspace tasks yet, choose one from **Add Detected Task** to copy it straight in.
+To see a detected task, open **Workspace → Tasks → Configure Tasks** and click it under **Detected**. Pre shows its label, command and working directory read-only, with **Run** to run it as is. To change it, click **Customize**: Pre copies it into your workspace tasks, where you edit it and click **Save**. It becomes a workspace task in `.pre/tasks.json` with its own sidebar entry. With no workspace tasks yet, choose one from **Add Detected Task** to copy it straight in.
 
 ## Run and inspect
 

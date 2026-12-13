@@ -286,13 +286,13 @@ struct CloseAndSaveCommands: Commands {
     }
 }
 
-/// Tasks menu: lists user-defined workspace and global tasks, Show Problems (⇧⌘M),
+/// Workspace › Tasks: lists user-defined workspace and global tasks, Show Problems (⇧⌘M),
 /// Configure Tasks…, and Edit Workspace / Global Tasks / Create Example Tasks File.
-struct TaskCommands: Commands {
-    @FocusedObject private var window: WorkspaceWindowModel?
+struct TasksMenu: View {
+    let window: WorkspaceWindowModel?
 
-    var body: some Commands {
-        CommandMenu("Tasks") {
+    var body: some View {
+        Menu("Tasks") {
             let tasks = window?.tasksCatalog.tasks ?? []
             if tasks.isEmpty {
                 Text("No Tasks Defined")
