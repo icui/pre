@@ -4,7 +4,7 @@ Ask a question about your code, or about how Pre works, without leaving the wind
 
 ## Start a chat
 
-Click **Chat** in the sidebar, or choose **File → New Chat** (⌘K). If a file is open, the chat opens beside it. You can also:
+Click **Chat** in the sidebar, or choose **Workspace → New Chat** (⌘K). If a file is open, the chat opens beside it. You can also:
 
 - Type **New Chat with** in the unified input box (⌘L) to start a chat with a specific agent or model, for example **New Chat with Claude Opus 5.5** or **New Chat with Codex GPT-6.2-Sol**. **New Chat with Codex Default** selects the CLI default when that option is visible in the picker. A provider command such as **New Chat with Claude** reuses your last model and effort for that agent. Starting a chat, sending a message, or changing its model or effort updates that choice.
 - Right-click a file in the sidebar and choose **New Chat with File**.
@@ -50,7 +50,7 @@ Press Return to send. While a reply is streaming, anything you send is queued an
 
 ## Voice mode
 
-Click the **waveform** button beside the send button (or press **⌥⌘V**) to start a continuous hands-free voice loop on that chat pane. Pre pins the bundled `voice` skill for the session, transcribes your speech on-device, sends each utterance after a short pause (or click **Send** to send right away), and speaks the reply aloud before resuming listening. Click the **microphone** button in the voice bar (or press **⌥⌘M**) to mute or unmute the microphone without ending the session.
+Click the **waveform** button beside the send button (or choose **Workspace → Toggle Voice Mode**, ⌥⌘V) to start a continuous hands-free voice loop on that chat pane. Pre pins the bundled `voice` skill for the session, transcribes your speech on-device, sends each utterance after a short pause (or click **Send** to send right away), and speaks the reply aloud before resuming listening. Click the **microphone** button in the voice bar (or choose **Workspace → Mute Voice Microphone**, ⌥⌘M) to mute or unmute the microphone without ending the session.
 
 - **Spoken summaries:** With the `voice` skill active, the agent keeps its full written response in the chat and includes a concise spoken summary that Pre reads aloud directly. When a long or code-heavy reply has no spoken summary, Pre uses the on-device Apple Foundation Model (or strips code and Markdown if the model is unavailable).
 - **Voice commands:** While a turn is running, say **stop** or **cancel** to interrupt it. When an approval prompt appears, Pre reads it aloud and accepts **allow**, **allow for session**, or **deny**. A command too long to read aloud must be allowed by clicking. When an agent asks a question (multiple choice or free text), Pre reads the question and options aloud and accepts an option number, option name, spoken answer, or **cancel**. Say **exit voice mode** or **stop listening** (or click **×**) to end the session.
@@ -221,7 +221,7 @@ While no chat is active, the sidebar shows a pinned **Chat** entry, just like **
 
 Swipe left on a chat, choose **Close** from its context menu, or close its pane with ⌘W or ×, to move it to past chats below the separator and close its pane or popup, like closing a terminal. **Finish Chat** in the context menu moves it to past chats and keeps it open where it is. Click − (Minimize to Sidebar) to put the pane away and keep the chat active. Its transcript stays readable. If a reply is still running, swiping shows **Stop** and closing the pane asks first; confirm to stop the reply and finish the chat. Swiping left on a past chat removes it. A chat with nothing in it (no messages, pinned context, typed draft or attachments) is removed when you close or finish it, so it doesn't appear in past chats or History.
 
-Swiping left on the **Chat** entry shows **Hide**. Choose **File → New Chat** to get a chat again.
+Swiping left on the **Chat** entry shows **Hide**. Choose **Workspace → New Chat** to get a chat again.
 
 ## Saved chats
 

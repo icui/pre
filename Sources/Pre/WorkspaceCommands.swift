@@ -29,7 +29,7 @@ struct SettingsCommands: Commands {
     }
 }
 
-/// File › Open…, Open Workspace Folder…, Add Reference Folder… and Open Recent.
+/// File › Open… and Open Recent.
 struct FolderCommands: Commands {
     @ObservedObject var registry: WorkspaceRegistry
     @FocusedObject private var window: WorkspaceWindowModel?
@@ -42,11 +42,6 @@ struct FolderCommands: Commands {
             }
             .keyboardShortcut(newWindowShortcut)
             windowCommandButton(.openItem, window)
-            Button(EditorCommand.openFolder.descriptor.title) {
-                registry.chooseFolder(from: window, openWindow: openWindow)
-            }
-            .commandShortcut(.openFolder, window?.commands ?? CommandRegistry())
-            windowCommandButton(.addReference, window)
             Menu("Open Recent") {
                 ForEach(registry.recents.urls, id: \.self) { url in
                     Button(url.lastPathComponent) {
@@ -58,11 +53,6 @@ struct FolderCommands: Commands {
                     .disabled(registry.recents.urls.isEmpty)
             }
             Divider()
-            windowCommandButton(.newChat, window)
-            windowCommandButton(.toggleVoiceMode, window)
-            windowCommandButton(.toggleVoiceMute, window)
-            windowCommandButton(.newTerminal, window)
-            windowCommandButton(.showTerminal, window)
             windowCommandButton(.newFile, window)
             windowCommandButton(.newFolder, window)
 
@@ -161,6 +151,13 @@ struct EditorCommands: Commands {
 
         CommandGroup(after: .sidebar) {
             Divider()
+            Menu("Entry") {
+                contextButtons([.openEntry, .peekEntry], window)
+                Divider()
+                contextButtons([.openRight, .openLeft, .openAbove, .openBelow], window)
+                Divider()
+                contextButtons([.closeEntry], window)
+            }
             Menu("Layout") {
                 windowCommandButton(.splitLeft, window)
                 windowCommandButton(.splitRight, window)
@@ -333,8 +330,6 @@ struct TasksMenu: View {
                     .disabled(window?.mainFolder == nil)
                 }
             }
-            Divider()
-            windowCommandButton(.showProblems, window)
             Divider()
             windowCommandButton(.configureTasks, window)
             windowCommandButton(.editWorkspaceTasks, window)

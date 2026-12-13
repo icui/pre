@@ -76,7 +76,7 @@ Click the checks badge on the pull request row to list every check, failures fir
 
 ### GitHub pane and review comments
 
-Open the **GitHub** pane from **Workspace › Git › GitHub**, the command bar (**⌘L**), the comment badge on the pull request row in **Changes**, or the **Comments** button in the title bar's pull request popover. It stays out of the sidebar until opened and can be pinned once open.
+Open the **GitHub** pane from **Git › GitHub**, the command bar (**⌘L**), the comment badge on the pull request row in **Changes**, or the **Comments** button in the title bar's pull request popover. It stays out of the sidebar until opened and can be pinned once open.
 
 The header switches between three lists, each with a filter:
 
@@ -92,7 +92,7 @@ Click **Add to Chat** on any PR, issue, conversation comment, or review thread (
 
 Use Git worktrees to work on a second branch without stashing or disturbing your current checkout:
 
-1. Open **Worktrees** from the title bar's branch menu, **Workspace › Git › Worktrees**, or **⌘L** (once a repository has more than one worktree, **Worktrees** also appears in the sidebar automatically), and choose **New Worktree**.
+1. Open **Worktrees** from the title bar's branch menu, **Git › Worktrees**, or **⌘L** (once a repository has more than one worktree, **Worktrees** also appears in the sidebar automatically), and choose **New Worktree**.
 2. Pick a new or existing branch and a destination folder (by default `<project>-worktrees/<branch>` next to your repository; Pre removes the `<project>-worktrees` folder automatically once its last worktree is removed and the folder is empty).
 3. Open the linked worktree in its own Pre window to edit, chat, and run tasks independently.
 4. Choose **Open Main Checkout** (from **Workspace** or **⌘L**) whenever you want to return.

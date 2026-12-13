@@ -210,13 +210,13 @@ final class WorkspaceRegistry: ObservableObject {
         window.openItem(selected)
     }
 
-    /// File › Open Workspace Folder…
+    /// Workspace › Open Workspace Folder…
     func chooseFolder(from window: WorkspaceWindowModel?, openWindow: OpenWindowAction) {
         guard let url = Self.runPanel(prompt: "Open", message: "Choose a folder to open as a window's main folder.").first else { return }
         open(url, from: window, openWindow: openWindow)
     }
 
-    /// File › Add Reference Folder…: folders to read and edit beside the main folder.
+    /// Workspace › Add Reference Folder…: folders to read and edit beside the main folder.
     func chooseReferences(for window: WorkspaceWindowModel) {
         let urls = Self.runPanel(prompt: "Add", message: "Choose folders to add as references. Git and tasks stay with the main folder.",
                                  multiple: true)

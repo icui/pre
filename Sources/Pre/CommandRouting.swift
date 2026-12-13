@@ -144,38 +144,47 @@ extension WorkspaceWindowModel {
 }
 
 struct ContextCommands: Commands {
+    @ObservedObject var registry: WorkspaceRegistry
+    @Environment(\.openWindow) private var openWindow
     @FocusedObject private var window: WorkspaceWindowModel?
 
     var body: some Commands {
         CommandMenu("Workspace") {
-            Menu("Entry") {
-                buttons([.openEntry, .peekEntry])
-                Divider()
-                buttons([.openRight, .openLeft, .openAbove, .openBelow])
-                Divider()
-                buttons([.closeEntry])
+            Button(EditorCommand.openFolder.descriptor.title) {
+                registry.chooseFolder(from: window, openWindow: openWindow)
             }
-            Menu("Git") {
-                buttons([.stageAll, .unstageAll])
-                Divider()
-                buttons([.fetch, .pull, .push])
-                Divider()
-                buttons([.newBranch, .showWorktrees, .newWorktree, .openMainCheckout])
-                Divider()
-                buttons([.showGitHub])
-            }
+            .commandShortcut(.openFolder, window?.commands ?? CommandRegistry())
+            windowCommandButton(.addReference, window)
+            Divider()
+            windowCommandButton(.newChat, window)
+            windowCommandButton(.toggleVoiceMode, window)
+            windowCommandButton(.toggleVoiceMute, window)
+            windowCommandButton(.newTerminal, window)
+            windowCommandButton(.showTerminal, window)
             Divider()
             TasksMenu(window: window)
             PlanMenu(window: window)
+            Divider()
+            windowCommandButton(.showProblems, window)
+        }
+        CommandMenu("Git") {
+            contextButtons([.stageAll, .unstageAll], window)
+            Divider()
+            contextButtons([.fetch, .pull, .push], window)
+            Divider()
+            contextButtons([.newBranch, .showWorktrees, .newWorktree, .openMainCheckout], window)
+            Divider()
+            contextButtons([.showGitHub], window)
         }
     }
+}
 
-    private func buttons(_ commands: [EditorCommand]) -> some View {
-        ForEach(commands, id: \.self) { command in
-            Button(command.descriptor.title) { window?.runContextCommand(command, entry: window?.selectedEntry) }
-                .commandShortcut(command, window?.commands ?? CommandRegistry())
-                .disabled(window?.available(command, entry: window?.selectedEntry) != true)
-        }
+@MainActor
+func contextButtons(_ commands: [EditorCommand], _ window: WorkspaceWindowModel?) -> some View {
+    ForEach(commands, id: \.self) { command in
+        Button(command.descriptor.title) { window?.runContextCommand(command, entry: window?.selectedEntry) }
+            .commandShortcut(command, window?.commands ?? CommandRegistry())
+            .disabled(window?.available(command, entry: window?.selectedEntry) != true)
     }
 }
 

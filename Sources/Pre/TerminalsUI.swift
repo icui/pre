@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Terminal sessions in a window (PLAN step 13): opening, closing and their sidebar state.
 extension WorkspaceWindowModel {
-    /// File › New Terminal: the login shell in the main folder, shown in the focused pane and
+    /// Workspace › New Terminal: the login shell in the main folder, shown in the focused pane and
     /// listed as a persistent terminal-session entry.
     /// The sidebar's terminal rows: sessions, or the Terminal entry while none runs.
     var terminalSidebarEntries: [SmartEntry] { mainFolder == nil ? [] : terminals.sidebarEntries + terminalHistory.map(\.entry) }
@@ -85,7 +85,7 @@ extension WorkspaceWindowModel {
         controller.start(launch, pollsForeground: session.command == nil)
     }
 
-    /// File › Show Terminal (⌘J, ⌃`): in a terminal, goes back to where it was shown from;
+    /// Workspace › Show Terminal (⌘J, ⌃`): in a terminal, goes back to where it was shown from;
     /// otherwise shows and focuses the last-used terminal (a shell before a finished command),
     /// or opens a new one when there is none.
     func showTerminal() {

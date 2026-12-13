@@ -327,7 +327,7 @@ extension WorkspaceWindowModel {
                       environmentAdditions: profile?.environment(for: agent) ?? [:])
     }
 
-    /// File › New Chat (⌘K): opens a chat, auto-attaching only explicit focus context (active selection,
+    /// Workspace › New Chat (⌘K): opens a chat, auto-attaching only explicit focus context (active selection,
     /// or focused Find/Problems). Other open panes appear as dashed opt-in suggestions.
     /// `prompt` fills the composer; `send` sends it straight away.
     func newChat(prompt: String = "", attachments: [ChatAttachment]? = nil, permission: AgentPermissionLevel? = nil,

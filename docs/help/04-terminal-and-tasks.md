@@ -6,8 +6,8 @@ Run interactive shells, define repeatable build or test tasks, and jump straight
 
 | Action | How |
 | --- | --- |
-| Show or hide the terminal | `⌘J` |
-| Open another shell | **File → New Terminal** (or `⌘N` while a terminal pane is focused) |
+| Show or hide the terminal | **Workspace → Show Terminal** (`⌘J`) |
+| Open another shell | **Workspace → New Terminal** (or `⌘N` while a terminal pane is focused) |
 | Clear the screen | `⌘K` (with the terminal focused) |
 | Close and end the shell | Click **×** or press `⌘W` (asks first if a command is still running; moves to past terminals) |
 | Hide while keeping the shell alive | Click **−** (Minimize to Sidebar) or pinch in |
@@ -52,7 +52,7 @@ To see a detected task, open **Workspace → Tasks → Configure Tasks** and cli
 
 1. Press **⌘L** and type a task’s label (for example `Build`), then press **Return**. Review and trust the command if Pre asks on first run.
 2. Watch streaming output in the running-build entry; click **Stop** to cancel or **Rerun** after it exits.
-3. Press **⇧⌘M** to open **Problems** and click any reported error or warning to jump to its file and line.
+3. Choose **Workspace → Show Problems** (⇧⌘M) and click any reported error or warning to jump to its file and line.
 
 After the jump, a popover beside the line shows the error or warning message; click elsewhere to dismiss it. While problems remain, their line numbers in the editor are red (errors) or orange (warnings); click one to see the message again. Clicking a `path:line` link in task output does the same.
 

@@ -37,7 +37,7 @@ struct PreApp: App {
             SidebarPinCommands()
             FindCommands()
             GoCommands()
-            ContextCommands()
+            ContextCommands(registry: .shared)
             GuideCommands()
             if Bundle.main.bundleIdentifier == "dev.ccui.pre.dev" {
                 PrototypeCommands()

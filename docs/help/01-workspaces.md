@@ -2,15 +2,17 @@
 
 Each Pre window belongs to one **main workspace folder** and any number of **reference folders**. Git commands, `.pre/` settings, and workspace tasks always use the main folder; reference folders are browsed and edited alongside it.
 
+Use **View → Entry** to open the selected sidebar entry in a pane, a split or a popup, or to close it.
+
 ## Open folders and files
 
 | Goal | How |
 | --- | --- |
-| Open a workspace folder | **File → Open Workspace Folder…** (`⇧⌘O`), drag a folder from Finder onto the Pre app icon, or run `pre <folder>` in a terminal |
+| Open a workspace folder | **Workspace → Open Workspace Folder…** (`⇧⌘O`), drag a folder from Finder onto the Pre app icon, or run `pre <folder>` in a terminal |
 | Open a file from Finder or a terminal | Drag it onto the Pre app icon, choose **Open With → Pre**, or run `pre <file>`; it opens in the window whose folder holds it, otherwise in the frontmost window |
 | Open any file or folder in this window | **File → Open…** (`⌘O`), or drag items from Finder onto the window (a highlight shows the drop target) |
 | Reopen a recent workspace folder | **File → Open Recent**, or right-click Pre's Dock icon and choose a folder |
-| Add a reference folder | **File → Add Reference Folder…** (`⌥⌘O`) |
+| Add a reference folder | **Workspace → Add Reference Folder…** (`⌥⌘O`) |
 | Open or manage files in **Projects** | Click to select (**⌘-click** / **⇧-click** to multi-select, **⌘A** to select all); double-click or press **⌘↓** to open, **⌘↑** for the enclosing folder, **Return** to rename, **Space** to preview as a popup, **⌘C** / **⌘V** / **⌥⌘V** to copy, paste, or move items (interoperable with Finder), **⌘⌫** to move to Trash, or right-click for more actions |
 | Preview files in **Projects** | Shown automatically when a file is selected (press **⇧⌘P** to toggle the preview pane on or off) |
 
