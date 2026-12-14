@@ -93,7 +93,7 @@ Two controls beside the message field decide who answers and what it is allowed 
 
 | Permission | Runs without asking | Asks for approval |
 | --- | --- | --- |
-| **Plan** | File reads & inspection commands (`git diff`, `ls`) | File edits and all other commands (for planning/review; clicking **Allow** still runs them) |
+| **Plan** | File reads & inspection commands (`git diff`, `ls`) | File edits and all other commands, including Git stash exports with `--output` (for planning/review; clicking **Allow** still runs them) |
 | **Ask** | File reads | File edits and shell commands |
 | **Accept Edits** | File edits (plus in-sandbox commands on Codex) | Shell commands (outside sandbox on Codex) |
 | **Auto** | Provider-assessed safe actions (or Codex Sandbox policy) | Irreversible actions (or outside sandbox) |
@@ -195,6 +195,7 @@ Only one chat at a time edits a workspace without asking (Accept Edits, Auto or 
 
 - **Send Now** sends it right away anyway.
 - **Cancel** stops waiting and puts the message back in the message field.
+- If you finish or close a chat while it’s waiting, it moves to past chats with the queued messages back in the message field. Send them before quitting Pre or removing the past chat from the sidebar.
 
 Plan and Ask chats never wait, because they ask before each edit. While the first message waits, its provider is locked. Cancel it to choose another provider. In a step-linked chat, Propose Marking Step Done becomes available after queued work finishes. A waiting message isn't kept if Pre quits.
 

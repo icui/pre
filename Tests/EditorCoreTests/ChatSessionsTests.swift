@@ -3,6 +3,14 @@ import Testing
 @testable import EditorCore
 
 struct ChatSessionsTests {
+    @Test func waitingFirstMessageKeepsChatWhenFinished() {
+        var session = ChatSession(id: "chat:1", title: "New Chat", provider: .fixture)
+        #expect(session.isEmptyForFinish)
+        session.queue.append(ChatDraft(text: "Edit this file", permission: .acceptEdits))
+        session.writeWait = ChatWriteWait(holderID: "chat:2", holderTitle: "Editing")
+        #expect(!session.isEmptyForFinish)
+    }
+
     @Test func queuedPermissionAndSkillsSurviveComposerChange() throws {
         var session = ChatSession(id: "chat", title: "Test", provider: .codex)
         session.send(ChatDraft(text: "Run", permission: .ask))

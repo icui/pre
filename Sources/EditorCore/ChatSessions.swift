@@ -489,6 +489,9 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
             && lhs.agentSessionID == rhs.agentSessionID && lhs.model == rhs.model && lhs.effort == rhs.effort
     }
 
+    /// The window also checks for unsent text and attachments in the composer.
+    public var isEmptyForFinish: Bool { messages.isEmpty && pinnedContext.isEmpty && queue.isEmpty }
+
     public var isFinished: Bool { finished != nil }
     public var isRunning: Bool { run.isRunning }
 

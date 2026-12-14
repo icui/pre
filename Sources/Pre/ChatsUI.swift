@@ -1196,7 +1196,7 @@ extension WorkspaceWindowModel {
     /// A chat with nothing in it (no messages, pinned context, draft or attachments) is removed
     /// instead, so it never shows up in history.
     func finishChat(_ id: SmartEntry.ID) {
-        if let session = chats.session(id), session.messages.isEmpty, session.pinnedContext.isEmpty,
+        if let session = chats.session(id), session.isEmptyForFinish,
            chatComposers[id].map({ $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.attachments.isEmpty }) ?? true {
             return withAnimation(Motion.spring) { removeChat(id) }
         }

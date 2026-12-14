@@ -403,7 +403,9 @@ public enum ReadOnlyCommandPolicy {
         let sub = args[i]
         let rest = Array(args[(i + 1)...])
 
-        if gitReadOnlySubcommands.contains(sub) {
+        // Stash show and list also accept diff/log options.
+        let inspectingStash = sub == "stash" && (rest.first == "show" || rest.first == "list")
+        if gitReadOnlySubcommands.contains(sub) || inspectingStash {
             // `--output` writes a file; `git grep -O<cmd>` / `--open-files-in-pager` runs a program.
             return !rest.contains {
                 $0 == "--ext-diff" || $0 == "--output" || $0.hasPrefix("--output=")
@@ -446,9 +448,6 @@ public enum ReadOnlyCommandPolicy {
             let readOptions: Set<String> = ["-q", "--quiet", "--short", "--no-short", "--recurse", "--no-recurse"]
             let options = rest.filter { $0.hasPrefix("-") }
             return options.allSatisfy { readOptions.contains($0) } && rest.count - options.count == 1
-        case "stash":
-            guard let first = rest.first else { return false }
-            return first == "list" || first == "show"
         case "config":
             let mutating: Set<String> = ["--unset", "--unset-all", "--replace-all", "--add", "--edit", "-e", "--remove-section", "--rename-section"]
             if rest.contains(where: { mutating.contains($0) }) { return false }
