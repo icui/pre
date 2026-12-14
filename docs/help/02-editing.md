@@ -2,6 +2,8 @@
 
 Double-click any file in **Projects** or click it in the sidebar to open it in an editor pane. Recognized languages are syntax-highlighted automatically, with spelling and smart substitutions turned off for code.
 
+Choose **File → New File** in a file popup to start a blank document in the same popup.
+
 ## Essential shortcuts
 
 | Action | Shortcut |

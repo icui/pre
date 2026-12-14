@@ -91,6 +91,8 @@ Links and rows inside a view—Find matches, History, Changes, Problems, and fil
 
 **× (Close / ⌘W)** ends what the pane shows—a terminal exits, an active chat finishes, a running task stops and clears its output, and utilities (Projects, Changes, Find, Settings, Guide) start fresh next time. Unsaved files and running work ask first. **− (Minimize)** puts the pane away without stopping or resetting anything. Closing a popup only dismisses it.
 
+In a file, chat, or terminal popup, **⌘N** replaces the top popup with a new entry of the same type. The panes underneath stay in place. Use **Expand Popup to Pane** (⌘Return) to move the popup into a pane.
+
 When a file, chat, or terminal pane has focus, **⌘N** opens a new pane of that same type (New File, New Chat, or New Terminal); elsewhere, **⌘N** opens a new window. Choose **View → Restore Default Entries** to restore built-in pinned entries you hid or unpinned.
 
 When you quit (**⌘Q**), Pre asks about unsaved files and running terminal commands, tasks or chat background work, then stops chat agents and background commands within a few seconds.

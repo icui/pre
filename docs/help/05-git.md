@@ -90,6 +90,8 @@ Click **Add to Chat** on any PR, issue, conversation comment, or review thread (
 
 ## Work on a separate checkout
 
+In a Worktrees popup, **New Worktree** opens the form in place.
+
 Use Git worktrees to work on a second branch without stashing or disturbing your current checkout:
 
 1. Open **Worktrees** from the title bar's branch menu, **Git › Worktrees**, or **⌘L** (once a repository has more than one worktree, **Worktrees** also appears in the sidebar automatically), and choose **New Worktree**.

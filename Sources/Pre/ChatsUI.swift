@@ -342,19 +342,7 @@ extension WorkspaceWindowModel {
         composer.text = prompt
         let explicitContext = (attachments == nil && !send) ? explicitNewChatContext() : nil
         for attachment in attachments ?? [] { pinChatContext(attachment, to: session.id) }
-        sidebarClose.unhide(session.id)
-        if let popup = area.popup, popup.entry != session.id { _ = dismissPopupForEscape() }
-        // A pane showing the Chat entry becomes this chat in place.
-        if edge == nil, let pane = area.layout.pane(containing: SmartEntry.chatLauncherID) {
-            ensureListedInSidebar(session.entry)
-            sidebarActivity.record(session.entry.id)
-            intelligence.recordEntryOpened(session.entry.id)
-            area.open(session.entry, at: .replace(pane))
-            syncSelection()
-            intelligence.scheduleSidebarExtrasIfNeeded(in: self)
-        } else {
-            open(session.entry, splitting: edge)
-        }
+        showSession(session.entry, launcher: SmartEntry.chatLauncherID, splitting: edge)
         if let explicitContext {
             composer.attachments.append(explicitContext)
         }
@@ -478,7 +466,7 @@ extension WorkspaceWindowModel {
         pinChatContext(attachment, to: id)
         let composer = chatComposer(for: id)
         sidebarClose.unhide(id)
-        if area.activeEntry != id { open(session.entry) }
+        if area.activeEntry != id { openFromView(session.entry) }
         composer.focusRequest += 1
     }
 

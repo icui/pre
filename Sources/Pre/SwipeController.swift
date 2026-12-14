@@ -290,6 +290,7 @@ final class SwipeController: ObservableObject {
         var updated = popups
         var changed = false
         for index in updated.indices where updated[index].entry.id == oldID {
+            if SmartEntry.isUntitledID(entry.id) { updated[index].peekMode = nil }
             updated[index].entry = entry
             changed = true
         }
@@ -373,7 +374,7 @@ final class SwipeController: ObservableObject {
     /// The main area's one-place rule: a popup takes its entry out of its pane. Dismissing
     /// it closes it (`false`); a swipe let go before it opened cancels it (`true`), which puts
     /// the entry back. Expanding turns it into a pane.
-    var popupOpened: (SmartEntry, _ keepsPane: Bool) -> Void = { _, _ in }
+    var popupOpened: (SmartEntry, _ keepsPane: Bool, _ unhide: Bool) -> Void = { _, _, _ in }
     var popupDismissed: () -> Void = {}
     var popupPoppedTo: (SmartEntry.ID) -> Void = { _ in }
     var popupExpanded: (_ peekMode: FileViewMode?) -> Void = { _ in }
@@ -604,7 +605,7 @@ final class SwipeController: ObservableObject {
     /// pane if open in one, or grows out of its sidebar row. When `peekMode` is non-nil, grows out
     /// of the sidebar row as a diff peek without disturbing an already-open file pane.
     func presentPopup(_ entry: SmartEntry, from frame: CGRect? = nil, peekMode: FileViewMode? = nil,
-                      origin: Popup.Origin = .sidebar) {
+                      origin: Popup.Origin = .sidebar, unhide: Bool = true) {
         cancelRevealedClose()
         clearAllSidebarHover()
         if let open = popup, open.entry.id == entry.id, open.peekMode == peekMode {
@@ -622,7 +623,7 @@ final class SwipeController: ObservableObject {
         if let top = popup {
             if top.isOpeningWithCA { finishOpeningAnimation(id: top.id) }
             let keepsPane = peekMode != nil && paneFrames[entry.id] != nil
-            popupOpened(entry, keepsPane)
+            popupOpened(entry, keepsPane, unhide)
             let next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 0,
                              origin: .command, isOpeningWithCA: true,
                              peekMode: peekMode, keepsPane: keepsPane)
@@ -630,14 +631,14 @@ final class SwipeController: ObservableObject {
             return
         }
         if origin != .sidebar, peekMode == nil || paneFrames[entry.id] == nil {
-            presentPopupInPlace(entry, peekMode: peekMode, origin: origin)
+            presentPopupInPlace(entry, peekMode: peekMode, origin: origin, unhide: unhide)
             return
         }
         let row = frame ?? rowFrames[entry.id]
         let paneFrame = paneFrames[entry.id]
         let fromPane = peekMode == nil && paneFrame != nil
         let keepsPane = peekMode != nil && paneFrame != nil
-        popupOpened(entry, keepsPane)
+        popupOpened(entry, keepsPane, unhide)
         var next = Popup(entry: entry, sourceFrame: row ?? .zero, hasRowSource: row != nil,
                          fraction: fromPane ? 1 : 0, paneFraction: fromPane ? 1 : 0,
                          sourcePaneFrame: fromPane ? paneFrame : nil,
@@ -665,13 +666,13 @@ final class SwipeController: ObservableObject {
     /// Opens a popup that didn't come from the sidebar where it will rest, with no travel: it
     /// fades in while zooming from 98% about its center. An entry already open in a pane still
     /// floats out of that pane as before.
-    private func presentPopupInPlace(_ entry: SmartEntry, peekMode: FileViewMode?, origin: Popup.Origin) {
+    private func presentPopupInPlace(_ entry: SmartEntry, peekMode: FileViewMode?, origin: Popup.Origin, unhide: Bool) {
         let keepsPane = peekMode != nil && paneFrames[entry.id] != nil
         if peekMode == nil, paneFrames[entry.id] != nil {
-            presentPopup(entry, peekMode: peekMode)
+            presentPopup(entry, peekMode: peekMode, unhide: unhide)
             return
         }
-        popupOpened(entry, keepsPane)
+        popupOpened(entry, keepsPane, unhide)
         let next = Popup(entry: entry, sourceFrame: .zero, hasRowSource: false, fraction: 0,
                          origin: origin, isOpeningWithCA: true,
                          peekMode: peekMode, keepsPane: keepsPane)
@@ -750,7 +751,7 @@ final class SwipeController: ObservableObject {
         let pane = paneFrames[entry.id]
         let row = rowFrames[entry.id]
         if popup != nil { popupDismissed() }
-        popupOpened(entry, false)
+        popupOpened(entry, false, true)
         popupDismissed()
         guard let pane, let row else {
             popups.removeAll()

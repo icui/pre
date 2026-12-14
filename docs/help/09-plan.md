@@ -9,6 +9,8 @@ Track a workspace’s goal, prioritized steps, blockers, linked Markdown docs, d
 - **New Plan** — creates an empty plan immediately (with an optional goal) so you can edit everything directly.
 - **Draft with Agent** — creates the plan and opens a Plan chat with the `plan` skill pinned so an agent can propose the goal, steps, and decisions. Use **+** in the composer to attach existing Markdown notes or specs.
 
+In a Plan popup, creating a plan or adding a step, decision, question, or log entry keeps the plan in place. A chat started from the plan opens above it.
+
 Plans are stored as one JSON file per item, and external edits reload automatically.
 
 ## Local vs. committed plan folders

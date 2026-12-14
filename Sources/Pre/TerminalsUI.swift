@@ -4,8 +4,6 @@ import SwiftUI
 
 /// Terminal sessions in a window (PLAN step 13): opening, closing and their sidebar state.
 extension WorkspaceWindowModel {
-    /// Workspace › New Terminal: the login shell in the main folder, shown in the focused pane and
-    /// listed as a persistent terminal-session entry.
     /// The sidebar's terminal rows: sessions, or the Terminal entry while none runs.
     var terminalSidebarEntries: [SmartEntry] { mainFolder == nil ? [] : terminals.sidebarEntries + terminalHistory.map(\.entry) }
 
@@ -92,7 +90,11 @@ extension WorkspaceWindowModel {
         if focusedTerminalID != nil {
             if let back = showTerminalReturn, back.entry != focusedTerminalID, let entry = entry(id: back.entry) {
                 showTerminalReturn = nil
-                open(entry)
+                if area.popups.contains(where: { $0.entry == back.entry }) {
+                    openFromView(entry)
+                } else {
+                    open(entry)
+                }
                 let responder = back.responder
                 DispatchQueue.main.async { [weak self] in
                     guard let window = self?.window, let view = responder as? NSView, view.window === window else { return }
@@ -115,19 +117,7 @@ extension WorkspaceWindowModel {
 
     private func show(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil) {
         guard let session = terminals.session(id) else { return }
-        if let popup = area.popup, popup.entry != id { _ = dismissPopupForEscape() }
-        // A pane showing the Terminal entry becomes this terminal in place (unless already open).
-        if area.layout.pane(containing: id) == nil,
-           let pane = area.layout.pane(containing: SmartEntry.terminalLauncherID), edge == nil {
-            ensureListedInSidebar(session.entry)
-            sidebarActivity.record(session.entry.id)
-            intelligence.recordEntryOpened(session.entry.id)
-            area.open(session.entry, at: .replace(pane))
-            syncSelection()
-            intelligence.scheduleSidebarExtrasIfNeeded(in: self)
-        } else {
-            open(session.entry, splitting: edge)
-        }
+        showSession(session.entry, launcher: SmartEntry.terminalLauncherID, splitting: edge)
         focusTerminal(id)
     }
 

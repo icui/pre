@@ -218,7 +218,7 @@ extension WorkspaceWindowModel {
     func showPlan() {
         guard mainFolder != nil else { return }
         sidebarClose.unhide(SmartEntry.planID)
-        open(planEntry)
+        openFromView(planEntry)
     }
 
     @discardableResult

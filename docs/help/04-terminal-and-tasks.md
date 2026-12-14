@@ -12,6 +12,8 @@ Run interactive shells, define repeatable build or test tasks, and jump straight
 | Close and end the shell | Click **×** or press `⌘W` (asks first if a command is still running; moves to past terminals) |
 | Hide while keeping the shell alive | Click **−** (Minimize to Sidebar) or pinch in |
 
+In a terminal popup, **New Terminal** opens the shell in the same popup. Any previous shell stays available in the sidebar.
+
 With the on-device model on, a finished command or a closed shell gets a short title from the commands it ran. The title replaces the terminal's name in the sidebar, Past Terminals and the chat Context picker once you move focus and the pointer out of the sidebar.
 
 ## Define a task
@@ -58,9 +60,11 @@ After the jump, a popover beside the line shows the error or warning message; cl
 
 When a reported location ends with a colon and the message continues on indented lines below it, as in CMake warnings, Pre joins those lines into the message.
 
-To run a task with one click, turn on **Run Task** by right-clicking the title bar. It runs the selected workspace or detected task and turns into **Stop** while a task is running. Its arrow menu picks another task or opens **Configure Tasks…**, and running one of these tasks any other way also selects it; the selection is remembered per workspace. With no workspace or detected tasks, the button reads **Configure Task**.
+To run a task with one click, turn on **Run Task** by right-clicking the title bar. If you hid the task in the sidebar, running it from the title bar keeps it hidden, even when the output opens over a popup. It runs the selected workspace or detected task and turns into **Stop** while a task is running. Its arrow menu picks another task or opens **Configure Tasks…**, and running one of these tasks any other way also selects it; the selection is remembered per workspace. With no workspace or detected tasks, the button reads **Configure Task**.
 
 Closing a task’s pane with **×** or **⌘W** stops the task if it is running (asking first) and clears its output and problems; the task stays in the sidebar, ready to run again.
+
+In a task popup, **Run** and **Rerun** show output in place. **Edit Task** and **Show Problems** open over the task. Press ⌘W to return.
 
 ## Context menu
 

@@ -398,10 +398,9 @@ extension WorkspaceWindowModel {
         taskRuns.setProblemCount(count, for: runID, generation: generation)
     }
 
-    private func showTaskRun(_ id: SmartEntry.ID, splitting edge: MainAreaLayout.Edge? = nil, unhide: Bool = true) {
+    private func showTaskRun(_ id: SmartEntry.ID, unhide: Bool = true) {
         guard let run = taskRuns.run(id) else { return }
-        if let popup = area.popup, popup.entry != id { _ = dismissPopupForEscape() }
-        open(run.entry, splitting: edge, unhide: unhide)
+        openFromView(run.entry, replacingSameKind: true, unhide: unhide)
         focusTaskTerminal(id)
     }
 
@@ -540,10 +539,10 @@ extension WorkspaceWindowModel {
         markProblemsShown()
         sidebarClose.unhide(SmartEntry.problemsID)
         let problemsEntry = entry(id: SmartEntry.problemsID) ?? .problems(count: problemCount)
-        if let pane = area.layout.pane(containing: SmartEntry.problemsID) {
+        if area.popup != nil {
+            openFromView(problemsEntry)
+        } else if let pane = area.layout.pane(containing: SmartEntry.problemsID) {
             focusPane(pane)
-        } else if area.popup?.entry == SmartEntry.problemsID {
-            // Already open as a popup; keep presented.
         } else {
             open(problemsEntry)
         }
@@ -576,10 +575,10 @@ extension WorkspaceWindowModel {
         let editorEntry = entry(id: SmartEntry.configureBuildID)
             ?? .configureBuild(pinned: !hasWorkspaceTasks, hasError: tasksCatalog.workspace.isMalformed)
 
-        if let pane = area.layout.pane(containing: SmartEntry.configureBuildID) {
+        if area.popup != nil {
+            openFromView(editorEntry)
+        } else if let pane = area.layout.pane(containing: SmartEntry.configureBuildID) {
             focusPane(pane)
-        } else if area.popup?.entry == SmartEntry.configureBuildID {
-            // Already open as a popup; keep presented.
         } else {
             open(editorEntry)
         }

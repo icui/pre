@@ -990,7 +990,7 @@ extension WorkspaceWindowModel {
                     state.updateDefaultDestination(mainCheckout: git.mainWorktree?.url ?? git.root)
                     self.createWorktree()
                     // A refused name is explained in the New Worktree form; Git's own errors show in Changes.
-                    if state.validationError != nil { self.open(git.worktreesEntry) }
+                    if state.validationError != nil { self.openFromView(git.worktreesEntry) }
                 } else {
                     guard let args = GitBranch.createArguments(name, startPoint: hash) else {
                         self.gitActionError = "“\(field.stringValue)” is not a valid branch name."

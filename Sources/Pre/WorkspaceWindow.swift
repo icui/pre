@@ -465,11 +465,11 @@ final class WorkspaceWindowModel: ObservableObject {
         return KeyContext(focus: focus, pane: KeyContext.paneScope(for: activeKind))
     }
 
-    /// When keyboard focus is inside a chat, file, or terminal pane (not the sidebar, input box,
+    /// When keyboard focus is inside a chat, file, or terminal pane or popup (not the sidebar, input box,
     /// or cleared via Escape), expose its focus scope so scoped shortcuts like ⌘N work anywhere
-    /// inside that pane.
+    /// inside that view.
     private func paneKeyFocusScope(for kind: SmartEntry.Kind?) -> KeyScope? {
-        guard isPaneFocused, !isSidebarFocused, keyFocusScope != .inputBox else { return nil }
+        guard area.popup != nil || isPaneFocused, !isSidebarFocused, keyFocusScope != .inputBox else { return nil }
         switch kind {
         case .chat: return .chat
         case .file: return .editor
@@ -595,7 +595,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Opens a popup from inside a pane (a Find result, a diff peek): beside the clicked item's
     /// pane, level with it, fading in place. The second value is the pane to fall back to when
     /// the keyboard opened it.
-    var presentPanePopup: (SmartEntry, SmartEntry.ID?) -> Void = { _, _ in }
+    var presentPanePopup: (SmartEntry, SmartEntry.ID?, _ unhide: Bool) -> Void = { _, _, _ in }
     /// Opens a popup next to the pointer (or the right-click that opened a context menu).
     var presentPointerPopup: (SmartEntry, FileViewMode?) -> Void = { _, _ in }
     /// The open popup's resting frame in window coordinates, if one is up.
@@ -856,7 +856,7 @@ final class WorkspaceWindowModel: ObservableObject {
                                 defaultSaveDirectory: newItemTargetFolder ?? mainFolder)
         configureBuffer(buffer)
         untitledBuffers[entry.id] = buffer
-        open(entry)
+        openFromView(entry, replacingSameKind: true)
         DispatchQueue.main.async {
             buffer.goToLine(1, column: 1)
         }
@@ -1056,7 +1056,7 @@ final class WorkspaceWindowModel: ObservableObject {
             if area.popup == nil, area.layout.pane(containing: entry.id) != nil {
                 open(entry)
             } else {
-                presentPanePopup(entry, source)
+                presentPanePopup(entry, source, true)
                 syncSelection()
             }
         case .pane: open(entry)
@@ -1064,19 +1064,46 @@ final class WorkspaceWindowModel: ObservableObject {
         }
     }
 
-    /// Opens an entry chosen in Projects, Settings or another menu. When a popup is open (and `inPane` is
-    /// false), pushes the destination onto the popup stack instead of mutating the main area.
-    func openFromView(_ entry: SmartEntry, inPane: Bool = false) {
-        if !inPane, area.popup != nil {
-            ensureListedInSidebar(entry)
-            sidebarActivity.record(entry.id)
-            intelligence.recordEntryOpened(entry.id)
-            presentPanePopup(entry, nil)
-            syncSelection()
-            intelligence.scheduleSidebarExtrasIfNeeded(in: self)
+    /// New sessions replace a popup of the same kind. Links to other views stack so Escape
+    /// returns to the source. Never duplicate an entry already in a pane or lower popup.
+    func openFromView(_ destination: SmartEntry, inPane: Bool = false,
+                      replacingSameKind: Bool = false, unhide: Bool = true) {
+        guard !inPane, let current = area.popup?.entry else {
+            open(destination, unhide: unhide)
             return
         }
-        open(entry)
+        ensureListedInSidebar(destination, unhide: unhide)
+        sidebarActivity.record(destination.id)
+        intelligence.recordEntryOpened(destination.id)
+        if current != destination.id {
+            if replacingSameKind, area.popup?.keepsPane == false, entry(id: current)?.kind == destination.kind,
+               area.layout.pane(containing: destination.id) == nil,
+               !area.popups.contains(where: { $0.entry == destination.id }) {
+                area.replaceTopPopup(destination)
+                renamePopupEntry(current, destination)
+            } else {
+                presentPanePopup(destination, nil, unhide)
+            }
+        }
+        syncSelection()
+        intelligence.scheduleSidebarExtrasIfNeeded(in: self)
+    }
+
+    /// Launchers become their session in place, unless the user requested a split.
+    func showSession(_ session: SmartEntry, launcher: SmartEntry.ID, splitting edge: MainAreaLayout.Edge?) {
+        if let edge {
+            open(session, splitting: edge)
+        } else if area.popup == nil, area.layout.pane(containing: session.id) == nil,
+                  let pane = area.layout.pane(containing: launcher) {
+            ensureListedInSidebar(session)
+            sidebarActivity.record(session.id)
+            intelligence.recordEntryOpened(session.id)
+            area.open(session, at: .replace(pane))
+            syncSelection()
+            intelligence.scheduleSidebarExtrasIfNeeded(in: self)
+        } else {
+            openFromView(session, replacingSameKind: true)
+        }
     }
 
     /// Opens a file from an explorer or view link: lists it in the sidebar and opens it as a pane
@@ -1412,13 +1439,13 @@ final class WorkspaceWindowModel: ObservableObject {
 
     /// A popup opened: the entry leaves its pane unless `keepsPane` is true (a read-only Git
     /// diff peek over an open file). The sidebar selection stays on it as the row becomes the popup.
-    func popupOpened(_ entry: SmartEntry, keepsPane: Bool = false) {
+    func popupOpened(_ entry: SmartEntry, keepsPane: Bool, unhide: Bool) {
         if !keepsPane, let pane = area.layout.pane(containing: entry.id) {
             dismissedSlots[pane] = DismissedSlotEntry(entryID: entry.id,
                                                       fileMode: fileModes[entry.id],
                                                       wasMinimized: true)
         }
-        ensureListedInSidebar(entry)
+        ensureListedInSidebar(entry, unhide: unhide)
         sidebarActivity.record(entry.id)
         intelligence.recordEntryOpened(entry.id)
         area.openPopup(entry, keepsPane: keepsPane)
@@ -2812,7 +2839,9 @@ struct WorkspaceWindow: View {
             return { model.navigate(in: pane, offset: destination.offset) }
         }
         swipe.entryLookup = { [weak model] in model?.entry(id: $0) }
-        swipe.popupOpened = { [weak model] entry, keepsPane in model?.popupOpened(entry, keepsPane: keepsPane) }
+        swipe.popupOpened = { [weak model] entry, keepsPane, unhide in
+            model?.popupOpened(entry, keepsPane: keepsPane, unhide: unhide)
+        }
         swipe.popupDismissed = { [weak model] in model?.popupDismissed() }
         swipe.popupPoppedTo = { [weak model] id in model?.popupPoppedTo(id) }
         swipe.popupExpanded = { [weak model] mode in model?.expandPopup(committingMode: mode) }
@@ -2839,9 +2868,9 @@ struct WorkspaceWindow: View {
             swipe?.clearPopup()
             swipe?.presentPopup(entry, origin: .command)
         }
-        model.presentPanePopup = { [weak swipe] entry, fallback in
+        model.presentPanePopup = { [weak swipe] entry, fallback, unhide in
             guard let swipe else { return }
-            swipe.presentPopup(entry, origin: swipe.viewOrigin(fallbackEntry: fallback))
+            swipe.presentPopup(entry, origin: swipe.viewOrigin(fallbackEntry: fallback), unhide: unhide)
         }
         model.presentPointerPopup = { [weak swipe] entry, peekMode in
             guard let swipe else { return }
