@@ -403,14 +403,13 @@ public enum ReadOnlyCommandPolicy {
         let sub = args[i]
         let rest = Array(args[(i + 1)...])
 
-        // Stash show and list also accept diff/log options.
-        let inspectingStash = sub == "stash" && (rest.first == "show" || rest.first == "list")
-        if gitReadOnlySubcommands.contains(sub) || inspectingStash {
-            // `--output` writes a file; `git grep -O<cmd>` / `--open-files-in-pager` runs a program.
-            return !rest.contains {
-                $0 == "--ext-diff" || $0 == "--output" || $0.hasPrefix("--output=")
-                    || (sub == "grep" && ($0.hasPrefix("-O") || $0.hasPrefix("--open-files-in-pager")))
-            }
+        // Several commands, including stash list and show, accept diff/log options.
+        // Check these before any subcommand can approve a write or an external program.
+        if rest.contains(where: { $0 == "--ext-diff" || $0 == "--output" || $0.hasPrefix("--output=") }) {
+            return false
+        }
+        if gitReadOnlySubcommands.contains(sub) {
+            return sub != "grep" || !rest.contains { $0.hasPrefix("-O") || $0.hasPrefix("--open-files-in-pager") }
         }
         // Git groups short options (`-qd` = `-q -d`), so the denylists below only see a flag
         // that stands alone. Branch and tag accept no groups besides `-vv` and `-n<lines>`.
@@ -448,6 +447,8 @@ public enum ReadOnlyCommandPolicy {
             let readOptions: Set<String> = ["-q", "--quiet", "--short", "--no-short", "--recurse", "--no-recurse"]
             let options = rest.filter { $0.hasPrefix("-") }
             return options.allSatisfy { readOptions.contains($0) } && rest.count - options.count == 1
+        case "stash":
+            return rest.first == "list" || rest.first == "show"
         case "config":
             let mutating: Set<String> = ["--unset", "--unset-all", "--replace-all", "--add", "--edit", "-e", "--remove-section", "--rename-section"]
             if rest.contains(where: { mutating.contains($0) }) { return false }

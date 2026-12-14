@@ -11,6 +11,22 @@ struct ChatSessionsTests {
         #expect(!session.isEmptyForFinish)
     }
 
+    @Test func releasingWaitTakesOnlyTheHeldDraft() {
+        var session = ChatSession(id: "chat:1", title: "New Chat", provider: .fixture)
+        session.queue = [ChatDraft(text: "First"), ChatDraft(text: "Second")]
+        session.writeWait = ChatWriteWait(holderID: "chat:2", holderTitle: "Editing")
+        let early = session.dequeue()
+        #expect(early == nil)
+        let first = session.dequeue(releasingWait: true)
+        #expect(first?.text == "First")
+        #expect(session.writeWait == nil)
+        let repeated = session.dequeue(releasingWait: true)
+        #expect(repeated == nil)
+        let second = session.dequeue()
+        #expect(second?.text == "Second")
+        #expect(session.queue.isEmpty)
+    }
+
     @Test func queuedPermissionAndSkillsSurviveComposerChange() throws {
         var session = ChatSession(id: "chat", title: "Test", provider: .codex)
         session.send(ChatDraft(text: "Run", permission: .ask))

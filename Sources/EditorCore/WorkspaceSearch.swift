@@ -686,24 +686,9 @@ public enum WorkspaceSearchEngine {
         gitExecutable: String? = "/usr/bin/git",
         environment: [String: String]? = nil
     ) -> AsyncStream<SearchStreamEvent> {
-        let canonicalOverrides = Dictionary(uniqueKeysWithValues: openFileOverrides.map {
-            (FileNode.canonical($0.key), $0.value)
-        })
-        return AsyncStream { continuation in
-            let worker = Task.detached(priority: .userInitiated) {
-                await runSearch(
-                    query: query,
-                    roots: roots,
-                    openFileOverrides: canonicalOverrides,
-                    gitExecutable: gitExecutable,
-                    environment: environment,
-                    yield: { continuation.yield($0) }
-                )
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in
-                worker.cancel()
-            }
+        stream(openFileOverrides) { overrides, yield in
+            await runSearch(query: query, roots: roots, openFileOverrides: overrides,
+                            gitExecutable: gitExecutable, environment: environment, yield: yield)
         }
     }
 
@@ -717,24 +702,25 @@ public enum WorkspaceSearchEngine {
         gitExecutable: String? = "/usr/bin/git",
         environment: [String: String]? = nil
     ) -> AsyncStream<SearchStreamEvent> {
-        let canonicalOverrides = Dictionary(uniqueKeysWithValues: openFileOverrides.map {
-            (FileNode.canonical($0.key), $0.value)
-        })
-        return AsyncStream { continuation in
+        stream(openFileOverrides) { overrides, yield in
+            await runSearchPlan(plan: plan, roots: roots, openFileOverrides: overrides,
+                            gitExecutable: gitExecutable, environment: environment, yield: yield)
+        }
+    }
+
+    private static func stream(
+        _ openFileOverrides: [URL: String],
+        run: @escaping @Sendable ([URL: String], @Sendable (SearchStreamEvent) -> Void) async -> Void
+    ) -> AsyncStream<SearchStreamEvent> {
+        AsyncStream { continuation in
             let worker = Task.detached(priority: .userInitiated) {
-                await runSearchPlan(
-                    plan: plan,
-                    roots: roots,
-                    openFileOverrides: canonicalOverrides,
-                    gitExecutable: gitExecutable,
-                    environment: environment,
-                    yield: { continuation.yield($0) }
-                )
+                let overrides = Dictionary(uniqueKeysWithValues: openFileOverrides.map {
+                    (FileNode.canonical($0.key), $0.value)
+                })
+                await run(overrides) { continuation.yield($0) }
                 continuation.finish()
             }
-            continuation.onTermination = { _ in
-                worker.cancel()
-            }
+            continuation.onTermination = { _ in worker.cancel() }
         }
     }
 

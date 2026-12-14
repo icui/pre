@@ -681,9 +681,10 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         streamingMessageID = nil
     }
 
-    /// The next queued follow-up, once the running turn has ended.
-    public mutating func dequeue() -> ChatDraft? {
-        guard !run.isRunning, !queue.isEmpty else { return nil }
+    /// A held write can only be taken by the code releasing its wait.
+    public mutating func dequeue(releasingWait: Bool = false) -> ChatDraft? {
+        guard !run.isRunning, !queue.isEmpty, (writeWait != nil) == releasingWait else { return nil }
+        writeWait = nil
         return queue.removeFirst()
     }
 

@@ -618,11 +618,16 @@ extension WorkspaceWindowModel {
 
     /// Sends a held message now, without waiting for the other chat (Send Now).
     func startHeldWrite(_ id: SmartEntry.ID) {
-        guard let session = chats.session(id), session.writeWait != nil, !session.isRunning else { return }
-        chats.update(id) { $0.writeWait = nil }
-        guard let next = chats.session(id).flatMap({ var copy = $0; return copy.dequeue() }) else { return }
-        chats.update(id) { _ = $0.dequeue() }
+        guard let next = dequeueChatDraft(id, releasingWait: true) else { return }
         startChatTurn(id, next, waitForWrites: false)
+    }
+
+    private func dequeueChatDraft(_ id: SmartEntry.ID, releasingWait: Bool = false) -> ChatDraft? {
+        // Avoid publishing a change at the end of every turn with no follow-up.
+        guard chats.session(id)?.queue.isEmpty == false else { return nil }
+        var next: ChatDraft?
+        chats.update(id) { next = $0.dequeue(releasingWait: releasingWait) }
+        return next
     }
 
     /// Shows the turn Claude started by itself in an idle chat (a background command finished) as
@@ -771,9 +776,7 @@ extension WorkspaceWindowModel {
             self.refreshAgentUsage(for: provider, trigger: .turnFinished(receivedUsageDuringTurn: receivedUsage))
             // Chats already waiting to write go before this chat's own follow-ups.
             self.startWaitingWrites()
-            if self.chats.session(id)?.writeWait == nil,
-               let next = self.chats.session(id).flatMap({ var copy = $0; return copy.dequeue() }) {
-                self.chats.update(id) { _ = $0.dequeue() }
+            if let next = self.dequeueChatDraft(id) {
                 self.startChatTurn(id, next)
             } else {
                 self.followSelfStartedTurn(id)
