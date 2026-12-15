@@ -249,13 +249,7 @@ struct PatchTable: NSViewRepresentable {
                 .environment(\.isOccludedByPopup, patch.occluded)
                 .frame(width: width, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { [weak self, weak tableView] height in
-                    guard let self, let tableView, height > 0, self.patch.items.indices.contains(row),
-                          self.patch.items[row] == item, height != self.tableView(tableView, heightOfRow: row) else { return }
-                    self.heights[row] = height
-                    self.invalidate(row, in: tableView)
-                })
+                .padding(.horizontal, 12))
             let view: NSHostingView<AnyView>
             if let reused = tableView.makeView(withIdentifier: identifier, owner: self) as? NSHostingView<AnyView> {
                 reused.rootView = content
@@ -263,6 +257,11 @@ struct PatchTable: NSViewRepresentable {
             } else {
                 view = NSHostingView(rootView: content)
                 view.identifier = identifier
+            }
+            let height = ceil(view.fittingSize.height)
+            if height > 0, height != self.tableView(tableView, heightOfRow: row) {
+                heights[row] = height
+                invalidate(row, in: tableView)
             }
             return view
         }
@@ -273,22 +272,23 @@ struct PatchTable: NSViewRepresentable {
         }
 
         private func invalidate(_ row: Int, in table: NSTableView) {
-            let scheduled = !pending.isEmpty
             pending.insert(row)
-            guard !scheduled else { return }
-            DispatchQueue.main.async { [weak self, weak table] in
-                guard let self, let table else { return }
-                let changed = self.pending.intersection(IndexSet(integersIn: 0..<table.numberOfRows))
-                self.pending.removeAll()
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0
-                    table.noteHeightOfRows(withIndexesChanged: changed)
-                }
-                if let anchor = self.anchor, anchor < table.numberOfRows {
-                    table.scroll(NSPoint(x: 0, y: table.rect(ofRow: anchor).minY))
-                }
-                self.anchor = nil
+            table.needsLayout = true
+        }
+
+        // Wait until AppKit has finished requesting cells, but correct estimates before drawing.
+        func applyMeasuredHeights(in table: NSTableView) {
+            guard !pending.isEmpty else { return }
+            let changed = pending.intersection(IndexSet(integersIn: 0..<table.numberOfRows))
+            pending.removeAll()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                table.noteHeightOfRows(withIndexesChanged: changed)
             }
+            if let anchor, anchor < table.numberOfRows {
+                table.scroll(NSPoint(x: 0, y: table.rect(ofRow: anchor).minY))
+            }
+            anchor = nil
         }
 
         func jump(_ target: SplitDiffSegmentID, table: NSTableView) {
@@ -308,6 +308,11 @@ struct PatchTable: NSViewRepresentable {
 /// Keeps copy, select-all, Esc and arrow-key routing alive when the focused hunk scrolls offscreen.
 final class PatchTableView: NSTableView {
     weak var coordinator: PatchTable.Coordinator?
+
+    override func layout() {
+        super.layout()
+        coordinator?.applyMeasuredHeights(in: self)
+    }
 
     override var acceptsFirstResponder: Bool { true }
 
