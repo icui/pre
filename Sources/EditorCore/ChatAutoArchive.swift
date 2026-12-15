@@ -3,28 +3,31 @@ import Foundation
 /// How long an idle minimized chat waits before Pre moves it to past chats.
 public enum ChatAutoArchiveDelay: String, CaseIterable, Sendable {
     case off
+    case fifteenMinutes = "15m"
+    case thirtyMinutes = "30m"
     case oneHour = "1h"
     case fourHours = "4h"
     case oneDay = "24h"
-    case sevenDays = "7d"
 
     public var displayName: String {
         switch self {
         case .off: "Off"
+        case .fifteenMinutes: "After 15 Minutes"
+        case .thirtyMinutes: "After 30 Minutes"
         case .oneHour: "After 1 Hour"
         case .fourHours: "After 4 Hours"
         case .oneDay: "After 24 Hours"
-        case .sevenDays: "After 7 Days"
         }
     }
 
     public var timeInterval: TimeInterval? {
         switch self {
         case .off: nil
+        case .fifteenMinutes: 15 * 60
+        case .thirtyMinutes: 30 * 60
         case .oneHour: 3600
         case .fourHours: 4 * 3600
         case .oneDay: 24 * 3600
-        case .sevenDays: 7 * 24 * 3600
         }
     }
 }
