@@ -326,12 +326,38 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
         owner.focusHead()
     }
 
-    override func copy(_ sender: Any?) {
+    override func copy(_ sender: Any?) { write(.plain) }
+    @objc private func copyOld(_ sender: Any?) { write(.old) }
+    @objc private func copyNew(_ sender: Any?) { write(.new) }
+    @objc private func copyDiff(_ sender: Any?) { write(.diff) }
+
+    private func write(_ format: DiffSelection.Format) {
         guard let owner, !owner.patch.occluded, let selection = owner.selection,
               selection.fileID == file, selection.side == side else { return }
-        let value = selection.copy(owner.patch.document.files[file])
+        let value = selection.copy(owner.patch.document.files[file], as: format)
         guard !value.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(value, forType: .string)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let owner, !owner.patch.occluded else { return nil }
+        window?.makeFirstResponder(self)
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector) {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        if owner.selection?.fileID == file, owner.selection?.side == side {
+            add("Copy", #selector(copy(_:)))
+            if side == .unified {
+                if !owner.patch.document.files[file].hunks.contains(where: { $0.header.hasPrefix("@@@") }) {
+                    add("Copy New Code", #selector(copyNew(_:)))
+                    add("Copy Old Code", #selector(copyOld(_:)))
+                }
+                add("Copy as Diff", #selector(copyDiff(_:)))
+            }
+        }
+        add("Select All", #selector(selectAll(_:)))
+        return menu
     }
 }

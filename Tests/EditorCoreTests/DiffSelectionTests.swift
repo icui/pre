@@ -30,7 +30,20 @@ struct DiffSelectionTests {
         #expect(f.omittedLines(before: 1) == 37)
         let s = DiffSelection(fileID: 0, side: .unified, anchor: P(1, 2), head: P(0, 1))
         #expect(s.copy(f) == "reet\nA\nB\nlog\nprint\nen")
+        #expect(s.copy(f, as: .old) == "reet\nA\nprint\nen")
+        #expect(s.copy(f, as: .new) == "reet\nB\nlog\nprint\nen")
         #expect(s.range(file: 1, hunk: 0, length: 20) == nil)
+        let merge = file("@@@ -1 -1 +1 @@@\n- foo\n++bar\n")
+        let all = DiffSelection(fileID: 0, side: .unified, anchor: P(0, 0), head: P(0, 8))
+        #expect(all.copy(merge, as: .diff) == "- foo\n++bar\n")
+    }
+
+    @Test func partialEndpointsAndRepeatedContext() {
+        let f = file("@@ -1,3 +1,3 @@\n same\n-abc\n+xyz\n same\n")
+        let mixed = DiffSelection(fileID: 0, side: .unified, anchor: P(0, 6), head: P(0, 11))
+        #expect(mixed.copy(f, as: .diff) == "-bc\n+xy")
+        #expect(mixed.copy(f, as: .old) == "bc\n")
+        #expect(mixed.copy(f, as: .new) == "xy")
     }
 
     @Test func placeholdersAndMissingNewlineOnNewSide() {

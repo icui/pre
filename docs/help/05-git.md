@@ -27,9 +27,11 @@ Diff views — working changes, file comparisons, commits, branch changes, and c
 - **Split** places old and new code side by side in wide panes, and automatically falls back to **Unified** in narrow panes, splits, and popups without changing your setting.
 - **Unified** stacks removed and added lines in a single column with dual old/new line-number gutters and multi-line text selection for copying code.
 
-Drag across lines to select and copy code. In Split, selection stays on the side where you begin. Click or drag line numbers to select whole lines.
+Drag across lines to select and copy code. In Split, selection stays on the side where you begin. Click or drag line numbers to select whole lines. Right-click for additional copy options.
 
 Double-click a word or triple-click a line. Extend with Shift-click or Shift-arrow. **⌘A** selects the displayed code in the current file on the active side. Press **⌘C** to copy or **Esc** to clear. Selections can cross hunks within one file. Copy skips omitted lines, headers, line numbers, and alignment gaps. Wrapping adds no line breaks.
+
+In Unified, Copy includes both removed and added lines in display order. **Copy Old Code** and **Copy New Code** include context and only the chosen version. **Copy as Diff** adds markers for a readable excerpt that may not apply as a patch. Combined merge diffs keep their parent markers and offer no old or new version commands.
 
 Press **⌘F** in a diff to search. Moving to the next or previous match scrolls it into view.
 

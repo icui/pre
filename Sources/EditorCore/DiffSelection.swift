@@ -27,6 +27,7 @@ public struct DiffColumn {
 
 public struct DiffSelection {
     public typealias Side = DiffColumn.Side
+    public enum Format { case plain, old, new, diff }
     public struct Position: Comparable {
         public let hunk: Int
         public let offset: Int
@@ -89,6 +90,10 @@ public struct DiffSelection {
         var result = ""
         for fragment in fragments(file) {
             let row = fragment.row
+            if format == .old && row.kind == .added || format == .new && row.kind == .removed { continue }
+            if format == .diff {
+                result += row.parentMarkers ?? (row.kind == .removed ? "-" : row.kind == .added ? "+" : " ")
+            }
             let text = row.text as NSString
             var part = fragment.local
             let separator = NSMaxRange(part) > text.length
